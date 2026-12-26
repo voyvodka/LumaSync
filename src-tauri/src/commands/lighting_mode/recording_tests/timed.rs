@@ -907,17 +907,19 @@ fn a_room_that_is_looked_at_changes_nothing_of_what_the_lights_are_sent() {
     };
     let beside = seen(usb(60).with_hue());
     let device = seen(Lights::wled(WledProtocol::Ddp, 60));
+    let lamps = seen(Lights::default().with_hue());
     let two = seen(two_strips());
-    let watched = [&beside, &device, &two].map(|lights| lights.looked_at.clone().unwrap());
-    let (room, sent) = (Arc::clone(&watched[2]), Arc::clone(&two.last));
+    let watched = [&beside, &device, &lamps, &two].map(|lights| lights.looked_at.clone().unwrap());
+    let (room, sent) = (Arc::clone(&watched[3]), Arc::clone(&two.last));
 
     hold_to_the_recording([
         every_mode("hue-beside-usb", beside),
         every_mode("wled-ddp-60", device),
+        every_mode("hue", lamps),
         two_strips_page(&two),
     ]);
 
-    for (frames, leds) in watched.into_iter().zip([60, 60, 100]) {
+    for (frames, leds) in watched.into_iter().zip([60, 60, 0, 100]) {
         let frames = frames.lock().unwrap();
         assert!(frames.len() > 100, "{} frames", frames.len());
         let count = |frame: &[u8]| u32::from_le_bytes(frame[8..12].try_into().unwrap());

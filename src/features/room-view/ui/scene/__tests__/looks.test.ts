@@ -97,6 +97,41 @@ describe("the looks in a room", () => {
     expect(low!.y).toBeLessThan(high!.y);
   });
 
+  it("show each part in what its channel is sent, a dark one dark", () => {
+    const room = build(roomOf(...lamp("lightLines", [[-0.1, 0.98, 0], [0, 0.98, 0], [0.1, 0.98, 0]])));
+    room.setMood(0x00ff00, { level: 1, ambient: 1, strip: 1, daylight: 0.5 });
+    room.setLive(new Map([["hue-0", Uint8Array.from([255, 0, 0])], ["hue-1", new Uint8Array(3)], ["hue-2", Uint8Array.from([0, 0, 255])]]), 1, 1);
+    const { geometry } = litOf(room)[0]!;
+    const [at, tone] = [geometry.getAttribute("position"), geometry.getAttribute("color")];
+    const parts = Array.from({ length: at.count }, (_, i) => ({ x: at.getX(i), rgb: [tone.getX(i), tone.getY(i), tone.getZ(i)] }));
+    const mean = (list: typeof parts) => list.reduce((sum, { x }) => sum + x, 0) / list.length;
+    const [red, dark, blue] = [parts.filter(({ rgb }) => rgb[0]! > rgb[2]!), parts.filter(({ rgb }) => Math.max(...rgb) === 0), parts.filter(({ rgb }) => rgb[2]! > rgb[0]!)];
+    expect(dark.length).toBeGreaterThan(0);
+    expect(mean(red)).toBeLessThan(mean(dark));
+    expect(mean(dark)).toBeLessThan(mean(blue));
+  });
+
+  // Of panels on the wall cut away for the camera a metre of light hung in the air.
+  it("go out of sight with the wall they lie on, and are not pressed there", () => {
+    const room = build(roomOf(...lamp("hexPanels", [[0, 0.98, 0.3]]), ...lamp("glowColumn", [[0, 0.8, -0.5]], 5)));
+    const [lit] = litOf(room);
+    const seen = () => {
+      const at = lit!.geometry.getAttribute("position");
+      return Array.from({ length: at.count }, (_, i) => Math.hypot(at.getX(i), at.getY(i), at.getZ(i))).filter((away) => away > 0).length;
+    };
+    const pressed = () => room.pickables.filter((pick) => pick.kind === "light" && !pick.hidden).map(({ id }) => id);
+    room.cutWalls(new Vector3(0.3, 0, 1).normalize());
+    const whole = seen();
+    expect(pressed()).toEqual(["hue-0", "hue-5"]);
+    room.cutWalls(new Vector3(0.3, 0, -1).normalize());
+    expect(seen()).toBeLessThan(whole / 1.2);
+    expect(seen()).toBeGreaterThan(0);
+    expect(pressed()).toEqual(["hue-5"]);
+    room.cutWalls(new Vector3(0.3, 0, 1).normalize());
+    expect(seen()).toBe(whole);
+    expect(pressed()).toEqual(["hue-0", "hue-5"]);
+  });
+
   it("leave a rope to its zones where those say how it runs", () => {
     expect(litOf(build(roomOf(...lamp("neonRope", [[-0.3, 0.98, 0], [0, 0.98, 0], [0.3, 0.98, 0]]))))).toEqual([]);
     expect(litOf(build(roomOf(...lamp("neonRope", [[0, 0.98, 0], [0, 0.98, 0]]))))).toHaveLength(1);

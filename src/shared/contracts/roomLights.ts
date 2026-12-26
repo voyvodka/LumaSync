@@ -1,5 +1,5 @@
 /**
- * The strips' own colours, for the 3D room of the main window: a page asks for them while it shows the
+ * The lights' own colours, for the 3D room of the main window: a page asks for them while it shows the
  * room's View face, gets raw frames on a `Channel`, and lets go.
  *
  * A frame has the header of the preview's (`TWIN_FRAME` in `./preview`) and is cut for one
@@ -32,11 +32,11 @@ export const ROOM_LIGHTS_EVENTS = {
 export interface RoomLightsLayout {
   /** Grows with every new layout and never resets; a frame names the one it was cut for. */
   layoutRevision: number;
-  /** In frame order, the strip the mode is for first. Empty for a run on Hue alone, which sends no frame. An
-   *  Off sends no layout: the page knows it by the mode. */
+  /** In frame order, the strip the mode is for first. Empty for a run on Hue alone, whose frames are the
+   *  lamps' colours only. An Off sends no layout: the page knows it by the mode. */
   strips: RoomLightsStrip[];
-  /** The Hue entertainment channels in frame order, after the strips' LEDs. The room does not draw
-   *  them live yet. */
+  /** The Hue entertainment channels in frame order, after the strips' LEDs: one for each zone of a lamp. A frame
+   *  with another number of colours for them has none yet. */
   lamps: number[];
 }
 

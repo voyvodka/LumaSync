@@ -4,16 +4,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WindowPresence } from "@/features/shell/windowVisibility";
 import type { LightId } from "@/shared/contracts/lights";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
-import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-type Colours = ReadonlyMap<LightId, Uint8Array>;
+type Colours = { strips: ReadonlyMap<LightId, Uint8Array>; lamps: ReadonlyMap<number, Uint8Array> };
 const now = vi.hoisted(() => ({
   mode: null as unknown,
   presence: "visible" as string,
   previewOn: false,
   driven: null as ReadonlySet<string> | null,
   asked: [] as boolean[],
-  draw: null as ((colours: ReadonlyMap<string, Uint8Array> | null) => void) | null,
+  draw: null as ((colours: { strips: ReadonlyMap<string, Uint8Array>; lamps: ReadonlyMap<number, Uint8Array> } | null) => void) | null,
 }));
 vi.mock("@/features/mode/state/lightingControl", () => ({ useRunningLightingMode: () => now.mode as LightingModeConfig | null }));
 vi.mock("@/features/shell/windowVisibility", () => ({ useWindowPresence: () => now.presence as WindowPresence }));
@@ -37,14 +37,16 @@ import { lightsNow, stripRow } from "@/test/lights";
 vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
+import { inLamps } from "../../model/hueLamps";
 import { useLiveRoom } from "../useLiveRoom";
 import { useUsbStripStatus } from "../useUsbStripStatus";
 
 const placed = (stripId: string, portName?: string): UsbStripPlacement => ({ stripId, startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 30, portName });
 const STRIPS = [placed("tv", "COM3"), placed("desk", "COM4"), placed("drawn")];
 
-const open = (strips = STRIPS) => {
-  const hook = renderHook(() => useLiveRoom(strips, useUsbStripStatus(true).stripStatus));
+const open = (usbStrips = STRIPS, hueChannels: HueChannelPlacement[] = []) => {
+  const config = inLamps({ ...DEFAULT_ROOM_MAP, usbStrips, hueChannels });
+  const hook = renderHook(() => useLiveRoom(config, useUsbStripStatus(true).stripStatus));
   return { ...hook, asks: () => now.asked[now.asked.length - 1] };
 };
 
@@ -86,9 +88,20 @@ describe("useLiveRoom", () => {
     const drawn: unknown[] = [];
     result.current.live.listen((colours) => drawn.push(colours && Object.fromEntries(colours)));
     const own = new Uint8Array(3);
-    now.draw!(new Map([["b", own], ["elsewhere", own]]));
+    now.draw!({ strips: new Map([["b", own], ["elsewhere", own]]), lamps: new Map() });
     now.draw!(null);
     expect(drawn).toEqual([{ "usb-desk": own }, null]);
+  });
+
+  it("hands each zone of a lamp what its own channel is sent, and asks for a room with lamps alone", () => {
+    const zone = (channelIndex: number, channelId: number | undefined, lightKey: string): HueChannelPlacement => ({ channelIndex, channelId, lightKey, x: 0, y: 0, z: 0 });
+    const { result, asks } = open([], [zone(0, 7, "tube:0"), zone(1, 4, "tube:1"), zone(2, undefined, "drawn:0")]);
+    expect(asks()).toBe(true);
+    const drawn: unknown[] = [];
+    result.current.live.listen((colours) => drawn.push(colours && Object.fromEntries(colours)));
+    const [first, second] = [new Uint8Array([1, 2, 3]), new Uint8Array([4, 5, 6])];
+    now.draw!({ strips: new Map(), lamps: new Map([[4, second], [7, first], [12, first]]) });
+    expect(drawn).toEqual([{ "hue-0": first, "hue-1": second }]);
   });
 
   it("draws dark a strip the run leaves out, once it is known, and never one that has no light", () => {

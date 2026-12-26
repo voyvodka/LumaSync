@@ -1,11 +1,9 @@
-import { BufferGeometry, Float32BufferAttribute, Group, Line, LineDashedMaterial, Mesh, MeshBasicMaterial, PlaneGeometry, type Quaternion, Vector3 } from "three";
+import type { BufferGeometry, Float32BufferAttribute, Group, Line, LineDashedMaterial, MeshBasicMaterial, Quaternion } from "three";
 
 import type { SnapGuide } from "@/features/room-map/model/snapGeometry";
 import type { RoomDimensions } from "@/shared/contracts/roomMap";
 
-import { OVERLAY } from "./bloom";
-import { pillTexture } from "./pill";
-import { SELECTION_COLOUR } from "./selection";
+import type { EditKit } from "./editKit";
 
 const TAG_PX = 22;
 const TAG_GAP_PX = 12;
@@ -27,8 +25,9 @@ export interface SnapGuides3D {
   dispose(): void;
 }
 
-export function buildSnapGuides(dims: RoomDimensions): SnapGuides3D {
-  const group = new Group();
+export function buildSnapGuides({ three, OVERLAY, SELECTION_COLOUR, pillTexture }: EditKit, dims: RoomDimensions): SnapGuides3D {
+  const { Mesh, Vector3 } = three;
+  const group = new three.Group();
   group.name = "snap-guides";
   group.userData[OVERLAY] = true;
   group.visible = false;
@@ -36,11 +35,11 @@ export function buildSnapGuides(dims: RoomDimensions): SnapGuides3D {
   const d = dims.depthMeters;
   const lines: Line<BufferGeometry, LineDashedMaterial>[] = [];
   for (let i = 0; i < LINES; i++) {
-    const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new Float32BufferAttribute(new Float32Array(6), 3));
-    const line = new Line(
+    const geometry = new three.BufferGeometry();
+    geometry.setAttribute("position", new three.Float32BufferAttribute(new Float32Array(6), 3));
+    const line = new three.Line(
       geometry,
-      new LineDashedMaterial({ color: SELECTION_COLOUR, dashSize: 0.04, gapSize: 0.03, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false, toneMapped: false }),
+      new three.LineDashedMaterial({ color: SELECTION_COLOUR, dashSize: 0.04, gapSize: 0.03, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false, toneMapped: false }),
     );
     line.renderOrder = 12;
     line.visible = false;
@@ -48,7 +47,7 @@ export function buildSnapGuides(dims: RoomDimensions): SnapGuides3D {
     group.add(line);
   }
   const pill = pillTexture(TAG_PX, null, 600);
-  const tag = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: pill.texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+  const tag = new Mesh(new three.PlaneGeometry(1, 1), new three.MeshBasicMaterial({ map: pill.texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
   tag.renderOrder = 13;
   tag.visible = false;
   group.add(tag);
