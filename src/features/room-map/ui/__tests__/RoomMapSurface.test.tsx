@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { LAYOUT, lightsNow, stripRow } from "@/test/lights";
+import { renderWithShellStores } from "@/test/shellProviders";
 
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
@@ -21,6 +22,9 @@ vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() 
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn<() => Promise<null>>().mockResolvedValue(null),
+  Channel: class {
+    onmessage = null;
+  },
 }));
 
 const store = vi.hoisted(() => ({ state: {} as Record<string, unknown>, failLoad: false }));
@@ -73,6 +77,7 @@ interface ViewerProps {
   group?: ReadonlyMap<string, boolean> | null;
   leftInset?: number;
   hintedId?: string | null;
+  facesOf?: (objectId: string) => number | null;
   lampFamilies?: ReadonlyMap<number, string>;
 }
 
@@ -217,6 +222,25 @@ describe("RoomMapSurface — faces", () => {
     expect(viewer.props?.selectedId).toBe(usbStripObjectId("a"));
     act(() => viewer.props?.onPick?.("decor-p"));
     expect(viewer.props?.selectedId).toBe("decor-p");
+  });
+
+  it("brings the picked strip out as a band and turns to its wall, with the list open and under Solid alone", async () => {
+    const strip = { stripId: "a", portName: "COM4", startX: 2, startY: 0.2, endX: 3.2, endY: 0.2, ledCount: 40 };
+    stored({ tvAnchor: TV, usbStrips: [strip] });
+    lightsStore.ingest(lightsNow(stripRow("lit", { id: "hall", address: "COM4", name: "Hall", layout: LAYOUT })));
+    const view = renderWithShellStores(<RoomMapSurface />, { lighting: { lightingMode: { kind: "solid", solid: { r: 255, g: 0, b: 0, brightness: 1 } } } });
+    await act(async () => {});
+    const id = usbStripObjectId("a");
+    act(() => viewer.props?.onPick?.(id));
+    expect(viewer.props?.facesOf?.(id)).toBeNull();
+    await act(async () => fireEvent.click(screen.getByTestId("view-lights-button")));
+    expect(viewer.props?.facesOf?.(id)).toBeCloseTo(0);
+    expect(viewer.props?.facesOf?.("light-b")).toBeNull();
+    expect(await screen.findByTestId("strip-band")).toBeInTheDocument();
+    expect(await screen.findByTestId("light-bar")).toBeInTheDocument();
+    view.setLighting({ lightingMode: { kind: "ambilight" } });
+    expect(screen.queryByTestId("strip-band")).toBeNull();
+    expect(viewer.props?.facesOf?.(id)).toBeNull();
   });
 
   it("gives a strip a place in the room by its port, and opens Edit on it", async () => {

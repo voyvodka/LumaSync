@@ -16,7 +16,7 @@ describe("a colour for the lights that are picked", () => {
   });
 
   it("is a white by its temperature", () => {
-    expect(colourLights(undefined, ["desk"], { ...RED, kelvin: 2700 }).desk![0]).toMatchObject({ kelvin: 2700 });
+    expect(colourLights(undefined, ["desk"], { ...RED, kelvin: 2700 })!.desk![0]).toMatchObject({ kelvin: 2700 });
   });
 });
 
@@ -26,7 +26,7 @@ describe("a brightness for the lights that are picked", () => {
   });
 
   it("keeps the stretches of a light, and dims what is between them too", () => {
-    expect(dimLights(HALF, ["desk"], 50, BLUE).desk).toEqual([
+    expect(dimLights(HALF, ["desk"], 50, BLUE)!.desk).toEqual([
       { from: 0, to: 5000, ...BLUE, share: 50 },
       { from: 5000, to: PAINT_LENGTH, ...RED, share: 50 },
     ]);
@@ -44,6 +44,24 @@ it("goes along with the others again once a light only dimmed is back at full", 
   const white = { ...BLUE, kelvin: 2700 };
   expect(dimLights(dimLights({}, ["desk"], 30, white), ["desk"], 100, white)).toEqual({});
   expect(dimLights(dimmed, ["desk"], 100, RED)).toEqual({ desk: whole(BLUE) });
+});
+
+describe("at the limit of what a painting holds", () => {
+  const lines = (count: number) => Array.from({ length: count }, (_, i) => ({ from: i * 200, to: i * 200 + 100, r: i, g: 0, b: 0 }));
+
+  it("does nothing to any of the lights where one of them can take no more", () => {
+    const painted: Painted = { a: lines(32), b: lines(31) };
+    expect(colourLights(painted, ["desk", "hall"], RED)).toBeNull();
+    expect(dimLights(painted, ["desk", "hall"], 50, RED)).toBeNull();
+    // The gaps of a light that is dimmed are stretches of their own.
+    expect(dimLights({ a: lines(20) }, ["a"], 50, BLUE)).toBeNull();
+    expect(colourLights(painted, ["desk"], RED)).toMatchObject({ desk: whole(RED) });
+  });
+
+  it("says so too where a stretch would come apart in two", () => {
+    expect(likeTheOthers({ a: lines(32) }, ["a"], { from: 20, to: 40 })).toBeNull();
+    expect(likeTheOthers({ a: lines(32) }, ["a"], { from: 0, to: 100 })!.a).toHaveLength(31);
+  });
 });
 
 it("gives back the colour of all, and says nothing is painted once none is left", () => {

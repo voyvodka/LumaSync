@@ -1057,6 +1057,22 @@ it was left for the session.
   as nothing else has come (`useSolidColorDraft`, so it stands on the Lights page as well); both have the place of the
   line under the name, so nothing moves. In a film or an effect the colours are kept and not seen: the wheel's place
   says so and leads to Solid, with the kind alone, which brings them back.
+- *A stretch of it* is chosen on a bar in the dock's card (`LightBar`, `model/lightParts.ts`), and the wheel, the
+  brightness and the way back are then for that stretch. The bar is the strip laid out straight, first LED on the wire
+  to last with its sides named from the layout, so it serves one that stands hidden or has no place in the room. A
+  strip begun in the middle of a side has that side at both ends. A lamp with several colours has its zones instead,
+  chosen whole. Without a layout there is no bar: nobody has said where the strip ends, and a stretch would not be
+  shown. The choice is the page's alone and is never sent; the next light that is picked is whole again.
+- *The same strip stands out as a band in the room* (`StripBand`, `model/stripBand.ts`), a hand outside its screen or
+  along its run, before whatever stands there. It is an SVG over the canvas, not a part of the scene: as wide at every
+  zoom, in no pass of the drawing, and in a chunk of its own. The view only says after each frame where a point of the
+  room is on screen (`onProject`). Both work by one hand (`useStretchHand`), and the band has no keys, since the bar has.
+  A drag round the screen stops at the first LED and the last, for a stretch has one start, and stays there until the
+  pointer is back on that side. At the corner where both ends lie the first movement says which is meant. A painting
+  holds so many stretches (`PAINT_LIMITS`): one too many is not made for any light, and the list says so. LEDs left
+  over past the layout are in neither the bar nor the band. Picked with its band, a
+  strip is turned to: the camera goes round to before its screen or its wall (`stripFaces`), a little to the side it
+  came from, and no closer than all of it fits. One wound round a pole has the bar alone.
 - *A strip with no place in the room* gets one by its port (`withStripForPort`), as it would when it is added, and Edit
   opens on it. The room knows a strip by its port alone, so a WLED device and a light of another brand have no such
   button.

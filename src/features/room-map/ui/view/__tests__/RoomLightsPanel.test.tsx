@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListedLight, LightGroupId } from "../../../model/lightList";
 import { lightNow } from "../../dock/__tests__/renderCard";
 import { RoomLightsPanel, type RoomLightsPanelProps } from "../RoomLightsPanel";
+import { useLightPaint } from "../useLightPaint";
 import type { LightControls } from "../useLightControls";
 
 vi.mock("react-i18next", () => ({
@@ -13,7 +14,7 @@ vi.mock("react-i18next", () => ({
 
 const listed = (id: string, name: string, group: LightGroupId = "hue", over: Partial<ListedLight> = {}): ListedLight => ({
   id,
-  light: { id, kind: group === "hue" ? "hue" : "usb", name, zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null, paintKey: null },
+  light: { id, kind: group === "hue" ? "hue" : "usb", name, zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null, zones: 1, paintKey: null },
   paintKey: group === "hue" ? `hue:${id}` : id,
   lightId: group === "hue" ? "hue" : id,
   group,
@@ -34,11 +35,14 @@ function open(lights: readonly ListedLight[], over: Partial<RoomLightsPanelProps
   function Harness() {
     const [picked, setPicked] = useState<readonly string[]>([]);
     [ids, set] = [picked, setPicked];
+    const chosen = lights.filter(({ id }) => picked.includes(id));
+    const paints = useLightPaint(chosen);
     return (
       <RoomLightsPanel
         id="list"
         listed={lights}
-        picked={lights.filter(({ id }) => picked.includes(id))}
+        picked={chosen}
+        paints={paints}
         isAll={picked.length === 0}
         colour="#ffcc88"
         controlsOf={() => controls()}
@@ -55,7 +59,8 @@ function open(lights: readonly ListedLight[], over: Partial<RoomLightsPanelProps
 }
 /** As it stands when it is opened by a key. */
 function FocusHarness({ picked }: { picked: readonly string[] }) {
-  return <RoomLightsPanel id="list" listed={FEW} picked={FEW.filter(({ id }) => picked.includes(id))} isAll={picked.length === 0} colour={null} controlsOf={() => controls()} onPick={() => {}} onPickAll={() => {}} onHint={() => {}} takesFocus onClose={() => {}} />;
+  const chosen = FEW.filter(({ id }) => picked.includes(id));
+  return <RoomLightsPanel id="list" listed={FEW} picked={chosen} paints={useLightPaint(chosen)} isAll={picked.length === 0} colour={null} controlsOf={() => controls()} onPick={() => {}} onPickAll={() => {}} onHint={() => {}} takesFocus onClose={() => {}} />;
 }
 const row = (name: string | RegExp) => screen.getByRole("button", { name });
 const rows = () => screen.getAllByRole("button").flatMap((button) => button.dataset.row ?? []);

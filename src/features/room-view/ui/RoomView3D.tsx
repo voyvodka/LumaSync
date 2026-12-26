@@ -244,6 +244,8 @@ interface RoomView extends RoomDropTarget {
   close(): void;
 }
 
+export type Project = (at: { x: number; y: number; z: number }) => { x: number; y: number };
+
 /** A press on the view's corner controls, or an arrow key that turns the room; `seq` makes the same press twice two commands. */
 export interface CameraCommand {
   kind: "in" | "out" | "reset" | "left" | "right" | "up" | "down";
@@ -331,6 +333,10 @@ const DAMPING = 0.05;
 /** A frame after a rest is not a long one. */
 const MAX_DAMPED_MS = 200;
 const TURN = Math.PI / 12;
+/** How far beside straight ahead a faced strip is seen from at most, how high from, and what is left round it. */
+const FACED_ASIDE = 0.45;
+const FACED_POLAR = 1.05;
+const FACED_ROOM_M = 0.6;
 /** A zone's grip is a 10 px mark taken anywhere within a 32 px target. */
 const GRIP_HIT_PX = 16;
 
@@ -556,6 +562,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       shapes?.drawOver(renderer, !(above && calm));
       disposeReplaced();
       handlers.spot()?.(spotOf(selected));
+      handlers.project()?.(project);
       const arrived = above && calm && !turning;
       if (arrived) sessionAbove = { target: orbit.target.clone(), share: camera.zoom / wholeRoom, room: shownRoom };
       handlers.frame()?.(arrived ? frameNow() : null);
@@ -568,6 +575,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (watch) timeFrame(now);
       if (isLive) timeLive(began);
       isLive = false;
+    };
+    const projected = new Vector3();
+    const project: Project = ({ x, y, z }) => {
+      projected.set(x, y, z).project(camera);
+      return { x: ((projected.x + 1) / 2) * host.clientWidth, y: ((1 - projected.y) / 2) * host.clientHeight };
     };
     /** Where a light, a picture or a screen stands on screen; null for anything else, and for one in the hand. */
     const spotOf = (objectId: string | null) => {
@@ -840,7 +852,19 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       // On the light itself: stopping short of it, toward the room's middle, centred the view on neither.
       const target = new Vector3(item.centre.x, item.centre.y, item.centre.z);
       const position = camera.position.clone().add(target.clone().sub(orbit.target));
-      const zoom = Math.min(Math.max(home.zoom * DOLLY_ZOOM, camera.zoom), orbit.maxZoom);
+      let zoom = Math.min(Math.max(home.zoom * DOLLY_ZOOM, camera.zoom), orbit.maxZoom);
+      const faces = handlers.faces(item.id);
+      if (faces !== null) {
+        // Round to before it, a little to the side it was seen from, and no closer than all of it fits.
+        const seen = new Spherical().setFromVector3(position.clone().sub(target));
+        const aside = Math.atan2(Math.sin(seen.theta - faces), Math.cos(seen.theta - faces));
+        seen.theta = faces + clamp(aside, -FACED_ASIDE, FACED_ASIDE);
+        seen.phi = Math.max(seen.phi, FACED_POLAR);
+        position.setFromSpherical(seen).add(target);
+        const [wide, high] = [host.clientWidth - leftInset, host.clientHeight - bottomInset - topInset];
+        const fits = Math.min(wide / (2 * Math.hypot(item.half[0], item.half[2]) + FACED_ROOM_M), high / (2 * item.half[1] + FACED_ROOM_M));
+        if (host.clientHeight > 0) zoom = clamp((fits * (camera.top - camera.bottom)) / host.clientHeight, orbit.minZoom, zoom);
+      }
       moveCamera({ zoom, target, position }, DOLLY_MS, easeOutExpo);
     };
 
@@ -2607,6 +2631,10 @@ interface Handlers {
   spot: () => ((spot: StandingSpot | null) => void) | undefined;
   /** Told where the plan lies after each frame from above, and null while the view is on its way there or back. */
   frame: () => ((frame: AboveFrame | null) => void) | undefined;
+  /** After each frame: where a point of the room is on screen, in the view's own px. */
+  project: () => ((project: Project) => void) | undefined;
+  /** Which side to look at it from as it is picked, in radians round the room; null leaves the camera's own. */
+  faces: (objectId: string) => number | null;
   /** What the marks drawn over the view from above answer a press with. */
   aim: () => ((at: PlanPoint, pxPerMetre: number) => Aimed | null) | undefined;
   /** What is dragged from above beside the pieces. */
@@ -2636,6 +2664,8 @@ const IDLE: Handlers = {
   locked: () => false,
   spot: () => undefined,
   frame: () => undefined,
+  project: () => undefined,
+  faces: () => null,
   aim: () => undefined,
   ground: () => undefined,
   movable: () => false,
@@ -2785,6 +2815,10 @@ export interface RoomView3DProps {
   dropRef?: MutableRefObject<RoomDropTarget | null>;
   /** After each frame drawn: where the selected light or screen stands, null for any other selection. */
   onSpot?: (spot: StandingSpot | null) => void;
+  /** After each frame drawn: where any point of the room is on screen, in the view's own px, for what is drawn over it. */
+  onProject?: (project: Project) => void;
+  /** Which side the camera goes round to as this is picked, in radians from the plan's foot; null where it only comes closer. */
+  facesOf?: (objectId: string) => number | null;
   /** Changed with a room it should become piece by piece, as a template does. */
   morphKey?: number;
   /** `config` is a template tried in the room's place: seen whole, and the room as before once it is back. */
@@ -2848,6 +2882,8 @@ export default function RoomView3D(props: RoomView3DProps) {
       locked: () => latest.current.selectedLocked === true,
       spot: () => latest.current.onSpot,
       frame: () => latest.current.onFrame,
+      project: () => latest.current.onProject,
+      faces: (objectId) => latest.current.facesOf?.(objectId) ?? null,
       aim: () => latest.current.onAim,
       ground: () => latest.current.ground,
       movable: (objectId) => latest.current.canCarry?.(objectId) ?? false,

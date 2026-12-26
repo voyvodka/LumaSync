@@ -17,8 +17,9 @@ import { LampGlyph } from "../objects/LampGlyph";
 import { AllLightsGlyph } from "./AllLightsGlyph";
 import styles from "./RoomLightsPanel.module.css";
 import { LightPaintControls } from "./LightPaintControls";
+import { reachName } from "./reachName";
 import type { LightControls } from "./useLightControls";
-import { type LightPaint, useLightPaint } from "./useLightPaint";
+import type { LightPaint } from "./useLightPaint";
 
 const NARROW = "(width < 1000px) or (height < 720px)";
 const BOTTOM_PX = DOCK_BOTTOM_PX + DOCK_HEIGHT_PX + 8;
@@ -36,6 +37,7 @@ export interface RoomLightsPanelProps {
   /** What the lights glow in now; null while they are off. */
   colour: string | null;
   controlsOf: (one: ListedLight) => LightControls;
+  paints: LightPaint;
   /** `additive`: one more of them, or one less. */
   onPick: (id: string, additive: boolean) => void;
   onPickAll: (ids: readonly string[]) => void;
@@ -50,7 +52,7 @@ export interface RoomLightsPanelProps {
  * The room's lights in a list beside it, and under the list the colour of what is picked and what can be done with it. It is no
  * popover: a press in the room picks a light and leaves it open. In a small window the two take turns in one place.
  */
-export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, controlsOf, onPick, onPickAll, onHint, takesFocus = false, onClose }: RoomLightsPanelProps) {
+export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, controlsOf, paints, onPick, onPickAll, onHint, takesFocus = false, onClose }: RoomLightsPanelProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const isNarrow = useMediaQuery(NARROW);
@@ -61,8 +63,6 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
   const isPicked = useMemo(() => new Set(picked.map((one) => one.id)), [picked]);
   const only = picked.length === 1 ? picked[0]! : null;
   const ticks = picked.length > 1;
-
-  const paints = useLightPaint(picked);
 
   const onlyId = only?.id ?? null;
   const [page, setPage] = useState<"list" | "one">("list");
@@ -121,6 +121,7 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
     event.preventDefault();
     event.stopPropagation();
     if (query !== "" && shown !== "one") setQuery("");
+    else if (paints.along?.chosen) paints.along.onChoose(null);
     else if (picked.length > 0) {
       byKeys.current = shown === "one";
       onPickAll([]);
@@ -302,6 +303,7 @@ function Picked({ only, count, total, controls, paints, back }: { only: ListedLi
   const { t } = useTranslation();
   const lights = (n: number) => t("roomMap:view.lightCount", { count: n });
   const { blink = null, turn = null } = controls ?? {};
+  const { along } = paints;
   const focus = useKeptFocus<HTMLDivElement>(`${paints.takeBack?.label}:${paints.elsewhere !== null}`);
   const line = only ? (only.word ? t(only.word) : (turn?.hint ?? null)) : count === 0 ? lights(total) : null;
   return (
@@ -309,7 +311,10 @@ function Picked({ only, count, total, controls, paints, back }: { only: ListedLi
       <div className={styles.controls}>
         {back}
         <span className={styles.who}>
-          <span className={styles.title}>{only ? only.light.name : count > 0 ? lights(count) : t("roomMap:view.list.all")}</span>
+          <span className={styles.heading} data-testid="list-heading">
+            <span className={styles.title}>{only ? only.light.name : count > 0 ? lights(count) : t("roomMap:view.list.all")}</span>
+            {along?.chosen && <span className={styles.reach}>{` · ${reachName(along.parts, along.chosen, t)}`}</span>}
+          </span>
           {paints.takeBack ? (
             <button type="button" className={cx(styles.line, styles.takeBack)} onClick={paints.takeBack.onPress} data-testid="list-take-back">
               {t(paints.takeBack.label)}
@@ -336,6 +341,11 @@ function Picked({ only, count, total, controls, paints, back }: { only: ListedLi
       {blink?.failure && (
         <p className={styles.why} role="status">
           {blink.failure}
+        </p>
+      )}
+      {paints.isFull && (
+        <p className={styles.why} role="status" data-testid="list-full">
+          {t("roomMap:view.list.full")}
         </p>
       )}
       <LightPaintControls paints={paints} />

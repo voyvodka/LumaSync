@@ -30,6 +30,7 @@ export interface ViewLightCardProps {
   /** The list is open, and has them under it. */
   controlsAreBeside: boolean;
   back: ReactNode;
+  bar?: ReactNode;
   onEdit?: () => void;
   onPlace?: () => void;
   /** A house light's own action: the shown area's Hue lights, one of which takes its place. */
@@ -38,7 +39,7 @@ export interface ViewLightCardProps {
 
 /** One light, picked in the room or in the list, in the editor's own card: what it is and how it stands, what can be
  *  done with it, and the way to its place in Edit. */
-export function ViewLightCard({ light, now, level, controls, controlsAreBeside, back, onEdit, onPlace, drive }: ViewLightCardProps) {
+export function ViewLightCard({ light, now, level, controls, controlsAreBeside, back, bar, onEdit, onPlace, drive }: ViewLightCardProps) {
   const { t } = useTranslation();
   const facts = useViewLightFacts()(light);
   const blink = controlsAreBeside ? null : (controls?.blink ?? null);
@@ -76,7 +77,7 @@ export function ViewLightCard({ light, now, level, controls, controlsAreBeside, 
   return (
     <div className={parts.bar}>
       {back}
-      <div className={styles.who}>
+      <div className={styles.who} data-with-bar={bar ? "" : undefined}>
         <Identity
           card={{
             mark:
@@ -96,6 +97,7 @@ export function ViewLightCard({ light, now, level, controls, controlsAreBeside, 
           }}
         />
       </div>
+      {bar}
       {blink?.failure && (
         <p className={styles.why} role="status">
           {blink.failure}
