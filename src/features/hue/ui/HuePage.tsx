@@ -20,6 +20,7 @@ import { HUE_ONBOARDING_TRANSPORT_CODES } from "@/features/hue/model/onboardingS
 import { useHueAreaEditor } from "@/features/hue/state/useHueAreaEditor";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { HueChannels } from "@/features/hue/ui/HueChannels";
+import { useLampLooks } from "@/features/light-area/state/useLampLooks";
 import type { LightView } from "@/features/lights/model/lightState";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
@@ -120,6 +121,7 @@ export function HuePage({
 
   const { state, isRestarting, failed: restartFailed, restart } = useHueRestart(derivedState, light, onRestartHue, hue.refreshRuntimeStatus);
   const isStreaming = runtimeStatus?.state === "Running";
+  const lampLooks = useLampLooks(selectedAreaId ?? undefined, hue.areaChannels, isActive && isStreaming);
 
   const areaChoice = useHueAreaChoice(hue, state !== null && HUE_STATE_VIEW[state].area === "change");
   const isChoosing = state === "areaSelect";
@@ -247,6 +249,7 @@ export function HuePage({
 
         {selectedAreaId && credentialState === "valid" && !isEditing ? (
           <HueChannels
+            lampLooks={lampLooks}
             channels={hue.areaChannels}
             isLoading={hue.isLoadingChannels}
             channelsStatus={hue.channelsStatus}

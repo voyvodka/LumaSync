@@ -154,9 +154,14 @@ export default {
       answerNotKept: "Your answer could not be saved. Nothing changed.",
     },
   },
+  look: {
+    title: "Takes its colour from",
+    hint: "The picked lamp takes its colour from the bright part of the picture. Set where it stands in the room.",
+    drawing: "{{name}} takes its colour from the bright part of the picture",
+    byHand: "Set by hand",
+  },
   channelMap: {
     title: "Hue channels",
-    hint: "The bridge's lights for this area. Position them on the room map.",
     channelRowAriaLabel: "Channel {{index}}",
     openRoomMap: "Open room map",
     loading: "Loading channels…",
@@ -344,7 +349,6 @@ export default {
   row: {
     bridge: "Bridge",
     area: "Area",
-    channels: "Channels",
     address: "Address",
     offBehavior: "When off",
   },

@@ -157,9 +157,14 @@ const hue: AddedCatalogue<typeof enHue> = {
       answerNotKept: "Die Antwort ließ sich nicht speichern. Es wurde nichts geändert.",
     },
   },
+  look: {
+    title: "Farbe kommt von",
+    hint: "Die gewählte Lampe nimmt ihre Farbe aus dem hellen Teil des Bildes. Wo sie steht, wird im Raum festgelegt.",
+    drawing: "{{name}} nimmt die Farbe aus dem hellen Teil des Bildes",
+    byHand: "Von Hand eingestellt",
+  },
   channelMap: {
     title: "Hue-Kanäle",
-    hint: "Die Lampen der Bridge in diesem Bereich. Im Raumplan lassen sie sich platzieren.",
     channelRowAriaLabel: "Kanal {{index}}",
     openRoomMap: "Raumplan öffnen",
     loading: "Kanäle werden geladen…",
@@ -347,7 +352,6 @@ const hue: AddedCatalogue<typeof enHue> = {
   row: {
     bridge: "Bridge",
     area: "Bereich",
-    channels: "Kanäle",
     address: "Adresse",
     offBehavior: "Beim Ausschalten",
   },

@@ -157,9 +157,14 @@ const hue: Catalogue<typeof enHue> = {
       answerNotKept: "Cevabın kaydedilemedi. Hiçbir şey değişmedi.",
     },
   },
+  look: {
+    title: "Rengini aldığı yer",
+    hint: "Seçili lamba rengini resmin aydınlık yerinden alır. Nerede durduğunu odadan ayarla.",
+    drawing: "{{name}} rengini resmin aydınlık yerinden alır",
+    byHand: "Elle ayarlandı",
+  },
   channelMap: {
     title: "Hue kanalları",
-    hint: "Bu alanda Hue Bridge'in bildirdiği ışıklar. Konumlarını oda haritasından ver.",
     channelRowAriaLabel: "Kanal {{index}}",
     openRoomMap: "Oda haritasını aç",
     loading: "Kanallar yükleniyor…",
@@ -346,7 +351,6 @@ const hue: Catalogue<typeof enHue> = {
   row: {
     bridge: "Bridge",
     area: "Alan",
-    channels: "Kanallar",
     address: "Adres",
     offBehavior: "Kapatınca",
   },

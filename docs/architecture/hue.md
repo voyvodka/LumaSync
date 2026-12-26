@@ -6,7 +6,8 @@ protocol limits rather than preferences — changing them breaks the stream rath
 Implementation lives in `src-tauri/src/commands/hue/`, the contract in
 `src/shared/contracts/hue.ts`, and the frontend state in `src/features/hue/`.
 Its `ui/` holds the bridge page the Devices rail opens (`HuePage.tsx`), and
-`HueChannels.tsx` lists the area's channels and owns the bridge sync. Neither places a
+`HueChannels.tsx` lists the area's lamps, draws which part of the picture the picked one takes its colour from
+(`features/light-area/`), and owns the bridge sync. Neither places a
 channel; that is the room map's. The one exception is the nine spots of an area being edited ("Areas are
 changed from here").
 
