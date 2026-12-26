@@ -32,6 +32,8 @@ export interface LightPaint {
     onKelvin: (kelvin: number) => void;
     onLevel: (percent: number) => void;
   } | null;
+  /** The colour of all, which what is not painted has. */
+  everybody: PaintLook;
   /** The one light that is picked, end to end, and the stretch of it that is meant; null where it has one colour alone. */
   along: {
     parts: LightParts;
@@ -97,6 +99,7 @@ export function useLightPaint(picked: readonly ListedLight[]): LightPaint {
       isOn && parts && only && keys.length === 1
         ? { parts, own: painted?.[keys[0]!] ?? [], chosen: reach ?? null, onChoose: (next) => setChosen(next && { of: only.id, reach: next }) }
         : null,
+    everybody,
     without: isOn ? picked.filter(({ paintKey }) => paintKey === null) : [],
     takeBack: takeBack(),
   };

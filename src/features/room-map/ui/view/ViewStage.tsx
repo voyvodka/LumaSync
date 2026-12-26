@@ -17,6 +17,7 @@ import { driveDecorWithHue } from "../../model/decorLight";
 import { listLights } from "../../model/lightList";
 import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "../../model/objectId";
 import type { RoomAwareStatus } from "../../model/roomAware";
+import { stripFaces } from "../../model/stripFaces";
 import { buildViewLights, resolveViewSelection } from "../../model/viewLights";
 import { useCameraCommand } from "../../state/useCameraCommand";
 import { useHoverChip } from "../../state/useHoverChip";
@@ -33,6 +34,7 @@ import { CornerControls } from "../CornerControls";
 import { LIGHTS_PANEL_INSET_PX, ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
 import { RoomNotice } from "../RoomNotice";
 import { HoverChip } from "./HoverChip";
+import { createRoomSight } from "./roomSight";
 import { RoomViewDock } from "./RoomViewDock";
 import { useLightControls } from "./useLightControls";
 import { useLightPaint } from "./useLightPaint";
@@ -41,6 +43,7 @@ import { useLightPaint } from "./useLightPaint";
 const loadPanel = () => import("./RoomLightsPanel");
 const RoomLightsPanel = lazy(() => loadPanel().then((m) => ({ default: m.RoomLightsPanel })));
 
+const StripBand = lazy(() => import("./StripBand").then((m) => ({ default: m.StripBand })));
 const LightBar = lazy(() => import("./LightBar").then((m) => ({ default: m.LightBar })));
 
 /** Kept for the session, and closed again at the next start. */
@@ -110,9 +113,14 @@ export function ViewStage({
     () => listLights({ lights, strips: scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf }, t),
     [lights, scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf, t],
   );
+  const [listOpen, setListOpen] = useState(listWasOpen);
   const { picked, pick, pickAll } = useLightPick({ listed, shownId: viewSelectedId, selectedId, select });
   const only = picked.length === 1 ? picked[0]! : null;
   const paints = useLightPaint(picked);
+  // Its colours are chosen beside the room, so the bar and the band are there with the list.
+  const along = listOpen ? paints.along : null;
+  const banded = (along && only && scopedConfig.usbStrips.find(({ stripId }) => usbStripObjectId(stripId) === only.id)) || null;
+  const [sight] = useState(createRoomSight);
   const inRoom = useMemo(() => picked.flatMap(({ id, group }) => (group === "apart" ? [] : [id])), [picked]);
   // Marked together, and nothing here carries them.
   const together = useMemo(() => (inRoom.length > 1 ? new Map(inRoom.map((id) => [id, false])) : null), [inRoom]);
@@ -137,7 +145,6 @@ export function ViewStage({
   const hoveredRow = listed.find(({ id }) => id === hovered?.id);
   const hoveredNow = hoveredRow?.now ?? null;
 
-  const [listOpen, setListOpen] = useState(listWasOpen);
   const [hintedId, setHintedId] = useState<string | null>(null);
   const listId = useId();
   const listButton = useRef<HTMLButtonElement | null>(null);
@@ -200,7 +207,7 @@ export function ViewStage({
     if (event.key !== "Escape" || event.target !== event.currentTarget || (picked.length === 0 && viewSelectedId === null)) return;
     event.preventDefault();
     // A stretch of a light goes before the light.
-    if (listOpen && paints.along?.chosen) paints.along.onChoose(null);
+    if (along?.chosen) along.onChoose(null);
     else pickAll([]);
   };
 
@@ -223,9 +230,16 @@ export function ViewStage({
         live={live}
         onPick={handlePick}
         onHover={handleHover}
+        onProject={sight.show}
+        facesOf={(objectId) => (banded && objectId === only?.id ? stripFaces(scopedConfig, banded) : null)}
         onFail={onFail}
         morphKey={doc.roomSeq}
       />
+      {banded && along && (
+        <Suspense fallback={null}>
+          <StripBand key={banded.stripId} config={scopedConfig} strips={doc.savedStrips} strip={banded} along={along} all={paints.everybody} sight={sight} />
+        </Suspense>
+      )}
       {hovered && (
         <HoverChip
           chipRef={chipRef}
@@ -282,8 +296,7 @@ export function ViewStage({
         list={{ open: listOpen, id: listId, buttonRef: listButton, onReach: () => void loadPanel(), onToggle: toggleList }}
         channels={doc.visibleHueChannels}
         names={names}
-        // Its colours are chosen beside the room, so it is there with the list.
-        bar={listOpen && only && paints.along ? <Suspense fallback={null}><LightBar along={paints.along} all={paints.all} background={paints.backgroundOf(only)?.css ?? null} /></Suspense> : null}
+        bar={along && only ? <Suspense fallback={null}><LightBar along={along} all={paints.all} background={paints.backgroundOf(only)?.css ?? null} /></Suspense> : null}
         onBack={() => pickAll([])}
         onEdit={only?.group === "apart" ? undefined : onEdit}
         onPlace={port === null ? undefined : place}
