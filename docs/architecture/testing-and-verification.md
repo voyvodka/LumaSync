@@ -168,7 +168,7 @@ machine was quiet. Measuring one kind of wait after the other, while a build ran
 against 29 for two waits that are the same.
 
 The `Load report` job (`perf.yml`) does this on the three systems: for a pull request with the label
-`perf` against its base, and every Monday for `main` against the week before. It turns red only at
+`perf` against its base, once it is no draft, and every Monday for `main` against the week before. It turns red only at
 twice the time on a quiet runner, uploads the numbers, and is no required check: a shared runner is
 noise, and people learn to press "again".
 

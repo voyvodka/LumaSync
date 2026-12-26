@@ -19,8 +19,10 @@ use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
     FirmwareProfile, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
 };
+use crate::commands::runtime_telemetry::read_runtime_telemetry;
 use crate::models::led_strips::{LedStrip, StripHardware, StripTransport};
 use crate::models::strip_tape::StripTape;
+use crate::test_wait::wait_until;
 
 #[derive(Default)]
 struct Recorder {
@@ -466,7 +468,7 @@ fn a_strip_without_a_layout_beside_one_with_takes_one_colour_and_changes_nothing
         let steps: u32 = shows(&b).iter().map(|byte| u32::from(*byte)).sum();
         assert!((1..=5100).contains(&steps), "{steps}");
     }
-    // Saved first, it is the one the mode is for, and the mode has no layout.
+    // Saved first, it still leaves the mode to the one that is laid out.
     for mode in [red(30), ambilight(30)] {
         let [alone, _] = first_on(a_alone(mode.clone()));
         let mut bare = saved_strip("b", "COM-B", 20, None);
@@ -479,14 +481,11 @@ fn a_strip_without_a_layout_beside_one_with_takes_one_colour_and_changes_nothing
         );
         assert_eq!(
             strips.primary(),
-            Some(&UsbOutputPlan::Serial("COM-B".into()))
+            Some(&UsbOutputPlan::Serial("COM-A".into()))
         );
         let [a, b] = first_on(ApplyRequest {
             strips,
-            ..ApplyRequest::unconnected(LightingModeConfig {
-                led_calibration: None,
-                ..mode
-            })
+            ..ApplyRequest::unconnected(mode)
         });
         assert_eq!(a, alone, "it shows the picture");
         assert_eq!(b.expect("it is lit").len(), frame_len(300));
@@ -498,6 +497,46 @@ fn a_strip_without_a_layout_beside_one_with_takes_one_colour_and_changes_nothing
     };
     let [a, b] = first_on(test);
     assert!(a.is_some() && b.is_none());
+}
+
+/// "Shorten the strip" was said of 300 LEDs nobody has: the length of such a strip is only assumed.
+#[test]
+fn the_link_is_told_of_strips_that_were_counted_alone() {
+    let _guard = worker_test_guard();
+    let link = |layouts: [Option<u16>; 2]| {
+        let (mut owner, _, _) = two_strips();
+        let strips = [("a", "COM-A"), ("b", "COM-B")]
+            .into_iter()
+            .zip(layouts)
+            .map(|((id, port), leds)| {
+                let mut strip = saved_strip(id, port, leds.unwrap_or(20), None);
+                strip.layout = strip.layout.filter(|_| leds.is_some());
+                strip
+            })
+            .collect::<Vec<_>>();
+        let ports = ["COM-A", "COM-B"].map(|port| UsbOutputPlan::Serial(port.into()));
+        let mode = LightingModeConfig {
+            led_calibration: layouts[0].map(calibration),
+            ..ambilight(30)
+        };
+        let request = ApplyRequest {
+            strips: resolve_strips(&strips, ports.into()),
+            ..ApplyRequest::unconnected(mode)
+        };
+        let telemetry = request.telemetry.clone();
+        assert_eq!(
+            apply_mode_change(&mut owner, request).status.code,
+            "AMBILIGHT_MODE_STARTED"
+        );
+        let told = || read_runtime_telemetry(&telemetry).unwrap();
+        wait_until("the run told of itself", || told().capture_target_fps > 0.0);
+        stop(&mut owner);
+        told().link_max_fps
+    };
+    let counted = link([Some(30), Some(30)]);
+    assert!(counted > 0.0);
+    assert_eq!(link([Some(30), None]), counted, "beside one that was");
+    assert_eq!(link([None, None]), 0.0, "none at all");
 }
 
 /// Every kind, after a run on both: the strip that is switched off by then is painted black by its own

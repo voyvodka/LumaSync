@@ -43,6 +43,9 @@
   /* The page on view is in the flow, so the row knows how wide it is; the one leaving floats. */
   .swap > span:not([aria-hidden]) { position: relative; inset: 0; height: 100%; padding: 0 var(--page-inset); }
 
+  /* Holds the row's controls together for the keyboard, and takes no part in the layout. */
+  .kept { display: contents; }
+
   /* A short typed value in a row: an address, a port. */
   .input {
     width: 150px;

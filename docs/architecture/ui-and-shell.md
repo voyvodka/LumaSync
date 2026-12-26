@@ -1118,7 +1118,7 @@ inside another branch's binary that way.
 | `led-twin-overlay-*` | `get_shell_state` (the language at boot); `subscribe_twin_frames` (its layout and frames, `useTwinFeed`) |
 | `led-preview-scene-*` | `get_shell_state` (the language at boot); `get_preview_session` (the scene the session names, `usePreviewSession`); `stop_preview_scene` (a press on it, `sceneWayOut.ts`) |
 | `calibration-overlay-*` | none |
-| no window | `request_notification_permission` — registered, but nothing in the frontend calls it. `get_hue_stream_status` — read by the health monitor in Rust; its test grants it. The bare mode and Hue commands the lighting transaction replaced ([`lighting-transaction.md`](lighting-transaction.md)) are no longer registered at all |
+| no window | `request_notification_permission` — registered, but nothing in the frontend calls it. The bare mode and Hue commands the lighting transaction replaced ([`lighting-transaction.md`](lighting-transaction.md)) are no longer registered at all |
 
 Starting a picture and shaping it are the bar's alone. Stopping one is given to every window that shows
 one — the bar, the picture itself and the main window, whose card names it — and `open_preview`,

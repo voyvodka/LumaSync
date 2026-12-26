@@ -165,11 +165,12 @@ driven as it always was). A saved strip that is off is left out as `Disabled` be
 when it is the only one there: it used to be lit then, since a mode went to the earliest output whatever its
 switch said. One that matches no connected output is left out as
 `NotConnected`, and a second one on a port already taken as `DuplicateTransport`. The mode is for
-one of them (`payload_index`): the saved primary — the first enabled saved strip, the one every
-setting with no strip named applies to — when it is connected, else the earliest connected of those that are on, so a
-setup whose primary is unplugged still lights the strip that is there — with that strip's own layout,
-profile, chip and colour order (`stand_in`, stamped by `stamp_stand_in` ahead of every hydration). One that is laid out
-goes before one that is not. A stand-in with no layout is marked (`unplaced`), and the saved one is not read for it: that is
+one of them (`payload_index`), and so are the preview, a scene and a test that names no light: the saved primary — the
+first enabled saved strip, the one every setting with no strip named applies to — when it is connected and laid out,
+else the earliest connected of those that are on and laid out, so a setup whose primary is unplugged still lights the
+strip that is there, and one whose primary has no layout still has a picture to preview. With no layout on any it is the
+primary, or the earliest, and the preview says that the strip has no LEDs set up. Another strip takes the mode with its
+own layout, profile, chip and colour order (`stand_in`, stamped by `stamp_stand_in` ahead of every hydration). A stand-in with no layout is marked (`unplaced`), and the saved one is not read for it: that is
 the primary's, and it would be written at the primary's length. `primary()` is that strip's output. Before, the earliest connected took the mode whatever was saved, and with two
 connected the first port in could be sent the other strip's layout. Every mode also drives the
 strips saved beside it, on a cable or on a WLED device alike, laid out or not (`fan_out`); a connected port

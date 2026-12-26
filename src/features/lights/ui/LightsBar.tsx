@@ -6,6 +6,7 @@ import { useLightingActions, useLightingControlState, type LightingControlState 
 import { usePreference } from "@/features/persistence/preferences";
 import { LIGHT_STATE } from "@/shared/contracts/lights";
 import { cx } from "@/shared/lib/cx";
+import { useKeptFocus } from "@/shared/lib/useKeptFocus";
 import { IconChevronDown } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
@@ -16,7 +17,6 @@ import { hasOwnLight, isInTrouble, lightName, lightSwitch, type Light } from "..
 import { useLights, useOpenLight } from "../state/lights";
 import styles from "./LightsBar.module.css";
 import { LiveStats } from "./LiveStats";
-import { useKeptFocus } from "./useKeptFocus";
 
 /** One more and their names no longer fit beside each other at the compact window's width. */
 const MAX_SIDE_BY_SIDE = 2;

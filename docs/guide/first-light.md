@@ -23,7 +23,7 @@ Hue skips this step. For a strip LED setup opens by itself; until it is done the
 2. Check the picture against your screen. The amber line starts at the first LED and shows which way the light runs. Point at
    an edge to change its number.
 3. Press **Test on strip**: green is the first LED, white runs along the strip and blue marks the corners.
-4. Press **Save**. The light comes on and follows your screen.
+4. Press **Save**. The strip follows your screen.
 
 ## 3. Turn it on
 

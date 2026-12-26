@@ -1504,7 +1504,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     }
 
     fn settle(&self, change: impl FnOnce(&mut LightingIntent)) {
-        self.state.outputs.settle_mode(self.ticket, change);
+        let shares = self.kind.shares_a_ticket();
+        self.state.outputs.settle_mode(self.ticket, shares, change);
     }
 
     /// What was asked for did not run: the intent follows what does, so a
@@ -1838,7 +1839,8 @@ async fn run_transaction<R: Runtime>(
     }
     match transaction.reconcile().await {
         Ok(ending) => {
-            if !matches!(ending, Ending::Superseded) {
+            // On a shared ticket the choice made over an app's light has its own turn to come.
+            if !matches!(ending, Ending::Superseded) && !transaction.kind.shares_a_ticket() {
                 // Before the answer is published, which says what runs.
                 Box::pin(end_left_showing(app, ticket)).await;
             }
@@ -2038,17 +2040,12 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
     }
     let state = app.state::<LightingRuntimeState>();
 
-    // A mode chosen while away is what runs on return. One asked for from outside is refused then, and it is no
-    // choice that keeps the light of an app out.
-    let put_out = if request.by_hand && request.mode.is_some() && request.origin.is_choice() {
-        if !adjusts {
-            // Before the ticket: an answer of the rule for apps made until now is late from here on.
-            crate::app_light::hand_choice(app);
-        }
-        locked(&state.outputs.away).take()
-    } else {
-        None
-    };
+    // One asked for from outside is no choice that keeps the light of an app out.
+    let by_hand = request.by_hand && request.mode.is_some() && request.origin.is_choice();
+    if by_hand && !adjusts {
+        // Before the ticket: an answer of the rule for apps made until now is late from here on.
+        crate::app_light::hand_choice(app);
+    }
 
     let persisted = shell_state::persisted(app);
     let running = state.snapshot.read().mode;
@@ -2088,6 +2085,7 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
         first_launch,
         taken,
         carries_on,
+        put_out,
     } = outside.unwrap_or_else(|| {
         state
             .outputs
@@ -2426,9 +2424,9 @@ async fn take_out_local_output<R: Runtime>(
     let state = app.state::<LightingRuntimeState>();
     let running = state.snapshot.read();
     // `answer_boot_waits` takes that wait back below; the turn asks Hue itself, and sets its own.
-    let hue_to_join =
+    let hue_waits =
         running.mode.kind != LightingModeKind::Off && state.outputs.pending_retry_is_rejoin();
-    let Some((ticket, previous)) = state.outputs.admit_drop(&running, hue_to_join) else {
+    let Some(dropped) = state.outputs.admit_drop(&running, hue_waits) else {
         // A re-apply can meet the dead port first and take `usb` out itself; the reason comes here.
         let out_already = running.mode.kind != LightingModeKind::Off
             && state.outputs.intent().missing.contains(&OutputTarget::Usb)
@@ -2440,6 +2438,11 @@ async fn take_out_local_output<R: Runtime>(
         }
         return Ok(None);
     };
+    let Dropped {
+        ticket,
+        previous,
+        hue_to_join,
+    } = dropped;
     let intent = state.outputs.intent();
     let goes_on = !state.outputs.has_no_light(&intent);
     let rest = intent.targets;

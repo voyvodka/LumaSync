@@ -427,7 +427,7 @@ pub(crate) fn spawn_reconnect_monitor_with(
         // Sender thread has exited — check if this is an intentional stop and,
         // in the SAME lock acquisition, atomically claim the restart.
         //
-        // Why one lock block: the status poll (`get_hue_stream_status`) may
+        // Why one lock block: the status poll (`refresh_hue_stream_status`) may
         // have already flipped `state` to `Reconnecting` via
         // `register_transient_fault` to surface `TRANSIENT_RETRY_SCHEDULED` to
         // the UI — WITHOUT launching any restart. The old guard returned early
@@ -1099,7 +1099,7 @@ mod tests {
     }
 
     /// Race resolution (the v1.5.x stall fix): a status poll
-    /// (`get_hue_stream_status`) can win the race and call
+    /// (`refresh_hue_stream_status`) can win the race and call
     /// `register_transient_fault`, flipping the runtime to `Reconnecting` and
     /// clearing `active_stream`, BEFORE the monitor's next tick. The monitor
     /// must still be able to claim and drive the restart — it must NOT

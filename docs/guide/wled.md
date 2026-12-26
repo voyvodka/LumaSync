@@ -9,9 +9,10 @@ type, number of LEDs and data pin.
    WLED devices while the page is open.
 2. Press **Light it** beside your device. If it is not there, press **Not in the list?**, type its address and press
    **Search**. The address is on WLED's Info page, for example `192.168.1.42`.
-3. LED setup opens. The number of LEDs comes from the device: press **Place them**, then **Save**, and the light comes on.
+3. The light comes on in one colour and LED setup opens. The number of LEDs comes from the device: press **Place them**,
+   then **Save**.
 
-It runs beside your USB strips and Hue; set up its LEDs before you use it beside a USB strip. One WLED device runs at a time:
+It runs beside your USB strips and Hue. Until its LEDs are set up it is lit in one colour. One WLED device runs at a time:
 if another one is on, LumaSync asks before it is turned off; it stays in your list.
 
 Beside a USB strip the same colour can look a little different, since WLED may correct it once more.

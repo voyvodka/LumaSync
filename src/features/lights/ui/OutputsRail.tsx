@@ -8,6 +8,7 @@ import type { RoomAwareStatus } from "@/features/room-map/model/roomAware";
 import { LIGHT_STATE } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND, type LightingModeKind } from "@/shared/contracts/mode";
 import { lowerFirst } from "@/shared/lib/lowerFirst";
+import { useKeptFocus } from "@/shared/lib/useKeptFocus";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconPlus } from "@/shared/ui/icons";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
@@ -17,7 +18,6 @@ import { canLight, lightName, lightSwitch, type Light } from "../model/lights";
 import { FollowedScreen, hasScreenChoice } from "./FollowedScreen";
 import { LiveStats } from "./LiveStats";
 import styles from "./OutputsRail.module.css";
-import { useKeptFocus } from "./useKeptFocus";
 
 export interface OutputsRailProps {
   lights: readonly Light[];

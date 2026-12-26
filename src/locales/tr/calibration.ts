@@ -5,7 +5,6 @@ const calibration: Catalogue<typeof enCalibration> = {
   page: {
     testKeepsLastValid: "Sayılar yeniden geçerli olana kadar çalışan test son geçerli düzeni kullanıyor.",
     totalStep: {
-      litOnceSaved: "Kaydedince yanar.",
       question: "Şeritte kaç LED var?",
       fromWled_one: "WLED cihazın 1 LED bildiriyor.",
       fromWled_other: "WLED cihazın {{count}} LED bildiriyor.",

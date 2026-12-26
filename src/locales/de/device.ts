@@ -142,10 +142,6 @@ const device: AddedCatalogue<typeof enDevice> = {
         label: "Andere Protokollversion",
         hint: "Die Firmware meldet eine Version, die diese App nicht kennt. LumaSync sendet weiter v1; bleibt der Streifen dunkel, nach einer neueren LumaSync-Version suchen.",
       },
-      SERIAL_HEALTH_FIRMWARE_MISMATCH: {
-        label: "Anderes Firmware-Profil",
-        hint: "Der Controller meldet ein anderes Profil als das gewählte. In der Zeile „Firmware“ das gemeldete wählen.",
-      },
       SERIAL_HEALTH_PROTOCOL_ERROR: {
         label: "Protokollfehler",
         hint: "Der Controller hat unerwartet geantwortet: Das Kabel ist gestört, oder die Firmware spricht ein älteres oder anderes Protokoll. Ein anderes USB-Kabel probieren oder die Zeile „Firmware“ prüfen.",

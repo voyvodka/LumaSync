@@ -40,17 +40,30 @@ function formatEta(t: TFunction, seconds: number): string {
   return t("updater:eta.minutes", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
 }
 
-type NoteKind = "add" | "change" | "fix";
+type NoteKind = "add" | "change" | "fix" | "security";
 interface NoteGroup {
-  kind: NoteKind | null;
+  /** One of ours has a word in every language; any other heading stands as it is written. */
+  heading: { kind: NoteKind } | { text: string } | null;
   items: string[];
 }
 
-const NOTE_HEADING: Record<NoteKind, "updater:noteKind.add" | "updater:noteKind.change" | "updater:noteKind.fix"> = {
+const NOTE_HEADING: Record<NoteKind, "updater:noteKind.add" | "updater:noteKind.change" | "updater:noteKind.fix" | "updater:noteKind.security"> = {
   add: "updater:noteKind.add",
   change: "updater:noteKind.change",
   fix: "updater:noteKind.fix",
+  security: "updater:noteKind.security",
 };
+const KIND_OF: Readonly<Partial<Record<string, NoteKind>>> = {
+  added: "add",
+  new: "add",
+  changed: "change",
+  removed: "change",
+  fix: "fix",
+  fixed: "fix",
+  security: "security",
+};
+
+const keyOf = ({ heading }: Pick<NoteGroup, "heading">): string => (heading === null ? "" : "kind" in heading ? heading.kind : `# ${heading.text}`);
 
 /** The release body's bullets, grouped under the changelog's own headings, in its order. */
 function parseReleaseNotes(body: string | undefined): NoteGroup[] {
@@ -58,20 +71,20 @@ function parseReleaseNotes(body: string | undefined): NoteGroup[] {
   const groups: NoteGroup[] = [];
   let current: NoteGroup | null = null;
   for (const line of body.split("\n").map((l) => l.trim()).filter(Boolean)) {
-    const section = /^#+\s*(added|new|fixed|fix|changed|removed)/i.exec(line)?.[1]?.toLowerCase();
-    if (section) {
-      const kind: NoteKind = section === "added" || section === "new" ? "add" : section.startsWith("fix") ? "fix" : "change";
-      current = groups.find((g) => g.kind === kind) ?? null;
+    const title = /^#+\s*(.*)$/.exec(line)?.[1];
+    if (title !== undefined) {
+      const kind = KIND_OF[/^[a-z]+/i.exec(title)?.[0].toLowerCase() ?? ""];
+      const heading = kind ? { kind } : { text: title };
+      current = groups.find((group) => keyOf(group) === keyOf({ heading })) ?? null;
       if (!current) {
-        current = { kind, items: [] };
+        current = { heading, items: [] };
         groups.push(current);
       }
       continue;
     }
-    if (line.startsWith("#")) continue;
     const text = /^[-*•]\s+(.*)$/.exec(line)?.[1] ?? line;
     if (!current) {
-      current = { kind: null, items: [] };
+      current = { heading: null, items: [] };
       groups.push(current);
     }
     current.items.push(text);
@@ -287,8 +300,10 @@ function Available({
       {groups.length > 0 && (
         <div ref={notesRef} className={styles.notes} data-more={more || undefined} onScroll={checkMore} data-selectable>
           {groups.map((group) => (
-            <section key={group.kind ?? "other"} className={styles.group}>
-              {group.kind && <h3 className={styles.groupTitle}>{t(NOTE_HEADING[group.kind])}</h3>}
+            <section key={keyOf(group)} className={styles.group}>
+              {group.heading && (
+                <h3 className={styles.groupTitle}>{"kind" in group.heading ? t(NOTE_HEADING[group.heading.kind]) : group.heading.text}</h3>
+              )}
               <ul>
                 {group.items.map((item, i) => (
                   <li key={i}>{item}</li>

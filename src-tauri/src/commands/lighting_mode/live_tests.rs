@@ -48,16 +48,6 @@ fn smoothing_alpha_slider_used_as_fallback_when_no_preset() {
 }
 
 #[test]
-fn hue_intensity_preset_backward_compat_coerced_to_smoothing_preset() {
-    use crate::commands::hue_intensity::{HueIntensityPreset, LightingSmoothingPreset};
-    // HueIntensityPreset is a type alias — the same values must resolve
-    // identically when used through the lighting_smoothing_preset path.
-    let via_alias: LightingSmoothingPreset = HueIntensityPreset::Intense;
-    assert_eq!(via_alias, LightingSmoothingPreset::Intense);
-    assert_eq!(via_alias.coefficient(), 0.60);
-}
-
-#[test]
 fn lighting_smoothing_preset_field_propagates_through_normalize() {
     use crate::commands::hue_intensity::LightingSmoothingPreset;
     // lighting_smoothing_preset on an incoming payload must survive

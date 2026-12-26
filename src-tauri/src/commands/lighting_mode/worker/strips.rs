@@ -193,6 +193,10 @@ pub(super) fn open_strips(
         let uncounted = spec.uncounted();
         let sent_leds = uncounted.unwrap_or(total_leds);
         let pace = StripPace::of(plan, sent_leds, spec.wire);
+        let pace = match uncounted {
+            Some(_) => pace.of_assumed_length(),
+            None => pace,
+        };
         let profile = OutputProfile::of_strip(spec, sent_leds, pace.limits());
         let neighbours = profile.colour.neighbours;
         stages[stage].send_interval = profile.limits.interval;

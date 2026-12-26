@@ -139,10 +139,6 @@ export default {
         label: "Protocol version mismatch",
         hint: "The firmware reported a version this app does not know. LumaSync keeps sending v1 frames; if the strip stays dark, look for a newer LumaSync.",
       },
-      SERIAL_HEALTH_FIRMWARE_MISMATCH: {
-        label: "Firmware profile mismatch",
-        hint: "The controller reports a different profile than the one chosen. Pick the one it reports in the Firmware row.",
-      },
       SERIAL_HEALTH_PROTOCOL_ERROR: {
         label: "Protocol error",
         hint: "The controller answered with something unexpected: a noisy cable, or firmware that speaks an older or different protocol. Try another USB cable, or check the Firmware row.",
