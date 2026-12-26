@@ -10,7 +10,6 @@ import type { Card, Field, MenuVerb } from "./card";
 import bar from "./CardParts.module.css";
 import { Cell } from "./CardParts";
 import { IconChevronUp } from "./dockIcons";
-import { IconHang } from "./menuIcons";
 import styles from "./MoreMenu.module.css";
 
 /** The fields two to a row: what belongs together side by side, the rest in the order they came. An odd one has a
@@ -37,7 +36,7 @@ const GROUPS = ["piece", "away", "lock"] as const satisfies readonly NonNullable
 const rowsOf = (sheet: HTMLElement | null) => [...(sheet?.querySelectorAll<HTMLButtonElement>("[data-more-row]:not(:disabled)") ?? [])];
 
 /** Everything the bar has no place for, each named; the same button and the same list on every card. */
-export function MoreMenu({ card, extra, stopToo }: { card: Card; extra: readonly Field[]; stopToo: boolean }) {
+export function MoreMenu({ card, extra }: { card: Card; extra: readonly Field[] }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement | null>(null);
@@ -53,10 +52,7 @@ export function MoreMenu({ card, extra, stopToo }: { card: Card; extra: readonly
   }, [open]);
 
   const fields = fieldRows([...extra, ...card.more]);
-  // A narrow bar has no room for the height's stop, so its words are here.
-  const height = stopToo ? card.quick.find((field) => field.kind === "height") : undefined;
-  const stop: MenuVerb[] = height?.stop && !height.stop.on ? [{ key: "stop", label: height.stop.title, icon: <IconHang />, disabled: height.disabled, onPress: height.stop.onPress }] : [];
-  const verbs = [...stop, ...card.moreVerbs];
+  const verbs = card.moreVerbs;
   if (fields.length === 0 && verbs.length === 0) return null;
   const groups = GROUPS.map((group) => ({ group, rows: verbs.filter((verb) => (verb.group ?? "piece") === group) })).filter(({ rows }) => rows.length > 0);
 

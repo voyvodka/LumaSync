@@ -102,24 +102,20 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         : { text: `${formatNumber(tv.width, 2)} × ${formatNumber(tv.width * ratio, 2)} m` },
     note: unseen ? t(STYLE_UNSEEN[unseen]) : undefined,
     main: lock.main,
+    stick: {
+      key: "height",
+      label: t("roomMap:inspector.heightLabel"),
+      hint: t(onDesk ? "roomMap:inspector.tvMountHeightDeskHint" : "roomMap:inspector.tvMountHeightHint", { metres: formatNumber(defaultMount, 2) }),
+      kind: "height",
+      value: Math.max(tv.mountHeightMeters ?? defaultMount, lowest),
+      min: lowest,
+      max: ceiling,
+      // Kept as "unset", never written: the default follows the room's height.
+      fallback: { inUse: tv.mountHeightMeters === undefined, onRestore: (held) => update({ mountHeightMeters: undefined }, held) },
+      disabled: locked,
+      onChange: (mountHeightMeters, { held }) => update({ mountHeightMeters }, held),
+    },
     quick: [
-      {
-        key: "height",
-        label: t("roomMap:inspector.heightLabel"),
-        hint: t(onDesk ? "roomMap:inspector.tvMountHeightDeskHint" : "roomMap:inspector.tvMountHeightHint", { metres: formatNumber(defaultMount, 2) }),
-        kind: "height",
-        span: 4,
-        narrow: 3,
-        wide: 5,
-        rank: 1,
-        value: Math.max(tv.mountHeightMeters ?? defaultMount, lowest),
-        min: lowest,
-        max: ceiling,
-        // Kept as "unset", never written: the default follows the room's height.
-        fallback: { inUse: tv.mountHeightMeters === undefined, onRestore: (held) => update({ mountHeightMeters: undefined }, held) },
-        disabled: locked,
-        onChange: (mountHeightMeters, { held }) => update({ mountHeightMeters }, held),
-      },
       {
         key: "size",
         label: t("roomMap:inspector.screenSizeLabel"),

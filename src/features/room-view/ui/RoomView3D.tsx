@@ -531,8 +531,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const stage = { width: host.clientWidth, height: host.clientHeight };
       const tall = builtConfig.dimensions.heightMeters;
       if (objectId === null) {
-        // Its base has a stick from above alone: in 3D the cube itself is raised.
-        const zone = above && !zoneDrag ? builtConfig.zones.find((z) => z.id === zoneMarks?.held) : undefined;
+        const zone = !zoneDrag ? builtConfig.zones.find((z) => z.id === zoneMarks?.held) : undefined;
         if (!zone) return null;
         const { centre, size } = zoneSceneBox(zone, builtConfig.dimensions);
         return { ...standingSpot({ id: `zone-${zone.id}`, centre, half: [size.x / 2, size.y / 2, size.z / 2], angle: 0 }, camera, stage, tall), above };

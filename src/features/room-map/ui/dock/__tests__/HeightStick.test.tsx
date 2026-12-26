@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StandingSpot } from "@/features/room-view/ui/standingSpot";
 
 import type { FollowSpot } from "../../../state/useStandingSpot";
-import type { HeightChange, HeightField } from "../card";
+import type { HeightChange, StickField } from "../card";
 import { HeightStick } from "../HeightStick";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -26,17 +26,17 @@ const follow: FollowSpot = (next) => {
 };
 
 /** A 2.5 m room, whose stick is 300 px long: 1 cm is 1.2 px. */
-function Harness({ from = 1, stop, onRestore, min = 0, max = 2.5, under }: { under?: { name: string; at: number }; onRestore?: (held?: boolean) => void; from?: number; stop?: HeightField["stop"]; min?: number; max?: number }) {
+function Harness({ from = 1, disabled = false, stop, onRestore, min = 0, max = 2.5, under }: { disabled?: boolean; under?: { name: string; at: number }; onRestore?: (held?: boolean) => void; from?: number; stop?: StickField["stop"]; min?: number; max?: number }) {
   renders++;
   const [value, setValue] = useState(from);
   // With `onRestore`, the app's own height until one is given.
   const [unset, setUnset] = useState(true);
-  const field: HeightField = {
+  const field: StickField = {
     key: "height",
     label: "Height",
     kind: "height",
-    span: 4,
-    rank: 1,
+    hint: "What it is measured to",
+    disabled,
     value,
     min,
     max,
@@ -62,6 +62,7 @@ function Harness({ from = 1, stop, onRestore, min = 0, max = 2.5, under }: { und
 
 const slider = () => screen.getByRole("slider");
 const stick = () => screen.getByTestId("height-stick");
+const number = () => screen.getByRole("spinbutton", { name: "Height" });
 const last = () => onChange.mock.lastCall!;
 
 beforeEach(() => {
@@ -82,7 +83,7 @@ describe("HeightStick", () => {
   // The name is the user's own and may be long; the number beside it must not be the part that is cut.
   it("keeps the number apart from the name of what the light stands on", () => {
     render(<Harness stop={{ label: "Corner sofa, left", title: "On the sofa", at: 1, on: true, onPress: () => {} }} />);
-    expect(screen.getByText("1.00 m")).toBeInTheDocument();
+    expect(number()).toHaveValue("1.00");
     expect(screen.getByText("· Corner sofa, left")).toBeInTheDocument();
   });
 
@@ -93,6 +94,65 @@ describe("HeightStick", () => {
     expect(stick()).toHaveAttribute("data-above");
     expect(screen.getByText("Side table")).toBeInTheDocument();
     expect(stick().style.getPropertyValue("--under")).toBe("0.2");
+  });
+
+  describe("by its number", () => {
+    const type = (value: string) => {
+      fireEvent.focus(number());
+      fireEvent.change(number(), { target: { value } });
+      fireEvent.keyDown(number(), { key: "Enter" });
+    };
+
+    it("takes a height typed whole, to the centimetre and off a stop beside it", () => {
+      render(<Harness stop={{ label: "To ceiling", title: "Hang", at: 1.75, on: false, onPress: () => {} }} />);
+      type("1.74");
+      expect(last()).toEqual([1.74, { stop: false, held: false, typed: true }]);
+      expect(number()).toHaveValue("1.74");
+      expect(slider()).toHaveAttribute("aria-valuenow", "1.74");
+      onChange.mockReset();
+      type("9");
+      expect(onChange).not.toHaveBeenCalled();
+      expect(number()).toHaveValue("1.74");
+    });
+
+    it("goes back to the app's own height where it is cleared", () => {
+      const onRestore = vi.fn<(held?: boolean) => void>();
+      render(<Harness onRestore={onRestore} />);
+      expect(number()).toHaveValue("");
+      expect(number()).toHaveAttribute("placeholder", "1.00");
+      type("2");
+      expect(number()).toHaveValue("2.00");
+      type("");
+      expect(onRestore).toHaveBeenCalledTimes(1);
+    });
+
+    it("is one Enter from the slider, and says what is measured on both", () => {
+      render(<Harness />);
+      fireEvent.keyDown(slider(), { key: "Enter" });
+      expect(number()).toHaveFocus();
+      for (const each of [slider(), number()]) expect(each).toHaveAccessibleDescription("What it is measured to");
+    });
+  });
+
+  it("offers its stop to the keys as well, which stay on the stick once that has gone", () => {
+    const onPress = vi.fn<() => void>();
+    render(<Harness stop={{ label: "To ceiling", title: "Hang at the ceiling", at: 2.5, on: false, onPress }} />);
+    const button = screen.getByRole("button", { name: "Hang at the ceiling" });
+    act(() => button.focus());
+    fireEvent.click(button, { detail: 0 });
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(slider()).toHaveFocus();
+  });
+
+  it("still says how high a locked one is, and holds it", () => {
+    render(<Harness disabled stop={{ label: "To ceiling", title: "Hang", at: 2.5, on: false, onPress: () => {} }} />);
+    expect(number()).toBeDisabled();
+    expect(number()).toHaveValue("1.00");
+    expect(slider()).toHaveAttribute("aria-disabled", "true");
+    fireEvent.pointerDown(slider(), { button: 0, pointerId: 1, clientY: 200 });
+    fireEvent.keyDown(slider(), { key: "ArrowUp" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   describe("by keyboard", () => {
@@ -287,10 +347,10 @@ describe("HeightStick", () => {
       expect(renders).toBe(drawn);
     });
 
-    it("is away while the light is in the hand, out of sight, or not the one it is for", () => {
+    it("is away while the light is in the hand, or is not the one it is for", () => {
       render(<Harness />);
       expect(stick()).not.toHaveAttribute("data-away");
-      for (const away of [null, { ...SPOT, right: -10 }, { ...SPOT, id: "hue-1" }]) {
+      for (const away of [null, { ...SPOT, id: "hue-1" }]) {
         act(() => place(away));
         expect(stick()).toHaveAttribute("data-away");
         act(() => place(SPOT));

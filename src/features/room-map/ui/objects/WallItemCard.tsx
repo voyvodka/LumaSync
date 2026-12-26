@@ -198,22 +198,18 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
   return children({
     ...card,
     mark: <PictureGlyph tone={item.tone} height={18} />,
+    stick: {
+      key: "height",
+      label: t("roomMap:inspector.heightLabel"),
+      hint: t("roomMap:wallItem.pictureHeightHint"),
+      kind: "height",
+      value: item.bottomMeters + half,
+      min: half,
+      max: Math.max(top - half, half),
+      disabled: locked,
+      onChange: (next, { held }) => actions.onUpdateWallItem(item, { bottomMeters: pictureBottom(item, next, roomHeight) }, held),
+    },
     quick: [
-      {
-        key: "height",
-        label: t("roomMap:inspector.heightLabel"),
-        hint: t("roomMap:wallItem.pictureHeightHint"),
-        kind: "height",
-        span: 4,
-        narrow: 3,
-        wide: 5,
-        rank: 1,
-        value: item.bottomMeters + half,
-        min: half,
-        max: Math.max(top - half, half),
-        disabled: locked,
-        onChange: (next, { held }) => actions.onUpdateWallItem(item, { bottomMeters: pictureBottom(item, next, roomHeight) }, held),
-      },
       {
         key: "tone",
         label: t("roomMap:inspector.toneLabel"),

@@ -46,35 +46,31 @@ export function DecorLightCard({ light, source, children }: { light: LightStruct
     status: { text: t("roomMap:inspector.decorNotDriven"), short: t("roomMap:inspector.typeDecor") },
     mainHint: locked ? undefined : t("roomMap:inspector.decorDriveInfo"),
     main: lock.main ?? driveMain(t, channels, (channelIndex) => actions.onDriveDecorWithHue(light.id, channelIndex)),
-    quick: [
-      {
-        key: "height",
-        label: t("roomMap:inspector.heightLabel"),
-        kind: "height",
-        span: 4,
-        narrow: 3,
-        wide: 5,
-        rank: 1,
-        value: height,
-        min: DECOR_LOWEST_M,
-        max: heightMeters,
-        disabled: locked,
-        stop:
-          hangsAt === null
-            ? undefined
-            : {
-                label: hung ? t("roomMap:inspector.hueHung") : t("roomMap:inspector.hueHangShort"),
-                title: hung ? t("roomMap:inspector.hueHung") : t("roomMap:inspector.hueHang"),
-                at: hangsAt,
-                on: hung,
-                onPress: hang,
-              },
-        onChange: (metres, { stop, held, typed }) => {
-          if (typed || !drag.hold({ height: metres })) actions.onDecorLightHeightChange(light.id, stop ? undefined : metres, held);
-        },
-        onRelease: drag.release,
-        onCancel: drag.cancel,
+    stick: {
+      key: "height",
+      label: t("roomMap:inspector.heightLabel"),
+      kind: "height",
+      value: height,
+      min: DECOR_LOWEST_M,
+      max: heightMeters,
+      disabled: locked,
+      stop:
+        hangsAt === null
+          ? undefined
+          : {
+              label: hung ? t("roomMap:inspector.hueHung") : t("roomMap:inspector.hueHangShort"),
+              title: hung ? t("roomMap:inspector.hueHung") : t("roomMap:inspector.hueHang"),
+              at: hangsAt,
+              on: hung,
+              onPress: hang,
+            },
+      onChange: (metres, { stop, held, typed }) => {
+        if (typed || !drag.hold({ height: metres })) actions.onDecorLightHeightChange(light.id, stop ? undefined : metres, held);
       },
+      onRelease: drag.release,
+      onCancel: drag.cancel,
+    },
+    quick: [
       {
         key: "model",
         label: t("roomMap:inspector.modelLabel"),

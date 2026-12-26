@@ -836,8 +836,20 @@ describe("RoomMapEditor in 3D — a room that stops", () => {
     act(() => room.props!.onFail(new Error("no WebGL")));
     expect([corner(), whole(), drags()]).toEqual(["roomMap:inspector.usbCornerFlatHint", "roomMap:view.cameraFlatHint", undefined]);
     await act(async () => screen.getByTestId("dock-room").click());
+    fireEvent.click((await screen.findAllByRole("button", { name: /^common:hintFor/ }))[1]!);
     expect(await screen.findByText("roomMap:shape.flatHint")).toBeInTheDocument();
     expect(screen.queryByText("roomMap:shape.planHintRect")).toBeNull();
+  });
+
+  // The stick is the one place a height is set, so the flat picture has it too.
+  it("keeps the height stick beside what is picked", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await openEdit({ structures: [{ id: "p", kind: "picture", x: 1, y: 0, width: 1, heightMeters: 0.6, bottomMeters: 1.2 }] });
+    act(() => room.props!.onPick?.("picture-p"));
+    expect(await screen.findByTestId("height-stick")).toBeInTheDocument();
+    act(() => room.props!.onFail(new Error("no WebGL")));
+    expect(await screen.findByTestId("height-stick")).toBeInTheDocument();
+    expect(screen.getAllByRole("slider")).toHaveLength(1);
   });
 
   it("keeps the line closed once dismissed, with View still a way to try again", async () => {

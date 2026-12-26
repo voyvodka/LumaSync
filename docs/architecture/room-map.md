@@ -673,8 +673,7 @@ own:
 - *One grid.* Every value is a whole number of 40 px columns with 8 px between, and a name starts
   where its value does, so an edge stays put from one card to the next and between the languages.
 - *What does not fit goes under "More", never away.* `useFitting` measures the space and gives up
-  the least used value first, a width with its depth; a height is wider in a wide window and drops
-  its stop button in a narrow one. More is the same button on every card, and the place on the floor
+  the least used value first, a width with its depth. More is the same button on every card, and the place on the floor
   is always its last pair: it is mostly dragged, so typing it can wait a press.
 - *What is done from "More" is a plain list* (`dock/MoreMenu.tsx`), the same on every card. As buttons of different
   widths, wrapped, no two edges lined up. One action is one 32 px row: its icon in a column of its own, its word, and
@@ -682,9 +681,8 @@ own:
   then the lock, a thin line between them (`MenuVerb.group`). The values over them stand two to a row, a width beside
   its depth and the place last; an odd one takes a whole row, so no box ends where nothing begins (`fieldRows`). The
   arrows, Home and End go between the rows, Escape back to the button; opened by keyboard, it takes the focus in.
-- *A height is dragged or typed, and knows where it stops.* Within 4 cm of where the lamp hangs, or
-  of the top of the piece under it, a drag of the slider or the stick is taken there. A key and the
-  number, typed or dragged across, are not: 5 cm steps would never have left the stop. A height the app picks itself (the screen's 40 %, a strip at
+- *How high a thing hangs or stands is not on its card.* It is set on the stick beside it in the room ("One height, one
+  place", below). A strip's is, since it has no stick, and so are the sizes, a window's sill among them. A height the app picks itself (the screen's 40 %, a strip at
   the skirting) shows as a placeholder and is never written.
 - *A locked object says so by its main button*, which unlocks it, and holds everything else.
 - *Several are picked the same way everywhere*: ⇧ and a click adds one or takes it away, in the
@@ -748,7 +746,7 @@ nothing.
   drawn mark only where something else lies under it, since the floor's would let go of the piece.
 - *The grid is the room's own switch.* A carried side lands on a line within the reach a guide has, the lines
   counted from the room's middle, as they are drawn.
-- *A zone is drawn over the furniture there*, without its two heights, which fell on one spot: its base is on the stick.
+- *A zone is drawn over the furniture there*, without its two heights, which fell on one spot: the stick has its base.
 - *What a press on the ground itself does is asked in one order* (`AboveGround` in `aboveView.ts`, answered by
   `useAboveGround`): a zone being drawn and a picked floor plan image come before whatever stands there, then the view asks what
   that is, and only for nothing at all is it a wall or the box on the floor. So a sofa against a wall is still the
@@ -790,9 +788,16 @@ under its name, which no light in a 3D canvas can be.
   hand, and a key that turned or stepped it wrote a change of its own under the drag.
 - *Its wheel is a listener of its own, not React's,* which is passive: the window zoomed under a pinch.
 
-**In 3D a light and the screen are raised by a stick beside them** (`HeightStick`), from the floor
-under the light to its ceiling, on the card's own height field, so both move as one and hold and save
-the same way. It is a slider to a reader and to the keys. The view reports where the selection stands
+**One height, one place: a stick beside the thing in the room** (`HeightStick`). A light, a lamp of the house, the
+screen, a picture and a zone are raised by it, from the floor under them to the ceiling, in 3D, from above and in the
+flat picture alike. The card had the same value as a number and a slider, and the maintainer asked which of the two to
+use; the one in the room shows what it does, so the card's went (`Card.stick`). So the stick has to do all the field
+did. It is a slider to a reader and to the keys; its number is pressed to type the height whole, or reached by Enter or
+Tab from the slider, and cleared it goes back to the app's own height. Within 4 cm of where the lamp hangs, or of the
+top of the piece under it, a drag is taken there; a key and the number are not, since 5 cm steps would never have left
+the stop. The stop itself is a button for the keys too. On a locked thing the stick still says how high it is, and
+holds still. And it is there whenever its thing is picked: one that went out of sight has it at the edge it went past.
+The view reports where the selection stands
 after each frame it draws (`onSpot`, `standingSpot.ts`), and the stick writes its transform straight to
 its element: no loop of its own, no render while the camera turns, nothing at all while the room is
 still. It is read against the room, so its thumb is level with the light, except where the room draws
@@ -804,13 +809,14 @@ to a part of the height marks that part on it, and where the top row or the dock
 keeps the scale and a drag goes on past its end. Only a room too small on screen for a hand to stop a
 centimetre in is spread over a stick of its own length. Escape or a lost pointer mid-drag puts the
 height back, as with a carried piece, and a drag brought back to its start leaves no undo step. A stick
-that goes under the hand drops what its card only held, and one that goes with the focus on it hands the
+that goes under the hand drops what its card only held, and one that goes or is locked with the focus on it hands the
 keys back to the editor. It
-changes sides at the window's edge and goes while the light is carried or out of sight. It is drawn
+changes sides at the window's edge and goes while the light is carried. It is drawn
 outside the dock through a context, not props: a card fading out keeps the props it had, and its
-stick would have stood beside the next light. A strip has none, since its height is drawing-only. From straight
-above floor and ceiling are one spot, so there it has one length and a scale of its own, its ends and the piece
-under the light named, and a zone's base has one as well. It is a chunk
+stick would have stood beside the next light. A strip has none and keeps its field: its height is drawing-only, and a shaped one has a
+height for each of its points. From straight
+above and in the flat picture floor and ceiling are one spot, so there it has one length and a scale of its own, its
+ends and the piece under the light named; the flat picture says where what is picked stands by `flatSpot`. It is a chunk
 of its own, fetched with the first light picked in 3D, to keep the room map's under its budget.
 
 **A furniture or TV card dragged out of the library is the piece itself until it is let go.** Past

@@ -1181,6 +1181,7 @@ export function RoomMapEditor({
             onMovePiece={landCarriedPiece}
             onMoveGroup={handleRoomGroupMove}
             onBox={handleMarquee}
+            onSpot={reportSpot}
             dropRef={flatDropRef}
           >
             {(frame) => (
@@ -1307,7 +1308,7 @@ export function RoomMapEditor({
           selectedId={docSelectedId}
           activeHueZoneId={activeHueZoneId}
           group={groupSelection()}
-          followSpot={!flat && !preview ? followSpot : null}
+          followSpot={preview ? null : followSpot}
           blinkOf={blinkOf}
           channels={visibleHueChannels}
           areaChannels={areaChannels}

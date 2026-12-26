@@ -8,8 +8,7 @@ import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { PickerList } from "@/shared/ui/PickerList/PickerList";
 
 import { DecimalField } from "../DecimalField";
-import type { Card, Field, HeightField, Main, Verb } from "./card";
-import { STOP_REACH_M } from "./card";
+import type { Card, Field, HeightField, Main, StickField, Verb } from "./card";
 import styles from "./CardParts.module.css";
 import { IconChevronUp } from "./dockIcons";
 import { NameField } from "./DockParts";
@@ -24,19 +23,10 @@ export function IconMark({ colour = "var(--lm-ink-dim)", children }: { colour?: 
   );
 }
 
-/** Takes a drag to the stop beside it. A key's steps are left as they are: 1 cm off the stop, each
- *  one would have been taken back to it. */
-export function takenToStop(field: HeightField, metres: number): { metres: number; stop: boolean } {
-  const near = field.stop !== undefined && Math.abs(metres - field.stop.at) < STOP_REACH_M;
-  return { metres: near ? field.stop!.at : metres, stop: near };
-}
-
-function HeightControl({ field, compact, describedBy }: { field: HeightField; compact: boolean; describedBy?: string }) {
-  const { t } = useTranslation();
-  const dragging = useRef(false);
+/** A height as a number: typed whole, or dragged across. Empty goes back to the app's own, where it has one. */
+export function HeightNumber({ field, describedBy, className }: { field: StickField; describedBy?: string; className?: string }) {
   const stepped = useRef(false);
-  const share = ((field.value - field.min) / Math.max(1e-6, field.max - field.min)) * 100;
-  const type = (metres: number | undefined, scrubbed = false) => {
+  const commit = (metres: number | undefined, scrubbed = false) => {
     if (metres === undefined) {
       field.fallback?.onRestore();
       return;
@@ -44,19 +34,29 @@ function HeightControl({ field, compact, describedBy }: { field: HeightField; co
     field.onChange(metres, { stop: false, held: scrubbed && stepped.current, typed: !scrubbed });
     if (scrubbed) stepped.current = true;
   };
-  const release = () => {
-    dragging.current = false;
+  const onScrubEnd = () => {
     stepped.current = false;
     field.onRelease?.();
   };
-  const typed = { label: field.label, unit: "m", min: field.min, max: field.max, disabled: field.disabled, describedBy, boxed: true, className: styles.heightNumber, onScrubEnd: release };
+  const shared = { label: field.label, unit: "m", min: field.min, max: field.max, disabled: field.disabled, describedBy, boxed: true, className, onScrubEnd, onCommit: commit };
+  return field.fallback ? (
+    <DecimalField {...shared} optional value={field.fallback.inUse ? undefined : field.value} placeholder={formatNumber(field.value, 2)} />
+  ) : (
+    <DecimalField {...shared} value={field.value} />
+  );
+}
+
+function HeightControl({ field, describedBy }: { field: HeightField; describedBy?: string }) {
+  const { t } = useTranslation();
+  const stepped = useRef(false);
+  const share = ((field.value - field.min) / Math.max(1e-6, field.max - field.min)) * 100;
+  const release = () => {
+    stepped.current = false;
+    field.onRelease?.();
+  };
   return (
     <>
-      {field.fallback ? (
-        <DecimalField {...typed} optional value={field.fallback.inUse ? undefined : field.value} placeholder={formatNumber(field.value, 2)} onCommit={type} />
-      ) : (
-        <DecimalField {...typed} value={field.value} onCommit={type} />
-      )}
+      <HeightNumber field={field} describedBy={describedBy} className={styles.heightNumber} />
       <input
         type="range"
         className={styles.range}
@@ -69,13 +69,8 @@ function HeightControl({ field, compact, describedBy }: { field: HeightField; co
         step={0.01}
         value={field.value}
         disabled={field.disabled}
-        onPointerDown={() => {
-          dragging.current = true;
-        }}
         onChange={(event) => {
-          const next = Number(event.target.value);
-          const { metres, stop } = dragging.current ? takenToStop(field, next) : { metres: next, stop: false };
-          field.onChange(metres, { stop, held: stepped.current, typed: false });
+          field.onChange(Number(event.target.value), { stop: false, held: stepped.current, typed: false });
           stepped.current = true;
         }}
         onPointerUp={release}
@@ -83,24 +78,11 @@ function HeightControl({ field, compact, describedBy }: { field: HeightField; co
         onKeyUp={release}
         onBlur={release}
       />
-      {field.stop && !compact && (
-        <button
-          type="button"
-          className={styles.stop}
-          aria-pressed={field.stop.on}
-          aria-label={field.stop.title}
-          title={field.stop.title}
-          disabled={field.disabled}
-          onClick={field.stop.onPress}
-        >
-          {field.stop.label}
-        </button>
-      )}
     </>
   );
 }
 
-function Control({ field, compact, describedBy }: { field: Field; compact: boolean; describedBy?: string }) {
+function Control({ field, describedBy }: { field: Field; describedBy?: string }) {
   switch (field.kind) {
     case "number": {
       const { value, onCommit, optional, placeholder = "" } = field;
@@ -134,7 +116,7 @@ function Control({ field, compact, describedBy }: { field: Field; compact: boole
     case "height":
       return (
         <span className={cx(styles.box, field.disabled && styles.off)}>
-          <HeightControl field={field} compact={compact} describedBy={describedBy} />
+          <HeightControl field={field} describedBy={describedBy} />
         </span>
       );
     case "pick":
@@ -159,7 +141,7 @@ function Control({ field, compact, describedBy }: { field: Field; compact: boole
 
 /** A value under its name. `width` fixes it to the bar's grid; in the sheet under "More" it fills half a row or the
  *  whole of one, and says its hint behind an ⓘ. */
-export function Cell({ field, width, compact = false, sheet }: { field: Field; width?: number; compact?: boolean; sheet?: "half" | "whole" }) {
+export function Cell({ field, width, sheet }: { field: Field; width?: number; sheet?: "half" | "whole" }) {
   const { t } = useTranslation();
   const hintId = useId();
   const described = field.hint ? hintId : undefined;
@@ -175,7 +157,7 @@ export function Cell({ field, width, compact = false, sheet }: { field: Field; w
           )}
         </span>
       )}
-      <Control field={field} compact={compact} describedBy={described} />
+      <Control field={field} describedBy={described} />
       {field.hint && (
         <span id={hintId} hidden>
           {field.hint}
