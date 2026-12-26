@@ -21,12 +21,13 @@ const tiles = () => within(screen.getByTestId("lamp-grid")).getAllByRole("button
 const type = (value: string) => fireEvent.change(search(), { target: { value } });
 
 describe("LampGrid", () => {
-  it("shows what the bridge says first, then a drawing of every look, the one in use marked", () => {
+  it("shows what the bridge says first, then a picture of every look, the one in use marked", () => {
     show({ picked: "neonRope" });
     expect(tiles()).toHaveLength(FIXTURE_ORDER.length + 1);
     expect(tiles()[0]).toHaveTextContent("roomMap:inspector.modelAuto");
     expect(tiles().filter((tile) => tile.getAttribute("aria-pressed") === "true")).toEqual([screen.getByRole("button", { name: "roomMap:view.family.neonRope" })]);
-    for (const look of FIXTURE_ORDER) expect(document.querySelector(`[data-look="${look}"]`)?.childElementCount).toBeGreaterThan(0);
+    const pictures = tiles().map((tile) => tile.querySelector("img")?.getAttribute("src"));
+    expect(pictures).toEqual(["signe", ...FIXTURE_ORDER].map((look) => expect.stringContaining(`lampPictures/${look}`)));
   });
 
   it("goes back to the bridge's word from the first, and picks a look from the rest", () => {

@@ -824,7 +824,9 @@ own:
   them `made.json` keeps what each model was made of: its points, its box and its mean colour.
   `mock/__tests__/modelPictures.test.ts` fails for a model without a picture, one that went, and one whose points,
   size or colour changed since; run the script again and look at the pictures. A change that leaves all three as they
-  were is not noticed. They are files of their own, not inlined, so the card's chunk does not grow with them.
+  were is not noticed. The lamps have theirs the same way (`objects/lampPictures/`), for a Hue lamp's models and the
+  house's own: each is lit in a warm white in a small dark room, with the floor, the wall or the ceiling it belongs to,
+  since a lamp is told by its light, and one that hangs by what it hangs from. They are files of their own, not inlined, so the card's chunk does not grow with them.
 - *The 15° step sits in the box of the angle* (`angleField`'s `action`): a button apart from the number it steps
   read as another thing. A desk's and a Hue lamp's angle is under "More", so their buttons stay in the row, and a group and a
   TV that hangs have no angle to sit in.
