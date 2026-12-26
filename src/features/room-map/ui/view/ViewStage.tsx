@@ -35,10 +35,13 @@ import { RoomNotice } from "../RoomNotice";
 import { HoverChip } from "./HoverChip";
 import { RoomViewDock } from "./RoomViewDock";
 import { useLightControls } from "./useLightControls";
+import { useLightPaint } from "./useLightPaint";
 
 // Read as its button is reached: most visits only look at the room.
 const loadPanel = () => import("./RoomLightsPanel");
 const RoomLightsPanel = lazy(() => loadPanel().then((m) => ({ default: m.RoomLightsPanel })));
+
+const LightBar = lazy(() => import("./LightBar").then((m) => ({ default: m.LightBar })));
 
 /** Kept for the session, and closed again at the next start. */
 let listWasOpen = false;
@@ -109,6 +112,7 @@ export function ViewStage({
   );
   const { picked, pick, pickAll } = useLightPick({ listed, shownId: viewSelectedId, selectedId, select });
   const only = picked.length === 1 ? picked[0]! : null;
+  const paints = useLightPaint(picked);
   const inRoom = useMemo(() => picked.flatMap(({ id, group }) => (group === "apart" ? [] : [id])), [picked]);
   // Marked together, and nothing here carries them.
   const together = useMemo(() => (inRoom.length > 1 ? new Map(inRoom.map((id) => [id, false])) : null), [inRoom]);
@@ -232,6 +236,7 @@ export function ViewStage({
             isAll={picked.length === 0 && house === null}
             colour={colour}
             controlsOf={controlsOf}
+            paints={paints}
             onPick={pickOne}
             onPickAll={(ids) => {
               pickAll(ids);
@@ -267,6 +272,8 @@ export function ViewStage({
         list={{ open: listOpen, id: listId, buttonRef: listButton, onReach: () => void loadPanel(), onToggle: () => showList(!listOpen) }}
         channels={doc.visibleHueChannels}
         names={names}
+        // Its colours are chosen beside the room, so it is there with the list.
+        bar={listOpen && only && paints.along ? <Suspense fallback={null}><LightBar along={paints.along} all={paints.all} background={paints.backgroundOf(only)?.css ?? null} /></Suspense> : null}
         onBack={() => pickAll([])}
         onEdit={only?.group === "apart" ? undefined : onEdit}
         onPlace={port === null ? undefined : place}

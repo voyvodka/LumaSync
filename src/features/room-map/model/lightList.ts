@@ -55,7 +55,7 @@ const lookOf = ({ brand }: Light): LampFamily => (brand === null ? "bulb" : LOOK
 
 export const unplacedId = (light: LightId): string => `light-${light}`;
 
-const UNKNOWN = { zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null, paintKey: null };
+const UNKNOWN = { zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null, zones: 1, paintKey: null };
 
 export function listLights({ lights, strips, stripStatus, hueNow, owned, nowOf }: LightListSources, t: TFunction): ListedLight[] {
   const placed = new Set<LightId | null>();

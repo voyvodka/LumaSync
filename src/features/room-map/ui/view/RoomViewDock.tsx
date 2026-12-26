@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
@@ -33,6 +33,8 @@ export interface RoomViewDockProps {
   list: { open: boolean; id: string; buttonRef: Ref<HTMLButtonElement>; onReach: () => void; onToggle: () => void };
   channels?: readonly HueChannelPlacement[];
   names: LightNames;
+  /** The light that is picked, laid out straight to be coloured in stretches. */
+  bar?: ReactNode;
   onBack: () => void;
   /** Opens Edit on it; absent for one with no place in the room. */
   onEdit?: () => void;
@@ -48,7 +50,7 @@ export interface RoomViewDockProps {
  * the card of what is picked. Back from the keyboard lands on the button, from the pointer it hands the keys to the
  * room; a light picked elsewhere leaves focus where it was and is announced instead.
  */
-export function RoomViewDock({ hue, selected, several, count, level, colour, list, channels = [], names, onBack, onEdit, onPlace, onDrive, onFocusStage }: RoomViewDockProps) {
+export function RoomViewDock({ hue, selected, several, count, level, colour, list, channels = [], names, bar, onBack, onEdit, onPlace, onDrive, onFocusStage }: RoomViewDockProps) {
   const { t } = useTranslation();
   const contentRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -143,6 +145,7 @@ export function RoomViewDock({ hue, selected, several, count, level, colour, lis
           controls={selected.controls}
           controlsAreBeside={list.open}
           back={backButton}
+          bar={bar}
           onEdit={onEdit}
           onPlace={onPlace}
           drive={
