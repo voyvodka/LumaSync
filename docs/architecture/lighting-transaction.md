@@ -380,8 +380,9 @@ still running when the user leaves (`LightingIntent::launching`) comes back the 
 whose strip already runs the mode while Hue waits to join it, with `hue` back in the session's selection:
 that lock used to end the wait, and Hue stayed out until it was chosen again. An unplug on record takes
 that wait back before its own turn asks the bridge, so it marks the mode as launching too, for a lock that
-comes in between. Each edge is recorded on the
-thread that heard it (`prepare_away`) and only its turn at the lights is queued, so a quick lock and
+comes in between, and for a second unplug before the bridge has answered the first (`admit_drop`). Each edge is recorded on the
+thread that heard it (`prepare_away`), in one step with the look at what runs (`admit_leave`), so a mode
+chosen in that moment is either put out and brought back or lit after the Off, and only its turn at the lights is queued, so a quick lock and
 unlock take their tickets in order and a return that happens to run first still wins. `ShellState.awayLights` `"keep"` turns the whole
 thing off; it is read when the user leaves, so switching it off while away still brings the lights
 back.
@@ -937,7 +938,8 @@ told it is another one.
   would dress up the app's light, so over one it is played over the user's own instead
   (`choose_scene_over_app`), as a retune where that is of its kind, which leaves a wait for Hue alone. A choice
   that is refused has ended the app's light all the same, and what was there before comes back in its turn
-  (`end_left_showing`).
+  (`end_left_showing`). Never in a turn that only shares the choice's ticket, a saved setting's or a strip's join: that
+  one says nothing of what should run while the choice still waits (`Transaction::settle`).
 - *A change of its look is no choice, also where no retune can carry it* (`change_the_run`): another mode in an
   edit of a scene (`ScenePlay.adjusts`), and a dim while a picture has the lights, from the tray or the window
   (`adjusts_what_runs`), which used to save the app's look as the user's own. It takes a ticket and a turn like
