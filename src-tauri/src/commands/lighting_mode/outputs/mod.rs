@@ -749,24 +749,30 @@ impl OutputsState {
 
     /// The end of every turn. `EndOfTurn` has said by then that its ticket is answered.
     pub(super) fn settle_after_a_turn(&self) {
-        let latest = self.latest_ticket.load(Ordering::SeqCst);
-        let overtaken = latest > self.last_turn.load(Ordering::SeqCst);
+        let overtaken = self.somebody_waits();
         let is_away = self.is_away.load(Ordering::SeqCst) || locked(&self.away).is_some();
         let pausing = is_away || self.app_light_kind() == Some(LightingModeKind::Off);
         self.driven.turn_is_over(overtaken, pausing);
     }
 
-    /// How the Off that `intent` owes leaves the lights that no target names. `None` where it owes none.
-    fn end_of(&self, intent: &LightingIntent) -> Option<Said> {
-        if self.hands_back() {
-            Some(Said::Ended)
+    /// How the Off that `intent` owes leaves the lights that no target names, and the request that wanted it.
+    /// `None` where it owes none.
+    fn end_of(&self, intent: &LightingIntent) -> Option<(Said, u64)> {
+        let said = if self.hands_back() {
+            Said::Ended
         } else if !intent.owes_off() {
-            None
+            return None;
         } else if intent.persist_mode {
-            Some(Said::Off)
+            Said::Off
         } else {
-            Some(Said::Paused)
-        }
+            Said::Paused
+        };
+        Some((said, intent.mode_ticket))
+    }
+
+    /// A request has its ticket and has not had its turn. The turn that asks may be that request's own.
+    fn somebody_waits(&self) -> bool {
+        self.latest_ticket.load(Ordering::SeqCst) > self.last_turn.load(Ordering::SeqCst)
     }
 
     fn issue_ticket(&self) -> u64 {

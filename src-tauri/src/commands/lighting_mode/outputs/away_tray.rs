@@ -212,6 +212,9 @@ pub fn note_settings_saved<'k, R: Runtime>(
         if state.outputs.settings_generation.load(Ordering::SeqCst) != generation {
             return;
         }
+        // Before the flags are read, so that whoever waits for them sees one or the other.
+        #[cfg(test)]
+        let _under_way = super::super::runtime::one_more_under_way(&app);
         // Read here, not in the save: that runs under the shell-state lock.
         let beyond = state
             .outputs

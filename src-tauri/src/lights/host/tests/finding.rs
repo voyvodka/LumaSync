@@ -6,7 +6,7 @@ use lights::driver::{secs, Card, Outcome, SIGHT};
 
 use super::super::time::HostTime;
 use super::super::way::Seeks;
-use super::super::{Air, Asked, Finder, Place, Searching, Sighting, Slot};
+use super::super::{Air, Asked, Finder, Place, Plug, Plugged, Searching, Sighting, Slot};
 use super::clock::Clock;
 use super::fakes::at;
 use crate::test_wait::wait_until;
@@ -92,6 +92,7 @@ fn looks_with(
     let finder = Finder {
         time: Arc::clone(&clock) as Arc<dyn HostTime>,
         seeks,
+        ..Finder::over(&Arc::default())
     };
     let found = Arc::<Mutex<Option<Sighting>>>::default();
     let tells = Arc::clone(&found);
@@ -195,6 +196,7 @@ fn an_address_is_answered_for_by_nobody_else() {
     let finder = Finder {
         time: Clock::new(),
         seeks: Arc::new(Crossed),
+        ..Finder::over(&Arc::default())
     };
     let (heard, tells) = keeps();
     let _searching = finder.asks(&["twinkly"], Asked::Only(at(9)), tells);
@@ -202,4 +204,52 @@ fn an_address_is_answered_for_by_nobody_else() {
         heard.lock().unwrap().iter().any(|on| on.place == at(9))
     });
     assert_eq!(heard.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_device_on_usb_is_found_in_the_systems_list_with_its_name_and_its_number() {
+    let air = Arc::<Air>::default();
+    let plug = Plug {
+        vid: 0x37FA,
+        pid: 0x8202,
+        serial: Some("N23101".to_string()),
+        location: None,
+    };
+    air.plugs("strip", plug.clone(), (0xFF00, 1), Some("Screen Mirror"));
+    let keyboard = Plug {
+        vid: 0x046D,
+        ..plug.clone()
+    };
+    air.plugs("keyboard", keyboard, (1, 6), None);
+    let finder = Finder::over(&air);
+    let plugged = || finder.plugged(&["nanoleaf_usb", "asus", "twinkly"]);
+    let strip = Plugged {
+        brand: "nanoleaf_usb",
+        place: Place::Hid("strip".to_string()),
+        plug,
+        name: Some("Screen Mirror".to_string()),
+    };
+    assert_eq!(plugged(), [strip]);
+    assert_eq!(finder.plugged(&["asus"]), [], "a brand nobody asked for");
+    air.unplugs("strip");
+    assert_eq!(plugged(), []);
+    assert!(air.asked().is_empty(), "nothing went out");
+}
+
+#[test]
+fn a_board_with_a_driver_of_its_own_is_not_found_a_second_time_as_a_lamp_array() {
+    let air = Arc::<Air>::default();
+    let plug = |vid, pid| Plug {
+        vid,
+        pid,
+        serial: None,
+        location: None,
+    };
+    let lamp_array = (0x59, 1);
+    air.plugs("gigabyte", plug(0x048D, 0x5711), lamp_array, None);
+    air.plugs("keyboard", plug(0x0B05, 0x1B00), lamp_array, None);
+    let plugged = Finder::over(&air).plugged(&["gigabyte", "lamp_array"]);
+    let found: Vec<_> = plugged.iter().map(|on| (on.brand, &on.place)).collect();
+    let keyboard = Place::Hid("keyboard".to_string());
+    assert_eq!(found, [("lamp_array", &keyboard)]);
 }

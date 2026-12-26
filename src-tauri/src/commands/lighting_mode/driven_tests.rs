@@ -197,7 +197,7 @@ fn a_lamp_that_is_switched_restarts_no_worker() {
     }
 }
 
-/// Its turn is still to come. Read as "USB", the empty list would have lit a strip nobody asked for.
+/// Read as "USB", the empty list would have lit a strip nobody asked for.
 #[test]
 fn a_lamp_that_goes_off_before_its_turn_leaves_the_strip_dark() {
     let rig = rig(true);
@@ -210,10 +210,10 @@ fn a_lamp_that_goes_off_before_its_turn_leaves_the_strip_dark() {
     assert!(!rig.state().drives_serial(PORT));
     assert!(rig.log.packets().is_empty());
     assert_eq!(rig.state().snapshot.read().active_targets, vec![]);
+    assert_eq!(rig.running().kind, Off, "it went on for nobody");
 
     let its_own = asks(None, Some(&[]));
-    let ended = block_on(apply_outputs_with(&rig.handle(), its_own)).unwrap();
-    assert!(ended.outcome.mode_ended);
+    block_on(apply_outputs_with(&rig.handle(), its_own)).unwrap();
     assert_eq!(rig.running().kind, Off);
     assert_eq!(saved_kind(&rig), json!("off"));
 }
@@ -911,6 +911,55 @@ fn the_light_of_an_app_starts_on_the_lamp_whatever_else_is_there() {
                 assert_eq!(rig.running().kind, Off);
             }
         }
+    }
+}
+
+/// The strip was never laid out, so the choice of a mode on it is answered before anything is tried.
+#[test]
+fn a_strip_without_a_layout_leaves_no_mode_running_on_a_light_that_is_off() {
+    for lamp_goes in [false, true] {
+        let rig = rig_with(
+            true,
+            RigSetup {
+                calibrated: false,
+                ..RigSetup::default()
+            },
+        );
+        running(&rig, Solid, &[]);
+        turn_lamp(&rig, !lamp_goes);
+        let result = choose(&rig, Ambilight, &["usb"]);
+        assert_eq!(
+            result.status.code, "OUTPUTS_CALIBRATION_REQUIRED",
+            "{result:?}"
+        );
+        assert_eq!(rig.running().kind, if lamp_goes { Off } else { Solid });
+        assert_eq!(rig.state().snapshot.read().active, !lamp_goes);
+        assert!(rig.log.packets().is_empty());
+    }
+}
+
+/// A test has the lights. The mode it interrupted comes back when it ends, as far as it has a light.
+#[test]
+fn a_choice_refused_under_a_test_leaves_what_the_test_interrupted() {
+    for lamp_is_on_again in [false, true] {
+        let rig = rig_with(true, strip_to_come());
+        running(&rig, Solid, &[]);
+        let test = json!({
+            "pattern": { "kind": "guide" }, "brightness": 1.0, "lights": [LAMP],
+        });
+        let test = start_led_test_pattern(rig.handle(), serde_json::from_value(test).unwrap());
+        assert!(block_on(test).unwrap().active);
+        turn_lamp(&rig, false);
+        let result = choose(&rig, Ambilight, &["usb"]);
+        let why = result.status.details.as_deref();
+        assert_eq!(why, Some("DEVICE_NOT_CONNECTED"), "{result:?}");
+        assert!(rig.state().test_pattern_active());
+
+        turn_lamp(&rig, lamp_is_on_again);
+        block_on(stop_led_test_pattern(rig.handle())).unwrap();
+        let then = if lamp_is_on_again { Solid } else { Off };
+        assert_eq!(rig.running().kind, then);
+        assert_eq!(rig.running().with_lights, lamp_is_on_again);
     }
 }
 

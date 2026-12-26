@@ -237,7 +237,7 @@ fn a_failed_start_with_an_off_behind_it_never_puts_the_lamp_back() {
         .iter()
         .map(|word| word.wish.want)
         .collect();
-    assert_eq!(wants, [BACK, Want::Lit, DARK]);
+    assert_eq!(wants, [Want::Lit, DARK]);
 }
 
 #[test]
@@ -431,6 +431,34 @@ fn a_lock_under_an_apps_light_over_off_hands_the_lamp_back() {
     assert_eq!(told(&rig, LAMP), Want::Lit, "the app is still in front");
     closes(&rig);
     assert_eq!(told(&rig, LAMP), BACK);
+}
+
+/// Behind a lock a crash is not made good: whatever the lamps show, nobody is there to see it, and put back
+/// one could light the room.
+#[test]
+fn a_launch_behind_a_lock_leaves_the_lamp_dark_until_the_return() {
+    for saved in ["ambilight", "off"] {
+        let rig = Rig::new(RigSetup {
+            state: json!({
+                "lightingMode": { "kind": saved },
+                "lastOutputTargets": [],
+            }),
+            ..RigSetup::default()
+        });
+        with_the_rule(&rig);
+        // One that starts lights the lamp, as it lights a strip.
+        rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
+        rig.state().outputs.driven.put_for_tests(LAMP, true);
+        away_changes(&rig, true);
+        rig.wait_for_rest();
+        boot(&rig);
+        rig.wait_for_rest();
+        let word = || words(&rig, LAMP).pop().map(|word| word.wish.want);
+        assert_eq!(word(), Some(Want::Paused), "{saved}");
+        away_changes(&rig, false);
+        rig.wait_for_rest();
+        assert_eq!(word(), Some(BACK), "{saved}");
+    }
 }
 
 /// A start that was waiting for its turn, or for the bridge, when the app quit.

@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use super::host::{found_again, usable, Plug};
+use super::host::{found_again, Plug};
 use super::saved::{address, hardware, trimmed};
 use super::switch::LightChoice;
 use super::wire::{LightBrand, LightHardware, HUE_LIGHT_ID};
@@ -90,7 +90,7 @@ impl BrandRow {
         let is_its_kind = |own: &Plug| {
             let is_its_chip =
                 there.is_some_and(|there| (own.vid, own.pid) == (there.vid, there.pid));
-            is_its_chip && usable(own.serial.as_ref()).is_none()
+            is_its_chip && own.own_serial().is_none()
         };
         self.identity.is_none() && self.usb.as_ref().is_none_or(is_its_kind)
     }
