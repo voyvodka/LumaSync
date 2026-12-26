@@ -62,7 +62,7 @@ const shell: AddedCatalogue<typeof enShell> = {
       pictureBlack: "Das Bild kommt schwarz an – geschützte Videos können die Lichter nicht steuern",
       outputFailing: "Das Licht erreicht den {{output}}-Streifen nicht – das Senden schlägt immer wieder fehl",
       workerStopped: "Die Lichter aktualisieren sich nicht mehr",
-      wledLengthMismatch: "Das WLED-Gerät hat {{panel}} LEDs, die Anordnung aber {{frame}} – ein Teil des Streifens folgt nicht",
+      wledLengthMismatch: "Das WLED-Gerät hat {{panel}} LEDs, in der LED-Einrichtung sind es {{frame}} – ein Teil des Streifens folgt nicht",
       startFailed: {
         display: "Beleuchtung nicht gestartet – der Bildschirm, dem sie folgt, ist nicht verbunden",
         transient: "Beleuchtung nicht gestartet – die Bildschirmaufnahme war nicht bereit",

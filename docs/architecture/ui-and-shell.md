@@ -48,9 +48,9 @@ plain data, `items.rs` holds the native items, `texts.rs` the words, `trouble.rs
   parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
 - *The icon says the mode and the brightness on hover*, on Windows and macOS. "Lights off" is only said of
   lights the user turned off, or an app keeps off: after a fault it says the fault.
-- *The icon is filled while a light gets light and hollow while none does.* It goes by the list of lights
-  (`follow_lights`, told where the main window is), not by the mode: a mode can run on with its last light gone,
-  and a test picture lights the strip over Off. Windows makes its bar anew after Explorer broke off, and later
+- *The icon is the app's own and says nothing of the lights*: the text on hover and the menu do. Whether a light is
+  lit comes from the list of lights (`follow_lights`, told where the main window is), not from the mode: a mode can run
+  on with its last light gone, and a test picture lights the strip over Off. Windows makes its bar anew after Explorer broke off, and later
   than an app that starts at login; whatever was said in between never reached it, so the icon and its text
   are said again then, and when the main display takes another scale (`Heard::BarChanged`). A word on Windows'
   colours is another matter (`Heard::BarColoured`): it comes several times for each change, and for the apps'
@@ -94,8 +94,8 @@ tooltip go with it.
   asked for, and the line is true.
 - *A light that is switched off raises nothing*, neither a line nor a dot nor a message, and switching off the last one
   is as good as an Off. One that is switched on in its place and is not there is said at once, since nothing runs then.
-- *A screen that is off is waited for, not a fault*: the line says so and leads to choosing another, the icon is
-  hollow, and there is no dot. Neither is there one for "LED setup needed" and "No light connected", which only
+- *A screen that is off is waited for, not a fault*: the line says so and leads to choosing another,
+  and there is no dot. Neither is there one for "LED setup needed" and "No light connected", which only
   say why every mode is grey while nothing runs, or why the strip stays out of the mode that does: nothing broke,
   so it is not counted with what did either. Only a press that has just failed for it brings the dot. The page's word
   that there is a light (`previewAvailable`) keeps the second one away while its row is still on the way.
@@ -846,8 +846,10 @@ that, `LED_SETUP_NEXT` (`useLedSetupPrompt`) points back to it, a second strip's
 Only what the user adds counts (`lightAdded`): keyed on a strip being connected, it had nudged a user with no layout on
 every launch. It gives way to the calibration notice, which says the same.
 
-**LED Setup asks for the strip's total before the per-edge counts.** With no saved layout the panel
-opens on "How many LEDs does your strip have?" with the rows hidden. The first fill used to come
+**LED Setup asks how long the strip is before the per-edge counts.** With no saved layout the panel
+opens on "How many LEDs does your strip have?" with the rows hidden (`FirstRunCard`, a piece of its own). LEDs or
+metres, one is enough: metres need how many LEDs a metre has, LEDs do not, and with a density the two fields follow
+each other (`calibration/model/tapeEntry.ts`). The first fill used to come
 from the display's pixel width (60/22/60/22 for anything 3440 px and up), so a 3600-px laptop panel
 got 164 LEDs whatever strip was on it: pixels say nothing about how long a strip is. The count is a
 fact about the hardware, so the user supplies it — or a bound WLED panel does, since it reports its
@@ -874,6 +876,24 @@ drawn only when the strip has a gap for it, so the bottom number never sits on i
 "+ Stand gap" in words, shown while the pointer is over the stage: a drawing of a stand said nothing at 14 px. A linked pair edits as one; its chain splits it. Only a changed total typed into the dock shares the LEDs out again, over the edges that are lit;
 the same number confirmed again leaves counts set edge by edge alone. Links are not saved; they are derived from equal counts
 whenever the saved layout moves under the page. A save keeps the page open.
+
+**A strip can be longer than its layout, and only the user says so.** The dock's number is the strip's LEDs
+(`saidLeds`): the layout's total, or `tape.leds` where some of the strip is left over. Beside it its density and its
+length in metres open the same three fields as the first card; without a density no metres are said anywhere,
+where 60 a metre used to be assumed. With a density and a screen of the display's shape in the room, a line over the
+dock says about how many LEDs fit round it, from three LEDs and a twentieth of the strip too many on
+(`spareOffer`, `calibration/model/stripLength.ts`; the tape runs 16 mm in from the edge). It names the screen's size,
+so a room still on a template's screen is noticed.
+
+- *Until "Set the rest aside" is pressed the total is the edges' sum* and no `tape.leds` is saved, so whoever ignores
+  the line edits and lights as before.
+- *After it the number is the strip's own.* Another number changes what is left over, and the edges only where the strip
+  gets shorter than they are. An edge raised takes from the leftover and past it the strip grows; an edge lowered gives
+  back to it, which is how a tape that runs further in is put right.
+- *It ends with "Spread over the edges"*, or as the edges take its last LED: `tape.leds` goes and the total is the edges'
+  sum again (`tapeBeside`, on every change of the draft).
+- *The draft is layout and tape together*: unsaved, saved, put back. A test runs on the draft's tape and starts again for
+  a change of what the light is made from, not for a density.
 
 **LED #1 can be any LED.** Users find it by running the test and clicking the LED that lit first,
 so `LedCalibrationConfig.startLocalIndex` (optional) names an index along `startAnchor`'s edge. It

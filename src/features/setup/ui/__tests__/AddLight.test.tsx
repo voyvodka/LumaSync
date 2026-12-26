@@ -121,7 +121,8 @@ describe("the list", () => {
     expect(onInHand).toHaveBeenLastCalledWith(true);
     await act(async () => answer({ kind: "added", id: "strip-2" }));
     await waitFor(() => expect(press("wled:10.0.0.6")).not.toHaveAttribute("aria-disabled"));
-    expect(onInHand).toHaveBeenLastCalledWith(false);
+    // Told by an effect, which React runs after the paint that let the row go.
+    await waitFor(() => expect(onInHand).toHaveBeenLastCalledWith(false));
   });
 
   it("keeps a row that failed, with a word, the reason behind ⓘ and another try", async () => {

@@ -508,7 +508,7 @@ fn a_start_for_an_older_press_is_refused_while_the_lights_are_dark_for_a_user_wh
     away_changes(&rig, true);
     let refused = start();
     assert_eq!(refused.code, "OUTPUTS_REFUSED");
-    assert_eq!(refused.details.as_deref(), Some("USER_AWAY"));
+    assert!(refused.details.unwrap().contains("the user is away"));
     away_changes(&rig, false);
     rig.wait_for_rest();
     assert_eq!(rig.running().kind, LightingModeKind::Off, "nothing waited");

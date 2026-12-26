@@ -588,13 +588,14 @@ export interface WledUdpSinkConfig {
  * `/json/info.udpport` is the authority, not this default. */
 export const WLED_DEFAULT_REALTIME_PORT = 21324 as const;
 
-/** Non-fatal notice from a mode apply: the stream started, but the frame
- * length does not match the sink, so part of the strip will not track. Rides
+/** Non-fatal notice from a mode apply: the stream started, but the LEDs
+ * the user has on the strip are not as many as the device's, so part of it will not track. Rides
  * the result instead of replacing its success code — half a strip beats none. */
 export interface WledLiveFrameAdvisory {
   code: typeof WLED_STATUS.LIVE_LED_COUNT_MISMATCH;
   message: string;
-  /** LEDs per frame, derived from `ledCalibration.totalLeds` (1 when absent). */
+  /** The LEDs that are said to be there: `ledCalibration.totalLeds` (1 when absent), or `StripTape.leds` where
+   *  that is more. Not the frame's own length, which goes to the device's end. */
   frameLedCount: number;
   /** `WledUdpSinkConfig.ledCount` held by the active sink registry. */
   sinkLedCount: number;
@@ -621,7 +622,7 @@ export const WLED_STATUS = {
   INVALID_IP: "WLED_INVALID_IP",
   /** The device reports no LEDs. */
   INVALID_LED_COUNT: "WLED_INVALID_LED_COUNT",
-  /** The running mode's frame is not as long as the device's strip. Rides the
+  /** The LEDs of the layout, or of `tape` where that has more, are not as many as the device's. Rides the
    * mode-apply result — see {@link WledLiveFrameAdvisory}. */
   LIVE_LED_COUNT_MISMATCH: "WLED_LIVE_LED_COUNT_MISMATCH",
   /** Connection refused / network-level error asking the IP. */

@@ -62,7 +62,7 @@ const shell: AddedCatalogue<typeof enShell> = {
       pictureBlack: "L’écran est lu en noir – une vidéo protégée ne peut pas piloter les lumières",
       outputFailing: "La lumière n’atteint pas le ruban {{output}} – l’envoi échoue sans cesse",
       workerStopped: "Les lumières ne se mettent plus à jour",
-      wledLengthMismatch: "L’appareil WLED a {{panel}} LED, mais la disposition en a {{frame}} – une partie du ruban ne suivra pas",
+      wledLengthMismatch: "L’appareil WLED a {{panel}} LED, mais la configuration des LED en compte {{frame}} – une partie du ruban ne suivra pas",
       startFailed: {
         display: "L’éclairage n’a pas démarré – l’écran qu’il suit n’est pas connecté",
         transient: "L’éclairage n’a pas démarré – la capture de l’écran n’était pas prête",

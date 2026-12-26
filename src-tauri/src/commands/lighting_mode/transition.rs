@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{
     frame_led_count_for, normalize_mode_config, wled_frame_advisory, LightingModeCommandResult,
-    LightingModeConfig, LightingModeKind, DEFAULT_EFFECT, DEFAULT_SOLID,
+    LightingModeConfig, LightingModeKind, SavedHardware, DEFAULT_EFFECT, DEFAULT_SOLID,
 };
 use super::config_check;
 use super::effect_source::worker_ambilight;
@@ -45,6 +45,7 @@ use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLive};
 use crate::commands::wled_sink::WledSinkConfig;
+use crate::models::strip_tape::StripTape;
 
 pub(super) fn command_status(code: &str, message: &str, details: Option<String>) -> CommandStatus {
     CommandStatus {
@@ -184,9 +185,15 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
     } = mode;
     // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
     // alone must not restart it. The speed is the one sent at, not the one saved.
-    let hardware = mode
-        .drives_usb()
-        .then(|| (mode.serial_baud(), saved_hardware.white_tone));
+    let hardware = mode.drives_usb().then(|| {
+        let SavedHardware {
+            // The speed that is sent at is.
+            serial_baud: _,
+            white_tone,
+            tape,
+        } = *saved_hardware;
+        (mode.serial_baud(), white_tone, tape)
+    });
     (
         kind,
         targets,
@@ -246,6 +253,7 @@ pub(super) fn stop_previous(
 ) {
     push_trace(trace, "stop_previous");
     let t0 = std::time::Instant::now();
+    owner.source += 1;
     // First: whatever the next mode writes must not be followed by a resend.
     owner.solid_holds.clear();
     owner.hue_solid_hold = None;
@@ -295,6 +303,9 @@ pub(super) struct ApplyRequest {
     pub(super) started_by: StartedBy,
     /// `Some` runs the synthetic source in place of capture, and past the device and Hue gates.
     pub(super) test_pattern: Option<TestPatternConfig>,
+    /// The tape an unsaved draft says the test's own strip is, in place of the saved one. Not in the mode's
+    /// `saved_hardware`, which every hydration stamps from the file.
+    pub(super) test_tape: Option<StripTape>,
     pub(super) preview_scene: bool,
     /// Where the latency scene's measurement goes.
     pub(super) latency_sink: Option<LatencySink>,
@@ -317,6 +328,7 @@ impl ApplyRequest {
             restart_dead_worker: false,
             started_by: StartedBy::Press,
             test_pattern: None,
+            test_tape: None,
             preview_scene: false,
             latency_sink: None,
             telemetry: SharedRuntimeTelemetry::default(),
@@ -387,6 +399,7 @@ fn apply_mode_change_inner(
         restart_dead_worker,
         started_by,
         test_pattern,
+        test_tape,
         preview_scene,
         latency_sink,
         telemetry,
@@ -394,6 +407,9 @@ fn apply_mode_change_inner(
         preview_gate,
     } = request;
     let mut normalized_next = normalize_mode_config(mode);
+    if let Some(tape) = test_tape {
+        normalized_next.saved_hardware.tape = tape.light_part();
+    }
     normalized_next.with_lights |= lights_on && normalized_next.kind != LightingModeKind::Off;
     let correction = normalized_next.color_correction.clone().unwrap_or_default();
 
@@ -1076,6 +1092,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
             restart_dead_worker,
             started_by,
             test_pattern: None,
+            test_tape: None,
             preview_scene: false,
             latency_sink: None,
             telemetry: telemetry_state.shared_snapshot(),
@@ -1329,11 +1346,26 @@ pub(super) fn note_applied_mode<R: Runtime>(app: &AppHandle<R>, mode: &LightingM
         (probe.0)(mode);
     }
     note_run(app, mode);
+    tell_the_lights(app);
     note_borrowed_lights(app);
     // Every apply passes here with the runtime lock released, which is the
     // order the feed takes its locks in.
     crate::commands::preview::feed::refresh(app);
     crate::commands::room_feed::refresh(app);
+}
+
+/// What runs now, for the lights with a thread of their own. What is lit reaches them here, before the turn
+/// waits for a bridge.
+fn tell_the_lights<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    let over_lights_that_were_off = state.outputs.hands_back();
+    let mut run = state.lock_owner_recovered().run();
+    if let Some(run) = &mut run {
+        run.borrowed |= over_lights_that_were_off;
+    }
+    state.outputs.driven.runs(run);
 }
 
 /// Whether a test or a picture has the lights now, for the rule for apps, which waits for its end.

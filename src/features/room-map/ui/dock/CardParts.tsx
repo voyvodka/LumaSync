@@ -130,6 +130,7 @@ function Control({ field, describedBy }: { field: Field; describedBy?: string })
             disabled={field.disabled}
             describedBy={describedBy}
             testId={field.testId}
+            panel={field.panel}
             onChange={field.onChange}
           />
         </span>

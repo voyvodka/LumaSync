@@ -1,0 +1,25 @@
+@layer components {
+  .length {
+    flex-shrink: 0;
+    width: 96px;
+    height: 32px;
+    padding: 0 6px;
+    border-radius: 9px;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--lm-ink-dim);
+    transition: background var(--lm-dur-quick), color var(--lm-dur-quick);
+  }
+  .length:hover,
+  .length[aria-expanded="true"] { background: color-mix(in srgb, var(--lm-ink) 6%, transparent); color: var(--lm-ink); }
+  .length:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  /* The smallest window has the dock's other parts at their full width. */
+  @media (max-width: 840px) {
+    .length { width: 62px; }
+    .density { display: none; }
+  }
+
+  :global(:root[data-reduced-motion]) .length { transition: none; }
+}

@@ -211,6 +211,7 @@ pub(super) fn open_strips(
             ),
             UsbOutputPlan::Wled(cfg) => ActiveUsbSink::Wled(
                 CorrectedWledSink::new(cfg.build(), profile.colour.correction)
+                    .on_tape(spec.wire.tape)
                     .rounding(rounding_for(pacing, neighbours))
                     .drawn(is_drawn(pacing)),
             ),

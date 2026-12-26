@@ -1,28 +1,49 @@
 import { lightsStore } from "@/features/lights/state/lightsStore";
+import { portOf } from "@/features/lights/model/stripRows";
+import { shellStore } from "@/features/persistence/shellStore";
 import { reportShellStateWrite } from "@/features/persistence/writeHealth";
 import type { LedChipType } from "@/shared/contracts/device";
 import type { CaptureDisplayStatus, DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
 import type { LightId, LightRow } from "@/shared/contracts/lights";
+import { resolveScreenAspect, resolveStripDensity, screenHeightPerWidth, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import type { ScreenSize } from "../model/stripLength";
 import { getDisplays } from "../calibrationApi";
 
-/** What LED Setup reads before it can draw anything true: the displays, the one the light comes from, and the lights. */
+/** What LED Setup reads before it can draw anything true: the displays, the one the light comes from, the lights, and the open room. */
 export interface LedSetupSource {
   displays: DisplayInfo[];
   capture: CaptureDisplayStatus;
   lights: readonly LightRow[];
+  /** `null` where there is none, or it could not be read: the page then says no size. */
+  room: RoomMapConfig | null;
 }
 
-/** What LED Setup needs of the strip it edits: its chip, and the LED count a WLED device reported. */
+/** What LED Setup needs of the strip it edits: its chip, the LED count a WLED device reported, and what the room says of it. */
 export interface EditedStripFacts {
   chipType: LedChipType | null;
   /** What the device says, unchecked; WLED alone says so. */
   reportedLeds: number | null;
+  /** LEDs per metre typed in the room before the strip had its own. */
+  placedDensity: number | undefined;
+}
+
+/** What the strip's place in the room says of its density. Two places on one port are two pieces, and neither is the strip. */
+function placedDensity(room: RoomMapConfig | null, strip: LightRow | undefined): number | undefined {
+  const port = strip && portOf(strip);
+  const places = port ? (room?.usbStrips ?? []).filter(({ portName }) => portName === port) : [];
+  return places.length === 1 ? resolveStripDensity(places[0]!) : undefined;
+}
+
+/** The screen the lights of the open room follow. */
+export function roomScreen({ room }: LedSetupSource): ScreenSize | null {
+  const tv = room?.tvAnchor;
+  return tv ? { width: tv.width, height: tv.width * screenHeightPerWidth(resolveScreenAspect(tv.screenAspect)) } : null;
 }
 
 /** Of strip `stripId`; with none, nothing is saved yet and nothing is known. */
 export function editedStripFacts(source: LedSetupSource, stripId?: LightId): EditedStripFacts {
   const strip = source.lights.find(({ id }) => id === stripId);
-  return { chipType: strip?.hardware.chipType ?? null, reportedLeds: strip?.deviceZones ?? null };
+  return { chipType: strip?.hardware.chipType ?? null, reportedLeds: strip?.deviceZones ?? null, placedDensity: placedDensity(source.room, strip) };
 }
 
 let last: LedSetupSource | null = null;
@@ -52,11 +73,21 @@ export function noteDisplays(snapshot: DisplaySnapshot): DisplaySnapshot {
   return newest;
 }
 
+/** The page works without it, so a room that cannot be read holds nothing up. */
+async function readRoom(): Promise<RoomMapConfig | null> {
+  try {
+    return (await shellStore.load()).roomMap ?? null;
+  } catch (error) {
+    console.warn("[LumaSync] LED Setup could not read the room map:", error);
+    return null;
+  }
+}
+
 export function readLedSetupSource(): Promise<LedSetupSource> {
-  reading ??= Promise.all([getDisplays(), lightsStore.refresh()])
-    .then(([answer, snapshot]) => {
+  reading ??= Promise.all([getDisplays(), lightsStore.refresh(), readRoom()])
+    .then(([answer, snapshot, room]) => {
       const { displays, capture } = noteDisplays(answer);
-      last = { displays, capture, lights: snapshot?.lights ?? [] };
+      last = { displays, capture, lights: snapshot?.lights ?? [], room };
       return last;
     })
     .finally(() => {

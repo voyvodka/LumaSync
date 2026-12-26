@@ -53,6 +53,12 @@ impl AmbilightWorkerQualityState {
     }
 }
 
+/// What a frame that lights the first `lit` LEDs takes over the wire, and the strip the time to show.
+fn frame_leds(plan: &UsbOutputPlan, lit: u16, wire: StripWire) -> u16 {
+    let length = plan.run_of(usize::from(lit), wire.tape).length;
+    u16::try_from(length).unwrap_or(u16::MAX)
+}
+
 /// One strip's place in the schedule: when it is served, over which link, and how its sends went.
 pub(super) struct StripPace {
     gate: AmbilightWorkerQualityState,
@@ -74,7 +80,8 @@ pub(super) struct StripPace {
 }
 
 impl StripPace {
-    pub(super) fn of(plan: &UsbOutputPlan, total_leds: u16, wire: StripWire) -> Self {
+    pub(super) fn of(plan: &UsbOutputPlan, lit: u16, wire: StripWire) -> Self {
+        let total_leds = frame_leds(plan, lit, wire);
         // Deliberately gated on the budget, not on the plan -- a WLED-only
         // session must report `link_max_fps: 0.0` / unconstrained, the same as
         // a Hue-only session (see contract note on `RuntimeTelemetrySnapshot`).
@@ -345,10 +352,10 @@ pub(super) enum StripRate {
 }
 
 impl StripRate {
-    pub(super) fn of(plan: &UsbOutputPlan, total_leds: u16, wire: StripWire) -> Self {
+    pub(super) fn of(plan: &UsbOutputPlan, lit: u16, wire: StripWire) -> Self {
         match plan {
             UsbOutputPlan::Serial(_) => Self::Wire {
-                wire_ms: SerialSendBudget::for_strip(total_leds, wire).wire_ms,
+                wire_ms: SerialSendBudget::for_strip(frame_leds(plan, lit, wire), wire).wire_ms,
             },
             UsbOutputPlan::Wled(_) => Self::Unpaced,
         }

@@ -856,9 +856,9 @@ on the strip that had just gone and ended there, Hue with it.
   naming only `ledCalibration` is skipped when the running mode already carries that layout or does
   not drive the strip (`calibration_is_current`).
 - The strips are one key, `ledStrips`, so a save of it is named by what it changed on the primary
-  strip — the layout as `ledCalibration`, the hardware as the three keys above, its speed and white
-  tone as `ledStrips:hardware` — and a layout-only
-  save keeps this fast path. A change to any other strip's switch, layout or hardware is named
+  strip — the layout as `ledCalibration`, the hardware as the three keys above, its speed, white
+  tone and tape as `ledStrips:hardware` — and a layout-only
+  save keeps this fast path. A change to any other strip's switch, layout, hardware or tape is named
   `OTHER_STRIPS_CHANGED`, and re-applies only when the running mode would drive a different set of
   strips or one of them differently (`drives_strips_of`), so a strip that is not connected can be
   edited without a restart. A transport change names nothing, as a saved port never did, and neither does a name or colour-correction change there.
@@ -950,6 +950,11 @@ output the registry no longer holds, and end it the way its own stop does
 moment it was back, so every reconnect met the app's own handle, and Disconnect and Forget were refused
 for as long as the test lit the strip. Its end can wait for a turn a slow bridge holds, so an unplugged
 port is not opened at all until it connects (`device-output.md`).
+
+A test of a layout that is not saved yet can bring the strip's tape with it (`tape` in the request), so that its
+frames go to the end of the strip the draft speaks of; without one the saved tape counts. It goes to the apply
+as `ApplyRequest::test_tape` and not in the mode's `saved_hardware`, which is stamped from the file twice on the
+way. A running test keeps its worker only on the same tape.
 
 A test that names its lights (`device-output.md`, "A test can name the lights it borrows") writes to other
 strips than the mode did, and to several of them. Whoever compares the running strips with the ones the
@@ -1049,7 +1054,66 @@ answer every place below does what it did before there was a question.
 - *A test that names one* is no test on the screen alone, and a lock ends it. With no strip to size its picture it is
   drawn for 60 LEDs round the screen. The scene that measures the delay does not count them: nothing measures it there.
 
+A request that is refused leaves what runs alone, but not a mode that ran on such lights and has none left on
+(`runs_on_nothing`): nothing names them among its targets, so the check of deselected targets cannot see it, and the app
+would say that the mode is on and go on capturing for nobody. The same is asked where a choice is answered before it is
+tried, for a strip without a layout, and by a settings refresh, which leaves the mode to a request that is still
+waiting: the last light may have been switched off for another one. Under a test or a scene the mode it interrupted is
+not judged; it is asked for again when they end.
+
 `driven_tests.rs` runs each of these with such a light and without one.
+
+**What a light with a thread of its own is told** (`driven.rs`) is settled from two things: what runs, and what was
+said when it stopped. A list of the places that end a mode would have to be right at every one of them, and the one
+that is forgotten lights a bedroom at night. A light that is on and that the run shows is told `Lit`, with the number
+of the run (`LightingRuntimeOwner::source`: another with each start, the same through a retune). Any other is told by
+its last word and by what was said:
+
+| Its last word | Nothing said | The user's Off, or its own switch | A pause, or a test that leaves it out | An app's light over Off is over |
+|---|---|---|---|---|
+| `Lit` | put back; `Paused` while a pause holds | dark; put back where the user set `restore` | `Paused` | put back |
+| `Lit` by a test or a scene, over a pause | `Paused` again, while the pause holds | as above | `Paused` | `Paused` again |
+| `Paused` | stays | as above | stays | put back |
+| left, dark or put back | **stays** | **stays** | **stays** | **stays** |
+| none yet | put back at the end of a turn; `Paused` while a pause holds | as above | `Paused` | put back; `Paused` while a pause holds |
+
+- *Only what is lit or paused can be told how it ends.* An Off that a lamp has not answered yet is never made "put
+  back" by the turn behind it, a lock, an unplug or the quit. The lamp would come on in an empty room.
+- *A light that is new here has no word, and its thread does nothing without one.* What an earlier run of the app left
+  on it, after a crash or a quit behind a lock, is the first turn's to say: that turn may light it, and put back before
+  it, a lamp would blink, or come on over a lock screen. `Paused` keeps what is still dark from the last lock dark, and is
+  no word to a light that owes nothing.
+- *An Off it has not heard outlives what is shown over it.* A light out of its plug rests, since it is as dark as can
+  be, and has not heard it either (`Report::owes`). What was saved of a lamp is from before that Off, so a
+  test, a scene or an app's light that lit it since goes back to that Off and not to what was saved (`back_to`). A mode
+  the user chooses is a newer wish and ends that.
+- *Who says what:* an Off the user owes says `Off`, one that saves nothing (a lock, a sleep, "lights off" for an app)
+  says `Paused`, and where an app's light ran over lights that were off either one says `Ended` (`end_of`). A
+  start that failed, a refusal, a last output that went say nothing.
+- *What was said stays until the lights were told.* An `Off` is taken back by the next run alone.
+- *A pause ends with what paused the lights.* A lamp that is still paused once the user is back and no app has the
+  lights off is put back at the end of the turn, whatever became of the mode that was to come back.
+
+They are told at three points. When something is lit, inside `note_applied_mode`, through which every apply goes:
+before the turn waits for a bridge, or a lamp would hold the old picture for as long as a dead one is asked. When an
+Off has stopped the run, before the bridge is waited for, also inside a turn the Off only waits behind (`go_dark`). And
+when a turn is over: `take_turn` hands out a guard whose drop settles whatever is left, after an error too. A turn that
+was overtaken, with nothing running and nothing said, leaves the lights alone there: the request behind it runs a mode
+or says how they end, and put back in between a lamp would come on and go out again.
+
+A change of the lights' rows is saved under a name of its own (`LIGHT_ROWS_CHANGED`) and applies the running mode as any
+setting does. With the lights off nothing is applied, so an empty turn is taken for its end.
+
+*A press takes a lamp back* that another app or a person has. A choice that names a mode is one for every light, and a
+choice that switches a light on for that one; "Start again" on the page of the bridge is about the bridge. It is kept
+until it was sent, and gone with an Off or with a choice that lit nothing. Each has the number of its request: an Off
+whose run is still being stopped forgets no choice that came after it.
+
+*From the first moment of the quit nobody is told anything.* The host puts the lights back then, and a start still under
+way must not light one again.
+
+`driven_said_tests.rs` holds the table, `driven_turn_tests.rs` the turns, and `driven_random_tests.rs` does whatever can
+be done in any order and asks after each step whether the rules still hold; `LUMASYNC_DRIVEN_SEEDS` runs more of it.
 
 **A light along the sides of the screen** is placed by the sides it lies along, each perhaps turned round
 (`Area::Sides`, `worker/hosted/sides.rs`). The run goes clockwise as seen from the front and begins behind the widest

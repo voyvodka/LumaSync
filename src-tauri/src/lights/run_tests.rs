@@ -45,6 +45,13 @@ impl Ports {
             .collect()
     }
 
+    /// The packets `port` was sent since the last look, whole.
+    pub(super) fn take(&self, port: &str) -> Vec<Vec<u8>> {
+        let mut wrote = self.wrote.lock().unwrap();
+        let to_it = wrote.extract_if(.., |(to, _)| to == port);
+        to_it.map(|(_, packet)| packet).collect()
+    }
+
     pub(super) fn shown(&self, port: &str) -> Vec<u8> {
         self.taken(port).pop().unwrap_or_default()
     }

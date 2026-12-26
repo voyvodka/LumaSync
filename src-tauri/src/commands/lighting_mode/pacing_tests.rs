@@ -18,6 +18,7 @@ use crate::commands::led_output::{
 };
 use crate::commands::runtime_quality::RuntimeQualityConfig;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+use crate::models::strip_tape::StripTape;
 
 // -----------------------------------------------------------------------
 // SerialSendBudget — the clamp to the link
@@ -461,4 +462,33 @@ fn a_wled_driver_sends_with_every_turn_of_its_strip() {
             assert!(turns > least, "{turns} in 20 s, {latest} late");
         }
     });
+}
+
+/// What goes over the wire is the whole strip, so that is what the beat, the capture and the telemetry go by.
+#[test]
+fn a_strip_is_paced_by_its_length_and_not_by_its_layout() {
+    let wire = StripWire::of(FirmwareProfile::Adalight, LedChipType::Ws2812bGrb);
+    let long = wire.on_tape(StripTape {
+        leds: Some(180),
+        ..StripTape::default()
+    });
+    let port = UsbOutputPlan::Serial("COM1".into());
+    let paced = |lit, wire| {
+        let pace = StripPace::of(&port, lit, wire);
+        (pace.limits(), pace.link(), StripRate::of(&port, lit, wire))
+    };
+    assert_eq!(paced(104, long), paced(180, wire));
+    assert_ne!(paced(104, long), paced(104, wire));
+
+    let device = |leds| {
+        UsbOutputPlan::Wled(WledSinkConfig {
+            ip: std::net::Ipv4Addr::LOCALHOST,
+            port: 4048,
+            led_count: leds,
+            protocol: WledProtocol::Ddp,
+        })
+    };
+    let gap = |leds, lit, wire| StripPace::of(&device(leds), lit, wire).limits().min_gap;
+    assert_eq!(gap(600, 104, wire), gap(600, 600, wire));
+    assert!(gap(600, 104, wire) > gap(104, 104, wire));
 }

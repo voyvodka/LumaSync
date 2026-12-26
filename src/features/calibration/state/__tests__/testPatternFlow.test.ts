@@ -159,7 +159,19 @@ describe("createDefaultTestPatternFlow", () => {
 
     const payload = startLedTestPatternMock.mock.calls[0][0];
     expect(payload.ledCalibration).toEqual(edited);
+    // Nothing said of the strip itself is said too, or the saved one would count.
+    expect(payload.tape).toEqual({});
     expect(payload.pattern.kind).toBe("guide");
+  });
+
+  it("sends the draft's tape, and remembers the one it started with", async () => {
+    startLedTestPatternMock.mockResolvedValue(result());
+    const flow = createDefaultTestPatternFlow(createConfig(), undefined, { leds: 30 });
+    expect((await flow.toggle(true)).tape).toEqual({ leds: 30 });
+    flow.setConfig(createConfig(), { leds: 40 });
+    expect(flow.getSnapshot().tape).toEqual({ leds: 30 });
+    expect((await flow.retune()).tape).toEqual({ leds: 40 });
+    expect(startLedTestPatternMock.mock.calls.map(([payload]) => payload.tape)).toEqual([{ leds: 30 }, { leds: 40 }]);
   });
 
   // Hardcoding `["usb"]` meant a Hue-only setup could never get anything but a preview out of the test.
@@ -295,7 +307,7 @@ describe("createTestPatternFlow — a test Rust ended", () => {
 
     expect(flow.noteEnded(2)).toBe(true);
 
-    expect(flow.getSnapshot()).toEqual({ isEnabled: false, mode: "preview-only", lastStatus: null, layout: null, runId: null });
+    expect(flow.getSnapshot()).toEqual({ isEnabled: false, mode: "preview-only", lastStatus: null, layout: null, tape: {}, runId: null });
     expect(deps.onEnded).toHaveBeenCalledTimes(1);
     expect(deps.stopPattern).not.toHaveBeenCalled();
     await flow.dispose();

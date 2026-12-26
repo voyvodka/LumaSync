@@ -139,6 +139,11 @@ vi.mock("../scene/bloom", () => ({
   }),
 }));
 
+const looks = vi.hoisted(() => ({ read: 0 }));
+vi.mock("../scene/lookRoom", async (importOriginal) => {
+  looks.read++;
+  return importOriginal<typeof import("../scene/lookRoom")>();
+});
 const accents = vi.hoisted(() => ({ read: 0 }));
 vi.mock("../scene/accents", async (importOriginal) => {
   accents.read++;
@@ -282,6 +287,8 @@ describe("RoomView3D", () => {
 
   // Built in one go, a large room held the whole page: a press on another one waited for it.
   it("builds a room in slices, and lets go of it when the page is left meanwhile", async () => {
+    // Between two slices the page's turn comes by this test's clock.
+    vi.stubGlobal("scheduler", { postTask: async (run: () => void) => void setTimeout(run) });
     const clock = performance.now.bind(performance);
     let late = 0;
     vi.spyOn(performance, "now").mockImplementation(() => clock() + (late += 5));
@@ -303,6 +310,7 @@ describe("RoomView3D", () => {
     expect(builds.scene).not.toBeNull();
     expect(onFail).not.toHaveBeenCalled();
     again.unmount();
+    vi.unstubAllGlobals();
   });
 
   it("keeps its renderer when the room map changes", () => {
@@ -703,6 +711,28 @@ describe("RoomView3D", () => {
       expect(builds.last).toBe(plain);
       await settle();
       expect(builds.last).toBe(framed);
+    });
+
+    it("are read for a lamp that is drawn apart, picked or said by the bridge, before the room is built with it", async () => {
+      const lit = { ...plain, hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0 }] };
+      const [bulb, panel] = [new Map(), new Map([[0, "ceilingPanel" as const]])];
+      builds.count = 0;
+      const { rerender, unmount } = render(<RoomView3D config={lit} lampFamilies={bulb} label="Room" onFail={() => {}} />);
+      await settle();
+      expect([looks.read, builds.count]).toEqual([0, 1]);
+      rerender(<RoomView3D config={lit} lampFamilies={panel} label="Room" onFail={() => {}} />);
+      expect(builds.count).toBe(1);
+      await settle();
+      expect([looks.read, builds.count]).toEqual([1, 2]);
+      unmount();
+      __closeParkedRoomViewForTests();
+
+      builds.count = 0;
+      const picked = { ...lit, hueChannels: [{ ...lit.hueChannels[0]!, fixture: "hexPanels" as const }] };
+      render(<RoomView3D config={picked} label="Room" onFail={() => {}} />);
+      expect(builds.count).toBe(0);
+      await settle();
+      expect([builds.count, builds.last]).toEqual([1, picked]);
     });
 
     // Drawn anew in place it had its new colour at once, and the room built after it nothing to bring it over from.

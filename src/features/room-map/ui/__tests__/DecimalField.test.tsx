@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DecimalField, parseDecimal } from "../DecimalField";
+import { parseDecimal } from "@/shared/lib/parseDecimal";
+
+import { DecimalField } from "../DecimalField";
 
 type Animate = (keyframes: Keyframe[], options: KeyframeAnimationOptions) => { finished: Promise<void> };
 const animate = vi.fn<Animate>(() => ({ finished: Promise.resolve() }));

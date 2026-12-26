@@ -19,6 +19,7 @@ const KEYS: Record<keyof LightRow, true> = {
   reason: true,
   detail: true,
   layout: true,
+  tape: true,
   hardware: true,
   deviceZones: true,
   afterOff: true,

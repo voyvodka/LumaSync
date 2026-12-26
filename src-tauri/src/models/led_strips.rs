@@ -11,6 +11,8 @@
 
 use serde_json::{json, Map, Value};
 
+use super::strip_tape::StripTape;
+
 /// `FIRST_STRIP_ID` in `src/shared/contracts/strips.ts`.
 pub const FIRST_STRIP_ID: &str = "strip-1";
 const SECOND_STRIP_ID: &str = "strip-2";
@@ -45,7 +47,14 @@ pub struct LedStrip {
     pub transport: Option<StripTransport>,
     pub hardware: StripHardware,
     pub layout: Option<Value>,
+    pub tape: Option<Value>,
     pub color_correction: Option<Value>,
+}
+
+/// What a strip's tape says that this build can read.
+pub fn tape_of(strip: &LedStrip) -> StripTape {
+    let tape = strip.tape.as_ref();
+    tape.map(StripTape::from_stored).unwrap_or_default()
 }
 
 /// `null` reads as absent, as every other shell-state read does.
@@ -117,6 +126,7 @@ pub fn strips_from_legacy(state: &Map<String, Value>) -> Vec<LedStrip> {
         transport,
         hardware,
         layout: layout.clone(),
+        tape: None,
         color_correction: color_correction.clone(),
     }];
     if let (Some(_), Some(sink)) = (serial, wled) {
@@ -127,6 +137,7 @@ pub fn strips_from_legacy(state: &Map<String, Value>) -> Vec<LedStrip> {
             transport: Some(StripTransport::Wled { sink }),
             hardware: StripHardware::default(),
             layout,
+            tape: None,
             color_correction,
         });
     }
@@ -177,6 +188,7 @@ fn strip_from_row(row: &Value) -> Option<LedStrip> {
             white_tone: hardware_field("whiteTone"),
         },
         layout: present(row, "layout").cloned(),
+        tape: present(row, "tape").cloned(),
         color_correction: present(row, "colorCorrection").cloned(),
     })
 }
@@ -489,6 +501,9 @@ pub fn strip_json(strip: &LedStrip) -> Value {
     if let Some(layout) = &strip.layout {
         out.insert("layout".into(), layout.clone());
     }
+    if let Some(tape) = &strip.tape {
+        out.insert("tape".into(), tape.clone());
+    }
     if let Some(correction) = &strip.color_correction {
         out.insert("colorCorrection".into(), correction.clone());
     }
@@ -529,6 +544,7 @@ pub fn primary_strip_changes(
             (
                 strip.hardware.serial_baud.clone(),
                 strip.hardware.white_tone.clone(),
+                tape_of(strip).light_part(),
             )
         })
     };
@@ -543,20 +559,20 @@ pub fn primary_strip_changes(
         .collect()
 }
 
-/// Not a saved key: what a strips write is named by when the primary strip's speed or white tone
-/// changed, which no single-output key ever held.
+/// Not a saved key: what a strips write is named by when the primary strip's speed, white tone or
+/// tape changed, which no single-output key ever held.
 pub const PRIMARY_HARDWARE_CHANGED: &str = "ledStrips:hardware";
 
 /// Not a saved key: what a strips write is named by when a strip other than the
 /// primary changed in a way the running mode reads.
 pub const OTHER_STRIPS_CHANGED: &str = "ledStrips:others";
 
-/// Whether a write changed a strip other than the primary: its switch, layout
-/// or hardware, or which strips those are, or the primary's own switch, which no
+/// Whether a write changed a strip other than the primary: its switch, layout,
+/// hardware or tape, or which strips those are, or the primary's own switch, which no
 /// single-output key says. Its transport and name are left out,
 /// as they are for the primary.
 pub fn other_strips_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> bool {
-    let others = |state: &Map<String, Value>| -> (bool, Vec<LedStrip>) {
+    let others = |state: &Map<String, Value>| {
         let mut strips = strips_with_unknown_kinds(state);
         let primary = primary_place(&strips).map(|at| strips.remove(at).strip);
         let mut strips: Vec<LedStrip> = strips.into_iter().map(|saved| saved.strip).collect();
@@ -565,7 +581,15 @@ pub fn other_strips_changed(before: &Map<String, Value>, after: &Map<String, Val
             strip.transport = None;
             strip.color_correction = None;
         }
-        (primary.is_some_and(|strip| strip.enabled), strips)
+        let tapes: Vec<StripTape> = strips
+            .iter_mut()
+            .map(|strip| {
+                let tape = tape_of(strip).light_part();
+                strip.tape = None;
+                tape
+            })
+            .collect();
+        (primary.is_some_and(|strip| strip.enabled), strips, tapes)
     };
     others(before) != others(after)
 }
@@ -712,6 +736,44 @@ mod tests {
             let other = state(json!({}), changed);
             assert!(super::primary_strip_changes(&before, &other).is_empty());
             assert!(super::other_strips_changed(&before, &other));
+        }
+    }
+
+    /// Only what the light is made from is a change of it, and a value nobody can read is none.
+    #[test]
+    fn a_changed_tape_is_named_for_the_strip_it_is_on() {
+        let state = |primary: &Value, other: &Value| {
+            let row = |id: &str, tape: &Value| json!({ "id": id, "enabled": true, "transport": null, "hardware": {}, "tape": tape });
+            json!({ "ledStrips": [row("a", primary), row("b", other)] })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let long = json!({ "leds": 180 });
+        let before = state(&long, &long);
+        for (tape, relights) in [
+            (json!({ "leds": 170 }), true),
+            (json!(null), true),
+            (json!({ "leds": "180" }), true),
+            (json!({ "leds": 180, "laps": 2 }), true),
+            (json!({ "leds": 180, "ledsPerMeter": 60 }), false),
+            (json!({ "leds": 180, "laps": 3, "later": [1] }), false),
+        ] {
+            let primary = state(&tape, &long);
+            let named = super::primary_strip_changes(&before, &primary);
+            assert_eq!(!named.is_empty(), relights, "{tape}");
+            assert!(named
+                .iter()
+                .all(|key| *key == super::PRIMARY_HARDWARE_CHANGED));
+            assert!(!super::other_strips_changed(&before, &primary));
+
+            let other = state(&long, &tape);
+            assert!(super::primary_strip_changes(&before, &other).is_empty());
+            assert_eq!(
+                super::other_strips_changed(&before, &other),
+                relights,
+                "{tape}"
+            );
         }
     }
 

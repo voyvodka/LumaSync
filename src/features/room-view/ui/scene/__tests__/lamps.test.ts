@@ -24,6 +24,16 @@ describe("lampFixture", () => {
     expect(glow.radii[1]).toBeGreaterThan(glow.radii[0]);
   });
 
+  // A metre and a half of pole stood on the shelf.
+  it("draws the short Signe on a table, and the tall one on the floor", () => {
+    for (const [surface, tall] of [[0, 1.465], [0.755, 0.595]] as const) {
+      const { body, glow } = lampFixture("signe", at, surface, 2.5);
+      const { min, max } = bounds(body);
+      expect([min.y, max.y - min.y]).toEqual([expect.closeTo(surface, 5), expect.closeTo(tall, 5)]);
+      expect(glow.at.y + glow.radii[1]).toBeLessThan(max.y);
+    }
+  });
+
   it("raises a floor lamp's pole from the floor and lights its shade", () => {
     const { body, glow } = lampFixture("floorLamp", { ...at, y: 1.5 }, 0, 2.5);
     expect(bounds(body).min.y).toBeCloseTo(0, 5);

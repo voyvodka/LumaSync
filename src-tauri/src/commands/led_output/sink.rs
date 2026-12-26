@@ -4,9 +4,10 @@ use super::correction::oklab::Oklab;
 use super::correction::{ColorCorrectionConfig, EncoderPlan};
 use super::encode::PacketEncoder;
 use super::output_stage::Rounding;
-use super::serial::LedOutputBridge;
+use super::serial::{LedOutputBridge, PacketLeds, PortReach};
 use super::strip_wire::StripWire;
 use super::wire::LedColorOrder;
+use crate::models::strip_tape::{StripRun, StripTape};
 
 // ---------------------------------------------------------------------------
 // SerialSink — `LedSink` implementation backed by `LedOutputBridge`
@@ -30,6 +31,8 @@ pub struct SerialSink {
     // Its plan is never built per frame. A running sink is handed a new correction as a plan
     // already built, and its colour order is patched in place.
     encoder: PacketEncoder,
+    tape: StripTape,
+    reach: PortReach,
 }
 
 impl SerialSink {
@@ -56,10 +59,13 @@ impl SerialSink {
         wire: StripWire,
         corrections: &ColorCorrectionConfig,
     ) -> Self {
+        let reach = port_name.as_deref().map(|port| bridge.reach(port));
         Self {
             bridge,
             port_name,
             brightness,
+            tape: wire.tape,
+            reach: reach.unwrap_or_default(),
             encoder: PacketEncoder::new(
                 wire.profile,
                 wire.chip,
@@ -106,16 +112,30 @@ impl SerialSink {
 
     /// One frame of a picture in strip order; `saturation` is the mode's.
     pub(crate) fn send_light(&mut self, colours: &[Oklab], saturation: f32) -> Result<(), String> {
-        let packet = self.encoder.light(colours, saturation, self.brightness);
-        Self::write(&self.bridge, self.port_name.as_deref(), packet)
+        let leds = self.leds(colours.len());
+        let packet = self
+            .encoder
+            .light(colours, saturation, self.brightness, leds.sent);
+        Self::write(&self.bridge, self.port_name.as_deref(), packet, leds)
     }
 
-    fn write(bridge: &LedOutputBridge, port: Option<&str>, packet: &[u8]) -> Result<(), String> {
+    /// For a frame that lights the first `lit`.
+    fn leds(&self, lit: usize) -> PacketLeds {
+        self.reach
+            .packet_for(StripRun::of(lit, self.tape, 0).length)
+    }
+
+    fn write(
+        bridge: &LedOutputBridge,
+        port: Option<&str>,
+        packet: &[u8],
+        leds: PacketLeds,
+    ) -> Result<(), String> {
         let Some(port) = port else {
             return Ok(());
         };
         bridge
-            .send_packet_to_port(port, packet)
+            .send_packet_to_port(port, packet, leds)
             .map_err(|e| e.as_reason())
     }
 
@@ -132,8 +152,9 @@ impl crate::commands::led_sink::LedSink for SerialSink {
     }
 
     fn send_frame(&mut self, colors: &[[u8; 3]]) -> Result<(), String> {
-        let packet = self.encoder.drawn(colors, self.brightness);
-        Self::write(&self.bridge, self.port_name.as_deref(), packet)
+        let leds = self.leds(colors.len());
+        let packet = self.encoder.drawn(colors, self.brightness, leds.sent);
+        Self::write(&self.bridge, self.port_name.as_deref(), packet, leds)
     }
 
     fn stop(&mut self) -> Result<(), String> {

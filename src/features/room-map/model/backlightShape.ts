@@ -1,6 +1,6 @@
-import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
+import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
 import { type StripShape, stripShape } from "@/features/strips/model/stripShape";
-import { type RoomMapConfig, resolveScreenAspect, resolveStripDensity, screenHeightPerWidth, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type RoomMapConfig, resolveScreenAspect, screenHeightPerWidth, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { backlightOf } from "./backlight";
 
@@ -8,8 +8,8 @@ import { backlightOf } from "./backlight";
 export function backlightShape(config: RoomMapConfig, strips: readonly SavedStrip[]): { strip: UsbStripPlacement; shape: StripShape } | null {
   const tv = config.tvAnchor;
   const strip = backlightOf(config)?.strip;
-  const layout = strip && placementLayout(strip, config.usbStrips, strips);
-  if (!tv || !layout) return null;
+  const tape = strip && placementTape(strip, config.usbStrips, strips);
+  if (!tv || !tape) return null;
   const height = tv.width * screenHeightPerWidth(resolveScreenAspect(tv.screenAspect));
-  return { strip, shape: stripShape(layout, { width: tv.width, height }, resolveStripDensity(strip)) };
+  return { strip, shape: stripShape(tape.layout, { width: tv.width, height }, tape) };
 }

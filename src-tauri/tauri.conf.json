@@ -59,6 +59,18 @@
       "infoPlist": "Info.plist",
       "minimumSystemVersion": "12.3"
     },
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/udev/rules.d/60-lumasync.rules": "udev/60-lumasync.rules"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/lib/udev/rules.d/60-lumasync.rules": "udev/60-lumasync.rules"
+        }
+      }
+    },
     "windows": {
       "wix": {
         "version": "1.5.5"

@@ -159,6 +159,7 @@ export function WledStripPage({
         <Reveal open>
           <StripLayoutRow
             layout={light.layout}
+            tape={light.tape}
             primary={view.action === "flash"}
             display={capturedDisplay}
             onOpen={onNavigateToLedSetup}

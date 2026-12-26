@@ -1,0 +1,21 @@
+# Lets whoever sits at this computer open the USB lights that LumaSync drives: Linux gives a HID device to
+# its administrator alone. The number has to stay under 73, where `uaccess` is read.
+# docs/architecture/light-host.md, "A HID device". A test compares the lines with the lights that are switched
+# on, so those of a light that is not yet stay behind a `#`.
+
+# Nanoleaf Pegboard Desk Dock and PC Screen Mirror strip
+#KERNEL=="hidraw*", ATTRS{idVendor}=="37fa", ATTRS{idProduct}=="8201", TAG+="uaccess"
+#KERNEL=="hidraw*", ATTRS{idVendor}=="37fa", ATTRS{idProduct}=="8202", TAG+="uaccess"
+
+# RGB headers of ASUS boards
+#KERNEL=="hidraw*", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="18f3", TAG+="uaccess"
+#KERNEL=="hidraw*", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="1939", TAG+="uaccess"
+#KERNEL=="hidraw*", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="19af", TAG+="uaccess"
+#KERNEL=="hidraw*", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="1aa6", TAG+="uaccess"
+#KERNEL=="hidraw*", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="1bed", TAG+="uaccess"
+
+# RGB headers of Gigabyte boards
+#KERNEL=="hidraw*", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="8297", TAG+="uaccess"
+#KERNEL=="hidraw*", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="5702", TAG+="uaccess"
+#KERNEL=="hidraw*", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="8950", TAG+="uaccess"
+#KERNEL=="hidraw*", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="5711", TAG+="uaccess"

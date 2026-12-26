@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 
 use log::warn;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{
@@ -37,6 +38,7 @@ use crate::commands::test_pattern::{
     TestPatternConfig, TestPatternKind, TestPatternSpeed, DEFAULT_DISPLAY_ASPECT,
 };
 use crate::lights::wire::HUE_LIGHT_ID;
+use crate::models::strip_tape::StripTape;
 
 const LED_TEST_PATTERN_STARTED: &str = "LED_TEST_PATTERN_STARTED";
 const LED_TEST_PATTERN_PREVIEW_ONLY: &str = "LED_TEST_PATTERN_PREVIEW_ONLY";
@@ -70,12 +72,19 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
     telemetry_state: &RuntimeTelemetryState,
     preview_session: &PreviewSessionState,
     test_pattern: Option<TestPatternConfig>,
+    test_tape: Option<StripTape>,
 ) -> Result<LightingModeCommandResult, String> {
     runtime_state.tuning.close_blocking();
+    let starts_a_test = test_pattern.is_some();
+    let named = payload.targets.as_ref();
+    let is_for_lights_alone = payload.with_lights && named.is_none_or(Vec::is_empty);
+    if !starts_a_test && is_for_lights_alone && !runtime_state.outputs.driven.any_on() {
+        // The lights the interrupted mode ran on were switched off meanwhile, and it names no other.
+        payload = LightingModeConfig::default();
+    }
     stamp_stand_in(&mut payload, strips);
     hydrate_mode_payload(&mut payload, &|| shell_state::persisted(app));
 
-    let starts_a_test = test_pattern.is_some();
     // The mode a test or a scene interrupted ran on Hue, and goes on through a reconnect as it would have:
     // the gate would refuse the whole of it, and leave the strip dark too.
     let waive_hue_gate = !starts_a_test && payload.kind != LightingModeKind::Off;
@@ -97,6 +106,7 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
                 // Giving the lights back to the mode a test interrupted is no choice of that mode.
                 started_by: StartedBy::Unattended,
                 test_pattern,
+                test_tape,
                 preview_scene: false,
                 latency_sink: None,
                 telemetry: telemetry_state.shared_snapshot(),
@@ -156,6 +166,10 @@ pub struct StartLedTestPatternPayload {
     /// With `lights` it is the first strip's.
     #[serde(default)]
     pub led_calibration: Option<LedCalibrationConfig>,
+    /// The tape of the strip `led_calibration` is for, as the draft has it: frames go to its end. Absent,
+    /// the saved one. Read as a saved one is, so a damaged field of it stops no test.
+    #[serde(default)]
+    pub tape: Option<Value>,
 }
 
 /// The LEDs a test is drawn for where no strip has it.
@@ -292,6 +306,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
     let saved = shell_state::persisted(app);
     let mut strips = strips_from(&app.state::<LocalOutputRegistry>(), saved.as_ref())?;
     let mut led_calibration = payload.led_calibration.clone();
+    let mut test_tape = payload.tape.as_ref().map(StripTape::from_stored);
     let mut names_a_strip = false;
     let driven = &runtime_state.outputs.driven;
     // One that names no light is for all that are on.
@@ -320,6 +335,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
         let drawn_on = strips.driven.first().map(|strip| &strip.strip_id);
         if drawn_on.is_some_and(|id| id.as_ref() != first_strip) {
             led_calibration = None;
+            test_tape = None;
         }
         if strips.driven.is_empty() && led_calibration.is_none() {
             led_calibration = first_layout;
@@ -419,6 +435,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
                 .store(0f32.to_bits(), Ordering::Relaxed);
             owner.preview.test_prior = Some(owner.active_mode.clone());
         }
+        owner.preview.test_lights.clone_from(&payload.lights);
     }
 
     let result = apply_and_broadcast(
@@ -430,6 +447,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
         telemetry_state.inner(),
         preview_session.inner(),
         Some(test_config),
+        test_tape,
     )?;
 
     Ok(start_answer(
@@ -607,6 +625,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
         telemetry_state.inner(),
         preview_session.inner(),
         None,
+        None,
     )?;
 
     // A gated restore (DEVICE_NOT_CONNECTED / HUE_NOT_READY) returns before
@@ -625,6 +644,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
             hue_runtime_state.inner(),
             telemetry_state.inner(),
             preview_session.inner(),
+            None,
             None,
         )?;
     }

@@ -2,14 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { LeaveGuard } from "@/features/shell/navigationStore";
-import type { LedCalibrationConfig } from "../model/contracts";
+import { spareLeds } from "@/features/strips/model/stripTape";
+import type { StripTape } from "@/shared/contracts/strips";
+import { sumSegmentCounts, type LedCalibrationConfig } from "../model/contracts";
 import type { CalibrationNotice } from "../model/calibrationNotices";
-import { distribute, maxTotal, minTotal } from "../model/ledLayout";
+import { maxTotal, minTotal } from "../model/ledLayout";
+import { spareOffer, withStripLeds } from "../model/stripLength";
 import type { CalibrationValidationCode } from "../model/validation";
 import { draftOf, startOf } from "../state/layoutEdit";
 import { useCalibrationSession } from "../state/useCalibrationSession";
 import { usePressedLight } from "@/features/setup/state/useLitOnceReady";
 import { FirstRunCard } from "./FirstRunCard";
+import { SpareLine } from "./SpareLine";
 import { SetupTopBar } from "./top/SetupTopBar";
 import styles from "./CalibrationPage.module.css";
 import { SetupDock } from "./dock/SetupDock";
@@ -35,8 +39,10 @@ interface CalibrationPageProps {
   /** Opened from a strip's page: its name, leading back to it. */
   back?: { label: string; onBack: () => void };
   initialConfig?: LedCalibrationConfig;
+  /** What is saved of the strip itself, beside its layout. */
+  initialTape?: StripTape | null;
   onNavigateBack: () => void;
-  onSaved: (config: LedCalibrationConfig) => void;
+  onSaved: (config: LedCalibrationConfig, tape: StripTape) => void;
   /** Lets the page hold a navigation away while its draft is unsaved. */
   registerLeaveGuard?: (guard: LeaveGuard | null) => void;
 }
@@ -59,13 +65,14 @@ export function CalibrationPage({
   stripId,
   back,
   initialConfig,
+  initialTape,
   onNavigateBack,
   onSaved,
   registerLeaveGuard,
 }: CalibrationPageProps) {
   const { t } = useTranslation();
   const pressedLight = usePressedLight();
-  const session = useCalibrationSession({ stripId, initialConfig, onNavigateBack, onSaved, registerLeaveGuard });
+  const session = useCalibrationSession({ stripId, initialConfig, initialTape, onNavigateBack, onSaved, registerLeaveGuard });
   const {
     config,
     isDirty,
@@ -74,6 +81,9 @@ export function CalibrationPage({
     canSave,
     lastSavedAt,
     layoutUi,
+    tape,
+    ledsPerMeter,
+    screen,
     knownTotal,
     chipType,
     isSaving,
@@ -117,10 +127,14 @@ export function CalibrationPage({
   const display = useMemo(() => ({ width: displayW, height: displayH }), [displayW, displayH]);
   // A total being typed: the canvas shows the split it would make, nothing is applied yet.
   const [previewTotal, setPreviewTotal] = useState<number | null>(null);
-  const previewDraft = useMemo(
-    () => (previewTotal === null ? null : distribute(draft, previewTotal, display)),
-    [previewTotal, draft, display],
+  const previewed = useMemo(
+    () => (previewTotal === null ? null : withStripLeds({ draft, tape }, previewTotal, display)),
+    [previewTotal, draft, tape, display],
   );
+  const drawn = previewed ?? { draft, tape };
+  const spare = spareLeds(sumSegmentCounts(drawn.draft.counts), drawn.tape);
+  const lit = sumSegmentCounts(draft.counts);
+  const offer = useMemo(() => spareOffer(draft, tape, ledsPerMeter, screen, display), [draft, tape, ledsPerMeter, screen, display]);
 
   // `aria-disabled`, not `disabled`: a button disabled under the keyboard drops
   // focus to the document, and a switch lasts only as long as the overlay takes.
@@ -181,7 +195,8 @@ export function CalibrationPage({
         start={start}
         display={display}
         empty={firstRun}
-        preview={previewDraft}
+        preview={previewed?.draft ?? null}
+        spare={spare}
         onCount={session.handleCountChange}
         onEdgeToggle={session.handleEdgeToggle}
         onStandToggle={session.handleStandToggle}
@@ -194,18 +209,24 @@ export function CalibrationPage({
           <FirstRunCard
             leaving={card.leaving}
             knownTotal={knownTotal}
+            knownDensity={ledsPerMeter}
             floor={minTotal(draft)}
             ceiling={maxTotal(draft, display)}
+            onPlace={session.handleStripLeds}
             litOnceSaved={stripId !== undefined && pressedLight === stripId}
-            onDistribute={session.handleDistribute}
             onSkip={session.handleSkipTotal}
           />
         )}
       </SetupStage>
 
       {!firstRun && (
+        <SpareLine offer={offer} screen={screen} lit={lit} spare={spareLeds(lit, tape)} onSetAside={session.handleSpareApart} onSpread={session.handleSpareBack} />
+      )}
+      {!firstRun && (
         <SetupDock
           draft={draft}
+          tape={tape}
+          ledsPerMeter={ledsPerMeter}
           start={start}
           display={display}
           knownTotal={knownTotal}
@@ -219,7 +240,8 @@ export function CalibrationPage({
           canSave={canSave}
           saving={isSaving}
           savedFlash={savedFlash}
-          onDistribute={session.handleDistribute}
+          onLeds={session.handleStripLeds}
+          onDensity={session.handleDensity}
           onPreview={setPreviewTotal}
           onSetStart={session.handleSetStart}
           onNudge={session.handleNudge}

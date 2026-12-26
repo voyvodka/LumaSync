@@ -574,7 +574,7 @@ describe("RoomMapEditor — a light chosen as a ceiling light goes up in the sam
 
     fireEvent.click(screen.getByTestId("dock-more"));
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.modelLabel: / }));
-    fireEvent.click(screen.getByRole("option", { name: "roomMap:view.family.ceiling" }));
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:view.family.ceiling" }));
     act(() => vi.advanceTimersByTime(200));
     await act(async () => {
       vi.advanceTimersByTime(GESTURE_COALESCE_MS);

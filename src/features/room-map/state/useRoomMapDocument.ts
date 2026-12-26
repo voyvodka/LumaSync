@@ -6,6 +6,7 @@ import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import { lightsOnShow } from "../model/hueChannelScope";
 import { shownNumber } from "../model/hueLamps";
 import { hueChannelObjectId, parseObjectId } from "../model/objectId";
+import { withStripTapes } from "../model/stripTapes";
 import { isAreaRead, type RoomMapHueArea } from "../model/roomHueArea";
 import { useLamps } from "./useLamps";
 import { useRoomMapHueArea } from "./useRoomMapHueArea";
@@ -31,7 +32,7 @@ export interface RoomMapDocument extends UseRoomMapStateReturn, RoomMapHueArea {
   notice: RoomNoticeControls;
   /** The bound area's channels: the ones the faces draw and select. */
   visibleHueChannels: HueChannelPlacement[];
-  /** `config` with only those channels — what the dock, its inspectors and the viewer read. */
+  /** `config` with only those channels, and each strip as LED Setup has it — what the dock, its inspectors and the viewer read. */
   scopedConfig: RoomMapConfig;
   /** The saved strips: a placement draws the one on its port. */
   savedStrips: readonly SavedStrip[];
@@ -80,12 +81,10 @@ export function useRoomMapDocument(): RoomMapDocument {
   // What the dock and its inspectors read: the same one area the canvas
   // draws, or an object list and inspector keyed on `hue-<index>` would show,
   // and select, another area's same-numbered channel.
+  const taped = useMemo(() => withStripTapes(config, strips ?? NO_STRIPS), [config, strips]);
   const scopedConfig = useMemo<RoomMapConfig>(
-    () =>
-      visibleHueChannels === config.hueChannels
-        ? config
-        : { ...config, hueChannels: visibleHueChannels },
-    [config, visibleHueChannels],
+    () => (visibleHueChannels === taped.hueChannels ? taped : { ...taped, hueChannels: visibleHueChannels }),
+    [taped, visibleHueChannels],
   );
 
   // Waited for with the map: read a moment later, each had the room built twice as it opened.

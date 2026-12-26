@@ -4,7 +4,7 @@ import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { LedStrip } from "@/shared/contracts/strips";
 
-import { placementLayout, placementStrip } from "../placementStrip";
+import { placementStrip, placementTape } from "../placementStrip";
 
 const LAYOUT = { counts: { top: 4, right: 2, bottom: 4, left: 2 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 12 } satisfies LedCalibrationConfig;
 const saved = (id: string, portName: string, layout: unknown = LAYOUT) => ({ id, enabled: true, transport: { kind: "serial", portName }, hardware: {}, layout }) as LedStrip;
@@ -21,23 +21,32 @@ describe("placementStrip", () => {
   });
 });
 
-describe("placementLayout", () => {
+describe("placementTape", () => {
   const own = placed("a", "COM3");
 
   it("is LED Setup's for the strip on the port, and none before there is one", () => {
-    expect(placementLayout(own, [own], [saved("a", "COM3")])).toMatchObject({ counts: LAYOUT.counts, startAnchor: "top-start", direction: "cw" });
-    expect(placementLayout(own, [own], [saved("a", "COM3", null)])).toBeUndefined();
-    expect(placementLayout(own, [own], [])).toBeUndefined();
+    expect(placementTape(own, [own], [saved("a", "COM3")])).toMatchObject({ layout: { counts: LAYOUT.counts, startAnchor: "top-start", direction: "cw" }, leds: 12, spare: 0 });
+    expect(placementTape(own, [own], [saved("a", "COM3", null)])).toBeUndefined();
+    expect(placementTape(own, [own], [])).toBeUndefined();
   });
 
   it("says nothing of two placements on one port: which part is where is not known", () => {
-    expect(placementLayout(own, [own, placed("b", "COM3")], [saved("a", "COM3")])).toBeUndefined();
-    expect(placementLayout(own, [own, placed("b", "COM4")], [saved("a", "COM3")])).toBeDefined();
+    expect(placementTape(own, [own, placed("b", "COM3")], [saved("a", "COM3")])).toBeUndefined();
+    expect(placementTape(own, [own, placed("b", "COM4")], [saved("a", "COM3")])).toBeDefined();
   });
 
   it("reads a layout with no LEDs, or with more than a strip can hold, as none", () => {
-    expect(placementLayout(own, [own], [saved("a", "COM3", { ...LAYOUT, counts: { top: 0, right: 0, bottom: 0, left: 0 } })])).toBeUndefined();
-    expect(placementLayout(own, [own], [saved("a", "COM3", { ...LAYOUT, counts: { top: 1e6, right: 0, bottom: 0, left: 0 } })])).toBeUndefined();
-    expect(placementLayout(own, [own], [saved("a", "COM3", "broken")])).toBeUndefined();
+    expect(placementTape(own, [own], [saved("a", "COM3", { ...LAYOUT, counts: { top: 0, right: 0, bottom: 0, left: 0 } })])).toBeUndefined();
+    expect(placementTape(own, [own], [saved("a", "COM3", { ...LAYOUT, counts: { top: 1e6, right: 0, bottom: 0, left: 0 } })])).toBeUndefined();
+    expect(placementTape(own, [own], [saved("a", "COM3", "broken")])).toBeUndefined();
+  });
+
+  it("says what is on the strip and its density, the strip's own before its place's", () => {
+    const strip = (tape: object) => [{ ...saved("a", "COM3"), tape }];
+    expect(placementTape(own, [own], strip({ leds: 20, ledsPerMeter: 60 }))).toMatchObject({ leds: 20, spare: 8, ledsPerMeter: 60 });
+    const placedAt30 = { ...own, ledCount: 9, ledsPerMeter: 30 };
+    expect(placementTape(placedAt30, [placedAt30], strip({ ledsPerMeter: 60 }))).toMatchObject({ leds: 12, spare: 0, ledsPerMeter: 60 });
+    expect(placementTape(placedAt30, [placedAt30], strip({}))).toMatchObject({ ledsPerMeter: 30 });
+    expect(placementTape(own, [own], strip({}))?.ledsPerMeter).toBeUndefined();
   });
 });

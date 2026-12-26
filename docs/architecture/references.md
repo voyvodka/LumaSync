@@ -47,6 +47,7 @@ see [`serial-protocol.md`](serial-protocol.md) for the same rule applied to firm
 |---|---|
 | [Tauri 2](https://v2.tauri.app/) · [plugins](https://v2.tauri.app/plugin/) · [capabilities](https://v2.tauri.app/security/capabilities/) | Command model, bundling, and the per-window permission model in [`ui-and-shell.md`](ui-and-shell.md#capabilities) |
 | [`serialport`](https://docs.rs/serialport/) | USB serial enumeration and I/O |
+| [`hidapi`](https://docs.rs/hidapi/) | USB lights that are HID devices |
 | [`screencapturekit`](https://docs.rs/screencapturekit/) · [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit) | macOS capture — stream config, pixel formats, GPU downscale |
 | [`CGDirectDisplayID`](https://developer.apple.com/documentation/coregraphics/cgdirectdisplayid) | Multi-monitor identity behind `display_id` on macOS |
 | [`windows-capture`](https://docs.rs/windows-capture/) · [Windows Graphics Capture](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture) | Windows capture |
