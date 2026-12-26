@@ -414,7 +414,9 @@ list that adds a light is open (`useLightSearch` asks for it every 20 s, and Rus
 turns up later joins the list and there is nothing to press. The page says what to do when nothing is found,
 that no search is possible here, or that it did not run, and only then Search again. A strip whose device does not
 answer offers the address row on its own page, since a router can give it another one: after a try that failed,
-and while its probes stay unanswered, since a send over UDP never unbinds a device that moved.
+and while its probes stay unanswered, since a send over UDP never unbinds a device that moved. A device whose
+first send failed beside a cable, as after a wake before the network has a route, is asked for once more with the
+first probe it answers (`Probes::tell`).
 
 **Serial colour order is a host-side correction, relative to the firmware.** `LedColorOrder`
 (`led_output/wire.rs`, persisted as the strip's `hardware.colorOrder`) permutes the three colour bytes after every
@@ -552,7 +554,8 @@ run drove through the same Solid path (`blank_all`), each from the record the ru
 and its cached serial session is reused rather than reopened. A port let go of while lit, by a
 switch or an unplug, is blanked the same way from its record. Black pixels at full brightness rather than a zero
 brightness byte: a firmware may read brightness 0 as "unchanged", never a black pixel as anything
-but off. For WLED the black frame covers the realtime window and `power_off_wled`
+but off. For WLED the black frame covers the realtime window (its device is not made to wait for a cable, which
+can take most of the two seconds a sleep allows: `LeftWled`) and `power_off_wled`
 (`wled_discovery.rs`) then sends `POST /json/state {"on":false}`, so the device stays dark when
 realtime ends: WLED restores its own brightness on leaving realtime, and that is now 0. It still
 shows realtime frames while off (`realtimeLock` lights an off strip at its last brightness), so the
@@ -575,8 +578,9 @@ but the one whose write just failed: once, as the first write of a colour does, 
 minute (`REOPEN_AGAIN`). Left closed, an Adalight board went dark after its 15 seconds. A frame
 the board missed, the last of a drag say, is made up for by the next. 500 ms rather than 1 s so a lost datagram on Wi-Fi
 does not open a gap past a 2 s window. A retune publishes its colour and the correction to the hold
-under its lock before it writes, so a resend can never follow it with the old ones. The hold is created
-only after the first write succeeded; `stop_previous` drops
+under its lock before it writes, so a resend can never follow it with the old ones. A cable's hold is created
+only after its first write succeeded; a WLED device's before the send, since the send waits for cables that may take
+seconds to open, and it is dropped if the run fails. `stop_previous` drops
 it first, joining the thread before whatever the next mode writes (see Off above). It sits outside
 the worker, so the per-frame budget does not apply to it. JSON's `/json/state` colour was the
 alternative and was not taken: it bypasses the host-side correction, is per segment where realtime

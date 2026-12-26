@@ -19,7 +19,7 @@ use super::effects::EffectDraw;
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
-use super::outputs::{is_gate_code, note_borrowed, power_off_left_wled_blocking};
+use super::outputs::{is_gate_code, note_borrowed, LeftWled};
 use super::pacing::{capture_interval_for, StripRate};
 use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink, TwinGate};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
@@ -45,7 +45,6 @@ use crate::commands::runtime_telemetry::{
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLive};
-use crate::commands::wled_sink::WledSinkConfig;
 use crate::models::strip_tape::StripTape;
 
 pub(super) fn command_status(code: &str, message: &str, details: Option<String>) -> CommandStatus {
@@ -705,10 +704,27 @@ fn apply_mode_change_inner(
                     apply_color_correction_rgb((payload.r, payload.g, payload.b), &correction);
                 let brightness_byte = (payload.brightness.clamp(0.0, 1.0) * 255.0).floor() as u8;
 
+                // A device is told its colour again from the first frame on, not once the cables have theirs: one
+                // that is opened for it takes seconds, and the device goes back to its own light in less.
+                let hold = |strip: &ActiveStrip, output: &SolidUsbOutput| {
+                    let hold = SolidHold::start(output, correction.clone(), &payload);
+                    hold.map_err(|reason| warn!(
+                        "[apply_mode_change] the solid colour is not resent on {:?}, and goes when the strip's own timeout ends — {reason}",
+                        strip.plan
+                    )).ok()
+                };
+                let is_wled = |strip: &ActiveStrip| matches!(strip.plan, UsbOutputPlan::Wled(_));
+                let mut holds: Vec<Option<SolidHold>> = strips
+                    .iter()
+                    .zip(&outputs)
+                    .map(|(strip, output)| is_wled(strip).then(|| hold(strip, output)).flatten())
+                    .collect();
                 let sent = send_all(&outputs, &payload, &correction);
                 close_late_ports(&owner.output_bridge, &strips, &sent);
                 if let Err(failure) = &sent[0] {
                     let reason = failure.reason.clone();
+                    // Ahead of the black frame that takes the colour back.
+                    holds.clear();
                     warn!(
                         "[apply_mode_change] solid USB send FAILED — sink={plan:?} led_count={solid_led_count} reason={reason}"
                     );
@@ -734,7 +750,8 @@ fn apply_mode_change_inner(
                 );
 
                 let mut run = Vec::new();
-                for ((strip, output), sent) in strips.into_iter().zip(&outputs).zip(sent) {
+                let started = strips.into_iter().zip(&outputs).zip(holds);
+                for (((strip, output), held), sent) in started.zip(sent) {
                     let refusal = sent.err().map(|failure| failure.reason);
                     if let Some(reason) = &refusal {
                         warn!(
@@ -742,13 +759,12 @@ fn apply_mode_change_inner(
                             strip.plan
                         );
                     } else {
-                        match SolidHold::start(output, correction.clone(), &payload) {
-                            Ok(hold) => owner.solid_holds.push(hold),
-                            Err(reason) => warn!(
-                                "[apply_mode_change] the solid colour is not resent on {:?}, and goes when the strip's own timeout ends — {reason}",
-                                strip.plan
-                            ),
-                        }
+                        let held = if is_wled(&strip) {
+                            held
+                        } else {
+                            hold(&strip, output)
+                        };
+                        owner.solid_holds.extend(held);
                     }
                     run.push(Beside { strip, refusal });
                 }
@@ -1182,7 +1198,7 @@ pub fn stop_lighting_blocking<R: Runtime>(
 ) -> Result<LightingModeCommandResult, String> {
     let ended = end_lighting_blocking(app, false)?;
     if let Some(wled) = ended.wled {
-        power_off_left_wled_blocking(app, wled.ip);
+        wled.switch_off_blocking(app);
     }
     Ok(ended.result)
 }
@@ -1190,8 +1206,8 @@ pub fn stop_lighting_blocking<R: Runtime>(
 /// What `end_lighting_blocking` came to.
 pub(crate) struct EndedLighting {
     pub(crate) result: LightingModeCommandResult,
-    /// Painted black and still to be switched off.
-    pub(crate) wled: Option<WledSinkConfig>,
+    /// Painted black, and its switch-off still to be waited for.
+    pub(crate) wled: Option<LeftWled>,
 }
 
 /// Stops what runs. With `darken` the strips it drove are painted black, and so are those a test or a
@@ -1222,20 +1238,17 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
     if let Some(scene) = superseded_scene {
         crate::commands::preview::scene_superseded(app, scene);
     }
-    let off = darken.then(|| blank_usb_after_off(app, &ended)).flatten();
+    let wled = darken.then(|| blank_usb_after_off(app, &ended)).flatten();
     if !darken && (was_an_apps || hands_back) {
         hand_back_strips(app, &ended);
     }
-    Ok(EndedLighting {
-        result,
-        wled: off.and_then(|off| off.wled),
-    })
+    Ok(EndedLighting { result, wled })
 }
 
 /// The strips `ended` lit and what runs now does not: painted black, a WLED device switched off.
 pub(super) fn switch_off_left_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
-    if let Some(wled) = blank_usb_after_off(app, ended).and_then(|off| off.wled) {
-        power_off_left_wled_blocking(app, wled.ip);
+    if let Some(wled) = blank_usb_after_off(app, ended) {
+        wled.switch_off_blocking(app);
     }
 }
 
@@ -1248,36 +1261,33 @@ fn hand_back_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) 
     blank_strips(app, &strips);
 }
 
-/// What a user's Off did to the "usb" channel it found driven.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct UsbOff {
-    /// `Err` leaves the strip holding the last frame it was sent.
-    pub(crate) black_frame: Result<(), String>,
-    /// A WLED device, to be switched off as well: black alone lasts only until
-    /// it leaves realtime mode and goes back to its own effect.
-    pub(crate) wled: Option<WledSinkConfig>,
-}
-
-/// Paint the strip the ended mode drove black. Stopping a mode only stops
+/// Paint the strips the ended mode drove black. Stopping a mode only stops
 /// writing, and a strip holds the last frame it was sent — a Solid colour
 /// indefinitely. Must run after the mode has stopped, so no worker frame can
-/// follow the black one. `None` when the mode did not drive the channel or no
-/// sink is there to reach. docs/architecture/device-output.md ("Off").
+/// follow the black one. Answers with the WLED device among them, wherever it stood in the run, which is to be
+/// switched off as well: black alone lasts only until it leaves realtime mode and goes back to its own effect.
+/// There is one at most, as the registry holds one. docs/architecture/device-output.md ("Off").
 pub(crate) fn blank_usb_after_off<R: Runtime>(
     app: &AppHandle<R>,
     ended: &LightingModeConfig,
-) -> Option<UsbOff> {
-    let ran = ended_strips(app, ended);
+) -> Option<LeftWled> {
     // Every run leaves its record, so none means the run drove no strip: painting the registry's
     // strip here would reopen a port no run holds, and the reopen resets its board.
-    let off = blank_strips(app, &ran);
-    // Wherever it stood in the run. There is one at most, as the registry holds one.
-    let device = off.iter().find_map(|off| off.wled);
-    let first = off.into_iter().next()?;
-    Some(UsbOff {
-        wled: device,
-        ..first
-    })
+    let (cables, devices): (Vec<_>, Vec<_>) = ended_strips(app, ended)
+        .into_iter()
+        .partition(|strip| matches!(strip.plan, UsbOutputPlan::Serial(_)));
+    blank_strips(app, &devices);
+    let device = devices.iter().find_map(|strip| match &strip.plan {
+        UsbOutputPlan::Wled(config) => Some(config.ip),
+        UsbOutputPlan::Serial(_) => None,
+    });
+    if cables.is_empty() {
+        return device.map(LeftWled::StillOn);
+    }
+    // A cable that does not answer is waited for, and a computer that goes to sleep would not wait after that.
+    let left = device.map(|ip| LeftWled::asked_now(app, ip));
+    blank_strips(app, &cables);
+    left
 }
 
 /// Every strip the run that ended drove, each with its own record, and the WLED device it kept black beside
@@ -1335,12 +1345,11 @@ fn blank_plan<R: Runtime>(
 ) -> Result<(), String> {
     let recorded = recorded_strip(app, &plan);
     let strip = recorded.unwrap_or_else(|| ActiveStrip::of_mode(plan, ended));
-    let off = blank_strips(app, &[strip]).pop();
-    off.map_or(Ok(()), |off| off.black_frame)
+    blank_strips(app, &[strip]).pop().unwrap_or(Ok(()))
 }
 
 /// Paints them black, all at once, and answers for each.
-fn blank_strips<R: Runtime>(app: &AppHandle<R>, strips: &[ActiveStrip]) -> Vec<UsbOff> {
+fn blank_strips<R: Runtime>(app: &AppHandle<R>, strips: &[ActiveStrip]) -> Vec<Result<(), String>> {
     if strips.is_empty() {
         return Vec::new();
     }
@@ -1366,13 +1375,7 @@ fn blank_strips<R: Runtime>(app: &AppHandle<R>, strips: &[ActiveStrip]) -> Vec<U
                 warn!("[lighting-off] black frame FAILED — sink={plan:?} reason={reason}")
             }
         }
-        UsbOff {
-            black_frame,
-            wled: match plan {
-                UsbOutputPlan::Wled(config) => Some(*config),
-                UsbOutputPlan::Serial(_) => None,
-            },
-        }
+        black_frame
     })
     .collect()
 }

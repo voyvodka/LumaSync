@@ -30,6 +30,7 @@ use crate::commands::preview::scene::stop_preview_scene;
 use crate::commands::preview::SceneKind;
 use crate::commands::wled_discovery::let_go_of_wled;
 use crate::commands::wled_sink::WledProtocol;
+use crate::test_wait::Gate;
 
 use LightingModeKind::{Ambilight, Effect, Off, Solid};
 
@@ -47,13 +48,18 @@ fn is_lit(colours: &[u8]) -> bool {
 // The two of them
 // ---------------------------------------------------------------------------
 
+/// What a light was sent, each by its place among the events of the rig's log.
+type Sent = Vec<(u64, Vec<u8>)>;
+
 /// A port as the system has it: open for as long as somebody holds its writer.
 struct Cable {
     log: Arc<EventLog>,
-    sent: Mutex<Vec<(u64, Vec<u8>)>>,
+    sent: Mutex<Sent>,
     open: AtomicBool,
     /// Its driver takes the open and the write and answers neither.
     hangs: AtomicBool,
+    /// It answers no write before this is opened, as a board that is still starting.
+    starts: Mutex<Option<Gate>>,
 }
 
 impl Cable {
@@ -79,6 +85,10 @@ impl LedPacketSender for Cable {
     }
 
     fn send_all_and_wait(&self, sends: &[PortPacket]) -> Vec<Result<(), NotSent>> {
+        let starts = self.starts.lock().unwrap().clone();
+        if let Some(starts) = starts {
+            starts.pass();
+        }
         let send = |one: &PortPacket| {
             self.answer()?;
             self.send(&one.port, &one.packet).expect("it is sent");
@@ -107,7 +117,7 @@ struct World {
     cable: Arc<Cable>,
     device: Arc<Device>,
     /// What the device was sent, by its place among the events of the rig's log.
-    seen: Arc<Mutex<Vec<(u64, Vec<u8>)>>>,
+    seen: Arc<Mutex<Sent>>,
 }
 
 fn layout(leds: u16) -> Value {
@@ -153,6 +163,7 @@ impl World {
             sent: Mutex::default(),
             open: AtomicBool::new(false),
             hangs: AtomicBool::new(false),
+            starts: Mutex::default(),
         });
         rig.state()
             .replace_output_bridge_for_tests(LedOutputBridge::from_sender(cable.clone()));
@@ -160,7 +171,7 @@ impl World {
             let registry = rig.app.state::<LocalOutputRegistry>();
             registry.wled_bound(config);
         }
-        let seen: Arc<Mutex<Vec<(u64, Vec<u8>)>>> = Arc::default();
+        let seen: Arc<Mutex<Sent>> = Arc::default();
         let world = Self {
             rig,
             lights,
@@ -200,12 +211,12 @@ impl World {
         answer.status.code
     }
 
-    fn to_device(&self) -> Vec<(u64, Vec<u8>)> {
+    fn to_device(&self) -> Sent {
         read(&self.device, &self.seen, &self.rig.log);
         self.seen.lock().unwrap().clone()
     }
 
-    fn to_cable(&self) -> Vec<(u64, Vec<u8>)> {
+    fn to_cable(&self) -> Sent {
         self.cable.sent.lock().unwrap().clone()
     }
 
@@ -337,7 +348,7 @@ impl World {
     }
 }
 
-fn read(device: &Device, seen: &Mutex<Vec<(u64, Vec<u8>)>>, log: &EventLog) {
+fn read(device: &Device, seen: &Mutex<Sent>, log: &EventLog) {
     let mut seen = seen.lock().unwrap();
     for (_, datagram) in device.received() {
         seen.push((log.next(), datagram));
@@ -356,6 +367,59 @@ fn both_are_lit_each_at_its_own_length() {
             let length = usize::from(DEVICE_LEDS) * 3 + DDP_HEADER;
             let sent = world.to_device();
             assert!(sent.iter().all(|(_, datagram)| datagram.len() == length));
+        }
+    }
+}
+
+/// The cable's board starts for two seconds, and the device goes back to its own light in about that.
+#[test]
+fn a_device_is_told_its_colour_again_while_a_cable_is_still_opening() {
+    for lights in &BOTH {
+        let world = World::new(lights);
+        let starts = Gate::default();
+        *world.cable.starts.lock().unwrap() = Some(starts.clone());
+        std::thread::scope(|scope| {
+            let app = world.rig.handle();
+            let chosen = scope.spawn(move || {
+                let mode = Some(solid(200, 0.8));
+                let request = request(mode, None, LightingOrigin::User, None);
+                block_on(apply_outputs_with(&app, request)).unwrap()
+            });
+            starts.wait_for_one();
+            wait_until("the device is told nothing more", || {
+                world.to_device().len() > 2
+            });
+            assert!(world.to_cable().is_empty() && is_lit(&world.shows("panel").unwrap()));
+            starts.open();
+            assert_eq!(chosen.join().unwrap().status.code, "OUTPUTS_APPLIED");
+        });
+        world.is_lit(lights);
+        let state = world.rig.state();
+        assert_eq!(state.lock_owner_recovered().solid_holds.len(), 2);
+    }
+}
+
+/// A sleep waits two seconds for the lights, and a cable that does not answer takes most of them.
+#[test]
+fn a_device_is_switched_off_while_a_cable_does_not_answer() {
+    for lights in &BOTH {
+        for kind in [Solid, Ambilight] {
+            let world = World::lit_by(lights, kind);
+            let starts = Gate::default();
+            *world.cable.starts.lock().unwrap() = Some(starts.clone());
+            std::thread::scope(|scope| {
+                let app = world.rig.handle();
+                scope.spawn(move || note_away(&app, AwayReason::Asleep, true));
+                starts.wait_for_one();
+                wait_until("the device waits for the cable", || {
+                    world.switched_off() == 1
+                });
+                assert!(!world.is_dark("cable") && world.is_dark("panel"));
+                starts.open();
+            });
+            world.rig.wait_for_rest();
+            assert_eq!(world.left("cable"), "dark");
+            assert_eq!(world.left("panel"), "off");
         }
     }
 }

@@ -18,8 +18,8 @@ use crate::commands::hue::state_store::{
 };
 use crate::commands::lighting_mode::hue_driver::hue_output_for;
 use crate::commands::lighting_mode::outputs::{
-    apply_outputs_with, follow_saved_strips, output_connected, prepare_hue_restart, run_hue_restart,
-    ApplyOutputsRequest, ConnectedBy, LightingOrigin,
+    apply_outputs_with, follow_saved_strips, output_connected, prepare_hue_restart,
+    run_hue_restart, ApplyOutputsRequest, ConnectedBy, LightingOrigin,
 };
 use crate::commands::lighting_mode::snapshot::LightingPhase;
 use crate::commands::lighting_mode::tuning::ScenePlay;
@@ -237,6 +237,20 @@ fn ask_the_mode_again<R: Runtime>(app: &AppHandle<R>, output: &UsbOutputPlan) {
         note_changed(app);
     }
     output_connected(app, output, ConnectedBy::Retry);
+}
+
+/// The bound WLED device answers, so it can be sent to again. One that the last run asked for and did not get is
+/// asked for once more; false where there is none.
+pub(crate) fn wled_can_be_reached<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let facts = app.state::<LocalOutputRegistry>().facts();
+    let Some(output) = facts.wled.map(UsbOutputPlan::Wled) else {
+        return false;
+    };
+    let failed = facts.run.failure_of(&output).is_some();
+    if failed {
+        ask_the_mode_again(app, &output);
+    }
+    failed
 }
 
 fn worker_stopped<R: Runtime>(app: &AppHandle<R>) -> bool {

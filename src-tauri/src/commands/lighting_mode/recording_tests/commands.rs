@@ -140,6 +140,7 @@ struct Room {
     rig: Rig,
     wires: Arc<Wires>,
     targets: &'static [&'static str],
+    has_a_port: bool,
     page: Page,
     /// The workers so far, and the sockets that have sent a frame.
     streams: HashSet<By>,
@@ -235,6 +236,7 @@ impl Room {
             rig,
             wires,
             targets: lights.targets,
+            has_a_port: ports > 0,
             page,
             streams: HashSet::new(),
             shown: HashMap::new(),
@@ -283,7 +285,10 @@ impl Room {
                 assert!(is_last || holds, "{note}: {to} is sent more after it");
             }
         }
-        lines.sort_by_key(|(seq, ..)| *seq);
+        // Beside a cable a device is switched off while the cable gets its black, in no order.
+        let is_beside = self.wires.device.is_some() && self.has_a_port;
+        let is_off = |event: &str| is_beside && event.starts_with("wled:off");
+        lines.sort_by_key(|(seq, _, event)| (is_off(event), *seq));
         for (_, sent, event) in lines {
             match sent {
                 Some(Sent { to, bytes, .. }) => self.page.sent(to, &bytes),

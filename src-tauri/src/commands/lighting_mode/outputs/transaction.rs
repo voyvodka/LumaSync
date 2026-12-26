@@ -413,7 +413,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.not_started.get_or_insert_default();
         let ended = blocking(self.app, |app| end_lighting_blocking(app, false)).await?;
         if let Some(wled) = ended.wled {
-            power_off_left_wled(self.app, wled.ip).await;
+            wled.switch_off(self.app).await;
         }
         Ok(ended.result)
     }
@@ -768,7 +768,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let app = self.app;
         let wled_off = async move {
             if let Some(wled) = wled {
-                power_off_left_wled(app, wled.ip).await;
+                wled.switch_off(app).await;
             }
         };
         if stop_hue && self.superseded() {
