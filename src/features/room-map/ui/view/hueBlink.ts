@@ -1,8 +1,11 @@
 import type { TFunction } from "i18next";
 
+import { FLASH_PROBLEM_KEYS } from "@/features/device/state/stripFlash";
 import { HUE_IDENTIFY_STATUS, HUE_RUNTIME_STATUS } from "@/shared/contracts/hue";
 
 import type { HueIdentify } from "../../state/useHueIdentify";
+import type { StripBlink } from "../../state/useStripBlink";
+import type { LightNow } from "../../state/useUsbStripStatus";
 import type { Card, Main } from "../dock/card";
 
 export interface BlinkTarget {
@@ -14,6 +17,8 @@ export interface BlinkTarget {
   ghost: boolean;
   /** The bridge's list has not been read, so which lights are behind it is not known. */
   unread: boolean;
+  /** Of another brand, and how that light is: it blinks by itself. */
+  now?: LightNow;
 }
 
 /** Whether a light can be blinked and how the last try went, one answer for View and Edit. A running
@@ -26,6 +31,17 @@ export interface Blink {
   /** The failure is that only some of its bulbs blinked. */
   partial?: boolean;
   onPress: () => void;
+}
+
+/** Of a light that blinks by itself: a strip, or one of another brand. */
+export function lightBlink(blink: StripBlink, id: string, now: LightNow, t: TFunction): Blink {
+  const failure = blink.failure?.id === id ? blink.failure.outcome : null;
+  return {
+    busy: blink.busyId === id,
+    blocked: now.status === "connected" ? null : t(now.off ? "roomMap:view.blinkOff" : "roomMap:view.blinkOffline"),
+    failure: failure === null ? null : t(FLASH_PROBLEM_KEYS[failure]),
+    onPress: () => void blink.blink(id, now.id),
+  };
 }
 
 export function hueBlink(

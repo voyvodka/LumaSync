@@ -301,8 +301,11 @@ export interface LightDevice {
   model: string | null;
   /** One lamp, a row of zones, or panels that know their places. */
   shape: "point" | "chain" | "surface" | null;
-  /** Where it runs, unless the row's `layout` says it. With none it shows the whole picture. */
+  /** Where it runs, unless the row's `layout` says it or the room has it elsewhere. With none of them it is one
+   *  colour, the picture's. */
   sides: LightPlaceSide[] | null;
+  /** The open room has a place for it: a `LampStructure`, or a strip that names it. */
+  inRoom: boolean;
   settings: LightSettings;
   /** The numbers of zones it can have, where it offers a choice. */
   counts: number[];

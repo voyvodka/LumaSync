@@ -1,6 +1,7 @@
 // Where the lights of the room stand: the Hue lamps, the house's own, and the strips.
 import { stripLedCount, withStripForPort } from "@/features/device/model/usbStripRoster";
 import { backlightOf } from "@/features/room-map/model/backlight";
+import { brandOf } from "@/features/room-map/model/brandLamps";
 import { DECOR_LOWEST_M, moveDecorLight, setDecorLightHeight, updateDecorLight } from "@/features/room-map/model/decorLight";
 import { hueToPlanMetres, metresToHue, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "@/features/room-map/model/hueChannelPosition";
 import { hangHeight } from "@/features/room-map/model/hueHang";
@@ -45,6 +46,8 @@ function lampOf(h: Hands, light: string, family: LampFamily): { lamp: HueChannel
   const inRoom = () => h.things().find((thing): thing is ThingOf<"lamp"> => thing.sort === "lamp" && thing.id === light);
   const there = inRoom();
   if (there) {
+    // One of another brand is put where it stands in the app alone.
+    if (brandOf(there.item)) refuse("does_not_fit", { about: light });
     h.take(light);
     // A record from before keys were kept is one zone of it, and which are the others only the bridge can say.
     if (there.fact && there.fact.zones.length > 1 && !there.item.lightKey) refuse("not_reached", { about: light });

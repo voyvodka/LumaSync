@@ -83,6 +83,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     list: {
       all: "Tümü",
       strips: "Şeritler",
+      others: "Diğer ışıklar",
       unplaced: "Odada yeri yok",
       place: "Odaya yerleştir",
       search: "{{total}} ışıkta ara",
@@ -96,6 +97,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       along: "Işık, baştan sona",
       stretch: "Seçili parça",
       zone: "{{number}}. bölge",
+      row: "{{number}}. sıra",
       ledsOf: "LED {{from}}–{{to}}",
       zonesOf: "bölge {{from}}–{{to}}",
       sides: {
@@ -406,6 +408,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     typeFurniture: "Mobilya",
     typeUsb: "USB şerit",
     typeHue: "Hue ışık",
+    typeLamp: "Işık",
     typeImage: "Görsel",
     typeHueZone: "Hue bölgesi",
     typeDecor: "Ev lambası",
@@ -510,6 +513,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     usbConnectedFallback: "Bağlı",
     usbConnectionDisconnected: "Bağlı değil",
     usbNoPort: "Port yok",
+    lampNoLight: "Işığı artık yok",
     usbLeds_one: "{{count}} LED",
     usbLeds_other: "{{count}} LED",
     usbLedsLength_one: "{{count}} LED · {{metres}} m",

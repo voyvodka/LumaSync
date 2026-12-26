@@ -236,6 +236,8 @@ pub struct LightDevice {
     pub model: Option<String>,
     pub shape: Option<KnownShape>,
     pub sides: Option<Vec<LightPlaceSide>>,
+    /// The open room has a place for it, and that says what it takes of the picture.
+    pub in_room: bool,
     pub settings: SavedLightSettings,
     /// How many zones it can be told to have, where it offers a choice.
     pub counts: Vec<u16>,

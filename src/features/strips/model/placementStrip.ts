@@ -3,7 +3,8 @@ import { LED_CALIBRATION_MAX_TOTAL_LEDS, type LedCalibrationConfig } from "@/sha
 import { resolveStripDensity, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { LedStrip } from "@/shared/contracts/strips";
 
-import { readTape, saidLeds, spareLeds } from "./stripTape";
+import { litLeds, type SecondLap, secondLap, type Zigzag, zigzagOf } from "./stripLaps";
+import { readTape, saidLeds } from "./stripTape";
 
 /** What the room draws of a saved strip: which port it is on, how its LEDs run, and how long it is. */
 export type SavedStrip = Pick<LedStrip, "id" | "transport" | "layout" | "tape">;
@@ -46,7 +47,11 @@ export interface PlacedTape {
   layout: LedCalibrationConfig;
   /** All that are said to be on it. */
   leds: number;
-  /** Of those, what its layout leaves over. */
+  /** What of them goes round the screen again. */
+  second: SecondLap | null;
+  /** How they lie to and fro behind it. */
+  zigzag: Zigzag | null;
+  /** Of those, what is lit nowhere. */
   spare: number;
   ledsPerMeter: number | undefined;
 }
@@ -69,5 +74,6 @@ export function placementTape(placement: UsbStripPlacement, placements: readonly
   const lit = top + right + bottom + left;
   if (lit <= 0 || lit > LED_CALIBRATION_MAX_TOTAL_LEDS) return undefined;
   const tape = readTape(saved?.tape);
-  return { layout, leds: saidLeds(lit, tape), spare: spareLeds(lit, tape), ledsPerMeter: tape.ledsPerMeter ?? resolveStripDensity(placement) };
+  const leds = saidLeds(lit, tape);
+  return { layout, leds, second: secondLap(layout, tape), zigzag: zigzagOf(layout, tape), spare: leds - litLeds(layout, tape), ledsPerMeter: tape.ledsPerMeter ?? resolveStripDensity(placement) };
 }

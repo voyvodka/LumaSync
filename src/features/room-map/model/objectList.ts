@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { brandOf } from "./brandLamps";
 import { decorLightNames, listDecorLights } from "./decorLight";
 import { furnitureName } from "./furnitureName";
 import {
@@ -24,6 +25,8 @@ export interface ObjectRowEntry {
   label: string;
   locked?: boolean;
   zoneId?: string | null;
+  /** A lamp of another brand, which is in no Hue zone. */
+  isBrand?: boolean;
 }
 
 /** Each piece's name by its id, told apart by number; the followed screen counts as the first of the monitors. */
@@ -89,6 +92,7 @@ export function buildObjectList(
       label: names.lamp(ch),
       locked: ch.locked ?? undefined,
       zoneId: cubesOf(ch)[0],
+      ...(brandOf(ch) && { isBrand: true }),
     });
   }
   return rows;

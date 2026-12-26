@@ -1,7 +1,8 @@
 import { boundAs, isBound } from "@/features/strips/model/placementStrip";
-import { DEFAULT_ROOM_DIMENSIONS, resolveLaidOut, resolveRoomFootprint, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_DIMENSIONS, resolveLaidOut, resolveRoomFootprint, type RoomMapConfig, type RoomStructure, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { backlightOf } from "./backlight";
+import { brandLampsOf } from "./brandLamps";
 import { liesAsConnected, liesAsHeld, newStripPlace } from "./newStripPlace";
 import { keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { BLANK_TEMPLATE_ID } from "./roomNames";
@@ -109,5 +110,9 @@ export function applyRoomTemplate(current: RoomMapConfig, template: RoomMapConfi
 
   // A template lays out the furniture and the room's build; the room's finish is the user's and stays.
   // Hue zones keep their place in the Hue cube and are made cubes again in the template's metres.
-  return cubeZones({ ...template, tvAnchor, usbStrips, hueChannels: current.hueChannels, ...(current.hueLightsAside && { hueLightsAside: current.hueLightsAside }), zones: current.zones, surfaces: current.surfaces }, current.dimensions);
+  // A lamp of another brand is a light the user put there, held inside the walls there are now.
+  const { widthMeters, depthMeters, heightMeters } = template.dimensions;
+  const lamps = brandLampsOf(current).map((lamp) => ({ ...lamp, x: Math.min(lamp.x, widthMeters), y: Math.min(lamp.y, depthMeters), mountHeightMeters: Math.min(lamp.mountHeightMeters, heightMeters) }) as unknown as RoomStructure);
+  const structures = lamps.length > 0 ? { structures: [...(template.structures ?? []), ...lamps] } : {};
+  return cubeZones({ ...template, ...structures, tvAnchor, usbStrips, hueChannels: current.hueChannels, ...(current.hueLightsAside && { hueLightsAside: current.hueLightsAside }), zones: current.zones, surfaces: current.surfaces }, current.dimensions);
 }

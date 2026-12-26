@@ -486,7 +486,7 @@ How long that is, `StripRun::of` (`models/strip_tape.rs`) decides for everything
 
 | Count | Is | Used for |
 |---|---|---|
-| lit | what the layout uses; without one 300, or what a WLED device counts, all in one colour | a Solid colour, the frame |
+| lit | what the layout uses and a second lap adds, all of a strip that lies to and fro; without one 300, or what a WLED device counts, all in one colour | a Solid colour, the frame |
 | said | the larger of lit and the `leds` of the strip's saved `tape` | the notice that a WLED device has another count |
 | length | the larger of said and what a WLED device counts | the frame (for WLED see below), its time on the wire, the beat and the rate of the capture |
 
@@ -515,6 +515,33 @@ before the two seconds are over that WLED waits for the next frame. `CorrectedWl
   changed, and with the frame that turns the strip dark. Three, since a datagram that is lost is not sent again.
   A Solid that is held has had them, so a step of a colour drag, which is a sink of its own, goes no further than
   one datagram.
+
+**How a strip is laid.** Once round the screen by its layout, unless its tape says more. `led_laps.rs` works the LEDs
+out for the light and `strips/model/stripLaps.ts` for what is drawn; `stripLaps.parity.json` holds the two together.
+With once round every byte is what it was.
+
+- *Twice round, `laps: 2`*: the LEDs past the layout light a second lap just inside the first, and only what is past
+  that too is dark. Each lit edge has `round(0.024 × density)` fewer LEDs, 12 mm at each end, and never less than one
+  fewer. So the density is part of the light with a second lap, and only then.
+  - With four lit edges and no gap it goes on the same way from the same place. Where an edge is dark or the stand
+    leaves a gap a tape in one piece cannot go on: it would carry its LEDs across what has none, and every one after it
+    would be off by as many. It turns and comes back.
+  - Each lap reads the picture for itself, one behind the other, so an LED shows what is beside it on the screen. An
+    effect's place along the strip is counted for each lap, the way the first goes (`Lap::along`), or what runs round
+    would show at two places at once.
+  - The scene stage sees an open chain (`strip_topology_for`): the last LED is somewhere on the second lap, not beside
+    the first one, and would lend that its colour.
+- *To and fro, `rows`*: all of the strip lies across the back of the screen in lines as long as each other. It begins at
+  the corner the layout's first LED is nearest to and leaves it the way the layout does, so the first LED and the
+  direction, which every strip has already, say all there is to say: from the top left clockwise the lines run across,
+  counter-clockwise up and down. Fewer lines than asked for come out where the last ones would have no LED.
+  - Each LED reads the picture round its own place (`Reads::Points`), about as far as the next one is off, and not an
+    edge. The guide of LED Setup is painted by those places too, with the two ends of every line marked.
+- *Away from the screen* a strip is read by its place in the room (`strip_in_room.rs`; `picture-quality.md`, "A strip
+  away from the screen"). A test and an effect go by its layout there too: they are drawn round the screen.
+
+A painting is held by shares of the light, so its stretches lie on the LEDs of either way; the bar and the band in the
+room show the laps' sides, or the lines, in the order of the wire.
 
 The DDP datagrams with nothing but black go first, so the push flag, which shows the frame, is on one that carries
 light: a lost tail costs the tail and not the picture.

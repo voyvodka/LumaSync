@@ -2,7 +2,8 @@ import { type HueChannelPlacement, type RoomCorner, type RoomDimensions, type Ro
 
 import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
 
-import { isOutsideRoom } from "./hueChannelPosition";
+import { brandLampsOf, shownLampIn } from "./brandLamps";
+import { hueToMetres, isOutsideRoom } from "./hueChannelPosition";
 import { inLamps, segmentsOf, segmentSpots, withSegments } from "./hueLamps";
 import { lightInside } from "./innerStop";
 import { underCeiling } from "./lightSeat";
@@ -127,6 +128,14 @@ export function resizeRoom(config: RoomMapConfig, d: RoomDimensions, pxPerMeter:
         return to === from[i] ? light : { ...light, z: to.z, zOrigin: to.zOrigin };
       });
     patch.hueChannels = kept(patch.hueChannels ?? config.hueChannels, config.hueChannels);
+    const lamps = new Map(brandLampsOf(config).map((lamp) => [lamp.id, shownLampIn(config, lamp)]));
+    if (lamps.size > 0) {
+      patch.structures = (patch.structures ?? config.structures)!.map((entry) => {
+        const light = lamps.get(entry.id);
+        const to = light && underCeiling(light, config, d.heightMeters, models);
+        return !to || to === light ? entry : { ...entry, mountHeightMeters: Math.round(hueToMetres(to.z, d.heightMeters) * 1000) / 1000 };
+      });
+    }
     if (config.hueLightsAside) patch.hueLightsAside = kept(patch.hueLightsAside ?? config.hueLightsAside, config.hueLightsAside);
   }
   if (footprint !== config.footprint) patch.footprint = footprint;
@@ -142,6 +151,7 @@ const ON_WALL_M = 2e-3;
  *  its own. The lights are named though none went: the next step of a drag is merged over what this one left. */
 export function withLightsInside(from: RoomMapConfig, patch: Partial<RoomMapConfig>): Partial<RoomMapConfig> {
   const room = { ...from, ...patch };
+  let structures: Partial<Pick<RoomMapConfig, "structures">> = {};
   const inside = (lights: HueChannelPlacement[]): HueChannelPlacement[] => {
     if (resolveRoomFootprint(room).length <= 4) return lights;
     const all = { ...room, hueChannels: lights };
@@ -152,7 +162,9 @@ export function withLightsInside(from: RoomMapConfig, patch: Partial<RoomMapConf
       const [was, is] = [segmentSpots(lamp, room)[0]!, segmentSpots(next, room)[0]!];
       return Math.hypot(is.x - was.x, is.y - was.y) < ON_WALL_M ? lamp : next;
     });
-    return withSegments(all, { hueChannels }).hueChannels!;
+    const held = withSegments(all, { hueChannels });
+    if (held.structures) structures = { structures: held.structures };
+    return held.hueChannels!;
   };
-  return { ...patch, hueChannels: inside(room.hueChannels), ...(room.hueLightsAside && { hueLightsAside: inside(room.hueLightsAside) }) };
+  return { ...patch, hueChannels: inside(room.hueChannels), ...structures, ...(room.hueLightsAside && { hueLightsAside: inside(room.hueLightsAside) }) };
 }

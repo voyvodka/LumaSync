@@ -1,6 +1,8 @@
 import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { findHueChannel, hueChannelsForArea, replaceHueChannel } from "@/shared/contracts/roomMap";
 
+import { brandOf } from "./brandLamps";
+
 /** A `hue-<index>` object id carries no area, so every read and write keyed on
  *  it has to go through the area the editor is showing — `channelIndex` alone
  *  also matches the same-numbered channel of every other area. See
@@ -12,13 +14,20 @@ export function scopeHueChannels(
   return areaId ? hueChannelsForArea(channels, areaId) : channels;
 }
 
-const NO_LIGHTS: HueChannelPlacement[] = [];
+const othersOf = new WeakMap<HueChannelPlacement[], HueChannelPlacement[]>();
+
+/** The lamps of other brands alone, which are of no area; the same list for the same lights. */
+function ofOthers(channels: HueChannelPlacement[]): HueChannelPlacement[] {
+  const others = othersOf.get(channels) ?? channels.filter((light) => brandOf(light) !== null);
+  othersOf.set(channels, others);
+  return others;
+}
 const NO_ZONES: HueZone[] = [];
 
-/** The lights the room shows. With a bridge but no area chosen it is none: every area's at once stood over
+/** The lights the room shows. With a bridge but no area chosen it is no Hue light: every area's at once stood over
  *  each other. Without a bridge there is no area to choose, and the places kept are all there is to see. */
 export function lightsOnShow(channels: HueChannelPlacement[], areaId: string | null, bridgeConfigured: boolean): HueChannelPlacement[] {
-  return areaId === null && bridgeConfigured ? NO_LIGHTS : scopeHueChannels(channels, areaId);
+  return areaId === null && bridgeConfigured ? ofOthers(channels) : scopeHueChannels(channels, areaId);
 }
 
 /** The room with those lights alone, as it is shown. */

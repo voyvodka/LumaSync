@@ -44,8 +44,8 @@ export function ObjectsPopover({ open, onClose, anchorRef, id, config, names, zo
   const { t } = useTranslation();
   const listRef = useRef<HTMLDivElement | null>(null);
   const rows = buildObjectList(config, names, t);
-  const room = rows.filter((row) => row.type !== "hue");
-  const lights = rows.filter((row) => row.type === "hue");
+  const room = rows.filter((row) => row.type !== "hue" || row.isBrand);
+  const lights = rows.filter((row) => row.type === "hue" && !row.isBrand);
   const unassigned = lights.filter((row) => !row.zoneId || !zones.some((z) => z.id === row.zoneId));
 
   // Opening lands on the selection, or the first row, so the arrows have somewhere to start.

@@ -8,6 +8,7 @@
 //! part of its own screen region.
 
 use crate::commands::hue::frame::HueAreaChannel;
+use crate::models::light_places::Spot;
 use crate::models::room_map::{RoomGeometry, ScreenTurn};
 
 /// Screen centre above the floor, as a fraction of the room height, when the
@@ -110,6 +111,35 @@ pub fn room_aware_hue_samples(
     Some(channels.iter().map(|ch| room.sample(ch)).collect())
 }
 
+/// The same for places in the room, in metres: right, away from the screen's wall and up.
+pub fn room_aware_samples(geometry: &RoomGeometry, spots: &[Spot]) -> Option<Vec<HueRoomSample>> {
+    let room = resolve(geometry).ok()?;
+    let held = |at: f64, side: f64| {
+        if at.is_finite() {
+            at.clamp(0.0, side)
+        } else {
+            0.0
+        }
+    };
+    let sample = |&[x, y, z]: &Spot| {
+        room.sample_at([
+            held(x, room.width),
+            held(y, room.depth),
+            held(z, room.height),
+        ])
+    };
+    Some(spots.iter().map(sample).collect())
+}
+
+/// The same for the LEDs of a strip, each at its place in room metres.
+pub fn room_aware_samples_at(
+    geometry: &RoomGeometry,
+    places: &[[f64; 3]],
+) -> Option<Vec<HueRoomSample>> {
+    let room = resolve(geometry).ok()?;
+    Some(places.iter().map(|&place| room.sample_at(place)).collect())
+}
+
 impl ResolvedRoom {
     fn sample(&self, ch: &HueAreaChannel) -> HueRoomSample {
         // Hue cube → room metres. Hue +y is the TV wall, room +y points away from it.
@@ -123,7 +153,11 @@ impl ResolvedRoom {
             .position_z
             .map(|hz| (f64::from(hz.clamp(-1.0, 1.0)) + 1.0) / 2.0 * self.height)
             .unwrap_or(self.mount);
+        self.sample_at([x_m, y_m, z_m])
+    }
 
+    /// Of a place in room metres.
+    fn sample_at(&self, [x_m, y_m, z_m]: [f64; 3]) -> HueRoomSample {
         // Left and right are those of someone before the screen.
         let across = match &self.turn {
             None => x_m - self.screen_x,
@@ -179,6 +213,8 @@ mod tests {
                 mount_height_meters: mount,
             },
             hue_placements: Vec::new(),
+            light_places: Vec::new(),
+            runs: Vec::new(),
         }
     }
 

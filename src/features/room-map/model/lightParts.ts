@@ -4,14 +4,17 @@ import { buildLedSequence } from "@/features/calibration/model/indexMapping";
 import { normalizeLedCalibrationConfig } from "@/features/calibration/model/contracts";
 import type { LedCalibrationConfig, LedSegmentKey } from "@/shared/contracts/calibration";
 import { PAINT_LENGTH, type Stretch } from "@/shared/contracts/painting";
+import type { StripTape } from "@/shared/contracts/strips";
 import { clamp } from "@/shared/lib/math";
+import { secondLap, zigzagOf } from "@/features/strips/model/stripLaps";
+import { readTape } from "@/features/strips/model/stripTape";
 
 export interface Reach {
   from: Stretch["from"];
   to: Stretch["to"];
 }
 
-/** A side of the screen a strip runs along, or a lamp's zone, counted from 1. */
+/** A side of the screen a strip runs along, a line of one that lies to and fro, or a lamp's zone, both counted from 1. */
 export type LightSide = Reach & { name: LedSegmentKey | number };
 
 export interface LightParts {
@@ -26,9 +29,19 @@ const edgeOf = (part: number, count: number) => Math.round((part * PAINT_LENGTH)
 
 /** A strip by its layout, its sides in the order of the wire: one begun in the middle of a side has that side twice. Null
  *  without one, since nobody has said where it ends. */
-export function stripParts(stored: LedCalibrationConfig | null | undefined): LightParts | null {
+export function stripParts(stored: LedCalibrationConfig | null | undefined, saved?: StripTape | null): LightParts | null {
   const layout = normalizeLedCalibrationConfig(stored ?? undefined);
-  const order = layout ? buildLedSequence(layout) : [];
+  const tape = readTape(saved);
+  const zigzag = layout && zigzagOf(layout, tape);
+  if (zigzag && zigzag.leds >= 2) {
+    const sides = Array.from({ length: zigzag.lines }, (_, line): LightSide => {
+      const edge = (at: number) => edgeOf(Math.min(at * zigzag.perLine, zigzag.leds), zigzag.leds);
+      return { name: line + 1, from: edge(line), to: edge(line + 1) };
+    });
+    return { count: zigzag.leds, isZoned: false, sides };
+  }
+  const second = layout && secondLap(layout, tape);
+  const order = layout ? [...buildLedSequence(layout), ...(second ? buildLedSequence(second.layout).slice(0, second.leds) : [])] : [];
   if (order.length < 2) return null;
   const sides: LightSide[] = [];
   order.forEach(({ segment }, at) => {

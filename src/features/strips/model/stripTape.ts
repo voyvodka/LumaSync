@@ -4,6 +4,8 @@ import type { StripTape } from "@/shared/contracts/strips";
 /** The ranges `StripTape` gives, which Rust holds it to. */
 export const MAX_TAPE_LEDS = LED_CALIBRATION_MAX_TOTAL_LEDS;
 export const MAX_TAPE_DENSITY = 300;
+export const MIN_ROWS = 2;
+export const MAX_ROWS = 40;
 
 const whole = (value: unknown, max: number): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max;
 
@@ -13,6 +15,7 @@ export function readTape(stored: StripTape | null | undefined): StripTape {
     ...(whole(stored?.leds, MAX_TAPE_LEDS) && { leds: stored.leds }),
     ...(whole(stored?.ledsPerMeter, MAX_TAPE_DENSITY) && { ledsPerMeter: stored.ledsPerMeter }),
     ...(stored?.laps === 2 && { laps: 2 as const }),
+    ...(whole(stored?.rows, MAX_ROWS) && stored.rows >= MIN_ROWS && { rows: stored.rows }),
   };
 }
 

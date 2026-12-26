@@ -4,6 +4,7 @@ import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { placedByHand, seatBacklight } from "../model/backlight";
 import { detachHueChannel } from "../model/hueChannelPosition";
 import type { NumberedLights } from "../model/hueLightNumbers";
+import { lampLooksOf } from "../model/looksOnFile";
 import { parseObjectId } from "../model/objectId";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
@@ -181,7 +182,8 @@ function keepNamedLights(before: RoomMapConfig, now: RoomMapConfig): RoomMapConf
     const { lookAt: _, ...rest } = light;
     return { ...rest, channelId: is.channelId, ...(is.lightKey == null ? {} : { lightKey: is.lightKey }), ...(is.lookAt === undefined ? {} : { lookAt: is.lookAt }) };
   });
-  const step = unnamed ? { ...before, hueChannels: known } : before;
+  const structures = lampLooksOf(now, before.structures);
+  const step = unnamed || structures !== before.structures ? { ...before, hueChannels: known, ...(structures && { structures }) } : before;
   const named = now.hueChannels.filter((light) => !step.hueChannels.some((known) => isSameHueChannel(known, light) || (!known.entertainmentAreaId && known.channelIndex === light.channelIndex)));
   return named.length === 0 ? step : { ...step, hueChannels: [...step.hueChannels, ...named.map((light) => detachHueChannel(light, now.zones))] };
 }

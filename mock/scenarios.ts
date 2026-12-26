@@ -19,6 +19,7 @@ import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
 import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
 import { areaOf, counted, FULL_HALL, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
+import { STRUCTURE_LAMP } from "../src/shared/contracts/roomMap";
 import { furnishedOnly, ROOM_MAP_PRESETS } from "./roomMaps";
 import type { MockBrands, MockDisplay, MockHueArea, MockHueLamp, MockLightStanding, MockWorld } from "./state";
 
@@ -54,6 +55,7 @@ export const SCENARIO_IDS = [
   "later-lights-alone",
   "brands-found",
   "brands-added",
+  "brands-in-room",
   "room-strips",
   "room-two-lights",
   "room-many-lights",
@@ -667,6 +669,18 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     label: "Lights: other brands in the list",
     summary: "A strip, a Govee behind the TV, Nanoleaf panels, a WiZ lamp that is off and a header of the board.",
     build: () => ({ ...withBrandLights(strips([usbStrip("desk", "COM10", "Desk")])), scenario: "brands-added" }),
+  },
+  "brands-in-room": {
+    id: "brands-in-room",
+    label: "Room: lights of other brands",
+    summary: "Nanoleaf panels on the wall beside the screen; a Govee run, a WiZ lamp that is off and a header with no place yet.",
+    build: () => {
+      const w = withBrandLights(strips([usbStrip("tv", "COM10", "TV")]));
+      const map = ROOM_MAP_PRESETS.strips.build()!;
+      const panels = { id: "panels-place", kind: STRUCTURE_LAMP, lightId: "panels", x: 0.8, y: 0.1, mountHeightMeters: 1.6, fixture: "hexPanels" };
+      const roomMap = { ...map, usbStrips: map.usbStrips.slice(0, 1), structures: [...(map.structures ?? []), panels as never] };
+      return { ...w, shellState: { ...w.shellState, roomMap }, scenario: "brands-in-room" };
+    },
   },
   "room-strips": {
     id: "room-strips",

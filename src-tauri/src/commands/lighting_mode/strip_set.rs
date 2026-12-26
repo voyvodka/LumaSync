@@ -23,6 +23,8 @@ use crate::models::led_strips::{LedStrip, StripTransport};
 /// the screen and encode for that output.
 #[derive(Clone, Debug)]
 pub(super) struct StripSpec {
+    /// Of its row, by which the room has it; `None` for a port no strip is saved for.
+    pub id: Option<String>,
     /// `None` for a strip the worker samples and sends nowhere: a test pattern with no device
     /// connected.
     pub plan: Option<UsbOutputPlan>,

@@ -10,6 +10,7 @@ use super::config::{LightingModeConfig, SolidColorPayload};
 use super::painting::{lights_of, PartColour};
 use super::strip_set::StripSpec;
 use crate::commands::led_calibration::{LedCalibrationConfig, MAX_TOTAL_LEDS};
+use crate::commands::led_laps::lit_leds;
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{
     encode_lights, encode_packet_for_output, encode_uncounted, ColorCorrectionConfig, EncoderPlan,
@@ -106,7 +107,8 @@ pub(super) struct ActiveStrip {
     pub(super) plan: UsbOutputPlan,
     /// `None`: it takes one colour.
     pub(super) layout: Option<LedCalibrationConfig>,
-    /// Every LED of its layout. Its frames go on in black to the end of the strip (`StripWire::tape`).
+    /// Every LED it lights, a second lap's among them. Its frames go on in black to the end of the strip
+    /// (`StripWire::tape`).
     pub(super) led_count: usize,
     pub(super) wire: StripWire,
     pub(super) color_order: LedColorOrder,
@@ -146,6 +148,7 @@ impl ActiveStrip {
     /// The strip as the worker drives it beside the mode's: its own colour order, fixed for the run.
     pub(super) fn spec(&self, correction: ColorCorrectionConfig) -> StripSpec {
         StripSpec {
+            id: self.id.clone(),
             plan: Some(self.plan.clone()),
             layout: self.layout.clone(),
             wire: self.wire,
@@ -159,7 +162,9 @@ impl ActiveStrip {
 /// slice left 58/59 LEDs dark).
 pub(super) fn mode_led_count(mode: &LightingModeConfig, plan: &UsbOutputPlan) -> u16 {
     match &mode.led_calibration {
-        Some(layout) => layout.total_leds.max(1),
+        Some(layout) => {
+            u16::try_from(lit_leds(layout, mode.wire().tape).max(1)).unwrap_or(u16::MAX)
+        }
         None => uncounted_leds(plan),
     }
 }

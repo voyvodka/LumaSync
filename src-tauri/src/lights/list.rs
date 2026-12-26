@@ -55,6 +55,8 @@ pub(super) const SAVED_KEYS: &[&str] = &[
     "hueAppKey",
     "credentialStorageBackend",
     "hueOffBehavior",
+    // Which of them the room has a place for.
+    "roomMap",
     LIGHTS_KEY,
 ];
 
@@ -605,6 +607,7 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
             .map(|facts| KnownShape::of(&facts.shape))
             .or(known.shape),
         sides: (!row.sides.is_empty()).then(|| sides.collect()),
+        in_room: row.in_room,
         settings: SavedLightSettings {
             zones: settings.zones,
             universe: settings.universe,

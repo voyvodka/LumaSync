@@ -16,11 +16,16 @@ use super::{OutputStep, WorkerLoop, WorkerPacing};
 use crate::commands::ambilight_capture::LatestFrame;
 use crate::commands::ambilight_scene::LightTopology;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegment};
+use crate::commands::led_laps::{laps_of, Lap};
+use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::lighting_mode::frame_pipeline::{strip_topology_for, Reads, StageConfig};
+use crate::commands::lighting_mode::light_area::placed_areas;
 use crate::commands::lighting_mode::sampling::soft::{BULB, SEGMENT};
-use crate::commands::lighting_mode::sampling::{sample_window_for, strip_for_worker};
+use crate::commands::lighting_mode::sampling::{sample_window_for, PAINTED_WINDOW};
 use crate::commands::runtime_quality::SendBeat;
 use crate::lights::host::{Drawn, Facts, Hosted};
+use crate::models::room_map::RoomSampling;
+use crate::models::strip_tape::StripTape;
 
 mod sides;
 
@@ -33,6 +38,8 @@ pub(crate) enum Area {
     /// A run along some sides of the screen. Never the LEDs it comes to: a light can say another count
     /// each time it is opened, and `stage_of` cuts it anew.
     Sides(Vec<PlaceSide>),
+    /// Nobody has said: one colour in all of it, the picture's.
+    All,
     /// Over a part of the screen, from -1 at its left and bottom edge to 1 at its right and top one.
     Screen {
         left: f32,
@@ -52,7 +59,7 @@ impl Area {
                 Some(zones.map_or_else(|| layout.clone(), |zones| fitted(layout, zones)))
             }
             Self::Sides(sides) => zones.map(|zones| sides::laid_out(sides, zones)),
-            Self::Screen { .. } => None,
+            Self::All | Self::Screen { .. } => None,
         }
     }
 }
@@ -68,6 +75,8 @@ pub(crate) struct PlaceSide {
 
 #[derive(Clone)]
 pub(crate) struct HostedSpec {
+    /// The light's own, by which the room has its place.
+    pub id: String,
     pub light: Arc<Hosted>,
     /// The number its slot knows this worker's pictures by.
     pub source: u64,
@@ -150,6 +159,10 @@ pub(super) struct HostedOutput {
     spec: HostedSpec,
     /// The number of the facts it was placed by; `None` before the first look.
     seen: Option<u64>,
+    /// The number of the room it was placed by.
+    room_seen: Option<u64>,
+    /// Those it has now; 0 while it is not there.
+    zones: usize,
     /// `None` while the light is not there: it reads nothing then and costs nothing.
     open: Option<Open>,
     /// It came after the frame on hand was analysed, and a still screen brings no other for it.
@@ -202,40 +215,88 @@ fn cell_half(cell: &lights::shape::Cell) -> f32 {
     cell.size / 2.0
 }
 
+/// What a light reads where the room has it: each zone what a Hue lamp there would. `None`: it has no place there that
+/// says so, or it is the strip behind the screen, laid out round it.
+fn placed_reads(spec: &HostedSpec, facts: &Facts, room: Option<&RoomSampling>) -> Option<Reads> {
+    let room = room?;
+    let place = room.place_of(&spec.id)?;
+    if place.is_backlight && matches!(spec.area, Area::Strip(_) | Area::Sides(_)) {
+        return None;
+    }
+    let areas = placed_areas(&place.stands, &facts.shape, room.sampled_by())?;
+    Some(Reads::Points {
+        points: areas.iter().map(|area| area.point).collect(),
+        affinity: areas.iter().map(|area| area.affinity).collect(),
+        reach: areas.iter().map(|area| area.reach).collect(),
+        painted: PAINTED_WINDOW,
+    })
+}
+
 /// What the light's stage reads. `None`: the light is not there.
-fn stage_of(area: &Area, facts: Option<&Facts>, synthetic: bool) -> StageConfig {
+fn stage_of(
+    spec: &HostedSpec,
+    facts: Option<&Facts>,
+    room: Option<&RoomSampling>,
+    synthetic: bool,
+) -> StageConfig {
     let nothing = Reads::Points {
         points: Vec::new(),
         affinity: Vec::new(),
         reach: Vec::new(),
+        painted: PAINTED_WINDOW,
     };
     let Some(facts) = facts else {
         return StageConfig {
             reads: nothing,
             topology: LightTopology::Apart,
             send_interval: Duration::ZERO,
+            in_room: None,
         };
     };
     let send_interval = facts.pace.gap;
     let zones = u16::try_from(facts.shape.zones()).unwrap_or(u16::MAX);
-    let along_the_edges = |sequence, shape, topology| StageConfig {
+    let along_the_edges = |laps, topology| StageConfig {
         reads: Reads::Strip {
-            sequence,
-            shape,
+            laps,
             window: sample_window_for(synthetic, true, true),
         },
         topology,
         send_interval,
+        in_room: None,
     };
-    match area {
+    if let Some(reads) = placed_reads(spec, facts, room) {
+        return StageConfig {
+            reads,
+            // As Hue's: what they look at overlaps already.
+            topology: LightTopology::Apart,
+            send_interval,
+            in_room: None,
+        };
+    }
+    match &spec.area {
+        Area::All => {
+            let zones = facts.shape.zones();
+            StageConfig {
+                reads: Reads::Points {
+                    points: vec![(0.0, 0.0); zones],
+                    affinity: vec![1.0; zones],
+                    reach: vec![BULB; zones],
+                    painted: PAINTED_WINDOW,
+                },
+                topology: LightTopology::Apart,
+                send_interval,
+                in_room: None,
+            }
+        }
         Area::Strip(layout) => {
             let layout = fitted(layout, zones);
-            let (sequence, shape, _) = strip_for_worker(Some(&layout), true);
-            along_the_edges(sequence, shape, strip_topology_for(Some(&layout)))
+            let laps = laps_of(&layout, StripTape::default());
+            let topology = strip_topology_for(&laps);
+            along_the_edges(laps, topology)
         }
         Area::Sides(sides) => {
             let (sequence, shape, topology) = cut(sides, zones);
-            along_the_edges(sequence, shape, topology)
+            along_the_edges(vec![Lap::of(sequence, shape)], topology)
         }
         Area::Screen {
             left,
@@ -258,8 +319,10 @@ fn stage_of(area: &Area, facts: Option<&Facts>, synthetic: bool) -> StageConfig 
                     affinity: vec![1.0; points.len()],
                     reach: vec![reach; points.len()],
                     points,
+                    painted: PAINTED_WINDOW,
                 },
                 send_interval,
+                in_room: None,
             }
         }
     }
@@ -291,11 +354,13 @@ pub(super) fn beside(
     }
     let hosted = specs.into_iter().map(|spec| {
         spec.light.wakes(waits_on);
-        stages.push(stage_of(&spec.area, None, false));
+        stages.push(stage_of(&spec, None, None, false));
         HostedOutput {
             stage: stages.len() - 1,
             spec,
             seen: None,
+            room_seen: None,
+            zones: 0,
             open: None,
             is_new: false,
             picture: Drawn::default(),
@@ -305,12 +370,34 @@ pub(super) fn beside(
 }
 
 impl WorkerLoop {
-    /// Lights that came, went, or are not what they were.
+    /// Lights that came, went, are not what they were, or stand elsewhere in the room.
     pub(super) fn follow_hosted(&mut self) {
+        if self.hosted.is_empty() {
+            return;
+        }
+        let room = self.pipeline.room();
+        let room_is_new = self
+            .hosted
+            .iter()
+            .any(|output| output.room_seen != Some(room.generation()));
+        let is_new = |output: &HostedOutput| output.seen != Some(output.spec.light.generation());
+        if !room_is_new && !self.hosted.iter().any(is_new) {
+            return;
+        }
+        let (room_seen, room) = room.snapshot();
+        let synthetic = self.pacing.synthetic;
         for output in &mut self.hosted {
             // Before the facts, so that ones which change meanwhile are looked at again.
             let generation = output.spec.light.generation();
+            let has_moved = output.room_seen.replace(room_seen) != Some(room_seen);
             if output.seen == Some(generation) {
+                if has_moved && output.open.is_some() {
+                    let facts = output.spec.light.facts();
+                    let stage = stage_of(&output.spec, facts.as_deref(), room.as_ref(), synthetic);
+                    self.pipeline.place(output.stage, stage);
+                    // A still screen brings no new frame to carry it.
+                    self.reanalyze = true;
+                }
                 continue;
             }
             output.seen = Some(generation);
@@ -320,8 +407,8 @@ impl WorkerLoop {
                 output.stage,
                 facts.as_ref().map(|facts| facts.shape.zones())
             );
-            let area = &output.spec.area;
-            let stage = stage_of(area, facts.as_deref(), self.pacing.synthetic);
+            output.zones = facts.as_ref().map_or(0, |facts| facts.shape.zones());
+            let stage = stage_of(&output.spec, facts.as_deref(), room.as_ref(), synthetic);
             self.pipeline.replace(output.stage, stage);
             output.open = facts.as_deref().map(|facts| Open {
                 pace: HostedPace::of(facts),
@@ -331,6 +418,19 @@ impl WorkerLoop {
             });
             output.is_new = output.open.is_some();
         }
+        let there = self.hosted.iter().filter(|output| output.zones > 0);
+        self.room_cut.lights = there
+            .map(|output| (output.spec.id.clone(), output.zones))
+            .collect();
+    }
+
+    /// The colours of each light that is there, by its id, as many as `room_cut` says.
+    pub(super) fn hosted_colours(&self) -> impl Iterator<Item = (&str, usize, &[Oklab])> {
+        let there = self.hosted.iter().filter(|output| output.zones > 0);
+        there.map(|output| {
+            let colours = self.pipeline.strip(output.stage);
+            (output.spec.id.as_str(), output.zones, colours)
+        })
     }
 
     /// Reads the frame on hand for the lights that came since it was analysed, and for them alone: a

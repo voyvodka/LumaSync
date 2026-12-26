@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
-import type { SavedStrip } from "@/features/strips/model/placementStrip";
+import type { RoomStrip } from "@/features/lights/model/stripRows";
 
 import { lightsOnShow } from "../model/hueChannelScope";
 import { shownNumber } from "../model/hueLamps";
@@ -35,10 +35,10 @@ export interface RoomMapDocument extends UseRoomMapStateReturn, RoomMapHueArea {
   /** `config` with only those channels, and each strip as LED Setup has it — what the dock, its inspectors and the viewer read. */
   scopedConfig: RoomMapConfig;
   /** The saved strips: a placement draws the one on its port. */
-  savedStrips: readonly SavedStrip[];
+  savedStrips: readonly RoomStrip[];
 }
 
-const NO_STRIPS: readonly SavedStrip[] = [];
+const NO_STRIPS: readonly RoomStrip[] = [];
 
 export function useRoomMapDocument(): RoomMapDocument {
   const state = useRoomMapState();

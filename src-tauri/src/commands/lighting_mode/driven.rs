@@ -46,6 +46,7 @@ impl DrivenLight {
     /// What the worker of the run `source` draws for it by.
     pub(super) fn for_worker(self, source: u64) -> HostedSpec {
         HostedSpec {
+            id: self.id,
             light: self.light,
             source,
             area: self.area,

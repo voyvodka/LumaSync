@@ -2,17 +2,17 @@ import type { TFunction } from "i18next";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import { FLASH_PROBLEM_KEYS } from "@/features/device/state/stripFlash";
 import { useOptionalLightingActions, useOptionalLightingState } from "@/features/mode/state/lightingControl";
 
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
 
 import type { ListedLight } from "../../model/lightList";
 import { parseObjectId } from "../../model/objectId";
+import { canLook, type SetLampOnScreen } from "../../state/lampsOnScreen";
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { StripBlink } from "../../state/useStripBlink";
 import { awayWordOf, type LightNow } from "../../state/useUsbStripStatus";
-import { type Blink, hueBlink } from "./hueBlink";
+import { type Blink, hueBlink, lightBlink } from "./hueBlink";
 
 export interface LightSwitch {
   on: boolean;
@@ -38,7 +38,7 @@ export interface LightControls {
   blink: Blink;
   /** `null` for one that has none, and whose way on is its page on Devices. */
   turn: LightSwitch | null;
-  /** Sets which part of the picture it takes its colour from, on the real screen: a Hue lamp's alone. */
+  /** Sets which part of the picture it takes its colour from, on the real screen: a lamp's alone. */
   onScreen: OnScreenPress | null;
 }
 
@@ -48,7 +48,7 @@ export interface LightControlSources {
   blink: StripBlink;
   canIdentify: boolean;
   /** `null` where nothing can be set on the screen. */
-  setOnScreen: ((channelId: number) => void) | null;
+  setOnScreen: SetLampOnScreen | null;
   channels: readonly HueChannelPlacement[];
 }
 
@@ -58,19 +58,13 @@ export function useLightControls({ identify, blink, canIdentify, setOnScreen, ch
   const busy = useOptionalLightingState((state) => state?.isModeTransitioning ?? false);
   return useCallback(
     ({ id, light, lightId, group, now }) => {
-      const ref = group === "hue" && !light.ghost ? parseObjectId(id) : null;
-      const channelId = ref?.kind === "hue" ? channels.find((one) => one.channelIndex === ref.channelIndex)?.channelId : null;
-      const failure = blink.failure?.id === id ? blink.failure.outcome : null;
+      const ref = group === "others" || (group === "hue" && !light.ghost) ? parseObjectId(id) : null;
+      const lamp = ref?.kind === "hue" ? channels.find((one) => one.channelIndex === ref.channelIndex) : undefined;
       return {
         blink:
           group === "hue"
             ? hueBlink(identify, light, canIdentify, t)
-            : {
-                busy: blink.busyId === id,
-                blocked: now.status === "connected" ? null : t(now.off ? "roomMap:view.blinkOff" : "roomMap:view.blinkOffline"),
-                failure: failure === null ? null : t(FLASH_PROBLEM_KEYS[failure]),
-                onPress: () => void blink.blink(id, now.id),
-              },
+            : lightBlink(blink, id, now, t),
         turn:
           now.on === null || lightId === null || actions === null
             ? null
@@ -80,7 +74,7 @@ export function useLightControls({ identify, blink, canIdentify, setOnScreen, ch
                 hint: group === "hue" ? t("roomMap:view.list.hueTogether") : null,
                 onChange: (on) => void actions.switchLight({ id: lightId }, on),
               },
-        onScreen: setOnScreen && channelId != null ? onScreenPress(now, t, () => setOnScreen(channelId)) : null,
+        onScreen: setOnScreen && lamp && canLook(lamp) ? onScreenPress(now, t, () => setOnScreen(lamp)) : null,
       };
     },
     [t, actions, busy, identify, blink, canIdentify, setOnScreen, channels],

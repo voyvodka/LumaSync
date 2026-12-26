@@ -1,11 +1,15 @@
-//! Which part of the picture a Hue light takes its colour from: where, how far round there, and how much
+//! Which part of the picture a Hue light, or a light of another brand that has a place in the room, takes its colour from: where, how far round there, and how much
 //! of its light that part is. The worker reads by it and the page draws it.
 //! docs/architecture/picture-quality.md, "A light judges its side as a whole"
 
+use lights::shape::Shape;
+
 use super::sampling::reaches;
+use super::sampling::soft::{reach_of, BULB, SEGMENT};
 use crate::commands::hue::frame::HueAreaChannel;
 use crate::commands::hue::sender::{apply_channel_placements, looks_of};
-use crate::commands::room_affinity::room_aware_hue_samples;
+use crate::commands::room_affinity::{room_aware_hue_samples, room_aware_samples, HueRoomSample};
+use crate::models::light_places::Stands;
 use crate::models::room_map::{HueLookAt, RoomGeometry};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,18 +57,103 @@ pub(crate) fn light_areas(
     let samples = room_aware_hue_samples(geometry, &placed)?;
     let own = samples.iter().zip(reaches(&placed)).zip(looks);
     Some(
-        own.map(|((sample, own_reach), look)| {
-            let own = (sample.sample_x, sample.sample_y);
-            LightArea {
-                point: look.map_or(own, |look| stepped(own, look)),
-                own,
-                reach: look.and_then(|look| look.reach).unwrap_or(own_reach),
-                own_reach,
-                affinity: affinity_of(sample.affinity, look),
-                own_affinity: sample.affinity,
-                look,
-            }
-        })
-        .collect(),
+        own.map(|((sample, own_reach), look)| area_of(sample, own_reach, look))
+            .collect(),
     )
+}
+
+fn area_of(sample: &HueRoomSample, own_reach: f32, look: Option<HueLookAt>) -> LightArea {
+    let own = (sample.sample_x, sample.sample_y);
+    LightArea {
+        point: look.map_or(own, |look| stepped(own, look)),
+        own,
+        reach: look.and_then(|look| look.reach).unwrap_or(own_reach),
+        own_reach,
+        affinity: affinity_of(sample.affinity, look),
+        own_affinity: sample.affinity,
+        look,
+    }
+}
+
+/// Of each zone of a light of `shape`, as a Hue lamp's at the same place. `None` for a room that cannot be read.
+pub(crate) fn placed_areas(
+    stands: &Stands,
+    shape: &Shape,
+    geometry: &RoomGeometry,
+) -> Option<Vec<LightArea>> {
+    let room = &geometry.dimensions;
+    let spots = stands.zones(shape, room.width_meters, room.depth_meters);
+    let samples = room_aware_samples(geometry, &spots)?;
+    let (fixture, look) = match stands {
+        Stands::Lamp { fixture, look, .. } => (*fixture, *look),
+        Stands::Run(_) => (None, None),
+    };
+    let own_reach = if spots.len() > 1 {
+        SEGMENT
+    } else {
+        fixture.map_or(BULB, reach_of)
+    };
+    let areas = samples
+        .iter()
+        .map(|sample| area_of(sample, own_reach, look));
+    Some(areas.collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use lights::shape::Cell;
+
+    use super::*;
+    use crate::commands::hue::frame::HueScreenRegion;
+    use crate::models::room_map::{HueFixture, RoomSampling};
+
+    #[test]
+    fn a_light_of_another_brand_takes_what_a_hue_lamp_at_its_place_takes_and_each_of_its_zones_its_own(
+    ) {
+        let room = RoomSampling::without_tv(None, Vec::new(), Vec::new());
+        let geometry = room.sampled_by();
+        let look = HueLookAt {
+            dx: 0.1,
+            dy: -0.1,
+            reach: None,
+        };
+        let lamp = |look| Stands::Lamp {
+            at: [3.0, 1.0, 1.5],
+            facing: Some(0.0),
+            lies: false,
+            fixture: Some(HueFixture::Ceiling),
+            look,
+        };
+        let hue = HueAreaChannel {
+            channel_id: 0,
+            light_key: None,
+            bridge_position: None,
+            light_ids: vec!["lamp".to_string()],
+            screen_region: HueScreenRegion::Center,
+            position_x: 0.2,
+            position_y: 0.5,
+            position_z: Some(0.2),
+            fixture: Some(HueFixture::Ceiling),
+        };
+        let theirs = light_areas(&[hue], geometry).unwrap()[0];
+        let ours = placed_areas(&lamp(None), &Shape::Point, geometry).unwrap()[0];
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        assert!(near(ours.point.0, theirs.point.0) && near(ours.point.1, theirs.point.1));
+        assert!(near(ours.affinity, theirs.affinity) && ours.reach == theirs.reach);
+
+        let set = placed_areas(&lamp(Some(look)), &Shape::Point, geometry).unwrap()[0];
+        assert_eq!(set.own, ours.point);
+        assert!(set.point.1 > ours.point.1 && set.affinity == AFFINITY_BY_HAND);
+
+        let cell = |x| Cell {
+            x,
+            y: 0.0,
+            size: 0.1,
+        };
+        let shape = Shape::Surface {
+            cells: vec![cell(-0.3), cell(0.0)],
+        };
+        let zones = placed_areas(&lamp(None), &shape, geometry).unwrap();
+        assert!(zones[0].point.0 < zones[1].point.0 && zones[0].reach == SEGMENT);
+    }
 }

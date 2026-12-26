@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { HueOffBehaviorRow } from "@/features/hue/ui/HueOffBehaviorRow";
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { isThere, lightWhyOf } from "@/features/lights/model/lightState";
+import { isThere, lightWhyOf, needsPlace } from "@/features/lights/model/lightState";
 import { changeLight, retryOneLight, showFirewallSettings } from "@/features/lights/state/lightCommands";
 import { FIREWALL_WISH, permitWishOf } from "@/features/setup/model/brandCatalogue";
 import { PairLight } from "@/features/setup/ui/PairLight";
@@ -193,13 +193,14 @@ function whyOf({ reason, state }: LightRow): TranslationKey | null {
 /** Where it stands. The room is where that is said; here it is only shown. */
 function PlaceRow({ light, onShow }: { light: BrandLightRow; onShow?: () => void }) {
   const { t } = useTranslation();
-  const hasPlace = light.layout !== null || (light.device.sides?.length ?? 0) > 0;
+  const hasPlace = !needsPlace(light);
+  const where = light.device.inRoom ? "device:light.place.room" : hasPlace ? "device:light.place.screen" : "device:light.place.none";
   const isNext = !hasPlace && (light.state === LIGHT_STATE.LIT || light.state === LIGHT_STATE.READY) && light.reason === null;
   return (
     <Reveal open>
       <SettingRow
         label={t("device:light.place.label")}
-        value={t(hasPlace ? "device:light.place.screen" : "device:light.place.none")}
+        value={t(where)}
         testId="light-place"
         control={
           onShow ? (

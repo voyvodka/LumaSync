@@ -83,6 +83,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     list: {
       all: "Alle",
       strips: "Streifen",
+      others: "Andere Lampen",
       unplaced: "Ohne Platz im Raum",
       place: "Im Raum platzieren",
       search: "{{total}} Lichter durchsuchen",
@@ -96,6 +97,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
       along: "Das Licht, von Anfang bis Ende",
       stretch: "Der gewählte Teil",
       zone: "Zone {{number}}",
+      row: "Reihe {{number}}",
       ledsOf: "LED {{from}}–{{to}}",
       zonesOf: "Zone {{from}}–{{to}}",
       sides: {
@@ -406,6 +408,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     typeFurniture: "Möbel",
     typeUsb: "USB-Streifen",
     typeHue: "Hue-Lampe",
+    typeLamp: "Lampe",
     typeImage: "Bild",
     typeHueZone: "Hue-Zone",
     typeDecor: "Normale Lampe",
@@ -510,6 +513,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     usbConnectedFallback: "Online",
     usbConnectionDisconnected: "Offline",
     usbNoPort: "Kein Anschluss",
+    lampNoLight: "Die Lampe ist weg",
     usbManage: "Unter „Geräte“ öffnen",
     usbConnect: "Unter „Geräte“ verbinden",
     usbLeds_one: "{{count}} LED",

@@ -5,6 +5,7 @@
  */
 import type { LightArea, LightAreaAsk, LightLook } from "../src/shared/contracts/lightAreas";
 import { hueChannelsForArea, resolveHueFixture, resolveHueLookAt } from "../src/shared/contracts/roomMap";
+import { brandLampsOf, shownLampIn } from "../src/features/room-map/model/brandLamps";
 import { getWorld } from "./state";
 
 export const MOCK_ASPECT = 16 / 9;
@@ -17,7 +18,9 @@ const held = (value: number) => Math.min(Math.max(value, 0), 1);
 export function mockLightAreas(areaId: string, lights: readonly LightAreaAsk[]): LightArea[] {
   const placed = hueChannelsForArea(getWorld().shellState.roomMap?.hueChannels ?? [], areaId);
   return lights.map((light) => {
-    const record = placed.find((one) => (light.lightKey && one.lightKey === light.lightKey) || one.channelId === light.channelId);
+    const record = light.lightId
+      ? (brandLampsOf(getWorld().shellState.roomMap ?? {}).filter((lamp) => lamp.lightId === light.lightId).map((lamp) => shownLampIn(getWorld().shellState.roomMap!, lamp))[0])
+      : placed.find((one) => (light.lightKey && one.lightKey === light.lightKey) || one.channelId === light.channelId);
     const at = record ?? { x: light.positionX, y: light.positionY, z: light.positionZ ?? 0 };
     const isPart = lights.some((other) => other !== light && other.lightIds.some((id) => light.lightIds.includes(id)));
     const fixture = (record && resolveHueFixture(record)) ?? light.fixture ?? "bulb";

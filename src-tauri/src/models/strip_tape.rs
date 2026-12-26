@@ -8,6 +8,7 @@ use serde_json::Value;
 const LEDS: (u16, u16) = (1, 4096);
 const LEDS_PER_METER: (u16, u16) = (1, 300);
 const SECOND_LAP: u16 = 2;
+const ROWS: (u16, u16) = (2, 40);
 
 /// `StripTape` in `src/shared/contracts/strips.ts`. An absent field is one nobody has said.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -18,9 +19,12 @@ pub struct StripTape {
     pub leds: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leds_per_meter: Option<u16>,
-    /// What the layout leaves over goes round again. Kept and compared; one lap is all that is lit yet.
+    /// What the layout leaves over goes round again (`commands/led_laps.rs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub laps: Option<u16>,
+    /// All of it lies to and fro across the back of the screen, in so many rows, and `laps` says nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u16>,
 }
 
 fn whole_within(value: &Value, (min, max): (u16, u16)) -> Option<u16> {
@@ -37,6 +41,7 @@ impl StripTape {
             "leds" => whole_within(value, LEDS),
             "ledsPerMeter" => whole_within(value, LEDS_PER_METER),
             "laps" => whole_within(value, (SECOND_LAP, SECOND_LAP)),
+            "rows" => whole_within(value, ROWS),
             _ => None,
         }
     }
@@ -52,14 +57,17 @@ impl StripTape {
             leds: field("leds"),
             leds_per_meter: field("ledsPerMeter"),
             laps: field("laps"),
+            rows: field("rows"),
         }
     }
 
     /// What the light is made from. The density only says how much shorter a second lap is, so with one lap a
     /// change of it relights nothing.
     pub fn light_part(self) -> Self {
+        let laps = self.laps.filter(|_| self.rows.is_none());
         Self {
-            leds_per_meter: self.leds_per_meter.filter(|_| self.laps.is_some()),
+            leds_per_meter: self.leds_per_meter.filter(|_| laps.is_some()),
+            laps,
             ..self
         }
     }

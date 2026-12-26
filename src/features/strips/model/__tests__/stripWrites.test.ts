@@ -35,7 +35,9 @@ describe("the tape a write brings", () => {
     const written = (strips: LedStrip[], tape?: LedStrip["tape"]) => withStripLayout(state({ ledStrips: strips }), LAYOUT, tape).ledStrips![0]!;
     expect(written([strip("a")])).toStrictEqual(strip("a", { layout: LAYOUT }));
     expect(written([], { ledsPerMeter: 60 }).tape).toEqual({ ledsPerMeter: 60 });
-    expect(written([strip("a", { tape: { leds: 180, laps: 2 } })], { ledsPerMeter: 60 }).tape).toEqual({ ledsPerMeter: 60, laps: 2 });
+    expect(written([strip("a", { tape: { leds: 180, laps: 2 } })], { ledsPerMeter: 60, laps: 2 }).tape).toEqual({ ledsPerMeter: 60, laps: 2 });
+    // Laid once round again: the page says it by leaving it out.
+    expect(written([strip("a", { tape: { leds: 180, laps: 2 } })], { ledsPerMeter: 60 }).tape).toEqual({ ledsPerMeter: 60 });
   });
 });
 

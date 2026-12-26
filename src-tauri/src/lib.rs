@@ -20,6 +20,7 @@ mod commands {
     pub mod hue_onboarding;
     pub mod launch;
     pub mod led_calibration;
+    pub mod led_laps;
     pub mod led_output;
     pub mod led_sink;
     pub mod light_areas;
@@ -78,6 +79,7 @@ mod smoke_overlay;
 
 mod models {
     pub mod led_strips;
+    pub mod light_places;
     pub mod room_map;
     pub mod strip_tape;
 }

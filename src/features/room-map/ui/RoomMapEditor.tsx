@@ -72,7 +72,7 @@ import { zoneMarks } from "../model/zoneMarks";
 import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } from "../model/zoneCube";
 import { getZoneColor, zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
-import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
+import { canRemove, roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import { wallItemEdited, wallItemOf } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
@@ -90,6 +90,7 @@ import {
   footprintMinimumSize,
 } from "../model/roomFootprint";
 import { backlightOf } from "../model/backlight";
+import { brandOf } from "../model/brandLamps";
 import { lampTurnedTo, screenEdited } from "../model/carryLanding";
 import { hangsAsTv, staysOnKey } from "../model/screenTurned";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
@@ -118,8 +119,10 @@ import { useRoomMapHueZones } from "../state/useRoomMapHueZones";
 import type { ApplyOptions } from "../state/useRoomMapState";
 import { useRoomMapImageLayers } from "../state/useRoomMapImageLayers";
 import { ARROW_DIRECTIONS, QUARTER_TURN_DEG, TURN_DEG, useRoomMapObjects } from "../state/useRoomMapObjects";
+import { usePlaceLight, useUnplacedLights } from "../state/useLightPlacing";
 import { useRoomSizes } from "../state/useRoomSizes";
 import { useSpaceHeld } from "../state/useSpaceHeld";
+import { useStripBlink } from "../state/useStripBlink";
 import { useStandingSpot } from "../state/useStandingSpot";
 import { AboveLayer, type AboveMarksProps, AboveOverlay } from "./above/AboveOverlay";
 import { AboveNotch } from "./above/AboveNotch";
@@ -127,7 +130,7 @@ import { AbovePicked } from "./above/AbovePicked";
 import { AbovePlan } from "./above/AbovePlan";
 import { AboveSketch } from "./above/AboveSketch";
 import { HoverChip } from "./view/HoverChip";
-import { type BlinkTarget, hueBlink } from "./view/hueBlink";
+import { type BlinkTarget, hueBlink, lightBlink } from "./view/hueBlink";
 import { CarryHint } from "./CarryHint";
 import { ContextMenu, type ContextMenuAction } from "./ContextMenu";
 import { CornerControls } from "./CornerControls";
@@ -440,7 +443,9 @@ export function RoomMapEditor({
   // biome-ignore lint/correctness/useExhaustiveDependencies: another room is the trigger.
   useEffect(() => dismissHueZoneRejection(), [roomSeq]);
 
-  const { stripStatus, hueBridgeStatus } = useUsbStripStatus(hueReachable);
+  const { stripStatus, hueBridgeStatus, nowOf: lightNow } = useUsbStripStatus(hueReachable);
+  const unplaced = useUnplacedLights(docScopedConfig, stripStatus);
+  const placeLight = usePlaceLight(doc);
   /** The port a strip is on, as its own words over the room; null for anything else. */
   const portOf = useCallback(
     (objectId: string) => {
@@ -941,7 +946,7 @@ export function RoomMapEditor({
         );
     }
 
-    if (adapter?.remove) {
+    if (parsed && canRemove(docConfig, parsed)) {
       actions.push({
         label: many ? t("roomMap:dock.deleteAll") : t("roomMap:contextMenu.delete"),
         shortcut: IS_MAC ? "⌫" : t("roomMap:shortcuts.keys.del"),
@@ -956,7 +961,8 @@ export function RoomMapEditor({
 
   const identify = useHueIdentify(doc.hueBridgeIp);
   const { report: reportSpot, follow: followSpot } = useStandingSpot();
-  const blinkOf = (target: BlinkTarget) => hueBlink(identify, target, hueBridgeConfigured && doc.hueBridgeIp !== null, t);
+  const lightBlinks = useStripBlink();
+  const blinkOf = (target: BlinkTarget) => target.now ? lightBlink(lightBlinks, target.id, target.now, t) : hueBlink(identify, target, hueBridgeConfigured && doc.hueBridgeIp !== null, t);
   const setLampOnScreen = useLampOnScreen({ areaId: hueAreaId, areaChannels, placed: visibleHueChannels, families: lampFamilies, names });
   // Its sentence says what to do and is longer than the card has room for, so it goes over the dock,
   // and leaves with the light it is about.
@@ -968,7 +974,10 @@ export function RoomMapEditor({
       ids: groupSet,
       names: [...groupSet].map((id) => rows.find((row) => row.id === id)?.label ?? id),
       removable: Object.keys(removeGroup(docConfig, groupSet, { hueAreaId })).length > 0,
-      holdsHue: [...groupSet].some((id) => parseObjectId(id)?.kind === "hue"),
+      holdsHue: [...groupSet].some((id) => {
+        const ref = parseObjectId(id);
+        return ref?.kind === "hue" && !canRemove(docConfig, ref);
+      }),
       movesTogether: [...(roomGroup?.values() ?? [])].some(Boolean),
       turns: groupTurns,
       copies: groupCopies,
@@ -1103,7 +1112,7 @@ export function RoomMapEditor({
 
   // The dock shows the room as it is: a preview is the stage's alone.
   const screenShown = docConfig.tvAnchor ? screenKindOf(docConfig) : null;
-  const hasHue = hueBridgeConfigured || hueAreaId !== null || visibleHueChannels.length > 0 || hueZones.length > 0;
+  const hasHue = hueBridgeConfigured || hueAreaId !== null || visibleHueChannels.some((light) => !brandOf(light)) || hueZones.length > 0;
   const insets = preview ? clearOfDrawer : ROOM_MAP_FIT_INSETS;
   const marksOver: Omit<AboveMarksProps, "children"> = {
     config: scopedConfig,
@@ -1377,6 +1386,7 @@ export function RoomMapEditor({
           liveChannelIds={liveChannelIds}
           stripStatus={stripStatus}
           hueBridgeStatus={hueBridgeStatus}
+          nowOf={lightNow}
           savedStrips={doc.savedStrips}
           stripPoint={stripPoint}
           flat={flat}
@@ -1394,6 +1404,8 @@ export function RoomMapEditor({
             onAddScreen: handleAddScreen,
             onSelectTv: handleTvSelect,
             onAddStrip: handleAddUsb,
+            unplaced,
+            onAddLight: placeLight,
             // Nothing would show it: the flat picture has none.
             onAddImage: room3d ? () => void handleAddImage() : undefined,
             onAddZone: (keyboard) => {
@@ -1408,7 +1420,7 @@ export function RoomMapEditor({
               ? {
                   state: deriveHueAreaState(hueBridgeConfigured, hueAreaId),
                   zoneCount: areaZones.length,
-                  lightCount: visibleHueChannels.length,
+                  lightCount: visibleHueChannels.filter((light) => !brandOf(light)).length,
                   channelsStatus,
                   refreshing: isLoadingChannels,
                   onRefresh: refreshChannels,

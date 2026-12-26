@@ -80,6 +80,7 @@ export default {
     list: {
       all: "All",
       strips: "Strips",
+      others: "Other lights",
       unplaced: "Not in the room",
       place: "Place in the room",
       search: "Search {{total}} lights",
@@ -93,6 +94,7 @@ export default {
       along: "The light, end to end",
       stretch: "The chosen part",
       zone: "zone {{number}}",
+      row: "row {{number}}",
       ledsOf: "LED {{from}}–{{to}}",
       zonesOf: "zone {{from}}–{{to}}",
       sides: {
@@ -403,6 +405,7 @@ export default {
     typeFurniture: "Furniture",
     typeUsb: "USB strip",
     typeHue: "Hue light",
+    typeLamp: "Light",
     typeImage: "Image",
     typeHueZone: "Hue zone",
     typeDecor: "House light",
@@ -507,6 +510,7 @@ export default {
     usbConnectedFallback: "Online",
     usbConnectionDisconnected: "Offline",
     usbNoPort: "No port",
+    lampNoLight: "Its light is gone",
     usbManage: "Open in Devices",
     usbConnect: "Connect in Devices",
     usbLeds_one: "{{count}} LED",

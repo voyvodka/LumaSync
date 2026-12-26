@@ -449,6 +449,7 @@ const EDGES = ["top", "right", "bottom", "left"] as const satisfies readonly Led
 
 /** How much of each edge the tape runs along; the stand's gap counts as run, as it is not told on the wall. */
 function tapedEdges({ runs }: StripShape, width: number, height: number): [number, number, number, number] {
+  if (runs.some(({ line }) => line)) return [1, 1, 1, 1];
   return EDGES.map((edge, i) => {
     const ends = runs.filter((run) => run.edge === edge).flatMap(({ x0, y0, x1, y1 }) => (i % 2 === 0 ? [x0, x1] : [y0, y1]));
     if (ends.length === 0) return 0;

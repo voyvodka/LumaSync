@@ -24,9 +24,14 @@ use super::led_output::{
     SERIAL_BAUD_RATES,
 };
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
+use super::room_affinity::DEFAULT_TV_MOUNT_HEIGHT_FRACTION;
 use crate::app_light::saved::AppRules;
 use crate::models::led_strips::{self, tape_of, LedStrip, SavedStrip, StripTransport};
-use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
+use crate::models::light_places::light_places;
+use crate::models::room_map::{
+    DrawnScreen, RoomDimensions, StripPlacementRecord, TvAnchorPlacement,
+    DEFAULT_ROOM_HEIGHT_METERS,
+};
 use crate::models::strip_tape::StripTape;
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
@@ -449,19 +454,37 @@ impl PersistedShellState {
                 .filter_map(|record| read_value::<PlacementRecord>(record, name))
                 .collect()
         };
+        let tv_anchor = room
+            .get("tvAnchor")
+            .and_then(|anchor| read_value::<TvAnchorPlacement>(anchor, "roomMap.tvAnchor"));
+        let dimensions = room
+            .get("dimensions")
+            .and_then(|dims| read_value::<RoomDimensions>(dims, "roomMap.dimensions"));
+        let ceiling = dimensions
+            .as_ref()
+            .map_or(DEFAULT_ROOM_HEIGHT_METERS, |room| room.height_meters);
+        let screen = tv_anchor.as_ref().and_then(|tv| tv.mount_height_meters);
+        let screen = screen.unwrap_or(ceiling * DEFAULT_TV_MOUNT_HEIGHT_FRACTION);
         Some(RoomPlacementView {
+            light_places: light_places(room, tv_anchor.as_ref(), screen),
             hue_channels: lights("hueChannels", "roomMap.hueChannels[]"),
             lights_aside: lights("hueLightsAside", "roomMap.hueLightsAside[]"),
             zones: records("zones")
                 .into_iter()
                 .filter_map(|record| read_value::<ZoneFrame>(record, "roomMap.zones[]"))
                 .collect(),
-            tv_anchor: room
+            tv_anchor,
+            dimensions,
+            strips: records("usbStrips")
+                .into_iter()
+                .filter_map(|strip| {
+                    read_value::<StripPlacementRecord>(strip, "roomMap.usbStrips[]")
+                })
+                .collect(),
+            screen: room
                 .get("tvAnchor")
-                .and_then(|anchor| read_value::<TvAnchorPlacement>(anchor, "roomMap.tvAnchor")),
-            dimensions: room
-                .get("dimensions")
-                .and_then(|dims| read_value::<RoomDimensions>(dims, "roomMap.dimensions")),
+                .map(DrawnScreen::read)
+                .unwrap_or_default(),
         })
     }
 }

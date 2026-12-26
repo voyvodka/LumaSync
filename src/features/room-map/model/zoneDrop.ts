@@ -1,13 +1,14 @@
 import type { HueChannelPlacement, HueZone, ZoneRelativePosition } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
+import { brandOf } from "./brandLamps";
 import { cubesOf, placesOf } from "./hueLamps";
 
 /** Where it lands in the zone, so it joins at the spot it was dropped on; the smallest zone wins.
  *  Only a zone whose cube holds it at its height takes it: joining one that does not would cut its height. A lamp
  *  goes in with every one of its zones or not at all, since a join would shift it to fit. */
 export function zoneDrop(channel: HueChannelPlacement, zones: readonly HueZone[]): { zoneId: string; at: ZoneRelativePosition } | null {
-  if (cubesOf(channel).length > 0) return null;
+  if (cubesOf(channel).length > 0 || brandOf(channel)) return null;
   const area = channel.entertainmentAreaId;
   const places = placesOf(channel, zones);
   let zone: HueZone | null = null;

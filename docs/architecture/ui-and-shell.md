@@ -867,8 +867,9 @@ gains no strip it did not ask for; one missing from the map offers "Add to room 
 the same function and is the way on when a write failed, which the strip's page says. What was just added opens as
 the strip it became and asks whether it lit: one blink and a question beside the button, because a port that opens
 says nothing about the ground and data wiring a strip also needs.
-The placement changes no light: output and capture never read `roomMap.usbStrips` — it is the
-roster and the room map's drawing — so the room map stays off the first-run path. A strip linked to
+The placement a connect makes changes no light: wherever it lies, a strip nobody has moved goes on by its layout, and
+only one the user has put away from the screen is read by its place (`picture-quality.md`, "A strip away from the
+screen"). So the room map stays off the first-run path. A strip linked to
 a port does not make the map "non-empty" (`room-map/model/roomTemplate.ts`), so a USB user's first
 visit still opens on the template picker, and applying a template keeps every port-linked strip —
 the first takes the template's strip placement — along with the Hue channels and zones. USB devices that fail the VID/PID allowlist are named behind "Not in the list?", each with "Try" and one question before anything is opened (`device-output.md`, "A board nobody knows is asked about"): off the list itself, since most of them are something else. A port with no USB id, the computer's own or a Bluetooth one, is not named.
@@ -924,6 +925,12 @@ so a room still on a template's screen is noticed.
   back to it, which is how a tape that runs further in is put right.
 - *It ends with "Spread over the edges"*, or as the edges take its last LED: `tape.leds` goes and the total is the edges'
   sum again (`tapeBeside`, on every change of the draft).
+- *How it is laid is picked beside where it starts*: once round, twice, or to and fro. The strip has as many LEDs after it.
+  Twice round the first lap gets what fits the screen where the room knows it, else half; what was set aside before is
+  what goes round again. To and fro the edges' numbers go, since they say nothing then, and the line over the dock has
+  the rows with how many LEDs each has; as many rows are proposed as lie about as far apart as the LEDs. The canvas
+  draws the lap or the lines from LED #1 on, the corners stay to be picked, and the direction turns the lines. Back to
+  once round, the edges are as they were.
 - *The draft is layout and tape together*: unsaved, saved, put back. A test runs on the draft's tape and starts again for
   a change of what the light is made from, not for a density.
 
@@ -1049,6 +1056,10 @@ the icon where the row has room for that without a value leaving it (`LeadButton
 the slider itself, since the main window is hidden behind the flash on a single screen: the same setting
 (`set_on_screen_delay`), tried live and saved as it is let go. Beside it stands how long a flash takes to the lights, what is
 set included.
+
+A lamp of another brand that has a place in the room is set the same way and stands in the same bar. It has no channel, so
+the page that opens the session gives it a number from the top (255 down) and names the light beside it (`lightId`); where it
+looks is written to its record in the room. It needs no Hue: with none lit, only a Hue lamp is refused.
 
 **One Rust session owns it** (`commands/on_screen/session.rs`, `OnScreenSession`), told on `on-screen://session` to
 its windows and to the main one (`onScreenStore.ts`). While it is open Ambilight runs on the user's settings, borrowed

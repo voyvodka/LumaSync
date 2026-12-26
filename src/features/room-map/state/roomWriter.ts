@@ -48,6 +48,7 @@ import {
   type RoomMapPatch,
   type RoomMapState,
 } from "./roomMapReducer";
+import { brandStrips } from "./useSavedStrips";
 
 export interface ApplyOptions {
   /** Consecutive applies under one key inside the coalescing window are one
@@ -450,7 +451,7 @@ export function putRoomBack({ roomId, unlessEdited = false, allow, until = Infin
         said = Date.now() > until ? "late" : !copy ? "none" : allow && !allow(room) ? "refused" : unlessEdited && roomVersion(room) !== copy.left ? "edited" : "back";
         if (said !== "back" || !copy) return null;
         const isOpen = normalizeRoomLayouts(stored.roomLayouts).activeId === roomId;
-        const patch = isOpen ? putBackOpen(room, copy.config, stripsOf(stored), newStripId) : putBackKept(room, copy.config);
+        const patch = isOpen ? putBackOpen(room, copy.config, roomStripsIn(stored), newStripId) : putBackKept(room, copy.config);
         return editedRoom(roomId, room, { type: "apply", patch, replace: true });
       },
     });
@@ -459,6 +460,9 @@ export function putRoomBack({ roomId, unlessEdited = false, allow, until = Infin
   };
   return inTurn(roomId, "failed", putBack, () => shellStore.load());
 }
+
+/** Every strip a room can be of. Those of other brands are not among the ones on file here. */
+const roomStripsIn = (state: StripSource): readonly SavedStrip[] => [...stripsOf(state), ...brandStrips()];
 
 /** One write for a change of the list that leaves the room on screen where it is. What `change` answers instead
  *  of a write is the answer, and nothing is written. */
@@ -469,7 +473,7 @@ async function storeRooms<R extends string>(change: (rooms: RoomsNow, saved: rea
     const current = settleOwed(roomsOf(stored), due);
     const copies = normalizeRoomCopies(current.roomCopies);
     const now = { layouts: normalizeRoomLayouts(current.roomLayouts), open: current.roomMap ?? DEFAULT_ROOM_MAP, copies };
-    const write = change(now, stripsOf({ ...stored, ...current }));
+    const write = change(now, roomStripsIn({ ...stored, ...current }));
     made.said = typeof write === "string" ? write : "written";
     if (typeof write === "string") return null;
     const { roomCopies = copies, ...rooms } = write;
@@ -815,7 +819,7 @@ export function createRoomMap(): RoomMap {
       const isEdited = copy.left !== roomVersion(config) || (kept !== undefined && unsaved === null && kept.left !== roomVersion(onFile));
       if (unlessEdited && isEdited) return "edited";
       const room = mergeEditorSave(onFile, written.get(roomId) ?? null, config);
-      const patch = openedRoom(putBackOpen(room, (kept ?? copy).config, stripsOf(stored), newStripId));
+      const patch = openedRoom(putBackOpen(room, (kept ?? copy).config, roomStripsIn(stored), newStripId));
       const map = roomMapReducer(view.map, { type: "apply", patch, replace: true });
       setCopy(map.config, undefined);
       set({ map });
@@ -987,7 +991,7 @@ export function createRoomMap(): RoomMap {
         const left = { ...current, ...editInto(current, own) };
         const known = normalizeRoomLayouts(left.roomLayouts);
         const copies = normalizeRoomCopies(left.roomCopies);
-        const opened = known.activeId === leaving.roomId ? change(known, left.roomMap ?? DEFAULT_ROOM_MAP, stripsOf(current), copies) : null;
+        const opened = known.activeId === leaving.roomId ? change(known, left.roomMap ?? DEFAULT_ROOM_MAP, roomStripsIn(current), copies) : null;
         write.opened = opened;
         if (opened) {
           const { roomMap, roomLayouts, roomCopies = copies } = opened;

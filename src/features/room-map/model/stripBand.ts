@@ -15,6 +15,8 @@ import { stripCoil } from "./stripWrap";
 
 /** The band stands this far outside the screen its strip is behind. */
 const HAND_M = 0.1;
+/** Its second lap's lies outside that of the first, or a hand could not tell them apart. */
+const SECOND_HAND_M = 0.17;
 
 /** A straight piece of it, `from` … `to` of the strip's length. */
 export interface BandRun extends Reach {
@@ -46,12 +48,16 @@ function roundScreen(config: RoomMapConfig, tape: PlacedTape): BandRun[] {
   const height = width * screenHeightPerWidth(resolveScreenAspect(tv.screenAspect));
   const { runs } = stripShape(tape.layout, { width, height }, tape);
   // Every side as much longer as the hand makes it, so they meet at the corners.
-  const out = (half: number) => (half + HAND_M) / Math.max(half - TAPE_INSET_M, 0.005);
-  const [wide, high] = [out(width / 2), out(height / 2)];
+  const out = (half: number, hand: number) => (half + hand) / Math.max(half - TAPE_INSET_M, 0.005);
   const turn = ((hold.turn ?? 0) * Math.PI) / 180;
-  const at = (x: number, y: number) => roomToScene(hold.x + x * wide * Math.cos(turn), hold.y + x * wide * Math.sin(turn), hold.mount + y * high, config.dimensions);
+  const at = (x: number, y: number) => roomToScene(hold.x + x * Math.cos(turn), hold.y + x * Math.sin(turn), hold.mount + y, config.dimensions);
   return shared(
-    runs.map(({ x0, y0, x1, y1, leds }) => ({ a: at(x0, y0), b: at(x1, y1), leds })),
+    runs.map(({ x0, y0, x1, y1, leds, inner, line }) => {
+      // Behind the screen the lines are where they are: there is no room beside them.
+      const hand = inner ? SECOND_HAND_M : HAND_M;
+      const [wide, high] = line ? [1, 1] : [out(width / 2, hand), out(height / 2, hand)];
+      return { a: at(x0 * wide, y0 * high), b: at(x1 * wide, y1 * high), leds };
+    }),
     runs.reduce((sum, { leds }) => sum + leds, 0),
   );
 }

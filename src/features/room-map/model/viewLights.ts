@@ -6,16 +6,19 @@ import type { TFunction } from "i18next";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
 import { type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFixture } from "@/shared/contracts/roomMap";
+import type { LightId } from "@/shared/contracts/lights";
 import { huePaintKey } from "@/shared/lib/painting";
 
 import { backlightOf } from "./backlight";
+import { brandOf } from "./brandLamps";
 import { decorLightNames, listDecorLights } from "./decorLight";
 import { cubesOf, segmentsOf } from "./hueLamps";
 import type { LightNames } from "./lightNames";
 import { decorLightObjectId, hueChannelObjectId, usbStripObjectId } from "./objectId";
 import { resolveInspectorTarget } from "./resolveInspectorTarget";
 
-export type ViewLightKind = "hue" | "decor" | "usb";
+/** `lamp`: one of another brand. */
+export type ViewLightKind = "hue" | "lamp" | "decor" | "usb";
 
 export interface ViewLight {
   /** The room map's object id (`hue-3`, `decor-<id>`, `usb-<id>`). */
@@ -42,6 +45,8 @@ export interface ViewLight {
   zones: number;
   /** Hue only: what the lamp's own colour is kept under; null for a channel of no one lamp. */
   paintKey: string | null;
+  /** Of another brand only: the light it is. */
+  lightId?: LightId;
 }
 
 export interface ViewLightSources {
@@ -56,6 +61,11 @@ export interface ViewLightSources {
 
 function hueLight(channel: HueChannelPlacement, sources: ViewLightSources): ViewLight {
   const { config, zones, areaChannels, liveChannelIds, families, names } = sources;
+  const own = brandOf(channel);
+  if (own) {
+    const said = { zone: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null, zones: 1, paintKey: null };
+    return { ...said, id: hueChannelObjectId(channel.channelIndex), kind: "lamp", name: names.lamp(channel), family: resolveHueFixture(channel) ?? "bulb", ...(own.lightId && { lightId: own.lightId }) };
+  }
   const [cube] = cubesOf(channel);
   const info = channel.channelId == null ? undefined : areaChannels.find((c) => c.channelId === channel.channelId);
   return {

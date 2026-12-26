@@ -41,6 +41,12 @@ const rowsOf = (): Stored[] => {
   return lights?.rows ?? [];
 };
 
+/** As `is_in_room` in `brand_rows.rs`. */
+function isInRoom(id: string): boolean {
+  const { structures, usbStrips } = getWorld().shellState.roomMap ?? {};
+  return [...(structures ?? []), ...(usbStrips ?? [])].some((entry) => (entry as { lightId?: string }).lightId === id);
+}
+
 const pairs = (brand: LightBrand) => infoOf(brand).way === "button";
 const partId = (device: MockBrandDevice, part: number) => `${device.id}#${part}`;
 
@@ -234,6 +240,7 @@ export function drivenRow(stored: Stored, bare: LightRow, runs: boolean): LightR
       model: known.model ?? null,
       shape: known.shape ?? null,
       sides: (stored.sides as NonNullable<LightRow["device"]>["sides"]) ?? null,
+      inRoom: isInRoom(bare.id),
       settings,
       counts: device?.counts ?? [],
       countFrom: zones === null ? null : settings.zones ? LIGHT_COUNT_FROM.USER : LIGHT_COUNT_FROM.DEVICE,

@@ -135,6 +135,7 @@ export default {
       label: "Place",
       none: "One colour · no place yet",
       screen: "Round the screen",
+      room: "In the room",
       show: "Show its place",
       see: "See in the room",
     },

@@ -6,7 +6,7 @@ import { usePresence } from "@/shared/lib/usePresence";
 import type { LedSegmentKey } from "../model/contracts";
 import type { Corner, LedRef } from "../model/startPoint";
 import type { Frame, Point, StageLayout } from "./stageGeometry";
-import { SCREEN_STOPS, VIEW_H, VIEW_W } from "./stageGeometry";
+import { lapStops, SCREEN_STOPS, VIEW_H, VIEW_W } from "./stageGeometry";
 import styles from "./SetupCanvas.module.css";
 
 interface SetupCanvasProps {
@@ -24,6 +24,7 @@ interface SetupCanvasProps {
   onHoverEdge: (edge: LedSegmentKey | null) => void;
 }
 
+const LAP_STOPS = lapStops();
 const EDGE_ORDER: readonly LedSegmentKey[] = ["top", "right", "bottom", "left"];
 /** Past the edge's and the stand's fade-out. */
 const EXIT_MS = 300;
@@ -90,7 +91,7 @@ export const SetupCanvas = memo(function SetupCanvas({
   onPickEnd,
   onHoverEdge,
 }: SetupCanvasProps) {
-  const { frame: f, pts, rings, first, track, flow, head, tail, firstCorner, spare } = layout;
+  const { frame: f, pts, rings, first, track, flow, head, tail, firstCorner, lap, spare } = layout;
   const startKey = first ? `${first.edge}:${first.k}` : "";
 
   // A display switch changes the frame: the monitor morphs to the new shape, and the track and the
@@ -160,6 +161,11 @@ export const SetupCanvas = memo(function SetupCanvas({
           <stop offset="0" stopColor="#fff" stopOpacity=".09" />
           <stop offset=".45" stopColor="#fff" stopOpacity="0" />
         </linearGradient>
+        <linearGradient id="setup-lap" gradientUnits="userSpaceOnUse" x1="0" x2="1" y1="0" y2="1" gradientTransform={`translate(${f.x} ${f.y}) scale(${f.w} ${f.h})`}>
+          {LAP_STOPS.map(([at, color]) => (
+            <stop key={at} offset={at} stopColor={color} />
+          ))}
+        </linearGradient>
         <linearGradient id="setup-stand" x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor="#0a0c10" />
           <stop offset="1" stopColor="#1a1e26" />
@@ -195,7 +201,15 @@ export const SetupCanvas = memo(function SetupCanvas({
         </g>
       )}
 
-      {/* One path whose dashes are its LEDs: thousands can be over. */}
+      {/* Paths whose dashes are their LEDs: thousands can be over. */}
+      {!empty && !morphing && lap.length > 0 && (
+        <g className={styles.lap} stroke="url(#setup-lap)" data-lap>
+          {lap.map(({ path, pitch }, i) => (
+            <path key={i} d={path} strokeDasharray={`0.01 ${(pitch - 0.01).toFixed(4)}`} />
+          ))}
+        </g>
+      )}
+
       {!empty && !morphing && spare && (
         <path
           d={spare.path}

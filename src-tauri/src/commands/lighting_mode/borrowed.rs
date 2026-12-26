@@ -14,10 +14,11 @@ use super::sampling::strip_for_worker;
 use super::strip_set::resolve_strips;
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 use crate::commands::local_outputs::UsbOutputPlan;
-use crate::commands::on_screen::colours::LampColour;
+use crate::commands::on_screen::colours::{send_frame, LampColour};
 use crate::commands::on_screen::SceneKind;
 use crate::commands::room_feed::RoomFeed;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLiveSlot};
+use crate::lights::host::Hosted;
 use crate::models::led_strips::LedStrip;
 
 /// Carried alongside the lighting worker.
@@ -162,15 +163,17 @@ impl Default for Content {
     }
 }
 
-/// Hands the overlay the lamps' colours and where the picture lies. Without the Tauri runtime type parameter,
+/// Hands the overlay the lamps' colours, those of other brands by the light's id, and where the picture lies. Without the Tauri runtime type parameter,
 /// so the worker does not depend on it.
-pub type LampSink = Arc<dyn Fn(&[LampColour], Content) + Send + Sync>;
+pub type LampSink = Arc<dyn Fn(&[LampColour], &[(&str, [u8; 3])], Content) + Send + Sync>;
 
 pub(super) fn build_lamp_sink<R: Runtime>(app: &AppHandle<R>) -> LampSink {
     let app_handle = app.clone();
-    Arc::new(move |lamps: &[LampColour], content: Content| {
-        crate::commands::on_screen::colours::send_frame(&app_handle, lamps, content);
-    })
+    Arc::new(
+        move |lamps: &[LampColour], others: &[(&str, [u8; 3])], content: Content| {
+            send_frame(&app_handle, lamps, others, content);
+        },
+    )
 }
 
 /// `None` without a session gate wired (the worker then makes nothing for the overlay).
@@ -186,6 +189,8 @@ pub struct RoomModeView {
     pub strips: Vec<(UsbOutputPlan, usize)>,
     /// The saved light each is, by its place in `strips`.
     pub ids: Vec<Option<String>>,
+    /// Those of other brands that are there, with their zones.
+    pub lights: Vec<(String, usize)>,
     pub still: Option<LightingModeConfig>,
     pub drives_hue: bool,
 }
@@ -223,8 +228,8 @@ impl LightingRuntimeState {
             let running = owner.strips.running();
             running
                 .map(|strip| {
-                    let (leds, ..) = strip_for_worker(strip.layout.as_ref(), true);
-                    (strip.plan.clone(), leds.len())
+                    let (_, lit) = strip_for_worker(strip.layout.as_ref(), strip.wire.tape, true);
+                    (strip.plan.clone(), usize::from(lit))
                 })
                 .collect()
         };
@@ -232,9 +237,23 @@ impl LightingRuntimeState {
         let ids = resolve_strips(saved, outputs).driven;
         // A mode change between the two looks refreshes the room again.
         let (still, drives_hue) = self.still_view();
+        let there = |id: String, light: &Hosted| {
+            let zones = light.facts()?.shape.zones();
+            (zones > 0).then_some((id, zones))
+        };
+        let lights = if still.is_some() {
+            let lit = self.outputs.driven.all().into_iter().filter(|one| one.on);
+            lit.filter_map(|one| there(one.id, &one.light)).collect()
+        } else {
+            let owner = self.lock_owner_recovered();
+            let lit = owner.hosted.iter();
+            lit.filter_map(|one| there(one.id.clone(), &one.light))
+                .collect()
+        };
         RoomModeView {
             strips,
             ids: ids.into_iter().map(|strip| strip.strip_id).collect(),
+            lights,
             still,
             drives_hue,
         }

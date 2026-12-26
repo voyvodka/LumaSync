@@ -40,6 +40,7 @@
     align-content: start;
     gap: 4px;
     height: calc(72px * 4 + 4px * 3);
+    overflow-y: auto;
   }
   .grid[data-switched] { animation: shelf-in var(--lm-dur-base) var(--lm-ease-out); }
   @keyframes shelf-in { from { opacity: 0; } }

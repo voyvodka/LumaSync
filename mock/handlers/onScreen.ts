@@ -90,7 +90,8 @@ function open(payload: OpenOnScreenPayload): OnScreenResult {
   if (payload.show === "scenes") testScene = payload.scene ?? testScene;
   session = { state: "open", displayId: displaySnapshot().capture.displayId ?? "display-1", starting: false, content: WHOLE, testScene, ...(payload.show === "area" ? { ...payload, picture: false } : { show: payload.show }) };
   const targets = onScreenTargets() ?? [];
-  const refused = targets.length === 0 ? ON_SCREEN_STATUS.NO_OUTPUT : payload.show === "area" && !targets.includes("hue") ? ON_SCREEN_STATUS.NO_LIGHT : null;
+  const isOthers = payload.show === "area" && payload.lights.some((light) => light.channelId === payload.channelId && light.lightId !== undefined);
+  const refused = isOthers ? null : targets.length === 0 ? ON_SCREEN_STATUS.NO_OUTPUT : payload.show === "area" && !targets.includes("hue") ? ON_SCREEN_STATUS.NO_LIGHT : null;
   if (refused) {
     session = CLOSED;
     announce();
@@ -142,6 +143,13 @@ export const onScreenHandlers = {
     if (!keep) return status(ON_SCREEN_STATUS.UPDATED, "The lamp looks there.");
     const { roomMap } = getWorld().shellState;
     const isOne = (one: HueChannelPlacement) => one.channelId != null && channelIds.includes(one.channelId);
+    const others = session.show === "area" ? session.lights.flatMap(({ channelId, lightId }) => (lightId !== undefined && channelIds.includes(channelId) ? [lightId] : [])) : [];
+    const structures = roomMap?.structures as readonly { lightId?: string }[] | undefined;
+    const isOther = (one: { lightId?: string }) => one.lightId !== undefined && others.includes(one.lightId);
+    if (roomMap && structures?.some(isOther)) {
+      patchShellStateAsRust({ roomMap: { ...roomMap, structures: structures.map((one) => (isOther(one) ? { ...one, lookAt } : one)) as typeof roomMap.structures } });
+      return status(ON_SCREEN_STATUS.UPDATED, "The lamp looks there.");
+    }
     if (!roomMap?.hueChannels.some(isOne)) return status(ON_SCREEN_STATUS.SAVE_FAILED, "The room has no record of the light.");
     patchShellStateAsRust({ roomMap: { ...roomMap, hueChannels: roomMap.hueChannels.map((one) => (isOne(one) ? { ...one, lookAt } : one)) } });
     return status(ON_SCREEN_STATUS.UPDATED, "The lamp looks there.");
