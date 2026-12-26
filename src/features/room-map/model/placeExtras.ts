@@ -2,7 +2,7 @@
 // room, and a picture, which belongs on a wall. In the library's own chunk: nothing else asks.
 import { coveredPieces, deskPlan, deskStand } from "@/features/room-view/model/deskPlan";
 import { baseOf, classifyFurniture, drawnTop, modelTop, SPEAKER_HEIGHT } from "@/features/room-view/model/furnitureModel";
-import { screenHold } from "@/features/room-view/model/screenHold";
+import { type ScreenHold, screenHold } from "@/features/room-view/model/screenHold";
 import { DESK_LEGS, type FurniturePlacement, type RoomCorner, resolveDeskStyle, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { type Extra, EXTRA_SIZE, extraAt, type NewPiece } from "./furnitureKinds";
@@ -93,19 +93,35 @@ function onFloor(config: RoomMapConfig, variant: Extra): NewPiece {
   return extraAt(variant, floorSpot(config, width, depth, around));
 }
 
+/** How far the screens on the followed one's top reach, past a second monitor beside it. */
+function screensReach(config: RoomMapConfig, hold: ScreenHold): { left: number; right: number; more: boolean } {
+  const reach = { left: hold.x - hold.width / 2, right: hold.x + hold.width / 2, more: false };
+  const models = classifyFurniture(config);
+  for (const f of config.furniture) {
+    const model = models.get(f.id);
+    if (model?.kind !== "monitor" || Math.abs(model.base - hold.support) > 0.05 || (hold.desk && model.on !== furnitureObjectId(hold.desk.id))) continue;
+    const half = Math.abs(Math.cos(((f.rotation ?? 0) * Math.PI) / 180) * f.width) / 2;
+    const x = f.x + f.width / 2;
+    Object.assign(reach, { left: Math.min(reach.left, x - half), right: Math.max(reach.right, x + half), more: true });
+  }
+  return reach;
+}
+
 /** One on each side of the screen, alike where two places match, on the top the screen stands over; where that
- *  has room for neither, on what is beside it. With no screen, one on the floor. */
+ *  has room for neither, on what is beside it. With another monitor there each is past the last on its side, and both
+ *  are beside the desk where one has no place on it. With no screen, one on the floor. */
 export function placeSpeakers(config: RoomMapConfig): NewPiece[] {
   const hold = screenHold(config);
   if (hold) {
     const { width, depth } = EXTRA_SIZE.speaker;
-    const from = hold.width / 2 + BESIDE + width / 2;
+    const { left: first, right: last, more } = screensReach(config, hold);
+    const from = BESIDE + width / 2;
     const back = Math.max(hold.y, OFF_WALL);
     // Beside the screen, or before a light that leaves no room there.
     const rows = [back, back + depth / 2 + LAMP_REACH + STEP, back + depth + STEP];
     const outs = Array.from({ length: Math.round(FURTHEST / STEP) + 1 }, (_, i) => from + i * STEP);
     const stand = (side: number, out: number, y: number, onItsTop: boolean): NewPiece | null => {
-      const x = hold.x + side * out;
+      const x = (side < 0 ? first : last) + side * out;
       const piece = middled("speaker", x, y);
       const stands = standing(config, piece);
       if (!stands || (onItsTop && Math.abs(stands.base - hold.support) > 0.05) || !clearOfLamps(config, x, y, stands.base)) return null;
@@ -122,15 +138,22 @@ export function placeSpeakers(config: RoomMapConfig): NewPiece[] {
       }
       return [];
     };
-    for (const onItsTop of [true, false]) {
+    const pair = (onItsTop: boolean, level = false) => {
       // Nearest first, and a row forward sooner than a step further out.
       for (const out of outs) {
         for (const y of rows) {
           const left = stand(-1, out, y, onItsTop);
           const right = left && stand(1, out, y, onItsTop);
-          if (right) return [left, right];
+          if (right && (!level || standing(config, left)?.base === standing(config, right)?.base)) return [left, right];
         }
       }
+      return [];
+    };
+    for (const onItsTop of [true, false]) {
+      const both = pair(onItsTop);
+      if (both.length > 0) return both;
+      const beside = onItsTop && more ? pair(false, true) : [];
+      if (beside.length > 0) return beside;
       const placed = [...alone(-1, onItsTop), ...alone(1, onItsTop)];
       if (placed.length > 0) return placed;
     }

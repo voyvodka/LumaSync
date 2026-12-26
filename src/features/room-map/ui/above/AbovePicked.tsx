@@ -46,6 +46,9 @@ export interface AbovePickedProps {
   plain?: boolean;
 }
 
+/** A monitor's panel from above. */
+const PANEL_M = 0.06;
+
 const size = (w: number, h: number) => `${formatNumber(w, 2)} × ${formatNumber(h, 2)} m`;
 
 /** The picked piece's name and size, its handles, and how far it is from what is beside it. */
@@ -75,26 +78,31 @@ const inPixels = ({ x, y, w, h, r }: PieceBox, scale: number) => ({ left: x * sc
 function Furniture({ config, piece, name, by, models, scale, onHold, onFurnitureChange, onMove, nameOf, plain }: AbovePickedProps & { piece: FurniturePlacement; name: string; by: AboveHeld | null }) {
   const id = furnitureObjectId(piece.id);
   const model = models.get(piece.id);
-  const stored: PieceBox = { x: piece.x, y: piece.y, w: piece.width, h: piece.height, r: piece.rotation ?? 0 };
+  const footprint: PieceBox = { x: piece.x, y: piece.y, w: piece.width, h: piece.height, r: piece.rotation ?? 0 };
+  // A monitor is taken by its panel over the middle of its foot, by the two ends of it as the followed one is.
+  const inset = model?.kind === "monitor" ? Math.max((piece.height - PANEL_M) / 2, 0) : 0;
+  const cut = (box: PieceBox, by: number): PieceBox => ({ ...box, y: box.y + by, h: box.h - 2 * by });
+  const stored = cut(footprint, inset);
   const { widthMeters, depthMeters } = config.dimensions;
+  const fits = fitsSized(piece, config);
   const { box, held, sizing, turning } = usePieceHandles(stored, {
     pxPerMetre: scale,
-    least: model ? leastSize(piece, model) : () => LEAST_SIDE_M,
-    step: SIZE_STEP_M,
+    least: !model || inset > 0 ? () => LEAST_SIDE_M : leastSize(piece, model),
+    step: inset > 0 ? 0 : SIZE_STEP_M,
     ratio: true,
-    fits: fitsSized(piece, config),
+    fits: (box) => fits(cut(box, -inset)),
     turned: (rotation) => {
       const { x, y } = pieceStopped(piece, slidInside({ ...piece, rotation }, roomBoxOf(config)), config);
-      return { ...stored, x, y, r: rotation };
+      return cut({ ...footprint, x, y, r: rotation }, inset);
     },
     show: (to, turned) => onHold(id, to && { ...heldShape(to, stored, widthMeters, depthMeters), ...(turned && { rides: true }) }),
-    done: (to, turned) => onFurnitureChange(turned ? { ...piece, rotation: to.r } : { ...piece, ...sizedTo(to) }),
+    done: (to, turned) => onFurnitureChange(turned ? { ...piece, rotation: to.r } : { ...piece, ...sizedTo(cut(to, -inset)) }),
   });
   const at = carried(box, by);
   return (
     <>
-      <SelectionFrame {...inPixels(at, scale)} label={`${name} · ${size(at.w, at.h)}`} editable={!plain && !piece.locked && !by} locked={piece.locked === true} zoom={1} {...sizing} {...turning} />
-      {!plain && <Gaps config={config} objectId={id} box={at} from={piece} scale={scale} still={by !== null || held !== null || piece.locked === true} onMove={onMove} nameOf={nameOf} />}
+      <SelectionFrame {...inPixels(at, scale)} label={`${name} · ${inset > 0 ? `${formatNumber(at.w, 2)} m` : size(at.w, at.h)}`} editable={!plain && !piece.locked && !by} locked={piece.locked === true} zoom={1} {...sizing} {...turning} />
+      {!plain && <Gaps config={config} objectId={id} box={cut(at, -inset)} from={piece} scale={scale} still={by !== null || held !== null || piece.locked === true} onMove={onMove} nameOf={nameOf} />}
     </>
   );
 }

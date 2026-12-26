@@ -106,7 +106,7 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
 export function monitorHold({ width, tall, style, mount, part, toWall }: MonitorModel): ScreenHold {
   const gap = mount - tall / 2;
   const by = style === SCREEN_STYLES.ARM && part ? "arm" : gap > STAND_MAX && toWall <= WALL_REACH ? "wall" : style === SCREEN_STYLES.DISC ? "disc" : "column";
-  return { kind: SCREEN_KINDS.MONITOR, style, by, x: 0, y: 0, mount, width, height: tall, desk: null, part, unit: null, support: 0, gap, toWall };
+  return { kind: SCREEN_KINDS.MONITOR, style, by, x: 0, y: 0, mount, width, height: tall, desk: part, part, unit: null, support: 0, gap, toWall };
 }
 
 const ARM_SPAN = 0.5;

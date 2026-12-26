@@ -379,3 +379,28 @@ describe("TvCard — its style", () => {
     expect(note({ ...monitor, mountHeightMeters: 1.8 })).toBe("roomMap:inspector.screenStyleUnseen.desk");
   });
 });
+
+describe("TvCard — with another monitor in the room", () => {
+  const desk: FurniturePlacement = { id: "d", type: "table", variant: "desk", x: 1, y: 0, width: 1.8, height: 0.7 };
+  const second: FurniturePlacement = { id: "m", type: "other", variant: "monitor", x: 2.1, y: 0.1, width: 0.6, height: 0.2, rotation: 180 };
+  const monitor: TvAnchorPlacement = { x: 1.3, y: 0.1, width: 0.6, height: 0.05, screenKind: "monitor" };
+
+  it("says that the lights follow this one, and nothing of it while it is the only one", () => {
+    show(monitor, 2.5, "inch", [], [desk, second]);
+    expect(screen.getByText("roomMap:inspector.screenFollowed")).toBeInTheDocument();
+    cleanup();
+    show(monitor, 2.5, "inch", [], [desk]);
+    expect(screen.queryByText("roomMap:inspector.screenFollowed")).toBeNull();
+  });
+
+  it("is called by its own name, and takes another", () => {
+    const config = { ...ROOM, tvAnchor: { ...monitor, label: "Film" }, furniture: [desk, second] };
+    const { actions } = renderCard({ kind: "tv", tv: config.tvAnchor }, { config });
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "roomMap:inspector.furnitureNameLabel" });
+    expect(input.value).toBe("Film");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "Main" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(actions.onRename).toHaveBeenCalledWith("tv", "Main");
+  });
+});

@@ -34,7 +34,6 @@ export default {
     selectTv: "Select the TV",
     selectMonitor: "Select the monitor",
     makeTv: "Make it a TV",
-    makeMonitor: "Make it a monitor",
     strip: "LED strip",
     zone: "Zone",
     addZone: "Add Hue zone",
@@ -428,6 +427,7 @@ export default {
       tv: "TV",
       monitor: "Monitor",
     },
+    screenFollowed: "The lights follow this screen",
     screenStyleLabel: "Style",
     screenStyle: {
       feet: "Two feet",
@@ -574,6 +574,7 @@ export default {
     noCopy_one: "This can't be duplicated",
     noCopy_other: "None of these can be duplicated",
     noRoomForCopies: "No free floor for the copies",
+    noRoomForMonitor: "No room for a second monitor on this desk",
     noRoomOnWall: "No wall has room for it",
     noRoomToTurn: "No room to turn them together here",
     openDevices: "Open Devices",

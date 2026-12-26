@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
-import type { RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
+import type { RoomMapConfig, ScreenKind, TvAnchorPlacement } from "@/shared/contracts/roomMap";
 
 const SCREEN_NAME = {
   tv: "roomMap:objectPanel.tvLabel",
@@ -12,4 +12,10 @@ const SCREEN_NAME = {
 
 export const screenKindName = (kind: ScreenKind, t: TFunction): string => t(SCREEN_NAME[kind]);
 
-export const screenName = (config: RoomMapConfig, t: TFunction): string => screenKindName(screenKindOf(config), t);
+/** The name the user gave it, or null: a file may hold anything there. */
+export function screenOwnName(tv: TvAnchorPlacement | undefined): string | null {
+  const label: unknown = tv?.label;
+  return (typeof label === "string" && label.trim()) || null;
+}
+
+export const screenName = (config: RoomMapConfig, t: TFunction): string => screenOwnName(config.tvAnchor) ?? screenKindName(screenKindOf(config), t);

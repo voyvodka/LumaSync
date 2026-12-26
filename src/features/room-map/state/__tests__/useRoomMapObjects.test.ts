@@ -36,6 +36,7 @@ function renderObjects(
   const apply = vi.fn<(patch: RoomMapPatch, options?: ApplyOptions) => void>();
   const select = vi.fn<(objectId: string | null) => void>();
   const onNoWall = vi.fn<() => void>();
+  const onNoMonitorPlace = vi.fn<() => void>();
   const hook = renderHook(() =>
     useRoomMapObjects({
       config,
@@ -45,6 +46,7 @@ function renderObjects(
       selectedId,
       select,
       onNoWall,
+      onNoMonitorPlace,
     }),
   );
   /** The config the `index`th apply produces, updater or plain partial alike. */
@@ -53,7 +55,7 @@ function renderObjects(
     if (patch === undefined) throw new Error(`no apply #${index}`);
     return { ...config, ...(typeof patch === "function" ? patch(config, config) : patch) };
   };
-  return { ...hook, apply, select, onNoWall, written };
+  return { ...hook, apply, select, onNoWall, onNoMonitorPlace, written };
 }
 
 function arrowEvent(key: string, repeat = false) {
@@ -100,6 +102,31 @@ describe("useRoomMapObjects — a new screen", () => {
     expect(written(0).tvAnchor).toEqual(screen);
     expect(written(0).furniture).toEqual([{ ...piece, id: expect.any(String) }]);
     expect(select).toHaveBeenLastCalledWith(TV_ANCHOR_OBJECT_ID);
+  });
+});
+
+describe("useRoomMapObjects — a second monitor", () => {
+  const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 2, y: 0, width: 1.4, height: 0.7 };
+  const piece = { type: "other" as const, variant: "monitor" as const, x: 3, y: 0.14, width: 0.598, height: 0.2, rotation: 200 };
+  const room: RoomMapConfig = { ...DEFAULT_ROOM_MAP, furniture: [desk], tvAnchor: { x: 2.4, y: 0.115, width: 0.598, height: 0.05 } };
+
+  it("is added and picked in one step, with the desk it brings", () => {
+    const { result, apply, select, written } = renderObjects(room);
+    const { id: _, ...brought } = desk;
+    act(() => result.current.handleAddMonitor({ piece, desk: brought }));
+    expect(apply).toHaveBeenCalledOnce();
+    expect(apply.mock.calls[0]![0]).not.toHaveProperty("tvAnchor");
+    const added = written(0).furniture.slice(1);
+    expect(added).toEqual([{ ...brought, id: expect.any(String) }, { ...piece, id: expect.any(String) }]);
+    expect(select).toHaveBeenLastCalledWith(furnitureObjectId(added[1]!.id));
+  });
+
+  it("is said to have no place, added or copied, and changes nothing", () => {
+    const { result, apply, onNoMonitorPlace, onNoWall } = renderObjects({ ...room, furniture: [desk, { ...piece, id: "m" }] });
+    act(() => result.current.handleAddMonitor(null));
+    act(() => result.current.handleDuplicate(furnitureObjectId("m")));
+    expect(onNoMonitorPlace).toHaveBeenCalledTimes(2);
+    expect([apply, onNoWall].some((spy) => spy.mock.calls.length > 0)).toBe(false);
   });
 });
 

@@ -13,7 +13,7 @@ import { EXTRAS, isExtra, type NewPiece } from "../../model/furnitureKinds";
 import type { LibraryCard, LibraryDrop } from "../../model/libraryDrop";
 import { furnitureName } from "../../model/furnitureName";
 import { furnitureTile } from "../../model/paletteTiles";
-import { type PlacedScreen, placeAtWall, placeDesk, placeScreen, screenAs } from "../../model/placeAtWall";
+import { type PlacedMonitor, type PlacedScreen, placeAtWall, placeDesk, placeMonitor, placeScreen, screenAs } from "../../model/placeAtWall";
 import { placeComputer, placeDoor, placePicture, placeSpeakers, placeWindow } from "../../model/placeExtras";
 import { screenKindName } from "../../model/screenName";
 import { type NewWallItem, WALL_ITEM_LABEL, type WallItem } from "../../model/wallItems";
@@ -43,6 +43,8 @@ export interface LibraryPopoverProps {
   anchorRef: RefObject<HTMLElement | null>;
   id: string;
   config: RoomMapConfig;
+  /** One more monitor in a room with a screen; null where its desk has no place for one. */
+  onAddMonitor: (placed: PlacedMonitor | null, event: MouseEvent<HTMLButtonElement>) => void;
   onAddWallItem: (item: NewWallItem | null, event: MouseEvent<HTMLButtonElement>) => void;
   onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
   /** The screen the room has, as it is drawn; null without one. */
@@ -70,7 +72,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddPieces, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddPieces, onAddMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -85,10 +87,11 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
   const zoneReady = hue?.state.kind === "ready";
   const drag = useCardDrag(drop, { onStart: onClose, onAbandon: () => anchorRef.current?.focus({ preventScroll: true }) });
 
-  // Two cards for the one screen a room has: the other one makes it that, where it stands. A locked one stays.
+  // A room has one TV, and a screen the lights follow is made it, where it stands; a locked one stays. A monitor is
+  // always one more: the first is the screen they follow, the next stand beside it.
   const screenCard = (kind: ScreenKind): Card => {
     const name = screenKindName(kind, t);
-    const card = { id: kind, name, glyph: <ScreenTile kind={kind} placed={screen === kind} /> };
+    const card = { id: kind, name, glyph: <ScreenTile kind={kind} placed={kind === SCREEN_KINDS.TV && screen === kind} /> };
     if (screen === null) {
       return {
         ...card,
@@ -101,12 +104,13 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
         },
       };
     }
+    if (kind === SCREEN_KINDS.MONITOR) return { ...card, label: t("roomMap:palette.add", { name }), drag: { kind }, onClick: (event) => onAddMonitor(placeMonitor(config), event) };
     if (screen === kind || config.tvAnchor?.locked) {
       return { ...card, label: t(screen === SCREEN_KINDS.MONITOR ? "roomMap:palette.selectMonitor" : "roomMap:palette.selectTv"), onClick: onSelectTv };
     }
     return {
       ...card,
-      label: t(kind === SCREEN_KINDS.MONITOR ? "roomMap:palette.makeMonitor" : "roomMap:palette.makeTv"),
+      label: t("roomMap:palette.makeTv"),
       onClick: (event) => {
         const changed = screenAs(config, kind);
         if (changed) onAddScreen({ screen: changed }, event);

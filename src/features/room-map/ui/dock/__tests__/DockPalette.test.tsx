@@ -20,6 +20,7 @@ function renderPalette(overrides: Partial<DockPaletteProps> = {}) {
     screen: null,
     onAddWallItem: vi.fn<DockPaletteProps["onAddWallItem"]>(),
     onAddPieces: vi.fn<DockPaletteProps["onAddPieces"]>(),
+    onAddMonitor: vi.fn<DockPaletteProps["onAddMonitor"]>(),
     onAddFurniture: vi.fn<(type: FurnitureType) => void>(),
     onAddTv: vi.fn<() => void>(),
     onAddScreen: vi.fn<DockPaletteProps["onAddScreen"]>(),
@@ -168,19 +169,37 @@ describe("DockPalette", () => {
     const screenOf = (over: object = {}): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, tvAnchor: { x: 2, y: 0.3, width: 1, height: 0.1, ...over } });
     const ticked = (id: string) => tile(id).querySelector("[class*=badge]") !== null;
 
-    it("tick the kind the room has and offer to make it the other", async () => {
+    it("tick the TV the room has, or offer to make the monitor there one", async () => {
       const props = renderPalette({ screen: "monitor", config: screenOf({ screenKind: "monitor" }) });
       await shelf("furniture");
-      expect(tile("palette-monitor")).toHaveAccessibleName("roomMap:palette.selectMonitor");
       expect(tile("palette-monitor")).toHaveTextContent("roomMap:inspector.screenKind.monitor");
       expect(tile("palette-monitor").querySelector("[data-screen]")).toHaveAttribute("data-screen", "monitor");
-      expect([ticked("palette-monitor"), ticked("palette-tv")]).toEqual([true, false]);
+      expect([ticked("palette-monitor"), ticked("palette-tv")]).toEqual([false, false]);
       expect(tile("palette-tv")).toHaveAccessibleName("roomMap:palette.makeTv");
-      fireEvent.click(tile("palette-monitor"));
-      expect(props.onSelectTv).toHaveBeenCalledOnce();
-      await shelf("furniture");
       fireEvent.click(tile("palette-tv"));
       expect(vi.mocked(props.onAddScreen).mock.calls[0]![0]).toEqual({ screen: expect.objectContaining({ screenKind: "tv", x: 2, width: 1 }) });
+      cleanup();
+      renderPalette({ screen: "tv", config: screenOf() });
+      await shelf("furniture");
+      expect(ticked("palette-tv")).toBe(true);
+    });
+
+    it.each(["monitor", "tv"] as const)("add one more monitor to a room whose %s is followed, and leave that as it is", async (screenKind) => {
+      const furniture = [{ id: "d", type: "table" as const, variant: "desk" as const, x: 1.8, y: 0, width: 1.6, height: 0.7 }];
+      const props = renderPalette({ screen: screenKind, config: { ...screenOf({ screenKind, x: 2.2, y: 0.1, width: 0.6, mountHeightMeters: screenKind === "tv" ? 1.8 : undefined, locked: true }), furniture } });
+      await shelf("furniture");
+      expect(tile("palette-monitor")).toHaveAccessibleName('roomMap:palette.add {"name":"roomMap:inspector.screenKind.monitor"}');
+      fireEvent.click(tile("palette-monitor"));
+      expect(vi.mocked(props.onAddMonitor).mock.calls[0]![0]).toMatchObject({ piece: { variant: "monitor" } });
+      expect([props.onAddScreen, props.onAddTv, props.onSelectTv].some((spy) => vi.mocked(spy).mock.calls.length > 0)).toBe(false);
+    });
+
+    it("say that the desk has no room for one more", async () => {
+      const furniture = [{ id: "d", type: "table" as const, variant: "desk" as const, x: 2.2, y: 0, width: 0.9, height: 0.7 }];
+      const props = renderPalette({ screen: "monitor", config: { ...screenOf({ screenKind: "monitor", x: 2.35, y: 0.1, width: 0.6 }), furniture } });
+      await shelf("furniture");
+      fireEvent.click(tile("palette-monitor"));
+      expect(props.onAddMonitor).toHaveBeenCalledWith(null, expect.anything());
     });
 
     it("bring a desk with a monitor in a room with none, and hang a TV with no unit as before", async () => {
@@ -195,10 +214,10 @@ describe("DockPalette", () => {
     });
 
     it("leave a locked screen as it is", async () => {
-      const props = renderPalette({ screen: "tv", config: screenOf({ locked: true }) });
+      const props = renderPalette({ screen: "monitor", config: screenOf({ locked: true, screenKind: "monitor" }) });
       await shelf("furniture");
-      expect(tile("palette-monitor")).toHaveAccessibleName("roomMap:palette.selectTv");
-      fireEvent.click(tile("palette-monitor"));
+      expect(tile("palette-tv")).toHaveAccessibleName("roomMap:palette.selectMonitor");
+      fireEvent.click(tile("palette-tv"));
       expect(props.onSelectTv).toHaveBeenCalledOnce();
       expect(props.onAddScreen).not.toHaveBeenCalled();
     });

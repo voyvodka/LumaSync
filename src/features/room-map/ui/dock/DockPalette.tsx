@@ -7,7 +7,7 @@ import { IconPlus } from "@/shared/ui/icons";
 
 import type { NewPiece } from "../../model/furnitureKinds";
 import type { LibraryDrop } from "../../model/libraryDrop";
-import type { PlacedScreen } from "../../model/placeAtWall";
+import type { PlacedMonitor, PlacedScreen } from "../../model/placeAtWall";
 import type { NewWallItem } from "../../model/wallItems";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { IconTemplates } from "./dockIcons";
@@ -25,6 +25,7 @@ export interface DockPaletteProps {
   /** What the library places a computer and speakers by. */
   config: RoomMapConfig;
   screen: ScreenKind | null;
+  onAddMonitor: (placed: PlacedMonitor | null, event: MouseEvent<HTMLButtonElement>) => void;
   onAddWallItem: (item: NewWallItem | null, event: MouseEvent<HTMLButtonElement>) => void;
   onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
   onAddFurniture: (type: FurnitureType, event: MouseEvent<HTMLButtonElement>, variant?: FurnitureVariant) => void;
@@ -43,7 +44,7 @@ export interface DockPaletteProps {
   room: RoomSize;
 }
 
-export function DockPalette({ config, screen, onAddWallItem, onAddPieces, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop, room }: DockPaletteProps) {
+export function DockPalette({ config, screen, onAddWallItem, onAddPieces, onAddMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop, room }: DockPaletteProps) {
   const { t } = useTranslation();
   const addRef = useRef<HTMLButtonElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -121,6 +122,7 @@ export function DockPalette({ config, screen, onAddWallItem, onAddPieces, onAddF
             id={libraryId}
             config={config}
             screen={screen}
+            onAddMonitor={closing(onAddMonitor)}
             onAddWallItem={closing(onAddWallItem)}
             onAddPieces={closing(onAddPieces)}
             hue={hue}

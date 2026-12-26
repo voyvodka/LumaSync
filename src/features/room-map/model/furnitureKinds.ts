@@ -78,7 +78,7 @@ export const EXTRA_SIZE = {
 export const MONITOR_SIZE: FootprintSize = { width: Math.round(widthForDiagonal(27, screenHeightPerWidth(SCREEN_ASPECTS.R16_9), "inch") * 1000) / 1000, depth: 0.2 };
 
 /** What stands on another piece and is in no one's way on the floor round it. */
-export const standsOnTop = (variant: FurnitureVariant | undefined): boolean => isExtra(variant) || variant === FURNITURE_VARIANTS.MONITOR;
+export const standsOnTop = (variant: FurnitureVariant | undefined): variant is Extra | "monitor" => isExtra(variant) || variant === FURNITURE_VARIANTS.MONITOR;
 
 /** The size a model comes in; with none named, or one with no size of its own, its type's. */
 export const modelSize = (type: FurnitureType, variant?: FurnitureVariant): FootprintSize =>
@@ -87,15 +87,10 @@ export const modelSize = (type: FurnitureType, variant?: FurnitureVariant): Foot
 export type NewPiece = Omit<FurniturePlacement, "id">;
 
 /** One put down by hand: facing the room from the TV wall, as beside a screen. */
-export const extraAt = (variant: Extra, at: { x: number; y: number }): NewPiece => ({
-  type: "other",
-  variant,
-  x: at.x,
-  y: at.y,
-  width: EXTRA_SIZE[variant].width,
-  height: EXTRA_SIZE[variant].depth,
-  rotation: 180,
-});
+export const extraAt = (variant: Extra | "monitor", at: { x: number; y: number }): NewPiece => {
+  const { width, depth } = modelSize(FURNITURE_TYPES.OTHER, variant);
+  return { type: "other", variant, x: at.x, y: at.y, width, height: depth, rotation: 180 };
+};
 
 export const isExtra = (variant: FurnitureVariant | undefined): variant is Extra => (EXTRAS as readonly (string | undefined)[]).includes(variant);
 

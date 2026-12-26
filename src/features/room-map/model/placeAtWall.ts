@@ -23,6 +23,7 @@ import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { boxInside, shiftInside } from "./insideWalls";
 import { SCREEN_FOOTPRINT } from "./libraryDrop";
 import { lightHeightMetres } from "./lightSeat";
+import { monitorOn } from "./monitorSpot";
 import { furnitureTile } from "./paletteTiles";
 import { boxAround, type Box } from "./roomGroups";
 import { anchorWallItem, type WallAnchor, wallFacing } from "./roomStructures";
@@ -201,6 +202,27 @@ export function placeScreen(config: RoomMapConfig, kind: ScreenKind): PlacedScre
   const square = ((there ?? desk!).rotation ?? 0) % 180 === 0;
   const y = square ? Math.min(y0 + MONITOR_SETBACK, (y0 + y1) / 2) : (y0 + y1) / 2;
   return { screen: inRoom(config, screenAt(kind, (x0 + x1) / 2, y)), ...(desk && { desk }) };
+}
+
+export interface PlacedMonitor {
+  piece: NewPiece;
+  /** The desk that comes with it, in a room with none. */
+  desk?: NewPiece;
+}
+
+/** One more monitor, in a room that has its screen: on that screen's desk where it is on one, else on the desk a first
+ *  monitor would go on, and on one it brings in a room with none. The followed screen stays as it is. Null where the
+ *  desk has no place for it. */
+export function placeMonitor(config: RoomMapConfig): PlacedMonitor | null {
+  const there = screenHold(config)?.desk ?? deskFor(config);
+  if (there) {
+    const piece = monitorOn(config, there);
+    return piece && { piece };
+  }
+  const desk = placeDesk(config, true) ?? deskOnFloor(config);
+  const brought = { ...desk, id: "brought-desk" };
+  const piece = monitorOn({ ...config, furniture: [...config.furniture, brought] }, brought);
+  return piece && { piece, desk };
 }
 
 /** With the TV wall full, on the floor. */

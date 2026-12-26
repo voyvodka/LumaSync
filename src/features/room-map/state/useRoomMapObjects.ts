@@ -21,7 +21,7 @@ import { shiftInside } from "../model/insideWalls";
 import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
 import { openRun } from "../model/newStripPlace";
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
-import type { PlacedScreen } from "../model/placeAtWall";
+import type { PlacedMonitor, PlacedScreen } from "../model/placeAtWall";
 import { boxAround } from "../model/roomGroups";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import { type NewWallItem, roomToPlaceIn, type WallItem, wallItemAdded, wallItemObjectId, wallItemOf } from "../model/wallItems";
@@ -50,6 +50,8 @@ export interface UseRoomMapObjectsArgs {
   select: (objectId: string | null) => void;
   /** A window was to be set in, or copied to, walls that are full of them. */
   onNoWall: () => void;
+  /** Another monitor was to go on, or be copied to, a desk with no place for one. */
+  onNoMonitorPlace: () => void;
 }
 
 export interface UseRoomMapObjectsReturn {
@@ -60,6 +62,8 @@ export interface UseRoomMapObjectsReturn {
   handleAddFurniture: (type: FurniturePlacement["type"], at?: { x: number; y: number }, variant?: FurnitureVariant) => void;
   /** Pieces already placed, as one step; the last is selected. */
   handleAddPieces: (pieces: readonly NewPiece[]) => void;
+  /** A monitor beside the followed screen, with the desk it brings; null where there is no place for it. */
+  handleAddMonitor: (placed: PlacedMonitor | null) => void;
   /** Null where no wall has room for it. */
   handleAddWallItem: (item: NewWallItem | null) => void;
   handleAddUsb: () => void;
@@ -85,6 +89,7 @@ export function useRoomMapObjects({
   selectedId,
   select,
   onNoWall,
+  onNoMonitorPlace,
 }: UseRoomMapObjectsArgs): UseRoomMapObjectsReturn {
   const { widthMeters } = config.dimensions;
   const roomFor = useCallback((map: RoomMapConfig, id: string) => roomToPlaceIn(map, id, hueAreaId, hueBridgeConfigured), [hueAreaId, hueBridgeConfigured]);
@@ -148,6 +153,14 @@ export function useRoomMapObjects({
       select(furnitureObjectId(last.id));
     },
     [config.furniture, apply, select],
+  );
+
+  const handleAddMonitor = useCallback(
+    (placed: PlacedMonitor | null) => {
+      if (placed) handleAddPieces([...(placed.desk ? [placed.desk] : []), placed.piece]);
+      else onNoMonitorPlace();
+    },
+    [handleAddPieces, onNoMonitorPlace],
   );
 
   const handleAddWallItem = useCallback(
@@ -214,12 +227,13 @@ export function useRoomMapObjects({
       const result = ref && duplicate ? duplicate(roomFor(config, id), ref, 0.2) : null;
       if (!result) {
         if (wallItemOf(config, id)) onNoWall();
+        else if (ref?.kind === "furniture") onNoMonitorPlace();
         return;
       }
       apply(result.patch);
       select(result.objectId);
     },
-    [config, roomFor, apply, select, onNoWall],
+    [config, roomFor, apply, select, onNoWall, onNoMonitorPlace],
   );
 
   const handleArrowNudge = useCallback(
@@ -272,6 +286,7 @@ export function useRoomMapObjects({
     handleAddScreen,
     handleAddFurniture,
     handleAddPieces,
+    handleAddMonitor,
     handleAddWallItem,
     handleAddUsb,
     isLocked,

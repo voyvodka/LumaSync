@@ -481,6 +481,17 @@ describe("AbovePicked", () => {
     expect(onTvChange.mock.calls[0]![0]).toMatchObject({ x: 1.5, width: expect.closeTo(1.5) });
   });
 
+  // Eight handles round a foot 20 cm deep hid the monitor they were for.
+  it("widens a second monitor by its panel's two ends and turns it, its foot as deep as it was", () => {
+    const monitor = { id: "m", type: "other" as const, variant: "monitor" as const, x: 1.5, y: 1.4, width: 0.6, height: 0.2, rotation: 0 };
+    pick({ furniture: [monitor] }, "furniture-m");
+    expect(screen.queryAllByTestId(/^frame-handle-/).map((el) => el.dataset.testid)).toEqual(["frame-handle-w", "frame-handle-e"]);
+    expect(screen.getByTestId("frame-rotate")).toBeInTheDocument();
+    expect(screen.getByText("furniture-m · 0.60 m")).toBeInTheDocument();
+    drag(screen.getByTestId("frame-handle-e"), 30, 0);
+    expect(onFurnitureChange).toHaveBeenCalledExactlyOnceWith({ ...monitor, x: 1.5, y: 1.4, width: 0.9, height: 0.2 });
+  });
+
   it("follows the hand with its frame and its distances, which take no typing then", () => {
     pick();
     show({ ...FRAME, held: { ids: ["furniture-sofa"], dx: 0.5, dy: 0, turn: 0, pivot: { x: 2.5, y: 2.5 } } });

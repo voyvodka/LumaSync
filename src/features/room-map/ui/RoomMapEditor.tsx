@@ -442,11 +442,13 @@ export function RoomMapEditor({
 
   const { show: say } = notice;
   const sayNoWall = useCallback(() => say({ text: t("roomMap:notice.noRoomOnWall") }), [say, t]);
+  const sayNoMonitorPlace = useCallback(() => say({ text: t("roomMap:notice.noRoomForMonitor") }), [say, t]);
   const {
     handleAddTv,
     handleAddScreen,
     handleAddFurniture,
     handleAddPieces,
+    handleAddMonitor,
     handleAddWallItem,
     handleAddUsb,
     deleteById,
@@ -456,7 +458,7 @@ export function RoomMapEditor({
     handleArrowNudge,
     handleUpdatePosition,
     handleRename,
-  } = useRoomMapObjects({ config: docConfig, hueAreaId, hueBridgeConfigured, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall });
+  } = useRoomMapObjects({ config: docConfig, hueAreaId, hueBridgeConfigured, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall, onNoMonitorPlace: sayNoMonitorPlace });
 
   const { handleAddImage, imageError, imageErrorCode } = useRoomMapImageLayers({ apply, select: selectImage, roomSeq });
 
@@ -1323,6 +1325,7 @@ export function RoomMapEditor({
             screen: screenShown,
             onAddFurniture: handleAddFurniture,
             onAddPieces: handleAddPieces,
+            onAddMonitor: handleAddMonitor,
             onAddWallItem: handleAddWallItem,
             onAddTv: handleAddTv,
             onAddScreen: handleAddScreen,

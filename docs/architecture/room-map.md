@@ -1778,6 +1778,20 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   - **A table with one on it reads as a desk, its keyboard before that monitor** (`keys`, on the side it faces). `screenX` stays
     the followed screen's alone, since its desk is found by it. The followed screen is read as before: a TV
     standing low over the same table is no monitor for that.
+  - **The first screen of a room is the followed one, and the library's Monitor card always adds**: with a screen there the next
+    is a piece, so nothing about the followed screen, its strip or a light changes. It goes beside
+    the followed one, 2 cm from it and turned in by 20°, on the sitter's right and then their left, at the same height
+    (`model/monitorSpot.ts`); its middle is 10 cm in from the desk's edge, so its panel may reach past the end, as on a real 1.40 m
+    desk. Where a TV is followed it goes on the desk, facing its sitter, or brings one. With no such place nothing is
+    added and the line over the dock says so. There is no limit; a card dragged lands where it is dropped. The TV card
+    still makes the monitor there a TV, and a TV is made a monitor on its own card.
+  - **A copy of one on a desk goes to a free side of the monitors there** (`monitorCopy`), or is none: 20 cm off its original it hung
+    through it. In a group copied without its desk it lands on the floor, as a speaker does.
+  - **Speakers go outside all the monitors on the top**, each beside the last one on its side, and both beside the desk where one of
+    them has no place on it (`screensReach`).
+  - **The followed screen is the first of the monitors' numbers** (`pieceNames`), and `tvAnchor.label` is its own name. It is the
+    thing's and not the role's.
+  - **From above it has the panel's frame, a handle at each end and the knob**: eight handles round a foot 20 cm deep hid it.
   - **No box is made into one on its card**: in a room without a screen it stood there as a monitor the lights did not go by.
     One made something else gives up its shape and its stand (`remodelFurniture`, `retypeFurniture`).
 - **An upright screen is 9:16, for the followed one too.** Effects take every screen as 16:9 (`SCREEN_ASPECT` in

@@ -37,7 +37,6 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     selectTv: "TV'yi seç",
     selectMonitor: "Monitörü seç",
     makeTv: "TV yap",
-    makeMonitor: "Monitör yap",
     strip: "LED şerit",
     zone: "Bölge",
     addZone: "Hue bölgesi ekle",
@@ -431,6 +430,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       tv: "TV",
       monitor: "Monitör",
     },
+    screenFollowed: "Işıklar bunu izliyor",
     screenStyleLabel: "Stil",
     screenStyle: {
       feet: "İki ayak",
@@ -577,6 +577,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     noCopy_one: "Bu çoğaltılamaz",
     noCopy_other: "Bunların hiçbiri çoğaltılamaz",
     noRoomForCopies: "Kopyalar için boş yer yok",
+    noRoomForMonitor: "Bu masada ikinci bir monitöre yer yok",
     noRoomOnWall: "Hiçbir duvarda yer yok",
     noRoomToTurn: "Burada birlikte dönecek yer yok",
     openDevices: "Cihazlar'ı aç",

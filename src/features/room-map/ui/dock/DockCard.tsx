@@ -11,6 +11,7 @@ import type {
   TvAnchorPlacement,
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
+import { FURNITURE_VARIANTS, resolveFurnitureVariant } from "@/shared/contracts/roomMap";
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
 
 import type { BesideDesk } from "../../model/deskEdit";
@@ -18,6 +19,7 @@ import type { InspectorTarget } from "../../model/resolveInspectorTarget";
 import type { WallItem, WallItemPatch } from "../../model/wallItems";
 import type { LightNow, UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
 import { FurnitureCard } from "../objects/FurnitureCard";
+import { MonitorCard } from "../objects/MonitorCard";
 import { TvCard } from "../objects/TvCard";
 import { UsbStripCard } from "../objects/UsbStripCard";
 import type { Blink, BlinkTarget } from "../view/hueBlink";
@@ -180,8 +182,10 @@ export function DockCard({ target, group, source, children }: { target: CardTarg
       );
     case "tv":
       return <TvCard key={key} tv={target.tv} source={source}>{children}</TvCard>;
-    case "furniture":
-      return <FurnitureCard key={key} item={target.item} source={source}>{children}</FurnitureCard>;
+    case "furniture": {
+      const Card = resolveFurnitureVariant(target.item) === FURNITURE_VARIANTS.MONITOR ? MonitorCard : FurnitureCard;
+      return <Card key={key} item={target.item} source={source}>{children}</Card>;
+    }
     case "usb":
       return <UsbStripCard key={key} strip={target.strip} source={source}>{children}</UsbStripCard>;
     case "hueChannel":

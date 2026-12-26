@@ -37,7 +37,6 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     selectTv: "Fernseher auswählen",
     selectMonitor: "Monitor auswählen",
     makeTv: "Zum Fernseher machen",
-    makeMonitor: "Zum Monitor machen",
     strip: "LED-Streifen",
     zone: "Zone",
     addZone: "Hue-Zone hinzufügen",
@@ -431,6 +430,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
       tv: "TV",
       monitor: "Monitor",
     },
+    screenFollowed: "Die Lichter folgen diesem Bildschirm",
     screenStyleLabel: "Fuß",
     screenStyle: {
       feet: "Zwei Füße",
@@ -577,6 +577,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     noCopy_one: "Das lässt sich nicht duplizieren",
     noCopy_other: "Nichts davon lässt sich duplizieren",
     noRoomForCopies: "Kein freier Platz für die Kopien",
+    noRoomForMonitor: "Kein Platz für einen zweiten Monitor auf diesem Tisch",
     noRoomOnWall: "An keiner Wand ist Platz dafür",
     noRoomToTurn: "Hier ist kein Platz, um sie zusammen zu drehen",
     openDevices: "Geräte öffnen",
