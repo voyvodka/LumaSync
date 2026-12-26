@@ -84,7 +84,8 @@ function drawn(config: RoomMapConfig) {
   const now = {
     hold: hashed([screenHold(config, models), [...models]]),
     room: sceneHash(room.scene),
-    picks: hashed(room.pickables),
+    // Since then a monitor says besides that it has a height stick, which is no part of where it is.
+    picks: hashed(room.pickables.map(({ raised: _, ...pick }) => pick)),
     fromAbove: hashed(renderToStaticMarkup(<RoomPreview config={config} />)),
     edits: hashed(edits(config)),
   };
