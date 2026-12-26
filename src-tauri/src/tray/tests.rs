@@ -240,13 +240,7 @@ fn a_new_bar_is_told_again_what_the_icon_says() {
         desk.take_changes(),
         [
             Change::Tooltip("LumaSync · Lights off".into()),
-            Change::Sign(
-                Sign {
-                    lit: true,
-                    dot: false
-                },
-                None
-            ),
+            Change::Sign(Sign { dot: false }, None),
         ]
     );
     assert!(!desk.change(now, |_| {}), "once");
@@ -271,10 +265,7 @@ fn a_bar_of_another_colour_has_the_dot_drawn_again_once_and_nothing_else() {
     assert_eq!(on(&mut desk, Shade::Light), [], "there is no dot");
 
     desk.facts.trouble = a_fault();
-    let dotted = Sign {
-        lit: false,
-        dot: true,
-    };
+    let dotted = Sign { dot: true };
     let sign = |bar| Change::Sign(dotted, Some(bar));
     assert!(on(&mut desk, Shade::Light).contains(&sign(Shade::Light)));
     assert_eq!(on(&mut desk, Shade::Light), []);
