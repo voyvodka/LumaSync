@@ -16,9 +16,11 @@ use super::outputs::{
     apply_outputs_with, drop_local_output, note_settings_saved, refresh_running_with,
     restart_hue_with, ApplyOutputsRequest, ApplyOutputsResult, Gone, LightingOrigin,
 };
+use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::test_support::{Rig, RigSetup};
 use super::LightingModeKind;
 use crate::app_light::saved::AppLight;
+use crate::commands::preview::SceneKind;
 use crate::test_wait::wait_until;
 
 use LightingModeKind::{Ambilight, Off, Solid};
@@ -181,7 +183,9 @@ fn an_off_behind_a_waiting_turn_darkens_the_lamp_at_once() {
         assert_eq!(rig.hue.starts_entered(), 1, "the bridge had answered");
         bridge.add_permits(9);
         block_on(next).unwrap();
-        off.map(|off| block_on(off).unwrap());
+        if let Some(off) = off {
+            block_on(off).unwrap();
+        }
         rig.wait_for_rest();
         assert_eq!(told(&rig, LAMP), is);
     }
@@ -258,6 +262,21 @@ fn a_test_pauses_the_lamps_it_does_not_name_and_they_come_back() {
             rig.state().outputs.driven.run().map(|run| run.source)
         );
     }
+}
+
+/// Nothing measures the delay of a lamp, so the scene that does is none of its business.
+#[test]
+fn the_scene_that_measures_the_delay_pauses_the_lamp() {
+    let rig = lit(Solid, &["usb"]);
+    for (scene, is) in [
+        (SceneKind::Spiral, Want::Lit),
+        (SceneKind::Latency, Want::Paused),
+    ] {
+        block_on(start_scene_queued(rig.handle(), scene)).unwrap();
+        assert_eq!(told(&rig, LAMP), is, "{scene:?}");
+    }
+    stop_scene_lighting(&rig.handle()).unwrap();
+    assert_eq!(told(&rig, LAMP), Want::Lit);
 }
 
 /// Somebody has the lamp in their own app. "Start again" on the page of the bridge is about the bridge, and
@@ -352,6 +371,42 @@ fn a_pause_ends_with_what_paused_the_lamp() {
     away_changes(&rig, false);
     rig.wait_for_rest();
     assert_eq!(told(&rig, LAMP), BACK);
+}
+
+/// While an app has the lights off a test or a scene can still be looked at; while the user is away neither
+/// starts.
+#[test]
+fn a_picture_shown_over_a_pause_goes_back_to_the_pause() {
+    let rig = lit(Ambilight, &["usb"]);
+    with_the_rule(&rig);
+    let test = || {
+        let test = json!({ "pattern": { "kind": "guide" }, "brightness": 1.0 });
+        let test = start_led_test_pattern(rig.handle(), serde_json::from_value(test).unwrap());
+        block_on(test).unwrap().active
+    };
+    away_changes(&rig, true);
+    rig.wait_for_rest();
+    assert!(!test());
+    assert_eq!(told(&rig, LAMP), Want::Paused);
+    away_changes(&rig, false);
+    rig.wait_for_rest();
+
+    starts(&rig, &AppLight::Kind(Off)).unwrap();
+    assert_eq!(told(&rig, LAMP), Want::Paused);
+    assert!(test());
+    assert_eq!(told(&rig, LAMP), Want::Lit);
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+    assert_eq!(told(&rig, LAMP), Want::Paused);
+
+    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    assert_eq!(told(&rig, LAMP), Want::Lit);
+    stop_scene_lighting(&rig.handle()).unwrap();
+    rig.wait_for_rest();
+    choose_nothing(&rig);
+    assert_eq!(told(&rig, LAMP), Want::Paused);
+
+    closes(&rig);
+    assert_eq!(told(&rig, LAMP), Want::Lit);
 }
 
 /// A turn at the lights that ends with nothing done.
