@@ -46,6 +46,9 @@ lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
   room and shown in another by the same rule: a cube of another size leaves its zones as far apart as they were, and
   one that is gone leaves them where they stood. The lamp's middle alone does not tell, since it is the same in the
   middle of a cube of any size.
+- **No size or outline leaves a lamp in the corner it cuts off** (`withLightsInside`), by a number, by a wall, by
+  another shape or by a call: it comes in whole by the shortest way. A lamp that is inside keeps its very record, so what
+  is sent for it is what it was. One in a zone of the room stays in that, and one that fits nowhere stays where it is.
 - **What moves a lamp moves every zone by one step**, the one its middle was given, in metres: carried, snapped,
   stepped, raised, put by a number, in a group. A wall, the floor, the ceiling or the edge of its cube stops them all
   where it stops the first; one longer than there stands with its middle in the middle. A turn takes them round

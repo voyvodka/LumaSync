@@ -1,4 +1,5 @@
 // The changes of one call on one room, all of them or none.
+import { withFreedHeights } from "@/features/room-map/model/hueChannelSeeding";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { withReadableScreenAngle } from "@/shared/contracts/roomMap";
 
@@ -14,7 +15,7 @@ import { putPiece, setPiece } from "./putPiece";
 import { setLight, setStrip } from "./setLights";
 import { clearRoom, setFinish, setSize, takeOut } from "./setRoom";
 import { putFollowed, setScreen } from "./setScreen";
-import type { LightFacts } from "./things";
+import { bridgeHeightOf, type LightFacts } from "./things";
 import { type CalledRoom, refuse, Refused } from "./wire";
 
 function put(h: Hands, change: Extract<Change, { do: "put" }>): void {
@@ -85,6 +86,7 @@ export interface CarriedOut {
 export async function carryOut(room: { id: string; name: string }, stored: RoomMapConfig, changes: readonly Change[], facts: LightFacts, seed: string, pace: Pace): Promise<CarriedOut> {
   const hands = new Hands(wholeRoom(withReadableScreenAngle(stored)), facts, seed);
   const before = describeRoom(room, stored, facts);
+  const lights = hands.room.hueChannels;
   for (const change of changes) {
     await pace.rest();
     try {
@@ -95,6 +97,8 @@ export async function carryOut(room: { id: string; name: string }, stored: RoomM
     }
   }
   await pace.rest();
+  const settled = withFreedHeights(lights, hands.room.hueChannels, (light) => bridgeHeightOf(light, facts));
+  if (settled !== hands.room.hueChannels) hands.apply({ hueChannels: settled });
   const keys = new Set([...Object.keys(stored), ...Object.keys(hands.room)]) as Set<keyof RoomMapConfig>;
   const patch = Object.fromEntries([...keys].filter((key) => stored[key] !== hands.room[key]).map((key) => [key, hands.room[key]])) as Partial<RoomMapConfig>;
   // Once more as the one edit it is written as, and the answer is about what comes of that.

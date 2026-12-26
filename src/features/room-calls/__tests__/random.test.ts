@@ -3,6 +3,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { initI18n } from "@/features/i18n/i18n";
 import { boxInside } from "@/features/room-map/model/insideWalls";
 import { hueToPlanMetres, resolveHueChannelWorld, resolveHueChannelWorldZ } from "@/features/room-map/model/hueChannelPosition";
+import { cubesOf, inLamps, looseSpots } from "@/features/room-map/model/hueLamps";
+import { lightInside } from "@/features/room-map/model/innerStop";
 import { insideRoom, outsideOutline } from "@/features/room-map/model/roomFootprint";
 import type { Box } from "@/features/room-map/model/roomGroups";
 import { withCubeEdge } from "@/features/room-map/model/zoneCube";
@@ -71,12 +73,13 @@ function withLongLamps(room: RoomMapConfig, { between, next, one }: Dice): RoomM
     if (next() < 0.25) continue;
     const [x, y, z, way, long] = [between(-0.6, 0.6), between(-0.6, 0.6), between(-0.5, 0.5), between(0, 6.28), between(0.1, 1.8)];
     const [isTorn, isUp, isBound, isAside] = [next() < 0.25, next() < 0.25, next() < 0.6, next() < 0.15];
-    const isKnown = isBound || next() < 0.7;
+    const isKnown = next() < 0.7;
+    const isPlaceholder = !isKnown && (!isBound || next() < 0.3);
     const [locked, about] = [next() < 0.12 ? one(keysOf(lamp)) : null, isBound ? { x: cube.centerX, y: cube.centerY, z: cube.centerZ } : { x, y, z }];
     keysOf(lamp).forEach((lightKey, i) => {
       const t = i / (LONG[lamp] - 1) - 0.5;
       const step = isTorn && i === 1 ? [between(-0.6, 0.6), between(-0.6, 0.6), 0] : isUp ? [0, 0, (2 * t * Math.min(long, 1)) / dimensions.heightMeters] : [(2 * t * long * Math.cos(way)) / dimensions.widthMeters, (2 * t * long * Math.sin(way)) / dimensions.depthMeters, 0];
-      const at = { x: clamp(about.x + step[0]!, -1, 1), y: clamp(about.y + step[1]!, -1, 1), z: isKnown ? clamp(about.z + step[2]!, -1, 1) : 0 };
+      const at = { x: clamp(about.x + step[0]!, -1, 1), y: clamp(about.y + step[1]!, -1, 1), z: isPlaceholder ? 0 : clamp(about.z + step[2]!, -1, 1) };
       const rel = { x: (at.x - cube.centerX) / cube.scaleX, y: (at.y - cube.centerY) / cube.scaleY, z: (at.z - cube.centerZ) / cube.scaleZ };
       const isIn = isBound && Object.values(rel).every((v) => Math.abs(v) <= 1);
       const list = isAside ? hueLightsAside : hueChannels;
@@ -115,6 +118,7 @@ function randomRoom(d: Dice): RoomMapConfig {
 const junk = ({ one }: Dice) => one<unknown>([null, -1, 1e9, "", "screen", "p-1", [], {}, [0, 0], [1, 2, 3], Number.MAX_VALUE, "__proto__", true, "x".repeat(500), [[[]]], -0]);
 
 const LAMPS_ONLY = ["lamp"];
+const SIZE_ONLY = ["size"];
 const ANY = [...CHANGE_NAMES, "put", "put", "set", "set", "set"];
 function randomChange(d: Dice, ids: readonly string[], room: CalledRoom, of: readonly string[] = ANY): object {
   const { between, one, maybe, next } = d;
@@ -139,6 +143,12 @@ function randomChange(d: Dice, ids: readonly string[], room: CalledRoom, of: rea
   const change: Record<string, unknown> = { do: what };
   switch (what) {
     case "size": {
+      // Some so narrow that a zone of the room cannot hold what it did.
+      if (of === SIZE_ONLY && next() < 0.6) {
+        const [w, h] = [between(6, 12), between(1, 1.3)];
+        Object.assign(change, { corners: [[0, 0], [w, 0], [w, h], [0, h]], height: between(2, 3) });
+        break;
+      }
       const [w, h, x, y] = [between(0.5, 9), between(0.5, 9), between(0.5, 5), between(0.5, 5)];
       Object.assign(change, { corners: one([[[0, 0], [w, 0], [w, h], [0, h]], [[0, 0], [w, 0], [w, y], [x, y], [x, h], [0, h]], [[0, 0], [1, 1], [2, 0], [1, 4]]]), height: between(1, 9) });
       break;
@@ -203,6 +213,20 @@ function spotOf(room: RoomMapConfig, key: string): Spot | null {
   const { x, y } = hueToPlanMetres(resolveHueChannelWorld(light, room.zones), widthMeters, depthMeters);
   return [x, y, ((resolveHueChannelWorldZ(light, room.zones) + 1) / 2) * heightMeters];
 }
+/** The Hue lamps that a new size left in a corner it cut off, though the room has a place for them. */
+function cutOff(was: RoomMapConfig, now: RoomMapConfig): string[] {
+  const corners = resolveRoomFootprint(now);
+  for (const light of was.hueChannels) {
+    const is = light.lightKey ? recordOf(now, light.lightKey) : undefined;
+    if (light.zoneId && !light.zOrigin && is && !is.zoneId) count("let go of its zone at a height nobody knew");
+  }
+  return inLamps(now).hueChannels.flatMap((lamp) => {
+    const loose = looseSpots(lamp, now);
+    if (loose.some(({ x, y }) => outBy(x, y, corners) === 0 && [[HAIR, 0], [-HAIR, 0], [0, HAIR], [0, -HAIR]].some(([dx, dy]) => x + dx! > 0 && y + dy! > 0 && x + dx! < now.dimensions.widthMeters && y + dy! < now.dimensions.depthMeters && outsideOutline(x + dx!, y + dy!, corners)))) count("at an inner wall of a new size");
+    // One that is partly in a zone of the room comes as far as that lets it.
+    return cubesOf(lamp).length === 0 && loose.some(({ x, y }) => outBy(x, y, corners) > HAIR) && lightInside(lamp, now) ? [`${lamp.lightKey}`] : [];
+  });
+}
 const far = (a: Spot, b: Spot) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** What a call did wrong to the long lamps: each is one thing in the answer, and stays as it is in itself. */
@@ -218,7 +242,9 @@ function lampsTorn(was: RoomMapConfig, now: RoomMapConfig, said: CalledRoom, nam
     if (there.length < keys.length || before.includes(null)) return wrong;
     const [from, to] = [before as Spot[], after as Spot[]];
     const went = !isSized && Math.max(...from.map((spot, i) => far(spot, to[i]!))) > 1e-9;
-    if (!isSized && from.some((a, i) => from.some((b, j) => Math.abs(far(a, b) - far(to[i]!, to[j]!)) > 1e-6))) wrong.push(`${lamp} is torn`);
+    // Heights that nobody knows are not kept apart: with one that is known they go to that.
+    const [a, b] = keys.every((key) => recordOf(was, key)!.zOrigin) ? [from, to] : [from, to].map((spots) => spots.map(([x, y]): Spot => [x, y, 0])) as [Spot[], Spot[]];
+    if (!isSized && a.some((one, i) => a.some((other, j) => Math.abs(far(one, other) - far(b[i]!, b[j]!)) > 1e-6))) wrong.push(`${lamp} is torn`);
     if (went && !named.has(id)) wrong.push(`${lamp} went by itself`);
     if (went) count("long lamps moved");
     // A cube made smaller with its room lets go of the lights it cannot hold where they stand.
@@ -255,7 +281,8 @@ describe("any call in any room", () => {
       }
       const room = await readRoom();
       const ids = [...room.openings, ...room.pieces, ...room.screens, ...room.lamps, ...room.strips].map(({ id }) => id);
-      const of = d.next() < 0.35 ? LAMPS_ONLY : ANY;
+      const kind = d.next();
+      const of = kind < 0.35 ? LAMPS_ONLY : kind < 0.5 ? SIZE_ONLY : ANY;
       const changes = Array.from({ length: 1 + Math.floor(d.next() * 3) }, () => randomChange(d, ids, room, of));
       const said = JSON.stringify(changes);
       const { seen } = room;
@@ -275,7 +302,9 @@ describe("any call in any room", () => {
       expect(outsideNow(was, onFile()), said).toEqual([]);
       expect(roomAfter(onFile(), {}), said).toEqual(onFile());
       const named = new Set(changes.flatMap((one) => Object.values(one).filter((value) => typeof value === "string")));
-      expect(lampsTorn(was, onFile(), okOf(done).room, named, changes.some((one) => (one as { do: unknown }).do === "size")), said).toEqual([]);
+      const isSized = changes.some((one) => (one as { do: unknown }).do === "size");
+      if (isSized) expect(cutOff(was, onFile()), said).toEqual([]);
+      expect(lampsTorn(was, onFile(), okOf(done).room, named, isSized), said).toEqual([]);
       // One that changed nothing leaves the change before it the last.
       if (okOf(done).room.seen === seen || d.next() < 0.7) continue;
       const undone = await ask("list", { do: "undo", room: "room-1", trial: true });
@@ -288,8 +317,10 @@ describe("any call in any room", () => {
     vi.restoreAllMocks();
   });
 
-  it("has moved lamps of several zones enough", () => {
+  it("has moved the lamps enough", () => {
     expect(tally.get("long lamps moved")).toBeGreaterThan(ROOMS / 2);
+    expect(tally.get("let go of its zone at a height nobody knew")).toBeGreaterThan(0);
+    expect(tally.get("at an inner wall of a new size")).toBeGreaterThan(0);
   });
 });
 
