@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { lightViewOf, needsPlace } from "@/features/lights/model/lightState";
@@ -20,6 +21,11 @@ interface LitRowProps {
 /** A light that was just added: it stays in the list, lit in one colour, with the way to its place. */
 export function LitRow({ light, name, isNext, onShowPlace }: LitRowProps) {
   const { t } = useTranslation();
+  const placeRef = useRef<HTMLButtonElement | null>(null);
+  // The row whose button was pressed went as this one came, and focus with it.
+  useEffect(() => {
+    if (document.activeElement === document.body) placeRef.current?.focus();
+  }, []);
   const { word, tone } = lightViewOf({ ...light, device: null });
   const isWell = tone === "lit" || tone === "rest";
   const hasNoPlace = needsPlace(light);
@@ -39,7 +45,7 @@ export function LitRow({ light, name, isNext, onShowPlace }: LitRowProps) {
         </span>
       </span>
       {hasNoPlace && onShowPlace ? (
-        <RowButton primary={isNext} onClick={onShowPlace} data-testid="lit-show-place">
+        <RowButton ref={placeRef} primary={isNext} onClick={onShowPlace} data-testid="lit-show-place">
           {t("device:light.place.show")} <span aria-hidden="true">›</span>
         </RowButton>
       ) : null}

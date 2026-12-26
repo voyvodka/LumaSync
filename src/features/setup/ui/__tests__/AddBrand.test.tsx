@@ -311,13 +311,23 @@ describe("a device with several lights", () => {
 });
 
 describe("a light that was just added", () => {
+  beforeEach(() => {
+    api.addLight.mockImplementation(async () => {
+      there = { found: [{ ...GOVEE, lightId: "new" }, PANELS], lights: [brandRow("lit", { id: "new", on: true, device: device(true) })] };
+      return { ...says("LIGHT_ADDED"), lightId: "new", reason: null };
+    });
+  });
+
   it("stays in the list, with the way to its place, while the next is added", async () => {
     const onShowPlace = vi.fn<() => void>();
     there = { found: [], lights: [] };
     found(GOVEE, PANELS);
     render(<Page onShowPlace={onShowPlace} />);
     await act(async () => {});
+    screen.getAllByTestId("found-press")[0]!.focus();
     await pressRow("govee:1");
+    // In place of the button that was pressed.
+    expect(screen.getByTestId("lit-show-place")).toHaveFocus();
     expect(screen.getByTestId("lit-row")).toHaveTextContent("setup:added.oneColour");
     expect(screen.getAllByTestId("found-row").length).toBeGreaterThan(0);
     await click("lit-show-place");
