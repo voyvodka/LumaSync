@@ -447,7 +447,7 @@ fn a_typed_address_is_all_that_is_asked_also_by_the_add_that_follows() {
     );
     assert_eq!(home.found_ids(), ["yeelight:192.168.1.9"]);
     let id = "yeelight:192.168.1.9".to_string();
-    let added = block_on(add_light(home.app.handle().clone(), id, None, None));
+    let added = block_on(add_light(home.app.handle().clone(), id, None, None, None));
     assert_eq!(added.status.code, "LIGHT_NOT_OPENED");
     assert!(home
         .air
@@ -538,7 +538,7 @@ fn what_was_said_with_an_address_is_there_for_the_add() {
     let kept = |id: &str| {
         let found = candidate(home.app.handle(), &Default::default(), id, false);
         match found.expect("it is there").0 {
-            Candidate::Other { said } => said,
+            Candidate::Other(found) => found.said,
             other => panic!("{other:?}"),
         }
     };

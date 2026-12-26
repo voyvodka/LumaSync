@@ -35,7 +35,7 @@ pub(crate) use cable::{found_again, strips_of, Cables, TAKEN};
 #[cfg(test)]
 pub(crate) use finder::Air;
 pub(crate) use finder::{Finder, Searching, Sighting};
-pub(crate) use hid::{is_plugged, Plugged, NO_PERMISSION};
+pub(crate) use hid::{is_plugged, plugged_at, Plugged, NO_PERMISSION};
 pub(crate) use journal::{Journal, JOURNAL_FILE};
 use light::Light;
 use net::Net;

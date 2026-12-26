@@ -64,6 +64,7 @@ export const SHELL_NOTICE_IDS = {
   STRIP_OFF: "strip-off",
   SWITCHED_OFF: "switched-off",
   SWITCH_NOT_SAVED: "switch-not-saved",
+  LIGHT_PUTTING_BACK: "light-putting-back",
   NO_LIGHT_ON: "no-light-on",
   HUE_COLOR: "hue-color",
   OUTPUT_CHECKING: "output-checking",

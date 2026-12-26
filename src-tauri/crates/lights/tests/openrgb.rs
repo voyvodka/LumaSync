@@ -17,6 +17,7 @@ const WAVE: u32 = 1;
 struct Controller {
     name: &'static str,
     serial: &'static str,
+    location: &'static str,
     /// How its first mode is called, what is known of it, and whether it takes a colour per LED.
     direct: (&'static str, u32, u32),
     /// Which LED stands where, and in how many columns.
@@ -29,6 +30,7 @@ fn controller(name: &'static str, serial: &'static str, count: usize) -> Control
     Controller {
         name,
         serial,
+        location: "HID: 3",
         direct: ("Direct", 1, 1),
         matrix: (vec![], 1),
         mode: WAVE,
@@ -103,7 +105,7 @@ fn describe(controller: &Controller) -> Vec<u8> {
         "About",
         "1.0",
         controller.serial,
-        "HID: 3",
+        controller.location,
     ] {
         text(&mut out, field);
     }
@@ -490,6 +492,47 @@ fn twins_are_two_lights() {
     assert_eq!(host.life.state(), State::Lit);
     assert_eq!(host.world.fake.list[2].colours, [[255, 0, 0]; 6]);
     assert_eq!(host.world.fake.list[1].colours, [[9; 3]; 5]);
+}
+
+/// Without a serial number a controller is known by its place, and Windows' name of that is longer than what the app
+/// keeps of an identity.
+#[test]
+fn a_controller_on_a_long_path_is_known_by_it_wherever_it_stands_in_the_list() {
+    const LEFT: &str = r"HID: \\?\HID#VID_1532&PID_0241&MI_02#8&2f6a2b5&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+    const RIGHT: &str = r"HID: \\?\HID#VID_1532&PID_0241&MI_02#8&3a7b1c6&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+    let at = |location| Controller {
+        location,
+        ..controller("Razer Goliathus Extended", "", 4)
+    };
+    let names = |list| {
+        let mut server = Server::new();
+        server.list = list;
+        let parts = OpenRgb::parts(&mut World::new(server), &Setup::default()).unwrap();
+        let names = parts.into_iter().map(|part| part.identity.unwrap());
+        names.collect::<Vec<_>>()
+    };
+    let named = names(vec![at(LEFT), at(RIGHT), at(RIGHT)]);
+    assert!(named.iter().all(|name| name.len() <= 64), "{named:?}");
+    assert!(named[0] != named[1] && named[2] == format!("{}#2", named[1]));
+    assert_eq!(
+        names(vec![at(RIGHT), at(LEFT)]),
+        [named[1].clone(), named[0].clone()]
+    );
+
+    // Another controller came in front of it.
+    let mut server = Server::new();
+    server.list = vec![at(LEFT), at(RIGHT)];
+    let setup = Setup {
+        part: 0,
+        identity: Some(named[1].clone()),
+        ..Setup::default()
+    };
+    let mut host = Host::<OpenRgb, _>::new(server, &setup);
+    host.wants(Want::Lit);
+    host.run(secs(12), Some(&[[1.0, 0.0, 0.0]; 4]));
+    assert_eq!(host.life.state(), State::Lit);
+    assert_eq!(host.world.fake.list[1].colours, [[255, 0, 0]; 4]);
+    assert_eq!(host.world.fake.list[0].colours, [[9; 3]; 4]);
 }
 
 /// The number of controllers is answered while the queue of one stands still.

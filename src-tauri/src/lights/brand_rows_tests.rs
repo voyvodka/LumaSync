@@ -253,6 +253,6 @@ fn a_list_full_of_them_takes_no_other() {
         .collect();
     rig.seed(json!({ "lights": { "took": [], "rows": rows } }));
     let found = format!("usb:{}", super::run_tests::SECOND);
-    let answer = block_on(add_light(rig.handle(), found, None, None));
+    let answer = block_on(add_light(rig.handle(), found, None, None, None));
     assert_eq!(answer.status.code, "LIGHT_LIMIT_REACHED");
 }

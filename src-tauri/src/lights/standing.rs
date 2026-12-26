@@ -157,6 +157,16 @@ fn of_trouble(trouble: Trouble, on_a_cable: bool) -> Standing {
     }
 }
 
+/// Why a light could not be asked how it is, and the code behind it. `None`: it is not there any more.
+pub(super) fn of_a_refusal(trouble: Trouble, on_a_cable: bool) -> Option<(LightReason, String)> {
+    let standing = of_trouble(trouble, on_a_cable);
+    if standing.state == LightState::Unplugged {
+        return None;
+    }
+    let code = standing.detail.unwrap_or_else(|| format!("{trouble:?}"));
+    Some((standing.reason.unwrap_or(LightReason::Fault), code))
+}
+
 /// What is known of the strips now.
 pub(super) struct StripFacts<'a> {
     pub local: &'a LocalFacts,

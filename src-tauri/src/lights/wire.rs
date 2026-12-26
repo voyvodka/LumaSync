@@ -29,6 +29,24 @@ pub struct LightSettings {
     pub universe: Option<u16>,
 }
 
+impl LightSettings {
+    /// None of its zones is no number of them.
+    pub(super) fn read(self) -> Self {
+        Self {
+            zones: self.zones.filter(|zones| *zones > 0),
+            ..self
+        }
+    }
+
+    /// What is said now counts before what was said earlier.
+    pub(super) fn or(self, earlier: Self) -> Self {
+        Self {
+            zones: self.zones.or(earlier.zones),
+            universe: self.universe.or(earlier.universe),
+        }
+    }
+}
+
 /// `LIGHT_STATE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,6 +139,8 @@ pub struct FoundLight {
     /// As the device says it.
     pub model: Option<String>,
     pub address: String,
+    /// Which light of its device, for one that has several.
+    pub part: Option<u16>,
     pub device_zones: Option<u32>,
     pub light_id: Option<String>,
     pub maybe_light_id: Option<String>,

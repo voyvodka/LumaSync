@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::host::Place;
 use super::saved::address;
+use super::wire::LightSettings;
 use crate::commands::local_outputs::ListedPort;
 
 const BRANDS_JSON: &str = include_str!("../../../src/shared/contracts/lightBrands.json");
@@ -22,6 +23,8 @@ static TABLE: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(|| {
 struct Entry {
     label: String,
     asks: Vec<String>,
+    /// One connection of it can have several lights.
+    parts: bool,
 }
 
 /// `LightBrand`, by its name in the table. All but Hue have that name in the driver crate too.
@@ -65,6 +68,41 @@ impl LightBrand {
     pub(super) fn is_asked(self) -> bool {
         self.card()
             .is_some_and(|card| matches!(card.seek, Seek::Ask { .. }))
+    }
+
+    /// A search finds it by itself: by a question to everybody, by its name, or on this computer. WLED has a
+    /// search of its own.
+    pub(super) fn is_searched(self) -> bool {
+        let seek = self.card().map(|card| card.seek);
+        let finds = matches!(seek, Some(Seek::Ask { .. } | Seek::Mdns(_) | Seek::Here));
+        finds && self != Self::WLED
+    }
+
+    /// A program on this computer: there is one of it, and it has no address.
+    pub(super) fn is_here(self) -> bool {
+        self.card()
+            .is_some_and(|card| matches!(card.seek, Seek::Here))
+    }
+
+    /// Its address is the system's path to it, which says nothing to anybody.
+    pub(super) fn is_hid(self) -> bool {
+        self.card()
+            .is_some_and(|card| matches!(card.seek, Seek::Hid(_)))
+    }
+
+    /// One connection can have several lights: headers, controllers.
+    pub(super) fn has_parts(self) -> bool {
+        TABLE.get(self.0).is_some_and(|entry| entry.parts)
+    }
+
+    /// What the user has to say before such a light can be reached, since it answers nothing.
+    pub(super) fn lacks(self, said: LightSettings) -> Option<&'static str> {
+        if self.card().is_none_or(|card| card.answers) {
+            return None;
+        }
+        let settings = [("zones", said.zones), ("universe", said.universe)];
+        let lacking = |(name, said): &(&str, Option<u16>)| self.asks_for(name) && said.is_none();
+        settings.into_iter().find(lacking).map(|(name, _)| name)
     }
 
     /// It is on the network and says nothing to anybody, so it is taken as the user types it.
@@ -115,11 +153,16 @@ impl LightBrand {
     pub(super) fn offered() -> Vec<Self> {
         let of_the_crate = BRANDS.iter();
         of_the_crate
-            .filter(|brand| brand.enabled)
+            .filter(|brand| brand.enabled && has_a_way_to(brand.card.brand, std::env::consts::OS))
             .filter_map(|brand| Self::named(brand.card.brand))
             .chain([Self::HUE])
             .collect()
     }
+}
+
+/// Linux drives such keyboards itself, and gives no program their lamps.
+fn has_a_way_to(brand: &str, system: &str) -> bool {
+    (brand, system) != ("lamp_array", "linux")
 }
 
 #[cfg(test)]
@@ -203,6 +246,8 @@ mod tests {
             }
             let white = code.contains("setup.white") && carries_white;
             let entry = &table[name];
+            let has_parts = code.contains("    fn parts(");
+            assert_eq!(entry["parts"], json!(has_parts), "{name}");
             for (word, list, reads) in [
                 ("zones", "asks", code.contains("setup.zones_by_hand()")),
                 ("universe", "asks", code.contains("setup.universe")),
@@ -228,7 +273,10 @@ mod tests {
         assert!(offered.contains(&LightBrand::HUE));
         for brand in BRANDS {
             let named = LightBrand::named(brand.card.brand).unwrap();
-            assert_eq!(offered.contains(&named), brand.enabled, "{named:?}");
+            let is_offered = brand.enabled && has_a_way_to(brand.card.brand, std::env::consts::OS);
+            assert_eq!(offered.contains(&named), is_offered, "{named:?}");
         }
+        assert!(!has_a_way_to("lamp_array", "linux") && has_a_way_to("lamp_array", "windows"));
+        assert!(has_a_way_to("nanoleaf_usb", "linux"));
     }
 }

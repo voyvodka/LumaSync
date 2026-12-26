@@ -3,20 +3,23 @@
 //! had a device that worked. docs/architecture/contracts-and-state.md, "A light is added from what was
 //! found".
 
+use ::lights::driver::{Met, Outcome, Trouble, UserStep};
 use log::{info, warn};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::brand_rows::{self, of_plug, Known, Seen};
 use super::commands::off_the_workers;
-use super::host::Plug;
-use super::list::{snapshot, strips_now};
+use super::host::{LightSpec, Plug};
+use super::list::{snapshot, strips_now, LightsState};
+use super::roster::{Roster, Threads};
 use super::saved::{self, Device, Saved, MOST_LIGHTS};
-use super::search::{self, ask_device, Asked, Candidate};
-use super::standing::port_trouble;
+use super::search::{self, ask_device, Asked, Candidate, Found};
+use super::standing::{of_a_refusal, port_trouble};
 use super::switch::{edit_rows, switch_lights, LightChoice, Switched};
 use super::wire::{
-    FindLightResult, LightDeviceResult, LightReason, LightSettings, LightState, LightsSnapshot,
-    UsbLightBrand, HUE_LIGHT_ID,
+    FindLightResult, LightBrand, LightDeviceResult, LightReason, LightSettings, LightState,
+    LightsSnapshot, UsbLightBrand, HUE_LIGHT_ID,
 };
 use crate::commands::allowed_boards::{to_keep, to_saved, UsbBoard};
 use crate::commands::device_connection::open_for_a_new_light;
@@ -106,6 +109,10 @@ pub(super) enum Add {
     NotOpened(LightReason, Option<String>),
     LimitReached,
     NotSaved(String),
+    /// What the user has to say of it, since it cannot.
+    NeedsSetting(&'static str),
+    /// Each of them is in what was found by now, and becomes a light by itself.
+    HasParts,
 }
 
 impl Add {
@@ -139,6 +146,16 @@ impl Add {
             Self::NotSaved(error) => {
                 add_status("LIGHT_NOT_SAVED", "The light was not saved.", Some(error))
             }
+            Self::NeedsSetting(setting) => add_status(
+                "LIGHT_NEEDS_SETTING",
+                "Such a light cannot say this of itself.",
+                Some(setting.to_string()),
+            ),
+            Self::HasParts => add_status(
+                "LIGHT_HAS_PARTS",
+                "The device has several lights, which are found one by one now.",
+                None,
+            ),
         };
         LightDeviceResult {
             status,
@@ -246,10 +263,12 @@ pub async fn find_light_at<R: Runtime>(
 pub async fn add_light<R: Runtime>(
     app: AppHandle<R>,
     found_id: String,
-    brand: Option<UsbLightBrand>,
+    brand: Option<String>,
+    settings: Option<LightSettings>,
     allow_board: Option<UsbBoard>,
 ) -> LightDeviceResult {
-    let added = add_with(&app, &found_id, brand, allow_board).await;
+    let settings = settings.unwrap_or_default().read();
+    let added = add_with(&app, &found_id, brand.as_deref(), settings, allow_board).await;
     info!("[lights] {found_id} to be added: {added:?}");
     added.answer(snapshot(&app))
 }
@@ -300,14 +319,15 @@ async fn open<R: Runtime>(
     asked: Option<UsbBoard>,
 ) -> Result<Opened, NotOpened> {
     match candidate {
-        Candidate::Port(port) | Candidate::Unknown(port) => {
+        Candidate::Unknown(port) => open_port(app, port, brand, asked).await,
+        Candidate::Port { port, brands, .. } if brands.contains(&LightBrand::LUMASYNC) => {
             open_port(app, port, brand, asked).await
         }
         Candidate::Wled(device) => open_wled(app, device.ip.clone()).await,
-        // It is found, and no light can be made of it yet.
-        Candidate::Other { .. } => Err(NotOpened::Because(
+        // A strip is not given a light of another brand.
+        Candidate::Port { .. } | Candidate::Other(_) => Err(NotOpened::Because(
             LightReason::NotOffered,
-            "no light of this brand can be added yet".to_string(),
+            "no light of this brand can take a strip's place yet".to_string(),
         )),
     }
 }
@@ -448,7 +468,8 @@ async fn light_it<R: Runtime>(app: &AppHandle<R>, id: &str, opened: &Opened, swi
 async fn add_with<R: Runtime>(
     app: &AppHandle<R>,
     found_id: &str,
-    brand: Option<UsbLightBrand>,
+    named: Option<&str>,
+    settings: LightSettings,
     allow_board: Option<UsbBoard>,
 ) -> Add {
     let (saved, local) = strips_now(app);
@@ -463,6 +484,13 @@ async fn add_with<R: Runtime>(
     if is_full(&saved) {
         return Add::LimitReached;
     }
+    let (candidate, brand) = match who_is_it(candidate, named) {
+        Ok(Who::OfABrand(found)) => {
+            return add_of_a_brand(app, found_id, found, seen, settings).await
+        }
+        Ok(Who::AStrip(candidate, brand)) => (candidate, brand),
+        Err(setting) => return Add::NeedsSetting(setting),
+    };
     let opened = match open(app, &candidate, brand, allow_board).await {
         Ok(opened) => opened,
         Err(NotOpened::Gone) => return Add::Gone,
@@ -510,6 +538,254 @@ async fn add_with<R: Runtime>(
 fn keep_allowed(state: &mut Map<String, Value>, id: &str, board: Option<Plug>) {
     if let Some(board) = board {
         allow_board(state, id, to_saved(&board));
+    }
+}
+
+enum Who {
+    AStrip(Candidate, Option<UsbLightBrand>),
+    OfABrand(Found),
+}
+
+fn strip_named(name: &str) -> Option<UsbLightBrand> {
+    match LightBrand::named(name)? {
+        LightBrand::LUMASYNC => Some(UsbLightBrand::LumaSync),
+        LightBrand::ADALIGHT => Some(UsbLightBrand::Adalight),
+        _ => None,
+    }
+}
+
+/// `named`: what the user says it is. `Err`: the user has to say it, or said what it cannot be.
+fn who_is_it(candidate: Candidate, named: Option<&str>) -> Result<Who, &'static str> {
+    let (port, plug, brands) = match candidate {
+        Candidate::Other(found) => return Ok(Who::OfABrand(found)),
+        // The yes was to a strip's controller.
+        candidate @ Candidate::Unknown(_) => {
+            let strip = named.map(|named| strip_named(named).ok_or("brand"));
+            return Ok(Who::AStrip(candidate, strip.transpose()?));
+        }
+        Candidate::Port { port, plug, brands } => (port, plug, brands),
+        candidate @ Candidate::Wled(_) => return Ok(Who::AStrip(candidate, None)),
+    };
+    let is_a_strips = brands.contains(&LightBrand::LUMASYNC);
+    let brand = match (named, &brands[..]) {
+        (Some(named), _) => {
+            let mut brands = brands.iter();
+            Some(brands.find(|brand| brand.name() == named).ok_or("brand")?)
+        }
+        // A strip's controller can say itself what it runs.
+        (None, _) if is_a_strips => None,
+        (None, [only]) => Some(only),
+        (None, _) => return Err("brand"),
+    };
+    let strip = brand.and_then(|brand| strip_named(brand.name()));
+    match brand {
+        Some(&brand) if strip.is_none() => Ok(Who::OfABrand(Found {
+            brand,
+            address: Some(port),
+            plug,
+            met: Met::default(),
+            said: LightSettings::default(),
+            part: None,
+        })),
+        _ => Ok(Who::AStrip(Candidate::Port { port, plug, brands }, strip)),
+    }
+}
+
+/// The row such a light gets, as far as that is known before it was opened.
+fn new_row(found: &Found, said: LightSettings) -> Map<String, Value> {
+    let mut row = Map::new();
+    let mut has = |field: &str, value: Value| {
+        row.insert(field.into(), value);
+    };
+    has("id", uuid::Uuid::new_v4().to_string().into());
+    has("brand", found.brand.name().into());
+    if let Some(address) = &found.address {
+        has("address", address.as_str().into());
+    }
+    if let Some(identity) = &found.met.identity {
+        has("identity", identity.as_str().into());
+    }
+    if let Some(plug) = &found.plug {
+        has("usb", of_plug(plug).into());
+    }
+    has("on", true.into());
+    if let Some(part) = &found.part {
+        has("part", part.part.into());
+        if let Some(identity) = &part.identity {
+            has("partIdentity", identity.as_str().into());
+        }
+    }
+    let mut settings = Map::new();
+    for (name, said) in [("zones", said.zones), ("universe", said.universe)] {
+        if let Some(said) = said.filter(|_| found.brand.asks_for(name)) {
+            settings.insert(name.into(), said.into());
+        }
+    }
+    if !settings.is_empty() {
+        has("settings", settings.into());
+    }
+    row
+}
+
+/// Why it is no light yet, from what kept the host from asking it.
+fn not_looked_at(brand: LightBrand, trouble: Trouble) -> Add {
+    match (trouble, of_a_refusal(trouble, brand.is_on_a_cable())) {
+        (Trouble::NeedsUser(UserStep::SetZoneCount), _) if brand.asks_for("zones") => {
+            Add::NeedsSetting("zones")
+        }
+        (Trouble::NeedsUser(UserStep::SetUniverse), _) if brand.asks_for("universe") => {
+            Add::NeedsSetting("universe")
+        }
+        (_, Some((reason, code))) => Add::NotOpened(reason, Some(code)),
+        (_, None) => Add::Gone,
+    }
+}
+
+/// Asks the light that `row` would be, with nothing changed on it. Off the workers: it takes seconds.
+async fn asks<R: Runtime, T: Send + 'static>(
+    app: &AppHandle<R>,
+    row: &Map<String, Value>,
+    ask: impl FnOnce(&dyn Threads, LightSpec) -> Outcome<T> + Send + 'static,
+) -> Outcome<T> {
+    let (app, row) = (app.clone(), row.clone());
+    let asked = tauri::async_runtime::spawn_blocking(move || match app.try_state::<Roster>() {
+        Some(roster) => roster.asks(&app, &row, ask),
+        None => Err(Trouble::Unsupported),
+    });
+    asked.await.unwrap_or_else(|error| {
+        warn!("[lights] the question to a new light died: {error}");
+        Err(Trouble::Garbled("driver"))
+    })
+}
+
+/// What is saved now has this light already, or has no room for it.
+fn is_no_place<R: Runtime>(app: &AppHandle<R>, seen: &Seen) -> Option<Add> {
+    let (saved, local) = strips_now(app);
+    let holder = saved.light_on(seen, &local, &search::offers(app));
+    let is_one = holder.map(Add::AlreadyAdded);
+    is_one.or_else(|| is_full(&saved).then_some(Add::LimitReached))
+}
+
+/// One of the brands that have a thread of their own. One at a time: a second look at a kit would find its port
+/// taken by the first.
+async fn add_of_a_brand<R: Runtime>(
+    app: &AppHandle<R>,
+    found_id: &str,
+    found: Found,
+    seen: Seen,
+    settings: LightSettings,
+) -> Add {
+    let added = {
+        let lights = app.state::<LightsState>();
+        let _one_at_a_time = lights.one_at_a_time().await;
+        // Whoever was ahead can have added it.
+        match is_no_place(app, &seen) {
+            Some(refused) => refused,
+            None => look_and_save(app, found_id, found, seen, settings).await,
+        }
+    };
+    if let Add::Added(id) = &added {
+        follows(app, id, true).await;
+    }
+    added
+}
+
+/// Its row is written with what it said, and the write starts its thread.
+async fn look_and_save<R: Runtime>(
+    app: &AppHandle<R>,
+    found_id: &str,
+    mut found: Found,
+    mut seen: Seen,
+    settings: LightSettings,
+) -> Add {
+    let brand = found.brand;
+    let said = settings.or(found.said);
+    if let Some(setting) = brand.lacks(said) {
+        return Add::NeedsSetting(setting);
+    }
+    if brand.has_parts() && found.part.is_none() {
+        let parts = asks(app, &new_row(&found, said), |threads, light| {
+            threads.parts_of(light)
+        })
+        .await;
+        let mut parts = match parts {
+            Ok(parts) if parts.is_empty() => {
+                return Add::NotOpened(LightReason::NoDevice, None);
+            }
+            Ok(parts) => parts,
+            Err(trouble) => return not_looked_at(brand, trouble),
+        };
+        if let [only] = &mut parts[..] {
+            // It is the device itself, by whatever name that has.
+            only.name = only.name.take().or(found.met.name.clone());
+        }
+        let has_several = parts.len() > 1;
+        // A program on this computer can have another light in a moment. A board has the headers it has.
+        let stays = has_several || !brand.is_here();
+        let is_there = stays && search::has_parts(app, found_id, parts.clone());
+        if has_several {
+            return if is_there { Add::HasParts } else { Add::Gone };
+        }
+        found.part = parts.pop();
+        seen.part.clone_from(&found.part);
+        if let Some(refused) = is_no_place(app, &seen) {
+            return refused;
+        }
+    }
+    let mut row = new_row(&found, said);
+    let looked = match asks(app, &row, |threads, light| threads.looks_at(light)).await {
+        Ok(looked) if looked.stranger => {
+            return Add::NotOpened(LightReason::OtherDevice, None);
+        }
+        Ok(looked) => looked,
+        Err(trouble) => return not_looked_at(brand, trouble),
+    };
+    if let Some(identity) = looked.met.as_ref().and_then(|met| met.identity.as_ref()) {
+        row.insert("identity".into(), identity.as_str().into());
+        seen.identity = Some(identity.clone());
+    }
+    if let Some(plug) = &looked.plug {
+        row.insert("usb".into(), of_plug(plug).into());
+    }
+    let shape = looked.facts.as_ref().map(|facts| &facts.shape);
+    let mut known = Known::of(looked.met.as_ref(), shape, looked.has_state);
+    known.model = known.model.or(found.met.model);
+    known.name = match found.part {
+        Some(part) => part.name,
+        None => known.name.or(found.met.name),
+    };
+    if let Ok(Value::Object(mut known)) = serde_json::to_value(known) {
+        known.retain(|_, said| !said.is_null());
+        row.insert("known".into(), known.into());
+    }
+    let id = row["id"].as_str().unwrap_or_default().to_string();
+    let Some(own) = app.try_state::<Roster>().map(|roster| roster.me()) else {
+        return Add::NotOpened(LightReason::Fault, None);
+    };
+    let ((_, local), offered) = (strips_now(app), search::offers(app));
+    let saved = save(app, move |state| {
+        // The question takes seconds, in which another window can have added a strip.
+        let lights = saved::read(state);
+        if let Some(id) = lights.light_on(&seen, &local, &offered) {
+            return Err(Add::AlreadyAdded(id));
+        }
+        if is_full(&lights) {
+            return Err(Add::LimitReached);
+        }
+        brand_rows::add(state, row, own);
+        Ok(Add::Added(id))
+    });
+    match saved.await {
+        Ok(Ok(result) | Err(result)) => result,
+        Err(error) => Add::NotSaved(error),
+    }
+}
+
+/// The turn of a press on the switch of a brand light, whose row says so by now.
+pub(super) async fn follows<R: Runtime>(app: &AppHandle<R>, id: &str, on: bool) {
+    let choice = LightChoice::from([(id.to_string(), on)]);
+    if let Err(error) = follow_switched(app, &choice, Switched::default()).await {
+        warn!("[lights] {id} was saved, and the lights did not follow: {error}");
     }
 }
 
@@ -753,6 +1029,18 @@ mod tests {
                 &none,
             ),
             (
+                Add::NeedsSetting("zones").answer(empty()),
+                "LIGHT_NEEDS_SETTING",
+                &none,
+                &none,
+            ),
+            (
+                Add::HasParts.answer(empty()),
+                "LIGHT_HAS_PARTS",
+                &none,
+                &none,
+            ),
+            (
                 Replace::Replaced(desk()).answer(empty()),
                 "LIGHT_REPLACED",
                 &light,
@@ -803,7 +1091,7 @@ mod tests {
     /// Both languages read these: a member of one alone fails here or in the contract's test.
     #[test]
     fn a_found_light_and_every_state_of_the_search_are_as_in_the_fixture() {
-        use super::super::wire::{FoundLight, LightBrand, LightSearchState};
+        use super::super::wire::{FoundLight, LightSearchState};
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../../src/shared/contracts/__tests__/fixtures/lights.json"
         ))
@@ -817,6 +1105,7 @@ mod tests {
             device_zones: None,
             light_id: None,
             maybe_light_id: Some("desk".into()),
+            part: None,
         };
         let wled = FoundLight {
             found_id: "wled:192.168.1.42".into(),
@@ -827,6 +1116,7 @@ mod tests {
             device_zones: Some(120),
             light_id: Some("panel".into()),
             maybe_light_id: None,
+            part: None,
         };
         let lamp = FoundLight {
             found_id: "yeelight:192.168.1.43".into(),
@@ -837,8 +1127,20 @@ mod tests {
             device_zones: None,
             light_id: None,
             maybe_light_id: None,
+            part: None,
         };
-        assert_eq!(json!([usb, wled, lamp]), fixture["found"]);
+        let header = FoundLight {
+            found_id: "asus:hid-1#1".into(),
+            brands: vec![LightBrand::named("asus").unwrap()],
+            device_name: Some("Header 2".into()),
+            model: None,
+            address: String::new(),
+            device_zones: None,
+            light_id: None,
+            maybe_light_id: None,
+            part: Some(1),
+        };
+        assert_eq!(json!([usb, wled, lamp, header]), fixture["found"]);
         let states = [
             LightSearchState::Idle,
             LightSearchState::Searching,
