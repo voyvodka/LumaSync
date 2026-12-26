@@ -186,6 +186,13 @@ of its name a room is: absent or unreadable, the list says it. So are a placemen
 `hueLightsAside`: without a key a light is matched by its `channelId` until the next read of its area, and an empty
 one says that read found no light for it (`room-map.md`, "A place follows its light").
 
+**A third key holds rooms nobody sees: `roomCopies`,** what takes a change from outside the editor back
+(`room-map.md`, "What was done from outside can be taken back"). Optional and additive, gone with its last record.
+Each reader takes it through `normalizeRoomCopies`: a copy without a readable room is left out, other damage costs
+itself, an unknown field stays and the list is never cut. A schema step that changes the shape of a room changes it
+in there too, or `migration.roomCopies.test.ts` fails. The file holds at most 36 rooms so, under a megabyte with the
+fullest ones, and is written whole as before.
+
 **`shellStore.update` is the read-modify-write for a nested key.** A patch replaces a top-level
 key whole, so load-then-save of `roomMap` reverts any field another window or Rust wrote into it
 between the read and the save. `update(fn)` reads with `get_shell_state`, applies the partial `fn`
@@ -193,7 +200,7 @@ derives from that state, and writes with `replace_shell_state` guarded by the re
 conflict it re-reads and re-runs `fn`, up to five attempts, then rejects. It runs in the window's
 write queue, and its listeners hear the partial once, as for a save. Main window only, like the
 migration write-back. The Devices → USB roster writes and the Devices channel map's placement writes use it.
-`verify:shell-contracts` refuses a `save` naming `roomMap`, `roomLayouts`, `hueBridgeSyncedPositions`
+`verify:shell-contracts` refuses a `save` naming `roomMap`, `roomLayouts`, `roomCopies`, `hueBridgeSyncedPositions`
 or `ledStrips`.
 
 **`shell://state-changed` carries `{ set, remove, revision, writerId }` to every window.** The
@@ -246,7 +253,10 @@ are in the clear so the normal move to the keychain takes the new pair. It skips
 would reset every zone's height, and leaves the strips as this version stored them. An open room laid
 out from a template is marked `edited`: that build can furnish it and knows nothing of the mark, and
 without it the next template would take the room's place. The template's id stays, since it names the room.
-A visit there touches the open room alone; the rooms in `roomLayouts` ride along unread. A build that has
+A visit there touches the open room alone; the rooms in `roomLayouts` and `roomCopies` ride along unread. No
+released build prunes images, so a floor plan only a copy names is there on return; a build between the prune and
+`roomCopies` would delete it, which is why the key has to be in the first public build with the prune. An area
+made again over there keeps its old id in all of these, and its places are not found again. A build that has
 schema 12 but not `laidOut` would edit a room without the mark and without a sign of its visit, so the
 field has to be in the first public build with that version.
 
