@@ -443,6 +443,8 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     hueHang: "Suspendre au plafond",
     hueHangShort: "Au plafond",
     hueHung: "Au plafond",
+    barStanceLabel: "Position",
+    barStance: { standing: "Debout", lying: "Couchée" },
     hueFacingLabel: "Orientation",
     hueFacingAll: "Tout autour",
     hueFacingInfo: "Le sens dans lequel elle éclaire. Si le champ est vide, elle se tourne vers le mur le plus proche ({{degrees}}°).",

@@ -443,6 +443,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     hueHang: "Tavana as",
     hueHangShort: "Tavana as",
     hueHung: "Tavanda",
+    barStanceLabel: "Duruş",
+    barStance: { standing: "Dik", lying: "Yatık" },
     hueFacingLabel: "Yön",
     hueFacingAll: "Her yöne",
     hueFacingInfo: "Lambanın ışık verdiği yön. Boş bırakırsan en yakın duvara döner ({{degrees}}°).",

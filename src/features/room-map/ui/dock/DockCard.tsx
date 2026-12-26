@@ -74,7 +74,7 @@ export interface CardActions {
   onTurnHueLamp: (channelIndex: number, angle: number, held?: boolean) => void;
   /** Zones that were carried off by themselves, back on the lamp drawn as `family`. */
   onBringLampTogether: (channelIndex: number, family: LampFamily) => void;
-  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture">, worldZ?: number, held?: boolean) => void;
+  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture" | "lying">, worldZ?: number, held?: boolean) => void;
   onUpdateDecorLight: (structureId: string, patch: { fixture: DecorLightFixture }) => void;
   /** Metres; `undefined` hangs it where its fixture hangs. */
   onDecorLightHeightChange: (structureId: string, height: number | undefined, held?: boolean) => void;

@@ -443,6 +443,8 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     hueHang: "An die Decke hängen",
     hueHangShort: "An die Decke",
     hueHung: "An der Decke",
+    barStanceLabel: "Lage",
+    barStance: { standing: "Stehend", lying: "Liegend" },
     hueFacingLabel: "Richtung",
     hueFacingAll: "Rundum",
     hueFacingInfo: "Die Richtung, in die sie leuchtet. Bleibt das Feld leer, zeigt sie zur nächsten Wand ({{degrees}}°).",

@@ -440,6 +440,8 @@ export default {
     hueHang: "Hang from the ceiling",
     hueHangShort: "To ceiling",
     hueHung: "At ceiling",
+    barStanceLabel: "Placed",
+    barStance: { standing: "Standing", lying: "Lying" },
     hueFacingLabel: "Facing",
     hueFacingAll: "All round",
     hueFacingInfo: "The way the lamp throws its light. Leave empty to face the nearest wall ({{degrees}}°).",

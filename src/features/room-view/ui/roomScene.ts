@@ -379,8 +379,8 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const mount = tvMountHeight(config.tvAnchor, dims);
   // A fixture stands or hangs at a height of its own, so what is held is drawn by the same rules.
   const fixtures = new Map<string, (at: ScenePoint, facing: number) => LampFixture>();
-  const stand = (id: string, family: LampFamily, point: ScenePoint, facing: number) => {
-    const build = (at: ScenePoint, turn: number) => lampFixture(family, at, surfaceUnder(at.x, at.z, at.y, surfaces), H, turn);
+  const stand = (id: string, family: LampFamily, point: ScenePoint, facing: number, lying = false) => {
+    const build = (at: ScenePoint, turn: number) => lampFixture(family, at, surfaceUnder(at.x, at.z, at.y, surfaces), H, turn, lying);
     fixtures.set(id, build);
     return build(point, facing);
   };
@@ -433,7 +433,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     }
     const family = isLook(drawnAs) ? NEAREST[drawnAs] : drawnAs;
     const facing = ONE_SIDED.has(family) ? toWall : liesAt(spots);
-    const fixture = stand(id, family, point, facing);
+    const fixture = stand(id, family, point, facing, channel.lying === true);
     const run = family === "lightstrip" && spots.length > 1 ? stripThrough(spots.map((at) => ({ ...at, y: Math.max(at.y, surfaceUnder(at.x, at.z, at.y, surfaces) + 0.05) })), fixture.glow) : null;
     const pieces = run?.pieces ?? (spots.length > 1 ? cutAlong(fixture.glow, spots) : [fixture.glow]);
     if (!overhead(family, point.y)) sort([...fixture.body, ...(run?.pieces ?? [fixture.glow]).map(frostedShade)]);

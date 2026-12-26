@@ -100,7 +100,7 @@ const WARM = (({ r, g, b }) => (r << 16) | (g << 8) | b)(kelvinToRgb(2700));
 const [ROUND, AT_LEAST_M] = [1.4, 0.24];
 
 /** Lit, in a room of its own that ends in the dark: the floor, the wall or the ceiling it belongs to is in the picture. */
-function drawLamp(family: LampFamily): string {
+function drawLamp(family: LampFamily, lying = false): string {
   const { width, depth, height } = LAMP_ROOM_M;
   const [up, off, facing] = lampPlace(family);
   const config: RoomMapConfig = {
@@ -109,7 +109,7 @@ function drawLamp(family: LampFamily): string {
     tvAnchor: undefined,
     furniture: [],
     surfaces: { floor: "walnut", walls: "charcoal" },
-    hueChannels: [{ channelIndex: 0, x: 0, y: 1 - (2 * off) / depth, z: (2 * up) / height - 1, zOrigin: "user", fixture: family, facing }],
+    hueChannels: [{ channelIndex: 0, x: 0, y: 1 - (2 * off) / depth, z: (2 * up) / height - 1, zOrigin: "user", fixture: family, facing, lying }],
   };
   const room = buildRoomScene(config, { shadows: true, lambert: false, looks });
   const overhead = up > 1.6;
@@ -157,7 +157,7 @@ interface Made {
   shapes: Record<string, Shape>;
 }
 /** By the folder each set is kept in. */
-export type MadePictures = Record<"modelPictures" | "lampPictures" | "screenPictures", Made>;
+export type MadePictures = Record<"modelPictures" | "lampPictures" | "stylePictures", Made>;
 
 /** A monitor or two over a piece of desk, seen from behind for what holds them and from above for how they are bent. */
 function drawScreens(patch: Partial<FurniturePlacement>, two: boolean, behind: boolean): string {
@@ -188,9 +188,10 @@ const made: MadePictures = {
     pictures: Object.fromEntries(FIXTURE_ORDER.map((family) => [family, drawLamp(family)])),
     shapes: Object.fromEntries(FIXTURE_ORDER.map((family) => [family, lampShape(family)])),
   },
-  screenPictures: {
+  stylePictures: {
     pictures: {
       ...Object.fromEntries(SCREEN_STYLES_OF.monitor.map((style) => [style, drawScreens({ screenStyle: style }, style.startsWith("two"), true)])),
+      barLying: drawLamp("playBar", true),
       ...Object.fromEntries(Object.values(SCREEN_CURVES).map((curve) => [curve, drawScreens({ screenCurve: curve }, false, false)])),
     },
     shapes: {},

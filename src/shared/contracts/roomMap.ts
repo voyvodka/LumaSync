@@ -113,6 +113,8 @@ export interface HueChannelPlacement {
    *  its nearest wall. Drawing only: the stream and room-aware sampling never read it. Read through
    *  `resolveHueFacing`. */
   facing?: number | null;
+  /** A light bar laid on its side in place of standing on its foot. Absent ⇒ standing. Drawing only, as `facing`. */
+  lying?: boolean | null;
   /** The fixture the room draws in place of the one the bridge's archetype names — a plain bulb in
    *  a lamp the bridge cannot know about. Absent ⇒ from the bridge. Read through `resolveHueFixture`. */
   fixture?: HueFixture | null;

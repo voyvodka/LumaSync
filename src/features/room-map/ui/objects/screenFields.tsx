@@ -15,7 +15,7 @@ import { curveUnsaid } from "@/features/room-view/model/furnitureModel";
 import { armMates, standsIn } from "@/features/room-view/model/screenHold";
 import { FOLLOWED, sharesStand } from "@/features/room-view/model/sharedStand";
 import { ModelGrid, modelGridWidth } from "./ModelGrid";
-import { screenPicture } from "./pictures";
+import { stylePicture } from "./pictures";
 
 /** What a picked style of which nothing is drawn waits for. */
 export const STYLE_UNSEEN = {
@@ -103,7 +103,7 @@ export function useScreenFields({
       disabled: locked,
       testId: `${testId}-curve`,
       options: curves.map((value) => ({ value, label: t(`roomMap:inspector.screenCurve.${value}`) })),
-      panel: (pick) => <ModelGrid models={curves.map((value) => ({ value, name: t(`roomMap:inspector.screenCurve.${value}`), picture: screenPicture(value) }))} picked={curveNow} onPick={(next) => pick(next ?? curveNow)} />,
+      panel: (pick) => <ModelGrid models={curves.map((value) => ({ value, name: t(`roomMap:inspector.screenCurve.${value}`), picture: stylePicture(value) }))} picked={curveNow} onPick={(next) => pick(next ?? curveNow)} />,
       panelWidth: modelGridWidth(curves.length),
       onChange: (next) => update({ screenCurve: next === bent ? undefined : (next as ScreenCurve) }),
     },
@@ -128,7 +128,7 @@ export function useScreenFields({
 /** What holds a monitor, by pictures of it from behind. */
 export function standPanel(t: TFunction, styles: readonly ScreenStyle[], picked: ScreenStyle): Pick<PickField, "panel" | "panelWidth"> {
   return {
-    panel: (pick) => <ModelGrid models={styles.map((value) => ({ value, name: t(`roomMap:inspector.screenStyle.${value}`), picture: screenPicture(value) }))} picked={picked} onPick={(next) => pick(next ?? picked)} />,
+    panel: (pick) => <ModelGrid models={styles.map((value) => ({ value, name: t(`roomMap:inspector.screenStyle.${value}`), picture: stylePicture(value) }))} picked={picked} onPick={(next) => pick(next ?? picked)} />,
     panelWidth: modelGridWidth(styles.length),
   };
 }

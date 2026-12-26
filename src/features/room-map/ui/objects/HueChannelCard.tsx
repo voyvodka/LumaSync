@@ -35,6 +35,8 @@ import { IconHang, IconTogether } from "../dock/menuIcons";
 import { Disc } from "../dock/DockParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { LAMP_GRID_PX, LampGrid } from "./LampGrid";
+import { ModelGrid, modelGridWidth } from "./ModelGrid";
+import { lampPicture, stylePicture } from "./pictures";
 import { blinkMain, blinkStatus } from "../view/hueBlink";
 
 const AUTO = "auto";
@@ -165,6 +167,11 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         node: <span className={styles.plain}>{t("roomMap:inspector.hueFacingAll")}</span>,
       };
 
+  const stances = [
+    { value: "standing", name: t("roomMap:inspector.barStance.standing"), picture: lampPicture("playBar") },
+    { value: "lying", name: t("roomMap:inspector.barStance.lying"), picture: stylePicture("barLying") },
+  ] as const;
+
   return children({
     id,
     mark: (
@@ -257,6 +264,24 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
           actions.onUpdateHueChannel(channelIndex, { fixture: picked }, to === null || isHung(family, height, heightMeters) ? undefined : toZ(to));
         },
       },
+      ...(drawnAs === "playBar"
+        ? [
+            {
+              key: "stance",
+              label: t("roomMap:inspector.barStanceLabel"),
+              kind: "pick",
+              span: 2,
+              rank: 3,
+              value: channel.lying ? "lying" : "standing",
+              disabled: locked,
+              testId: "bar-stance",
+              options: stances.map(({ value, name }) => ({ value, label: name })),
+              panel: (pick) => <ModelGrid models={stances} picked={channel.lying ? "lying" : "standing"} onPick={(next) => pick(next ?? "standing")} />,
+              panelWidth: modelGridWidth(stances.length),
+              onChange: (next) => actions.onUpdateHueChannel(channelIndex, { lying: next === "lying" ? true : undefined }),
+            } satisfies Field,
+          ]
+        : []),
       facing,
       ...positionFields(
         t,
