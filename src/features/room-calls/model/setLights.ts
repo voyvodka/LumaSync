@@ -10,6 +10,7 @@ import { runInside } from "@/features/room-map/model/insideWalls";
 import { alongBody } from "@/features/room-map/model/lampTogether";
 import { atHeightMetres, lightHeightMetres } from "@/features/room-map/model/lightSeat";
 import { ceilingOf, withHeights } from "@/features/room-map/model/stripPath";
+import { withStripTapes } from "@/features/room-map/model/stripTapes";
 import { type LampFamily, ONE_SIDED } from "@/features/room-view/model/lampFamily";
 import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, isSameHueChannel, MAX_STRIP_CORNERS, replaceHueChannel, resolveRoomFootprint, type RoomCorner, STRUCTURE_KINDS, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { HUE_LIGHT_ID } from "@/shared/contracts/lights";
@@ -128,7 +129,7 @@ function stripOf(h: Hands, light: string): UsbStripPlacement {
   const own = () => h.things().flatMap((thing) => (thing.sort === "strip" && thing.light === light ? [thing] : []));
   if (own().length === 0) {
     if (saved.transport?.kind !== "serial") return refuse("does_not_fit");
-    h.apply(withStripForPort(h.room, saved.transport.portName, stripLedCount(saved.layout), () => h.newId(), h.facts.strips.length === 1).roomMap);
+    h.apply(withStripForPort(h.room, saved.transport.portName, stripLedCount(saved.layout, saved.tape), () => h.newId(), h.facts.strips.length === 1).roomMap);
   }
   const all = own();
   const free = all.find(({ item }) => !item.locked) ?? refuse("locked", { about: all[0]?.id ?? light });
@@ -166,6 +167,8 @@ export function setStrip(h: Hands, change: ChangeOf<"strip">): void {
   letGoOf(h, stripId);
   const [first, last] = [path[0]!, path[path.length - 1]!];
   const corners = path.slice(1, -1).map(({ x, y }) => ({ x: mm(x), y: mm(y) }));
+  // Of the strip itself: its place keeps a copy, which can be older.
+  const tape = withStripTapes(h.room, h.facts.strips).usbStrips.find((strip) => strip.stripId === stripId);
   const laid = (strip: UsbStripPlacement): UsbStripPlacement =>
     withHeights(
       {
@@ -177,7 +180,8 @@ export function setStrip(h: Hands, change: ChangeOf<"strip">): void {
         corners: corners.length > 0 ? corners : null,
         wrap: null,
         // The word on where it lies, or a screen near it would take it for its own.
-        ledsPerMeter: strip.ledsPerMeter ?? null,
+        ledCount: tape?.ledCount ?? strip.ledCount,
+        ledsPerMeter: tape?.ledsPerMeter ?? null,
       },
       run.map(([, , z]) => Math.min(Math.max(z, 0), ceilingOf(h.room))),
     );

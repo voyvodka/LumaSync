@@ -57,6 +57,7 @@ const APP_COMMANDS: &[&str] = &[
     "patch_shell_state",
     "replace_shell_state",
     "apply_outputs",
+    "set_lights_from_outside",
     "retune_lighting",
     "get_lighting_runtime",
     "get_hue_health",

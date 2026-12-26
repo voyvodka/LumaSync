@@ -2,6 +2,12 @@ import { nextTurn, SLICE_MS } from "@/shared/lib/nextTurn";
 
 import { refuse } from "./wire";
 
+/** The time of one call. `begun`: what it does is on its way, and its end is the answer however long it takes. */
+export interface Turn {
+  until: number;
+  begun: boolean;
+}
+
 /** What one call may work in all. Its changes are as many as a call can have and its room as full as one can be long
  *  before that. */
 const WORK_MS = 3000;

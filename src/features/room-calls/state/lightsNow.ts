@@ -54,7 +54,7 @@ function lampsUnder(hue: Light, { rooms }: RoomsRead, facts: LightFacts, t: TFun
     kind: "hue_lamp",
     on: hue.on,
     state: STATE[hue.state],
-    can: name === null ? ["place"] : ["blink", "place"],
+    can: name === null || STATE[hue.state] === "away" ? ["place"] : ["blink", "place"],
   }));
 }
 
@@ -67,7 +67,8 @@ export async function lightsNow(read: RoomsRead, facts: LightFacts, t: TFunction
   const serial = new Set(facts.strips.flatMap((strip) => (strip.transport?.kind === "serial" ? [strip.id] : [])));
   return {
     mode: modeNow(mode, mode.kind === LIGHTING_MODE_KIND.OFF ? undefined : scene?.id),
-    brightness: clamp(Math.round(runtime.brightness * 100), 0, 100),
+    // What the slider shows: a scene can play at a level of its own.
+    brightness: clamp(Math.round((mode.level ?? runtime.brightness) * 100), 0, 100),
     lights: lights.flatMap((light): CalledLight[] => {
       const isHue = light.kind === "hue";
       const state = STATE[light.state];

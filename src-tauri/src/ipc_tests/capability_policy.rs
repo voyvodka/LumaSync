@@ -122,6 +122,8 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("replace_shell_state", MAIN_ONLY),
     // The lighting transaction: no preview window changes the mode.
     ("apply_outputs", MAIN_ONLY),
+    // For the main window, once something in its page is there to call it.
+    ("set_lights_from_outside", NO_WINDOW),
     ("retune_lighting", MAIN_ONLY),
     ("get_lighting_runtime", MAIN_ONLY),
     // GlobalErrorBoundary's "Show logs", mounted in both.
