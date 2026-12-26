@@ -37,23 +37,16 @@ const PNG = {
   ...Object.fromEntries([30, 44, 71, 89, 107, 142, 150, 284, 310].map((size) => [`Square${size}x${size}Logo`, app(size)])),
   StoreLogo: app(50),
   ...Object.fromEntries(
-    ["on", "off"].flatMap((sign) =>
-      [16, 20, 24, 32].flatMap((size) => [
-        [`tray-${sign}-${size}`, [`tray-${sign}-${size}`, size]],
-        ...Object.keys(DOTS).map((dot) => [`tray-${sign}-dot-${dot}-${size}`, [`tray-${sign}-dot-${size}`, size, dot]]),
-      ]),
-    ),
+    [16, 20, 24, 32].flatMap((size) => [
+      [`tray-${size}`, [`tray-${size}`, size]],
+      ...Object.keys(DOTS).map((dot) => [`tray-dot-${dot}-${size}`, [`tray-dot-${size}`, size, dot]]),
+    ]),
   ),
-  "tray-on-dot-32": ["tray-on-dot-32", 32],
-  "tray-off-dot-32": ["tray-off-dot-32", 32],
-  "tray-icon": ["menubar-on-22", 22],
-  "tray-icon@2x": ["menubar-on-44", 44],
-  "tray-icon-off": ["menubar-off-22", 22],
-  "tray-icon-off@2x": ["menubar-off-44", 44],
-  "tray-icon-dot": ["menubar-on-dot-22", 22],
-  "tray-icon-dot@2x": ["menubar-on-dot-44", 44],
-  "tray-icon-off-dot": ["menubar-off-dot-22", 22],
-  "tray-icon-off-dot@2x": ["menubar-off-dot-44", 44],
+  "tray-dot-32": ["tray-dot-32", 32],
+  "tray-icon": ["menubar-22", 22],
+  "tray-icon@2x": ["menubar-44", 44],
+  "tray-icon-dot": ["menubar-dot-22", 22],
+  "tray-icon-dot@2x": ["menubar-dot-44", 44],
 };
 
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");

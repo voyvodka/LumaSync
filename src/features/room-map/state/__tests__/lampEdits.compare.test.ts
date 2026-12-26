@@ -11,12 +11,13 @@ import { landCarried } from "../../model/carryLanding";
 import { moveGroup } from "../../model/groupMove";
 import { turnGroup } from "../../model/groupTurn";
 import { hueToPlanMetres, resolveHueChannelWorld, resolveHueChannelWorldZ, setHueChannelWorldZ } from "../../model/hueChannelPosition";
-import { inLamps } from "../../model/hueLamps";
+import { inLamps, looseSpots } from "../../model/hueLamps";
+import { lightInside } from "../../model/innerStop";
 import { hueChannelObjectId } from "../../model/objectId";
 import { reconcileRoomSwitch } from "../../model/roomLayouts";
 import { buildFootprint, FOOTPRINT_CORNERS, outsideOutline } from "../../model/roomFootprint";
 import { ROOM_OBJECT_KINDS } from "../../model/roomObjectKinds";
-import { reshaped, resizeRoomFromSide } from "../../model/roomResize";
+import { reshaped, resizeRoomFromSide, withLightsInside } from "../../model/roomResize";
 import { applyRoomTemplate } from "../../model/roomTemplate";
 import { computeSnap, getObjectRects } from "../../model/snapGeometry";
 import { cubeZones, withCubeEdge } from "../../model/zoneCube";
@@ -254,7 +255,21 @@ const wall = (which: "left" | "right" | "top" | "bottom"): Edit => (side, d) => 
 };
 const zoneEdit = (edit: (doc: Doc, d: Dice) => void): Edit => (side, d) => side.do((doc) => edit(doc, d));
 
-/** Those that move no lamp. */
+/** Those that give the room other walls. A lamp that they leave in a cut corner comes inside, on the records too. */
+const SIZES = new Set(["a width by a number", "a depth by a number", "all three by numbers", "the left wall pulled", "the right wall pulled", "the screen's wall pulled", "the back wall pulled", "another shape"]);
+
+function expectNoneCutOff(name: string, seed: number, room: RoomMapConfig) {
+  const corners = resolveRoomFootprint(room);
+  for (const lamp of inLamps(room).hueChannels) {
+    const loose = looseSpots(lamp, room);
+    // One that fits nowhere stays where it is.
+    if (!loose.some((spot) => outOf(spot, corners) >= WALL) || !lightInside(lamp, room)) continue;
+    expect.fail(`${name}, room ${seed}: ${lamp.lightKey} is in the cut corner`);
+  }
+  if (corners.length > 4) count("rooms of an L sized");
+}
+
+/** Those that move no lamp by itself. */
 const STILL: Record<string, Edit> = {
   "a width by a number": size(1.6, 0, 0),
   "a depth by a number": size(0, 1.6, 0),
@@ -264,7 +279,7 @@ const STILL: Record<string, Edit> = {
   "the right wall pulled": wall("right"),
   "the screen's wall pulled": wall("top"),
   "the back wall pulled": wall("bottom"),
-  "another shape": zoneEdit((doc) => doc.apply((cfg) => reshaped(cfg, buildFootprint({ kind: "L", corner: "bottomRight", width: 1, depth: 1 }, cfg.dimensions)))),
+  "another shape": zoneEdit((doc) => doc.apply((cfg) => withLightsInside(cfg, reshaped(cfg, buildFootprint({ kind: "L", corner: "bottomRight", width: 1, depth: 1 }, cfg.dimensions))))),
   "a cube carried": zoneEdit((doc, d) => doc.zones.handleHueZoneCenterChange("cube-a", d.between(-0.6, 0.6), d.between(-0.6, 0.6), false, d.between(-0.5, 0.5))),
   "a cube at another size": zoneEdit((doc, d) => doc.zones.handleHueZoneResize("cube-a", { centerX: 0, centerY: 0, edge: d.between(0.6, 2.4) })),
   "a cube's height": zoneEdit((doc, d) => doc.zones.handleHueZoneUpdate("cube-b", { centerZ: d.between(-0.5, 0.5) })),
@@ -309,6 +324,7 @@ describe("an edit that moves no lamp", () => {
       edit(lamps, dice(i + 900), drawn);
       edit(records, dice(i + 900), drawn);
       expectSame(name, i + 1, lamps.current.stored, records.current.stored);
+      if (SIZES.has(name)) expectNoneCutOff(name, i + 1, lamps.current.stored);
       count("still edits compared");
       cleanup();
     });
@@ -530,6 +546,7 @@ it("has compared enough of each kind", () => {
   // By the dice above: fewer means that the rooms are drawn without what they are here for.
   for (const held of ["wholly", "partly", "not", "over", "shared"]) expect(tally.get(`${held} in a cube`), held).toBeGreaterThan(100);
   expect(tally.get("rooms of an L")).toBe(ROOMS / 2);
+  expect(tally.get("rooms of an L sized")).toBeGreaterThan(ROOMS * 4);
   expect(tally.get("landings a cube took")).toBeGreaterThan(20);
   expect(tally.get("landings a cube left")).toBeGreaterThan(20);
   expect(tally.get("free steps compared")).toBeGreaterThan(600);

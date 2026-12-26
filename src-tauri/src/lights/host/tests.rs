@@ -15,11 +15,14 @@ use crate::commands::lighting_mode::alloc_count;
 
 mod asking;
 mod clock;
+mod driven;
 mod fakes;
 mod finding;
 mod killed;
 mod moving;
+mod plugged;
 mod told;
+mod usb_brands;
 
 use fakes::{at, picture, Board, Home, Kit, Lamp, Sought, Toy};
 
@@ -615,6 +618,93 @@ fn an_app_that_ends_in_a_pause_leaves_the_light_dark_and_puts_it_back_after_the_
     assert_eq!(shows(&lamp), [9; 6], "as it was before the first run");
 }
 
+/// Its row changed while the screen is locked: it has a new thread, which is given the word it had.
+#[test]
+fn a_new_thread_for_a_light_in_a_pause_leaves_it_dark() {
+    let home = Home::new();
+    let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
+    let light = home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], Want::Lit);
+    light.slot.put(1, &mut picture(100, 2));
+    home.clock.run_for(secs(1));
+    home.wishes(&["lamp"], Want::Paused);
+    home.clock.run_for(secs(1));
+    assert_eq!(shows(&lamp), [0; 6]);
+
+    let told = lamp.lock().unwrap().got.len();
+    let again = home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], Want::Paused);
+    home.clock.run_for(secs(10));
+    assert_eq!(shows(&lamp), [0; 6], "it is lit in a locked room");
+    assert_eq!(lamp.lock().unwrap().got.len(), told, "nothing was to do");
+    assert!(again.report().at_rest && again.report().owes);
+
+    home.wishes(&["lamp"], Want::Lit);
+    again.slot.put(1, &mut picture(100, 2));
+    home.clock.run_for(secs(1));
+    assert_eq!(shows(&lamp), [100; 6]);
+    home.wishes(&["lamp"], Want::Left(End::PutBack));
+    home.clock.run_for(secs(1));
+    assert_eq!(shows(&lamp), [9; 6], "as it was before all that");
+}
+
+/// Lit, then switched off while it does not answer, and the app ends. What the next run says first.
+fn after_an_off_nobody_heard(first: Want) -> (Vec<u8>, bool) {
+    let mut home = Home::new();
+    let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
+    let light = home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], Want::Lit);
+    light.slot.put(1, &mut picture(100, 2));
+    home.clock.run_for(secs(1));
+    lamp.lock().unwrap().has_power = false;
+    home.wishes(&["lamp"], Want::Left(End::Dark));
+    home.clock.run_for(secs(1));
+    home.ends(&[&light]);
+    assert!(home.journal.owed("lamp").is_some());
+
+    // It only did not hear: it still shows our picture.
+    lamp.lock().unwrap().has_power = true;
+    assert_eq!(shows(&lamp), [100; 6]);
+    home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], first);
+    home.clock.run_for(secs(2));
+    let is_settled = home.journal.owed("lamp").is_none();
+    let shown = shows(&lamp);
+    (shown, is_settled)
+}
+
+#[test]
+fn an_off_that_was_not_heard_outlives_the_app() {
+    for first in [Want::Left(End::PutBack), Want::Paused] {
+        let left = after_an_off_nobody_heard(first);
+        assert_eq!(left, (vec![0; 6], true), "{first:?}");
+    }
+}
+
+#[test]
+fn a_light_that_was_lit_again_after_an_off_is_put_back_by_the_next_run() {
+    let mut home = Home::new();
+    let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
+    let light = home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], Want::Lit);
+    light.slot.put(1, &mut picture(100, 2));
+    home.clock.run_for(secs(1));
+    lamp.lock().unwrap().has_power = false;
+    home.wishes(&["lamp"], Want::Left(End::Dark));
+    home.clock.run_for(secs(1));
+    assert!(home.journal.owed("lamp").unwrap().ends_dark);
+    home.wishes(&["lamp"], Want::Lit);
+    home.clock.run_for(ms(1));
+    assert!(!home.journal.owed("lamp").unwrap().ends_dark);
+    home.ends(&[&light]);
+
+    lamp.lock().unwrap().has_power = true;
+    home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], Want::Left(End::PutBack));
+    home.clock.run_for(secs(2));
+    assert_eq!(shows(&lamp), [9; 6]);
+}
+
 #[test]
 fn what_another_device_was_is_not_put_on_this_one() {
     let home = Home::new();
@@ -624,6 +714,7 @@ fn what_another_device_was_is_not_put_on_this_one() {
         identity: Some("another".to_string()),
         before: Some(serde_json::json!(77)),
         darkened: false,
+        ends_dark: false,
         at: 1_000_000,
     };
     home.journal.owes("lamp", &owed);

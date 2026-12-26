@@ -1,6 +1,6 @@
 // The height is stored in Hue's [-1, 1] and shown in metres; both the slider and the typed number
 // are metres, and `aria-valuetext` names where in the room that is.
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
@@ -299,7 +299,8 @@ describe("HueChannelCard — model and facing", () => {
 describe("HueChannelCard — hanging from the ceiling", () => {
   const pickModel = (option: string) => {
     openMore();
-    pick("roomMap:inspector.modelLabel", option);
+    fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.modelLabel: / }));
+    fireEvent.click(within(screen.getByTestId("lamp-grid")).getByRole("button", { name: option }));
   };
   const hang = () => screen.queryByRole("button", { name: "roomMap:inspector.hueHang" });
 

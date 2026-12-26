@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs><linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#13161a"/><stop offset="1" stop-color="#0a0b0e"/></linearGradient></defs>
+  <mask id="corner">
+    <rect x="0" y="0" width="32" height="32" fill="#fff"/>
+    <circle cx="25.5" cy="25.5" r="8.5" fill="#000"/>
+  </mask>
+  <g mask="url(#corner)">
+    <rect x="5" y="5" width="22" height="22" rx="4.95" fill="url(#body)"/>
+  <path d="M16.84 9.94L18.88 10.61L15.16 22.06L13.12 21.39Z" fill="#ffb020"/>
+  </g>
+  <circle cx="25.5" cy="25.5" r="6.5" fill="#7c828b"/>
+</svg>

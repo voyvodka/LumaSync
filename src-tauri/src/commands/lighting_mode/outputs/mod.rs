@@ -20,7 +20,7 @@ use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Listener, Manager, Runtime, State};
 
 use super::config::{normalize_effect, WledLiveFrameAdvisory, DEFAULT_EFFECT, DEFAULT_SOLID};
-use super::driven::Driven;
+use super::driven::{Driven, Press, Said, LIGHT_ROWS_CHANGED};
 use super::hue_driver::{hue_driver_for, HueAreaVerdict, HueDriver};
 use super::snapshot::{
     parse_targets, publish_running, BootHueRetryState, HueLeftOutReason, LightingPhase,
@@ -134,6 +134,7 @@ const SETTINGS_THE_MODE_READS: &[&str] = &[
     "ledCalibration",
     PRIMARY_HARDWARE_CHANGED,
     OTHER_STRIPS_CHANGED,
+    LIGHT_ROWS_CHANGED,
 ];
 
 /// Saved keys a Hue pairing lives in. A save that leaves no pairing behind
@@ -652,6 +653,10 @@ struct PutOut {
 pub(crate) struct OutputsState {
     /// The lights that no target names.
     pub(super) driven: Driven,
+    /// The user is away and the lights go out for it, whether or not something was put out then.
+    is_away: AtomicBool,
+    /// A save since the last refresh changed a light that no target names.
+    light_rows_changed: AtomicBool,
     next_ticket: AtomicU64,
     latest_ticket: AtomicU64,
     /// The newest ticket whose turn is over: with a newer one out, somebody waits for the lights.
@@ -740,6 +745,34 @@ impl OutputsState {
         saved: Option<&PersistedShellState>,
     ) -> bool {
         self.has_no_light(intent) && intent.went_without(saved).is_empty()
+    }
+
+    /// The end of every turn. `EndOfTurn` has said by then that its ticket is answered.
+    pub(super) fn settle_after_a_turn(&self) {
+        let overtaken = self.somebody_waits();
+        let is_away = self.is_away.load(Ordering::SeqCst) || locked(&self.away).is_some();
+        let pausing = is_away || self.app_light_kind() == Some(LightingModeKind::Off);
+        self.driven.turn_is_over(overtaken, pausing);
+    }
+
+    /// How the Off that `intent` owes leaves the lights that no target names, and the request that wanted it.
+    /// `None` where it owes none.
+    fn end_of(&self, intent: &LightingIntent) -> Option<(Said, u64)> {
+        let said = if self.hands_back() {
+            Said::Ended
+        } else if !intent.owes_off() {
+            return None;
+        } else if intent.persist_mode {
+            Said::Off
+        } else {
+            Said::Paused
+        };
+        Some((said, intent.mode_ticket))
+    }
+
+    /// A request has its ticket and has not had its turn. The turn that asks may be that request's own.
+    fn somebody_waits(&self) -> bool {
+        self.latest_ticket.load(Ordering::SeqCst) > self.last_turn.load(Ordering::SeqCst)
     }
 
     fn issue_ticket(&self) -> u64 {

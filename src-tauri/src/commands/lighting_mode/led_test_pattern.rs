@@ -75,10 +75,16 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
     test_tape: Option<StripTape>,
 ) -> Result<LightingModeCommandResult, String> {
     runtime_state.tuning.close_blocking();
+    let starts_a_test = test_pattern.is_some();
+    let named = payload.targets.as_ref();
+    let is_for_lights_alone = payload.with_lights && named.is_none_or(Vec::is_empty);
+    if !starts_a_test && is_for_lights_alone && !runtime_state.outputs.driven.any_on() {
+        // The lights the interrupted mode ran on were switched off meanwhile, and it names no other.
+        payload = LightingModeConfig::default();
+    }
     stamp_stand_in(&mut payload, strips);
     hydrate_mode_payload(&mut payload, &|| shell_state::persisted(app));
 
-    let starts_a_test = test_pattern.is_some();
     // The mode a test or a scene interrupted ran on Hue, and goes on through a reconnect as it would have:
     // the gate would refuse the whole of it, and leave the strip dark too.
     let waive_hue_gate = !starts_a_test && payload.kind != LightingModeKind::Off;
@@ -429,6 +435,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
                 .store(0f32.to_bits(), Ordering::Relaxed);
             owner.preview.test_prior = Some(owner.active_mode.clone());
         }
+        owner.preview.test_lights.clone_from(&payload.lights);
     }
 
     let result = apply_and_broadcast(

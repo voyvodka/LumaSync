@@ -46,6 +46,9 @@ lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
   room and shown in another by the same rule: a cube of another size leaves its zones as far apart as they were, and
   one that is gone leaves them where they stood. The lamp's middle alone does not tell, since it is the same in the
   middle of a cube of any size.
+- **No size or outline leaves a lamp in the corner it cuts off** (`withLightsInside`), by a number, by a wall, by
+  another shape or by a call: it comes in whole by the shortest way. A lamp that is inside keeps its very record, so what
+  is sent for it is what it was. One in a zone of the room stays in that, and one that fits nowhere stays where it is.
 - **What moves a lamp moves every zone by one step**, the one its middle was given, in metres: carried, snapped,
   stepped, raised, put by a number, in a group. A wall, the floor, the ceiling or the edge of its cube stops them all
   where it stops the first; one longer than there stands with its middle in the middle. A turn takes them round
@@ -1841,7 +1844,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   no painted wash and most of its pool — at the lights' strength the real light alone left dark
   wood an even brown with no pool under the lamp; one past the six keeps both. Their
   placeholder colour is one warm white — one rainbow colour per lamp read as a party, not a home.
-  A one-sided fixture — a Play bar, a Signe, an Iris, a Bloom, a standing spot, a wall light (`ONE_SIDED` in `model/lampFamily.ts`) —
+  A one-sided fixture — a Play bar, a Signe, an Iris, a Bloom, a standing spot, a wall light, a wall washer (`ONE_SIDED` in `model/lampFamily.ts`) —
   lights only the side it faces, so it takes one of three `SpotLight`s instead and is drawn turned:
   its lit face, its body and its cone. With no facing stored it turns to the wall it stands nearest
   (`nearestWallFacing`), which is how these lights are set up in a room; a fourth falls back to a
@@ -1891,8 +1894,23 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the wall panels stood in the room as bare bulbs. `fixtures/lamp_archetypes.json` lists all 74 CLIP v2 gives a
   light, and holds to it both the drawing and the height a light is offered at in an area (`hue/areas/place.rs`).
   A light with several channels in its area shows several colours and is no bulb: with a word nobody knows, or
-  none, it is a strip. "Panels" are a wall light until a fixture of their own, and which shape they have the
-  word does not say.
+  none, it is a strip. "Panels" are drawn as hexagons: whether they are triangles the word does not say, and the card
+  has those too.
+- **Eight fixtures are drawn from a chunk of their own** (`scene/lookRoom.ts`, `looks.ts`): panels of three shapes, light
+  lines, neon rope, a light column, a square ceiling panel and a wall washer. `needsLooks` (`model/lampLooks.ts`) asks for
+  it as `needsAccents` does for its own, so the room before stays up and nothing jumps in; without it each is the nearest
+  of the others (`NEAREST`). A build that knows none of them reads the stored name as no fixture picked, and draws what
+  the bridge says the lamp is. All their lit parts are one mesh in the glow pass, each part in its own channel's colour
+  (`lookGlow.ts`): the lit colour goes down as the light on the wall does, or a dimmed panel was a dark patch in it. What
+  lies on a wall lies on the nearest one within 60 cm, and how somebody laid theirs nobody says, so the arrangement is
+  ours; a rope whose zones say how it runs is drawn there, as a strip.
+- **The card's model is picked from a grid of drawings, not a list of names** (`ui/objects/LampGrid.tsx`). Its field finds
+  a look by its name or by a lamp sold with it (`model/lampModels.ts`: "glide" gives the light lines), and the first
+  tile goes back to the bridge's word. The look is a picture: it moves a light only where one that hangs is picked, which
+  goes up to the ceiling, and where "Bring together" lays a lamp's zones along its body. A look has a plain name where the product's says nothing to who does not own it, so a Play bar is
+  a "Light bar" and a Signe a "Corner lamp".
+- **A Signe on a table is the short one** (`SIGNE_TABLE`), 58 cm and not 1.45 m, and "Bring together" lays its zones
+  along that.
 - **A light at the ceiling is drawn as one that hangs there** (`scene/lamps.ts`). A spot at the
   ceiling is a downlight — a trim ring round a lens that stands proud of it, since the camera only
   ever sees the ceiling from above — and a bulb there hangs on a short cord from a socket. Both,

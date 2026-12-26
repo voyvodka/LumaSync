@@ -14,7 +14,8 @@ use log::{error, info};
 use tauri::Manager;
 use tauri::{AppHandle, Runtime};
 
-use super::config::LightingModeConfig;
+use super::config::{LightingModeConfig, LightingModeKind};
+use super::driven::{Run, Shown};
 use super::effect_source::{create_effect_frame_source, EffectLiveSlot};
 use super::effects::EffectClockSlot;
 use super::live::{AmbilightLiveSettings, ColorCorrectionLive, RoomGeometryLive};
@@ -201,6 +202,9 @@ pub(crate) struct LightingRuntimeOwner {
     pub(super) room: Arc<RoomFeed>,
     /// `LightingRuntimeState::closing`, read under the runtime lock.
     pub(super) closing: Arc<AtomicBool>,
+    /// The number of the run, for the lights with a thread of their own: another one with each start, and the
+    /// same through a retune.
+    pub(super) source: u64,
 }
 
 impl Default for LightingRuntimeOwner {
@@ -223,6 +227,7 @@ impl Default for LightingRuntimeOwner {
             frame_source_factory: frame_sources_over(platform_capture()),
             room: Arc::default(),
             closing: Arc::default(),
+            source: 0,
         }
     }
 }
@@ -239,6 +244,40 @@ impl LightingRuntimeOwner {
             None
         };
         interrupted.unwrap_or(&self.active_mode)
+    }
+
+    /// What runs, for the lights with a thread of their own.
+    pub(super) fn run(&self) -> Option<Run> {
+        if self.active_mode.kind == LightingModeKind::Off {
+            return None;
+        }
+        let preview = &self.preview;
+        let named = preview.test_lights.clone();
+        let named = named.filter(|_| preview.active_test_pattern.is_some());
+        let shown = match named {
+            // The delay is measured on the strips and Hue.
+            _ if preview.latency_worker => Shown::Only(Vec::new()),
+            Some(ids) => Shown::Only(ids),
+            None => Shown::All,
+        };
+        Some(Run {
+            source: self.source,
+            shown,
+            borrowed: preview.has_the_lights(),
+        })
+    }
+}
+
+/// The turn at the lights. However it ends, the lights that no target names are told what it left.
+pub(super) struct AtTheLights<'a> {
+    /// Let go of after the lights were told.
+    _turn: tokio::sync::MutexGuard<'a, ()>,
+    outputs: &'a outputs::OutputsState,
+}
+
+impl Drop for AtTheLights<'_> {
+    fn drop(&mut self) {
+        self.outputs.settle_after_a_turn();
     }
 }
 
@@ -299,15 +338,19 @@ impl LightingRuntimeState {
     }
 
     /// The turn at the lights, first come first served.
-    pub(super) async fn take_turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
+    pub(super) async fn take_turn(&self) -> AtTheLights<'_> {
         #[cfg(test)]
         let _waits = Counted::one_more(&self.waiting);
-        self.transitions.lock().await
+        AtTheLights {
+            _turn: self.transitions.lock().await,
+            outputs: &self.outputs,
+        }
     }
 
     /// Step 1 of the quit calls this before it stops anything.
     pub fn mark_closing(&self) {
         self.closing.store(true, Ordering::SeqCst);
+        self.outputs.driven.close();
     }
 
     pub fn is_closing(&self) -> bool {

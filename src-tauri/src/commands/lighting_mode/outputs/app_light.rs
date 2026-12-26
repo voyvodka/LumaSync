@@ -404,6 +404,10 @@ impl OutputsState {
         Some(self.is_away_for_tests())
     }
 
+    pub(crate) fn app_light_kind_for_tests(&self) -> Option<LightingModeKind> {
+        self.app_light_kind()
+    }
+
     /// A request that has its ticket and has not reached the queue at the lights.
     pub(crate) fn request_on_its_way_for_tests(&self) -> u64 {
         let _intent = locked(&self.intent);

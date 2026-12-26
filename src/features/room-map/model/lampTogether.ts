@@ -1,6 +1,6 @@
 // A lamp some of whose zones were carried off by themselves, before the room knew them for one lamp, and the way back.
 // See docs/architecture/room-map.md.
-import { FIXTURE_LIGHT } from "@/features/room-view/model/fixtureLight";
+import { FIXTURE_LIGHT, ON_FLOOR_M, SIGNE_TABLE } from "@/features/room-view/model/fixtureLight";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { type HueChannelPlacement, replaceHueChannel, resolveRoomFootprint, type RoomCorner, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
@@ -20,8 +20,10 @@ const LOOSE_M = 1;
 const GAP_TIMES = 2;
 const GAP_MORE_M = 0.5;
 /** Fixtures whose lit part lies along the floor, and those whose lit part stands. Any other is lit all from one spot. */
-const LYING: ReadonlySet<LampFamily> = new Set<LampFamily>(["tube", "lightstrip"]);
-const STANDING: ReadonlySet<LampFamily> = new Set<LampFamily>(["signe", "playBar", "wall"]);
+const LYING: ReadonlySet<LampFamily> = new Set<LampFamily>(["tube", "lightstrip", "neonRope", "lightLines", "hexPanels", "squarePanels", "trianglePanels"]);
+const STANDING: ReadonlySet<LampFamily> = new Set<LampFamily>(["signe", "playBar", "wall", "glowColumn", "wallWasher"]);
+/** Those of them that somebody lays any way they like. */
+const FOLLOWS: ReadonlySet<LampFamily> = new Set<LampFamily>(["lightstrip", "neonRope"]);
 /** Where the lit part of a Signe has its middle over what it stands on: half its pole, on its foot. */
 const SIGNE_MIDDLE_M = 0.74;
 
@@ -55,7 +57,7 @@ function isOut(spots: readonly Spot[], i: number, pitch: number): boolean {
 
 /** Whether some zones of a lamp stand where its body is not. */
 export function isLampApart(spots: readonly Spot[], family: LampFamily): boolean {
-  if (family === "lightstrip" && spots.length > 2) {
+  if (FOLLOWS.has(family) && spots.length > 2) {
     const pitch = pitchOf(spots);
     return spots.some((_, i) => (i < spots.length - 1 && isTorn(spots, i, pitch)) || isOut(spots, i, pitch));
   }
@@ -93,8 +95,7 @@ export function lampSpots(lamp: HueChannelPlacement, config: RoomMapConfig): Spo
 
 /** Where the `count` zones of a lamp are along what is lit of it, first to last, with its middle there: the way it lies,
  *  or up it, or all on the one spot of a round one. */
-export function alongBody(family: LampFamily, count: number, middle: Spot, way: RoomCorner = { x: 1, y: 0 }, up: 1 | -1 = 1): Spot[] {
-  const long = FIXTURE_LIGHT[family].length ?? FIXTURE_LIGHT[family].height ?? 0;
+export function alongBody(family: LampFamily, count: number, middle: Spot, way: RoomCorner = { x: 1, y: 0 }, up: 1 | -1 = 1, long = FIXTURE_LIGHT[family].length ?? FIXTURE_LIGHT[family].height ?? 0): Spot[] {
   return Array.from({ length: count }, (_, i) => {
     const along = ((2 * i + 1) / count - 1) * (long / 2);
     if (LYING.has(family)) return { ...middle, x: middle.x + way.x * along, y: middle.y + way.y * along };
@@ -117,12 +118,15 @@ export function broughtTogether(config: RoomMapConfig, channelIndex: number, fam
   const mean = (axis: keyof Spot) => spots.reduce((sum, spot) => sum + spot[axis], 0) / n;
   const middle: Spot = { x: mean("x"), y: mean("y"), z: mean("z") };
   const body = (): Spot[] => {
-    if (family === "lightstrip" && n > 2) return strippedBack(spots, heightMeters);
+    if (FOLLOWS.has(family) && n > 2) return strippedBack(spots, heightMeters);
     if (!STANDING.has(family)) return alongBody(family, n, middle, runOf(spots)!.along);
     const under = pieceUnder(config, middle.x, middle.y)?.top ?? 0;
-    const centre = family === "signe" ? (under <= middle.z ? under : 0) + SIGNE_MIDDLE_M : middle.z;
+    const on = under <= middle.z ? under : 0;
+    // On a table it is the short one, as it is drawn.
+    const isShort = family === "signe" && on > ON_FLOOR_M;
+    const centre = family === "signe" ? on + (isShort ? SIGNE_TABLE.height / 2 + 0.015 : SIGNE_MIDDLE_M) : middle.z;
     // Lit from its foot unless its zones say otherwise, as it is drawn.
-    return alongBody(family, n, { ...middle, z: centre }, undefined, spots[n - 1]!.z < spots[0]!.z ? -1 : 1);
+    return alongBody(family, n, { ...middle, z: centre }, undefined, spots[n - 1]!.z < spots[0]!.z ? -1 : 1, isShort ? SIGNE_TABLE.lit : undefined);
   };
   const outline = resolveRoomFootprint(config);
   const whole = body();

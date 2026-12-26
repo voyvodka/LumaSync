@@ -21,7 +21,7 @@ use std::sync::atomic::AtomicUsize;
 mod blink;
 mod config;
 pub(crate) mod config_check;
-mod driven;
+pub(crate) mod driven;
 mod effect_source;
 mod effects;
 mod frame_pipeline;
@@ -123,7 +123,11 @@ mod off_first_tests;
 mod gone_output_tests;
 
 #[cfg(test)]
+mod driven_random_tests;
+#[cfg(test)]
 mod driven_tests;
+#[cfg(test)]
+mod driven_turn_tests;
 
 #[cfg(test)]
 mod transition_tests;
