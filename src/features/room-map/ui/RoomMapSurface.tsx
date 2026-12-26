@@ -71,8 +71,8 @@ export interface RoomMapSurfaceProps {
   onNavigateToDevices?: () => void;
   /** Opens Devices on the Hue Bridge, where it is paired and an area made or chosen. */
   onNavigateToHue?: () => void;
-  /** Opens LED Setup on a saved strip. */
-  onOpenLedSetup?: (stripId: string) => void;
+  /** Opens LED Setup on a saved strip, or with none named on the first. */
+  onOpenLedSetup?: (stripId: string | null) => void;
   /** App-level Hue reachability; `undefined` renders no connection chips. */
   hueReachable?: boolean;
   /** Selected outputs; with a TV anchor, a Hue target turns the room-aware chip on. */

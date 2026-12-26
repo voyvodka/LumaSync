@@ -14,6 +14,7 @@ import { resolveFurnitureType, resolveRoomFootprint, SCREEN_KINDS } from "@/shar
 import type { Arrow } from "../model/cameraArrows";
 import { placedAt, turnedBy } from "../model/carryLanding";
 import { floorSpot } from "../model/floorSpot";
+import { followMonitor, takenOver, tookOver } from "../model/followedScreen";
 import { modelSize, type NewPiece } from "../model/furnitureKinds";
 import { moveGroup } from "../model/groupMove";
 import { roomOnShow } from "../model/hueChannelScope";
@@ -52,6 +53,8 @@ export interface UseRoomMapObjectsArgs {
   onNoWall: () => void;
   /** Another monitor was to go on, or be copied to, a desk with no place for one. */
   onNoMonitorPlace: () => void;
+  /** The followed screen went, and the lights go by a monitor that is left. */
+  onTookOver: () => void;
 }
 
 export interface UseRoomMapObjectsReturn {
@@ -64,6 +67,8 @@ export interface UseRoomMapObjectsReturn {
   handleAddPieces: (pieces: readonly NewPiece[]) => void;
   /** A monitor beside the followed screen, with the desk it brings; null where there is no place for it. */
   handleAddMonitor: (placed: PlacedMonitor | null) => void;
+  /** The lights go by that monitor, and the one they followed is a piece in its place: one step, the followed one picked. */
+  handleFollowMonitor: (furnitureId: string) => boolean;
   /** Null where no wall has room for it. */
   handleAddWallItem: (item: NewWallItem | null) => void;
   handleAddUsb: () => void;
@@ -90,6 +95,7 @@ export function useRoomMapObjects({
   select,
   onNoWall,
   onNoMonitorPlace,
+  onTookOver,
 }: UseRoomMapObjectsArgs): UseRoomMapObjectsReturn {
   const { widthMeters } = config.dimensions;
   const roomFor = useCallback((map: RoomMapConfig, id: string) => roomToPlaceIn(map, id, hueAreaId, hueBridgeConfigured), [hueAreaId, hueBridgeConfigured]);
@@ -163,6 +169,17 @@ export function useRoomMapObjects({
     [handleAddPieces, onNoMonitorPlace],
   );
 
+  const handleFollowMonitor = useCallback(
+    (furnitureId: string) => {
+      const patch = followMonitor(config, furnitureId);
+      if (!patch) return false;
+      apply(patch);
+      select(TV_ANCHOR_OBJECT_ID);
+      return true;
+    },
+    [config, apply, select],
+  );
+
   const handleAddWallItem = useCallback(
     (item: NewWallItem | null) => {
       if (!item) {
@@ -197,10 +214,14 @@ export function useRoomMapObjects({
       const ref = parseObjectId(id);
       // A kind with no `remove` (Hue channels) only loses the selection.
       const remove = ref ? roomObjectAdapter(ref).remove : null;
-      if (ref && remove) apply(remove(config, ref));
+      if (ref && remove) {
+        const patch = takenOver(config, remove(config, ref));
+        apply(patch);
+        if (tookOver(config, patch)) onTookOver();
+      }
       select(null);
     },
-    [config, apply, isLocked, select],
+    [config, apply, isLocked, select, onTookOver],
   );
 
   const handleDelete = useCallback(() => {
@@ -287,6 +308,7 @@ export function useRoomMapObjects({
     handleAddFurniture,
     handleAddPieces,
     handleAddMonitor,
+    handleFollowMonitor,
     handleAddWallItem,
     handleAddUsb,
     isLocked,

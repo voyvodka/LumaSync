@@ -57,6 +57,8 @@ const ImageLayerCard = lazy(() => import("../objects/ImageLayerCard").then((m) =
 /** Everything a card can do to the map, by object id where the kind has one. */
 export interface CardActions {
   onUpdateTvAnchor: (patch: Partial<TvAnchorPlacement>, held?: boolean) => void;
+  /** Has the lights go by this monitor in place of the one they follow. */
+  onFollowMonitor: (id: string) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurniturePlacement>, held?: boolean) => void;
   /** A desk's shape or legs: an undo step for each press. */
   onUpdateDesk: (id: string, patch: Partial<FurniturePlacement>, beside?: BesideDesk) => void;

@@ -6,6 +6,7 @@ import { type FurniturePlacement, resolveFurnitureTop, resolveRoomFootprint, SCR
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconTv } from "@/shared/ui/icons";
 
+import { canFollow } from "../../model/followedScreen";
 import { furnitureObjectId } from "../../model/objectId";
 import { pieceNames } from "../../model/objectList";
 import { outsideOutline } from "../../model/roomFootprint";
@@ -52,7 +53,8 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
       ? { text: t("roomMap:inspector.outsideShape"), warn: true, title: t("roomMap:inspector.outsideShapeHint") }
       : { text: `${formatNumber(item.width, 2)} × ${formatNumber(tall, 2)} m` },
     note: unseen ? t(STYLE_UNSEEN[unseen]) : undefined,
-    main: lock.main,
+    // In a room with no screen the lights go by one made up on the front wall: there it is what to do next.
+    main: lock.main ?? (canFollow(config) ? { label: t("roomMap:inspector.followScreen"), accent: !config.tvAnchor, testId: "follow-monitor", onPress: () => actions.onFollowMonitor(item.id) } : undefined),
     quick: [
       size,
       { ...shape, rank: 1 },

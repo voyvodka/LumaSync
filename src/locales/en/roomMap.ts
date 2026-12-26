@@ -427,7 +427,9 @@ export default {
       tv: "TV",
       monitor: "Monitor",
     },
+    followScreen: "Follow this screen",
     screenFollowed: "The lights follow this screen",
+    screenFollowedShort: "Followed screen",
     screenStyleLabel: "Style",
     screenStyle: {
       feet: "Two feet",
@@ -575,6 +577,8 @@ export default {
     noCopy_other: "None of these can be duplicated",
     noRoomForCopies: "No free floor for the copies",
     noRoomForMonitor: "No room for a second monitor on this desk",
+    followsMonitor: "The lights now go by this screen. Which screen is captured is chosen in LED Setup.",
+    monitorTookOver: "The lights now go by the monitor that is left",
     noRoomOnWall: "No wall has room for it",
     noRoomToTurn: "No room to turn them together here",
     openDevices: "Open Devices",

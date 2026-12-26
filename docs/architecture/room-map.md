@@ -1791,6 +1791,24 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     them has no place on it (`screensReach`).
   - **The followed screen is the first of the monitors' numbers** (`pieceNames`), and `tvAnchor.label` is its own name. It is the
     thing's and not the role's.
+  - **The lights follow `tvAnchor`, always; which monitor that is, is changed by handing the role over** (`model/followedScreen.ts`).
+    "Follow this screen" puts the monitor in the anchor and the followed one in the piece, middle to middle and at the height each
+    is drawn at, in one step. Size, shape, stand, name and lock go with the body; the strip and anything a later build wrote on the
+    anchor stay with the role, unknown shapes and stands included. The anchor has no angle, so the monitor followed faces the
+    room, and the one it takes over from is left at 180°. A height is stored unless both stand on a desk with none set: off one,
+    unsaid is 40% of the room. It never goes over the ceiling, past which the worker takes no geometry at all. The button is not
+    there while a TV is followed: a TV has no piece to become.
+  - **A strip behind the other monitor goes to the place the followed one leaves** (`strungOver`): two behind one screen, neither is
+    its light, and the way back carried it off as one. A strip that runs behind both stays, and so does one far over or under.
+  - **The followed screen deleted, the nearest monitor left takes over** (`takenOver`), decided once the whole removal is known: with
+    both picked both go, and a locked one stays and takes over. Without it the lights went by a screen made up on the front wall
+    with a monitor on the desk. Its strip goes along from a monitor; a TV's stays on its wall, bound to nothing, since a strip
+    cut for 1.4 m is not a 27″ monitor's (`monitorForTv` in `backlight.ts` keeps `seatBacklight` from guessing it back). "None" stays
+    none.
+  - **A room with monitors and no followed screen is left as it is on load.** An older build that deletes the screen makes one, and
+    repairing it unasked would move lights; that monitor's card has the button, and it becomes the screen.
+  - **The room does not know which display its screen is**, so the line after the button says that the captured one is chosen in
+    LED Setup.
   - **From above it has the panel's frame, a handle at each end and the knob**: eight handles round a foot 20 cm deep hid it.
   - **No box is made into one on its card**: in a room without a screen it stood there as a monitor the lights did not go by.
     One made something else gives up its shape and its stand (`remodelFurniture`, `retypeFurniture`).

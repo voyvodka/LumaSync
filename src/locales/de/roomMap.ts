@@ -430,7 +430,9 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
       tv: "TV",
       monitor: "Monitor",
     },
+    followScreen: "Diesem Bildschirm folgen",
     screenFollowed: "Die Lichter folgen diesem Bildschirm",
+    screenFollowedShort: "Wird verfolgt",
     screenStyleLabel: "Fuß",
     screenStyle: {
       feet: "Zwei Füße",
@@ -578,6 +580,8 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     noCopy_other: "Nichts davon lässt sich duplizieren",
     noRoomForCopies: "Kein freier Platz für die Kopien",
     noRoomForMonitor: "Kein Platz für einen zweiten Monitor auf diesem Tisch",
+    followsMonitor: "Die Lichter folgen jetzt diesem Bildschirm. Welcher aufgenommen wird, legt die LED-Einrichtung fest.",
+    monitorTookOver: "Die Lichter folgen jetzt dem Monitor, der übrig ist",
     noRoomOnWall: "An keiner Wand ist Platz dafür",
     noRoomToTurn: "Hier ist kein Platz, um sie zusammen zu drehen",
     openDevices: "Geräte öffnen",

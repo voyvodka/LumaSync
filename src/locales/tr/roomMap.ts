@@ -430,7 +430,9 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       tv: "TV",
       monitor: "Monitör",
     },
+    followScreen: "Işıklar bunu izlesin",
     screenFollowed: "Işıklar bunu izliyor",
+    screenFollowedShort: "İzlenen ekran",
     screenStyleLabel: "Stil",
     screenStyle: {
       feet: "İki ayak",
@@ -578,6 +580,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     noCopy_other: "Bunların hiçbiri çoğaltılamaz",
     noRoomForCopies: "Kopyalar için boş yer yok",
     noRoomForMonitor: "Bu masada ikinci bir monitöre yer yok",
+    followsMonitor: "Işıklar artık bu ekrana göre. Görüntüsü alınan ekran LED kurulumunda seçilir.",
+    monitorTookOver: "Işıklar artık kalan monitöre göre",
     noRoomOnWall: "Hiçbir duvarda yer yok",
     noRoomToTurn: "Burada birlikte dönecek yer yok",
     openDevices: "Cihazlar'ı aç",

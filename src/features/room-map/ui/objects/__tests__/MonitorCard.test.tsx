@@ -71,6 +71,18 @@ describe("MonitorCard", () => {
     expect(name().value).toBe("Chat");
   });
 
+  it("has the lights follow it by one press, and has no such button while they follow a TV", () => {
+    const { onFollowMonitor } = show();
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:inspector.followScreen" }));
+    expect(onFollowMonitor).toHaveBeenCalledWith("m");
+    cleanup();
+    show(MONITOR, { tvAnchor: undefined });
+    expect(screen.getByTestId("follow-monitor")).toBeInTheDocument();
+    cleanup();
+    show(MONITOR, { tvAnchor: { ...FOLLOWED, screenKind: "tv" } });
+    expect(screen.queryByTestId("follow-monitor")).toBeNull();
+  });
+
   it("offers no model, type, colour or depth: it is made nothing else", () => {
     show();
     openMore();

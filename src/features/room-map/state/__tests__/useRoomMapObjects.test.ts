@@ -37,6 +37,7 @@ function renderObjects(
   const select = vi.fn<(objectId: string | null) => void>();
   const onNoWall = vi.fn<() => void>();
   const onNoMonitorPlace = vi.fn<() => void>();
+  const onTookOver = vi.fn<() => void>();
   const hook = renderHook(() =>
     useRoomMapObjects({
       config,
@@ -47,6 +48,7 @@ function renderObjects(
       select,
       onNoWall,
       onNoMonitorPlace,
+      onTookOver,
     }),
   );
   /** The config the `index`th apply produces, updater or plain partial alike. */
@@ -55,7 +57,7 @@ function renderObjects(
     if (patch === undefined) throw new Error(`no apply #${index}`);
     return { ...config, ...(typeof patch === "function" ? patch(config, config) : patch) };
   };
-  return { ...hook, apply, select, onNoWall, onNoMonitorPlace, written };
+  return { ...hook, apply, select, onNoWall, onNoMonitorPlace, onTookOver, written };
 }
 
 function arrowEvent(key: string, repeat = false) {
@@ -127,6 +129,31 @@ describe("useRoomMapObjects — a second monitor", () => {
     act(() => result.current.handleDuplicate(furnitureObjectId("m")));
     expect(onNoMonitorPlace).toHaveBeenCalledTimes(2);
     expect([apply, onNoWall].some((spy) => spy.mock.calls.length > 0)).toBe(false);
+  });
+});
+
+describe("useRoomMapObjects — the monitor the lights follow", () => {
+  const second = { id: "m", type: "other" as const, variant: "monitor" as const, x: 3, y: 0.14, width: 0.5, height: 0.2, rotation: 200 };
+  const room: RoomMapConfig = { ...DEFAULT_ROOM_MAP, furniture: [second], tvAnchor: { x: 2.4, y: 0.115, width: 0.6, height: 0.05, screenKind: "monitor" } };
+
+  // Left on the piece, the selection named the other monitor, whose card offered the same button again.
+  it("is another one in one step, and the one picked", () => {
+    const { result, apply, select, written } = renderObjects(room, furnitureObjectId("m"));
+    act(() => void result.current.handleFollowMonitor("m"));
+    expect(apply).toHaveBeenCalledOnce();
+    expect(written(0)).toMatchObject({ tvAnchor: { width: 0.5 }, furniture: [{ id: "m", width: 0.6 }] });
+    expect(select).toHaveBeenLastCalledWith(TV_ANCHOR_OBJECT_ID);
+  });
+
+  it("is the one left once the followed one is deleted, and that is said", () => {
+    const { result, onTookOver, written } = renderObjects(room, TV_ANCHOR_OBJECT_ID);
+    act(() => result.current.handleDelete());
+    expect(written(0)).toMatchObject({ tvAnchor: { width: 0.5 }, furniture: [] });
+    expect(onTookOver).toHaveBeenCalledOnce();
+    const other = renderObjects(room, furnitureObjectId("m"));
+    act(() => other.result.current.handleDelete());
+    expect(other.written(0).tvAnchor).toEqual(room.tvAnchor);
+    expect(other.onTookOver).not.toHaveBeenCalled();
   });
 });
 

@@ -1,10 +1,15 @@
+import { screenKindOf } from "@/features/room-view/model/furnitureModel";
 import {
+  DEFAULT_ROOM_MAP,
+  FURNITURE_VARIANTS,
   type RoomMapConfig,
   resolveBacklightBinding,
+  resolveFurnitureVariant,
   resolveStripCorners,
   resolveStripMountHeight,
   resolveStripRises,
   resolveStripWrap,
+  SCREEN_KINDS,
   stripCentre,
   stripRunLength,
   translateStrip,
@@ -25,7 +30,7 @@ const BEFORE_M = 0.1;
 const MAX_TURN = Math.tan((10 * Math.PI) / 180);
 const SAME_MIDDLE_M = 0.01;
 
-type BacklightSource = Pick<RoomMapConfig, "tvAnchor" | "usbStrips" | "dimensions" | "footprint">;
+type BacklightSource = Pick<RoomMapConfig, "tvAnchor" | "usbStrips" | "dimensions" | "footprint"> & Partial<Pick<RoomMapConfig, "furniture">>;
 
 const middleOf = (tv: TvAnchorPlacement) => ({ x: tv.x + tv.width / 2, y: tv.y + tv.height / 2 });
 
@@ -35,7 +40,7 @@ export function nearScreen(strip: UsbStripPlacement, tv: TvAnchorPlacement): boo
   return Math.hypot(x - screen.x, y - screen.y) <= BACKLIGHT_REACH_M;
 }
 
-function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
+export function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
   if (resolveStripWrap(strip)) return false;
   const { y } = stripCentre(strip);
   if (y < tv.y - BEHIND_M || y > tv.y + tv.height + BEFORE_M) return false;
@@ -123,6 +128,13 @@ function screenMoved(from: BacklightSource, to: BacklightSource): boolean {
   return !sameSize(from, to);
 }
 
+/** Whether the screen is another one: a TV that was taken away, and a monitor that stood as a piece and follows on. The
+ *  TV did not go there, so nothing goes along. */
+function monitorForTv(from: BacklightSource, to: BacklightSource): boolean {
+  if (!from.furniture || !to.furniture || to.tvAnchor?.screenKind !== SCREEN_KINDS.MONITOR || screenKindOf({ ...DEFAULT_ROOM_MAP, ...from, furniture: from.furniture }) !== SCREEN_KINDS.TV) return false;
+  return from.furniture.some((f) => resolveFurnitureVariant(f) === FURNITURE_VARIANTS.MONITOR && !to.furniture!.some(({ id }) => id === f.id));
+}
+
 /** Whether the strip lies where it lay, to well under a pixel: a key's steps out and back add up to a hair off. */
 function samePlace(a: UsbStripPlacement, b: UsbStripPlacement): boolean {
   if ((["startX", "startY", "endX", "endY"] as const).some((key) => Math.abs(a[key] - b[key]) > 1e-6)) return false;
@@ -181,7 +193,7 @@ export function seatBacklight(
   if (!tv || bound === null) return null;
   let strip = config.usbStrips.find((s) => s.stripId === bound);
   if (!strip) {
-    const guessed = from ? (screenMoved(from, config) ? backlightOf(from) : null) : backlightOf(config);
+    const guessed = from ? (screenMoved(from, config) && !monitorForTv(from, config) ? backlightOf(from) : null) : backlightOf(config);
     if (!guessed || guessed.named || (!from && liesBehind(guessed.strip, tv))) return null;
     strip = config.usbStrips.find((s) => s.stripId === guessed.strip.stripId);
   }

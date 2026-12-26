@@ -94,7 +94,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       : outside
         ? { text: t("roomMap:inspector.outsideShape"), warn: true, title: t("roomMap:inspector.outsideShapeHint") }
         : oneOfTwo
-        ? { text: t("roomMap:inspector.screenFollowed") }
+        ? { text: t("roomMap:inspector.screenFollowed"), short: t("roomMap:inspector.screenFollowedShort") }
         : { text: `${formatNumber(tv.width, 2)} × ${formatNumber(tv.width * ratio, 2)} m` },
     note: unseen ? t(STYLE_UNSEEN[unseen]) : undefined,
     main: lock.main,
