@@ -241,7 +241,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     openFailed: "Nicht zu öffnen",
     noController: "Kein Controller",
     noLeds: "Keine LEDs eingerichtet",
-    oneColour: "Eine Farbe · Platz zeigen",
+    oneColour: "Einfarbig · Platz zeigen",
     unreachable: "Nicht erreichbar",
     repair: "Neu koppeln",
     noLights: "Keine Lampen",
