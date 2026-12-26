@@ -1,6 +1,9 @@
+import type { ReactNode } from "react";
+
 import { classifyFurniture, furnitureColours, screenKindOf } from "@/features/room-view/model/furnitureModel";
-import { screenHold } from "@/features/room-view/model/screenHold";
-import { resolveRoomFootprint, resolveScreenAspect, type RoomMapConfig, STRUCTURE_KINDS, stripPoints } from "@/shared/contracts/roomMap";
+import { middleOf } from "@/features/room-view/model/screenFrame";
+import { heldFacingFoot, screenHold } from "@/features/room-view/model/screenHold";
+import { resolveRoomFootprint, resolveScreenAspect, type RoomCorner, type RoomMapConfig, screenTurn, STRUCTURE_KINDS, stripPoints } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 import { cx } from "@/shared/lib/cx";
 
@@ -17,6 +20,7 @@ export function RoomPreview({ config, className }: { config: RoomMapConfig; clas
   const models = classifyFurniture(config);
   const pad = Math.max(w, d) * 0.04;
   const tv = config.tvAnchor;
+  const hold = screenHold(config, models);
   const outline = resolveRoomFootprint(config);
   const poles = stripPoles(config);
   return (
@@ -59,14 +63,19 @@ export function RoomPreview({ config, className }: { config: RoomMapConfig; clas
         );
       })}
       {tv && (
-        <svg x={tv.x} y={tv.y} width={tv.width} height={tv.height} overflow="visible">
-          <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} hold={screenHold(config, models)} middle={tv.y + tv.height / 2} />
-        </svg>
+        <Turned about={middleOf(tv)} degrees={screenTurn(tv)}>
+          <svg x={tv.x} y={tv.y} width={tv.width} height={tv.height} overflow="visible">
+            <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} hold={hold && heldFacingFoot(hold, middleOf(tv))} middle={tv.y + tv.height / 2} />
+          </svg>
+        </Turned>
       )}
       <Openings config={config} />
     </svg>
   );
 }
+
+const Turned = ({ about, degrees, children }: { about: RoomCorner; degrees: number; children: ReactNode }) =>
+  degrees === 0 ? children : <g transform={`rotate(${degrees} ${about.x} ${about.y})`}>{children}</g>;
 
 /** What a room is known by from above: a window as one light line, its panes under a pixel apart at a card's
  *  size, and a door as its gap and swing. */

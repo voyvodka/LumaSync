@@ -399,14 +399,18 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   if (screen) {
     sort(screen.parts, TV_ANCHOR_OBJECT_ID);
     const { centre, width, height } = screen.layout;
-    pickables.push({ id: TV_ANCHOR_OBJECT_ID, kind: "tv", centre, half: [width / 2, height / 2, 0.06], angle: 0, rises: true });
+    const by = screen.turned?.by ?? 0;
+    pickables.push({ id: TV_ANCHOR_OBJECT_ID, kind: "tv", centre, half: [width / 2, height / 2, 0.06], angle: 0 - by, rises: true });
     for (const f of screen.footprints) {
-      shadows.push(contactShadow(f.hw, f.hd, f.shade, new Matrix4().makeTranslation(f.x, 0, f.z)));
+      const place = new Matrix4().makeTranslation(f.x, 0, f.z);
+      shadows.push(contactShadow(f.hw, f.hd, f.shade, screen.turned ? place.premultiply(screen.turned.place) : place));
       shadowOwners.push(TV_ANCHOR_OBJECT_ID);
     }
     const own = [screen.panel, ...(screen.rim ? [screen.rim.group, screen.rim.through] : [])];
     scene.add(...own);
-    liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(...own);
+    const lifts = liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z);
+    if (by !== 0) lifts.turn = by;
+    lifts.extras.push(...own);
   }
   // The USB strips: one behind the screen is its backlight, picked there; any other runs as a lit line
   // a centimetre wide at its height. A strip was listed in the dock and drawn nowhere.
@@ -419,7 +423,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const id = usbStripObjectId(strip.stripId);
     if (screen && strip === backlight) {
       const { centre, width, height } = screen.layout;
-      pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
+      pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0 - (screen.turned?.by ?? 0), around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
       continue;
     }
     const drawn = drawStrip(strip, config, models, undefined, options.lambert);

@@ -12,10 +12,12 @@ import {
   type ScreenKind,
   type ScreenStyle,
   screenHeightPerWidth,
+  screenTurn,
 } from "@/shared/contracts/roomMap";
 
-import { classifyFurniture, deskPartUnder, drawnTvUnit, type FurnitureModel, type MonitorModel, monitorOnDesk, offTvWall, topUnderScreen, TV_UNIT_HEIGHT, WALL_REACH } from "./furnitureModel";
+import { classifyFurniture, deskPartUnder, drawnTvUnit, type FurnitureModel, type MonitorModel, monitorOnDesk, type DrawnUnit, screenToWall, topUnderScreen, TV_UNIT_HEIGHT, WALL_REACH } from "./furnitureModel";
 import { tvMountHeight } from "./roomSpace";
+import { middleOf, pieceTurnedAbout, turnedAbout } from "./screenFrame";
 
 /** A monitor's panel stands this far in from its desk's back. */
 export const MONITOR_SETBACK = 0.14;
@@ -35,6 +37,8 @@ export interface ScreenHold {
   /** Where its middle is drawn: on the plan, and over the floor. */
   x: number;
   y: number;
+  /** Degrees off facing the room; none for one with no angle. */
+  turn?: number;
   mount: number;
   width: number;
   height: number;
@@ -43,13 +47,18 @@ export interface ScreenHold {
   /** The part of it the screen is on: a corner desk's run or wing, else the whole desk. */
   part: FurniturePlacement | null;
   /** The unit drawn for a TV with nothing under it, on the plan. */
-  unit: { x: number; y: number; width: number; depth: number } | null;
+  unit: DrawnUnit | null;
   /** The top under it, and how far over that its lower edge is. */
   support: number;
   gap: number;
-  /** From its middle to the TV wall. */
+  /** From its middle to the wall behind it: the TV wall for one with no angle, Infinity with none behind. */
   toWall: number;
 }
+
+/** What holds it as it lies from a screen that faces the plan's foot, about its own middle: what is drawn of a screen is
+ *  drawn so, and turned with it. */
+export const heldFacingFoot = (hold: ScreenHold, about = { x: hold.x, y: hold.y }): ScreenHold =>
+  hold.turn === undefined ? hold : { ...hold, ...about, part: hold.part && pieceTurnedAbout(hold.part, { x: about.x, y: about.y }, -hold.turn) };
 
 /** `plain` reads the screen as if it named no style. Null in a room with no screen. */
 export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel> = classifyFurniture(config), plain = false): ScreenHold | null {
@@ -63,7 +72,8 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
   const kind = resolveScreenKind(tv.screenKind) ?? (onDesk ? SCREEN_KINDS.MONITOR : SCREEN_KINDS.TV);
   const monitor = kind === SCREEN_KINDS.MONITOR;
   const style = plain ? SCREEN_STYLES_OF[kind][0] : resolveScreenStyle(tv.screenStyle, kind);
-  const x = tv.x + width / 2;
+  const turn = screenTurn(tv);
+  let x = tv.x + width / 2;
   let y = tv.y + tv.height / 2;
   let mount = tvMountHeight(tv, dims);
   const part = onDesk && deskPartUnder(onDesk.desk, x, y);
@@ -73,12 +83,13 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
     // with no height of its own it stands on the desk, and a set height never goes through the top.
     mount = tv.mountHeightMeters == null ? resting : Math.max(mount, lowest);
     // On the top, near its back, where a desk's monitor stands; a turned desk keeps the plan's spot.
-    if ((part.rotation ?? 0) % 180 === 0 && part.height > MONITOR_SETBACK * 2) {
+    if (turn !== 0) ({ x, y } = inFromEnds(part, { x, y }));
+    else if ((part.rotation ?? 0) % 180 === 0 && part.height > MONITOR_SETBACK * 2) {
       y = Math.min(Math.max(y, part.y + MONITOR_SETBACK), part.y + part.height - MONITOR_SETBACK);
     }
   }
   const bottom = mount - height / 2;
-  const toWall = offTvWall(y, dims.depthMeters);
+  const toWall = screenToWall(tv, { x, y }, config);
   const onWall = toWall <= WALL_REACH;
 
   // What is under it: the desk, the piece it stands over, a unit of its own, or the floor.
@@ -98,7 +109,16 @@ export function screenHold(config: RoomMapConfig, models: ReadonlyMap<string, Fu
   else if (plate && gap <= STAND_MAX) by = "plate";
   else if (monitor) by = style === SCREEN_STYLES.DISC ? "disc" : "column";
   else by = gap > 0.3 ? "column" : "feet";
-  return { kind, style, by, x, y, mount, width, height, desk: onDesk?.desk ?? null, part, unit, support, gap, toWall };
+  return { kind, style, by, x, y, ...(turn !== 0 && { turn }), mount, width, height, desk: onDesk?.desk ?? null, part, unit, support, gap, toWall };
+}
+
+/** A point on a desk's part, brought in from its back and its front as far as a monitor stands: the spot stays one while
+ *  the panel is turned on it. */
+function inFromEnds(part: FurniturePlacement, at: { x: number; y: number }): { x: number; y: number } {
+  if (part.height <= MONITOR_SETBACK * 2) return at;
+  const { x, y } = turnedAbout(middleOf(part), -(part.rotation ?? 0))(at);
+  const held = Math.min(Math.max(y, part.y + MONITOR_SETBACK), part.y + part.height - MONITOR_SETBACK);
+  return held === y ? at : turnedAbout(middleOf(part), part.rotation ?? 0)({ x, y: held });
 }
 
 /** The same for a monitor the lights do not follow, as it stands by itself: its middle at 0 and facing the plan's

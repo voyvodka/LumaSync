@@ -1,5 +1,5 @@
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
-import { type RoomMapConfig, resolveFurnitureType } from "@/shared/contracts/roomMap";
+import { type RoomMapConfig, resolveFurnitureType, screenTurn } from "@/shared/contracts/roomMap";
 
 import { roomToScene } from "./roomSpace";
 
@@ -31,7 +31,7 @@ function piecesOf(config: RoomMapConfig): MorphPiece[] {
   const tv = config.tvAnchor;
   if (tv) {
     const centre = at(tv.x, tv.y, tv.width, tv.height);
-    pieces.push({ objectId: TV_ANCHOR_OBJECT_ID, kind: "tv", x: centre.x, z: centre.z, width: tv.width, rotation: 0 });
+    pieces.push({ objectId: TV_ANCHOR_OBJECT_ID, kind: "tv", x: centre.x, z: centre.z, width: tv.width, rotation: screenTurn(tv) });
   }
   return pieces;
 }

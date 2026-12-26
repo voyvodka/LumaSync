@@ -3,6 +3,7 @@ import { baseOf, classifyFurniture, drawnTop, type FurnitureModel } from "@/feat
 import { curtainRun } from "@/features/room-view/model/curtains";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { pictureDrawn } from "@/features/room-view/model/pictureDrawn";
+import { screenReach } from "@/features/room-view/model/screenFrame";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { type RoomMapConfig, resolveRoomFootprint, resolveStripWrap, type RoomCorner, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
@@ -76,8 +77,9 @@ function takenOn(config: RoomMapConfig, models: Models, edge: number, alongX: bo
     if (near(x, y, hx, hy, before)) add(alongX ? x : y, alongX ? hx : hy, baseOf(model), baseOf(model) + drawnTop(f, model));
   }
   const screen = screenHold(config, models);
-  if (screen && near(screen.x, screen.y, screen.width / 2, 0, 0.4)) {
-    add(alongX ? screen.x : screen.y, alongX ? screen.width / 2 : 0.1, screen.mount - screen.height / 2, screen.mount + screen.height / 2);
+  const covers = screen && screenReach(screen.width, screen.turn ?? 0);
+  if (screen && covers && near(screen.x, screen.y, covers.x, covers.y, 0.4)) {
+    add(alongX ? screen.x : screen.y, Math.max(alongX ? covers.x : covers.y, 0.1), screen.mount - screen.height / 2, screen.mount + screen.height / 2);
   }
   const { widthMeters, depthMeters } = config.dimensions;
   for (const channel of config.hueChannels) {
