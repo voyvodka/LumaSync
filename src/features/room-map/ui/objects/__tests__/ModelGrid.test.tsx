@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { FURNITURE_CATALOGUE, type FurnitureVariant } from "@/shared/contracts/roomMap";
 
 import { ModelGrid } from "../ModelGrid";
+import { modelPicture } from "../pictures";
 
-const CHAIRS = FURNITURE_CATALOGUE.chair.variants.map((variant) => ({ variant, name: variant }));
+const CHAIRS = FURNITURE_CATALOGUE.chair.variants.map((value) => ({ value, name: value, picture: modelPicture("chair", value) }));
 const show = (picked?: FurnitureVariant) => {
   const onPick = vi.fn<(variant: FurnitureVariant | undefined) => void>();
-  render(<ModelGrid type="chair" models={CHAIRS} picked={picked} auto="Auto · dining" onPick={onPick} />);
+  render(<ModelGrid models={CHAIRS} picked={picked} auto="Auto · dining" onPick={onPick} />);
   return onPick;
 };
 const tile = (name: string) => screen.getByRole("button", { name });

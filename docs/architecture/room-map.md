@@ -829,7 +829,9 @@ own:
   them `made.json` keeps what each model was made of: its points, its box and its mean colour.
   `mock/__tests__/modelPictures.test.ts` fails for a model without a picture, one that went, and one whose points,
   size or colour changed since; run the script again and look at the pictures. A change that leaves all three as they
-  were is not noticed. They are files of their own, not inlined, so the card's chunk does not grow with them.
+  were is not noticed. The lamps have theirs the same way (`objects/lampPictures/`), for a Hue lamp's models and the
+  house's own: each is lit in a warm white in a small dark room, with the floor, the wall or the ceiling it belongs to,
+  since a lamp is told by its light, and one that hangs by what it hangs from. They are files of their own, not inlined, so the card's chunk does not grow with them.
 - *The 15° step sits in the box of the angle* (`angleField`'s `action`): a button apart from the number it steps
   read as another thing. A desk's and a Hue lamp's angle is under "More", so their buttons stay in the row, and a group and a
   TV that hangs have no angle to sit in.
@@ -1038,7 +1040,7 @@ name here.
 
 **View has its lights in a list beside the room, not in a row under it.** The row held six of twenty lights and said
 nothing of the rest. "Lights", at the dock's left end where Edit has "Objects", opens `RoomLightsPanel`: a chunk of its
-own, read as the button is reached, 272 px wide from the face switch down to the dock, shut at every start and kept as
+own, read as the button is reached, 272 px wide from the face switch down, to the dock at most, shut at every start and kept as
 it was left for the session.
 
 - *It is no popover.* A press in the room picks a light, and must leave the list open. The room moves into the part
@@ -1053,8 +1055,10 @@ it was left for the session.
   keys are on rings its light (`hintedId`), the strip behind the screen through the screen.
 - *Under the list* is what is done to the one picked: its switch, Blink and, of a Hue lamp, "Set on screen"
   (`useLampOnScreen`; `ui-and-shell.md`, "Set on the screen"), which the dock's card then leaves out. A
-  Hue lamp's switch is all of Hue's and says so. The place is as tall with nothing picked, so no row moves under a
-  second press. In a window under 1000 px wide or 720 high the two take turns in one place, and ‹ leads back.
+  Hue lamp's switch is all of Hue's and says so. The panel hangs from the top and gives way at its foot: the place is
+  as tall with nothing picked, and a white, which is 104 px shorter than the wheel, leaves the list as long as that
+  does. So neither a row nor "Colour | White" moves under a second press, and nothing keeps a hole for the wheel. In a
+  window under 1000 px wide or 720 high the two take turns in one place, and ‹ leads back.
 - *Its colour* is there too, under Solid (`useLightPaint`, `model/lightColours.ts`, `contracts-and-state.md` for how it
   is kept). With nothing picked the wheel is everybody's, the one of the Lights page, and takes back what single lights
   had. With lights picked it is theirs alone, and "Brightness" is a share beside everybody's: a warm white has no darker

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// The pictures of the furniture models a picker shows, drawn from the 3D models themselves.
+// The pictures of the furniture models and the lamps a picker shows, drawn from the 3D models themselves.
 //
 //   node scripts/build/model-pictures.mjs           draw them all in a browser of its own (Windows)
 //   node scripts/build/model-pictures.mjs --open    say the address instead, to open in any browser
 //
 // Beside them `made.json` says what each model was made of, which mock/__tests__/modelPictures.test.ts holds to the
 // models of now. docs/architecture/room-map.md, "The models are picked by their pictures".
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,7 @@ import { createServer } from "vite";
 import { startBrowser } from "../perf/lib/browser.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const PICTURES = join(ROOT, "src/features/room-map/ui/objects/modelPictures");
+const OBJECTS = join(ROOT, "src/features/room-map/ui/objects");
 const PAGE = `<!doctype html><title>Drawing</title><script type="module" src="/mock/modelPictures/draw.ts"></script>`;
 const WAIT_MS = 120_000;
 
@@ -47,18 +47,22 @@ const browser = process.argv.includes("--open") ? null : startBrowser(work, ["--
 if (!browser) console.log(`Open ${address}`);
 try {
   const late = new Promise((_, reject) => setTimeout(() => reject(new Error("the page sent no pictures")), WAIT_MS).unref());
-  const { pictures, shapes } = await Promise.race([made, late]);
+  const sets = Object.entries(await Promise.race([made, late]));
   // A browser that writes no WebP hands over a PNG instead, without a word.
-  for (const [name, picture] of Object.entries(pictures)) if (!picture.startsWith("data:image/webp")) throw new Error(`${name} came as ${picture.slice(0, 24)}`);
-  for (const file of readdirSync(PICTURES)) if (file.endsWith(".webp") && !(file.slice(0, -5) in pictures)) rmSync(join(PICTURES, file));
-  let bytes = 0;
-  for (const [name, picture] of Object.entries(pictures)) {
-    const data = Buffer.from(picture.split(",")[1], "base64");
-    bytes += data.length;
-    writeFileSync(join(PICTURES, `${name}.webp`), data);
+  for (const [name, picture] of sets.flatMap(([, { pictures }]) => Object.entries(pictures))) if (!picture.startsWith("data:image/webp")) throw new Error(`${name} came as ${picture.slice(0, 24)}`);
+  for (const [set, { pictures, shapes }] of sets) {
+    const folder = join(OBJECTS, set);
+    mkdirSync(folder, { recursive: true });
+    for (const file of readdirSync(folder)) if (file.endsWith(".webp") && !(file.slice(0, -5) in pictures)) rmSync(join(folder, file));
+    let bytes = 0;
+    for (const [name, picture] of Object.entries(pictures)) {
+      const data = Buffer.from(picture.split(",")[1], "base64");
+      bytes += data.length;
+      writeFileSync(join(folder, `${name}.webp`), data);
+    }
+    writeFileSync(join(folder, "made.json"), `{\n${Object.entries(shapes).map(([name, shape]) => `  ${JSON.stringify(name)}: ${JSON.stringify(shape)}`).join(",\n")}\n}\n`);
+    console.log(`${set}: ${Object.keys(pictures).length} pictures, ${(bytes / 1024).toFixed(1)} kB`);
   }
-  writeFileSync(join(PICTURES, "made.json"), `{\n${Object.entries(shapes).map(([name, shape]) => `  ${JSON.stringify(name)}: ${JSON.stringify(shape)}`).join(",\n")}\n}\n`);
-  console.log(`${Object.keys(pictures).length} pictures, ${(bytes / 1024).toFixed(1)} kB`);
 } finally {
   browser?.end();
   await server.close();

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LightStructure, RoomStructure } from "@/shared/contracts/roomMap";
@@ -33,6 +33,19 @@ describe("DecorLightCard", () => {
       vi.advanceTimersByTime(200);
     });
     expect(actions.onDriveDecorWithHue).toHaveBeenCalledWith("dining", 2);
+  });
+
+  it("is another lamp by the picture of that one", () => {
+    const { actions } = show();
+    fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.modelLabel: / }));
+    const grid = within(screen.getByTestId("model-grid"));
+    expect(grid.getByRole("button", { pressed: true })).toHaveAccessibleName("roomMap:view.family.pendant");
+    for (const tile of grid.getAllByRole("button")) expect(tile.querySelector("img")?.getAttribute("src")).toContain("lampPictures/");
+    fireEvent.click(grid.getByRole("button", { name: "roomMap:view.family.ceiling" }));
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(actions.onUpdateDecorLight).toHaveBeenCalledWith("dining", { fixture: "ceiling" });
   });
 
   it("offers no locked Hue light, and says so when none is free", () => {

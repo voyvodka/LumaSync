@@ -89,7 +89,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
       none: "Kein Licht mit diesem Namen",
       onOf: "{{on}} von {{total}} Lichtern an · {{percent}} %",
       ownColour: "in eigener Farbe",
-      likeTheOthers: "Wie die anderen",
+      likeTheOthers: "An die anderen angleichen",
       colourElsewhere: "{{mode}} läuft. Die Farben zeigt „Farbe“.",
       colourWhileOff: "Die Lichter sind aus. Die Farben zeigt „Farbe“.",
       toSolid: "Zu „Farbe“",

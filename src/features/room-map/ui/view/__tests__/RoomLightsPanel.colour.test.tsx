@@ -14,6 +14,7 @@ import { LAYOUT, lightsNow, stripRow } from "@/test/lights";
 import type { ListedLight } from "../../../model/lightList";
 import { lightNow } from "../../dock/__tests__/renderCard";
 import { LightBar } from "../LightBar";
+import { WHITE_LESS_PX } from "../LightPaintControls";
 import { RoomLightsPanel } from "../RoomLightsPanel";
 import { useLightPaint } from "../useLightPaint";
 
@@ -124,6 +125,19 @@ describe("the colour under the list", () => {
     recent("#0000FF");
     expect(sent).toEqual([{ kind: "solid", solid: { r: 0, g: 0, b: 255, brightness: 0.8, painted: {} } }]);
     expect(screen.queryByRole("img", { name: "roomMap:view.list.ownColour" })).toBeNull();
+  });
+
+  // The press moved from under the pointer, or a white kept the wheel's place as a hole.
+  it("gives way at the panel's foot for a white, by what the wheel is taller", () => {
+    open({ kind: "solid", solid: SOLID });
+    const panel = screen.getByTestId("room-lights-panel");
+    const less = () => Number(/100% - (\d+)px/.exec(panel.style.maxHeight)![1]);
+    const [top, wheel] = [panel.style.top, less()];
+    expect(panel.style.bottom).toBe("");
+    press("list-tone-white");
+    expect([panel.style.top, less() - wheel]).toEqual([top, WHITE_LESS_PX]);
+    press("list-tone-colour");
+    expect(less()).toBe(wheel);
   });
 
   it("gives the colours before back while nothing else has come, at the brightness of now", () => {

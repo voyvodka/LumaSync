@@ -34,6 +34,7 @@ import type { CardSource } from "../dock/DockCard";
 import { TonePicker } from "../dock/DockSwatches";
 import { FurnitureGlyph } from "./FurnitureGlyph";
 import { ModelGrid, modelGridWidth } from "./ModelGrid";
+import { modelPicture } from "./pictures";
 import { useDeskFields } from "./useDeskFields";
 
 const AUTO = "auto";
@@ -119,8 +120,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             ],
             panel: (pick) => (
               <ModelGrid
-                type={type}
-                models={models.map((v) => ({ variant: v, name: t(`roomMap:furniture.variant.${v}`) }))}
+                models={models.map((v) => ({ value: v, name: t(`roomMap:furniture.variant.${v}`), picture: modelPicture(type, v) }))}
                 picked={variant}
                 auto={t("roomMap:inspector.modelAuto", { model: autoName })}
                 onPick={(next) => pick(next ?? AUTO)}

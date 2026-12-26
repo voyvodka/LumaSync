@@ -37,7 +37,7 @@
     align-items: flex-start;
     padding: 9px 10px;
   }
-  .picture { flex: none; width: 72px; height: 49px; object-fit: contain; }
+  .picture { flex: none; width: 72px; height: 49px; border-radius: 5px; object-fit: contain; }
 
   :global(:root[data-reduced-motion]) .tile { transition: none; }
 
