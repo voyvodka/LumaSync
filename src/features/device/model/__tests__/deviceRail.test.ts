@@ -39,7 +39,7 @@ describe("deviceRailEntries", () => {
   it("has a row per saved strip, numbered among its kind, and none for a port that is one of them", () => {
     const lights = [stripRow("lit", { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }), stripRow("lit", { id: "c", brand: "wled", address: "10.0.0.9" }), hueRow()];
     // What is on the network comes and goes with the search of the add page, and stands there alone.
-    const found = [foundUsb("COM3", { lightId: "a" }), foundUsb("COM4", { lightId: "b" }), foundUsb("COM5"), foundWled("10.0.0.7")];
+    const found = [foundUsb("COM3", { lightId: "a" }), foundUsb("COM4", { lightId: "b" }), foundUsb("COM5"), foundWled("10.0.0.7"), foundWled("10.0.0.8", { brands: ["yeelight"] })];
     const entries = deviceRailEntries({ lights, found, hue: hue([], "b1") });
     expect(entries.map(({ id }) => id)).toEqual(["strip:a", "strip:b", "strip:c", "add", "hue", "port:usb:COM5"]);
     expect(entries.flatMap((entry) => (entry.kind === "strip" ? [entry.ordinal] : []))).toEqual([1, 2, null]);

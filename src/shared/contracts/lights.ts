@@ -22,7 +22,9 @@ export const LIGHTS_COMMANDS = {
    *  30 s after the last time, and when the main window hides or reloads. USB devices are listed without it. */
   START_LIGHT_SEARCH: "start_light_search",
   STOP_LIGHT_SEARCH: "stop_light_search",
-  /** Ask the one address the user typed. What answers joins `found`. */
+  /** Ask the one address the user typed, and nobody else. With no `brand` every offered one that answers is asked,
+   *  and the first that does has it. What answers joins `found`. A brand that never answers has to be named, with
+   *  what it cannot say (`settings`), and joins as it was typed. */
   FIND_LIGHT_AT: "find_light_at",
   /** Make a found device a light of its own, switched on. The others keep their rows; what cannot run
    *  beside it is switched off. */
@@ -79,7 +81,7 @@ export interface LightBrandInfo {
    *  its address. */
   way: "found" | "setting" | "button" | "cable" | "address";
   /** What it cannot say of itself, or says wrongly. */
-  asks: ("zones" | "universe" | "variant" | "blend")[];
+  asks: (keyof LightSettings)[];
   hardware: (keyof LightHardware)[];
   /** A typed address can be asked for it, or is taken as typed. */
   byAddress: boolean;
@@ -90,8 +92,17 @@ export interface LightBrandInfo {
 /** The two framings of a USB strip. */
 export type UsbLightBrand = typeof LIGHT_BRAND.LUMASYNC | typeof LIGHT_BRAND.ADALIGHT;
 
-/** The brands a typed address can be asked for. */
-export type NetworkLightBrand = typeof LIGHT_BRAND.WLED;
+/** What a light cannot say of itself, or says wrongly. Which of these a brand takes is in its `asks`. */
+export interface LightSettings {
+  /** How many it has, one by one or in groups. */
+  zones?: number;
+  /** The first DMX universe. */
+  universe?: number;
+  /** The older of a device's two protocols. */
+  variant?: "drgb";
+  /** It shows colours between its zones. */
+  blend?: boolean;
+}
 
 export const LIGHT_STATE = {
   /** Switched off, or let go of for this session, and nothing is sent to it. */
@@ -194,9 +205,11 @@ export interface FoundLight {
   /** What it can be. Two brands share a USB adapter, and nothing opens a port to find out before it is added. */
   brands: LightBrand[];
   deviceName: string | null;
+  /** What the device says it is. WLED and USB adapters say none. */
+  model: string | null;
   /** The port or the IP address. */
   address: string;
-  /** How many LEDs it says it has. WLED alone says so. */
+  /** How many LEDs it says it has, or the user said with its address. */
   deviceZones: number | null;
   /** The light this is already, switched on or not. */
   lightId: LightId | null;
@@ -223,7 +236,7 @@ export interface LightsSnapshot {
    *  for its state. */
   lights: LightRow[];
   /** USB devices whenever they are plugged in; network ones, a typed address among them, until the search
-   *  ends. */
+   *  ends. Of the network 64 at most, the first that came. */
   found: FoundLight[];
   search: LightSearchState;
   /** The brands a light can be added of. */
@@ -256,6 +269,8 @@ export const FIND_LIGHT_STATUS = {
   NO_ANSWER: "LIGHT_NO_ANSWER",
   /** Something answered, and it is not this brand. */
   OTHER_DEVICE: "LIGHT_OTHER_DEVICE",
+  /** The named brand never answers, so the user has to say this too: `details` is `zones` or `universe`. */
+  NEEDS_SETTING: "LIGHT_NEEDS_SETTING",
 } as const;
 
 export const ADD_LIGHT_STATUS = {

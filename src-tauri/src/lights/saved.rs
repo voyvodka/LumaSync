@@ -7,8 +7,8 @@ use std::net::Ipv4Addr;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use super::brand_rows::{self, BrandRow};
-use super::wire::{LightHardware, HUE_LIGHT_ID};
+use super::brand_rows::{self, BrandRow, SavedBrand, Seen};
+use super::wire::{LightBrand, LightHardware, HUE_LIGHT_ID};
 use crate::commands::hue::hue_config::has_pairing;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_calibration::LedCalibrationConfig;
@@ -71,6 +71,39 @@ pub(super) struct Saved {
     pub strips: Vec<Strip>,
     pub brands: Vec<BrandRow>,
     pub hue: Option<Hue>,
+}
+
+impl Saved {
+    /// The brand lights this build can add one of. It drives no other, and what is on such a light's address
+    /// may be a light of its own here.
+    pub(super) fn offered_rows<'a>(
+        &'a self,
+        offered: &'a [LightBrand],
+    ) -> impl Iterator<Item = &'a BrandRow> + Clone {
+        self.brands.iter().filter(move |row| match row.brand {
+            SavedBrand::Known(brand) => offered.contains(&brand),
+            SavedBrand::Unknown(_) => false,
+        })
+    }
+
+    /// The light that is on this device already, in whichever list.
+    pub(super) fn light_on(&self, seen: &Seen, offered: &[LightBrand]) -> Option<String> {
+        let device = match address(&seen.address) {
+            Some(_) => Device::Wled {
+                ip: seen.address.clone(),
+                zones: None,
+            },
+            None => Device::Serial(seen.address.clone()),
+        };
+        let strip = self
+            .strips
+            .iter()
+            .find(|strip| strip.device.is_same(&device));
+        let row = || self.offered_rows(offered).find(|row| row.is_on(seen));
+        strip
+            .map(|strip| strip.id.clone())
+            .or_else(|| row().map(|row| row.id.clone()))
+    }
 }
 
 fn known<T: DeserializeOwned>(value: Option<&Value>) -> Option<T> {

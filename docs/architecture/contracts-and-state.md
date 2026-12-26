@@ -454,7 +454,7 @@ push that tells the window of the health has the list looked at. Solid has no wo
 colour that fails is only logged: a strip lost under it reads `lit` until its port is seen to go.
 
 **A light is added from what was found.** The list carries `found` beside its rows: every USB adapter of the
-allowlist that is plugged in, and what answered on the network, a typed address among it (`find_light_at`),
+allowlist that is plugged in, or that an offered brand has, and what answered on the network, a typed address among it (`find_light_at`),
 until the search ends. `add_light` makes a found device a light of its own and `replace_light` gives it to one
 that is there; both take its `foundId` and nothing else about the device, so a window cannot name a port or
 an address that Rust did not list. No port is opened to find out what is on it, which is why a USB device
@@ -481,6 +481,22 @@ comes with two `brands`: which of them it is shows when it is added.
   The page that asks stays mounted in the tray, so it asks only while the window is on screen, and at once when it
   is again (`useLightSearch`).
   A typed address is asked only inside the local network, by the rule a Hue Bridge goes by.
+- *Other brands are asked in the same search* (`ask_the_others`, over `Finder`, `light-host.md`): each offered brand that
+  answers a question gets it at once, a second later in case the first was lost, and then every five seconds. The end
+  of the search drops the `Searching`, and the sockets with it. **While no such brand is offered nothing is made and
+  nothing is sent.** Everything that asks goes by `offers`, and a test runs the search and a typed address over the
+  brands the crate offers and holds that no other is asked. A light answers every round, so an answer is news only
+  where it says something else, and one that comes for a search that is over is dropped by its turn.
+- *Sixty-four rows* of the network are kept, the first that came: anybody on it can answer for lights without end. What
+  the user typed joins all the same.
+- *A typed address* is asked alone, never a group. With no brand named WLED and every other brand that is asked are
+  asked beside each other, and the first in the crate's order has it. One that never answers (DDP, sACN) has to be
+  named: it is taken as typed, without a packet, and `LIGHT_NEEDS_SETTING` says what the user still has to say.
+- *Whether it is a light already* (`Saved::light_on`) goes over both lists. What a device calls itself, or its USB serial
+  number, counts before its address, which another one can have by now. A serial number that many boards share tells
+  nothing. A brand light this build does not offer is left out: what is at its address may be a light of its own here.
+- *A port has every brand its ids can mean,* the two framings of a strip first. No light can be made of another brand
+  yet, so adding one is `LIGHT_NOT_OPENED`.
 - *An older file* whose saved outputs name nothing it could light has its strip on (`strips_chosen`). The first
   write of a list would turn that into a choice against it, so `edit_rows` writes the outputs down with it.
 - *On the window's side* `device/state/addLight.ts` turns each answer into the light to open or one line to say.

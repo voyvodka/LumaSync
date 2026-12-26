@@ -14,7 +14,7 @@ use super::search::{self, ask_device, Asked, Candidate};
 use super::standing::port_trouble;
 use super::switch::{edit_rows, switch_lights, LightChoice, Switched};
 use super::wire::{
-    FindLightResult, LightDeviceResult, LightReason, LightState, LightsSnapshot, NetworkLightBrand,
+    FindLightResult, LightDeviceResult, LightReason, LightSettings, LightState, LightsSnapshot,
     UsbLightBrand, HUE_LIGHT_ID,
 };
 use crate::commands::device_connection::open_for_a_new_light;
@@ -56,6 +56,8 @@ pub(super) enum Find {
     AddressInvalid,
     NoAnswer(Option<String>),
     OtherDevice(Option<String>),
+    /// What the user has to say of it, since it cannot.
+    NeedsSetting(&'static str),
 }
 
 impl Find {
@@ -80,6 +82,11 @@ impl Find {
                 "LIGHT_OTHER_DEVICE",
                 "What answered is no light of this brand.",
                 details,
+            ),
+            Self::NeedsSetting(setting) => find_status(
+                "LIGHT_NEEDS_SETTING",
+                "Such a light cannot say this of itself.",
+                Some(setting.to_string()),
             ),
         };
         FindLightResult {
@@ -213,21 +220,23 @@ pub async fn stop_light_search<R: Runtime>(app: AppHandle<R>) -> LightsSnapshot 
     snapshot(&app)
 }
 
-/// Asks one address. What answers joins what was found.
+/// Asks one address, and nobody else. What answers joins what was found, and so does a light of a named
+/// brand that never answers. With no brand named the first of them that answers has it.
 #[tauri::command]
 pub async fn find_light_at<R: Runtime>(
     app: AppHandle<R>,
-    brand: NetworkLightBrand,
     address: String,
+    brand: Option<String>,
+    settings: Option<LightSettings>,
 ) -> FindLightResult {
-    let asked = match brand {
-        NetworkLightBrand::Wled => search::ask(&app, &address).await,
-    };
+    let settings = settings.unwrap_or_default();
+    let asked = search::ask(&app, &address, brand.as_deref(), settings).await;
     let find = match asked {
         Asked::Found(id) => Find::Found(id),
         Asked::Invalid => Find::AddressInvalid,
-        Asked::NoAnswer(code) => Find::NoAnswer(Some(code)),
+        Asked::NoAnswer(code) => Find::NoAnswer(code),
         Asked::NoWled(code) => Find::OtherDevice(Some(code)),
+        Asked::Needs(setting) => Find::NeedsSetting(setting),
     };
     find.answer(snapshot(&app))
 }
@@ -288,6 +297,11 @@ async fn open<R: Runtime>(
     match candidate {
         Candidate::Port(port) => open_port(app, port, brand).await,
         Candidate::Wled(device) => open_wled(app, device.ip.clone()).await,
+        // It is found, and no light can be made of it yet.
+        Candidate::Other => Err(NotOpened::Because(
+            LightReason::NotOffered,
+            "no light of this brand can be added yet".to_string(),
+        )),
     }
 }
 
@@ -365,13 +379,6 @@ async fn open_wled<R: Runtime>(app: &AppHandle<R>, ip: String) -> Result<Opened,
     })
 }
 
-/// The light that is on `device` already.
-fn light_on(lights: &Saved, device: &Device) -> Option<String> {
-    let mut strips = lights.strips.iter();
-    let strip = strips.find(|strip| strip.device.is_same(device));
-    strip.map(|strip| strip.id.clone())
-}
-
 fn is_full(lights: &Saved) -> bool {
     let strips_and_hue = lights.strips.len() + usize::from(lights.hue.is_some());
     strips_and_hue + lights.brands.len() >= MOST_LIGHTS
@@ -426,11 +433,11 @@ async fn add_with<R: Runtime>(
     brand: Option<UsbLightBrand>,
 ) -> Add {
     let (saved, local) = strips_now(app);
-    let Some(candidate) = search::candidate(app, &local, found_id) else {
+    let Some((candidate, seen)) = search::candidate(app, &local, found_id) else {
         return Add::Gone;
     };
-    let device = candidate.device();
-    if let Some(id) = light_on(&saved, &device) {
+    let offered = search::offers(app);
+    if let Some(id) = saved.light_on(&seen, &offered) {
         return Add::AlreadyAdded(id);
     }
     if is_full(&saved) {
@@ -448,7 +455,7 @@ async fn add_with<R: Runtime>(
     let saved = save(app, move |state| {
         // The open takes seconds, in which another window can have added it.
         let lights = saved::read(state);
-        if let Some(id) = light_on(&lights, &device) {
+        if let Some(id) = lights.light_on(&seen, &offered) {
             return Err((Add::AlreadyAdded(id), Switched::default()));
         }
         if is_full(&lights) {
@@ -535,11 +542,11 @@ async fn replace_with<R: Runtime>(
         Some(strip) if matches!(strip.device, Device::Unknown(_)) => return Replace::Unsupported,
         Some(_) => {}
     }
-    let Some(candidate) = search::candidate(app, &local, found_id) else {
+    let Some((candidate, seen)) = search::candidate(app, &local, found_id) else {
         return Replace::Gone;
     };
-    let device = candidate.device();
-    if let Some(id) = light_on(&saved, &device) {
+    let offered = search::offers(app);
+    if let Some(id) = saved.light_on(&seen, &offered) {
         return Replace::AlreadyAdded(id);
     }
     let opened = match open(app, &candidate, brand).await {
@@ -550,7 +557,7 @@ async fn replace_with<R: Runtime>(
     let (transport, profile) = (opened.transport.clone(), opened.profile);
     let of = id.to_string();
     let saved = save(app, move |state| {
-        if let Some(id) = light_on(&saved::read(state), &device) {
+        if let Some(id) = saved::read(state).light_on(&seen, &offered) {
             return Err((Replace::AlreadyAdded(id), None));
         }
         match move_in(state, &of, transport, profile) {
@@ -656,6 +663,11 @@ mod tests {
             (Find::AddressInvalid, "LIGHT_ADDRESS_INVALID", json!(null)),
             (Find::NoAnswer(None), "LIGHT_NO_ANSWER", json!(null)),
             (Find::OtherDevice(None), "LIGHT_OTHER_DEVICE", json!(null)),
+            (
+                Find::NeedsSetting("zones"),
+                "LIGHT_NEEDS_SETTING",
+                json!(null),
+            ),
         ] {
             let answer = json!(find.answer(empty()));
             assert_eq!(answer["status"]["code"], code);
@@ -760,6 +772,7 @@ mod tests {
             found_id: "usb:COM11".into(),
             brands: vec![LightBrand::LUMASYNC, LightBrand::ADALIGHT],
             device_name: Some("USB2.0-Serial".into()),
+            model: None,
             address: "COM11".into(),
             device_zones: None,
             light_id: None,
@@ -769,12 +782,23 @@ mod tests {
             found_id: "wled:192.168.1.42".into(),
             brands: vec![LightBrand::WLED],
             device_name: Some("Desk Lamp".into()),
+            model: None,
             address: "192.168.1.42".into(),
             device_zones: Some(120),
             light_id: Some("panel".into()),
             maybe_light_id: None,
         };
-        assert_eq!(json!([usb, wled]), fixture["found"]);
+        let lamp = FoundLight {
+            found_id: "yeelight:192.168.1.43".into(),
+            brands: vec![LightBrand::named("yeelight").unwrap()],
+            device_name: Some("Bedside".into()),
+            model: Some("color4".into()),
+            address: "192.168.1.43".into(),
+            device_zones: None,
+            light_id: None,
+            maybe_light_id: None,
+        };
+        assert_eq!(json!([usb, wled, lamp]), fixture["found"]);
         let states = [
             LightSearchState::Idle,
             LightSearchState::Searching,

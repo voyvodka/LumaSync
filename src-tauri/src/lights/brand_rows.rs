@@ -5,8 +5,9 @@
 
 use serde_json::{json, Map, Value};
 
-use super::saved::trimmed;
+use super::saved::{address, trimmed};
 use super::wire::{LightBrand, HUE_LIGHT_ID};
+use crate::commands::local_outputs::UsbPort;
 use crate::commands::shell_state::{LIGHTS_KEY, LIGHTS_UNREAD_KEY};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +23,66 @@ pub(super) struct BrandRow {
     pub brand: SavedBrand,
     pub name: Option<String>,
     pub address: Option<String>,
+    /// What the device called itself, in lower case.
+    pub identity: Option<String>,
+    pub usb: Option<UsbPort>,
+}
+
+/// A device that is there, by what tells it from another.
+#[derive(Clone, Debug)]
+pub(super) struct Seen {
+    /// The brand it answered for; none for what is on a cable, which is not asked.
+    pub brand: Option<LightBrand>,
+    pub address: String,
+    pub identity: Option<String>,
+    pub usb: Option<UsbPort>,
+}
+
+impl BrandRow {
+    pub(super) fn is_of(&self, brand: LightBrand) -> bool {
+        self.brand == SavedBrand::Known(brand)
+    }
+
+    /// It is this very device. A name of its own counts before the address it has, which others get after it.
+    pub(super) fn is_on(&self, seen: &Seen) -> bool {
+        let serials = (serial_of(&self.usb), serial_of(&seen.usb));
+        if let (Some(own), other) = serials {
+            return Some(own) == other && ids_of(&self.usb) == ids_of(&seen.usb);
+        }
+        if seen.brand.is_some_and(|brand| self.is_of(brand)) {
+            if let (Some(own), Some(other)) = (&self.identity, &seen.identity) {
+                return own == other;
+            }
+        }
+        let here = self.address.as_deref();
+        let same_ids = self.usb.is_none() || ids_of(&self.usb) == ids_of(&seen.usb);
+        let is_named = here == Some(seen.address.as_str());
+        let is_reached = here
+            .and_then(address)
+            .is_some_and(|ip| Some(ip) == address(&seen.address));
+        same_ids && (is_named || is_reached)
+    }
+}
+
+fn ids_of(usb: &Option<UsbPort>) -> Option<(u16, u16)> {
+    usb.as_ref().map(|usb| (usb.vid, usb.pid))
+}
+
+/// Many boards carry the serial number their maker's example had, which tells nothing.
+fn serial_of(usb: &Option<UsbPort>) -> Option<&str> {
+    let serial = usb.as_ref()?.serial.as_deref()?.trim();
+    let first = serial.chars().next()?;
+    let tells = serial.chars().count() >= 6 && serial.chars().any(|c| c != first);
+    tells.then_some(serial)
+}
+
+fn usb(value: &Value) -> Option<UsbPort> {
+    let id = |field: &str| u16::try_from(value[field].as_u64()?).ok();
+    Some(UsbPort {
+        vid: id("vid")?,
+        pid: id("pid")?,
+        serial: trimmed(&value["serial"]).map(str::to_string),
+    })
 }
 
 /// A row without an id of its own is kept in the file and not listed: nothing could name it.
@@ -39,6 +100,8 @@ pub(super) fn read(state: &Map<String, Value>, is_taken: impl Fn(&str) -> bool) 
                 brand: brand(&row["brand"]),
                 name: trimmed(&row["name"]).map(str::to_string),
                 address: trimmed(&row["address"]).map(str::to_string),
+                identity: trimmed(&row["identity"]).map(str::to_lowercase),
+                usb: usb(&row["usb"]),
             });
         }
     }

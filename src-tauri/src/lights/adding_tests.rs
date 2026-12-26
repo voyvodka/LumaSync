@@ -37,7 +37,6 @@ use crate::commands::port_gate::PortHold;
 use crate::commands::room_feed;
 use crate::commands::shell_state::ShellStateStore;
 use crate::commands::wled_discovery::WledDeviceInfo;
-use crate::lights::wire::NetworkLightBrand;
 use crate::models::led_strips::StripTransport;
 use crate::test_wait::{wait_until, FAR_OFF};
 
@@ -458,8 +457,8 @@ fn shelf_answers(rig: &Rig) {
 }
 
 fn find_shelf(rig: &Rig) -> String {
-    let brand = NetworkLightBrand::Wled;
-    let found = block_on(find_light_at(rig.handle(), brand, SHELF.to_string()));
+    let brand = Some("wled".to_string());
+    let found = block_on(find_light_at(rig.handle(), SHELF.to_string(), brand, None));
     found.found_id.expect("it answers")
 }
 

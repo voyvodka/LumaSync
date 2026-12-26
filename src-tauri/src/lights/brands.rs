@@ -4,7 +4,11 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use ::lights::driver::{Card, Seek, Wire};
+use ::lights::drivers::BRANDS;
 use serde::{Deserialize, Serialize};
+
+use crate::commands::local_outputs::ListedPort;
 
 const BRANDS_JSON: &str = include_str!("../../../src/shared/contracts/lightBrands.json");
 
@@ -15,10 +19,11 @@ static TABLE: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(|| {
 #[derive(Deserialize)]
 struct Entry {
     label: String,
+    asks: Vec<String>,
 }
 
 /// `LightBrand`, by its name in the table. All but Hue have that name in the driver crate too.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(transparent)]
 pub struct LightBrand(&'static str);
 
@@ -38,9 +43,52 @@ impl LightBrand {
         TABLE.get(self.0).map_or(self.0, |entry| &entry.label)
     }
 
-    /// Those a light can be added of. Hue has no driver in the crate and is always one.
+    pub fn name(self) -> &'static str {
+        self.0
+    }
+
+    /// `None` for Hue, which has no driver in the crate.
+    fn card(self) -> Option<&'static Card> {
+        let brand = BRANDS.iter().find(|brand| brand.card.brand == self.0)?;
+        Some(&brand.card)
+    }
+
+    /// The user has to say this of a light of the brand.
+    pub(super) fn asks_for(self, setting: &str) -> bool {
+        let entry = TABLE.get(self.0);
+        entry.is_some_and(|entry| entry.asks.iter().any(|asks| asks == setting))
+    }
+
+    /// One question reaches every light of it, or the one at an address.
+    pub(super) fn is_asked(self) -> bool {
+        self.card()
+            .is_some_and(|card| matches!(card.seek, Seek::Ask { .. }))
+    }
+
+    /// It is on the network and says nothing to anybody, so it is taken as the user types it.
+    pub(super) fn is_mute(self) -> bool {
+        self.card()
+            .is_some_and(|card| !card.answers && matches!(card.wire, Wire::Udp { .. }))
+    }
+
+    /// A board or a kit of this brand can be behind such a port.
+    pub(super) fn can_be_on(self, port: &ListedPort) -> bool {
+        let Some(Seek::Serial(ids)) = self.card().map(|card| card.seek) else {
+            return false;
+        };
+        let Some(usb) = &port.usb else {
+            return false;
+        };
+        ids.iter().any(|id| {
+            let has_name = |name| port.product.as_deref() == Some(name);
+            (id.vid, id.pid) == (usb.vid, usb.pid) && id.product.is_none_or(has_name)
+        })
+    }
+
+    /// Those a light can be added of, in the order of the crate, which is the order in which they are asked.
+    /// Hue has no driver there and is always one.
     pub(super) fn offered() -> Vec<Self> {
-        let of_the_crate = ::lights::drivers::BRANDS.iter();
+        let of_the_crate = BRANDS.iter();
         of_the_crate
             .filter(|brand| brand.enabled)
             .filter_map(|brand| Self::named(brand.card.brand))
@@ -53,8 +101,6 @@ impl LightBrand {
 mod tests {
     use std::collections::BTreeSet;
 
-    use ::lights::driver::{Seek, Wire};
-    use ::lights::drivers::BRANDS;
     use serde_json::{json, Value};
 
     use super::*;

@@ -1,6 +1,7 @@
 import { bridgeDisplayName } from "@/features/hue/model/bridgeIdentity";
 import type { HueBridgeSummary } from "@/shared/contracts/hue";
 import { ordinalsOf } from "@/features/lights/model/lights";
+import lightBrands from "@/shared/contracts/lightBrands.json";
 import { LIGHT_BRAND, type FoundLight, type LightRow } from "@/shared/contracts/lights";
 import type { DeviceCategory } from "./deviceCategories";
 
@@ -73,7 +74,7 @@ export function deviceRailEntries(input: DeviceRailInput): DeviceRailEntry[] {
 
 /** On a cable rather than on the network. */
 export function isUsbFound({ brands }: Pick<FoundLight, "brands">): boolean {
-  return !brands.includes(LIGHT_BRAND.WLED);
+  return brands.every((brand) => lightBrands[brand].by !== "network");
 }
 
 /** The last path segment of a port, for a strip whose controller reports no product name. */

@@ -20,11 +20,12 @@ pub enum UsbLightBrand {
     Adalight,
 }
 
-/// The brands a typed address can be asked for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum NetworkLightBrand {
-    Wled,
+/// `LightSettings`, as far as a light has to have them before it is there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightSettings {
+    pub zones: Option<u16>,
+    pub universe: Option<u16>,
 }
 
 /// `LIGHT_STATE`.
@@ -104,6 +105,8 @@ pub struct FoundLight {
     pub found_id: String,
     pub brands: Vec<LightBrand>,
     pub device_name: Option<String>,
+    /// As the device says it.
+    pub model: Option<String>,
     pub address: String,
     pub device_zones: Option<u32>,
     pub light_id: Option<String>,

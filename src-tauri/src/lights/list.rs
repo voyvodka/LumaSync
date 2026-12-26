@@ -7,8 +7,9 @@ use log::warn;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::brand_rows::{BrandRow, SavedBrand};
+use super::host::Sockets;
 use super::saved::{self, address, Device, Hue, Saved, Strip};
-use super::search::Search;
+use super::search::{offers, Search};
 use super::standing::{of_brand_row, of_hue, of_strip, Answered, HueFacts, Standing, StripFacts};
 use super::wire::{LightBrand, LightHardware, LightRow, LightState, LightsSnapshot, HUE_LIGHT_ID};
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
@@ -127,6 +128,8 @@ pub struct LightsState {
     lighting: Mutex<Lighting>,
     /// Taken under `held`, and never the other way round.
     pub(super) search: Mutex<Search>,
+    /// The ones every brand's lights are reached by, too: a port they answer to is bound once.
+    pub(super) sockets: Sockets,
     /// Held from a count to its publish, so an older one is never published last.
     counting: Mutex<()>,
 }
@@ -327,17 +330,18 @@ fn announce<R: Runtime>(app: &AppHandle<R>) {
 fn look<R: Runtime>(app: &AppHandle<R>, held: &mut Held) {
     let (saved, local) = strips_now(app);
     let lights = rows(app, &saved, &local);
+    let offered = offers(app);
     let (found, search) = {
         let state = app.state::<LightsState>();
         let search = locked(&state.search);
-        (search.found(&saved, &local), search.state())
+        (search.found(&saved, &local, &offered), search.state())
     };
     let now = LightsSnapshot {
         revision: held.snapshot.revision,
         lights,
         found,
         search,
-        offered: LightBrand::offered(),
+        offered,
     };
     if held.snapshot != now {
         held.snapshot = now;

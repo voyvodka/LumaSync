@@ -1,4 +1,4 @@
-import type { LightChange, LightCommandResult, LightId, LightsSnapshot, NetworkLightBrand } from "@/shared/contracts/lights";
+import type { LightBrand, LightChange, LightCommandResult, LightId, LightsSnapshot } from "@/shared/contracts/lights";
 
 import {
   addLight,
@@ -36,6 +36,6 @@ async function taken<T extends { snapshot: LightsSnapshot }>(command: Promise<T>
 
 export const addFoundLight = (foundId: string) => taken(addLight(foundId));
 export const replaceLightDevice = (id: LightId, foundId: string) => taken(replaceLight(id, foundId));
-export const askAddress = (brand: NetworkLightBrand, address: string) => taken(findLightAt(brand, address));
+export const askAddress = (brand: LightBrand, address: string) => taken(findLightAt(brand, address));
 export const searchLights = async () => void lightsStore.ingest(await startLightSearch());
 export const endLightSearch = async () => void lightsStore.ingest(await stopLightSearch());

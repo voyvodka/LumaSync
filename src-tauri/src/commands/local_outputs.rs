@@ -107,6 +107,15 @@ pub struct ListedPort {
     pub supported: bool,
     /// What the adapter calls itself.
     pub product: Option<String>,
+    pub usb: Option<UsbPort>,
+}
+
+/// The device behind a serial port, by what tells one from another.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UsbPort {
+    pub vid: u16,
+    pub pid: u16,
+    pub serial: Option<String>,
 }
 
 /// A strip a run asked for that did not start.
@@ -458,9 +467,17 @@ impl LocalOutputRegistry {
         let mut now: BTreeMap<String, ListedPort> = listed
             .iter()
             .map(|port| {
-                let product = port.usb.as_ref().and_then(|usb| usb.product.clone());
-                let supported = port.is_supported;
-                (port.name.clone(), ListedPort { supported, product })
+                let usb = port.usb.as_ref();
+                let listed = ListedPort {
+                    supported: port.is_supported,
+                    product: usb.and_then(|usb| usb.product.clone()),
+                    usb: usb.map(|usb| UsbPort {
+                        vid: usb.vid,
+                        pid: usb.pid,
+                        serial: usb.serial_number.clone(),
+                    }),
+                };
+                (port.name.clone(), listed)
             })
             .collect();
         inner.port_misses.retain(|name, _| !now.contains_key(name));

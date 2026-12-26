@@ -29,6 +29,7 @@ const FOUND_KEYS: Record<keyof FoundLight, true> = {
   foundId: true,
   brands: true,
   deviceName: true,
+  model: true,
   address: true,
   deviceZones: true,
   lightId: true,

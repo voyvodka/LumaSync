@@ -27,6 +27,7 @@
       "foundId": "usb:COM11",
       "brands": ["lumasync", "adalight"],
       "deviceName": "USB2.0-Serial",
+      "model": null,
       "address": "COM11",
       "deviceZones": null,
       "lightId": null,
@@ -36,9 +37,20 @@
       "foundId": "wled:192.168.1.42",
       "brands": ["wled"],
       "deviceName": "Desk Lamp",
+      "model": null,
       "address": "192.168.1.42",
       "deviceZones": 120,
       "lightId": "panel",
+      "maybeLightId": null
+    },
+    {
+      "foundId": "yeelight:192.168.1.43",
+      "brands": ["yeelight"],
+      "deviceName": "Bedside",
+      "model": "color4",
+      "address": "192.168.1.43",
+      "deviceZones": null,
+      "lightId": null,
       "maybeLightId": null
     }
   ],
