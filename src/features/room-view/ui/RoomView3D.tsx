@@ -652,7 +652,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     /** A template stands in the room's place. */
     let previewing = false;
     /** The room it does so for, and where that was looked at from. */
-    let before: { of: RoomMapConfig; above: boolean; pose: Pose } | null = null;
+    let ownView: { of: RoomMapConfig; above: boolean; pose: Pose } | null = null;
     const moodNow = { colour: new Color(LAMP_COLOURS[0]), level: 1, ambient: 1, strip: 1, daylight: DUSK_AT };
     let stopMood = () => {};
     let moodTarget: RoomMood | null = null;
@@ -781,14 +781,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     const remember = (of: RoomMapConfig) => {
       const at = seen();
       const pose = above ? { ...at, zoom: at.zoom / wholeRoom } : at;
-      before = { of, above, pose };
+      ownView = { of, above, pose };
       views.set((above ? "above:" : "") + shownRoom, pose);
     };
     /** Where the room is looked at from as a template comes or goes with `config`; null where that is not its doing. */
     const previewPose = (current: RoomScene, config: RoomMapConfig, same: boolean): Pose | null => {
       if (previewing) return whole(current);
-      const was = before;
-      before = null;
+      const was = ownView;
+      ownView = null;
       // The template picked is the room now: it is seen as it was tried.
       if (!was || was.above !== above || (config !== was.of && (same || !sameRoom(config, was.of)))) return null;
       return above ? { ...was.pose, zoom: was.pose.zoom * wholeRoom } : was.pose;
@@ -1873,7 +1873,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (closed) return;
       const wasPreviewing = previewing;
       previewing = preview;
-      if (preview && !before && room && shownConfig) remember(shownConfig);
+      if (preview && !ownView && room && shownConfig) remember(shownConfig);
       /** For a room that stands already, which is not built and framed anew. */
       const reframe = () => {
         if (preview === wasPreviewing || !room || turning) return;
@@ -2030,7 +2030,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       paintMood();
       live.again();
       // The zoom from above is a share of one the fit has still to find.
-      if (!first && (previewing || before)) fit();
+      if (!first && (previewing || ownView)) fit();
       const tried = first ? null : previewPose(room, config, false);
       if (first) {
         const kept = sessionCamera;
