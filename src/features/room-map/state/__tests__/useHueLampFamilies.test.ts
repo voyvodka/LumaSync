@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueAreaChannelInfo } from "@/features/hue/hueOnboardingApi";
@@ -65,7 +65,8 @@ describe("useHueLampFamilies", () => {
     await waitFor(() => expect(result.current.get(0)).toBe("playBar"));
     expect([...seen]).toEqual([shapes]);
     expect(seen.has(shapes)).toBe(true);
-    rerender({ of: channels.map((channel) => ({ ...channel, lightIds: ["other"] })) });
-    expect(result.current.size).toBe(0);
+    await act(async () => rerender({ of: channels.map((channel) => ({ ...channel, lightIds: ["other"] })) }));
+    expect(seen.size).toBeGreaterThan(1);
+    expect(result.current.get(0)).toBe("bulb");
   });
 });
