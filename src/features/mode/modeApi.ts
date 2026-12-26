@@ -7,6 +7,7 @@ import {
   type ApplyOutputsResult,
   type LightingRuntimeSnapshot,
   type LightingTuning,
+  type OutsideRequest,
   type RetuneLightingResult,
 } from "@/shared/contracts/lightingRuntime";
 import { parseCommandError } from "@/shared/contracts/status";
@@ -69,6 +70,15 @@ export async function applyOutputs(
     });
   } catch (error) {
     throw mapModeApiError(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, error);
+  }
+}
+
+/** What a program outside the app asks of the lights. */
+export async function setLightsFromOutside(request: OutsideRequest, invoker: CommandInvoker = invokeCommand): Promise<ApplyOutputsResult> {
+  try {
+    return await invoker(LIGHTING_RUNTIME_COMMANDS.SET_FROM_OUTSIDE, { request });
+  } catch (error) {
+    throw mapModeApiError(LIGHTING_RUNTIME_COMMANDS.SET_FROM_OUTSIDE, error);
   }
 }
 

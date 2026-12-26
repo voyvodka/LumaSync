@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-lights-from-outside"
+description = "Enables the set_lights_from_outside command without any pre-configured scope."
+commands.allow = ["set_lights_from_outside"]
+
+[[permission]]
+identifier = "deny-set-lights-from-outside"
+description = "Denies the set_lights_from_outside command without any pre-configured scope."
+commands.deny = ["set_lights_from_outside"]

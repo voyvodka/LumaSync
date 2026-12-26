@@ -6,12 +6,14 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { initI18n } from "@/features/i18n/i18n";
-import { runtimeSnapshot } from "@/test/lightingRuntime";
+import type { OutsideRequest } from "@/shared/contracts/lightingRuntime";
 import { hueRow, lightsNow, stripRow } from "@/test/lights";
 import { put } from "@/test/storedFile";
 
 import { answerCall } from "../answerCall";
 import { AREA, LAMP_KEY, stored } from "./fixtures/rooms";
+import { does, double, play } from "./lightsDouble";
+import { __forgetLastChange } from "../state/askLights";
 
 vi.mock("@/features/persistence/shellStore", async () => ({ shellStore: (await import("@/test/storedFile")).shellStore }));
 vi.mock("@/features/hue/hueOnboardingApi", async (load) => ({
@@ -21,9 +23,10 @@ vi.mock("@/features/hue/hueOnboardingApi", async (load) => ({
 }));
 vi.mock("@/features/lights/lightsApi", async (load) => ({
   ...(await load<object>()),
-  getLights: async () => lightsNow(stripRow("lit", { id: "strip-a41", name: "Behind the TV" }), hueRow("lit"), stripRow("unreachable", { id: "strip-c90", name: "Shelf", brand: "wled" })),
+  getLights: async () => lightsNow(...double.rows),
 }));
-vi.mock("@/features/mode/modeApi", async (load) => ({ ...(await load<object>()), getLightingRuntime: async () => runtimeSnapshot({ mode: { kind: "ambilight" }, brightness: 0.8 }) }));
+vi.mock("@/features/mode/modeApi", async (load) => ({ ...(await load<object>()), getLightingRuntime: async () => double.runs, setLightsFromOutside: (request: OutsideRequest) => does(request) }));
+vi.mock("@/features/mode/lightingRuntimeEventsApi", () => ({ listenLightingRuntime: async () => () => {} }));
 
 interface Example {
   about: string;
@@ -48,16 +51,28 @@ function labelled(said: unknown, wanted: unknown, known: Map<string, string>): u
 
 const inWords = (asked: unknown, known: ReadonlyMap<string, string>): string => JSON.stringify(asked, (_key, value: unknown) => (isLabel(value) ? (known.get(value) ?? value) : value));
 
+/** How long after the answer before it a call is asked, where that is told by its answer. */
+const AFTER_MS: Readonly<Record<string, readonly number[]>> = { "lights-set.json": [0, 2000, 600] };
+
 describe("the example calls", () => {
   beforeAll(() => initI18n("en"));
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
-  it.each(examples)("%s", async (_name, { steps }) => {
+  it.each(examples)("%s", async (name, { steps }) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     put(stored());
+    play({ kind: "ambilight" });
+    double.rows = [stripRow("lit", { id: "strip-a41", name: "Behind the TV" }), hueRow("lit"), stripRow("unreachable", { id: "strip-c90", name: "Shelf", brand: "wled" })];
+    __forgetLastChange();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const waits = [...(AFTER_MS[name] ?? [])];
     const known = new Map<string, string>();
     let said: unknown;
     for (const step of steps) {
+      if ("ask" in step) vi.setSystemTime(Date.now() + (waits.shift() ?? 0));
       if ("ask" in step) said = JSON.parse((await answerCall(inWords(step.ask, known)))!);
       else expect(labelled(said, step.answer, known)).toEqual(step.answer);
     }

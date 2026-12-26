@@ -26,6 +26,7 @@ fn a_launch_that_carries_a_choice_on_asks_the_outputs_it_went_without() {
         lights: None,
         origin: LightingOrigin::Boot,
         scene: None,
+        by_hand: true,
     };
 
     let arrival = outputs.record_arrival(
