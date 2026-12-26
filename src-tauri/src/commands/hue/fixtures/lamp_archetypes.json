@@ -1,11 +1,13 @@
 {
-  "playBar": ["hue_play", "hue_play_wallwasher"],
+  "playBar": ["hue_play"],
+  "wallWasher": ["hue_play_wallwasher"],
   "lightstrip": [
     "hue_lightstrip", "hue_lightstrip_tv", "hue_lightstrip_pc",
-    "hue_omniglow", "hue_omniglow_arc", "hue_neon", "hue_flux_arc", "flexible_tube",
+    "hue_omniglow", "hue_omniglow_arc", "hue_flux_arc",
     "string_light", "string_globe", "string_permanent", "string_icicle", "string_grid", "string_net",
     "christmas_tree"
   ],
+  "neonRope": ["hue_neon", "flexible_tube"],
   "floorLamp": ["floor_shade", "floor_lantern", "up_and_down", "up_and_down_up", "up_and_down_down", "bollard"],
   "signe": ["hue_signe", "vertical_tube"],
   "tableLamp": ["table_shade", "table_wash", "flexible_lamp", "twilight", "twilight_front", "twilight_back"],
@@ -19,7 +21,8 @@
   "iris": ["hue_iris"],
   "bloom": ["hue_bloom"],
   "spot": ["single_spot", "double_spot", "ground_spot", "wall_spot", "recessed_floor", "hue_floodlight_camera"],
-  "wall": ["wall_lantern", "wall_shade", "wall_washer", "wall_rectangle", "panels"],
+  "wall": ["wall_lantern", "wall_shade", "wall_washer", "wall_rectangle"],
+  "hexPanels": ["panels"],
   "tube": ["hue_tube", "rigid_tube"],
   "bulb": [
     "classic_bulb", "sultan_bulb", "flood_bulb", "spot_bulb", "candle_bulb", "luster_bulb", "vintage_bulb",

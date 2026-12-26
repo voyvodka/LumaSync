@@ -1894,8 +1894,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the wall panels stood in the room as bare bulbs. `fixtures/lamp_archetypes.json` lists all 74 CLIP v2 gives a
   light, and holds to it both the drawing and the height a light is offered at in an area (`hue/areas/place.rs`).
   A light with several channels in its area shows several colours and is no bulb: with a word nobody knows, or
-  none, it is a strip. "Panels" are a wall light until a fixture of their own, and which shape they have the
-  word does not say.
+  none, it is a strip. "Panels" are drawn as hexagons: whether they are triangles the word does not say, and the card
+  has those too.
 - **Eight fixtures are drawn from a chunk of their own** (`scene/lookRoom.ts`, `looks.ts`): panels of three shapes, light
   lines, neon rope, a light column, a square ceiling panel and a wall washer. `needsLooks` (`model/lampLooks.ts`) asks for
   it as `needsAccents` does for its own, so the room before stays up and nothing jumps in; without it each is the nearest
