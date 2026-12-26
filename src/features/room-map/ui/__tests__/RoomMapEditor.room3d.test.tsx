@@ -20,7 +20,8 @@ vi.mock("@/features/room-view/roomLightsApi", () => ({ subscribeRoomLights: () =
 vi.mock("../../state/useRoomMapHueArea", () => ({
   useRoomMapHueArea: () => ({ hueAreaId: "area", hueBridgeConfigured: true, hueBridgeIp: "192.0.2.1" }),
 }));
-vi.mock("../../state/useHueLampFamilies", () => ({ useHueLampFamilies: () => new Map() }));
+const lamps = vi.hoisted(() => ({ families: new Map(), names: new Map() }));
+vi.mock("../../state/useHueLampFamilies", () => ({ useHueLampFamilies: () => lamps }));
 const live = vi.hoisted(() => ({ areaChannels: [], channelsStatus: null, isLoadingChannels: false, liveChannelIds: null, refreshChannels: () => {} }));
 vi.mock("../../state/useRoomMapHueChannels", () => ({ useRoomMapHueChannels: () => live }));
 

@@ -14,7 +14,8 @@ const hue = vi.hoisted(() => ({ area: {} as { hueAreaId: string | null; hueBridg
 vi.mock("../../state/useRoomMapHueArea", () => ({ useRoomMapHueArea: () => hue.area }));
 const live = vi.hoisted(() => ({ areaChannels: [], channelsStatus: null, isLoadingChannels: false, liveChannelIds: null, refreshChannels: () => {} }));
 vi.mock("../../state/useRoomMapHueChannels", () => ({ useRoomMapHueChannels: () => live }));
-vi.mock("../../state/useHueLampFamilies", () => ({ useHueLampFamilies: () => new Map() }));
+const lamps = vi.hoisted(() => ({ families: new Map(), names: new Map() }));
+vi.mock("../../state/useHueLampFamilies", () => ({ useHueLampFamilies: () => lamps }));
 
 const store = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock("@/features/persistence/shellStore", () => ({

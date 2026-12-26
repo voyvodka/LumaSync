@@ -543,6 +543,7 @@ mod tests {
                 b: 128,
                 brightness: 1.0,
                 kelvin: None,
+                painted: None,
             }),
             ..LightingModeConfig::default()
         };

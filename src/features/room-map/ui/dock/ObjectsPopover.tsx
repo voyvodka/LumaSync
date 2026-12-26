@@ -7,6 +7,7 @@ import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconEye, IconEyeOff, IconLockClosed } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 
+import type { LightNames } from "../../model/lightNames";
 import { buildObjectList, type ObjectRowEntry } from "../../model/objectList";
 import { getZoneColor, TYPE_DOT_COLOR } from "../../model/zoneColor";
 import styles from "./ObjectsPopover.module.css";
@@ -20,6 +21,7 @@ export interface ObjectsPopoverProps {
   id: string;
   /** The map with only the shown area's channels. */
   config: RoomMapConfig;
+  names: LightNames;
   /** The shown area's zones. */
   zones: readonly HueZone[];
   selectedId: string | null;
@@ -38,10 +40,10 @@ export interface ObjectsPopoverProps {
  * hidden under the dock, and the keyboard's way to select one at all. ↑/↓, Home and End move
  * between rows; a press selects and closes, and with ⇧ adds to the selection and stays.
  */
-export function ObjectsPopover({ open, onClose, anchorRef, id, config, zones, selectedId, group, activeHueZoneId, zoneBounds, onAdd, onSelect, onSelectZone }: ObjectsPopoverProps) {
+export function ObjectsPopover({ open, onClose, anchorRef, id, config, names, zones, selectedId, group, activeHueZoneId, zoneBounds, onAdd, onSelect, onSelectZone }: ObjectsPopoverProps) {
   const { t } = useTranslation();
   const listRef = useRef<HTMLDivElement | null>(null);
-  const rows = buildObjectList(config, t);
+  const rows = buildObjectList(config, names, t);
   const room = rows.filter((row) => row.type !== "hue");
   const lights = rows.filter((row) => row.type === "hue");
   const unassigned = lights.filter((row) => !row.zoneId || !zones.some((z) => z.id === row.zoneId));

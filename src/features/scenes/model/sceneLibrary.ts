@@ -14,6 +14,7 @@ import {
   type LightingModeConfig,
   type SolidColorPayload,
 } from "@/shared/contracts/mode";
+import { isSamePainted } from "@/shared/contracts/painting";
 import {
   SCENE_LIMITS,
   SUGGESTED_SCENE_IDS,
@@ -131,8 +132,19 @@ export function isSceneAvailable(scene: StoredScene): boolean {
   return scene.kind !== LIGHTING_MODE_KIND.EFFECT || EFFECT_ID_VALUES.has((payload as EffectPayload).id);
 }
 
+/** A whole look as a request: a colour says what is painted even where nothing is, or what is painted now stays. */
+export function saidInFull(look: LightingModeConfig): LightingModeConfig {
+  return look.solid ? { ...look, solid: { ...look.solid, painted: look.solid.painted ?? {} } } : look;
+}
+
 /** The mode a press applies: the scene's kind and its payload; Rust keeps the other kinds' settings. */
 export function toModeConfig(scene: StoredScene): LightingModeConfig | null {
+  const look = storedLook(scene);
+  return look && saidInFull(look);
+}
+
+/** The same as it is stored, for the tray, where Rust says so at the press. */
+export function storedLook(scene: StoredScene): LightingModeConfig | null {
   if (!isSceneAvailable(scene)) return null;
   switch (scene.kind) {
     case LIGHTING_MODE_KIND.SOLID:
@@ -175,6 +187,7 @@ function ambilightLook(input: AmbilightPayload | null | undefined, smoothing?: L
 const near = (a: number | null | undefined, b: number | null | undefined) => Math.abs((a ?? 0) - (b ?? 0)) < 0.005;
 
 function solidMatches(scene: SolidColorPayload, running: SolidColorPayload): boolean {
+  if (!isSamePainted(scene.painted, running.painted)) return false;
   // White is its temperature: the r/g/b beside it are only what Rust derives.
   if (scene.kelvin != null) return running.kelvin === scene.kelvin;
   return running.kelvin == null && scene.r === running.r && scene.g === running.g && scene.b === running.b;

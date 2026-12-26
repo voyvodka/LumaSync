@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { ObjectsPopover } from "../ObjectsPopover";
+import { NAMES } from "./renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -49,6 +50,7 @@ function Harness(props: { selectedId?: string | null; activeHueZoneId?: string |
         anchorRef={anchorRef}
         id="objects"
         config={props.empty ? DEFAULT_ROOM_MAP : props.bare ? { ...config, tvAnchor: undefined, furniture: [] } : config}
+        names={NAMES}
         zones={props.empty ? [] : [zone]}
         selectedId={props.selectedId ?? null}
         activeHueZoneId={props.activeHueZoneId ?? null}

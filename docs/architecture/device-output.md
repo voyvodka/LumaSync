@@ -620,6 +620,25 @@ alternative and was not taken: it bypasses the host-side correction, is per segm
 is not, and overwrites the device's own effect and brightness. If LumaSync quits or crashes the
 device reverts within its timeout, as it does after streaming.
 
+**Under Solid a light can have a colour of its own, whole or in stretches** (`solid.painted`; how it is kept and what a
+request says of it is in `contracts-and-state.md`). A stretch is a part of the light's length and no list of LEDs, so
+another LED count keeps the picture: a third stays a third. It starts at the first LED on the wire, so nothing moves
+with another start corner in LED Setup, for the strip did not move. An LED belongs to the stretch its middle is in.
+- A strip is painted under its row's id. The one the mode is for carries it too (`LightingModeConfig::strip_id`, stamped
+  beside its hardware), or a user with one strip would see nothing. It is no part of what a run is compared by. A new
+  strip gets no id that a painting still names (`new_strip_id`): a strip that was forgotten leaves its entry, since a
+  scene may hold it. One added on the port of a drawing in the room is taken for the strip that was there, and has
+  its id and its colours back. While Solid runs a strip that became another light is applied anew
+  (`drives_strips_of`), so that the wire and the room name the same one.
+- Every way a colour goes out asks the same place (`Laid::shown`): the start, each step of a drag, black, and the hold,
+  or a strip fell back to the colour of all after half a second.
+- `share` is a part of the light and not of the code, where 30 % would come to 7 after the gamma. A v1 frame has one
+  brightness byte, which the firmware multiplies in once more, so with any share under 100 the frame says full and the
+  pixels take all of it (`encode_lights`).
+- A strip without a layout has no ends that anybody told, so only a stretch from end to end counts. Its limit in current
+  stays, and the share is taken after it, as the brightness is.
+- With nothing painted the calls are those from before, byte for byte; the recordings hold that.
+
 **Forgetting a WLED device is an unplug that also forgets.** There was no way to let go of a WLED
 device at all, and once the discovery list was gone the page showed only the launch's restore note.
 A saved device keeps its page, with Forget behind a confirmation there; it goes by the light's id

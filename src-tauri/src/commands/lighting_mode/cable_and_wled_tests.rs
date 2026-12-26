@@ -15,17 +15,20 @@ use super::gone_output_tests::{unplug, wait_until};
 use super::led_test_pattern::{
     start_led_test_pattern, stop_led_test_pattern, StartLedTestPatternPayload,
 };
-use super::outputs::{apply_outputs_with, refresh_running_with, LightingOrigin};
+use super::outputs::{
+    apply_outputs_with, output_connected, refresh_running_with, ConnectedBy, LightingOrigin,
+};
 use super::picture_press_tests::{start, with_preview};
 use super::recording_tests::Device;
 use super::test_support::{calibration, EventLog, Rig, RigSetup, PORT};
+use super::tuning::{retune_lighting, LightingTuning};
 use super::{LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppLight;
 use crate::away::{note as note_away, Reason as AwayReason};
 use crate::commands::led_output::{
     Late, LedOutputBridge, LedOutputError, LedPacketSender, NotSent, PortPacket,
 };
-use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry};
+use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::preview::scene::stop_preview_scene;
 use crate::commands::preview::SceneKind;
 use crate::commands::wled_discovery::let_go_of_wled;
@@ -403,6 +406,136 @@ fn one_without_a_layout_takes_its_colour_and_the_other_the_picture() {
             }
         }
     }
+}
+
+/// Each its own colours, by its id: at the start, at a step of a drag, when it is sent again, over Off and back, and
+/// after the cable was out. The mode's own strip had no id, so a user with one strip would have seen nothing.
+#[test]
+fn a_painted_strip_keeps_its_colours_through_everything() {
+    let desk = json!([
+        { "from": 0, "to": 5000, "r": 255, "g": 0, "b": 0 },
+        { "from": 5000, "to": 10000, "r": 0, "g": 0, "b": 255, "share": 50 },
+    ]);
+    let painted = |green: u8, painting: Value| -> LightingModeConfig {
+        serde_json::from_value(json!({ "kind": "solid", "solid": {
+            "r": 0, "g": green, "b": 0, "brightness": 1.0, "painted": painting } }))
+        .unwrap()
+    };
+    let lone: [Lights; 2] = [&["cable"], &["panel"]];
+    for lights in lone.into_iter().chain(BOTH.iter().map(|both| &both[..])) {
+        let world = World::new(lights);
+        let keeps = |what: &str| {
+            wait_until("it is sent again", || {
+                let state = world.rig.state();
+                let owner = state.lock_owner_recovered();
+                let holds = &owner.solid_holds;
+                holds.len() == lights.len() && holds.iter().all(|hold| hold.repeats() > 0)
+            });
+            for id in lights {
+                let what = format!("{lights:?}, {id}, {what}");
+                let shown = world.shows(id).unwrap();
+                let leds = shown.as_chunks::<3>().0;
+                let (red, blue) = leds.split_at(leds.len() / 2);
+                // The odd one in the middle belongs to the second half.
+                assert!(
+                    red.iter().all(|led| *led == [255, 0, 0]),
+                    "{what}: {shown:?}"
+                );
+                assert!(blue.iter().all(|led| led[0] == 0 && led[1] == 0), "{what}");
+                assert!(blue.iter().all(|led| led[2].abs_diff(128) <= 1), "{what}");
+            }
+        };
+        let of_all = json!({ "cable": desk, "panel": desk, "gone": desk });
+        assert_eq!(
+            world.send(Some(painted(200, of_all)), None),
+            "OUTPUTS_APPLIED"
+        );
+        keeps("at the start");
+
+        let mut nudge = painted(90, Value::Null);
+        nudge.solid.as_mut().unwrap().painted = None;
+        let tuning = LightingTuning {
+            solid: nudge.solid,
+            ..LightingTuning::default()
+        };
+        block_on(retune_lighting(world.rig.handle(), tuning)).unwrap();
+        keeps("after a step of a drag");
+
+        assert_eq!(world.choose(Off), "OUTPUTS_APPLIED");
+        assert!(lights.iter().all(|id| world.is_dark(id)));
+        assert_eq!(world.send(Some(kind_only(Solid)), None), "OUTPUTS_APPLIED");
+        keeps("over Off and back");
+
+        if lights.len() == 2 {
+            unplug(&world.rig);
+            wait_until("the cable is out", || !world.drives("cable"));
+            world.rig.set_serial_connected(true);
+            let cable = UsbOutputPlan::Serial(PORT.to_string());
+            output_connected(&world.rig.handle(), &cable, ConnectedBy::Itself);
+            wait_until("the cable is back", || world.drives("cable"));
+            keeps("after the cable was out");
+        }
+    }
+}
+
+/// A white is stored as it was asked for, by its temperature, and a step of the brightness names no painting: it
+/// was laid out from what stands beside the temperature, and went dark.
+#[test]
+fn a_painted_white_stays_white_at_a_change_that_names_no_painting() {
+    let world = World::new(&["cable"]);
+    let white = json!([{ "from": 0, "to": 10000, "r": 1, "g": 1, "b": 1, "kelvin": 2000 }]);
+    let mode: LightingModeConfig = serde_json::from_value(json!({ "kind": "solid", "solid": {
+        "r": 0, "g": 200, "b": 0, "brightness": 1.0, "painted": { "cable": white } } }))
+    .unwrap();
+    let mut dimmer = mode.solid.clone().unwrap();
+    dimmer.painted = None;
+    dimmer.brightness = 0.5;
+    assert_eq!(world.send(Some(mode), None), "OUTPUTS_APPLIED");
+    // The frame says its brightness beside the pixels, so they stay what they are.
+    let warm = world.shows("cable").unwrap();
+    assert!(warm[0] == 255 && (1..200).contains(&warm[1]), "{warm:?}");
+    let shown = || {
+        let snapshot = world.rig.state().snapshot.read();
+        json!(snapshot.mode.solid.unwrap().painted)["cable"][0]["r"].clone()
+    };
+    let sent = world.to_cable().len();
+    let tuning = LightingTuning {
+        solid: Some(dimmer),
+        ..LightingTuning::default()
+    };
+    block_on(retune_lighting(world.rig.handle(), tuning)).unwrap();
+    assert!(world.to_cable().len() > sent);
+    assert_eq!(world.shows("cable").unwrap(), warm);
+    assert_eq!(shown(), json!(255));
+
+    // Sent once more by a commit, over another mode.
+    world.choose(Ambilight);
+    assert_eq!(world.send(Some(kind_only(Solid)), None), "OUTPUTS_APPLIED");
+    assert_eq!(world.shows("cable").unwrap(), warm);
+}
+
+/// Two rows are on one port, and the first of them drives it. Once that is forgotten the port is the second's, in
+/// its colours, on the wire and in the room.
+#[test]
+fn a_port_that_becomes_another_strips_has_that_ones_colours() {
+    let world = World::new(&["cable"]);
+    let first = world.rig.saved("ledStrips").unwrap()[0].clone();
+    let mut second = first.clone();
+    second["id"] = json!("second");
+    world.rig.seed(json!({ "ledStrips": [first, second] }));
+    let whole = |b: u8| json!([{ "from": 0, "to": 10000, "r": 0, "g": 0, "b": b }]);
+    let mode = serde_json::from_value(json!({ "kind": "solid", "solid": {
+        "r": 0, "g": 0, "b": 0, "brightness": 1.0,
+        "painted": { "cable": whole(255), "second": whole(180) } } }));
+    assert_eq!(world.send(Some(mode.unwrap()), None), "OUTPUTS_APPLIED");
+    let blue = || world.shows("cable").unwrap()[2];
+    assert_eq!(blue(), 255);
+
+    world.rig.seed(json!({ "ledStrips": [second] }));
+    let keys = ["ledCalibration"];
+    super::outputs::note_settings_saved(&world.rig.handle(), keys);
+    wait_until("it is the second strip's", || (1..255).contains(&blue()));
+    assert_eq!(world.rig.running().strip_id.as_deref(), Some("second"));
 }
 
 /// The first saved has no layout: it took the preview and the test, which then had no LED to show, and the one

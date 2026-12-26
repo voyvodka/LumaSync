@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setSceneEdit } from "@/features/scenes/state/scenesStore";
@@ -81,4 +81,19 @@ describe("ModeStage under the light of an app", () => {
     );
     expect(screen.queryByTestId("stage-for-app")).toBeNull();
   });
+});
+
+// Off leaves the stage standing, dimmed, with a step of the drag before it still waiting.
+it("sends no colour once the lights are off", () => {
+  vi.useFakeTimers();
+  const onModeChange = vi.fn<(next: LightingModeConfig) => void>();
+  const solid = { r: 255, g: 0, b: 0, brightness: 1 };
+  const view = render(<ModeStage mode={{ kind: "solid", solid }} onModeChange={onModeChange} lastLit="solid" />);
+  const dim = (value: string) => fireEvent.change(screen.getByTestId("solid-brightness"), { target: { value } });
+  dim("80");
+  dim("60");
+  view.rerender(<ModeStage mode={{ kind: "off", solid }} onModeChange={onModeChange} lastLit="solid" />);
+  act(() => void vi.runAllTimers());
+  expect(onModeChange).toHaveBeenCalledTimes(1);
+  vi.useRealTimers();
 });

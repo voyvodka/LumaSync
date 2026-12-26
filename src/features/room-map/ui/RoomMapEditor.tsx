@@ -75,6 +75,7 @@ import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import { wallItemEdited, wallItemOf } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
+import { useLightNames } from "../state/useLightNames";
 import { useLandCarried } from "../state/useLandCarried";
 import { useLibraryDrop } from "../state/useLibraryDrop";
 import type { RoomMapDocument } from "../state/useRoomMapDocument";
@@ -139,6 +140,7 @@ import styles from "./RoomMapEditor.module.css";
 import { RoomNotice } from "./RoomNotice";
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
+const NO_NAMES: ReadonlyMap<number, string> = new Map();
 /** Past the object menu's exit. */
 const MENU_EXIT_MS = 200;
 
@@ -158,6 +160,8 @@ export interface RoomMapEditorProps {
   focusOnMount?: boolean;
   /** Each Hue channel's fixture as the bridge names it, for the inspector's model choice. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
+  /** What the bridge calls each, by its channel index. */
+  lampNames?: ReadonlyMap<number, string>;
   /** Whether the room can be edited in 3D: false once it could not be drawn, which `onRoomFail` reports. */
   room3d?: boolean;
   onRoomFail?: (error: unknown) => void;
@@ -209,6 +213,7 @@ export function RoomMapEditor({
   roomAware = null,
   focusOnMount = false,
   lampFamilies = NO_FAMILIES,
+  lampNames = NO_NAMES,
   room3d = false,
   onRoomFail,
   roomFailure = null,
@@ -389,10 +394,11 @@ export function RoomMapEditor({
     const lost = liveChannelIds != null && ch?.channelId != null && !liveChannelIds.has(ch.channelId);
     return glow && !lost ? "lit" : "off";
   }, [hover.hoveredId, visibleHueChannels, liveChannelIds, glow]);
-  const names = useMemo(() => new Map(buildObjectList(scopedConfig, t).map((row) => [row.id, row.label])), [scopedConfig, t]);
-  const nameOf = useCallback((objectId: string) => names.get(objectId) ?? "", [names]);
+  const names = useLightNames(lampNames);
+  const rowNames = useMemo(() => new Map(buildObjectList(scopedConfig, names, t).map((row) => [row.id, row.label])), [scopedConfig, names, t]);
+  const nameOf = useCallback((objectId: string) => rowNames.get(objectId) ?? "", [rowNames]);
   // The picked one says its name beside itself.
-  const hoveredName = !preview && hover.hoveredId && !((above || flat) && hover.hoveredId === selectedId) ? (names.get(hover.hoveredId) ?? null) : null;
+  const hoveredName = !preview && hover.hoveredId && !((above || flat) && hover.hoveredId === selectedId) ? (rowNames.get(hover.hoveredId) ?? null) : null;
   const lostLights = useMemo(
     () => new Set(visibleHueChannels.filter((ch) => liveChannelIds != null && ch.channelId != null && !liveChannelIds.has(ch.channelId)).map((ch) => hueChannelObjectId(ch.channelIndex))),
     [visibleHueChannels, liveChannelIds],
@@ -953,7 +959,7 @@ export function RoomMapEditor({
   const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false, unread: false }).failure : null;
   const groupSelection = (): GroupSelection | null => {
     if (!grouped) return null;
-    const rows = buildObjectList(docScopedConfig, t);
+    const rows = buildObjectList(docScopedConfig, names, t);
     return {
       ids: groupSet,
       names: [...groupSet].map((id) => rows.find((row) => row.id === id)?.label ?? id),
@@ -1368,6 +1374,7 @@ export function RoomMapEditor({
           savedStrips={doc.savedStrips}
           stripPoint={stripPoint}
           flat={flat}
+          names={names}
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{

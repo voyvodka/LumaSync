@@ -179,6 +179,7 @@ pub(crate) fn solid(r: u8, brightness: f32) -> LightingModeConfig {
             b: 30,
             brightness,
             kelvin: None,
+            painted: None,
         }),
         ..LightingModeConfig::default()
     }

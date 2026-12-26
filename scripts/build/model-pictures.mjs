@@ -62,6 +62,7 @@ try {
 } finally {
   browser?.end();
   await server.close();
-  rmSync(work, { recursive: true, force: true, maxRetries: 5 });
+  // The browser lets go of its profile a moment after it ended.
+  rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 process.exit(0);
