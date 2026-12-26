@@ -1047,6 +1047,9 @@ struct Screen {
     open: Arc<Mutex<Vec<Seen>>>,
     /// How often one was asked for whose end is waited for.
     looks: Arc<AtomicUsize>,
+    /// How many looks have found it gone, counted when the last thing they read is read.
+    gone: Arc<AtomicUsize>,
+    missed: bool,
 }
 
 impl Screen {
@@ -1055,6 +1058,14 @@ impl Screen {
         let before = self.looks.load(Ordering::SeqCst);
         wait_until("nobody looks at the windows", || {
             self.looks.load(Ordering::SeqCst) >= before + count
+        });
+    }
+
+    /// The second look that finds it gone comes a second after the first, and it counts as closed. No look
+    /// follows that one, and a window that is back before it has read them all was never away.
+    fn wait_until_closed(&self) {
+        wait_until("nobody saw it gone", || {
+            self.gone.load(Ordering::SeqCst) >= 2
         });
     }
 }
@@ -1069,15 +1080,18 @@ impl Desktop for Screen {
     }
 
     fn open_windows(&mut self) -> Vec<Seen> {
-        self.open.lock().unwrap().clone()
+        let open = self.open.lock().unwrap().clone();
+        if std::mem::take(&mut self.missed) {
+            self.gone.fetch_add(1, Ordering::SeqCst);
+        }
+        open
     }
 
     fn still_open(&mut self, window: WindowId) -> Option<Stands> {
         self.looks.fetch_add(1, Ordering::SeqCst);
-        let open = self.open_windows();
-        open.iter()
-            .any(|seen| seen.window == window)
-            .then_some(Stands::Normal)
+        let is_open = self.open_windows().iter().any(|seen| seen.window == window);
+        self.missed = !is_open;
+        is_open.then_some(Stands::Normal)
     }
 }
 
@@ -1119,7 +1133,7 @@ fn a_game_in_front_has_its_light_until_it_closes_and_a_refusal_is_kept_for_the_l
     screen.wait_for_looks(10);
     assert_eq!(rig.running().solid.unwrap().r, 40);
     let window = screen.open.lock().unwrap().pop().unwrap();
-    screen.wait_for_looks(2);
+    screen.wait_until_closed();
     screen.open.lock().unwrap().push(window);
     // The list is told again with every save, and a look goes with it.
     let apps = rig.app.state::<AppLights>();
