@@ -9,7 +9,7 @@ import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope"
 import { lampAngle, looseSpots } from "./hueLamps";
 import { pieceStopped, pointStopped, stripStopped } from "./innerStop";
 import { shiftAllInside } from "./insideWalls";
-import { lightHeightMetres } from "./lightSeat";
+import { lampsBrought, lampsOn, lightHeightMetres } from "./lightSeat";
 import { hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "./objectId";
 import { keepStripInside, landCarriedPiece, roomBoxOf, slidInside } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, roomObjectAdapter, type RoomObjectContext } from "./roomObjectKinds";
@@ -210,7 +210,8 @@ const turnOf = (config: RoomMapConfig, objectId: string, landed: Partial<RoomMap
 /**
  * `landed`, with each rider moved by as far as the piece went and round its middle by `turnDeg`: the one rule for what a
  * desk takes along, however it is moved. A locked one stays. They are named where nothing moved too, or a number dragged
- * out and back would leave them at its last step.
+ * out and back would leave them at its last step. The lamps that stand on it or on a rider go too, and are not among
+ * `riders`: the 3D room has no body of a lamp to carry.
  */
 export function takenAlong(config: RoomMapConfig, objectId: string, landed: Partial<RoomMapConfig>, turnDeg: number, riders: readonly string[]): Partial<RoomMapConfig> {
   const [from, to] = [middleOf(config, objectId), middleOf({ ...config, ...landed }, objectId)];
@@ -220,7 +221,8 @@ export function takenAlong(config: RoomMapConfig, objectId: string, landed: Part
   const round = ({ x, y }: RoomCorner): RoomCorner => ({ x: to.x + (x - from.x) * c - (y - from.y) * s, y: to.y + (x - from.x) * s + (y - from.y) * c });
   const carrier = parseObjectId(objectId);
   const desk = carrier?.kind === "furniture" ? config.furniture.find((f) => f.id === carrier.furnitureId) : undefined;
-  let patch = landed;
+  const lamps = lampsOn(config, new Set([objectId, ...riders]));
+  let patch = lamps.length === 0 ? landed : { ...landed, hueChannels: still ? config.hueChannels : lampsBrought(config, lamps, round, turnDeg) };
   for (const id of riders) {
     const next: RoomMapConfig = { ...config, ...patch };
     const ref = parseObjectId(id);

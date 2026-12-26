@@ -21,6 +21,7 @@ import { roomOnShow } from "../model/hueChannelScope";
 import { shiftInside } from "../model/insideWalls";
 import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
 import { openRun } from "../model/newStripPlace";
+import { lampsOn } from "../model/lightSeat";
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import type { PlacedMonitor, PlacedScreen } from "../model/placeAtWall";
 import { screenDropped, staysOnKey } from "../model/screenTurned";
@@ -281,7 +282,7 @@ export function useRoomMapObjects({
       const nudged = (cfg: RoomMapConfig, base: RoomMapConfig) => {
         // What stands on it goes along, read as the key found it: a desk held over a speaker on the floor took that too.
         const riders = ridersOf(base, new Set([selectedId]));
-        if (riders.length === 0) return nudge(roomFor(cfg, selectedId), ref, step, { hueAreaId }, roomFor(base, selectedId));
+        if (riders.length === 0 && lampsOn(base, new Set([selectedId])).length === 0) return nudge(roomFor(cfg, selectedId), ref, step, { hueAreaId }, roomFor(base, selectedId));
         const { dx, dy } = worldStep(step);
         return moveGroup(cfg, new Set([selectedId, ...riders]), hueAreaId, dx, dy, base);
       };

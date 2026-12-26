@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { planMetresToHue } from "../hueChannelPosition";
+import { hueToPlanMetres, planMetresToHue } from "../hueChannelPosition";
+import { placedAt } from "../carryLanding";
+import { furnitureEdited } from "../deskEdit";
 import { lightHeightMetres, pieceUnder, seatMovedLight } from "../lightSeat";
+import { resizeRoom } from "../roomResize";
 
 const room: RoomMapConfig = {
   ...DEFAULT_ROOM_MAP,
@@ -45,5 +48,37 @@ describe("seatMovedLight", () => {
   it("leaves a light hung above both where it was", () => {
     const pendant = at(3, 3, 2);
     expect(lightHeightMetres(seatMovedLight(pendant, moved(pendant, 1.6, 1.3), room), room)).toBeCloseTo(2);
+  });
+});
+
+describe("a lamp on a desk", () => {
+  // On the desk, on the computer that stands on it, and on the floor beside it.
+  const lamps = [at(1.2, 1.2, 0.9), at(2, 1.3, 1.34), at(3, 3, 0.05)].map((lamp, channelIndex) => ({ ...lamp, channelIndex, channelId: channelIndex }));
+  const set: RoomMapConfig = {
+    ...room,
+    furniture: [...room.furniture, { id: "pc", type: "other", variant: "computer", x: 1.89, y: 1.075, width: 0.22, height: 0.45, onTop: true }],
+    hueChannels: lamps,
+  };
+  const heights = (patch: Partial<RoomMapConfig>) => {
+    const after = { ...set, ...patch };
+    return after.hueChannels.map((lamp) => Math.round(lightHeightMetres(lamp, after) * 1000) / 1000);
+  };
+
+  it("goes where the desk goes", () => {
+    const after = { ...set, ...placedAt(set, "furniture-desk", 1.5, 1.4, { hueAreaId: null }) };
+    const spots = after.hueChannels.map((lamp) => Object.values(hueToPlanMetres(lamp, W, D)).map((v) => Math.round(v * 1000) / 1000));
+    expect(spots).toEqual([[1.7, 1.6], [2.5, 1.7], [3, 3]]);
+    expect(heights(after)).toEqual([0.9, 1.34, 0.05]);
+  });
+
+  it("goes up and down with the top", () => {
+    expect(heights(furnitureEdited(set, "desk", { topMeters: 0.955 }))).toEqual([1.1, 1.54, 0.05]);
+  });
+
+  it("keeps its height under another ceiling, and one that hangs its distance from it", () => {
+    const hung = { ...lamps[2]!, ...at(3, 2, H - 0.3), channelIndex: 3, channelId: 3 };
+    const all = { ...set, hueChannels: [...lamps, hung] };
+    const patch = resizeRoom(all, { ...set.dimensions, heightMeters: H + 0.2 }, 100);
+    expect(heights(patch)).toEqual([0.9, 1.34, 0.05, Math.round((H - 0.1) * 1000) / 1000]);
   });
 });

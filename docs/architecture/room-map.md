@@ -487,7 +487,7 @@ position through `hueToPlanMetres`/`planMetresToHue`, an image's stored pixels d
 growth, which is right for the middle of a room and wrong at its walls: over the six ready rooms at seven sizes
 it took pieces off 57 of the 140 walls they stood against and put 17 pairs over each other. `resizeRoom` asks
 `sizedContents` instead, which lets go of none and leaves 7 pairs, all where 60 to 80 cm went from a full room.
-Height moves nothing, and a wall dragged from above keeps its own rule (`resizeRoomFromSide`): there the user
+Height moves nothing but lamps (`underCeiling`), and a wall dragged from above keeps its own rule (`resizeRoomFromSide`): there the user
 sees which wall moves, and the room stays where it is.
 
 - *Pieces under 20 cm apart go together* (`settleBodies`), the screen included, as one box. On each axis the box
@@ -2051,6 +2051,12 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the piece under it, but the stored height — which the stream and room-aware sampling read — was
   left at the floor until typed in. The stop beside the card's height is the piece under the light,
   "Stand on {piece}".
+- **A lamp goes with what it stands on** (`lampsOn`): with its desk moved, turned, stepped by a key or in a group, up and
+  down with its top (`lampsLifted`), and with a computer or a speaker it is on. A locked one stays, and one in a zone is
+  where the zone is. It is no rider of the 3D room, which has no body of a lamp to carry, and lands with the desk.
+- **Under a ceiling of another height a standing lamp keeps its metres** (`underCeiling`). Its height is stored as a share
+  of the ceiling's, so with the ceiling alone a lamp on a desk rose off it. One that hangs stays as far below the
+  ceiling. A height that came from the bridge stays the bridge's share, unless the lamp stands on a piece.
 - **A light chosen as a ceiling light goes up to where it hangs** (`model/hueHang.ts`). The 3D room
   draws a ceiling light on the ceiling and a pendant under it whatever the stored height says, and
   the stream samples the stored height, so a light set to Ceiling on the floor glowed overhead and
@@ -2113,7 +2119,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   stands is read from every other piece: `base` is the top it stands on and `on` that piece's object id,
   `tv` for the unit the room draws under a TV with none. A stored height is the piece's own, from there
   up. A computer over a desk goes under it where it fits, on the floor (`under`), and on top of anything closed
-  below. A lamp never takes one for a surface, so its height stays the desk's. In 3D a desk carries both
+  below; one with `onTop`, which its card sets, stands on the desk while it is over one. A lamp that a hand moves
+  never takes one for a surface, so its height stays the desk's; a light over its top is drawn standing on it. In 3D a desk carries both
   with its monitor: they all turn round its middle with it, and one that
   is locked stays. One carried itself is held at the height it would be put down at. A desk's pick box
   takes in the room under it, so a ray that comes in below the top picks the computer and one through

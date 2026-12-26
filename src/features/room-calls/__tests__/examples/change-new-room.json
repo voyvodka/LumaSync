@@ -46,7 +46,7 @@
        }
       ],
       "screens": [],
-      "lamps": [{"id": "lamp-19oy27g3a2b", "light": "lamp-19oy27g3a2b", "name": "Corner lamp", "looks": "floor_lamp", "at": [2.922, 0.415], "height": 1.3}],
+      "lamps": [{"id": "lamp-19oy27g3a2b", "light": "lamp-19oy27g3a2b", "name": "Corner lamp", "looks": "floor_lamp", "at": [2.922, 0.415], "height": 1.25}],
       "strips": [{"id": "s-back", "light": "strip-a41", "points": [[0.89, 0.18, 0.08], [2.11, 0.18, 0.08]]}]
      },
      "made": ["$made-1", "$made-2"],
@@ -99,7 +99,7 @@
        }
       ],
       "screens": [],
-      "lamps": [{"id": "lamp-19oy27g3a2b", "light": "lamp-19oy27g3a2b", "name": "Corner lamp", "looks": "floor_lamp", "at": [2.922, 0.415], "height": 1.3}],
+      "lamps": [{"id": "lamp-19oy27g3a2b", "light": "lamp-19oy27g3a2b", "name": "Corner lamp", "looks": "floor_lamp", "at": [2.922, 0.415], "height": 1.25}],
       "strips": [{"id": "s-back", "light": "strip-a41", "points": [[0.89, 0.18, 0.08], [2.11, 0.18, 0.08]]}]
      },
      "made": ["$made-1", "$made-2"],

@@ -1,5 +1,5 @@
 import type { RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
-import { replaceHueChannel, resolveRoomFootprint, resolveStripWrap, stripPoints, translateStrip } from "@/shared/contracts/roomMap";
+import { isSameHueChannel, replaceHueChannel, resolveRoomFootprint, resolveStripWrap, stripPoints, translateStrip } from "@/shared/contracts/roomMap";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 
 import { backlightOf } from "./backlight";
@@ -9,6 +9,7 @@ import { hueChannelZRange, nudgeHueChannel } from "./hueChannelPosition";
 import { scopeHueChannels } from "./hueChannelScope";
 import { looseSpots } from "./hueLamps";
 import { stepInside } from "./insideWalls";
+import { lampsOn } from "./lightSeat";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 import { keepStripInside, roomBoxOf, wallHeld } from "./pieceGeometry";
 import { boxAround, legBoxes, type Box } from "./roomGroups";
@@ -19,8 +20,10 @@ const mm = (v: number) => Math.round(v * 1000) / 1000;
 
 export type Members = Pick<ReadonlySet<string>, "has">;
 
-/** The members a step takes along: a locked one stays, and so does a floor plan. */
-export function moversIn(cfg: RoomMapConfig, members: Members, hueAreaId: string | null) {
+/** The members a step takes along: a locked one stays, and so does a floor plan. A lamp on one of them goes too, as
+ *  `base` has it: a desk held over a lamp on another table does not pick that one up. */
+export function moversIn(cfg: RoomMapConfig, members: Members, hueAreaId: string | null, base: RoomMapConfig = cfg) {
+  const on = lampsOn(base, members);
   const tv = cfg.tvAnchor;
   const tvMoves = tv !== undefined && members.has(TV_ANCHOR_OBJECT_ID) && !tv.locked;
   const light = backlightOf(cfg);
@@ -31,7 +34,12 @@ export function moversIn(cfg: RoomMapConfig, members: Members, hueAreaId: string
     strips: cfg.usbStrips.filter((s) => members.has(usbStripObjectId(s.stripId)) && !s.locked && (tvMoves || !light?.named || light.strip !== s)),
     /** Goes where the screen goes, which has its own walls to stop at. */
     behind: tvMoves ? light?.strip : undefined,
-    lights: scopeHueChannels(cfg.hueChannels, hueAreaId).filter((ch) => members.has(hueChannelObjectId(ch.channelIndex)) && !ch.locked),
+    lights: [
+      ...new Set([
+        ...scopeHueChannels(cfg.hueChannels, hueAreaId).filter((ch) => members.has(hueChannelObjectId(ch.channelIndex)) && !ch.locked),
+        ...cfg.hueChannels.filter((ch) => !ch.locked && on.some((lamp) => isSameHueChannel(lamp, ch))),
+      ]),
+    ],
     decor: listDecorLights(cfg).filter((l) => members.has(decorLightObjectId(l.id)) && !l.locked),
     pictures: wallItems(cfg).flatMap((item) => (item.kind === "picture" && members.has(pictureObjectId(item.id)) && !item.locked ? [item] : [])),
   };
@@ -43,9 +51,9 @@ export function moversIn(cfg: RoomMapConfig, members: Members, hueAreaId: string
  * zone's edge alone, and a picture only at the ends of its own wall, since those are their own rules and not the
  * room's.
  */
-export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: string | null, dx: number, dy: number): { dx: number; dy: number } {
+export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: string | null, dx: number, dy: number, base: RoomMapConfig = cfg): { dx: number; dy: number } {
   const { width, depth } = roomBoxOf(cfg);
-  const { tv, furniture, strips, behind, lights, decor, pictures } = moversIn(cfg, members, hueAreaId);
+  const { tv, furniture, strips, behind, lights, decor, pictures } = moversIn(cfg, members, hueAreaId, base);
   const free = { x: { back: Number.POSITIVE_INFINITY, on: Number.POSITIVE_INFINITY }, y: { back: Number.POSITIVE_INFINITY, on: Number.POSITIVE_INFINITY } };
   // One already past a wall may come back and goes no further out.
   const hold = (axis: "x" | "y", from: number, to: number, lo: number, hi: number) => {
@@ -131,8 +139,8 @@ function polesStepped(cfg: RoomMapConfig, poles: readonly UsbStripPlacement[], s
 function groupMoved(cfg: RoomMapConfig, members: Members, hueAreaId: string | null, dx: number, dy: number, base: RoomMapConfig, stepped: boolean): GroupMoved {
   const room = roomBoxOf(cfg);
   const { widthMeters, depthMeters } = cfg.dimensions;
-  const { tv, furniture, strips, lights, decor, pictures } = moversIn(cfg, members, hueAreaId);
-  let by = groupStep(cfg, members, hueAreaId, dx, dy);
+  const { tv, furniture, strips, lights, decor, pictures } = moversIn(cfg, members, hueAreaId, base);
+  let by = groupStep(cfg, members, hueAreaId, dx, dy, base);
   const poles = strips.filter((strip) => resolveStripWrap(strip));
   const others = furniture.length + strips.length - poles.length + decor.length + (tv ? 1 : 0) + lights.filter((ch) => !hueChannelZRange(ch, cfg.zones).zone).length;
   const step = { ...by, stepped };

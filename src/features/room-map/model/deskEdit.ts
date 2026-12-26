@@ -28,7 +28,7 @@ import { fromBack, standsOnTop, withoutWing } from "./furnitureKinds";
 import { pieceStopped } from "./innerStop";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { everySegment } from "./hueLamps";
-import { lightHeightMetres, SITTING_METRES } from "./lightSeat";
+import { lampsLifted, lightHeightMetres, SITTING_METRES } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { coveredHalf, keepEditedInside, roomBoxOf } from "./pieceGeometry";
 import { outsideOutline } from "./roomFootprint";
@@ -345,7 +345,7 @@ export function furnitureEdited(config: RoomMapConfig, id: string, patch: Partia
   return takenAlong(config, objectId, edited, (patch.rotation ?? 0) - (before.rotation ?? 0), ridersOf(config, new Set([objectId])));
 }
 
-/** A desk raised takes along the monitor on it, whose height is stored from the
+/** A piece raised takes along the lamps on it, and a desk the monitor on it, whose height is stored from the
  *  floor and stayed there until the top reached it; a locked one stays, as it does when the desk is carried. */
 function pieceEdited(config: RoomMapConfig, id: string, patch: Partial<FurniturePlacement>): Partial<RoomMapConfig> {
   const before = config.furniture.find((f) => f.id === id);
@@ -354,9 +354,11 @@ function pieceEdited(config: RoomMapConfig, id: string, patch: Partial<Furniture
   const about = resolveFurnitureVariant(before) === FURNITURE_VARIANTS.MONITOR && patch.width !== undefined && patch.x === undefined;
   const after = { ...before, ...patch, ...(about && { x: before.x - (patch.width! - before.width) / 2 }) };
   const furniture = config.furniture.map((f) => (f === before ? pieceStopped(f, keepEditedInside(f, after, roomBoxOf(config)), config) : f));
+  const hueChannels = lampsLifted(config, furniture);
+  const lamps = hueChannels === config.hueChannels && !("topMeters" in patch) ? {} : { hueChannels };
   const tv = config.tvAnchor;
   const held = "topMeters" in patch && tv?.mountHeightMeters != null && !tv.locked ? monitorOnDesk(config) : null;
-  if (!held || held.desk.id !== id) return { furniture };
+  if (!held || held.desk.id !== id) return { furniture, ...lamps };
   // Named with no rise too, for a drag that comes back to where it began.
   const rise = topOf(after) - topOf(before);
   const [mount, ceiling] = [tv!.mountHeightMeters!, config.dimensions.heightMeters];
@@ -364,7 +366,7 @@ function pieceEdited(config: RoomMapConfig, id: string, patch: Partial<Furniture
   // be past the ceiling is left there too rather than cut to it.
   const drawnLowest = mount < held.lowest || (mount + rise > ceiling && mount < held.lowest + rise);
   const mountHeightMeters = drawnLowest ? mount : Math.min(roundTo(mount + rise, 6), ceiling);
-  return { furniture, ...tvEdited(config, { mountHeightMeters }) };
+  return { furniture, ...lamps, ...tvEdited(config, { mountHeightMeters }) };
 }
 
 /** What a desk's edit does beside it: `remove` out of the room, each of `put` in it or where it says, and the
