@@ -304,6 +304,17 @@ is plugged in, or for a board from the next start. **An AppImage cannot bring it
 which is tried again like any refusal. A light that is known by its usage alone (`lamp_array`) gets no line: that
 would open every device to every program.
 
+**Windows' Dynamic Lighting is read and never changed.** The switches are `AmbientLightingEnabled` under
+`HKCU\Software\Microsoft\Lighting`, one for all devices and one for each below `Devices`, by the device's path. A
+device Windows lights is not opened as a `lamp_array`, and the person is told where to turn it off. Once a light is
+open the switch is looked at every two seconds, and while it waits for it too: goes on, and the light stops; goes
+off, and it comes back without a press. Being told of a change by Windows would take a thread for each light to save
+a read of two values. A Gigabyte board is told what the switch says and takes its lamps from Windows by itself.
+The switch for each device was seen on one computer; that it wins over a common one that is on is read from its
+name.
+
+A device that another brand names by its ids is found as that brand's and never as a `lamp_array` too.
+
 ### The journal
 
 `lights-before.json`, beside the settings, has an entry for each light that still shows something of ours: what

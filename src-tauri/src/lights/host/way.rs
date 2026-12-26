@@ -153,6 +153,11 @@ pub(super) trait Ways: Seeks {
         setup: &Setup,
         slot: &Arc<Slot>,
     ) -> Outcome<Box<dyn Way>>;
+
+    /// Windows lights this device itself, by its Dynamic Lighting. That is read and never changed.
+    fn system_lights(&self, _: &Place) -> bool {
+        false
+    }
 }
 
 pub(super) trait Way: Send {

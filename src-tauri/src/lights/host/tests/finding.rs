@@ -198,3 +198,21 @@ fn a_device_on_usb_is_found_in_the_systems_list_with_its_name_and_its_number() {
     assert_eq!(plugged(), []);
     assert!(air.asked().is_empty(), "nothing went out");
 }
+
+#[test]
+fn a_board_with_a_driver_of_its_own_is_not_found_a_second_time_as_a_lamp_array() {
+    let air = Arc::<Air>::default();
+    let plug = |vid, pid| Plug {
+        vid,
+        pid,
+        serial: None,
+        location: None,
+    };
+    let lamp_array = (0x59, 1);
+    air.plugs("gigabyte", plug(0x048D, 0x5711), lamp_array, None);
+    air.plugs("keyboard", plug(0x0B05, 0x1B00), lamp_array, None);
+    let plugged = Finder::over(&air).plugged(&["gigabyte", "lamp_array"]);
+    let found: Vec<_> = plugged.iter().map(|on| (on.brand, &on.place)).collect();
+    let keyboard = Place::Hid("keyboard".to_string());
+    assert_eq!(found, [("lamp_array", &keyboard)]);
+}

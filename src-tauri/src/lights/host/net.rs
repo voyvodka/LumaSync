@@ -161,6 +161,10 @@ impl Ways for Net {
             }
         }
     }
+
+    fn system_lights(&self, place: &Place) -> bool {
+        matches!(place, Place::Hid(path) if self.hids.system_lights(path))
+    }
 }
 
 impl Seeks for Net {

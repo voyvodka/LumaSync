@@ -90,6 +90,42 @@ impl Hids for SystemHids {
                 }
             })
     }
+
+    #[cfg(target_os = "windows")]
+    fn lights_itself(&self, path: &str) -> bool {
+        dynamic_lighting(path)
+    }
+}
+
+/// The person's own switches, one for all devices and one for each. Never written.
+#[cfg(target_os = "windows")]
+fn dynamic_lighting(path: &str) -> bool {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+
+    const LIGHTING: &str = r"Software\Microsoft\Lighting";
+    let is_on = |key: &str| {
+        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (key, name) = (wide(key), wide("AmbientLightingEnabled"));
+        let mut value = 0_u32;
+        let mut bytes = std::mem::size_of_val(&value) as u32;
+        // SAFETY: both strings end in a NUL and outlive the call, which writes `bytes` bytes at most.
+        let code = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&raw mut value).cast(),
+                &mut bytes,
+            )
+        };
+        (code == ERROR_SUCCESS).then_some(value != 0)
+    };
+    let own = path.trim_start_matches(r"\\?\");
+    // A device nobody has switched follows the one for all. A Windows without that has no such lighting.
+    is_on(LIGHTING) == Some(true) && is_on(&format!(r"{LIGHTING}\Devices\{own}")) != Some(false)
 }
 
 fn listed(on: &DeviceInfo) -> Listed {

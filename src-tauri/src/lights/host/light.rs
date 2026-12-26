@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lights::driver::{
-    probe, Driver, End, Heard, Link, Look, News, Outcome, Seek, Setup, Trouble, Wire, REPLY,
+    probe, Driver, End, Heard, Hid, Link, Look, News, Outcome, Seek, Setup, Trouble, UserStep,
+    Wire, REPLY,
 };
 use lights::lane::{Lane, Picture};
 use lights::life::{Life, State, Step, Want};
@@ -21,6 +22,9 @@ use super::way::{Asked, Key, Not, Place, Plug, Secret, Way, Ways};
 use super::{limits, Event, Facts, Hosted, LightSpec, Report, Standing};
 use crate::commands::thread_priority;
 
+/// The switch of Windows that no device tells of is looked at this often.
+const SWITCH: Duration = Duration::from_secs(2);
+const SWITCHED_ON: Trouble = Trouble::NeedsUser(UserStep::SwitchOffDynamicLighting);
 /// What the last black picture and its repeats may take.
 const BLACK: Duration = Duration::from_secs(2);
 /// How often in a row a light is not found where it was before it is looked for elsewhere.
@@ -65,6 +69,8 @@ pub(super) struct Light<D: Driver> {
     number: u8,
     owed: Option<Owed>,
     noted_at: Duration,
+    /// When that switch was last looked at.
+    switch_at: Duration,
     picture: Drawn,
     has_picture: bool,
     is_posted: bool,
@@ -156,6 +162,7 @@ impl<D: Driver> Light<D> {
             number: 0,
             owed,
             noted_at: time.now(),
+            switch_at: time.now(),
             time,
             picture: Drawn::default(),
             has_picture: false,
@@ -215,6 +222,10 @@ impl<D: Driver> Light<D> {
             Some(Found::Again) => self.life.found(now),
             None => {}
         }
+        let is_switched_on = self.life.state() == State::Blocked(SWITCHED_ON);
+        if is_switched_on && !self.ways.system_lights(&self.place) {
+            self.life.found(now);
+        }
         if slot.take_picture(&mut self.picture) {
             (self.has_picture, self.is_posted) = (true, false);
         }
@@ -246,7 +257,8 @@ impl<D: Driver> Light<D> {
                 }
                 // A wish may have changed what it is without a step to take.
                 self.tells();
-                let until = [until, closing].into_iter().flatten().min();
+                let looks = is_switched_on.then(|| now + SWITCH);
+                let until = [until, closing, looks].into_iter().flatten().min();
                 self.time.wait(&slot, rings, until);
                 Ok(())
             }
@@ -441,6 +453,7 @@ impl<D: Driver> Light<D> {
         let way = (self.ways).open(&D::CARD, &self.place, plug, &self.setup, &slot)?;
         if let Some((place, plug)) = way.plug() {
             self.setup.usb = Some(plug.device());
+            self.setup.system_lights_it = self.ways.system_lights(&place);
             self.is_at(place, plug);
         }
         let settles = way.settles();
@@ -671,6 +684,16 @@ impl<D: Driver> Light<D> {
         }
         if self.life.next(now, true) != Step::Stream {
             return Ok(());
+        }
+        // Two writers would fight for the lamps. A device with ids of its own has a driver that knows how to
+        // take them from Windows.
+        let is_any = |ids: &[Hid]| ids.iter().any(|id| id.vid.is_none());
+        let is_due = now >= self.switch_at + SWITCH;
+        if is_due && matches!(D::CARD.seek, Seek::Hid(ids) if is_any(ids)) {
+            self.switch_at = now;
+            if self.ways.system_lights(&self.place) {
+                return Err(SWITCHED_ON);
+            }
         }
         if now >= self.noted_at + STILL_OURS {
             self.noted_at = now;

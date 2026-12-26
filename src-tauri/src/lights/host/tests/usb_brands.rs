@@ -1,9 +1,10 @@
 //! The brands on USB under the host, each over a device that is made up. What they say and mean is
 //! checked in the crate; here it is that they get there.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use lights::driver::{End, Setup};
+use lights::driver::{End, Setup, Trouble, UserStep};
 use lights::life::{State, Want};
 
 use super::super::hid::Listed;
@@ -11,6 +12,9 @@ use super::super::{Key, LightSpec, Place, Plug};
 use super::fakes::picture;
 use super::plugged::{host, wish, System};
 use crate::test_wait::{wait_until, FAR_OFF};
+
+#[path = "../../../../crates/lights/tests/lamp_array/microsoft.rs"]
+mod microsoft;
 
 type Shared<T> = Arc<Mutex<T>>;
 
@@ -243,4 +247,90 @@ fn the_last_of_four_gigabyte_headers_is_lit_and_the_board_given_back() {
     wait_until("it is as it was", || light.report().at_rest);
     let board = board.lock().unwrap();
     assert_eq!((board.counts, board.effects_off), ([0x44; 3], 0));
+}
+
+/// Two lamps beside each other, as Microsoft's sample numbers its reports.
+#[derive(Default)]
+struct Lamps {
+    /// It runs its own effect.
+    autonomous: bool,
+    /// The lamp the next answer is about.
+    cursor: u8,
+    /// The first bytes of a report for several lamps, and of one for a range of them.
+    shows: Option<u8>,
+}
+
+impl Lamps {
+    fn hears(&mut self, report: &[u8]) {
+        match report[0] {
+            2 => self.cursor = report[1],
+            4 => self.shows = Some(report[3 + 2 * 8]),
+            5 => self.shows = Some(report[6]),
+            6 => self.autonomous = report[1] > 0,
+            _ => {}
+        }
+    }
+
+    fn says(&mut self, id: u8) -> Vec<u8> {
+        let mut answer = vec![id];
+        if id == 1 {
+            answer.extend(2_u16.to_le_bytes());
+            let numbers = [70_000, 55_000, 1000, 4, 33_000_u32];
+            answer.extend(numbers.iter().flat_map(|number| number.to_le_bytes()));
+        } else {
+            answer.extend([self.cursor, 0]);
+            let numbers = [10_000 * u32::from(self.cursor), 0, 0, 4000, 2];
+            answer.extend(numbers.iter().flat_map(|number| number.to_le_bytes()));
+            answer.extend([255, 255, 255, 1, 1, 0]);
+            self.cursor = (self.cursor + 1) % 2;
+        }
+        answer
+    }
+}
+
+#[test]
+fn a_keyboard_that_windows_lights_is_left_alone_until_its_switch_is_off() {
+    const SWITCHED_ON: Trouble = Trouble::NeedsUser(UserStep::SwitchOffDynamicLighting);
+
+    let system = Arc::<System>::default();
+    let device = plugs(&system, (0x0B05, 0x1B00), (0x59, 1));
+    let lamps = Shared::<Lamps>::default();
+    lamps.lock().unwrap().autonomous = true;
+    let (hears, says) = (Arc::clone(&lamps), Arc::clone(&lamps));
+    *device.answers.lock().unwrap() = Some(Box::new(move |report| {
+        hears.lock().unwrap().hears(report);
+        None
+    }));
+    *device.features.lock().unwrap() = Some(Box::new(move |id| says.lock().unwrap().says(id)));
+    *device.descriptor.lock().unwrap() = microsoft::DESCRIPTOR.to_vec();
+    system.lights_itself.store(true, Ordering::SeqCst);
+
+    let (host, _) = host(&system, FAR_OFF);
+    let looked = host.probe(spec("lamp_array", 0, None)).waits();
+    assert_eq!(looked, Err(SWITCHED_ON));
+    let light = host.add(spec("lamp_array", 0, None)).expect("a thread");
+    light.slot.wish(wish(Want::Lit, 1));
+    light.slot.put(1, &mut picture(255, 2));
+    let is = |state| light.report().state == state;
+    wait_until("it says what to do", || is(State::Blocked(SWITCHED_ON)));
+    assert!(device.did().is_empty(), "nothing went to it");
+
+    system.lights_itself.store(false, Ordering::SeqCst);
+    wait_until("it is lit without a press", || is(State::Lit));
+    wait_until("it shines", || lamps.lock().unwrap().shows == Some(255));
+    assert!(!lamps.lock().unwrap().autonomous);
+
+    system.lights_itself.store(true, Ordering::SeqCst);
+    wait_until("it stops", || is(State::Blocked(SWITCHED_ON)));
+    let told = device.did().len();
+    light.slot.put(1, &mut picture(9, 2));
+    system.lights_itself.store(false, Ordering::SeqCst);
+    wait_until("it goes on", || is(State::Lit));
+    let first = device.did()[told].clone();
+    assert_ne!(
+        first[8], 4,
+        "no picture before it was asked again: {first:?}"
+    );
+    host.quit(FAR_OFF);
+    assert!(lamps.lock().unwrap().autonomous, "it has its effect back");
 }

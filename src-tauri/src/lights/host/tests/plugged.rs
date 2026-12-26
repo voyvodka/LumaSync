@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::io::ErrorKind;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -38,6 +38,7 @@ pub(super) struct Device {
     pub(super) answers: Mutex<Option<Answers>>,
     /// What it says in a feature report, by its id.
     pub(super) features: Mutex<Option<Features>>,
+    pub(super) descriptor: Mutex<Vec<u8>>,
 }
 
 impl Device {
@@ -108,7 +109,7 @@ impl Handle for Open {
 
     fn descriptor(&mut self) -> std::io::Result<Vec<u8>> {
         self.0.does()?;
-        Ok(b"descriptor".to_vec())
+        Ok(self.0.descriptor.lock().unwrap().clone())
     }
 
     fn read(&mut self, report: &mut [u8], within: Duration) -> std::io::Result<usize> {
@@ -140,6 +141,8 @@ pub(super) struct System {
     /// Whoever reads the list stands here, and whoever opens a device.
     list_hangs: Mutex<Option<Gate>>,
     open_hangs: Mutex<Option<Gate>>,
+    /// Windows' switch for Dynamic Lighting.
+    pub(super) lights_itself: AtomicBool,
 }
 
 impl Hids for System {
@@ -166,6 +169,10 @@ impl Hids for System {
         let device = Arc::clone(&device.expect("a device that was listed").1);
         device.handles.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(Open(device)))
+    }
+
+    fn lights_itself(&self, _: &str) -> bool {
+        self.lights_itself.load(Ordering::SeqCst)
     }
 }
 
@@ -342,6 +349,7 @@ fn a_feature_report_and_the_descriptor_come_back_by_the_devices_thread() {
     let (mut way, _) = open_as(&devices, &BY_FEATURES, "board", None).unwrap();
     assert_eq!(device.handles(), 1, "nobody listens for what never comes");
     assert_eq!(way.feature(7, 3), Ok(vec![7; 3]));
+    *device.descriptor.lock().unwrap() = b"descriptor".to_vec();
     assert_eq!(way.descriptor(), Ok(b"descriptor".to_vec()));
     way.send(b"set", None).unwrap();
     assert_eq!(device.did(), [b"feature set"]);
@@ -601,9 +609,17 @@ fn report_what_the_system_lists() {
         }]),
         ..card(false, false)
     };
-    let all = HidDevices::system().plugged(&ANY);
+    let system = HidDevices::system();
+    let all = system.plugged(&ANY);
     for on in &all {
-        println!("{:04x}:{:04x} {:?}", on.plug.vid, on.plug.pid, on.name);
+        let Place::Hid(path) = &on.place else {
+            continue;
+        };
+        let by_windows = system.system_lights(path);
+        println!(
+            "{:04x}:{:04x} {:?} lit by the system: {by_windows}",
+            on.plug.vid, on.plug.pid, on.name
+        );
     }
     println!("{} devices, and of the brands", all.len());
     let brands: Vec<_> = BRANDS.iter().map(|brand| brand.card.brand).collect();

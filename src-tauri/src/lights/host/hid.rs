@@ -11,6 +11,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use lights::driver::{Card, Hid, Outcome, Request, Seek, Trouble, UserStep};
+use lights::drivers::BRANDS;
 
 use super::cable::TAKEN;
 use super::journal::Journal;
@@ -34,6 +35,10 @@ pub(super) trait Hids: Send + Sync {
     /// Those with one of these ids, one entry for each usage. Nothing is written to any.
     fn listed(&self, ids: &'static [Hid]) -> Result<Vec<Listed>, String>;
     fn open(&self, path: &str) -> Result<Box<dyn Handle>, Shut>;
+    /// The system lights this device itself.
+    fn lights_itself(&self, _path: &str) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,7 +186,12 @@ impl HidDevices {
         self.open.waiting(path.to_string())
     }
 
-    /// What is plugged in of this brand. Nothing is opened.
+    pub(super) fn system_lights(&self, path: &str) -> bool {
+        self.lists.system.lights_itself(path)
+    }
+
+    /// What is plugged in of this brand. Nothing is opened. A device that another brand names by its ids is
+    /// that brand's, whatever it can do besides.
     pub(super) fn plugged(&self, card: &'static Card) -> Vec<Plugged> {
         let Seek::Hid(ids) = card.seek else {
             return Vec::new();
@@ -189,7 +199,18 @@ impl HidDevices {
         let Ok(listed) = self.lists.reads(card, &Arc::default()) else {
             return Vec::new();
         };
+        let is_anothers = |on: &&Listed| {
+            let names = |id: &Hid| (id.vid, id.pid) == (Some(on.plug.vid), Some(on.plug.pid));
+            BRANDS.iter().any(|other| {
+                let ids = match other.card.seek {
+                    Seek::Hid(ids) if other.card.brand != card.brand => ids,
+                    _ => return false,
+                };
+                ids.iter().any(names)
+            })
+        };
         let ours = of_the_brand(ids, &listed).into_iter();
+        let ours = ours.filter(|on| !is_anothers(on));
         ours.map(|on| Plugged {
             brand: card.brand,
             place: Place::Hid(on.path.clone()),
