@@ -1,12 +1,11 @@
 // Where the library puts what belongs against a wall, and the screen. In the library's own chunk: nothing else asks.
 import { curtainRun } from "@/features/room-view/model/curtains";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
-import { baseOf, classifyFurniture, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { baseOf, classifyFurniture, drawnTop, modelTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { MONITOR_SETBACK, screenHold } from "@/features/room-view/model/screenHold";
 import {
   type FurnitureType,
   type FurnitureVariant,
-  resolveFurnitureTop,
   resolveFurnitureType,
   resolveRoomFootprint,
   type RoomMapConfig,
@@ -24,6 +23,7 @@ import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { boxInside, shiftInside } from "./insideWalls";
 import { SCREEN_FOOTPRINT } from "./libraryDrop";
 import { lightHeightMetres } from "./lightSeat";
+import { monitorOn } from "./monitorSpot";
 import { furnitureTile } from "./paletteTiles";
 import { boxAround, type Box } from "./roomGroups";
 import { anchorWallItem, type WallAnchor, wallFacing } from "./roomStructures";
@@ -59,7 +59,7 @@ function takenIn(config: RoomMapConfig, screenToo: boolean): Taken[] {
   const models = classifyFurniture(config);
   for (const f of config.furniture.flatMap(coveredPieces)) {
     const model = models.get(f.id);
-    if (model && model.kind !== "rug") add(boxAround(f), baseOf(model), baseOf(model) + (resolveFurnitureTop(f) ?? modelTop(model)));
+    if (model && model.kind !== "rug") add(boxAround(f), baseOf(model), baseOf(model) + drawnTop(f, model));
   }
   const screen = screenToo ? screenHold(config, models) : null;
   if (screen) {
@@ -202,6 +202,27 @@ export function placeScreen(config: RoomMapConfig, kind: ScreenKind): PlacedScre
   const square = ((there ?? desk!).rotation ?? 0) % 180 === 0;
   const y = square ? Math.min(y0 + MONITOR_SETBACK, (y0 + y1) / 2) : (y0 + y1) / 2;
   return { screen: inRoom(config, screenAt(kind, (x0 + x1) / 2, y)), ...(desk && { desk }) };
+}
+
+export interface PlacedMonitor {
+  piece: NewPiece;
+  /** The desk that comes with it, in a room with none. */
+  desk?: NewPiece;
+}
+
+/** One more monitor, in a room that has its screen: on that screen's desk where it is on one, else on the desk a first
+ *  monitor would go on, and on one it brings in a room with none. The followed screen stays as it is. Null where the
+ *  desk has no place for it. */
+export function placeMonitor(config: RoomMapConfig): PlacedMonitor | null {
+  const there = screenHold(config)?.desk ?? deskFor(config);
+  if (there) {
+    const piece = monitorOn(config, there);
+    return piece && { piece };
+  }
+  const desk = placeDesk(config, true) ?? deskOnFloor(config);
+  const brought = { ...desk, id: "brought-desk" };
+  const piece = monitorOn({ ...config, furniture: [...config.furniture, brought] }, brought);
+  return piece && { piece, desk };
 }
 
 /** With the TV wall full, on the floor. */

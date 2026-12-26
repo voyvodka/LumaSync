@@ -1765,6 +1765,77 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   is locked stays. One carried itself is held at the height it would be put down at. A desk's pick box
   takes in the room under it, so a ray that comes in below the top picks the computer and one through
   the top picks the desk. From above a computer under a desk is a broken outline through its top.
+- **A second monitor is a piece of furniture; the screen the lights follow is `tvAnchor`, always** (`type: "other"`,
+  `variant: "monitor"`). The app captures one screen, so a list of screens would have been one more kind of object with a
+  row of its own in the snap, the groups, the copies, what rides, the sizes and the view from above, for something no
+  light reads; as a piece it has all of those. Rust never sees it: `to_room_geometry` copies the anchor field by field,
+  and `channel_placements.json` holds a room with one to the geometry it has without. A build that does not know
+  the variant draws its box and keeps the fields.
+  - **Its fields are the piece's own.** `width` is the panel's, `height` its foot's depth and always 0.20 m, with the panel over
+    the middle; `rotation` 180 faces the room from the TV wall, as a speaker's does; `topMeters` is its upper edge over what
+    it stands on, absent for 10 cm under the panel. `screenAspect` and `screenStyle` are read as the anchor's two are.
+  - **A height moves the panel and stretches nothing**, unlike every other piece's, and the panel is held 2 cm over the top it
+    is on, or one made upright at a set height grew down through the desk. The height stays as stored (`drawnTop`).
+  - **Nothing stands on it** (`surfaceTop` 0). Moving a Hue light writes its height from what is under it, and the stream reads
+    that: a lamp carried across the desk would have been lifted onto the panel and changed colour.
+  - **Both are one drawing** (`scene/panel.ts`): the followed screen and the others get their panel, case, column and glass from
+    it, and `monitorHold` says what holds one as `screenHold` does for the other. The glass is dark in every mode, since the app does not
+    know what is on it, and dark tells at a glance which screen the lights follow; it reflects the room by the
+    same lines of shader (`DARK_GLASS`). All of them are one draw, so its place on the glass is in the texture
+    coordinates, in metres. A test lays the two bodies over each other part by part.
+  - **It is on the desk as a speaker is**: carried, stepped, raised, turned and slid along with it, where the followed one keeps
+    facing the room, and it stops no wing. A size changes about its middle, which `furnitureEdited` keeps; the unturned box
+    kept its left edge, and a turned panel went along the desk as it grew.
+  - **A table with one on it reads as a desk, its keyboard before that monitor** (`keys`, on the side it faces). `screenX` stays
+    the followed screen's alone, since its desk is found by it. The followed screen is read as before: a TV
+    standing low over the same table is no monitor for that.
+  - **The first screen of a room is the followed one, and the library's Monitor card always adds**: with a screen there the next
+    is a piece, so nothing about the followed screen, its strip or a light changes. It goes beside
+    the followed one, 2 cm from it and turned in by 20°, on the sitter's right and then their left, at the same height
+    (`model/monitorSpot.ts`); its middle is 10 cm in from the desk's edge, so its panel may reach past the end, as on a real 1.40 m
+    desk. Where a TV is followed it goes on the desk, facing its sitter, or brings one. With no such place nothing is
+    added and the line over the dock says so. There is no limit; a card dragged lands where it is dropped. The TV card
+    still makes the monitor there a TV, and a TV is made a monitor on its own card.
+  - **A copy of one on a desk goes to a free side of the monitors there** (`monitorCopy`), or is none: 20 cm off its original it hung
+    through it. On a cabinet, a TV unit, a wall or the floor it goes along the line of its panel by its width, on the cabinet
+    while that has room. In a group copied without its desk it lands on the floor, as a speaker does.
+  - **Speakers go outside all the monitors on the top**, each beside the last one on its side, and both beside the desk where one of
+    them has no place on it (`screensReach`).
+  - **The followed screen is the first of the monitors' numbers** (`pieceNames`), and `tvAnchor.label` is its own name. It is the
+    thing's and not the role's.
+  - **The lights follow `tvAnchor`, always; which monitor that is, is changed by handing the role over** (`model/followedScreen.ts`).
+    "Follow this screen" puts the monitor in the anchor and the followed one in the piece, middle to middle and at the height each
+    is drawn at, in one step. Size, shape, stand, name and lock go with the body, unknown shapes and stands included; anything else
+    a later build wrote on the anchor stays with the role. The anchor has no angle, so the monitor followed faces the
+    room, and the one it takes over from is left at 180°. A height is stored unless both stand on a desk with none set: off one,
+    unsaid is 40% of the room. It never goes over the ceiling, past which the worker takes no geometry at all. The button is not
+    there while a TV is followed: a TV has no piece to become.
+  - **A strip hangs where it hangs in the real room: following another monitor moves none** (`handedTo` in `model/backlight.ts`),
+    named, guessed, locked or on a port. It is stuck to one screen's back, and carried to the other one it was wrong for both.
+    What is read anew is the screen's light: the strip behind the monitor followed now, if one lies there. A named one is
+    let go of, since `seatBacklight` puts a named strip behind the screen after every edit, and stays as an ordinary strip; back at
+    its monitor it is found again as a guess. "None" stays none. The reducer tells a screen that took the role from one that
+    moved by its anchor (`tookRole`), so nothing is stored for it. One on a port with no word on it is held in place, or the
+    monitor near it would draw it behind itself as a connect's; and the light that is let go of is written where it was drawn, its height
+    too: as an ordinary strip with none it fell to the skirting. One found behind the followed monitor by its height gives that up, since
+    a light has none.
+  - **The followed screen deleted, the nearest monitor left takes over** (`takenOver`), decided once the whole removal is known: with
+    both picked both go, and a locked one stays and takes over. Without it the lights went by a screen made up on the front wall
+    with a monitor on the desk. The strips stay as above, a TV's round its wall too.
+  - **A room with monitors and no followed screen is left as it is on load.** An older build that deletes the screen makes one, and
+    repairing it unasked would move lights; that monitor's card has the button, and it becomes the screen. So does the library's Monitor
+    card there (`monitorToFollow`, the nearest the TV wall): a new screen went on the same desk, through it.
+  - **The room does not know which display its screen is**, so the line after the button says that the captured one is chosen in
+    LED Setup.
+  - **From above it has the panel's frame, a handle at each end and the knob, however near it is seen**, and the followed screen
+    the same without the knob: eight handles round a foot 20 cm deep hid it, and a corner one stored another depth, which moved the panel.
+  - **Walls hold it by its panel** (`wallHeld`), 5 cm deep as the followed one is, wherever a wall stops, snaps or keeps a piece. One
+    followed on a wall and then let go of has its foot 7.5 cm into it; held by that, the next step or size threw it off the wall.
+  - **No box is made into one on its card**: in a room without a screen it stood there as a monitor the lights did not go by.
+    One made something else gives up its shape and its stand (`remodelFurniture`, `retypeFurniture`).
+- **An upright screen is 9:16, for the followed one too.** Effects take every screen as 16:9 (`SCREEN_ASPECT` in
+  `effects/emitters.rs`), so one that crosses the room reaches the upper and the lower LEDs behind an upright screen nearly
+  together. Accepted. A build that does not know the shape draws a small screen lying down and keeps the value.
 - **What belongs against a wall is put there** (`model/placeAtWall.ts`, in the library's chunk): a desk, a bookshelf,
   a cabinet, a bed and a counter, their backs to the first free stretch of the TV wall, the left, the right, then
   the back one. In the middle of the floor each had to be dragged and turned before it looked like anything. A

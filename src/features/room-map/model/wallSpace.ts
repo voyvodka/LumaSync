@@ -1,10 +1,10 @@
 // The free stretch of wall a picture is hung on, or a window or a door is set in.
-import { baseOf, classifyFurniture, type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
+import { baseOf, classifyFurniture, drawnTop, type FurnitureModel } from "@/features/room-view/model/furnitureModel";
 import { curtainRun } from "@/features/room-view/model/curtains";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { pictureDrawn } from "@/features/room-view/model/pictureDrawn";
 import { screenHold } from "@/features/room-view/model/screenHold";
-import { type RoomMapConfig, resolveFurnitureTop, resolveRoomFootprint, resolveStripWrap, type RoomCorner, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
+import { type RoomMapConfig, resolveRoomFootprint, resolveStripWrap, type RoomCorner, STRUCTURE_KINDS, type WindowStructure } from "@/shared/contracts/roomMap";
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
@@ -73,7 +73,7 @@ function takenOn(config: RoomMapConfig, models: Models, edge: number, alongX: bo
     if (!model || model.kind === "rug") continue;
     const [x, y] = [f.x + f.width / 2, f.y + f.height / 2];
     const { hx, hy } = coveredHalf({ w: f.width, h: f.height, r: f.rotation ?? 0 });
-    if (near(x, y, hx, hy, before)) add(alongX ? x : y, alongX ? hx : hy, baseOf(model), baseOf(model) + (resolveFurnitureTop(f) ?? modelTop(model)));
+    if (near(x, y, hx, hy, before)) add(alongX ? x : y, alongX ? hx : hy, baseOf(model), baseOf(model) + drawnTop(f, model));
   }
   const screen = screenHold(config, models);
   if (screen && near(screen.x, screen.y, screen.width / 2, 0, 0.4)) {

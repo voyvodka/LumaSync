@@ -1,4 +1,4 @@
-// Whether a desk fixed to the wall has one where it stands.
+// Whether a desk fixed to the wall has one where it stands, and how far behind a monitor one runs.
 import { DESK_SHAPES, type DeskShape, type FurniturePlacement, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 /** As near as this a desk is against the wall. */
@@ -19,6 +19,24 @@ function wallAt(item: FurniturePlacement, nx: number, ny: number, outline: Retur
     const off = Math.abs((x - p.x) * dy - (y - p.y) * dx);
     return Math.abs(dx * ox + dy * oy) < 0.02 && along >= 0 && along <= length && off <= TOUCH;
   });
+}
+
+/** How far behind the middle of a piece a wall runs along its back: Infinity with none, and for one it stands
+ *  askew to. Its front is what is toward the TV wall while it is not turned. */
+export function wallBehind(item: FurniturePlacement, config: Pick<RoomMapConfig, "dimensions" | "footprint">): number {
+  const a = ((item.rotation ?? 0) * Math.PI) / 180;
+  const [bx, by] = [-Math.sin(a), Math.cos(a)];
+  const [x, y] = [item.x + item.width / 2, item.y + item.height / 2];
+  const outline = resolveRoomFootprint(config);
+  const away = outline.map((p, i) => {
+    const q = outline[(i + 1) % outline.length]!;
+    const length = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    const [dx, dy] = [(q.x - p.x) / length, (q.y - p.y) / length];
+    const along = (x - p.x) * dx + (y - p.y) * dy;
+    const off = (p.x - x) * bx + (p.y - y) * by;
+    return Math.abs(dx * bx + dy * by) < 0.02 && along >= 0 && along <= length && off >= 0 ? off : Number.POSITIVE_INFINITY;
+  });
+  return Math.min(...away);
 }
 
 /** Which of its edges a desk there can hang from: the one behind it, for a corner desk only with a wall along its

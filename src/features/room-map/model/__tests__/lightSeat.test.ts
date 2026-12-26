@@ -33,6 +33,15 @@ describe("seatMovedLight", () => {
     expect(lightHeightMetres(seatMovedLight(onDesk, moved(onDesk, 3, 3), room), room)).toBeCloseTo(0.05);
   });
 
+  // The stream reads that height: lifted onto the panel, the lamp changed colour as it was carried past.
+  it("stands a light carried across a second monitor on the desk it is on", () => {
+    const withMonitor: RoomMapConfig = { ...room, furniture: [...room.furniture, { id: "m", type: "other", variant: "monitor", x: 1.3, y: 1.1, width: 0.6, height: 0.2, rotation: 180, topMeters: 0.7 }] };
+    const onFloor = at(3, 3, 0.05);
+    const onDesk = seatMovedLight(onFloor, moved(onFloor, 1.6, 1.2), withMonitor);
+    expect(pieceUnder(withMonitor, 1.6, 1.2)!.item.id).toBe("desk");
+    expect(lightHeightMetres(onDesk, withMonitor)).toBeCloseTo(0.755 + 0.05);
+  });
+
   it("leaves a light hung above both where it was", () => {
     const pendant = at(3, 3, 2);
     expect(lightHeightMetres(seatMovedLight(pendant, moved(pendant, 1.6, 1.3), room), room)).toBeCloseTo(2);

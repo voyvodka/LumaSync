@@ -27,6 +27,23 @@ describe("retypeFurniture", () => {
   });
 });
 
+describe("a monitor that becomes something else", () => {
+  const monitor: FurniturePlacement = { id: "m", type: "other", variant: "monitor", x: 1, y: 1, width: 0.336, height: 0.2, screenAspect: "9:16", screenStyle: "arm" };
+  const room = { dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 } };
+
+  // Made a monitor again at a monitor's own width, the shape kept from before drew a panel over a metre tall.
+  it("gives up its shape and its stand, and is a 16:9 one when it is made a monitor again", () => {
+    const box = { ...monitor, ...remodelFurniture(monitor, "computer", room) };
+    expect([box.screenAspect, box.screenStyle]).toEqual([undefined, undefined]);
+    expect({ ...box, ...remodelFurniture(box, "monitor", room) }).toMatchObject({ width: 0.598, height: 0.2, screenAspect: undefined });
+    expect({ ...monitor, ...retypeFurniture(monitor, "table") }).toMatchObject({ screenAspect: undefined, screenStyle: undefined });
+  });
+
+  it("changes nothing of a piece that names neither", () => {
+    expect(retypeFurniture({ ...monitor, screenAspect: undefined, screenStyle: undefined }, "sofa")).not.toHaveProperty("screenAspect");
+  });
+});
+
 describe("a desk that becomes something else", () => {
   const corner: FurniturePlacement = { id: "d", type: "table", variant: "desk", x: 1, y: 0, width: 1.6, height: 1.4, deskShape: "cornerLeft", deskLegs: "lift" };
 

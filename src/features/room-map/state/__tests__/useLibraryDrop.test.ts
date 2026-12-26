@@ -105,6 +105,16 @@ describe("useLibraryDrop", () => {
     expect(args.onAddTv).toHaveBeenCalledWith({ x: expect.closeTo(1.701), y: expect.closeTo(1.475) }, "monitor");
   });
 
+  // It took the place of the screen the lights follow.
+  it("puts a monitor down as one more where the room has a screen, facing the room", () => {
+    const { drop, args, target } = setup({ config: { ...config, tvAnchor: { x: 1, y: 0.1, width: 0.6, height: 0.05 } } });
+    drop.hover({ kind: "monitor" }, ...planPoint(2, 1.5));
+    expect(vi.mocked(target.preview).mock.lastCall![0]).toMatchObject({ piece: { variant: "monitor", rotation: 180, height: 0.2 }, model: { kind: "monitor" } });
+    expect(drop.land({ kind: "monitor" }, ...planPoint(2, 1.5))).toBe(true);
+    expect(args.onAddTv).not.toHaveBeenCalled();
+    expect(args.onAddPieces).toHaveBeenCalledWith([{ type: "other", variant: "monitor", x: expect.closeTo(1.701), y: expect.closeTo(1.4), width: 0.598, height: 0.2, rotation: 180 }]);
+  });
+
   it("drops nothing over the dock or anything else floating on the stage", () => {
     const { drop, args, target } = setup();
     expect(drop.hover({ kind: "furniture", type: "sofa" }, 600, 100)).toBe(false);

@@ -481,6 +481,7 @@ export const FURNITURE_VARIANTS = {
   FRIDGE: "fridge",
   COMPUTER: "computer",
   SPEAKER: "speaker",
+  MONITOR: "monitor",
 } as const;
 
 export type FurnitureVariant = (typeof FURNITURE_VARIANTS)[keyof typeof FURNITURE_VARIANTS];
@@ -539,7 +540,7 @@ export const FURNITURE_CATALOGUE = {
   rug: { variants: [V.RECTANGLE, V.ROUND], tones: FABRIC_TONES },
   kitchen: { variants: [V.COUNTER, V.ISLAND, V.FRIDGE], tones: WOOD_TONES },
   // Kept as `other`: a build that knows neither draws its plain box, where a type it did not know broke the room.
-  other: { variants: [V.COMPUTER, V.SPEAKER], tones: WOOD_TONES },
+  other: { variants: [V.COMPUTER, V.SPEAKER, V.MONITOR], tones: WOOD_TONES },
 } satisfies Record<FurnitureType, FurnitureKindSpec>;
 
 /** A desk's top from above. Left and right are the sitter's: `cornerLeft` runs on toward the room on their left. */
@@ -586,14 +587,19 @@ export interface FurniturePlacement {
   variant?: FurnitureVariant;
   /** Absent ⇒ the model's own colour. Kept as stored when the type does not take it, as above. */
   tone?: FurnitureTone;
-  /** The piece's own height in metres, from what it stands on: the floor, or for a computer and a
-   *  speaker the top under them. Absent ⇒ the model's own. */
+  /** The piece's own height in metres, from what it stands on: the floor, or for a computer, a speaker
+   *  and a monitor the top under them. Absent ⇒ the model's own. */
   topMeters?: number;
   /** A desk's own three; read through `resolveDeskStyle`. Absent, or a value this build does not know, which is
    *  kept as stored: a straight top, a steel frame, and legs in the colour of their kind. */
   deskShape?: DeskShape;
   deskLegs?: DeskLegs;
   deskLegTone?: DeskLegTone;
+  /** A monitor's alone, which is one the lights do not follow: that is `tvAnchor`, always. `width` is its
+   *  panel's and `height` its foot's depth. Read as the anchor's own two are, `resolveScreenAspect` and
+   *  `resolveScreenStyle`; a value this build does not know is kept as stored. */
+  screenAspect?: ScreenAspect;
+  screenStyle?: ScreenStyle;
 }
 
 export interface DeskStyle {
@@ -666,6 +672,9 @@ export interface TvAnchorPlacement {
   /** Footprint depth along y, in metres. Not the screen's height. */
   height: number;
   locked?: boolean;
+  /** What the user calls this screen; absent ⇒ named by its kind. It is the thing's and not the role's: it goes
+   * with it when the lights follow another monitor. Frontend-only like `screenKind`. */
+  label?: string;
   /** Screen centre above the floor, in metres. Absent ⇒ 40% of the room height,
    * resolved at runtime rather than written, so it follows a room-height edit. */
   mountHeightMeters?: number;
@@ -735,6 +744,7 @@ export const SCREEN_ASPECTS = {
   R21_9: "21:9",
   R32_9: "32:9",
   R4_3: "4:3",
+  R9_16: "9:16",
 } as const;
 
 export type ScreenAspect = (typeof SCREEN_ASPECTS)[keyof typeof SCREEN_ASPECTS];

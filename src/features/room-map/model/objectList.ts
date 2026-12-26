@@ -25,6 +25,12 @@ export interface ObjectRowEntry {
   zoneId?: string | null;
 }
 
+/** Each piece's name by its id, told apart by number; the followed screen counts as the first of the monitors. */
+export function pieceNames(config: RoomMapConfig, t: TFunction): Map<string, string> {
+  const named = [...(config.tvAnchor ? [{ id: TV_ANCHOR_OBJECT_ID, name: screenName(config, t) }] : []), ...config.furniture.map((f) => ({ id: f.id, name: furnitureName(f, t) }))];
+  return numberedNames(named, ({ name }) => name);
+}
+
 export function buildObjectList(
   config: RoomMapConfig,
   t: TFunction,
@@ -46,7 +52,7 @@ export function buildObjectList(
       locked: config.tvAnchor.locked,
     });
   }
-  const furnitureNames = numberedNames(config.furniture, (f) => furnitureName(f, t));
+  const furnitureNames = pieceNames(config, t);
   for (const f of config.furniture) {
     rows.push({
       id: furnitureObjectId(f.id),

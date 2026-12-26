@@ -15,9 +15,11 @@ import {
   wardrobeDoors,
 } from "@/features/room-view/model/furnitureModel";
 import { deskOutline, deskPlan } from "@/features/room-view/model/deskPlan";
+import { monitorHold } from "@/features/room-view/model/screenHold";
 import { cx } from "@/shared/lib/cx";
 
 import styles from "./FurnitureGlyph.module.css";
+import { ScreenGlyph } from "./ScreenGlyph";
 
 const METAL = 0x2b2d31;
 const METAL_SOFT = 0x5c6168;
@@ -190,7 +192,8 @@ function bench(pen: Pen, w: number, d: number, c: FurnitureColours) {
   for (let i = 0; i < pads; i++) pen.rect({ key: `pad-${i}`, fill: c.fabric }, (w * i) / pads + 0.01, 0.015, w / pads - 0.02, d - 0.03, 0.025);
 }
 
-function desk(pen: Pen, w: number, depth: number, { screenX, look }: Extract<FurnitureModel, { kind: "desk" }>, c: FurnitureColours) {
+function desk(pen: Pen, w: number, depth: number, { screenX: followed, keys, look }: Extract<FurnitureModel, { kind: "desk" }>, c: FurnitureColours) {
+  const screenX = followed ?? keys?.x ?? null;
   const plan = deskPlan(w, depth, look?.shape);
   const curved = plan.shape === "curved";
   if (curved || plan.wing !== 0) pen.shape({ key: "top", fill: c.wood }, deskOutline(w, depth, plan).map(([x, y]) => [x + w / 2, y + depth / 2] as const));
@@ -435,6 +438,14 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
     case "speaker":
       pen.rect({ key: "body", fill: c.wood, line: edgeOf(c.wood) }, 0, 0, w, d, 0.012);
       pen.rect({ key: "front", fill: METAL_SOFT, line: null }, 0.02, 0.006, w - 0.04, 0.016, 0.004);
+      return;
+    case "monitor":
+      // As the followed one is drawn, turned to where it faces, with its glass dark.
+      pen.shapes.push(
+        <g key="monitor" transform={`rotate(180 ${w / 2} ${d / 2})`}>
+          <ScreenGlyph width={w} depth={d} kind="monitor" aspect={model.aspect} hold={monitorHold(model)} dark />
+        </g>,
+      );
       return;
     case "box":
       pen.rect({ key: "box", fill: c.wood }, 0, 0, w, d, 0.02);

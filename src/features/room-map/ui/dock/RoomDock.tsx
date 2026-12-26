@@ -13,8 +13,9 @@ import { hueChannelName } from "../../model/hueChannelLabel";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../../model/hueChannelPosition";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import { pieceUnder } from "../../model/lightSeat";
-import type { PlacedScreen } from "../../model/placeAtWall";
+import type { PlacedMonitor, PlacedScreen } from "../../model/placeAtWall";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
+import { pieceNames } from "../../model/objectList";
 import { screenName } from "../../model/screenName";
 import { type NewWallItem, wallItemNames } from "../../model/wallItems";
 import type { FollowSpot } from "../../state/useStandingSpot";
@@ -51,6 +52,7 @@ export interface DockAdd {
   screen: ScreenKind | null;
   onAddFurniture: (type: FurnitureType, at?: undefined, variant?: FurnitureVariant) => void;
   onAddPieces: (pieces: readonly NewPiece[]) => void;
+  onAddMonitor: (placed: PlacedMonitor | null) => void;
   onAddWallItem: (item: NewWallItem | null) => void;
   onAddTv: () => void;
   onAddScreen: (placed: PlacedScreen) => void;
@@ -98,7 +100,8 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
     case "tv":
       return screenName(config, t);
     case "furniture":
-      return say(t("roomMap:inspector.typeFurniture"), furnitureName(target.item, t));
+      // The number tells one monitor from the other.
+      return say(t("roomMap:inspector.typeFurniture"), pieceNames(config, t).get(target.item.id) ?? furnitureName(target.item, t));
     case "usb":
       return say(t("roomMap:inspector.typeUsb"), t("roomMap:objectPanel.ledLabel", { count: String(target.strip.ledCount) }));
     case "hueChannel":
@@ -453,6 +456,8 @@ export function RoomDock(props: RoomDockProps) {
             screen={add.screen}
             config={config}
             onAddPieces={(pieces, event) => fromDock(event, () => add.onAddPieces(pieces))}
+            onAddMonitor={(placed, event) => fromDock(event, () => add.onAddMonitor(placed), placed === null)}
+            onFollowMonitor={(id, event) => fromDock(event, () => props.actions.onFollowMonitor(id))}
             onAddWallItem={(item, event) => fromDock(event, () => add.onAddWallItem(item), item === null)}
             onAddFurniture={(type, event, variant) => fromDock(event, () => add.onAddFurniture(type, undefined, variant))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}

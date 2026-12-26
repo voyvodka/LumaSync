@@ -3,6 +3,7 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 
 import { shortPortName } from "@/features/device/model/deviceRail";
+import { placementStrip } from "@/features/strips/model/placementStrip";
 import { usePreference } from "@/features/persistence/preferences";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
@@ -140,8 +141,8 @@ export interface RoomMapEditorProps {
   /** Opens Devices, where a bridge is paired, an area picked and a strip managed. */
   onNavigateToDevices?: () => void;
   onNavigateToHue?: () => void;
-  /** Opens LED Setup on a saved strip. */
-  onOpenLedSetup?: (stripId: string) => void;
+  /** Opens LED Setup on a saved strip, or with none named on the first. */
+  onOpenLedSetup?: (stripId: string | null) => void;
   /** App-level Hue reachability; `undefined` (an embed with no source of truth) shows no state. */
   hueReachable?: boolean;
   /** The room-aware chip's state; `null` hides it. */
@@ -442,11 +443,15 @@ export function RoomMapEditor({
 
   const { show: say } = notice;
   const sayNoWall = useCallback(() => say({ text: t("roomMap:notice.noRoomOnWall") }), [say, t]);
+  const sayNoMonitorPlace = useCallback(() => say({ text: t("roomMap:notice.noRoomForMonitor") }), [say, t]);
+  const sayTookOver = useCallback(() => say({ text: t("roomMap:notice.monitorTookOver"), action: { label: t("roomMap:rooms.undo"), onPress: undo } }), [say, t, undo]);
   const {
     handleAddTv,
     handleAddScreen,
     handleAddFurniture,
     handleAddPieces,
+    handleAddMonitor,
+    handleFollowMonitor,
     handleAddWallItem,
     handleAddUsb,
     deleteById,
@@ -456,7 +461,7 @@ export function RoomMapEditor({
     handleArrowNudge,
     handleUpdatePosition,
     handleRename,
-  } = useRoomMapObjects({ config: docConfig, hueAreaId, hueBridgeConfigured, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall });
+  } = useRoomMapObjects({ config: docConfig, hueAreaId, hueBridgeConfigured, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall, onNoMonitorPlace: sayNoMonitorPlace, onTookOver: sayTookOver });
 
   const { handleAddImage, imageError, imageErrorCode } = useRoomMapImageLayers({ apply, select: selectImage, roomSeq });
 
@@ -468,7 +473,7 @@ export function RoomMapEditor({
     if (focusOnMount) focusEditor();
   }, []);
   const { groupSet, grouped, pick, pickAll, nudgeGroup, handleMarquee, handleDeleteSelection } =
-    useGroupSelection({ config, docConfig, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete });
+    useGroupSelection({ config, docConfig, docSelectedId, selectedId, visibleHueChannels, hueAreaId, apply, select, handleDelete, onTookOver: sayTookOver });
   const { rotate, duplicate } = useGroupKeys({
     docConfig,
     selectedId,
@@ -940,6 +945,14 @@ export function RoomMapEditor({
     onUpdateTvAnchor: (patch, held) => {
       apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
     },
+    onFollowMonitor: (id) => {
+      const patch = handleFollowMonitor(id);
+      if (!patch) return;
+      // The room does not know which display its screen is, so the line says where that is chosen.
+      const lit = (backlightOf({ ...docConfig, ...patch }) ?? backlightOf(docConfig))?.strip;
+      const strip = (lit && placementStrip(lit, doc.savedStrips)?.id) ?? null;
+      say({ text: t("roomMap:notice.followsMonitor"), action: onOpenLedSetup && { label: t("roomMap:inspector.usbLedSetup"), onPress: () => onOpenLedSetup(strip) } });
+    },
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
     onUpdateDesk: (id, patch, beside) => apply((cfg) => deskEdited(cfg, id, patch, beside)),
     onUpdateUsbStrip: (stripId, patch, held) => {
@@ -1323,6 +1336,7 @@ export function RoomMapEditor({
             screen: screenShown,
             onAddFurniture: handleAddFurniture,
             onAddPieces: handleAddPieces,
+            onAddMonitor: handleAddMonitor,
             onAddWallItem: handleAddWallItem,
             onAddTv: handleAddTv,
             onAddScreen: handleAddScreen,

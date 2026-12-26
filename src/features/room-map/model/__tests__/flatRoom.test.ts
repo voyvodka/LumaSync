@@ -71,6 +71,12 @@ describe("metOnTheWay", () => {
   const step = (dx: number, dy: number, more: Partial<Parameters<typeof metOnTheWay>[3]> = {}, furniture = [SOFA, other]) =>
     metOnTheWay(map({ furniture }), "furniture-sofa", { dx, dy }, { scale: 100, grid: 0, hold: {}, own: new Set(["furniture-sofa"]), ...more });
 
+  // Its foot reaches 7.5 cm further back than its panel, and snapped to the wall it took the monitor off it.
+  it("leaves a monitor on its wall as it goes along it", () => {
+    const furniture = [{ ...SOFA, type: "other" as const, variant: "monitor" as const, y: -0.075, width: 0.6, height: 0.2, rotation: 180 }];
+    expect(step(0.31, 0.01, {}, furniture).dy).toBeCloseTo(0);
+  });
+
   it("holds its side to one of another piece, and says so by a line", () => {
     // 6 cm short of the chair's left side, at a hundred pixels a metre.
     const met = step(1.94, 0.31);

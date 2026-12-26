@@ -4,7 +4,7 @@
 // needs no UVs or texture files and keeps its scale on a piece of any size.
 import { DoubleSide, FrontSide, type Material, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial } from "three";
 
-export type FinishKind = "fabric" | "wood" | "metal" | "satin" | "matte" | "leaf" | "plank" | "slab" | "pane";
+export type FinishKind = "fabric" | "wood" | "metal" | "satin" | "matte" | "leaf" | "plank" | "slab" | "pane" | "glass";
 
 /** Roughness and metalness per kind, and how strong the shader's detail is. */
 const FINISH: Record<FinishKind, { roughness: number; metalness: number; detail: number }> = {
@@ -17,9 +17,10 @@ const FINISH: Record<FinishKind, { roughness: number; metalness: number; detail:
   plank: { roughness: 0.52, metalness: 0, detail: 1 },
   slab: { roughness: 0.5, metalness: 0, detail: 1 },
   pane: { roughness: 1, metalness: 0, detail: 0 },
+  glass: { roughness: 1, metalness: 0, detail: 0 },
 };
 
-const KIND_INDEX: Record<FinishKind, number> = { fabric: 1, wood: 2, metal: 3, leaf: 4, plank: 5, slab: 6, satin: 0, matte: 0, pane: 0 };
+const KIND_INDEX: Record<FinishKind, number> = { fabric: 1, wood: 2, metal: 3, leaf: 4, plank: 5, slab: 6, satin: 0, matte: 0, pane: 0, glass: 0 };
 
 // Value noise from a cheap hash. The frequencies stay at centimetres and up: a millimetre weave
 // aliases into moiré at the view's distance and reads as noise, not cloth.
@@ -111,11 +112,38 @@ material.specularColor *= 0.4;
 material.specularColorBlended *= 0.4;
 `;
 
+// Black glass takes the room's own light: a window's soft bars, sliding as the camera goes round. `at` is in
+// metres over the glass, `up` 0 to 1 up it, and `to` how far the camera is to its side and before it.
+export const DARK_GLASS = /* glsl */ `
+vec3 lmGlass(vec2 at, float up, vec2 to, vec3 room) {
+  float lean = at.x + at.y * 0.55 - to.x * 1.1 / max(to.y, 0.35);
+  float pane = smoothstep(0.0, 0.07, abs(fract(lean * 0.9) - 0.5) - 0.12) * smoothstep(0.5, 0.4, abs(fract(lean * 0.9) - 0.5));
+  float edge = pow(1.0 - clamp(to.y, 0.0, 1.0), 3.0);
+  return vec3(0.002, 0.0025, 0.004) + room * (0.004 + 0.018 * up + 0.042 * pane * up + 0.07 * edge);
+}
+`;
+
+/** The glass of every monitor but the followed one, in one draw whichever way each is turned: its texture place is
+ *  in metres, its vertex colour how far up it is, and the material's own colour the room's light. */
+function darkGlass(): Material {
+  const material = new MeshBasicMaterial({ vertexColors: true });
+  material.onBeforeCompile = (shader) => {
+    const varyings = "#include <common>\nvarying vec2 lmAt;\nvarying vec2 lmTo;";
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", varyings)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nlmAt = uv;\nvec3 lmOut = normalize(mat3(modelMatrix) * normal);\nlmTo = vec2(viewMatrix[0][2] * lmOut.z - viewMatrix[2][2] * lmOut.x, dot(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]), lmOut));");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", varyings + DARK_GLASS).replace("#include <color_fragment>", "diffuseColor.rgb = lmGlass(lmAt, vColor.r, lmTo, diffuse);");
+  };
+  material.customProgramCacheKey = () => "lm-dark-glass";
+  return material;
+}
+
 /** The scene's material for `kind`. Lambert, the spike's cheaper shader, keeps only the colour. `seam`
  *  is how dark a floor's lines are, a share of its own colour. */
 export function finishMaterial(kind: FinishKind, options: { lambert: boolean; defines?: Record<string, unknown>; seam?: number }): Material {
   // A window's glass shows the sky, whatever light falls on it in here.
   if (kind === "pane") return new MeshBasicMaterial({ vertexColors: true });
+  if (kind === "glass") return darkGlass();
   const spec = FINISH[kind];
   const floor = KIND_INDEX[kind] >= 5;
   // A leaf is one sheet, seen from above and below.

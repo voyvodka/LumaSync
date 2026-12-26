@@ -3,7 +3,7 @@ import { type RefObject, useMemo, useRef } from "react";
 import type { CardTarget } from "@/features/room-view/ui/RoomView3D";
 import type { FurnitureVariant, RoomCorner, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 
-import { extraAt, isExtra, type NewPiece } from "../model/furnitureKinds";
+import { extraAt, type NewPiece, standsOnTop } from "../model/furnitureKinds";
 import { type DropRect, dropRect, type LibraryCard, type LibraryDrop } from "../model/libraryDrop";
 import { furnitureTile } from "../model/paletteTiles";
 import { outsideOutline } from "../model/roomFootprint";
@@ -40,10 +40,14 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
 
     const fits = (rect: DropRect) => !outsideOutline(rect.x + rect.width / 2, rect.y + rect.depth / 2, latest.current.outline);
 
+    /** The card as the piece it puts down: a monitor is one, and not the followed screen, once the room has that. */
+    const asPiece = (card: LibraryCard): LibraryCard => (card.kind === "monitor" && latest.current.config.tvAnchor ? { kind: "furniture", type: "other", variant: "monitor" } : card);
+
     const clear = () => latest.current.targetRef.current?.preview(null);
 
     return {
-      hover(card, clientX, clientY) {
+      hover(dragged, clientX, clientY) {
+        const card = asPiece(dragged);
         const rect = rectAt(card, clientX, clientY);
         if (!rect) {
           clear();
@@ -52,13 +56,14 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
         const valid = fits(rect);
         const tile = card.kind === "furniture" ? furnitureTile(card.type, card.variant) : null;
         latest.current.targetRef.current?.preview({
-          piece: { ...(card.kind === "furniture" && isExtra(card.variant) ? extraAt(card.variant, rect) : { type: tile?.type ?? "other", ...(tile?.piece.variant && { variant: tile.piece.variant }), x: rect.x, y: rect.y, width: rect.width, height: rect.depth }), id: "library-drop" },
+          piece: { ...(card.kind === "furniture" && standsOnTop(card.variant) ? extraAt(card.variant, rect) : { type: tile?.type ?? "other", ...(tile?.piece.variant && { variant: tile.piece.variant }), x: rect.x, y: rect.y, width: rect.width, height: rect.depth }), id: "library-drop" },
           model: tile?.model ?? null,
           valid,
         });
         return valid;
       },
-      land(card, clientX, clientY) {
+      land(dragged, clientX, clientY) {
+        const card = asPiece(dragged);
         const rect = rectAt(card, clientX, clientY);
         if (!rect || !fits(rect)) {
           clear();
@@ -68,7 +73,7 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
         const spot = { x: rect.x, y: rect.y };
         if (card.kind === "tv") latest.current.onAddTv(spot);
         else if (card.kind !== "furniture") latest.current.onAddTv(spot, card.kind);
-        else if (isExtra(card.variant)) latest.current.onAddPieces([extraAt(card.variant, rect)]);
+        else if (standsOnTop(card.variant)) latest.current.onAddPieces([extraAt(card.variant, rect)]);
         else if (card.variant) latest.current.onAddFurniture(card.type, spot, card.variant);
         else latest.current.onAddFurniture(card.type, spot);
         latest.current.onLanded();

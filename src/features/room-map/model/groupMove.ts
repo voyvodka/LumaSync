@@ -9,7 +9,7 @@ import { hueChannelZRange, hueToPlanMetres, nudgeHueChannel, resolveHueChannelWo
 import { scopeHueChannels } from "./hueChannelScope";
 import { stepInside } from "./insideWalls";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
-import { keepStripInside, roomBoxOf } from "./pieceGeometry";
+import { keepStripInside, roomBoxOf, wallHeld } from "./pieceGeometry";
 import { boxAround, legBoxes, type Box } from "./roomGroups";
 import { anchorWallItem } from "./roomStructures";
 import { updateWallItem, wallItems } from "./wallItems";
@@ -60,7 +60,7 @@ export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: strin
     }
   };
   const point = ({ x, y }: { x: number; y: number }) => add({ x0: x, x1: x, y0: y, y1: y });
-  for (const f of furniture) add(...coveredPieces(f).map(boxAround));
+  for (const f of furniture) add(...coveredPieces(wallHeld(f)).map(boxAround));
   if (tv) add(boxAround(tv));
   for (const strip of strips) {
     if (strip === behind) continue;
