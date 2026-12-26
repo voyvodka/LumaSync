@@ -1,5 +1,5 @@
 import type { HueBridgeSummary } from "@/shared/contracts/hue";
-import { FIND_LIGHT_STATUS, type LightBrand, type LightId, type LightSettings } from "@/shared/contracts/lights";
+import { FIND_LIGHT_STATUS, type LightBrand, type LightId, type LightSettings, type LightVariant } from "@/shared/contracts/lights";
 
 import type { BrandTile } from "./brandCatalogue";
 
@@ -9,8 +9,8 @@ export interface Said {
   settings?: LightSettings;
 }
 
-/** What runs on a board the user built. ESPHome takes the older of two ways to send it a picture. */
-export type Firmware = "esphome" | "tasmota" | "other";
+/** What runs on a board the user built. */
+export type Firmware = LightVariant | "other";
 
 /** What was typed of a light, kept for another try. */
 export interface TypedLight {
@@ -20,7 +20,7 @@ export interface TypedLight {
   firmware: Firmware;
 }
 
-export const NOTHING_TYPED: TypedLight = { address: "", zones: "", universe: "1", firmware: "esphome" };
+export const NOTHING_TYPED: TypedLight = { address: "", zones: "", universe: "1", firmware: "drgb" };
 
 /** Where the page that adds a light stands. */
 export type Step =

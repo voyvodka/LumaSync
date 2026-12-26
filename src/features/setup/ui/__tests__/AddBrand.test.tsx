@@ -38,7 +38,7 @@ const OFFERED: LightBrand[] = ["govee", "nanoleaf", "wiz", "ddp", "skydimo", "aw
 const GOVEE = foundWled("10.0.0.7", { foundId: "govee:1", brands: ["govee"], deviceName: null, model: "H619A" });
 const PANELS = foundWled("10.0.0.8", { foundId: "nanoleaf:1", brands: ["nanoleaf"], deviceName: "Shapes", needs: "pairing" });
 const KIT = foundUsb("COM9", { foundId: "usb:COM9", brands: ["skydimo", "awa"] });
-const device = (confirmed: boolean): LightDevice => ({ model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed });
+const device = (confirmed: boolean): LightDevice => ({ called: "Govee", model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed });
 
 const onDone = vi.fn<(id: string) => void>();
 const discover = vi.fn<UseHueOnboardingResult["discover"]>(async () => {});
@@ -242,7 +242,7 @@ describe("a light that never answers", () => {
     await click("firmware-tasmota");
     await wait(1_000);
     await click("details-submit");
-    expect(api.findLightAt).toHaveBeenLastCalledWith("ddp", "10.0.0.9", { zones: 60 });
+    expect(api.findLightAt).toHaveBeenLastCalledWith("ddp", "10.0.0.9", { zones: 60, variant: "tasmota" });
     await click("seen-yes");
     expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
     expect(api.forgetLight).toHaveBeenCalledOnce();

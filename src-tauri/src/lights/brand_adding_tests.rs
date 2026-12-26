@@ -5,7 +5,7 @@ use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::lights::adding::{add_light, find_light_at, start_light_search};
 use crate::lights::commands::{forget_brand_row, forget_light};
 use crate::lights::search::WledBrowseHandle;
-use crate::lights::wire::{FoundLight, LightDeviceResult, LightSettings};
+use crate::lights::wire::{FoundLight, LightDeviceResult, LightSettings, LightVariant};
 
 const LAMP: &str = "192.168.1.9";
 const LAMP_SAYS: &[u8] =
@@ -14,7 +14,7 @@ const LAMP_SAYS: &[u8] =
 fn zones(zones: u16) -> Option<LightSettings> {
     Some(LightSettings {
         zones: Some(zones),
-        universe: None,
+        ..LightSettings::default()
     })
 }
 
@@ -435,6 +435,41 @@ fn a_controller_that_appears_after_the_add_can_be_added_in_the_same_search() {
         "LIGHT_ADDED"
     );
     assert_eq!(rows(&rig).len(), 2);
+    let lights = snapshot(&rig.handle()).lights;
+    let called = lights
+        .into_iter()
+        .filter_map(|light| Some(light.device?.called));
+    assert_eq!(called.collect::<Vec<_>>(), ["Keyboard", "Mouse"]);
+}
+
+/// Of one that is typed nobody else says what it runs, and the user knows it by that.
+#[test]
+fn a_controller_is_sent_and_called_what_the_user_said_it_runs() {
+    let (rig, fake) = rig(&["ddp"], json!([]));
+    *fake.says.lock().unwrap() = Ok(Looked::default());
+    let typed = [
+        ("192.168.1.61", Some(LightVariant::Drgb)),
+        ("192.168.1.62", Some(LightVariant::Tasmota)),
+        ("192.168.1.63", None),
+    ];
+    for (address, variant) in typed {
+        let said = LightSettings {
+            variant,
+            ..zones(60).unwrap()
+        };
+        let found = find_light_at(rig.handle(), address.into(), Some("ddp".into()), Some(said));
+        let id = block_on(found).found_id.expect("it is taken as typed");
+        assert_eq!(code(&adds(&rig, &id, None, None)), "LIGHT_ADDED");
+        let sent = fake.asked.lock().unwrap().last().unwrap().setup.variant;
+        let older = (variant == Some(LightVariant::Drgb)).then_some(Variant::Drgb);
+        assert_eq!(sent, older, "{variant:?}");
+    }
+    let lights = snapshot(&rig.handle()).lights;
+    let called = lights
+        .into_iter()
+        .filter_map(|light| Some(light.device?.called));
+    let called: Vec<_> = called.collect();
+    assert_eq!(called, ["ESPHome", "Tasmota", "DDP"]);
 }
 
 /// Its path is another one after each plug, and it is the same light.

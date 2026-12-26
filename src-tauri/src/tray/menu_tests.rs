@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::lighting_mode::snapshot::LightingRuntimeSnapshot;
 use crate::commands::lighting_mode::{AmbilightPayload, DEFAULT_EFFECT, DEFAULT_SOLID};
-use crate::lights::wire::LightState;
+use crate::lights::wire::{LightDevice, LightState, SavedLightSettings};
 use crate::tray::trouble::tests::light;
 use crate::tray::trouble::Word;
 use crate::tray::Desk;
@@ -405,8 +405,25 @@ fn brand_lights_nobody_named_are_told_apart_by_a_number() {
         let brand = LightBrand::named(brand).unwrap();
         light(id, brand, LightState::Silent)
     };
+    let calls_itself = |id: &str, name: &str| LightRow {
+        device: Some(LightDevice {
+            called: name.into(),
+            model: None,
+            shape: None,
+            sides: None,
+            settings: SavedLightSettings::default(),
+            counts: Vec::new(),
+            count_from: None,
+            hint: None,
+            confirmed: true,
+        }),
+        ..of(id, "openrgb")
+    };
     let mut facts = facts();
     facts.lights = Some(vec![
+        calls_itself("keys", "Logitech G915"),
+        calls_itself("first", "Corsair Vengeance"),
+        calls_itself("second", "Corsair Vengeance"),
         of("desk", "adalight"),
         of("a", "robobloq"),
         of("shelf", "lumasync"),
@@ -414,6 +431,8 @@ fn brand_lights_nobody_named_are_told_apart_by_a_number() {
         of("bars", "govee"),
     ]);
     for (id, shown) in [
+        ("keys", "Logitech G915"),
+        ("second", "Corsair Vengeance 2"),
         ("shelf", "Strip"),
         ("a", "Robobloq 1"),
         ("b", "Robobloq 2"),

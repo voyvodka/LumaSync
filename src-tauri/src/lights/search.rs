@@ -210,8 +210,7 @@ impl Search {
     fn joins(&mut self, key: (Ipv4Addr, LightBrand), mut other: Other) -> bool {
         let known = self.others.get(&key);
         if let Some(Other { said, .. }) = known {
-            other.said.zones = other.said.zones.or(said.zones);
-            other.said.universe = other.said.universe.or(said.universe);
+            other.said = other.said.or(*said);
         }
         let is_news = known != Some(&other);
         self.others.insert(key, other);
@@ -266,6 +265,7 @@ impl Search {
             brands: brands_on(listed, offered),
             device_name: listed.product.clone(),
             model: None,
+            variant: None,
             address: port.clone(),
             part: None,
             needs: match &brands_on(listed, offered)[..] {
@@ -283,6 +283,7 @@ impl Search {
             brands: vec![LightBrand::WLED],
             device_name: device.name.clone(),
             model: None,
+            variant: None,
             address: ip.to_string(),
             part: None,
             needs: None,
@@ -304,6 +305,7 @@ impl Search {
                 brands: vec![found.brand],
                 device_name: name,
                 model: found.met.model,
+                variant: found.said.variant,
                 address: on_the_network.unwrap_or_default(),
                 part: part.map(|part| part.part),
                 needs,

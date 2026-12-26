@@ -22,12 +22,37 @@ pub enum UsbLightBrand {
     Adalight,
 }
 
-/// `LightSettings`, as far as a light has to have them before it is there.
+/// `LightVariant`: what a controller runs. ESPHome is sent the older of two protocols, so that one is named by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightVariant {
+    Drgb,
+    Tasmota,
+}
+
+impl LightVariant {
+    pub(super) const ALL: [Self; 2] = [Self::Drgb, Self::Tasmota];
+
+    /// As a row and the table of brands have it.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Drgb => "drgb",
+            Self::Tasmota => "tasmota",
+        }
+    }
+
+    pub(super) fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|variant| variant.name() == name)
+    }
+}
+
+/// `LightSettings`, as far as they are said before a light is there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightSettings {
     pub zones: Option<u16>,
     pub universe: Option<u16>,
+    pub variant: Option<LightVariant>,
 }
 
 impl LightSettings {
@@ -44,6 +69,7 @@ impl LightSettings {
         Self {
             zones: self.zones.or(earlier.zones),
             universe: self.universe.or(earlier.universe),
+            variant: self.variant.or(earlier.variant),
         }
     }
 }
@@ -160,7 +186,7 @@ pub struct SavedLightSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub universe: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub variant: Option<&'static str>,
+    pub variant: Option<LightVariant>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blend: Option<bool>,
 }
@@ -178,6 +204,8 @@ pub enum LightCountFrom {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightDevice {
+    /// Until the user names it.
+    pub called: String,
     pub model: Option<String>,
     pub shape: Option<KnownShape>,
     pub sides: Option<Vec<LightPlaceSide>>,
@@ -229,6 +257,8 @@ pub struct FoundLight {
     pub device_name: Option<String>,
     /// As the device says it.
     pub model: Option<String>,
+    /// What the user said with its address.
+    pub variant: Option<LightVariant>,
     pub address: String,
     /// Which light of its device, for one that has several.
     pub part: Option<u16>,

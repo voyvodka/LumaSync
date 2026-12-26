@@ -23,7 +23,7 @@ use super::keys;
 use super::list::{locked, note_changed, LightsState, SAVED_KEYS};
 use super::saved::{self, trimmed, Saved};
 use super::search::{offers, plugged};
-use super::wire::{LightBrand, LightHardware};
+use super::wire::{LightBrand, LightHardware, LightVariant};
 use crate::commands::device_connection::SerialPortDescriptor;
 use crate::commands::led_calibration::LedSegment;
 use crate::commands::led_output::{white_led_light, LedChipType};
@@ -319,7 +319,7 @@ fn spec(light: &Driven<'_>, me: [u8; 16], store: &Arc<dyn SecretStore>) -> Light
             zones: drive.settings.zones.or(drive.laid_out),
             known_zones: row.known.zones,
             blend: drive.settings.blend,
-            variant: drive.settings.drgb.then_some(Variant::Drgb),
+            variant: (drive.settings.variant == Some(LightVariant::Drgb)).then_some(Variant::Drgb),
             universe: drive.settings.universe,
             baud: hardware.serial_baud,
             white: has_white.then(white),

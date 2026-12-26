@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::brand_rows::{self, BrandRow, KnownShape, SavedBrand};
 use super::saved::{self, Device};
-use super::wire::{LightBrand, LightPlaceSide, HUE_LIGHT_ID};
+use super::wire::{LightBrand, LightPlaceSide, LightVariant, HUE_LIGHT_ID};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
@@ -184,7 +184,7 @@ fn is_a_setting(part: &str, value: &Value) -> bool {
     match part {
         "zones" => whole.is_some_and(|zones| zones > 0),
         "universe" => whole.is_some(),
-        "variant" => value == "drgb",
+        "variant" => reads_as::<LightVariant>(value),
         "blend" => value.is_boolean(),
         _ => false,
     }

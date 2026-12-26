@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use super::host::{found_again, plugged_at, Plug, Plugged};
 use super::saved::{address, hardware, trimmed};
 use super::switch::LightChoice;
-use super::wire::{LightBrand, LightHardware, HUE_LIGHT_ID};
+use super::wire::{LightBrand, LightHardware, LightVariant, HUE_LIGHT_ID};
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegment};
 use crate::commands::lighting_mode::PlaceSide;
 use crate::commands::local_outputs::LocalFacts;
@@ -52,7 +52,7 @@ pub(super) struct BrandRow {
 pub(super) struct Settings {
     pub zones: Option<u16>,
     pub universe: Option<u16>,
-    pub drgb: bool,
+    pub variant: Option<LightVariant>,
     pub blend: Option<bool>,
 }
 
@@ -276,7 +276,7 @@ fn settings(value: &Value) -> Settings {
     Settings {
         zones: whole(&value["zones"]).filter(|zones| *zones > 0),
         universe: whole(&value["universe"]),
-        drgb: value["variant"] == "drgb",
+        variant: value["variant"].as_str().and_then(LightVariant::named),
         blend: value["blend"].as_bool(),
     }
 }

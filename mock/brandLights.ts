@@ -3,6 +3,7 @@
  * come to, and what each says of itself. The rules are `lights/adding.rs`, `pairing.rs` and `change.rs`; what a real
  * device would answer stands with it in the world (`MockBrandDevice`).
  */
+import { makerName } from "../src/features/lights/model/lights";
 import lightBrands from "../src/shared/contracts/lightBrands.json";
 import {
   LIGHT_COUNT_FROM,
@@ -59,6 +60,7 @@ export function foundOfBrands(typed: readonly string[], looks: string): FoundLig
         brands: [device.brand],
         deviceName: name,
         model: device.model,
+        variant: null,
         address: device.address,
         part,
         needs: locked ? "pairing" : asks ? "zones" : null,
@@ -225,6 +227,7 @@ export function drivenRow(stored: Stored, bare: LightRow, runs: boolean): LightR
     deviceZones: zones,
     afterOff: known.hasState ? ((stored.afterOff as LightRow["afterOff"]) ?? "turnOff") : null,
     device: {
+      called: (infoOf(bare.brand!).parts && known.name) || makerName(bare.brand!, settings.variant),
       model: known.model ?? null,
       shape: known.shape ?? null,
       sides: (stored.sides as NonNullable<LightRow["device"]>["sides"]) ?? null,

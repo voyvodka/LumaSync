@@ -645,10 +645,14 @@ pub(super) fn new_row(found: &Found, said: LightSettings) -> Map<String, Value> 
 
 /// What of `said` a light of `brand` is asked, as its row has it.
 fn said_of(brand: LightBrand, said: LightSettings) -> Map<String, Value> {
-    let said = [("zones", said.zones), ("universe", said.universe)];
+    let said = [
+        ("zones", said.zones.map(Value::from)),
+        ("universe", said.universe.map(Value::from)),
+        ("variant", said.variant.map(|variant| variant.name().into())),
+    ];
     let asked = said.into_iter().filter(|(name, _)| brand.asks_for(name));
     asked
-        .filter_map(|(name, said)| Some((name.to_string(), said?.into())))
+        .filter_map(|(name, said)| Some((name.to_string(), said?)))
         .collect()
 }
 
@@ -753,6 +757,7 @@ async fn look_and_save<R: Runtime>(
     let is_known = |settings: Settings| LightSettings {
         zones: settings.zones,
         universe: settings.universe,
+        variant: settings.variant,
     };
     let of_the_row = of.map(|row| is_known(row.settings)).unwrap_or_default();
     // Of the new device, which the user may have counted a moment ago.
@@ -1269,6 +1274,7 @@ mod tests {
             brands: vec![LightBrand::LUMASYNC, LightBrand::ADALIGHT],
             device_name: Some("USB2.0-Serial".into()),
             model: None,
+            variant: None,
             address: "COM11".into(),
             device_zones: None,
             light_id: None,
@@ -1281,6 +1287,7 @@ mod tests {
             brands: vec![LightBrand::WLED],
             device_name: Some("Desk Lamp".into()),
             model: None,
+            variant: None,
             address: "192.168.1.42".into(),
             device_zones: Some(120),
             light_id: Some("panel".into()),
@@ -1293,6 +1300,7 @@ mod tests {
             brands: vec![LightBrand::named("yeelight").unwrap()],
             device_name: Some("Bedside".into()),
             model: Some("color4".into()),
+            variant: None,
             address: "192.168.1.43".into(),
             device_zones: None,
             light_id: None,
@@ -1305,6 +1313,7 @@ mod tests {
             brands: vec![LightBrand::named("asus").unwrap()],
             device_name: Some("Header 2".into()),
             model: None,
+            variant: None,
             address: String::new(),
             device_zones: None,
             light_id: None,

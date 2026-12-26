@@ -232,15 +232,21 @@ pub(super) struct TrayFacts {
     pub(super) bar: Option<Shade>,
 }
 
-/// By its brand, with its number among those called the same (`ordinalsOf`): two drivers of one maker share it.
+/// By its own name or its maker, with its number among those called the same (`ordinalsOf`): two drivers of one maker
+/// share it.
 fn numbered(brand: LightBrand, id: &str, lights: &[LightRow]) -> String {
-    let label = brand.label();
-    let is_called_so = |light: &&LightRow| light.brand.is_some_and(|brand| brand.label() == label);
+    let called = |light: &LightRow| match (&light.device, light.brand) {
+        (Some(device), _) => Some(device.called.clone()),
+        (None, brand) => brand.map(|brand| brand.label().to_string()),
+    };
+    let own = lights.iter().find(|light| light.id == id).and_then(called);
+    let label = own.unwrap_or_else(|| brand.label().to_string());
+    let is_called_so = |light: &&LightRow| called(light).as_deref() == Some(&*label);
     let mut alike = lights.iter().filter(is_called_so);
     let at = alike.clone().position(|light| light.id == id);
     match at.filter(|_| alike.nth(1).is_some()) {
         Some(at) => format!("{label} {}", at + 1),
-        None => label.to_string(),
+        None => label,
     }
 }
 

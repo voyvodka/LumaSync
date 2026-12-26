@@ -87,6 +87,7 @@ export function foundUsb(port: string, patch: Partial<FoundLight> = {}): FoundLi
     brands: ["lumasync", "adalight"],
     deviceName: "CH340",
     model: null,
+    variant: null,
     address: port,
     deviceZones: null,
     lightId: null,

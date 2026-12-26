@@ -37,7 +37,7 @@ export function LitRow({ light, name, isNext, onShowPlace }: LitRowProps) {
       <span className={styles.text}>
         <span className={styles.name}>
           {name}
-          {light.name === null && light.deviceName !== null ? <span className={styles.own}>{light.deviceName}</span> : null}
+          {light.name === null && light.deviceName !== null && light.deviceName !== light.device?.called ? <span className={styles.own}>{light.deviceName}</span> : null}
         </span>
         <span className={styles.litPlace} data-tone={isWell ? undefined : "fault"}>
           {isWell ? <IconCheck /> : null}

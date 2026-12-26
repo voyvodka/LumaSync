@@ -500,7 +500,7 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
       id: "kit",
       brand: "skydimo",
       on: true,
-      device: { model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: true },
+      device: { called: "Skydimo", model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: true },
     });
     listedWith([found], SERIAL_STRIP);
     addLight.mockImplementation(async () => answers("LIGHT_ADDED", kit, SERIAL_STRIP) as Awaited<ReturnType<typeof lightsApi.addLight>>);

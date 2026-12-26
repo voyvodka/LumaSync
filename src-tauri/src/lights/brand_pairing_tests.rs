@@ -300,6 +300,7 @@ fn a_device_that_says_nothing_has_the_count_that_was_typed_for_it() {
     let said = LightSettings {
         zones: Some(144),
         universe: Some(3),
+        ..LightSettings::default()
     };
     let found = find_light_at(
         rig.handle(),

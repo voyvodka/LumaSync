@@ -23,10 +23,10 @@ export function offeredBrands(offers: readonly LightBrandOffer[]): LightBrand[] 
 }
 
 /** Protocols are called by the firmwares people run them with. */
-const CALLED: Partial<Record<LightBrand, string>> = { ddp: "ESPHome, Tasmota" };
-
 export function tileName(tile: BrandTile, t: TFunction): string {
-  return tile === "usb" ? t("setup:brands.usb") : (CALLED[tile] ?? infoOf(tile).label);
+  if (tile === "usb") return t("setup:brands.usb");
+  const { label, variants } = infoOf(tile);
+  return variants ? Object.values(variants).join(", ") : label;
 }
 
 /** Every tile by its name. None while no other brand is offered: there would be nothing to choose. */

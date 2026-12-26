@@ -432,8 +432,12 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
   beside the watcher, since one that hangs holds up the list. A list that does not come says nothing.
 
 **In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
-never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user
-names it. It counts neither as a light that is switched off, which would leave "switch one on" with nothing to press,
+never the strip that a setting without a name applies to (`stripRows`). **Until the user names it, it is called what
+`called` says** (`lights/list.rs`), in the windows and in the tray alike: one of several on a device by its own name
+("Logitech G915"), any other by its maker, and a controller nobody made for this by the firmware the user said it runs
+(`variants` in `lightBrands.json`: "ESPHome", "Tasmota"). Two that are called the same are numbered (`ordinalsOf`,
+`numbered` in `tray/menu.rs`). What else is known of it stands beside its name: whose a part is, or what a light calls
+itself. It counts neither as a light that is switched off, which would leave "switch one on" with nothing to press,
 nor as one the app could light: with no other light the way on is to add one. The preview's line knows the strip and Hue
 alone (`commands/preview/lights.rs`), so it says nothing of a brand light, also not of one that is lit.
 

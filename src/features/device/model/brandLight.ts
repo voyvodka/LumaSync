@@ -1,4 +1,5 @@
 import type { TranslationKey } from "@/features/i18n/catalogue";
+import { makerName } from "@/features/lights/model/lights";
 import { LIGHT_VIEW, isLetGo, isThere, lightViewOf } from "@/features/lights/model/lightState";
 import lightBrands from "@/shared/contracts/lightBrands.json";
 import { LIGHT_COUNT_FROM, LIGHT_REASON, LIGHT_STATE, type LightBrand, type LightBrandInfo, type LightRow } from "@/shared/contracts/lights";
@@ -42,7 +43,7 @@ export function brandViewOf(light: LightRow, trying: boolean): BrandView {
 
 /** Its maker, and what the device calls itself, in one line. */
 export function deviceLine({ brand, deviceName, device }: Pick<LightRow, "deviceName" | "device"> & { brand: LightBrand }): string {
-  const { label } = infoOf(brand);
+  const label = makerName(brand, device?.settings.variant);
   const own = deviceName ?? (brand === "govee" ? device?.model : null) ?? null;
   if (own === null || own.toLowerCase() === label.toLowerCase()) return label;
   return own.toLowerCase().startsWith(label.toLowerCase()) ? own : `${label} · ${own}`;

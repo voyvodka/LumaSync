@@ -88,6 +88,8 @@ export const LIGHT_BRAND = {
 export interface LightBrandInfo {
   /** As its maker writes it, in every language. */
   label: string;
+  /** What a light of it is called instead, by what the user says it runs. */
+  variants?: Partial<Record<LightVariant, string>>;
   /** What it looks like, for its drawing. */
   form: "strip" | "bars" | "bulb" | "panels" | "box" | "keyboard" | "board";
   /** Where it is reached. */
@@ -120,14 +122,17 @@ export interface LightBrandOffer {
   way: LightBrandInfo["way"];
 }
 
+/** `drgb`: ESPHome, which takes the older of two protocols. */
+export type LightVariant = "drgb" | "tasmota";
+
 /** What a light cannot say of itself, or says wrongly. Which of these a brand takes is in its `asks`. */
 export interface LightSettings {
   /** How many it has, one by one or in groups. */
   zones?: number;
   /** The first DMX universe. */
   universe?: number;
-  /** The older of a device's two protocols. */
-  variant?: "drgb";
+  /** What the controller runs. */
+  variant?: LightVariant;
   /** It shows colours between its zones. */
   blend?: boolean;
 }
@@ -270,6 +275,9 @@ export type LightCountFrom = (typeof LIGHT_COUNT_FROM)[keyof typeof LIGHT_COUNT_
 /** What only a light of another brand has: what it says of itself, now or when it was last open, and what was set on
  *  it. */
 export interface LightDevice {
+  /** Its name until the user gives it one: one of several on a device by its own, any other by its maker. Two that are
+   *  called the same are told apart by a number. */
+  called: string;
   model: string | null;
   /** One lamp, a row of zones, or panels that know their places. */
   shape: "point" | "chain" | "surface" | null;
@@ -298,6 +306,8 @@ export interface FoundLight {
   deviceName: string | null;
   /** What the device says it is. WLED and USB adapters say none. */
   model: string | null;
+  /** What the user said it runs, with its address. */
+  variant: LightVariant | null;
   /** The port or the IP address. Empty for a device that has neither: it is named by its brand. */
   address: string;
   /** Which light of its device, for one that has several. Known once the device was added: it answers with

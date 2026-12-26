@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
+import type { LightRow } from "@/shared/contracts/lights";
 import { brandRow, hueLight, hueRow, stripLight, stripRow } from "@/test/lights";
 
 import { hasOwnLight, lightName, lightSwitch, lightToFix, lightsOf, noneIsOn, savedStripId, type Light } from "../lights";
@@ -94,6 +95,16 @@ describe("lights this build does not drive", () => {
     // Two drivers of one maker.
     const twins = lightsOf([brandRow("notSupported", { brand: "robobloq" }), brandRow("notSupported", { id: "b", brand: "robobloq_serial" })]);
     expect(twins.map((light) => lightName(light, t))).toEqual(["Robobloq 1", "Robobloq 2"]);
+  });
+
+  it("go by what Rust says each is called: one of several on a device by its own name, a controller by what it runs", () => {
+    const device = { model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed: true } as const;
+    const part = (id: string, name: string) => brandRow("lit", { id, brand: "openrgb", deviceName: name, device: { ...device, counts: [], called: name } });
+    const runs = { ...device, counts: [], called: "ESPHome", settings: { variant: "drgb" } } as const;
+    const box = (patch: Partial<LightRow>) => brandRow("lit", { brand: "ddp", device: { ...runs, counts: [] }, ...patch });
+    const lights = lightsOf([part("a", "Corsair Vengeance"), part("b", "Logitech G915"), part("c", "Corsair Vengeance"), box({ id: "d" }), box({ id: "e", name: "Shelf" })]);
+    expect(lights.map((light) => lightName(light, t))).toEqual(["Corsair Vengeance 1", "Logitech G915", "Corsair Vengeance 2", "ESPHome 1", "Shelf"]);
+    expect(lights.map((light) => light.device)).toEqual(["OpenRGB", "OpenRGB", "OpenRGB", null, "ESPHome"]);
   });
 });
 

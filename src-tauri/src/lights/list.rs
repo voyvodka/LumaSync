@@ -569,6 +569,17 @@ fn brand_row(row: &BrandRow, driven: Option<&Option<Said>>) -> LightRow {
     }
 }
 
+/// What such a light is called until the user names it: one of several on a device by its own name, any other by its
+/// maker.
+fn called(row: &BrandRow) -> String {
+    let own = row.known.name.as_ref().filter(|_| row.is_a_part());
+    match (own, &row.brand) {
+        (Some(name), _) => name.clone(),
+        (None, SavedBrand::Known(brand)) => brand.maker(row.settings.variant).to_string(),
+        (None, SavedBrand::Unknown(_)) => String::new(),
+    }
+}
+
 /// What was set on it, and what it says of itself: now, or when it was open last.
 fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
     let known = &row.known;
@@ -585,6 +596,7 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
     });
     let settings = row.settings;
     LightDevice {
+        called: called(row),
         model: met
             .and_then(|met| met.model.clone())
             .or(known.model.clone()),
@@ -595,7 +607,7 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
         settings: SavedLightSettings {
             zones: settings.zones,
             universe: settings.universe,
-            variant: settings.drgb.then_some("drgb"),
+            variant: settings.variant,
             blend: settings.blend,
         },
         counts: report

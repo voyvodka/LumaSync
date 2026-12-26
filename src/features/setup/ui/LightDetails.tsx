@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { wledAddressError } from "@/features/device/model/wledStatus";
+import { makerName } from "@/features/lights/model/lights";
 import type { LightBrand, LightSettings } from "@/shared/contracts/lights";
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
 import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
@@ -61,7 +62,7 @@ export function LightDetails({ brand, lacks, typed: first, isDark, isBusy, onSub
     const settings: LightSettings = {
       ...(fields.includes("zones") ? { zones: Number(typed.zones) } : {}),
       ...(fields.includes("universe") ? { universe: Number(typed.universe) } : {}),
-      ...(hasFirmware && typed.firmware === "esphome" ? { variant: "drgb" } : {}),
+      ...(hasFirmware && typed.firmware !== "other" ? { variant: typed.firmware } : {}),
     };
     const problem = await onSubmit({ ...typed, address: typed.address.trim() }, settings);
     setIsAsking(false);
@@ -91,8 +92,8 @@ export function LightDetails({ brand, lacks, typed: first, isDark, isBusy, onSub
               onChange={(firmware) => change({ firmware })}
               testIdPrefix="firmware-"
               options={[
-                { value: "esphome", label: "ESPHome" },
-                { value: "tasmota", label: "Tasmota" },
+                { value: "drgb", label: makerName(brand, "drgb") },
+                { value: "tasmota", label: makerName(brand, "tasmota") },
                 { value: "other", label: t("setup:details.other") },
               ]}
             />

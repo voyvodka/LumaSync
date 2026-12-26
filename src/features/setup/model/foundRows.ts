@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 
 import { isUsbFound, shortPortName } from "@/features/device/model/deviceRail";
+import { makerName } from "@/features/lights/model/lights";
 import type { HueBridgeSummary } from "@/shared/contracts/hue";
 import lightBrands from "@/shared/contracts/lightBrands.json";
 import { LIGHT_BRAND, type FoundLight, type LightBrand, type LightId, type LightRow } from "@/shared/contracts/lights";
@@ -89,9 +90,9 @@ const CHIP = /\b(?:CH34\d|CH910\d|CP210\d|FT\d{3}|PL2303)\w*/i;
 const SAYS_MODEL: LightBrand = "govee";
 
 /** Its maker, and what the device calls itself. */
-function brandedName({ brands, deviceName, model }: FoundLight): string {
+function brandedName({ brands, deviceName, model, variant }: FoundLight): string {
   const [brand = LIGHT_BRAND.WLED] = brands;
-  const { label } = lightBrands[brand];
+  const label = makerName(brand, variant);
   const own = deviceName?.trim() || (brand === SAYS_MODEL && model) || "";
   if (own === "" || own.toLowerCase() === label.toLowerCase()) return label;
   return own.toLowerCase().startsWith(label.toLowerCase()) ? own : `${label} · ${own}`;

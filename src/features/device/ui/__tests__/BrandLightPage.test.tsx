@@ -25,7 +25,7 @@ vi.mock("@/features/mode/state/lightingControl", () => ({ useEndedTestRun: () =>
 
 import { BrandLightPage, type BrandLightRow } from "../BrandLightPage";
 
-const DEVICE: LightDevice = { model: "H619A", shape: "chain", sides: null, settings: {}, counts: [], countFrom: "device", hint: null, confirmed: true };
+const DEVICE: LightDevice = { called: "Govee", model: "H619A", shape: "chain", sides: null, settings: {}, counts: [], countFrom: "device", hint: null, confirmed: true };
 const row = (way: LightWay, patch: Partial<LightRow> = {}, device: Partial<LightDevice> = {}) =>
   brandRow(way, { on: way !== "off", afterOff: "turnOff", deviceName: null, ...patch, device: { ...DEVICE, ...device } }) as BrandLightRow;
 const says = <T extends string>(code: T) => ({ status: { code, message: "", details: null }, snapshot: lightsNow() });
