@@ -1,11 +1,11 @@
 // Floor plans laid under the room, seen from straight above: flat pictures on the floor, at the room's own metres.
-import { type Material, Mesh, MeshBasicMaterial, PlaneGeometry, type Scene, SRGBColorSpace, Texture } from "three";
+import type { Material, Mesh as SceneMesh, MeshBasicMaterial as BasicMaterial, PlaneGeometry as Plane, Scene } from "three";
 
 import type { RoomDimensions } from "@/shared/contracts/roomMap";
 
 import { roomToScene } from "../../model/roomSpace";
 import type { FloorPlan, FloorPlanPlace } from "../aboveView";
-import { FLOOR_NAME } from "./environment";
+import type { EditKit } from "./editKit";
 
 /** Over the floor and under the shade at a piece's foot. */
 const PLAN_Y = 0.002;
@@ -23,15 +23,15 @@ export interface FloorPlans {
   dispose(): void;
 }
 
-export function createFloorPlans(): FloorPlans {
+export function createFloorPlans({ three: { Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, Texture }, FLOOR_NAME }: EditKit): FloorPlans {
   const shape = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const laid = new Map<string, { mesh: Mesh<PlaneGeometry, MeshBasicMaterial>; plan: FloorPlan }>();
+  const laid = new Map<string, { mesh: SceneMesh<Plane, BasicMaterial>; plan: FloorPlan }>();
   let scene: Scene | null = null;
   let dims: RoomDimensions | null = null;
   let faded = false;
   let was: Map<Material, { opacity: number; transparent: boolean }> | null = null;
 
-  const put = (mesh: Mesh, { x, y, width, depth }: FloorPlanPlace) => {
+  const put = (mesh: SceneMesh, { x, y, width, depth }: FloorPlanPlace) => {
     if (!dims) return;
     const at = roomToScene(x + width / 2, y + depth / 2, 0, dims);
     mesh.position.set(at.x, PLAN_Y, at.z);

@@ -7,7 +7,7 @@ import type { RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMa
 
 import { sceneToPlan } from "../model/zoneGesture";
 import type { RoomScene } from "./roomScene";
-import { coilBox } from "./scene/helixTape";
+import type { EditKit } from "./scene/editKit";
 import type { LiftedPiece } from "./scene/lift";
 
 export interface WoundCarry {
@@ -19,13 +19,13 @@ export interface WoundCarry {
   /** Whether it would land on a column there: no line of another piece and no box round its own pole counts then. */
   onColumn(x: number, z: number): boolean;
   /** The box round it as it would land there, not raised: how high its middle is, and half of it each way. */
-  box(x: number, z: number): ReturnType<typeof coilBox>;
+  box(x: number, z: number): ReturnType<EditKit["coilBox"]>;
   drawnAnew(): boolean;
   /** As it was built. */
   putBack(): void;
 }
 
-export function carryWound(room: Pick<RoomScene, "lift" | "holdStrip">, config: RoomMapConfig, objectId: string, strip: UsbStripPlacement): WoundCarry {
+export function carryWound(kit: EditKit, room: Pick<RoomScene, "lift" | "holdStrip">, config: RoomMapConfig, objectId: string, strip: UsbStripPlacement): WoundCarry {
   let shown: UsbStripPlacement | null = null;
   const at = (x: number, z: number, rise = 0) => woundAt(config, strip, sceneToPlan(x, z, config.dimensions), rise);
   const isRound = (next: UsbStripPlacement) => poleOutline(config, next)?.column != null;
@@ -52,7 +52,7 @@ export function carryWound(room: Pick<RoomScene, "lift" | "holdStrip">, config: 
     show,
     follow: (lifted, x, z, rise) => show(lifted, at(x, z, rise), rise !== 0),
     onColumn: (x, z) => isRound(at(x, z)),
-    box: (x, z) => coilBox(stripCoil(config, at(x, z)) ?? asBuilt),
+    box: (x, z) => kit.coilBox(stripCoil(config, at(x, z)) ?? asBuilt),
     drawnAnew: () => shown !== null,
     putBack,
   };
@@ -67,11 +67,11 @@ export interface WoundGroup {
   putBack(): void;
 }
 
-export function carryWoundGroup(room: Pick<RoomScene, "lift" | "holdStrip" | "shiftMark">, config: RoomMapConfig, members: readonly string[]): WoundGroup | null {
+export function carryWoundGroup(kit: EditKit, room: Pick<RoomScene, "lift" | "holdStrip" | "shiftMark">, config: RoomMapConfig, members: readonly string[]): WoundGroup | null {
   const carried = config.usbStrips.flatMap((strip) => {
     const id = usbStripObjectId(strip.stripId);
     const from = members.includes(id) ? poleOutline(config, strip) : null;
-    return from ? [{ id, strip, from, wound: carryWound(room, config, id, strip), lifted: room.lift(id) }] : [];
+    return from ? [{ id, strip, from, wound: carryWound(kit, room, config, id, strip), lifted: room.lift(id) }] : [];
   });
   if (carried.length === 0) return null;
   return {

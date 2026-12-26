@@ -193,17 +193,47 @@ export interface Glow {
   /** Hides the washes on walls the camera has cut down; true when anything changed. */
   setCutWalls(cut: readonly boolean[]): boolean;
   /** `null` keeps each lamp's own colour; a palette gives lamp i stop i mod n. */
-  paint(lampColour: number | null, level: number, palette?: readonly number[]): void;
+  paint(lampColour: number | null, level: number, palette?: readonly number[], sent?: SentLight): void;
+}
+
+/** What the room's channels are sent now, each at its place in the room's list. */
+export interface SentLight {
+  /** Three parts each, in linear light, with how bright it is in them. */
+  light: Float32Array;
+  /** Which of them are sent any. */
+  has: Uint8Array;
+  /** How far they lie over the mode's, and how lit they are, as a strip's (`LiveRow`). */
+  share: number;
+  gain: number;
 }
 
 const one = new Color();
-/** A lamp's colour under a mode's one, or its palette's stops. */
-export function lampHue(into: Color, lamp: Lamp, index: number, lampColour: number | null, palette?: readonly number[]): Color {
+const own = new Color();
+/** The light sent to a lamp, all its channels' mean, into `own`, and its strongest part; null where none is. */
+function sentTo(lamp: Lamp, index: number, sent: SentLight | undefined): number | null {
+  if (!sent || sent.share === 0 || lamp.own) return null;
+  const stops = (lamp.stops ?? [index]).filter((stop) => sent.has[stop]);
+  if (stops.length === 0) return null;
+  own.setRGB(0, 0, 0);
+  for (const stop of stops) own.add(one.fromArray(sent.light, stop * 3));
+  own.multiplyScalar(1 / stops.length);
+  return Math.max(own.r, own.g, own.b);
+}
+/** A lamp's colour under a mode's one, or its palette's stops, or what it is sent. */
+export function lampHue(into: Color, lamp: Lamp, index: number, lampColour: number | null, palette?: readonly number[], sent?: SentLight): Color {
   if (lamp.own) return into.set(lamp.color);
   const stops = lamp.stops ?? [index];
   into.setRGB(0, 0, 0);
   for (const stop of stops) into.add(one.set(paletteColour(palette, stop) ?? lampColour ?? lamp.color));
-  return into.multiplyScalar(1 / stops.length);
+  into.multiplyScalar(1 / stops.length);
+  const peak = sentTo(lamp, index, sent);
+  // Its tint alone: how bright it is, `lampLevel` says, and a dark one has none.
+  return peak ? into.lerp(own.multiplyScalar(1 / peak), sent!.share) : into;
+}
+/** How bright a lamp is: the mode's level, or what it is sent. */
+export function lampLevel(lamp: Lamp, index: number, level: number, sent?: SentLight): number {
+  const peak = sentTo(lamp, index, sent);
+  return peak === null ? level : level + (peak * sent!.gain - level) * sent!.share;
 }
 
 const POOL_STOPS: ReadonlyArray<readonly [number, number]> = [
@@ -345,20 +375,20 @@ export function buildGlow(
     washes.forEach((wash, i) => washMesh.setMatrixAt(i, wash.matrix));
   }
 
-  const paint = (lampColour: number | null, level: number, palette?: readonly number[]) => {
-    const levelOf = (lamp: Lamp | undefined) => (lamp?.own ? OWN_LEVEL : level);
+  const paint: Glow["paint"] = (lampColour, level, palette, sent) => {
+    const levelOf = (lamp: Lamp, i: number) => (lamp.own ? OWN_LEVEL : lampLevel(lamp, i, level, sent));
     lamps.forEach((lamp, i) => {
-      const at = levelOf(lamp);
+      const at = levelOf(lamp, i);
       light(lamp, i, at > LIT_FROM);
       const gain = lamp.shape === "drum" || lamp.shape === "flare" ? SHADE_BRIGHTNESS : BULB_BRIGHTNESS;
       // Steeper than the level: a dimmed bulb still blew out at a third and bloomed like a full one.
-      const burning = lampHue(colour, lamp, i, lampColour, palette).lerp(WHITE, 0.2).multiplyScalar(gain * at ** 1.5);
+      const burning = lampHue(colour, lamp, i, lampColour, palette, sent).lerp(WHITE, 0.2).multiplyScalar(gain * at ** 1.5);
       for (const { mesh } of shapes) mesh.setColorAt(i, burning);
       const sideways = lamp.beam !== undefined && lamp.beam.aim.y > -0.9;
-      pools.setColorAt(i, lampHue(colour, lamp, i, lampColour, palette).multiplyScalar(at * (lamp.share ?? 1) * (lamp.strength ?? 1) * (lamp.litByLight ? LIT_POOL_SHARE : 1) * (sideways ? SIDEWAYS_POOL_SHARE : 1)));
+      pools.setColorAt(i, lampHue(colour, lamp, i, lampColour, palette, sent).multiplyScalar(at * (lamp.share ?? 1) * (lamp.strength ?? 1) * (lamp.litByLight ? LIT_POOL_SHARE : 1) * (sideways ? SIDEWAYS_POOL_SHARE : 1)));
     });
     washLamps.forEach(({ lamp, fade }, i) => {
-      washMesh?.setColorAt(i, lampHue(colour, lamps[lamp]!, lamp, lampColour, palette).multiplyScalar(fade * levelOf(lamps[lamp])));
+      washMesh?.setColorAt(i, lampHue(colour, lamps[lamp]!, lamp, lampColour, palette, sent).multiplyScalar(fade * levelOf(lamps[lamp]!, lamp)));
     });
     for (const mesh of [...shapes.map((entry) => entry.mesh), pools, washMesh]) if (mesh?.instanceColor) mesh.instanceColor.needsUpdate = true;
   };

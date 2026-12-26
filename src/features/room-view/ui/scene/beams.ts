@@ -5,7 +5,7 @@ import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttri
 
 import type { ScenePoint } from "../../model/roomSpace";
 import { OVERLAY } from "./bloom";
-import { extent, type Lamp, lampHue } from "./glow";
+import { extent, type Lamp, lampHue, lampLevel, type SentLight } from "./glow";
 
 /** It reaches the wall, ceiling or floor its aim meets, within these: one stopping short hung in mid-air. */
 const REACH_M = { min: 0.3, max: 2.4 };
@@ -29,7 +29,7 @@ const SIDES = 24;
 export interface Beams {
   group: Group;
   /** `editing` is how far the face on screen is Edit, 0 (View) to 1. */
-  paint(lampColour: number | null, level: number, palette?: readonly number[], editing?: number): void;
+  paint(lampColour: number | null, level: number, palette?: readonly number[], editing?: number, sent?: SentLight): void;
   /** Turns lamp `index`'s throw by `by` radians of facing about its mount at `pivot`, as a rebuild
    *  would draw it, and in place: it runs on every pointer move. Any other turned one goes back. */
   turn(index: number, pivot: ScenePoint, by: number): void;
@@ -127,12 +127,12 @@ export function buildBeams(lamps: readonly Lamp[], room: { w: number; d: number;
   const colour = new Color();
   return {
     group,
-    paint(lampColour, level, palette, editing = 1) {
-      const view = VIEW_THROW_SHARE * Math.min(1, level / LIT_LEVEL);
-      const opacity = OPACITY * (OFF_SHARE + (1 - OFF_SHARE) * level) * (view + (1 - view) * editing);
+    paint(lampColour, all, palette, editing = 1, sent) {
       for (const { mesh, lamp, index } of cones) {
-        mesh.material.color.copy(lampHue(colour, lamp, index, lampColour, palette));
-        mesh.material.opacity = opacity;
+        const level = lampLevel(lamp, index, all, sent);
+        const view = VIEW_THROW_SHARE * Math.min(1, level / LIT_LEVEL);
+        mesh.material.color.copy(lampHue(colour, lamp, index, lampColour, palette, sent));
+        mesh.material.opacity = OPACITY * (OFF_SHARE + (1 - OFF_SHARE) * level) * (view + (1 - view) * editing);
       }
     },
     turn(index, pivot, by) {
