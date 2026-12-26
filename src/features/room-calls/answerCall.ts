@@ -23,6 +23,7 @@ import { carryOut, type CarriedOut } from "./model/carryOut";
 import { catalogue } from "./model/catalogue";
 import { type Change, readChanges } from "./model/changes";
 import { describeRoom } from "./model/describe";
+import { readLightsAsked } from "./model/lightsAsked";
 import { MESSAGE_MAX_BYTES } from "./model/limits";
 import {
   blankRoom,
@@ -44,20 +45,16 @@ import {
   seenAs,
   withRoom,
 } from "./model/roomList";
-import { Pace } from "./model/pace";
+import { Pace, type Turn } from "./model/pace";
 import { fields, id, name, needed, yesOrNo } from "./model/shape";
 import { type CalledLights, type CalledRoom, type CalledRooms, type ChangedRoom, type Refusal, refuse, Refused } from "./model/wire";
+import { askLights } from "./state/askLights";
 import { lightsNow } from "./state/lightsNow";
 import { numbersTaken, roomsNow } from "./state/roomsNow";
 
 /** Who asks waits half a minute; what is saved later is saved for nobody. */
 const WAIT_MS = 28_000;
 
-/** `begun`: what is written is on its way, and its end is the answer however long it takes. */
-interface Turn {
-  until: number;
-  begun: boolean;
-}
 type Call = (given: unknown, turn: Turn) => Promise<unknown>;
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
@@ -106,9 +103,10 @@ async function readRoom(given: unknown): Promise<CalledRoom> {
   return describeRoom({ id: roomId, name: nameOfRoom(rooms, roomId, words()) }, config, facts);
 }
 
-async function readLights(given: unknown): Promise<CalledLights> {
-  // To say how the lights are would be to say they were set.
-  if (typeof given === "object" && given !== null && "set" in given) refuse("not_understood", { about: "set" });
+async function lights(given: unknown, turn: Turn): Promise<CalledLights> {
+  const { set } = fields(given, "", { set: readLightsAsked });
+  if (set) await askLights(set, words(), turn);
+  // How they are by now, whatever was asked.
   const now = await roomsNow();
   return lightsNow(now, now.facts, words());
 }
@@ -270,7 +268,7 @@ const CALLS: Readonly<Record<string, Call>> = {
   catalogue: async () => catalogue(),
   rooms: async () => describeRooms(((await readRoomsNow()) ?? refuse("failed")).rooms, words()),
   room: readRoom,
-  lights: readLights,
+  lights,
   change,
   list,
 };

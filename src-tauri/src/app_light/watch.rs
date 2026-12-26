@@ -251,6 +251,10 @@ impl AppLights {
         state.tell(Said::Event(Event::GoOn(hold)));
     }
 
+    pub fn is_held(&self) -> bool {
+        !self.shared.state().holds.is_empty()
+    }
+
     /// What the list says beside its rows.
     pub fn shown(&self) -> AppLightsSnapshot {
         self.shared.state().shown.clone()

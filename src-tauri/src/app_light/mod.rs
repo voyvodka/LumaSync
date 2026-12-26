@@ -111,6 +111,12 @@ pub fn hold_while<R: Runtime>(app: &AppHandle<R>, hold: Hold, goes_on: bool) {
     });
 }
 
+/// A test, a picture, LED Setup or an edit of a scene has the lights.
+pub fn is_held<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<AppLights>()
+        .is_some_and(|apps| apps.is_held())
+}
+
 /// The page edits a scene with the lights following it.
 #[tauri::command]
 pub fn hold_app_lights<R: Runtime>(app: AppHandle<R>, held: bool) {

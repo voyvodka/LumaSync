@@ -321,7 +321,7 @@ pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKin
 }
 
 /// A picture of the preview has the lights, is on its way to them, or is not off them yet.
-fn picture_takes_lights<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub(super) fn picture_takes_lights<R: Runtime>(app: &AppHandle<R>) -> bool {
     let on_screen = app
         .try_state::<PreviewSessionState>()
         .is_some_and(|preview| preview.has_scene());
@@ -402,7 +402,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
 
 /// `kind` runs, is meant to, and can take another look as it is: a dead worker has to be started again,
 /// and a test or a picture that has the lights, or is about to, is ended by a choice.
-async fn goes_on_in<R: Runtime>(
+pub(super) async fn goes_on_in<R: Runtime>(
     app: &AppHandle<R>,
     kind: LightingModeKind,
 ) -> Result<bool, String> {

@@ -79,6 +79,7 @@ import type {
   LIGHTING_RUNTIME_COMMANDS,
   LightingRuntimeSnapshot,
   LightingTuning,
+  OutsideRequest,
   RetuneLightingResult,
 } from "./lightingRuntime";
 import type {
@@ -246,6 +247,7 @@ export interface CommandMap {
 
   // --- lighting transaction -----------------------------------------------
   apply_outputs: Command<{ request: ApplyOutputsRequest }, ApplyOutputsResult>;
+  set_lights_from_outside: Command<{ request: OutsideRequest }, ApplyOutputsResult>;
   retune_lighting: Command<{ tuning: LightingTuning }, RetuneLightingResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 
