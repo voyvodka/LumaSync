@@ -454,7 +454,7 @@ How long that is, `StripRun::of` (`models/strip_tape.rs`) decides for everything
 |---|---|---|
 | lit | what the layout uses, 1 without a layout | sampling, a Solid colour, the preview, the room |
 | said | the larger of lit and the `leds` of the strip's saved `tape` | the notice that a WLED device has another count |
-| length | the larger of said and what a WLED device counts | the frame, its time on the wire, the beat and the rate of the capture |
+| length | the larger of said and what a WLED device counts | the frame (for WLED see below), its time on the wire, the beat and the rate of the capture |
 
 - *The black is added behind the last colour stage*, in the packet encoder and in `CorrectedWledSink`, so the
   lit LEDs keep every byte they had and no stage before it knows of the rest. The buffers are the ones that are
@@ -512,7 +512,7 @@ Setup and the panel has its own configuration, and the two are authored independ
 now that a WLED-only setup is reachable without a strip. Both failure directions are silent: DDP writes what it
 is given and the panel ignores anything past its end, so a layout that is too long never lights its tail, while
 one that is too short leaves the rest of the strip dark. What is compared is the count *said* above and not the
-frame, which goes to the panel's end either way: a user who has said that the strip is longer than its layout is
+frame, which can go on past it in black: a user who has said that the strip is longer than its layout is
 told nothing, and one whose layout is simply too short is. The same comparison gives the window its notice
 (`wled_frame_advisory`). `WledUdpSink` compares the two on the first frame of each session and logs
 `WLED_LENGTH_MISMATCH`. Once per `start()`, not per frame — at 20 Hz the per-frame version is 1 200 identical

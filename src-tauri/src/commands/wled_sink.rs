@@ -130,7 +130,7 @@ impl WledUdpSink {
     }
 
     /// The LEDs the user has said are there against the panel's own count, which nothing makes agree. Not
-    /// the length of the frame, which goes to the panel's end in any case. The panel ignores what is past
+    /// the length of the frame, which can go on past them in black. The panel ignores what is past
     /// its end, so the tail of a layout that is too long never lights, and what a layout that is too short
     /// leaves over stays dark. Both without an error anywhere, which is why this is worth a line.
     fn report_length_mismatch(&mut self, said: usize) {
