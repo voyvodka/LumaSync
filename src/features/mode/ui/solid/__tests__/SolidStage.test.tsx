@@ -84,10 +84,10 @@ describe("SolidStage — over lights in colours of their own", () => {
     const onCommit = vi.fn<(draft: SolidDraft) => void>();
     render(<SolidStage solid={{ ...solid, painted }} onCommit={onCommit} />);
     dim("40");
-    vi.runAllTimers();
+    act(() => void vi.runAllTimers());
     expect(onCommit).toHaveBeenLastCalledWith({ ...solid, brightness: 0.4 });
     fireEvent.click(screen.getByTestId("solid-tone-white"));
-    vi.runAllTimers();
+    act(() => void vi.runAllTimers());
     expect(onCommit).toHaveBeenLastCalledWith({ ...kelvinToRgb(4000), brightness: 0.4, kelvin: 4000, painted: {} });
     vi.useRealTimers();
   });
@@ -99,7 +99,7 @@ describe("SolidStage — over lights in colours of their own", () => {
     fireEvent.click(screen.getByTestId("solid-tone-white"));
     dim("40");
     dim("30");
-    vi.runAllTimers();
+    act(() => void vi.runAllTimers());
     expect(onCommit).toHaveBeenLastCalledWith({ ...kelvinToRgb(4000), brightness: 0.3, kelvin: 4000, painted: {} });
     vi.useRealTimers();
   });
