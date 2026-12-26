@@ -178,7 +178,7 @@ describe("FurnitureCard — name and actions", () => {
   it("turns in the box of its angle, duplicates and deletes from the row, and locks from More", () => {
     const actions = show();
     const turn = screen.getByRole("button", { name: "roomMap:contextMenu.rotate" });
-    expect(turn.parentElement).toContainElement(screen.getByRole("spinbutton", { name: "roomMap:inspector.rotationLabel" }));
+    expect(turn.parentElement).toContainElement(screen.getByRole("spinbutton", { name: "roomMap:inspector.furnitureRotationLabel" }));
     fireEvent.click(turn);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:contextMenu.duplicate" }));
     fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.delete" }));

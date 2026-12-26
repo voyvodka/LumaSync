@@ -71,6 +71,7 @@ export function CornerControls({
     <div className={styles.corner} data-room-corner="">
       {stage && (
         <div className={cx(styles.capsule, styles.stages)} data-own="" style={{ "--i": STAGE_ORDER.indexOf(stage.value) } as CSSProperties}
+          data-stages={stage.flat ? 3 : 2}
           onPointerDownCapture={() => {
             pressed.current = true;
           }}

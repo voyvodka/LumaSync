@@ -104,6 +104,7 @@
   :global(:root[data-reduced-motion]) .stageMark { transition: none; }
 
   @media (forced-colors: active) {
+    .button[aria-pressed="true"] { outline: 1px solid Highlight; outline-offset: -3px; }
     .capsule {
       box-shadow: none;
       outline: 1px solid CanvasText;

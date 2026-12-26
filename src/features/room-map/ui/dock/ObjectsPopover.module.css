@@ -106,7 +106,7 @@
   }
   .lock svg { width: 11px; height: 11px; }
 
-  :global(:root[data-reduced-motion]) .row { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.row, .eye) { transition: none; }
 
   @media (forced-colors: active) {
     .row[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
