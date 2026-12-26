@@ -135,6 +135,8 @@ describe("a brand that is not in the list", () => {
     await wait(5_000);
     expect(api.addLight).not.toHaveBeenCalled();
     expect(screen.getAllByTestId("found-row")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "setup:brands.which(Govee)" })).toBeInTheDocument();
+    expect(screen.queryByTestId("step-says")).toBeNull();
   });
 
   it("says after a minute what may be wrong, and looks on", async () => {

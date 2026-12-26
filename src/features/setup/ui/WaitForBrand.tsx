@@ -16,6 +16,8 @@ interface WaitForBrandProps {
   tile: BrandTile;
   /** The one light that came while the page looked on, which needs no press: `null` for none, or for several. */
   came: string | null;
+  /** Several are there, so the page asks which, and not for one more. */
+  isAsked: boolean;
   onCame: (key: string) => void;
   /** To its address, for a brand that has one. */
   onAddress?: () => void;
@@ -24,7 +26,7 @@ interface WaitForBrandProps {
 }
 
 /** What a brand wants before it shows up. The search goes on, and what comes is lit by itself. */
-export function WaitForBrand({ tile, came, onCame, onAddress, children }: WaitForBrandProps) {
+export function WaitForBrand({ tile, came, isAsked, onCame, onAddress, children }: WaitForBrandProps) {
   const { t } = useTranslation();
   const wish = wishOf(tile);
   const isLate = useLateFlag(came === null, LATE_AFTER_MS);
@@ -36,6 +38,7 @@ export function WaitForBrand({ tile, came, onCame, onAddress, children }: WaitFo
     return () => clearTimeout(timer);
   }, [came]);
   const isDone = came !== null;
+  if (isAsked && !isDone) return children;
   return (
     <>
       {children}

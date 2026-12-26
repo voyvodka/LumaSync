@@ -427,6 +427,7 @@ export function AddLight({
         key={tile}
         tile={tile}
         came={came?.key ?? null}
+        isAsked={ofTile.length > 1}
         onCame={() => came && take(came, said)}
         onAddress={
           tile === LIGHT_BRAND.HUE || tile === LIGHT_BRAND.WLED
