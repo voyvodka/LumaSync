@@ -27,6 +27,7 @@ import { TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { defaultTvMountHeight } from "../../model/roomAware";
 import { outsideOutline } from "../../model/roomFootprint";
 import { screenOwnName } from "../../model/screenName";
+import { hangsAsTv, ownsItsAngle, staysOnKey } from "../../model/screenTurned";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import type { CardRender, Field } from "../dock/card";
 import { angleField, deleteVerb, lockParts, nextWallVerb, positionFields, rotateVerb } from "../dock/cardFields";
@@ -62,7 +63,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
   const style = resolveScreenStyle(tv.screenStyle, kind ?? autoKind);
   const hold = screenHold(config);
   const unseen = hold && screenStyleUnseen(hold);
-  const hangs = hold?.kind === SCREEN_KINDS.TV && hold.by === "wall";
+  const turnVerb = hangsAsTv(config) ? nextWallVerb(t, actions.onRotate, locked, !staysOnKey(config)) : rotateVerb(t, actions.onRotate, locked);
 
   const strips = config.usbStrips;
   const stripLabel = (strip: UsbStripPlacement) =>
@@ -139,7 +140,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         : []),
       shape,
       // One that hangs faces out of its wall, and stands nowhere else.
-      ...(hangs ? [] : [{ ...angleField(t, resolveScreenRotation(tv), locked, (rotation, held) => update({ rotation }, held)), rank: 2 as const }]),
+      ...(!ownsItsAngle(config) ? [] : [{ ...angleField(t, resolveScreenRotation(tv), locked, (rotation, held) => update({ rotation }, held)), rank: 2 as const }]),
     ],
     more: [
       {
@@ -173,7 +174,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       },
       ...positionFields(t, tv, locked, (to, held) => actions.onMoveObject(TV_ANCHOR_OBJECT_ID, to.x ?? tv.x, to.y ?? tv.y, held)),
     ],
-    verbs: [(hangs ? nextWallVerb : rotateVerb)(t, actions.onRotate, locked), deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],
+    verbs: [turnVerb, deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],
     moreVerbs: lock.verbs,
   });
 }

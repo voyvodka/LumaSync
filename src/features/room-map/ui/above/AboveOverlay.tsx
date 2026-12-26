@@ -15,7 +15,7 @@ import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { pieceGaps } from "../../model/pieceGaps";
 import { carried, coveredHalf } from "../../model/pieceGeometry";
 import { anchorWallItem } from "../../model/roomStructures";
-import { hangsAsTv } from "../../model/screenTurned";
+import { ownsItsAngle } from "../../model/screenTurned";
 import { ROOM_MAP_FOOT_PX } from "../dock/dockGeometry";
 import { WordsFloorContext } from "../objects/selectionLayer";
 import { polePoints } from "../../model/stripWrap";
@@ -339,7 +339,7 @@ function placeWord({ marks, held, picked, config, away }: Pick<AboveMarksProps, 
     const { x, y, width: w, height: h } = (piece ?? tv)!;
     const box = carried({ x, y, w, h, r: piece ? (piece.rotation ?? 0) : resolveScreenRotation(tv!) }, held?.ids.includes(alone!) ? held : null);
     const middle = { x: (box.x + w / 2) * scale, y: (box.y + h / 2) * scale };
-    const knob = piece !== undefined || !hangsAsTv(config);
+    const knob = piece !== undefined || ownsItsAngle(config);
     // The screen's frame is drawn where the room has it, which on a desk is not where it is stored.
     const framed = piece ? middle : { x: screen.x, y: screen.y };
     const named = { cy: framed.y, halfY: coveredHalf(box).hy * scale, knob: knob ? { half: (h / 2) * scale, turn: box.r } : null };

@@ -41,16 +41,16 @@ export function useGroupKeys({
   /** Makes these the group, the last of them the selected one. */
   pickAll: (ids: readonly string[]) => void;
   notice: Pick<RoomMapDocument["notice"], "show">;
-  rotateOne: (degrees?: number, held?: boolean) => void;
+  rotateOne: (degrees?: number, held?: boolean, byKey?: boolean) => void;
   duplicateOne: (objectId: string) => void;
 }) {
   const { t } = useTranslation();
   const { show } = notice;
   const stepTurn = useHeldTurn();
   const rotate = useCallback(
-    (degrees: number = TURN_DEG, held = false) => {
+    (degrees: number = TURN_DEG, held = false, byKey = false) => {
       if (!grouped) {
-        rotateOne(degrees, held);
+        rotateOne(degrees, held, byKey);
         return;
       }
       const { from, degrees: all, press, patch } = stepTurn(docConfig, degrees, held);

@@ -7,6 +7,7 @@ import type { NumberedLights } from "../model/hueLightNumbers";
 import { parseObjectId } from "../model/objectId";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
+import { facingSaid } from "../model/screenTurned";
 
 export const MAX_HISTORY = 50;
 
@@ -238,7 +239,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       const from = (action.fromFirstSize && firstSizes.get(began)) || began;
       const partial = resolvePatch(action.patch, state.config, from);
       const merged = action.replace ? (partial as RoomMapConfig) : { ...state.config, ...partial };
-      const settled = settleStrips(merged, action.replace ? null : from);
+      const settled = facingSaid(from, settleStrips(merged, action.replace ? null : from));
       // An arrow held against a wall rebuilt the array it left as it was: no undo step, no save.
       // It still ends the gesture it does not join, or the drag's next step would join the one before.
       if (changesNothing(state.config, settled)) {

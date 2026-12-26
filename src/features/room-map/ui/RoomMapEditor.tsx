@@ -86,7 +86,7 @@ import {
 } from "../model/roomFootprint";
 import { backlightOf } from "../model/backlight";
 import { screenEdited, turnedBy } from "../model/carryLanding";
-import { hangsAsTv } from "../model/screenTurned";
+import { hangsAsTv, staysOnKey } from "../model/screenTurned";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
@@ -745,7 +745,7 @@ export function RoomMapEditor({
         e.preventDefault();
         nudgePoint(e.key === "PageUp" ? 1 : -1, e.shiftKey, e.repeat);
       } else if (letter === "r" && !e.metaKey && !e.ctrlKey) {
-        rotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat);
+        rotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat, true);
       } else if (grouped && ARROW_DIRECTIONS[e.key]) {
         e.preventDefault();
         nudgeGroup(asSeen(ARROW_DIRECTIONS[e.key]!), e.shiftKey, e.repeat);
@@ -899,7 +899,7 @@ export function RoomMapEditor({
 
     const lamp = parsed?.kind === "hue" ? visibleHueChannels.find((ch) => ch.channelIndex === parsed.channelIndex) : undefined;
     if (many ? groupTurns : adapter?.rotateBy && (!lamp || lampAngle(lamp, docConfig) !== null)) {
-      const turn = (label: string, shortcut: string, degrees: number) => ({
+      const turn = (label: string, shortcut: string | undefined, degrees: number) => ({
         label,
         shortcut,
         onClick: () => {
@@ -907,7 +907,7 @@ export function RoomMapEditor({
           rotate(degrees);
         },
       });
-      if (!many && parsed?.kind === "tv" && hangsAsTv(scopedConfig)) actions.push(turn(t("roomMap:contextMenu.nextWall"), "R", TURN_DEG));
+      if (!many && parsed?.kind === "tv" && hangsAsTv(scopedConfig)) actions.push(turn(t("roomMap:contextMenu.nextWall"), staysOnKey(scopedConfig) ? undefined : "R", TURN_DEG));
       else
         actions.push(
           turn(t("roomMap:contextMenu.rotate"), "R", TURN_DEG),
