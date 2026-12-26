@@ -200,8 +200,8 @@ pub fn note_settings_saved<'k, R: Runtime>(
     }
     for key in &read {
         let named = match *key {
-            "ledCalibration" => continue,
-            OTHER_STRIPS_CHANGED => &state.outputs.other_strips_changed,
+            // The first strip's own can run beside the one the mode is for.
+            "ledCalibration" | OTHER_STRIPS_CHANGED => &state.outputs.other_strips_changed,
             LIGHT_ROWS_CHANGED => &state.outputs.light_rows_changed,
             _ => &state.outputs.settings_beyond_strips,
         };

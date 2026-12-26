@@ -371,8 +371,7 @@ fn both_are_lit_each_at_its_own_length() {
     }
 }
 
-/// The first saved is the mode's own, also when it is the one without a layout. That is lit in one colour, and
-/// the other shows the picture.
+/// Whichever of them is saved first. One without a layout is lit in one colour, and the other shows the picture.
 #[test]
 fn one_without_a_layout_takes_its_colour_and_the_other_the_picture() {
     for lights in &BOTH {
@@ -404,6 +403,64 @@ fn one_without_a_layout_takes_its_colour_and_the_other_the_picture() {
             }
         }
     }
+}
+
+/// The first saved has no layout: it took the preview and the test, which then had no LED to show, and the one
+/// that has them was held black.
+#[test]
+fn the_preview_and_a_test_are_for_the_one_that_is_laid_out() {
+    for lights in &BOTH {
+        let [first, second] = *lights;
+        let world = World::new(lights);
+        let mut strips = world.rig.saved("ledStrips").unwrap();
+        strips[0]["layout"] = Value::Null;
+        world.rig.seed(json!({ "ledStrips": strips }));
+        let own = strips[1]["layout"]["totalLeds"].as_u64();
+        let app = world.rig.handle();
+        let preview = app.state::<crate::commands::preview::PreviewSessionState>();
+        preview.subscribe_for_test("led-twin-overlay-1", tauri::ipc::Channel::new(|_| Ok(())));
+        let drawn = || {
+            crate::commands::preview::feed::refresh(&app);
+            let layout = preview.twin_layout_for_test().unwrap().leds;
+            layout.map(|layout| u64::from(layout.total_leds))
+        };
+        assert_eq!(drawn(), own, "{lights:?}, with nothing on");
+        assert_eq!(world.choose(Ambilight), "OUTPUTS_APPLIED");
+        world.is_lit(lights);
+        assert_eq!(drawn(), own, "{lights:?}");
+
+        let payload = json!({
+            "pattern": { "kind": "solid", "r": 0, "g": 255, "b": 0 }, "brightness": 1.0,
+        });
+        let payload = serde_json::from_value(payload).unwrap();
+        let started = block_on(start_led_test_pattern(world.rig.handle(), payload)).unwrap();
+        assert!(started.active, "{:?}", started.status);
+        world.is_lit(&[second]);
+        assert!(!world.drives(first), "{lights:?}");
+        world.ends_the_test();
+        world.is_lit(lights);
+    }
+}
+
+/// The first saved gets the very layout the mode runs with, which is another strip's.
+#[test]
+fn a_layout_like_the_running_one_reaches_the_strip_it_is_saved_for() {
+    let world = World::new(&BOTH[0]);
+    let mut strips = world.rig.saved("ledStrips").unwrap();
+    strips[0]["layout"] = Value::Null;
+    world.rig.seed(json!({ "ledStrips": strips }));
+    assert_eq!(world.choose(Ambilight), "OUTPUTS_APPLIED");
+    world.is_lit(world.lights);
+
+    strips[0]["layout"] = strips[1]["layout"].clone();
+    world.rig.seed(json!({ "ledStrips": strips }));
+    super::outputs::note_settings_saved(&world.rig.handle(), ["ledCalibration"]);
+    let length = usize::from(DEVICE_LEDS) * 3;
+    wait_until("the cable is lit along its layout", || {
+        world
+            .shows("cable")
+            .is_some_and(|shown| shown.len() == length)
+    });
 }
 
 /// The cable's board starts for two seconds, and the device goes back to its own light in about that.

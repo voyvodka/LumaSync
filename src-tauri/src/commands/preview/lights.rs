@@ -11,7 +11,7 @@ use crate::commands::lighting_mode::outputs::{chosen_targets, hue_known_unreacha
 use crate::commands::lighting_mode::preview::TwinModeView;
 use crate::commands::lighting_mode::preview_scene::hue_streams;
 use crate::commands::lighting_mode::snapshot::OutputTarget;
-use crate::commands::lighting_mode::{strip_to_drive, LightingRuntimeState};
+use crate::commands::lighting_mode::{layout_to_draw, strip_to_drive, LightingRuntimeState};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state;
 
@@ -27,7 +27,7 @@ pub enum PreviewLight {
     /// The user does not light it.
     Off,
     NotConnected,
-    /// A strip with no layout.
+    /// The strip has no layout, whether or not it is lit in one colour.
     NoLeds,
     /// A mode runs, and not on it.
     LeftOut,
@@ -52,7 +52,7 @@ struct StripFacts {
 
 fn strip_light(facts: &StripFacts) -> PreviewLight {
     match facts {
-        _ if facts.driven && facts.connected => PreviewLight::Lit,
+        _ if facts.driven && facts.connected && facts.laid_out => PreviewLight::Lit,
         _ if !facts.known && !facts.connected => PreviewLight::NotSetUp,
         _ if !facts.wanted => PreviewLight::Off,
         _ if !facts.connected => PreviewLight::NotConnected,
@@ -104,13 +104,10 @@ pub(super) fn read<R: Runtime>(
         connected: app
             .try_state::<LocalOutputRegistry>()
             .is_some_and(|_| strip_to_drive(app).is_some()),
-        laid_out: view
-            .layout
-            .as_ref()
-            .is_some_and(|layout| layout.total_leds > 1)
-            || saved
-                .as_ref()
-                .is_some_and(|saved| saved.led_calibration().is_some()),
+        laid_out: match &view.layout {
+            Some(layout) => layout.total_leds > 1,
+            None => !view.drives_strip && layout_to_draw(app).is_some(),
+        },
         wanted: wanted(OutputTarget::Usb),
         runs: view.runs,
         driven: view.drives_strip,
@@ -213,6 +210,14 @@ mod tests {
             light(StripFacts {
                 laid_out: false,
                 driven: false,
+                ..STRIP
+            }),
+            PreviewLight::NoLeds
+        );
+        // Also while it is lit in one colour, which the preview has no place for.
+        assert_eq!(
+            light(StripFacts {
+                laid_out: false,
                 ..STRIP
             }),
             PreviewLight::NoLeds

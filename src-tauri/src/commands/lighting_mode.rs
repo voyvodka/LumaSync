@@ -59,6 +59,7 @@ pub use runtime::LightingRuntimeState;
 pub use transition::stop_lighting_blocking;
 
 pub(crate) use blink::{blink_strip, BlinkRefusal};
+pub(crate) use hydrate::layout_to_draw;
 pub(crate) use preview_scene::revive_borrowed_queued;
 pub(crate) use strip_set::strip_to_drive;
 pub(crate) use worker::{Area, PlaceSide};
