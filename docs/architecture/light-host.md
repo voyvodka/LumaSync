@@ -229,11 +229,19 @@ a strip is connected first and its row is written after that, or not at all.
 | a serial number | the only one with the same chip and number, under any name |
 | that number is on two ports | the one of them with the same name in the same socket |
 | no serial number, or one that says nothing | the same name, chip and socket, with no serial number either |
+| and the system says no socket, then or now | the same name and chip: whether it is the same socket cannot be told |
 
   A number says nothing under six characters or when it is one character over and over: CP2102 boards say `0001`, and
   Windows makes up a digit for a board without one. The socket is the place in the USB tree, which `serialport` tells
   with `usbportinfo-location`. **A stranger with the same chip and no number, put into the same socket, cannot be told
   from the kit.** A strip has that today.
+
+  **A socket that is missing says nothing, and is no match either.** On Windows `serialport` finds none for some
+  devices, such as a port of a device with several functions that is deep in the tree. The name decides then. That is
+  as good there: Windows keeps the name of a board without a number for the socket it is in. macOS and Linux
+  say the socket. Refusing such a kit would mean that it never came back after a start. The search for lights asks
+  the same function which port a saved light is at, over the whole listing, so of two boards with one number the
+  second can be added.
 
 A cable is listened to by polling what has arrived. A read that waits would hold up the writes: on Windows both
 ends of a port share one synchronous handle. So it is listened to only during a script and under a stream whose

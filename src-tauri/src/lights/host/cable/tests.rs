@@ -397,6 +397,30 @@ fn a_kit_without_a_serial_number_is_known_only_where_it_was() {
     }
 }
 
+/// Windows says none for some devices, and keeps their names.
+#[test]
+fn a_socket_that_nobody_says_is_no_other_socket() {
+    let plug = |location: Option<&str>| Plug {
+        vid: CHIP.0,
+        pid: CHIP.1,
+        serial: None,
+        location: location.map(str::to_string),
+    };
+    let (here, there) = (Some("1-4.1"), Some("1-4.2"));
+    for (was, is, port) in [
+        (here, here, Some("COM-12")),
+        (here, there, None),
+        (None, here, Some("COM-12")),
+        (here, None, Some("COM-12")),
+        (None, None, Some("COM-12")),
+    ] {
+        let now = plug(is);
+        let again = |name| found_again([(name, &now)].into_iter(), "COM-12", &plug(was));
+        assert_eq!(again("COM-12"), port, "{was:?} {is:?}");
+        assert_eq!(again("COM-13"), None, "{was:?} {is:?}");
+    }
+}
+
 #[test]
 fn of_two_boards_with_one_number_the_one_at_its_place_is_ours() {
     let was = ("COM-10A", OURS, 1);

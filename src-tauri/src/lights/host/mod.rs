@@ -29,7 +29,7 @@ use lights::life;
 use lights::shape::{CountFrom, Shape};
 
 pub(crate) use asked::{Errand, Looked};
-pub(crate) use cable::{usable, Cables, TAKEN};
+pub(crate) use cable::{found_again, usable, Cables, TAKEN};
 #[cfg(test)]
 pub(crate) use finder::Air;
 pub(crate) use finder::{Finder, Searching, Sighting};

@@ -234,10 +234,19 @@ fn admitted<'a>(
     if is_macos_tty_path(port) {
         return Err(Trouble::Unsupported);
     }
-    let found = match plug {
-        Some(plug) => found_again(listed, port, plug),
-        None => listed.iter().find(|on| on.port_name == port),
+    let there = |on: &'a SerialPortInfo| match &on.port_type {
+        SerialPortType::UsbPort(info) => Some((on.port_name.as_str(), plug_of(info))),
+        _ => None,
     };
+    let port = match plug {
+        Some(plug) => {
+            let there: Vec<_> = listed.iter().filter_map(there).collect();
+            let there = there.iter().map(|(port, plug)| (*port, plug));
+            found_again(there, port, plug).ok_or(Trouble::Gone)?
+        }
+        None => port,
+    };
+    let found = listed.iter().find(|on| on.port_name == port);
     let found = found.ok_or(Trouble::Gone)?;
     let SerialPortType::UsbPort(info) = &found.port_type else {
         return Err(Trouble::Unsupported);
@@ -267,34 +276,37 @@ pub(crate) fn usable(serial: Option<&String>) -> Option<&str> {
     (serial.chars().count() >= SHORTEST_SERIAL && says_something).then_some(serial)
 }
 
-/// The port `plug` is at. By its serial number it is known under any name. Without one it is known only where
-/// it was: the same name, the same chip and the same socket, and a stranger put in there passes for it.
-fn found_again<'a>(
-    listed: &'a [SerialPortInfo],
+/// The port `plug` is at, of all that are `listed`; `port` is where it was. By its serial number it is known
+/// under any name. Without one it is known only where it was: the same name, the same chip and the same
+/// socket, and a stranger put in there passes for it.
+pub(crate) fn found_again<'a, 'b>(
+    listed: impl Iterator<Item = (&'a str, &'b Plug)>,
     port: &str,
     plug: &Plug,
-) -> Option<&'a SerialPortInfo> {
+) -> Option<&'a str> {
     let own = usable(plug.serial.as_ref());
-    let of_its_kind = listed.iter().filter_map(|on| {
-        let SerialPortType::UsbPort(info) = &on.port_type else {
-            return None;
-        };
-        let there = plug_of(info);
-        let is_it = (there.vid, there.pid) == (plug.vid, plug.pid)
+    let is_its_kind = |(name, there): &(&str, &Plug)| {
+        (there.vid, there.pid) == (plug.vid, plug.pid)
             // One that says its number is not the one that had none.
             && usable(there.serial.as_ref()) == own
             // macOS lists each port twice.
-            && !is_macos_tty_path(&on.port_name);
-        is_it.then_some((on, there.location))
-    });
-    let all: Vec<_> = of_its_kind.collect();
+            && !is_macos_tty_path(name)
+    };
+    let all: Vec<_> = listed.filter(is_its_kind).collect();
     if let (Some(_), [(only, _)]) = (own, &all[..]) {
-        return Some(only);
+        return Some(*only);
     }
     // With a serial number there are two ports of one device then, or a maker who gives every board the same.
     let mut all = all.into_iter();
-    all.find(|(on, location)| on.port_name == port && *location == plug.location)
-        .map(|(on, _)| on)
+    all.find(|(name, there)| *name == port && !is_in_another_socket(plug, there))
+        .map(|(name, _)| name)
+}
+
+/// Where the system does not say the socket of one of them nobody can tell, and the name has to do: it does so
+/// on Windows alone, which keeps a name for the socket of a board without a number.
+fn is_in_another_socket(one: &Plug, other: &Plug) -> bool {
+    let sockets = one.location.as_ref().zip(other.location.as_ref());
+    sockets.is_some_and(|(one, other)| one != other)
 }
 
 /// The name the device gives itself. Windows' listing has the driver's name for the port in its place,
