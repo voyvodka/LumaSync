@@ -56,6 +56,13 @@ describe("a rigid lamp with a zone carried off", () => {
     expectSpots(together(roomOf([[1, 1, 1.3], [1, 1, 0.8], [2.5, 2.5, 0.2]]), "signe"), [[1.5, 1.5, 0.74 + third], [1.5, 1.5, 0.74], [1.5, 1.5, 0.74 - third]]);
   });
 
+  it("stands them up the short one's pole on a table, as it is drawn there", () => {
+    const table = { ...roomOf([[1, 1, 0.8], [1, 1, 1], [2, 1, 1.3]]), furniture: [{ id: "t", type: "table" as const, x: 1, y: 0.5, width: 1, height: 1 }] };
+    const [low, , high] = spotsOf(together(table, "signe"));
+    expect(high![2] - low![2]).toBeCloseTo((0.53 * 2) / 3);
+    expect(low![2]).toBeGreaterThan(0.7);
+  });
+
   it("puts all of a round lamp's in its middle, and leaves a height nobody knows", () => {
     expectSpots(together(roomOf([[1, 1, 1], [3, 1, 2]]), "ceiling"), [[2, 1, 1.5], [2, 1, 1.5]]);
     const unknown = together(roomOf([[1, 1, 1], [3, 1, 2]], () => ({ zOrigin: undefined })), "ceiling");

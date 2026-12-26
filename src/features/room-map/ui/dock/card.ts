@@ -91,6 +91,8 @@ export interface PickField extends FieldPlace {
   options: readonly DockOption<string>[];
   disabled?: boolean;
   testId?: string;
+  /** What opens in place of the list of names. */
+  panel?: (pick: (value: string) => void) => ReactNode;
   onChange: (next: string) => void;
 }
 

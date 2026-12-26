@@ -120,8 +120,8 @@ export function lampLights(lamps: Lamp[], roomReach: number, shadows: boolean, w
       target.color.copy(lampHue(colour, lamp, order.get(lamp) ?? 0, lampColour, palette));
       target.intensity = intensity * level;
     };
-    round.forEach((lamp, i) => points[i] && light(points[i], lamp, INTENSITY));
-    coned.forEach((lamp, i) => spots[i] && light(spots[i], lamp, thrown(lamp)));
+    round.forEach((lamp, i) => points[i] && light(points[i], lamp, INTENSITY * (lamp.strength ?? 1)));
+    coned.forEach((lamp, i) => spots[i] && light(spots[i], lamp, thrown(lamp) * (lamp.strength ?? 1)));
   };
   paint(null, 1);
   return { objects: [...points, ...spots, ...spots.map((spot) => spot.target)], paint };

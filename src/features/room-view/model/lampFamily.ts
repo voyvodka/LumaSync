@@ -10,15 +10,15 @@ export type LampFamily = HueFixture;
  *  `lamp_archetypes.json` holds this and `areas/place.rs` to. */
 const FAMILY_OF: Readonly<Record<string, LampFamily>> = {
   hue_play: "playBar",
-  hue_play_wallwasher: "playBar",
+  hue_play_wallwasher: "wallWasher",
   hue_lightstrip: "lightstrip",
   hue_lightstrip_tv: "lightstrip",
   hue_lightstrip_pc: "lightstrip",
   hue_omniglow: "lightstrip",
   hue_omniglow_arc: "lightstrip",
-  hue_neon: "lightstrip",
+  hue_neon: "neonRope",
   hue_flux_arc: "lightstrip",
-  flexible_tube: "lightstrip",
+  flexible_tube: "neonRope",
   string_light: "lightstrip",
   string_globe: "lightstrip",
   string_permanent: "lightstrip",
@@ -45,7 +45,7 @@ const FAMILY_OF: Readonly<Record<string, LampFamily>> = {
   pendant_spot: "pendant",
   pendant_tube: "pendant",
   ceiling_round: "ceiling",
-  ceiling_square: "ceiling",
+  ceiling_square: "ceilingPanel",
   ceiling_horizontal: "ceiling",
   ceiling_tube: "ceiling",
   recessed_ceiling: "ceiling",
@@ -65,7 +65,7 @@ const FAMILY_OF: Readonly<Record<string, LampFamily>> = {
   wall_shade: "wall",
   wall_washer: "wall",
   wall_rectangle: "wall",
-  panels: "wall",
+  panels: "hexPanels",
   hue_tube: "tube",
   rigid_tube: "tube",
 };
@@ -74,21 +74,29 @@ const FAMILY_OF: Readonly<Record<string, LampFamily>> = {
 export const CEILING_MOUNT_M = 0.1;
 
 /** Fixtures that light one side only, so the room turns them to a wall or to the stored facing. */
-export const ONE_SIDED: ReadonlySet<LampFamily> = new Set<LampFamily>(["playBar", "signe", "iris", "bloom", "spot", "wall"]);
+export const ONE_SIDED: ReadonlySet<LampFamily> = new Set<LampFamily>(["playBar", "signe", "iris", "bloom", "spot", "wall", "wallWasher"]);
 
-/** Every fixture in the order a picker lists them: standing, on surfaces, overhead, strips, bulbs. */
+/** Every fixture in the order a picker lists them: standing, on surfaces, overhead, on the wall, strips, bulbs. */
 export const FIXTURE_ORDER: readonly LampFamily[] = [
   "floorLamp",
   "signe",
   "playBar",
+  "wallWasher",
   "tableLamp",
+  "glowColumn",
   "go",
   "iris",
   "bloom",
   "pendant",
   "ceiling",
+  "ceilingPanel",
   "spot",
   "wall",
+  "hexPanels",
+  "squarePanels",
+  "trianglePanels",
+  "lightLines",
+  "neonRope",
   "lightstrip",
   "tube",
   "bulb",
