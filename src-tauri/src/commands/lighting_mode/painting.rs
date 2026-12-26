@@ -224,6 +224,10 @@ impl SolidColorPayload {
         !Painted::says_nothing(&self.painted)
     }
 
+    pub(crate) fn paints(&self, key: &str) -> bool {
+        self.stretches(key).is_some()
+    }
+
     fn stretches(&self, key: &str) -> Option<&[Stretch]> {
         self.painted.as_ref()?.0.get(key).map(Vec::as_slice)
     }
@@ -254,7 +258,7 @@ impl SolidColorPayload {
         }
     }
 
-    fn of_all(&self) -> PartColour {
+    pub(crate) fn of_all(&self) -> PartColour {
         PartColour {
             rgb: [self.r, self.g, self.b],
             share: 100,

@@ -1,7 +1,7 @@
 //! What a light says of itself, and whom it is looked for through.
 
 use std::sync::atomic::Ordering;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use lights::driver::Trouble;
 
@@ -86,6 +86,34 @@ fn a_colour_given_before_the_count_is_known_fills_every_zone() {
     light.slot.put(1, &mut picture(100, 5));
     home.clock.run_for(secs(1));
     assert_eq!(shows(&lamp), [200; 21]);
+}
+
+/// Colours of its own are laid out where its zones are counted, and anew when there are more of them.
+#[test]
+fn a_painting_given_before_the_count_is_known_is_laid_over_the_zones_there_are() {
+    let home = Home::new();
+    let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
+    lamp.lock().unwrap().zones = 4;
+    let light = home.add::<Toy>("lamp", at(7), Setup::default());
+    home.wishes(&["lamp"], Want::Lit);
+    let parts = |zones: usize| {
+        let light = |zone| [if zone < zones / 2 { 1.0 } else { 0.0 }; 3];
+        (0..zones).map(light).collect()
+    };
+    let colour = &mut Drawn {
+        fills: true,
+        parts: Some(Parts(Arc::new(parts))),
+        ..picture(200, 1)
+    };
+    light.slot.put(1, colour);
+    assert!(colour.parts.is_none(), "the next picture is not painted");
+    home.clock.run_for(secs(1));
+    assert_eq!(shows(&lamp), [[255; 6], [0; 6]].concat());
+
+    lamp.lock().unwrap().zones = 6;
+    lamp.lock().unwrap().restarts();
+    home.clock.run_for(secs(20));
+    assert_eq!(shows(&lamp), [[255; 9], [0; 9]].concat());
 }
 
 #[test]
