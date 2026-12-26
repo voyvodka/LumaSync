@@ -66,10 +66,9 @@ export function listLights({ lights, strips, stripStatus, hueNow, owned, nowOf }
     if (!strip) return [];
     const now = stripStatus(strip);
     placed.add(now.id);
-    const own = owned.find(({ id }) => id === now.id);
     // One drawn for no light glows with the rest, and nothing is wrong with it.
     const word = now.status === "unlinked" ? null : awayWordOf(now);
-    return [{ id: light.id, light: own ? { ...light, name: lightName(own, t) } : light, lightId: now.id, group: "strips", look: "lightstrip", now, word }];
+    return [{ id: light.id, light, lightId: now.id, group: "strips", look: "lightstrip", now, word }];
   });
   const apart = owned
     .filter(({ id, kind, reason }) => kind !== "hue" && reason !== LIGHT_REASON.NO_DEVICE && !placed.has(id))

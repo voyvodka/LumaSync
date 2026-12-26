@@ -72,6 +72,8 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const linked = isWholeStrip(strip, config.usbStrips, savedStrips);
   const tape = placementTape(strip, config.usbStrips, savedStrips);
   const count = tape?.leds ?? strip.ledCount;
+  /** What it is called, where a light is drawn by it; its LEDs then stand under it. */
+  const lit = source.names.lightOf(strip);
   const spare = tape && tape.spare > 0 ? t("roomMap:inspector.usbSpare", { count: tape.spare }) : null;
   const stuck = locked || backlight ? null : stickStripToWall(strip, config);
   const near = locked || backlight ? null : stripAround(strip, config);
@@ -203,14 +205,15 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   if (shape && tv) {
     const how = word === null ? null : now.away ? t(word) : port && shortPortName(port);
     const place = t(BEHIND[screenKindOf(config)]);
+    const leds = density ? t("roomMap:inspector.usbLedsLength", { count, metres: metresText(count / density) }) : t("roomMap:inspector.usbLeds", { count });
     return children({
       id,
       mark: <StripThumb shape={shape} tv={tv} />,
       wideMark: true,
-      name: density ? t("roomMap:inspector.usbLedsLength", { count, metres: metresText(count / density) }) : t("roomMap:inspector.usbLeds", { count }),
+      name: lit ?? leds,
       status: {
-        text: [place, spare, how].filter(Boolean).join(" · "),
-        short: [place, spare].filter(Boolean).join(" · "),
+        text: [lit && leds, place, spare, how].filter(Boolean).join(" · "),
+        short: [lit && t("roomMap:inspector.usbLeds", { count }), place, spare].filter(Boolean).join(" · "),
         ...(status === "unknown" ? {} : { tone: now.away ? "idle" : "live" }),
         title: [spare && t("roomMap:inspector.usbSparePlace"), port].filter(Boolean).join(" · ") || undefined,
       },
@@ -230,6 +233,8 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const fit = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShort" : "roomMap:inspector.usbTapeOver", { metres });
   const note = gap && t(gap.missing > 0 ? "roomMap:inspector.usbTapeShortNote" : "roomMap:inspector.usbTapeOverNote", { run: formatNumber(gap.run, 2), metres });
   const measured = density !== undefined && !backlight;
+  const long = measured ? t("roomMap:inspector.usbLedsLength", { count, metres: metresText(count / density) }) : null;
+  const leds = lit && (long ?? t("roomMap:inspector.usbLeds", { count }));
 
   return children({
     id,
@@ -238,15 +243,13 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
         <IconLed />
       </IconMark>
     ),
-    name: measured
-      ? t("roomMap:inspector.usbLedsLength", { count, metres: metresText(count / density) })
-      : t("roomMap:objectPanel.ledLabel", { count: String(count) }),
-    ...(measured && { shortName: t("roomMap:inspector.usbLeds", { count }) }),
+    name: lit ?? long ?? t("roomMap:objectPanel.ledLabel", { count: String(count) }),
+    ...(measured && !lit && { shortName: t("roomMap:inspector.usbLeds", { count }) }),
     status: fit
-      ? { text: fit, warn: gap.missing > 0, title: [note, connection?.text, port].filter(Boolean).join(" · ") }
+      ? { text: fit, warn: gap.missing > 0, title: [note, leds, connection?.text, port].filter(Boolean).join(" · ") }
       : connection && {
           ...connection,
-          ...(!now.away && { text: [connection.text, spare, port && shortPortName(port)].filter(Boolean).join(" · "), short: connection.text }),
+          ...(!now.away && { text: [connection.text, leds, spare, port && shortPortName(port)].filter(Boolean).join(" · "), short: connection.text }),
           title: port ?? undefined,
         },
     note,

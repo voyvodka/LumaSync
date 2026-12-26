@@ -67,7 +67,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
 
   const strips = config.usbStrips;
   const stripLabel = (strip: UsbStripPlacement) =>
-    [t("roomMap:objectPanel.ledLabel", { count: String(strip.ledCount) }), strip.portName && shortPortName(strip.portName)].filter(Boolean).join(" · ");
+    [source.names.strip(strip), strip.portName && shortPortName(strip.portName)].filter(Boolean).join(" · ");
   const shown = backlightOf({ ...config, tvAnchor: tv });
   const bound = shown?.named ? shown.strip : null;
   const unnamed = { ...config, tvAnchor: { ...tv, backlightStripId: undefined } };
@@ -126,7 +126,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
               span: 3,
               rank: 1,
               value: bound ? bound.stripId : tv.backlightStripId === null ? NO_BACKLIGHT : AUTO,
-              shown: bound ? t("roomMap:objectPanel.ledLabel", { count: String(bound.ledCount) }) : undefined,
+              shown: bound ? source.names.strip(bound) : undefined,
               disabled: locked,
               testId: "tv-backlight",
               options: [

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
 import { IconHouseLight, IconLed } from "@/shared/ui/icons";
 
+import type { LightNames } from "../../model/lightNames";
 import type { ViewLight } from "../../model/viewLights";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { awayWordOf, type LightNow } from "../../state/useUsbStripStatus";
@@ -32,7 +33,7 @@ export interface ViewLightCardProps {
   onEdit?: () => void;
   onPlace?: () => void;
   /** A house light's own action: the shown area's Hue lights, one of which takes its place. */
-  drive?: { channels: readonly HueChannelPlacement[]; onDrive: (channelIndex: number) => void };
+  drive?: { channels: readonly HueChannelPlacement[]; names: LightNames; onDrive: (channelIndex: number) => void };
 }
 
 /** One light, picked in the room or in the list, in the editor's own card: what it is and how it stands, what can be
@@ -44,7 +45,7 @@ export function ViewLightCard({ light, now, level, controls, controlsAreBeside, 
   const turn = controlsAreBeside ? null : (controls?.turn ?? null);
 
   const main = (): Main | null | undefined => {
-    if (light.kind === "decor") return drive && driveMain(t, drive.channels, drive.onDrive);
+    if (light.kind === "decor") return drive && driveMain(t, drive.channels, drive.names, drive.onDrive);
     // Switched off it cannot be seen to blink: first it is turned on.
     if (turn?.on === false) return { label: t("shell:notices.actions.turnOn"), disabled: turn.busy, title: turn.hint ?? undefined, testId: "view-card-on", onPress: () => turn.onChange(true) };
     return blink && blinkMain(blink, t, <IconIdentify />);

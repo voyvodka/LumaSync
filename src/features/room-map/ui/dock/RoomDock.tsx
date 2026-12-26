@@ -8,9 +8,9 @@ import type { FurnitureType, FurnitureVariant, RoomMapConfig, ScreenKind } from 
 import { decorLightNames } from "../../model/decorLight";
 import type { NewPiece } from "../../model/furnitureKinds";
 import { furnitureName } from "../../model/furnitureName";
-import { hueChannelName } from "../../model/hueChannelLabel";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../../model/hueChannelPosition";
 import type { LibraryDrop } from "../../model/libraryDrop";
+import type { LightNames } from "../../model/lightNames";
 import { pieceUnder } from "../../model/lightSeat";
 import type { PlacedMonitor, PlacedScreen } from "../../model/placeAtWall";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
@@ -96,7 +96,7 @@ function focusLost(): boolean {
 }
 
 /** The selection in a sentence, for the polite announcement a canvas selection makes. */
-function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): string {
+function describe(target: CardTarget, config: RoomMapConfig, names: LightNames, t: TFunction): string {
   const say = (type: string, name: string) => t("roomMap:dock.selected", { type, name });
   switch (target.kind) {
     case "tv":
@@ -105,9 +105,9 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
       // The number tells one monitor from the other.
       return say(t("roomMap:inspector.typeFurniture"), pieceNames(config, t).get(target.item.id) ?? furnitureName(target.item, t));
     case "usb":
-      return say(t("roomMap:inspector.typeUsb"), t("roomMap:objectPanel.ledLabel", { count: String(target.strip.ledCount) }));
+      return say(t("roomMap:inspector.typeUsb"), names.strip(target.strip));
     case "hueChannel":
-      return say(t("roomMap:inspector.typeHue"), hueChannelName(target.channel, t));
+      return say(t("roomMap:inspector.typeHue"), names.lamp(target.channel));
     case "image":
       return say(t("roomMap:inspector.typeImage"), target.layer.label);
     case "decor":
@@ -265,7 +265,7 @@ export function RoomDock(props: RoomDockProps) {
       // back to the editor rather than to nowhere.
       if (focusInDock.current && focusLost()) onFocusEditor();
     }
-    setAnnouncement(asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, t));
+    setAnnouncement(asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, props.names, t));
   }, [key]);
 
   // Unlock, Lock, "Straighten" or the stick's stop goes with its own press, on a card that stays. Each
@@ -368,6 +368,7 @@ export function RoomDock(props: RoomDockProps) {
                   anchorRef={objectsRef}
                   id={objectsId}
                   config={config}
+                  names={props.names}
                   zones={zones}
                   selectedId={selectedId}
                   group={group?.ids}

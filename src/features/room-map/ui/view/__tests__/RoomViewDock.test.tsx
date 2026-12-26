@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ViewLight } from "../../../model/viewLights";
 import type { LightNow } from "../../../state/useUsbStripStatus";
-import { lightNow } from "../../dock/__tests__/renderCard";
+import { lightNow, NAMES } from "../../dock/__tests__/renderCard";
 import type { PaletteHueArea } from "../../dock/HueAreaNote";
 import type { Blink } from "../hueBlink";
 import { RoomViewDock, type RoomViewDockProps } from "../RoomViewDock";
@@ -41,6 +41,7 @@ function props(over: Partial<RoomViewDockProps> = {}): RoomViewDockProps {
     count: { all: 2, on: 2, hue: 1 },
     level: 0.8,
     colour: "#ffcc88",
+    names: NAMES,
     list: { open: false, id: "list", buttonRef: createRef(), onReach: vi.fn<() => void>(), onToggle: vi.fn<() => void>() },
     onBack: vi.fn<() => void>(),
     onEdit: vi.fn<() => void>(),

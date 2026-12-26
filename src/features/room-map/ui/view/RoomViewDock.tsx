@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 
+import type { LightNames } from "../../model/lightNames";
 import type { ViewLight } from "../../model/viewLights";
 import type { LightNow } from "../../state/useUsbStripStatus";
 import { Identity } from "../dock/CardParts";
@@ -31,6 +32,7 @@ export interface RoomViewDockProps {
   colour: string | null;
   list: { open: boolean; id: string; buttonRef: Ref<HTMLButtonElement>; onReach: () => void; onToggle: () => void };
   channels?: readonly HueChannelPlacement[];
+  names: LightNames;
   onBack: () => void;
   /** Opens Edit on it; absent for one with no place in the room. */
   onEdit?: () => void;
@@ -46,7 +48,7 @@ export interface RoomViewDockProps {
  * the card of what is picked. Back from the keyboard lands on the button, from the pointer it hands the keys to the
  * room; a light picked elsewhere leaves focus where it was and is announced instead.
  */
-export function RoomViewDock({ hue, selected, several, count, level, colour, list, channels = [], onBack, onEdit, onPlace, onDrive, onFocusStage }: RoomViewDockProps) {
+export function RoomViewDock({ hue, selected, several, count, level, colour, list, channels = [], names, onBack, onEdit, onPlace, onDrive, onFocusStage }: RoomViewDockProps) {
   const { t } = useTranslation();
   const contentRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -146,6 +148,7 @@ export function RoomViewDock({ hue, selected, several, count, level, colour, lis
           drive={
             onDrive && {
               channels,
+              names,
               onDrive: (channelIndex) => {
                 driven.current = true;
                 onDrive(channelIndex);

@@ -1012,6 +1012,11 @@ linked to no port, which glows with the mode: a room can be planned before its s
 and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. The lamps' colours are placeholders;
 while a mode runs they have their own, as the strips do ("The room shows the strips' own colours", below).
 
+**A light has one name in both faces** (`model/lightNames.ts`, read by `useLightNames`): a lamp the user's in the room,
+else the bridge's, else its channel's number; a strip the name every page has for the light on its port, else its LED
+count. The bridge's name is only shown, never written into the room, so a lamp renamed in the Hue app goes by its new
+name here.
+
 **View has its lights in a list beside the room, not in a row under it.** The row held six of twenty lights and said
 nothing of the rest. "Lights", at the dock's left end where Edit has "Objects", opens `RoomLightsPanel`: a chunk of its
 own, read as the button is reached, 272 px wide from the face switch down to the dock, shut at every start and kept as
@@ -1021,9 +1026,7 @@ it was left for the session.
   left free (`leftInset`, eased as a camera move is, the canvas never resized), so no light stands under it; where that
   part is narrower than the room is wide, the room is drawn smaller.
 - *What is in it* (`model/lightList.ts`): the Hue lamps, the strips the room draws, and under "Not in the room" every
-  other light the user has. The house's own lights are not: nothing drives them, and they are picked in the room. A
-  name is the user's in the room, else the bridge's for the lamp, else the channel's number; a strip has the name every
-  page has for it. A word stands only by one that cannot be lit. From nine lights on there is a search field and each
+  other light the user has. The house's own lights are not: nothing drives them, and they are picked in the room. A word stands only by one that cannot be lit. From nine lights on there is a search field and each
   group has a head, whose press picks the group.
 - *What is picked* (`useLightPick`) is the selection both faces share while it is one light of the room. Several, and
   one with no place in the room, are kept beside it, and are let go of once anything else is selected. ⇧ adds one, in

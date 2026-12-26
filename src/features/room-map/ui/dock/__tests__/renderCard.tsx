@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { TFunction } from "i18next";
 import { vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { lightNames } from "../../../model/lightNames";
 import type { LightNow } from "../../../state/useUsbStripStatus";
 import type { Blink } from "../../view/hueBlink";
 import { CardBar } from "../CardBar";
@@ -57,6 +59,9 @@ export const lightNow = (status: LightNow["status"], port: string | null): Light
   on: status === "connected" ? true : null,
 });
 
+/** No light has a name; the keys as the suites that render a card double them. */
+export const NAMES = lightNames(new Map(), new Map(), ((key: string, opts?: Record<string, unknown>) => (opts ? `${key} ${JSON.stringify(opts)}` : key)) as unknown as TFunction);
+
 export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
   config: ROOM,
   zones: [],
@@ -66,6 +71,7 @@ export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
   stripStatus: () => lightNow("unknown", null),
   hueBridgeStatus: "unknown",
   savedStrips: [],
+  names: NAMES,
   lampFamilies: new Map(),
   blinkOf: (): Blink => ({ busy: false, blocked: null, failure: null, onPress: () => {} }),
   actions: cardActions(),

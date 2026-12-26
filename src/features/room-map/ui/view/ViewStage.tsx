@@ -20,6 +20,7 @@ import { useCameraCommand } from "../../state/useCameraCommand";
 import { useHoverChip } from "../../state/useHoverChip";
 import { useHueIdentify } from "../../state/useHueIdentify";
 import type { HueLamps } from "../../state/useHueLampFamilies";
+import { useLightNames } from "../../state/useLightNames";
 import { useLightPick } from "../../state/useLightPick";
 import { useLiveRoom } from "../../state/useLiveRoom";
 import { useRoomMood } from "../../state/useRoomMood";
@@ -87,13 +88,14 @@ export function ViewStage({
     () => zonesOnShow(scopedConfig.zones, hueAreaId, hueBridgeConfigured),
     [scopedConfig.zones, hueAreaId, hueBridgeConfigured],
   );
+  const names = useLightNames(lamps.names);
   const lights = useMemo(
     () =>
       buildViewLights(
-        { config: scopedConfig, zones, areaChannels: hue.areaChannels, liveChannelIds: hue.liveChannelIds, families: lamps.families, names: lamps.names },
+        { config: scopedConfig, zones, areaChannels: hue.areaChannels, liveChannelIds: hue.liveChannelIds, families: lamps.families, names },
         t,
       ),
-    [scopedConfig, zones, hue.areaChannels, hue.liveChannelIds, lamps, t],
+    [scopedConfig, zones, hue.areaChannels, hue.liveChannelIds, lamps.families, names, t],
   );
   const viewSelectedId = resolveViewSelection(scopedConfig, selectedId);
   const owned = useLightRows(ownedLights, sameRows);
@@ -209,7 +211,7 @@ export function ViewStage({
       {hovered && (
         <HoverChip
           chipRef={chipRef}
-          name={hoveredRow?.light.name ?? hovered.name}
+          name={hovered.name}
           lit={mood.level > 0 && (hoveredNow === null || hoveredNow.lit)}
           word={mood.level > 0 && hoveredNow?.word ? t(hoveredNow.word) : null}
           level={hovered.kind === "decor" ? undefined : mood.brightness}
@@ -259,6 +261,7 @@ export function ViewStage({
         colour={colour}
         list={{ open: listOpen, id: listId, buttonRef: listButton, onReach: () => void loadPanel(), onToggle: () => showList(!listOpen) }}
         channels={doc.visibleHueChannels}
+        names={names}
         onBack={() => pickAll([])}
         onEdit={only?.group === "apart" ? undefined : onEdit}
         onPlace={port === null ? undefined : place}

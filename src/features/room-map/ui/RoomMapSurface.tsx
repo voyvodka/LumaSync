@@ -383,6 +383,7 @@ export function RoomMapSurface({
                 roomAware={roomAware}
                 focusOnMount={editTakesFocus}
                 lampFamilies={lamps.families}
+                lampNames={lamps.names}
                 room3d={!failed}
                 onRoomFail={handleViewFail}
                 roomFailure={roomFailure}

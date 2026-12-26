@@ -5,6 +5,7 @@ import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
 import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { backlightOf } from "../backlight";
+import { lightNames } from "../lightNames";
 import { buildViewLights, resolveViewSelection, type ViewLightSources } from "../viewLights";
 
 const t = ((key: string, opts?: Record<string, string>) =>
@@ -45,7 +46,7 @@ const sources = (over: Partial<ViewLightSources> = {}): ViewLightSources => ({
   ] satisfies HueAreaChannelInfo[],
   liveChannelIds: new Set([3]),
   families: new Map([[0, "floorLamp"]]),
-  names: new Map(),
+  names: lightNames(new Map(), new Map(), t),
   ...over,
 });
 
@@ -84,7 +85,7 @@ describe("buildViewLights", () => {
   });
 
   it("names a channel by the user's label, else as the bridge calls the lamp, else by its number", () => {
-    const named = (names: ReadonlyMap<number, string>) => buildViewLights(sources({ names }), t).map((l) => l.name);
+    const named = (names: ReadonlyMap<number, string>) => buildViewLights(sources({ names: lightNames(names, new Map([["COM3", "Screen strip"]]), t) }), t).map((l) => l.name);
     expect(named(new Map([[0, "Reading lamp"], [2, "Bridge's own"]]))).toEqual(["Reading lamp", "roomMap:hueChannel.unresolvedLabel", "Shelf", expect.any(String)]);
     expect(named(new Map())[0]).toContain("#3");
   });

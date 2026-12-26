@@ -9,8 +9,8 @@ import { type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueF
 
 import { backlightOf } from "./backlight";
 import { decorLightNames, listDecorLights } from "./decorLight";
-import { hueChannelName } from "./hueChannelLabel";
 import { cubesOf } from "./hueLamps";
+import type { LightNames } from "./lightNames";
 import { decorLightObjectId, hueChannelObjectId, usbStripObjectId } from "./objectId";
 import { resolveInspectorTarget } from "./resolveInspectorTarget";
 
@@ -46,18 +46,17 @@ export interface ViewLightSources {
   /** The channel ids the bridge reports in the area, or null before it has been read. */
   liveChannelIds: ReadonlySet<number> | null;
   families: ReadonlyMap<number, LampFamily>;
-  /** The bridge's names for the lamps, by channel index. */
-  names: ReadonlyMap<number, string>;
+  names: LightNames;
 }
 
-function hueLight(channel: HueChannelPlacement, sources: ViewLightSources, t: TFunction): ViewLight {
+function hueLight(channel: HueChannelPlacement, sources: ViewLightSources): ViewLight {
   const { zones, areaChannels, liveChannelIds, families, names } = sources;
   const [cube] = cubesOf(channel);
   const info = channel.channelId == null ? undefined : areaChannels.find((c) => c.channelId === channel.channelId);
   return {
     id: hueChannelObjectId(channel.channelIndex),
     kind: "hue",
-    name: channel.label || names.get(channel.channelIndex) || hueChannelName(channel, t),
+    name: names.lamp(channel),
     zone: (cube && zones.find(({ id }) => id === cube)?.name) || null,
     family: resolveHueFixture(channel) ?? families.get(channel.channelIndex) ?? null,
     lightCount: info ? info.lightCount : null,
@@ -71,13 +70,13 @@ function hueLight(channel: HueChannelPlacement, sources: ViewLightSources, t: TF
 
 export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLight[] {
   const { config } = sources;
-  const hue = [...config.hueChannels].sort((a, b) => a.channelIndex - b.channelIndex).map((c) => hueLight(c, sources, t));
-  const names = decorLightNames(config, t);
+  const hue = [...config.hueChannels].sort((a, b) => a.channelIndex - b.channelIndex).map((c) => hueLight(c, sources));
+  const houseNames = decorLightNames(config, t);
   // Listed only to be driven by a Hue light: with none in the area they offer nothing.
   const decor = config.hueChannels.length === 0 ? [] : listDecorLights(config).map<ViewLight>((light) => ({
     id: decorLightObjectId(light.id),
     kind: "decor",
-    name: names.get(light.id) ?? light.id,
+    name: houseNames.get(light.id) ?? light.id,
     zone: null,
     family: light.fixture,
     lightCount: null,
@@ -90,7 +89,7 @@ export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLi
   const usb = config.usbStrips.map<ViewLight>((strip) => ({
     id: usbStripObjectId(strip.stripId),
     kind: "usb",
-    name: t("roomMap:objectPanel.ledLabel", { count: String(strip.ledCount) }),
+    name: sources.names.strip(strip),
     zone: null,
     family: null,
     lightCount: null,

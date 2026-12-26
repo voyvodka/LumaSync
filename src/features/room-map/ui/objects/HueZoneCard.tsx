@@ -6,7 +6,8 @@ import { cx } from "@/shared/lib/cx";
 import { clamp, roundTo } from "@/shared/lib/math";
 import { useSideScroll } from "@/shared/lib/useSideScroll";
 
-import { hueChannelDotText, hueChannelName } from "../../model/hueChannelLabel";
+import { hueChannelDotText } from "../../model/hueChannelLabel";
+import type { LightNames } from "../../model/lightNames";
 import { metresToHue } from "../../model/hueChannelPosition";
 import { cubesOf, isPartlyIn } from "../../model/hueLamps";
 import { getZoneColor } from "../../model/zoneColor";
@@ -79,7 +80,7 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
         kind: "node",
         span: 4,
         rank: 1,
-        node: <ZoneLights channels={channels} zones={zones} zone={zone} colour={colour} onAssign={actions.onAssignChannelToZone} />,
+        node: <ZoneLights channels={channels} names={source.names} zones={zones} zone={zone} colour={colour} onAssign={actions.onAssignChannelToZone} />,
       },
       {
         key: "colour",
@@ -136,12 +137,14 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
 /** Every light of the area as a chip, pressed when it is in the zone. */
 function ZoneLights({
   channels,
+  names,
   zones,
   zone,
   colour,
   onAssign,
 }: {
   channels: readonly HueChannelPlacement[];
+  names: LightNames;
   /** Every zone of the area, so a light in another one can say which. */
   zones: readonly HueZone[];
   zone: HueZone;
@@ -160,7 +163,7 @@ function ZoneLights({
         const partly = isPartlyIn(ch, zone.id);
         const elsewhereIndex = member ? -1 : zones.findIndex((z) => cubes.includes(z.id));
         const elsewhere = elsewhereIndex >= 0 ? zones[elsewhereIndex] : undefined;
-        const name = hueChannelName(ch, t);
+        const name = names.lamp(ch);
         return (
           <button
             key={ch.channelIndex}

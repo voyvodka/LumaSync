@@ -61,8 +61,8 @@ describe("listLights", () => {
     ]);
   });
 
-  it("calls a strip in the room what every page calls it, and one drawn for no light by its LEDs", () => {
-    expect(listLights(sources(), t).map((one) => one.light.name)).toEqual(["Reading lamp", "Screen strip", "LED 30", "Hall", "Govee"]);
+  it("calls a light with no place in the room what every page calls it", () => {
+    expect(listLights(sources(), t).map((one) => one.light.name)).toEqual(["Reading lamp", "LED 60", "LED 30", "Hall", "Govee"]);
   });
 
   it("switches a Hue lamp with all of Hue, a strip by itself, and a drawing not at all", () => {
