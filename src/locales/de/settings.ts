@@ -88,7 +88,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   awayLights: {
     label: "Aus bei Sperre und Standby",
-    hint: "Beim Sperren des Computers, im Standby oder bei ausgeschaltetem Bildschirm gehen die Lichter aus; danach kommt zurück, was vorher lief. macOS und Windows.",
+    hint: "Beim Sperren des Computers, im Standby oder bei ausgeschaltetem Bildschirm gehen die Lichter aus; danach kommt zurück, was vorher lief.",
   },
   closeAction: {
     label: "Schließen-Schaltfläche",

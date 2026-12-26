@@ -16,11 +16,11 @@ import styles from "./SettingsPage.module.css";
 function Row({ id, env }: { id: SettingRowId; env: SettingsEnv }) {
   const def = settingRow(id);
   if (def.kind === "switch") {
-    const { kind: _kind, ...rest } = def;
+    const { kind: _kind, platforms: _platforms, ...rest } = def;
     return <PreferenceSwitch {...rest} />;
   }
   if (def.kind === "choice") {
-    const { kind: _kind, ...rest } = def;
+    const { kind: _kind, platforms: _platforms, ...rest } = def;
     return <PreferenceChoice {...rest} />;
   }
   const { Row: Custom } = def;
