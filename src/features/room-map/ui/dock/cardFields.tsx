@@ -38,6 +38,26 @@ export function positionFields(
   ];
 }
 
+/** Where it faces, in the plan's degrees. */
+export function angleField(t: TFunction, value: number, disabled: boolean, onCommit: NumberField["onCommit"]): NumberField {
+  return {
+    key: "angle",
+    label: t("roomMap:inspector.furnitureRotationLabel"),
+    kind: "number",
+    span: 2,
+    rank: 1,
+    unit: "°",
+    decimals: 0,
+    step: 1,
+    min: 0,
+    max: 359,
+    normalize: (degrees) => ((degrees % 360) + 360) % 360,
+    value,
+    disabled,
+    onCommit,
+  };
+}
+
 /** Locked, a card's next step is to unlock it: its button says so, and "More" has no second one. */
 export function lockParts(t: TFunction, locked: boolean, onToggle: () => void): { main?: Main; verbs: MenuVerb[] } {
   return locked
@@ -52,6 +72,11 @@ export function deleteVerb(t: TFunction, onPress: () => void, disabled = false):
 /** A step of R. */
 export function rotateVerb(t: TFunction, onPress: () => void, disabled = false): Verb {
   return { key: "rotate", label: t("roomMap:contextMenu.rotate"), title: `${t("roomMap:contextMenu.rotate")} (R)`, icon: <IconRotate />, disabled, onPress };
+}
+
+/** The same for a TV that hangs, which has no angle but its wall's. */
+export function nextWallVerb(t: TFunction, onPress: () => void, disabled = false): Verb {
+  return { ...rotateVerb(t, onPress, disabled), label: t("roomMap:contextMenu.nextWall"), title: `${t("roomMap:contextMenu.nextWall")} (R)` };
 }
 
 export function duplicateVerb(t: TFunction, onPress: () => void): Verb {

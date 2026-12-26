@@ -560,6 +560,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     delete: "Löschen",
     rotate: "Um 15° drehen",
     rotateQuarter: "Um 90° drehen",
+    nextWall: "An die nächste Wand hängen",
   },
   carryHint: {
     turn: "drehen",

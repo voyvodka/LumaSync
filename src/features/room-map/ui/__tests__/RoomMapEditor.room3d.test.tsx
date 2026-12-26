@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { lightsNow, stripRow } from "@/test/lights";
 import type { RoomDropTarget, RoomView3DProps } from "@/features/room-view/ui/RoomView3D";
-import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueZone, resolveScreenRotation, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { furnitureObjectId, hueChannelObjectId, usbStripObjectId } from "../../model/objectId";
 import { __resetEditStage } from "../RoomMapEditor";
@@ -152,10 +152,9 @@ describe("RoomMapEditor in 3D — a desk turned by itself", () => {
   const round = () => {
     const { furniture: [d, sp], tvAnchor: tv } = room.props!.config;
     const from = (piece: { x: number; y: number; width: number; height: number }) => [piece.x + piece.width / 2 - 2.3, piece.y + piece.height / 2 - 1.85].map((v) => Math.round(v * 100) / 100 + 0);
-    return { desk: [...from(d!), d!.rotation ?? 0], speaker: [...from(sp!), sp!.rotation ?? 0], tv: from(tv!) };
+    return { desk: [...from(d!), d!.rotation ?? 0], speaker: [...from(sp!), sp!.rotation ?? 0], tv: [...from(tv!), resolveScreenRotation(tv!)] };
   };
-  // The monitor faces the room, so it keeps its place beside the middle: as it does in the hand.
-  const QUARTER = { desk: [0, 0, 90], speaker: [0.15, -0.5, 90], tv: [0, -0.22] };
+  const QUARTER = { desk: [0, 0, 90], speaker: [0.15, -0.5, 90], tv: [0.22, 0, 270] };
   const pull = async (dx: number, dy: number) => {
     await act(async () => room.props!.onFrame!({ pxPerMetre: 100, x: 0, y: 0, held: null, strip: null, squares: [] }));
     const knob = screen.getByTestId("frame-rotate");
@@ -191,7 +190,7 @@ describe("RoomMapEditor in 3D — a desk turned by itself", () => {
     expect(undoable()).toBe(false);
   });
 
-  it.each([[false, 0.45], [true, 0.1]])("takes the monitor off the wall with the desk, unless it is locked (%s)", async (locked, y) => {
+  it.each([[false, 0.67], [true, 0.1]])("takes the monitor off the wall with the desk, unless it is locked (%s)", async (locked, y) => {
     const root = await open({ furniture: [{ ...DESK, y: 0 }, { ...SPEAKER, y: 0.1, locked: true }], tvAnchor: { ...TV, y: 0.1, locked } });
     await press(root, "r", { shiftKey: true });
     // Half its width out, where half its depth had been.

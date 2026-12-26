@@ -11,7 +11,7 @@ import { furnitureObjectId } from "../../model/objectId";
 import { pieceNames } from "../../model/objectList";
 import { outsideOutline } from "../../model/roomFootprint";
 import type { CardRender } from "../dock/card";
-import { deleteVerb, duplicateVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
+import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
 import { STYLE_UNSEEN, useScreenFields } from "./screenFields";
@@ -58,22 +58,7 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
     quick: [
       size,
       { ...shape, rank: 1 },
-      {
-        key: "angle",
-        label: t("roomMap:inspector.furnitureRotationLabel"),
-        kind: "number",
-        span: 2,
-        rank: 1,
-        unit: "°",
-        decimals: 0,
-        step: 1,
-        min: 0,
-        max: 359,
-        normalize: (degrees) => ((degrees % 360) + 360) % 360,
-        value: item.rotation ?? 0,
-        disabled: locked,
-        onCommit: (rotation, held) => update({ rotation }, held),
-      },
+      angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held)),
       {
         key: "height",
         label: t("roomMap:inspector.heightLabel"),

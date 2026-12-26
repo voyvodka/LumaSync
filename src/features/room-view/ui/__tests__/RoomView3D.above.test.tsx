@@ -737,7 +737,7 @@ describe("RoomView3D from straight above — the hand", () => {
     expect(last()!.held).toBeNull();
   });
 
-  it("shows a strip along a turned desk going round with it, and its monitor kept on the top, where they land", async () => {
+  it("shows a strip along a turned desk and its monitor going round with it, where they land", async () => {
     const dropRef = { current: null as RoomDropTarget | null };
     const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.5, y: 1.5, width: 2, height: 0.7 };
     const strip = { stripId: "e", startX: 1.55, startY: 2.19, endX: 3.45, endY: 2.19, ledCount: 114, ledsPerMeter: 60, mountHeightMeters: 0.7 };
@@ -747,9 +747,33 @@ describe("RoomView3D from straight above — the hand", () => {
     const [x, z] = [2.5 - config.dimensions.widthMeters / 2, 1.85 - config.dimensions.depthMeters / 2];
     act(() => dropRef.current!.holdPiece("furniture-d", { x, z, turn: Math.PI / 2, scaleX: 1, scaleZ: 1, rides: true }));
     await wait(50);
-    const landed = turnedBy(config, "furniture-d", 90)!.tvAnchor!;
-    expect(last()!.held).toMatchObject({ ids: ["tv", "usb-e"], turn: expect.closeTo(90), aside: { x: expect.closeTo(landed.x - 1.55), y: expect.closeTo(landed.y - 1.6) } });
-    expect(landed.x).toBeCloseTo(2.15);
+    expect(last()!.held).toMatchObject({ ids: ["tv", "usb-e"], turn: expect.closeTo(90), screenTurn: expect.closeTo(90) });
+    expect(turnedBy(config, "furniture-d", 90)!.tvAnchor!.rotation).toBe(270);
+  });
+
+  it("turns the strip behind the screen with it under its knob", async () => {
+    const dropRef = { current: null as RoomDropTarget | null };
+    const strip = { stripId: "b", startX: 2.2, startY: 1.83, endX: 2.8, endY: 1.83, ledCount: 30 };
+    const config = { ...room, furniture: [], usbStrips: [strip], tvAnchor: { x: 2.2, y: 1.8, width: 0.6, height: 0.06, screenKind: "monitor" as const } };
+    await open({ above: true, dropRef, selectedId: "tv", config });
+    await vi.waitFor(() => expect(last()).not.toBeNull());
+    const [x, z] = [2.5 - config.dimensions.widthMeters / 2, 1.83 - config.dimensions.depthMeters / 2];
+    act(() => dropRef.current!.holdPiece("tv", { x, z, turn: Math.PI / 4, scaleX: 1, scaleZ: 1, rides: true }));
+    await wait(50);
+    expect(last()!.held).toMatchObject({ ids: ["usb-b"], dx: expect.closeTo(0), dy: expect.closeTo(0), turn: expect.closeTo(45) });
+  });
+
+  it("shows a monitor an older turn left facing the room set to who sits at the desk, as it lands", async () => {
+    const dropRef = { current: null as RoomDropTarget | null };
+    const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.5, y: 1.5, width: 2, height: 0.7, rotation: 90 };
+    const config = { ...room, furniture: [desk], usbStrips: [], tvAnchor: { x: 2.2, y: 1.8, width: 0.6, height: 0.06, screenKind: "monitor" as const } };
+    await open({ above: true, dropRef, selectedId: "furniture-d", config });
+    await vi.waitFor(() => expect(last()).not.toBeNull());
+    const [x, z] = [2.5 - config.dimensions.widthMeters / 2, 1.85 - config.dimensions.depthMeters / 2];
+    act(() => dropRef.current!.holdPiece("furniture-d", { x, z, turn: -Math.PI / 2, scaleX: 1, scaleZ: 1, rides: true }));
+    await wait(50);
+    expect(last()!.held).toMatchObject({ ids: ["tv"], turn: expect.closeTo(-90), screenTurn: expect.closeTo(0) });
+    expect(turnedBy(config, "furniture-d", -90)!.tvAnchor).not.toHaveProperty("rotation");
   });
 
   it("shows a piece at the size its handles have it without building the room, and puts it back", async () => {

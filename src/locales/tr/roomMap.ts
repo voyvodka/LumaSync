@@ -560,6 +560,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     delete: "Sil",
     rotate: "15° döndür",
     rotateQuarter: "90° döndür",
+    nextWall: "Sonraki duvara as",
   },
   carryHint: {
     turn: "döndür",

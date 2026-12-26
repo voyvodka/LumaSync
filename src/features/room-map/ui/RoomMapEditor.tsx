@@ -83,7 +83,9 @@ import {
   type FootprintShape,
   footprintMinimumSize,
 } from "../model/roomFootprint";
-import { backlightOf, tvEdited } from "../model/backlight";
+import { backlightOf } from "../model/backlight";
+import { screenEdited } from "../model/carryLanding";
+import { hangsAsTv } from "../model/screenTurned";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
@@ -654,7 +656,7 @@ export function RoomMapEditor({
     [stripPoint, pointStrip, apply, asSeen],
   );
   const handleTvSelect = useCallback(() => pick(TV_ANCHOR_OBJECT_ID, false), [pick]);
-  const handleTvChange = useCallback((updated: TvAnchorPlacement) => apply((cfg) => tvEdited(cfg, updated)), [apply]);
+  const handleTvChange = useCallback((updated: TvAnchorPlacement) => apply((cfg) => screenEdited(cfg, updated)), [apply]);
   // With nothing on the plan picked: the zone being edited, else the eye.
   const handleRoomArrow = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -896,10 +898,12 @@ export function RoomMapEditor({
           rotate(degrees);
         },
       });
-      actions.push(
-        turn(t("roomMap:contextMenu.rotate"), "R", TURN_DEG),
-        turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : `${t("common:keys.shift")}+R`, QUARTER_TURN_DEG),
-      );
+      if (!many && parsed?.kind === "tv" && hangsAsTv(scopedConfig)) actions.push(turn(t("roomMap:contextMenu.nextWall"), "R", TURN_DEG));
+      else
+        actions.push(
+          turn(t("roomMap:contextMenu.rotate"), "R", TURN_DEG),
+          turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : `${t("common:keys.shift")}+R`, QUARTER_TURN_DEG),
+        );
     }
 
     if (adapter?.remove) {
@@ -943,7 +947,7 @@ export function RoomMapEditor({
     // A chip or swatch group selects on every arrow key; the gesture keeps a run of them one
     // undo step and one save, as the zone inspector's fields do.
     onUpdateTvAnchor: (patch, held) => {
-      apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
+      apply((_cfg, base) => screenEdited(base, patch), fieldGesture("tv", patch, held));
     },
     onFollowMonitor: (id) => {
       const patch = handleFollowMonitor(id);

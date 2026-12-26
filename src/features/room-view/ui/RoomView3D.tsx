@@ -1,6 +1,7 @@
 // The 3D room. Draws only on a change, and hands back everything — context included — on unmount. The rules it follows are
 // in docs/architecture/ui-and-shell.md, "Per-window bundles".
 import { carriedTo } from "@/features/room-map/model/carryLanding";
+import { facesCarriedTo } from "@/features/room-map/model/screenTurned";
 import { carryGroup, groupStep } from "@/features/room-map/model/groupMove";
 import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
@@ -44,7 +45,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFacing, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFacing, resolveScreenRotation, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
 
 import { LAMP_COLOURS } from "../model/lampColours";
@@ -544,21 +545,23 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (!shownConfig) return null;
       const dims = shownConfig.dimensions;
       const held = carry?.moved ? carry : null;
-      const round = handled?.to.rides && handled.lifted.riders.length > 0 ? handled : null;
+      const round = handled?.to.rides ? handled : null;
+      // The strip behind the screen is part of it here, and a mark of its own from above.
+      const goes = round ? [...round.lifted.riders, ...(room?.pickables ?? []).flatMap(({ id, around }) => (around === round.id ? [id] : []))] : [];
       return {
         pxPerMetre: pixelsPerMetre,
         ...planCorner(camera, dims, { width: host.clientWidth, height: host.clientHeight }),
         height: host.clientHeight,
         drawn: drawnConfig ?? shownConfig,
         // The piece in its handles is drawn by them; what goes round with it only here.
-        held: round
+        held: round && goes.length > 0
           ? {
-              ids: round.lifted.riders,
+              ids: goes,
               dx: round.to.x - round.lifted.pivot.x,
               dy: round.to.z - round.lifted.pivot.z,
               turn: (round.to.turn * 180) / Math.PI,
               pivot: sceneToPlan(round.lifted.pivot.x, round.lifted.pivot.z, dims),
-              aside: round.lifted.aside(),
+              screenTurn: ((room?.screenTurns(handled!.id, round.to.turn) ?? round.to.turn) * 180) / Math.PI,
             }
           : held && {
               ids: held.from ? [...goers()] : [held.id, ...(held.lifted?.riders ?? [])],
@@ -566,7 +569,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
               dy: held.ghost.position.z - held.origin.z,
               turn: held.turn,
               pivot: sceneToPlan(held.origin.x, held.origin.z, dims),
-              aside: held.lifted?.aside(),
+              screenTurn: held.kind === "furniture" ? ((room?.screenTurns(held.id, (held.turn * Math.PI) / 180) ?? 0) * 180) / Math.PI : held.turn,
               pictures: held.onWall?.shown,
             },
         strip: shaping.now(),
@@ -815,6 +818,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       tried: boolean;
       moved: boolean;
       turn: number;
+      /** How far the hand turned the screen, which a wall it hangs on may have otherwise. */
+      asked: number;
       angle: number;
       rises: boolean;
       fromY: number;
@@ -972,12 +977,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (c.rises || c.kind === "furniture") c.lifted.reshape(1, 1, 0, c.rise + c.seat);
       renderer.shadowMap.needsUpdate = shadows;
     };
-    // While a piece of furniture is carried, the wheel or R turns it in 15° steps (⇧R in 90°);
-    // the TV and the lights keep the axes they have.
+    // While a piece of furniture or the screen is carried, the wheel or R turns it in 15° steps (⇧R in 90°);
+    // the lights keep the axes they have.
     const turnCarry = (by: number, free: boolean) => {
-      if (!carry || carry.kind !== "furniture" || carry.from) return;
+      if (!carry || (carry.kind !== "furniture" && carry.kind !== "tv") || carry.from) return;
       if (!carry.tried) lift(carry);
-      carry.turn = (((carry.turn + by) % 360) + 360) % 360;
+      carry.asked = (((carry.asked + by) % 360) + 360) % 360;
+      carry.turn = carry.asked;
       carry.moved = true;
       carry.ghost.visible = true;
       carry.ghost.rotation.y = -(carry.angle + (carry.turn * Math.PI) / 180);
@@ -1153,6 +1159,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           tried: false,
           moved: false,
           turn: 0,
+          asked: 0,
           angle: item.angle,
           rises,
           fromY: item.centre.y,
@@ -1320,7 +1327,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const { widthMeters: w, depthMeters: d } = cfg.dimensions;
       const px = c.ghost.position.x + c.storedDx + w / 2;
       const py = c.ghost.position.z + c.storedDz + d / 2;
-      const turned = c.kind === "furniture" ? (c.angle * 180) / Math.PI + c.turn : 0;
+      const turned = c.kind === "furniture" || c.kind === "tv" ? (c.angle * 180) / Math.PI + c.turn : 0;
       const dragged: ObjectRect =
         c.kind === "light" && !c.wound
           ? { id: c.id, x: px, y: py, w: 0, h: 0 }
@@ -1332,14 +1339,16 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         hold: c.hold,
       });
       // The screen's box is its glass, not the footprint the map stores: only its side-to-side holds.
-      const guides = c.kind === "tv" ? result.guides.filter((g) => g.axis === "x") : result.guides;
-      c.hold = c.kind === "tv" ? { ...(result.hold.x ? { x: result.hold.x } : {}) } : result.hold;
-      if (result.snapX !== null) c.ghost.position.x += result.snapX - dragged.x;
-      if (result.snapY !== null && c.kind !== "tv") c.ghost.position.z += result.snapY - dragged.y;
+      const sideways = Math.abs(Math.sin((turned * Math.PI) / 180)) > Math.SQRT1_2;
+      const holds = { x: c.kind !== "tv" || !sideways, y: c.kind !== "tv" || sideways };
+      const guides = result.guides.filter((g) => holds[g.axis]);
+      c.hold = c.kind === "tv" ? (sideways ? { y: result.hold.y } : { x: result.hold.x }) : result.hold;
+      if (holds.x && result.snapX !== null) c.ghost.position.x += result.snapX - dragged.x;
+      if (holds.y && result.snapY !== null) c.ghost.position.z += result.snapY - dragged.y;
       const { grid } = handlers.snapping();
       const reach = snapReach(SNAP_ENGAGE_PX, mpp);
-      if (result.snapX === null) c.ghost.position.x += sideToGrid(dragged.x - w / 2, dragged.w, grid, reach);
-      if (result.snapY === null && c.kind !== "tv") c.ghost.position.z += sideToGrid(dragged.y - d / 2, dragged.h, grid, reach);
+      if (holds.x && result.snapX === null) c.ghost.position.x += sideToGrid(dragged.x - w / 2, dragged.w, grid, reach);
+      if (holds.y && result.snapY === null) c.ghost.position.z += sideToGrid(dragged.y - d / 2, dragged.h, grid, reach);
       return { guides, mirror: guides.some((g) => g.kind === "mirror") };
     };
     // What is on a wall stays on one, the nearest to the pointer, where the map would put it.
@@ -1380,7 +1389,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       } else if (builtConfig) {
         const { widthMeters: w, depthMeters: d } = builtConfig.dimensions;
         const at = { x: c.ghost.position.x + c.storedDx + w / 2, y: c.ghost.position.z + c.storedDz + d / 2 };
-        const to = carriedTo(builtConfig, c.id, at, c.turn);
+        if (c.kind === "tv" && builtConfig.tvAnchor) {
+          c.turn = facesCarriedTo(builtConfig, at, c.asked) - resolveScreenRotation(builtConfig.tvAnchor);
+          c.ghost.rotation.y = -(c.angle + (c.turn * Math.PI) / 180);
+        }
+        const to = carriedTo(builtConfig, c.id, at, c.kind === "tv" ? c.asked : c.turn);
         c.ghost.position.x += to.x - at.x;
         c.ghost.position.z += to.y - at.y;
       }

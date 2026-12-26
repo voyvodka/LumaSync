@@ -557,6 +557,7 @@ export default {
     delete: "Delete",
     rotate: "Rotate 15°",
     rotateQuarter: "Rotate 90°",
+    nextWall: "Hang on the next wall",
   },
   carryHint: {
     turn: "rotate",

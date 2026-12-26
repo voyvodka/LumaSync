@@ -2,12 +2,12 @@
 // on, and where what is carried would land.
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { baseOf, drawnTop, type FurnitureModel } from "@/features/room-view/model/furnitureModel";
-import type { FurniturePlacement, RoomCorner, RoomDimensions, RoomMapConfig } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, type RoomCorner, type RoomDimensions, type RoomMapConfig, screenTurn } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
 import { landCarriedWith, middleOf } from "./carryLanding";
 import type { Aside } from "./makeWay";
-import { parseObjectId, type RoomObjectKind } from "./objectId";
+import { parseObjectId, type RoomObjectKind, TV_ANCHOR_OBJECT_ID } from "./objectId";
 import { sideToGrid, wallHeld } from "./pieceGeometry";
 import { anchorWallItem, pointOn, wallFacing } from "./roomStructures";
 import { computeSnap, getObjectRects, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "./snapGeometry";
@@ -96,7 +96,7 @@ export function metOnTheWay(
   const ref = parseObjectId(objectId);
   const piece = ref?.kind === "furniture" ? config.furniture.find((f) => f.id === ref.furnitureId) : undefined;
   const box = piece ? wallHeld(piece) : ref?.kind === "tv" ? config.tvAnchor : undefined;
-  const [w, h, r] = [box?.width ?? 0, box?.height ?? 0, piece?.rotation ?? 0];
+  const [w, h, r] = [box?.width ?? 0, box?.height ?? 0, ref?.kind === "tv" && config.tvAnchor ? screenTurn(config.tvAnchor) : (piece?.rotation ?? 0)];
   const at = { id: objectId, x: from.x + by.dx - w / 2, y: from.y + by.dy - h / 2, w, h, ...(r && { r }) };
   const reach = snapReach(SNAP_ENGAGE_PX, 1 / scale);
   const met = computeSnap(at, getObjectRects(config, objectId).filter(({ id }) => !own.has(id.split("~")[0]!)), reach, { release: snapReach(SNAP_RELEASE_PX, 1 / scale), hold });
@@ -110,7 +110,7 @@ export function metOnTheWay(
 }
 
 /** How far it would be from where it stands once let go there, and turned how far for one gone round a corner of the
- *  room: the landing's own answer, so letting go never jumps. `hand` is where it was taken, for what is on a wall, and
+ *  room, a TV there too: the landing's own answer, so letting go never jumps. `hand` is where it was taken, for what is on a wall, and
  *  `aside` where the pictures go that a window or a door is put over, `shown` where they were a moment ago. */
 export function landsBy(
   config: RoomMapConfig,
@@ -130,6 +130,7 @@ export function landsBy(
   const to = landed && middleOf(next, objectId);
   if (!from || !to) return { dx: 0, dy: 0 };
   const facing = (map: RoomMapConfig) => {
+    if (objectId === TV_ANCHOR_OBJECT_ID && map.tvAnchor) return screenTurn(map.tvAnchor);
     const item = wallItemOf(map, objectId);
     const on = item && anchorWallItem(item, map);
     return on ? (wallFacing(on) * 180) / Math.PI : 0;

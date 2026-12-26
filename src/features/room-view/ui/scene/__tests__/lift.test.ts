@@ -52,20 +52,19 @@ describe("liftPiece", () => {
     lifted.moveTo(0.5, 0.25);
     lifted.turnTo(Math.PI / 2);
     const riderPivot = rider.extras[0]!.parent!.parent!.parent!;
-    expect([riderPivot.position.x, riderPivot.position.z]).toEqual([1.5, -1.75]);
-    expect(riderPivot.rotation.y).toBe(0);
+    expect([riderPivot.position.x, riderPivot.position.z]).toEqual([expect.closeTo(2.5), expect.closeTo(1.25)]);
+    expect(riderPivot.rotation.y).toBeCloseTo(-Math.PI / 2);
   });
 
-  it("sets a rider that does not turn aside, as far as that turn asks", () => {
+  it("turns a rider further on its own spot where it is said to", () => {
     const scene = new Scene();
     const rider: Liftable = { spans: [], extras: [new Mesh()], pivot: { x: 1, z: -2 } };
-    const lifted = liftPiece(scene, { spans: [], extras: [], pivot: { x: 0, z: 0 } }, new Map([["tv", rider]]), (turned) => ({ x: turned, y: 1 }));
+    const lifted = liftPiece(scene, { spans: [], extras: [], pivot: { x: 0, z: 0 } }, new Map([["tv", rider]]), (id, turned) => (id === "tv" ? turned + 1 : turned));
     lifted.moveTo(0.5, 0.25);
-    expect(lifted.aside()).toEqual({ x: 0, y: 1 });
-    lifted.turnTo(0.5);
+    lifted.turnTo(Math.PI / 2);
     const riderPivot = rider.extras[0]!.parent!.parent!.parent!;
-    expect([riderPivot.position.x, riderPivot.position.z]).toEqual([2, -0.75]);
-    expect(lifted.aside()).toEqual({ x: 0.5, y: 1 });
+    expect([riderPivot.position.x, riderPivot.position.z]).toEqual([expect.closeTo(2.5), expect.closeTo(1.25)]);
+    expect(riderPivot.rotation.y).toBeCloseTo(-Math.PI / 2 - 1);
   });
 
   it("reshapes a piece about a height: across and up from its centre there, then raised", () => {
