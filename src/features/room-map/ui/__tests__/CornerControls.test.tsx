@@ -84,9 +84,9 @@ describe("CornerControls", () => {
     expect(Array.from(dialog.querySelectorAll("kbd"), (key) => key.textContent)).not.toContain("F");
   });
 
-  it("names no carrying in View's camera hint, since View moves nothing", () => {
+  it("says what the camera's button does, and in View no key, since none works there", () => {
     render(<CornerControls roomAware={null} view={{ onZoomIn: vi.fn<() => void>(), onZoomOut: vi.fn<() => void>(), onReset: vi.fn<() => void>() }} />);
-    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.cameraHint");
+    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.resetCamera");
   });
 
   it("offers the stage, the camera and the history in one capsule while the room is edited", () => {
@@ -112,7 +112,7 @@ describe("CornerControls", () => {
     expect(onChange.mock.calls[onChange.mock.calls.length - 1]![1]).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:toolbar.undo" }));
     expect(onUndo).toHaveBeenCalledOnce();
-    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.cameraCarryHint");
+    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.resetCamera (common:keys.ctrl+0)");
     expect(screen.getByRole("button", { name: "roomMap:toolbar.undo" }).parentElement).toContainElement(
       screen.getByRole("button", { name: "roomMap:view.resetCamera" }),
     );

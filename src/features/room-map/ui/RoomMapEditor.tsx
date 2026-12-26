@@ -1161,7 +1161,7 @@ export function RoomMapEditor({
             config={scopedConfig}
             lampFamilies={lampFamilies}
             strips={doc.savedStrips}
-            label={t("roomMap:face.editLabel")}
+            label={t(above ? "roomMap:face.aboveLabel" : "roomMap:face.editLabel")}
             selectedId={selectedId}
             group={roomGroup}
             zones={roomZones}

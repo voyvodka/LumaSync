@@ -22,9 +22,9 @@ const EVERY = Object.values(EDIT_STAGES);
 
 describe("ShortcutsHelp", () => {
   it("names each view's own drags and turns there alone", () => {
-    const own = ["raise", "turnKeyboard", "pan", "boxSelect", "above"];
+    const own = ["raise", "turn", "zoomOrCloser", "pan", "boxSelect", "above"];
     const named = Object.fromEntries(EVERY.map((from) => [from, rows(from).filter((label) => own.includes(label))]));
-    expect(new Set(named.room)).toEqual(new Set(["raise", "turnKeyboard", "above"]));
+    expect(new Set(named.room)).toEqual(new Set(["raise", "turn", "zoomOrCloser", "above"]));
     expect(new Set(named.above)).toEqual(new Set(["pan", "boxSelect", "above"]));
     // Where no 3D can be drawn there is nowhere else to go.
     expect(new Set(named.flat)).toEqual(new Set(["pan", "boxSelect"]));

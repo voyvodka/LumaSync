@@ -513,7 +513,8 @@ export function HueChannels({
               <div
                 className={styles.channel}
                 role="group"
-                aria-label={t("hue:channelMap.channelRowAriaLabel", { index: idLabel })}
+                // Its lights as they are shown; the number tells the zones of one lamp apart.
+                aria-label={[named && label, t("hue:channelMap.channelRowAriaLabel", { index: idLabel })].filter(Boolean).join(", ")}
                 title={named?.join(", ")}
               >
                 <SettingRow
