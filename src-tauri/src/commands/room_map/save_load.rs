@@ -557,6 +557,78 @@ mod tests {
         );
     }
 
+    /// The area `channels_tests.rs` streams, saved to the bridge as each of its
+    /// lamps stood and as it stood once moved: the lamps of one segment alone are
+    /// written.
+    #[test]
+    fn only_the_lamps_of_one_segment_are_written_wherever_the_others_stand() {
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../hue/fixtures/one_lamp.json")).unwrap();
+        for case in &cases {
+            let records = case["roomMap"]["hueChannels"].as_array().unwrap();
+            let sent = case["sent"].as_array().unwrap();
+            let mut channels = Vec::new();
+            let mut services: Vec<(&str, Vec<Value>)> = Vec::new();
+            for record in records {
+                let (rid, index) = record["lightKey"]
+                    .as_str()
+                    .unwrap()
+                    .split_once(':')
+                    .unwrap();
+                let index: u64 = index.parse().unwrap();
+                channels.push(json!({
+                    "channel_id": record["channelId"],
+                    "members": [{ "service": service(rid), "index": index }]
+                }));
+                match services.iter_mut().find(|(known, _)| *known == rid) {
+                    Some((_, ends)) => ends.push(pos(0.1, 0.2, 0.3)),
+                    None => services.push((rid, vec![pos(0.0, 0.0, 0.0)])),
+                }
+            }
+            let service_locations: Vec<Value> = services
+                .iter()
+                .map(|(rid, ends)| {
+                    json!({ "service": service(rid),
+                            "positions": ends[..ends.len().min(2)].to_vec() })
+                })
+                .collect();
+            let get = json!({ "data": [{
+                "channels": channels,
+                "locations": { "service_locations": service_locations }
+            }] });
+            let at = |i: usize, axis: usize| sent[i][axis].as_f64().unwrap();
+            let placements: Vec<HueChannelPlacement> = records
+                .iter()
+                .enumerate()
+                .map(|(i, record)| {
+                    let id = record["channelId"].as_u64().unwrap() as u8;
+                    placement(Some(id), at(i, 0), at(i, 1), at(i, 2))
+                })
+                .collect();
+
+            let merge = merge_service_locations(&get, &placements).unwrap();
+            assert_eq!(merge.written, vec![5, 12], "{}", case["name"]);
+            assert_eq!(
+                merge.unmappable,
+                vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11],
+                "{}",
+                case["name"]
+            );
+            for (location, before) in locations(&merge).iter().zip(&service_locations) {
+                let rid = service_rid(location).unwrap();
+                let Some(i) = ["bulb", "lamp"].iter().position(|lamp| *lamp == rid) else {
+                    assert_eq!(location, before, "{}", case["name"]);
+                    continue;
+                };
+                let channel = [5, 12][i];
+                assert_eq!(
+                    location["positions"],
+                    json!([pos(at(channel, 0), at(channel, 1), at(channel, 2))])
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_channel_that_cannot_be_mapped_is_skipped_never_guessed() {
         let mut get = two_service_area();
