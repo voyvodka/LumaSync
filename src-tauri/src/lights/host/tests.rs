@@ -15,6 +15,7 @@ use crate::commands::lighting_mode::alloc_count;
 
 mod asking;
 mod clock;
+mod driven;
 mod fakes;
 mod finding;
 mod killed;
