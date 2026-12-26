@@ -16,10 +16,10 @@ Then check that the light is switched on under **Outputs** on the Lights page.
 
 1. Try another cable. Some USB cables only charge.
 2. Windows: the driver of the USB chip may be missing. Device Manager shows the controller with a warning sign.
-3. Look under **Other ports**. A board listed there has a USB chip LumaSync does not know yet:
-   [ask for it](https://github.com/voyvodka/LumaSync/issues/new?template=hardware_request.md).
+3. Press **Not in the list?**. A board listed there has a USB chip LumaSync does not know yet: press **Try** if it is
+   your strip's, and [tell us about it](https://github.com/voyvodka/LumaSync/issues/new?template=hardware_request.md).
 
-**The strip says "Busy":** another program has the port. Close it, such as the Arduino IDE, and press **Try again**.
+**The strip says "Could not open":** often another program has the port. Close it, such as the Arduino IDE, and press **Try again**.
 
 **Linux, "No permission to open the port":** `sudo usermod -aG dialout $USER`, then sign out and in.
 

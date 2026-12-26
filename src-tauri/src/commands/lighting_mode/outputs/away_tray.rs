@@ -38,6 +38,16 @@ impl OutputsState {
     pub(crate) fn is_away_for_tests(&self) -> bool {
         locked(&self.away).is_some()
     }
+
+    /// Whoever takes what was put out gets no further while this is held.
+    pub(crate) fn hold_what_was_put_out_for_tests(&self) -> impl Drop + '_ {
+        locked(&self.away)
+    }
+
+    /// Somebody is writing down what should run, and nobody else gets in between.
+    pub(crate) fn intent_is_held_for_tests(&self) -> bool {
+        self.intent.try_lock().is_err()
+    }
 }
 
 /// Records an away edge at once, on the thread that heard it, so a quick lock
@@ -54,38 +64,12 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
                 return None;
             }
             outputs.is_away.store(true, Ordering::SeqCst);
-            let intent = outputs.intent();
-            if !intent.known || intent.owes_off() {
-                return None;
+            let (ticket, unsaved) = outputs.admit_leave()?;
+            // A choice still on its way in is saved now: this Off takes its turn before it would have
+            // been. One made since the Off saves itself.
+            if let Some(kind) = unsaved.filter(|_| !outputs.is_said_anew(ticket)) {
+                persist_mode(app, &kind, &state.tuning.stored());
             }
-            // A launch restore that lit the strip first has not ended while Hue waits to join it.
-            let hue_waits = outputs.hue_waits_to_join();
-            let put_out = if intent.kind == LightingModeKind::Off {
-                // Off, but a launch restore or a return would still light it once the bridge or a strip
-                // answers.
-                outputs.waiting_mode()?
-            } else {
-                PutOut {
-                    kind: intent.kind,
-                    launching: intent.launching || hue_waits,
-                }
-            };
-            // A choice still on its way in is saved now: the Off below takes
-            // its turn before it would have been.
-            if intent.persist_mode {
-                persist_mode(app, &intent.kind, &state.tuning.stored());
-            }
-            locked(&outputs.away).replace(put_out);
-            locked(&outputs.returned_until).take();
-            let ticket = outputs.admit_mode(|intent| {
-                intent.run(LightingModeKind::Off);
-                intent.persist_mode = false;
-                intent.switch_off = true;
-                if hue_waits {
-                    // Left out of the session for as long as it waited.
-                    intent.bring(OutputTarget::Hue);
-                }
-            });
             cancel_boot_retry(app, "the user went away");
             outputs.cancel_boot_sink_wait("the user went away");
             (ticket, TxKind::Away { resume: false })
@@ -200,8 +184,8 @@ pub fn note_settings_saved<'k, R: Runtime>(
     }
     for key in &read {
         let named = match *key {
-            "ledCalibration" => continue,
-            OTHER_STRIPS_CHANGED => &state.outputs.other_strips_changed,
+            // The first strip's own can run beside the one the mode is for.
+            "ledCalibration" | OTHER_STRIPS_CHANGED => &state.outputs.other_strips_changed,
             LIGHT_ROWS_CHANGED => &state.outputs.light_rows_changed,
             _ => &state.outputs.settings_beyond_strips,
         };

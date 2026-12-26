@@ -56,7 +56,6 @@ import type {
   HueIdentifyStatus,
   HueLightNamesResponse,
   HuePairBridgeResponse,
-  HueRuntimeCommandResult,
   HueStreamReadinessResponse,
   HueValidateCredentialsResponse,
   HueVerifyBridgeIpResponse,
@@ -228,7 +227,6 @@ export interface CommandMap {
   allow_hue_area_change: Command<{ areaId: string }, CommandStatusOf<AllowHueAreaStatusCode>>;
 
   // --- hue: runtime -------------------------------------------------------
-  get_hue_stream_status: NoArgs<HueRuntimeCommandResult>;
   /** Flat args — `save_load.rs` takes four positional params, not an envelope. */
   update_hue_channel_positions: Command<
     HueAreaArgs & { channels: HueChannelPlacement[] },

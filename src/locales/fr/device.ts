@@ -141,10 +141,6 @@ const device: AddedCatalogue<typeof enDevice> = {
         label: "Version de protocole différente",
         hint: "Le firmware annonce une version que cette app ne connaît pas. LumaSync continue d’envoyer en v1 ; si le ruban reste éteint, cherchez un LumaSync plus récent.",
       },
-      SERIAL_HEALTH_FIRMWARE_MISMATCH: {
-        label: "Profil de firmware différent",
-        hint: "Le contrôleur annonce un autre profil que celui choisi. Choisissez celui qu’il annonce à la ligne Firmware.",
-      },
       SERIAL_HEALTH_PROTOCOL_ERROR: {
         label: "Erreur de protocole",
         hint: "Le contrôleur a répondu de façon inattendue : un câble parasité, ou un firmware qui parle un protocole ancien ou différent. Essayez un autre câble USB ou vérifiez la ligne Firmware.",

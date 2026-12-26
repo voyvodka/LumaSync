@@ -62,7 +62,7 @@ fn frame_leds(plan: &UsbOutputPlan, lit: u16, wire: StripWire) -> u16 {
 /// One strip's place in the schedule: when it is served, over which link, and how its sends went.
 pub(super) struct StripPace {
     gate: AmbilightWorkerQualityState,
-    /// `None` for WLED, which rides no serial link.
+    /// `None` for WLED, which rides no serial link, and for a strip whose length is only assumed.
     link: Option<SerialLink>,
     limits: OutputLimits,
     /// A new picture has come that this strip was not sent anything of.
@@ -107,6 +107,13 @@ impl StripPace {
             sent: 0,
             failed: 0,
         }
+    }
+
+    /// Nobody has counted this strip, so what its link carries is told to nobody: "shorten the strip" would be
+    /// said of LEDs it may not have.
+    pub(super) fn of_assumed_length(mut self) -> Self {
+        self.link = None;
+        self
     }
 
     pub(super) fn limits(&self) -> OutputLimits {

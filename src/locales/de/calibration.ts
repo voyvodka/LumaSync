@@ -5,7 +5,6 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
   page: {
     testKeepsLastValid: "Der laufende Test bleibt bei der letzten gültigen Anordnung, bis die Anzahlen wieder stimmen.",
     totalStep: {
-      litOnceSaved: "Leuchtet nach dem Speichern.",
       question: "Wie viele LEDs hat der Streifen?",
       fromWled_one: "Das WLED-Gerät meldet 1 LED.",
       fromWled_other: "Das WLED-Gerät meldet {{count}} LEDs.",

@@ -1,6 +1,7 @@
 // The Hue lamps by their names, as the bridge tells them. Reads alone: unlike the room's page it puts nothing into the
 // rooms.
 import { getHueAreaChannels, getHueLightNames } from "@/features/hue/hueOnboardingApi";
+import { isHuePaired } from "@/features/hue/model/hueStartConfig";
 import { cachedHueLights, hueLightCacheKey, storeHueLights } from "@/features/hue/state/hueLightCache";
 import { lightsOnShow } from "@/features/room-map/model/hueChannelScope";
 import type { HueAreaRead } from "@/features/room-map/model/hueLightNumbers";
@@ -70,7 +71,7 @@ async function lampsOfArea(ip: string, key: string, areaId: string): Promise<Are
 export function bridgeOf(stored: ShellState): { ip: string; key: string } | null {
   const ip = stored.lastHueBridge?.ip;
   // An empty app key is the keychain's signal; the commands resolve it there.
-  return ip && (stored.credentialStorageBackend === "keychain" || stored.hueAppKey) ? { ip, key: stored.hueAppKey ?? "" } : null;
+  return ip && isHuePaired(stored) ? { ip, key: stored.hueAppKey ?? "" } : null;
 }
 
 async function readArea(stored: ShellState, isForWrite: boolean): Promise<Known | null> {

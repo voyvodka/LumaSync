@@ -8,7 +8,7 @@
  *    modes that fixture could not reach.
  * 2. `get_runtime_telemetry`'s Hue block never produced `lastErrorCode` and
  *    reported "Idle" for both an unreachable bridge and an expired key —
- *    collapsing exactly the distinction `get_hue_stream_status` already
+ *    collapsing exactly the distinction `get_hue_health` already
  *    got right. See `hueRuntimeFault` in `mock/handlers/hue.ts`.
  * 3. The mode apply's capture-permission refusal sent `details:
  *    null` on `AMBILIGHT_MODE_START_FAILED`. Rust always puts the capture

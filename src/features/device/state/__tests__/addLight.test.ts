@@ -159,6 +159,7 @@ describe("giving a light another device", () => {
     mocks.replaceLight.mockResolvedValue(answer<ReplaceLightStatusCode>("LIGHT_REPLACED", lightsNow(now), { lightId: before.id }));
     await moveOnto(before.id, "usb:COM4");
     expect(firmwareAssumed("COM4")).toBe(assumed);
+    expect(heard).toEqual([{ id: before.id, replaced: before.brand !== null }]);
   });
 
   it("leaves the room alone for a WLED device, and for one that would not open", async () => {

@@ -140,10 +140,6 @@ const device: Catalogue<typeof enDevice> = {
         label: "Protokol sürümü uyumsuz",
         hint: "Bellenim bu uygulamanın tanımadığı bir sürüm bildirdi. LumaSync v1 çerçeveleri göndermeyi sürdürüyor; şerit karanlık kalırsa LumaSync'in yeni bir sürümüne bak.",
       },
-      SERIAL_HEALTH_FIRMWARE_MISMATCH: {
-        label: "Bellenim profili uyumsuz",
-        hint: "Denetleyici seçilenden farklı bir profil bildiriyor. Bellenim satırında onun bildirdiğini seç.",
-      },
       SERIAL_HEALTH_PROTOCOL_ERROR: {
         label: "Protokol hatası",
         hint: "Denetleyici beklenmedik bir yanıt verdi: parazitli bir kablo ya da eski veya farklı bir protokol konuşan bir bellenim. Başka bir USB kablosu dene ya da Bellenim satırına bak.",
