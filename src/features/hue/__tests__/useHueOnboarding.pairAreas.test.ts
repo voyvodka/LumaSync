@@ -63,7 +63,7 @@ describe("useHueOnboarding — pairing lists areas with the key it just received
     });
     listAreasMock.mockResolvedValue({
       status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null },
-      areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", channelCount: 3, lightCount: 3, activeStreamer: false }],
+      areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", kind: "screen", channelCount: 3, lightCount: 3, activeStreamer: false }],
     });
     migrateCredentialsMock.mockResolvedValue({
       status: { code: "HUE_CREDENTIAL_MIGRATION_FAILED", message: "no keychain", details: null },
@@ -97,27 +97,12 @@ describe("useHueOnboarding — pairing lists areas with the key it just received
     await waitFor(() => {
       expect(result.current.areaGroups[0]?.areas[0]?.id).toBe("area-1");
     });
-    expect(result.current.selectedAreaId).toBe("area-1");
-  });
-
-  // The one time an area is chosen for the user: there has been none yet.
-  it("still takes the first area when it is made on the phone after the pairing", async () => {
-    listAreasMock.mockResolvedValueOnce({ status: { code: "HUE_AREA_LIST_EMPTY", message: "none", details: null }, areas: [] });
-    const { result } = renderHook(() => useHueOnboarding());
-    await waitFor(() => expect(shellLoadMock).toHaveBeenCalled());
-    await act(async () => {
-      await result.current.discover();
-    });
-    act(() => result.current.selectBridge(BRIDGE.id));
-    await act(async () => {
-      await result.current.pair();
-    });
+    // The first by name was taken, and the lamps of another room came on.
     expect(result.current.selectedAreaId).toBeNull();
-
     await act(async () => {
       await result.current.refreshAreas();
     });
-    expect(result.current.selectedAreaId).toBe("area-1");
+    expect(result.current.selectedAreaId).toBeNull();
   });
 
   it("lists under the new app key when re-pairing over a rejected one", async () => {

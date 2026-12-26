@@ -24,6 +24,9 @@ pub struct HueEntertainmentArea {
     pub id: String,
     pub name: String,
     pub room_name: Option<String>,
+    /// `configuration_type`: `screen`, `music` and so on.
+    #[serde(default)]
+    pub kind: String,
     pub channel_count: usize,
     /// Its entries in `locations.service_locations`, one for each light.
     pub light_count: usize,
@@ -440,6 +443,11 @@ pub(crate) fn areas_in(data: &[Value]) -> Vec<HueEntertainmentArea> {
                 .and_then(|value| value.as_str())
                 .unwrap_or("Unnamed Area")
                 .to_string();
+            let kind = area
+                .get("configuration_type")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
             let channel_count = area
                 .get("channels")
                 .and_then(|value| value.as_array())
@@ -457,6 +465,7 @@ pub(crate) fn areas_in(data: &[Value]) -> Vec<HueEntertainmentArea> {
                 id,
                 name,
                 room_name: None,
+                kind,
                 channel_count,
                 light_count,
                 active_streamer,

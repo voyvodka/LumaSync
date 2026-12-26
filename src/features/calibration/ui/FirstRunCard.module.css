@@ -19,6 +19,7 @@
   }
   .leaving { animation: card-out var(--lm-dur-base) var(--lm-ease-leave) forwards; }
   .question { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--lm-ink); }
+  .after { display: block; font-size: 12.5px; font-weight: 400; color: var(--lm-ink-dim); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .primary {
     flex-shrink: 0;

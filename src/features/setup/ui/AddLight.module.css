@@ -102,6 +102,14 @@
   .bridgeWhy { max-width: 46ch; margin: -6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--lm-ink-dim); }
   .safety { max-width: 56ch; margin: 22px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--lm-ink-faint); }
 
+  /* What is lit, and the few things that were guessed about it. */
+  .lit { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+  .litSays { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13.5px; font-weight: 600; color: var(--lm-ink-dim); }
+  .lit[data-lit] .litSays { color: var(--lm-ink); }
+  .lit[data-lit] .litSays svg { color: var(--lm-green); }
+  .row[data-fills] { flex-direction: column; align-items: stretch; gap: 8px; }
+  .done { display: flex; justify-content: flex-end; padding-top: 16px; }
+
   .question { display: grid; gap: 4px; padding: 4px; }
   .asked { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--lm-ink); }
   .askedWhy { margin: 0; font-size: 12px; line-height: 1.45; color: var(--lm-ink-dim); }

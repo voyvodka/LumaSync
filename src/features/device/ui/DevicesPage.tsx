@@ -272,7 +272,8 @@ export function DevicesPage({
                   adding={adding}
                   into={light.id}
                   onCancel={changes ? () => setChanging(null) : undefined}
-                  onBridgePaired={openHue}
+                  onOpenHue={openHue}
+                onHueDone={openHue}
                 >
                   {changes ? <RowNote tone="status">{t("device:strip.add.changing")}</RowNote> : null}
                 </AddLight>
@@ -323,7 +324,8 @@ export function DevicesPage({
                 title={t("lights:stage.addLight")}
                 hue={hue}
                 adding={adding}
-                onBridgePaired={openHue}
+                onOpenHue={openHue}
+                onHueDone={openHue}
               >
                 {forgotten === null ? null : (
                   <HueNoteLine
