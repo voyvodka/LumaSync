@@ -6,10 +6,11 @@ import { tvEdited } from "./backlight";
 import { decorLightHeight, findDecorLight, setDecorLightHeight } from "./decorLight";
 import { hueChannelZRange, hueToPlanMetres, metresToHue, planMetresToHue, resolveHueChannelWorld, setHueChannelWorldZ } from "./hueChannelPosition";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
+import { lampAngle, looseSpots } from "./hueLamps";
 import { pieceStopped, pointStopped, stripStopped } from "./innerStop";
 import { shiftAllInside } from "./insideWalls";
 import { lightHeightMetres } from "./lightSeat";
-import { parseObjectId, TV_ANCHOR_OBJECT_ID } from "./objectId";
+import { hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "./objectId";
 import { keepStripInside, landCarriedPiece, roomBoxOf, slidInside } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, roomObjectAdapter, type RoomObjectContext } from "./roomObjectKinds";
 import { legBoxes } from "./roomGroups";
@@ -51,7 +52,7 @@ export function carriedTo(config: RoomMapConfig, objectId: string, to: RoomCorne
       const channel = findScopedHueChannel(config.hueChannels, hueAreaId, ref.channelIndex);
       if (!channel || hueChannelZRange(channel, config.zones).zone) return to;
       const { widthMeters, depthMeters } = config.dimensions;
-      return pointStopped(hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters), to, config);
+      return pointStopped(hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters), to, config, looseSpots(channel, config));
     }
     case "decor": {
       const light = findDecorLight(config, ref.structureId);
@@ -256,10 +257,21 @@ function broughtIn(strip: UsbStripPlacement, room: RoomMapConfig): UsbStripPlace
 const turned = (rotation: number | undefined, by: number) => ((((rotation ?? 0) + by) % 360) + 360) % 360;
 
 /** A piece turned on its spot, held at the walls, with what stands on it. Null for what has no angle of its own. */
-export function turnedBy(config: RoomMapConfig, objectId: string, degrees: number): Partial<RoomMapConfig> | null {
+export function turnedBy(config: RoomMapConfig, objectId: string, degrees: number, ctx: RoomObjectContext = { hueAreaId: null }): Partial<RoomMapConfig> | null {
   const ref = parseObjectId(objectId);
-  const landed = ref && roomObjectAdapter(ref).rotateBy?.(config, ref, degrees);
+  const landed = ref && roomObjectAdapter(ref).rotateBy?.(config, ref, degrees, ctx);
   return landed ? takenAlong(config, objectId, landed, turnOf(config, objectId, landed, degrees), ridersOf(config, new Set([objectId]))) : null;
+}
+
+/** The angle a lamp that lies along its zones is said to have. */
+export const shownAngle = (degrees: number): number => Math.round(degrees) % 360;
+
+/** Such a lamp turned to `angle`; at the angle it is said to have, as it is. */
+export function lampTurnedTo(config: RoomMapConfig, channelIndex: number, angle: number, ctx: RoomObjectContext): Partial<RoomMapConfig> | null {
+  const lamp = findScopedHueChannel(config.hueChannels, ctx.hueAreaId, channelIndex);
+  const lies = lamp ? lampAngle(lamp, config) : null;
+  if (lies === null) return null;
+  return shownAngle(lies) === angle ? { hueChannels: config.hueChannels } : turnedBy(config, hueChannelObjectId(channelIndex), angle - lies, ctx);
 }
 
 /** The screen changed by its card or its knob, which sets where it faces and takes it to no other wall: what stands on

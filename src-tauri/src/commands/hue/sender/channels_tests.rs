@@ -195,6 +195,49 @@ fn every_light_stands_where_the_room_has_it() {
     }
 }
 
+/// A gradient strip, a bulb, a Signe, a tube in a zone and a lamp, before and
+/// after each was moved in the room. `oneLamp.test.ts` moves them.
+#[test]
+fn every_segment_of_a_lamp_is_streamed_where_it_stands() {
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../fixtures/one_lamp.json")).unwrap();
+    assert_eq!(cases.len(), 6);
+    for case in &cases {
+        let raw = json!({ "shell-state": { "roomMap": case["roomMap"] } }).to_string();
+        let room = PersistedShellState::from_file_json(&raw)
+            .unwrap()
+            .room_placement_view();
+        let mut channels: Vec<HueAreaChannel> = case["roomMap"]["hueChannels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|channel| HueAreaChannel {
+                light_key: channel["lightKey"].as_str().map(str::to_string),
+                ..bridge_channel(channel["channelId"].as_u64().unwrap() as u8)
+            })
+            .collect();
+        let places = to_channel_placements(room.as_ref(), "area-1").unwrap();
+        assert_eq!(places.len(), 13, "{}", case["name"]);
+        apply_channel_placements(&mut channels, &places);
+        for (channel, sent) in channels.iter().zip(case["sent"].as_array().unwrap()) {
+            let at = [
+                channel.position_x,
+                channel.position_y,
+                channel.position_z.unwrap(),
+            ];
+            for (is, want) in at.iter().zip(sent.as_array().unwrap()) {
+                let want = want.as_f64().unwrap();
+                assert!(
+                    (f64::from(*is) - want).abs() < 1e-5,
+                    "{}, channel {}: {at:?}",
+                    case["name"],
+                    channel.channel_id
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_placed_channel_still_says_where_the_bridge_has_it() {
     let mut channels = vec![bridge_channel(0), bridge_channel(1)];

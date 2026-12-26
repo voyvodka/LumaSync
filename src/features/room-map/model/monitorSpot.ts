@@ -6,6 +6,7 @@ import { type FurniturePlacement, resolveFurnitureType, resolveRoomFootprint, re
 
 import { MONITOR_SIZE, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { outsideOutline } from "./roomFootprint";
@@ -85,7 +86,7 @@ function takenIn(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureMod
       return coveredPieces(f).map((part) => ({ ...middleOf(part), hw: part.width / 2, hd: part.height / 2, rotation: part.rotation ?? 0, low: base, high: base + drawnTop(f, model) }));
     }),
     ...(screen ? monitorTaken({ x: screen.x, y: screen.y, width: screen.width, rotation: resolveScreenRotation(config.tvAnchor!) }, screen.support, screen.mount, screen.height) : []),
-    ...config.hueChannels.map((channel): Taken => {
+    ...everySegment(config).map((channel): Taken => {
       const height = lightHeightMetres(channel, config);
       return { ...hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters), hw: LAMP, hd: LAMP, rotation: 0, low: height - LAMP, high: height + LAMP };
     }),

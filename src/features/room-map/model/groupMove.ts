@@ -5,8 +5,9 @@ import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { backlightOf } from "./backlight";
 import { listDecorLights, moveDecorLight } from "./decorLight";
 import { type GroupedStep, groupedBox, groupedStep } from "./groupedPole";
-import { hueChannelZRange, hueToPlanMetres, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
+import { hueChannelZRange, nudgeHueChannel } from "./hueChannelPosition";
 import { scopeHueChannels } from "./hueChannelScope";
+import { looseSpots } from "./hueLamps";
 import { stepInside } from "./insideWalls";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 import { keepStripInside, roomBoxOf, wallHeld } from "./pieceGeometry";
@@ -73,8 +74,7 @@ export function groupStep(cfg: RoomMapConfig, members: Members, hueAreaId: strin
   }
   decor.forEach(point);
   for (const channel of lights) {
-    if (hueChannelZRange(channel, cfg.zones).zone) continue;
-    point(hueToPlanMetres(resolveHueChannelWorld(channel, cfg.zones), width, depth));
+    looseSpots(channel, cfg).forEach(point);
   }
   for (const picture of pictures) {
     const on = anchorWallItem(picture, cfg);

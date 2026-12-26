@@ -7,11 +7,12 @@ import { lampColour } from "../model/lampColours";
 import {
   BoxGeometry,
   BufferAttribute,
-  type BufferGeometry,
+  BufferGeometry,
   type Camera,
   Color,
   DoubleSide,
   EdgesGeometry,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Light,
@@ -32,6 +33,7 @@ import {
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { backlightOf } from "@/features/room-map/model/backlight";
+import { channelStops, segmentsOf } from "@/features/room-map/model/hueLamps";
 import { facesAfter } from "@/features/room-map/model/screenTurned";
 import { isOverhead } from "@/features/room-map/model/hueHang";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
@@ -67,6 +69,8 @@ import { noteRun, type Painted, recolour } from "./scene/recolour";
 import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
 import { type LampFixture, lampFixture, type LampGlow } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
+import { astray, cutAlong, liesAt, stripThrough } from "./scene/lampZones";
+import { OVERLAY } from "./scene/bloom";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
 import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
@@ -83,6 +87,7 @@ import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop, woundCol
 const GROUP_MARK = 0.6;
 /** The carried light's amber, so a dock drag reads as the same gesture. */
 const HELD_LIGHT = 0xffb020;
+const STRAY = 0xffe6cc;
 const SKY_OUTSIDE = { night: new Color(0x1a2342), dusk: new Color(0x3a4568), day: new Color(0xbcd4ee) };
 const LAMP_BOUNCE = 0.35;
 const PALETTE_BOUNCE_SATURATION = 0.5;
@@ -369,36 +374,53 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     return build(point, facing);
   };
   const overhead = (family: LampFamily, height: number) => options.calm === true && isOverhead(family, height, H);
-  const lamps: Lamp[] = config.hueChannels.map((channel, i) => {
+  /** The lamps' lit parts, a piece for each zone: `hues` has them whole, one for each light of the room. */
+  const lamps: Lamp[] = [];
+  const strays: number[] = [];
+  const channels = channelStops(config.hueChannels);
+  const piecesOf = new Map<Lamp, Lamp[]>();
+  const hues: Lamp[] = config.hueChannels.map((channel, index) => {
     const point = hueChannelScenePoint(channel, config.zones, dims, mount);
+    const spots = segmentsOf(channel, config).map((one) => hueChannelScenePoint(one, config.zones, dims, mount));
+    const stops = channels[index]!;
     const family = resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb";
     const stored = resolveHueFacing(channel);
-    const facing = !ONE_SIDED.has(family) ? 0 : stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
+    const facing = !ONE_SIDED.has(family) ? liesAt(spots) : stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
     const id = hueChannelObjectId(channel.channelIndex);
     const fixture = stand(id, family, point, facing);
-    if (!overhead(family, point.y)) sort([...fixture.body, frostedShade(fixture.glow)]);
+    const run = family === "lightstrip" && spots.length > 1 ? stripThrough(spots.map((at) => ({ ...at, y: Math.max(at.y, surfaceUnder(at.x, at.z, at.y, surfaces) + 0.05) })), fixture.glow) : null;
+    const pieces = run?.pieces ?? (spots.length > 1 ? cutAlong(fixture.glow, spots) : [fixture.glow]);
+    if (!overhead(family, point.y)) sort([...fixture.body, ...(run?.pieces ?? [fixture.glow]).map(frostedShade)]);
+    if (!options.calm) strays.push(...astray(spots, family));
+    if (run) {
+      const { centre, half } = run.whole;
+      fixtures.set(id, (at) => ({ body: [], glow: { at: { x: at.x + centre.x - point.x, y: at.y + centre.y - point.y, z: at.z + centre.z - point.z }, radii: half, shape: "bar" } }));
+    }
     pickables.push({
       id,
       kind: "light",
-      centre: fixture.glow.at,
-      half: glowHalf(fixture.glow),
-      angle: facing,
+      centre: run?.whole.centre ?? fixture.glow.at,
+      half: run?.whole.half ?? glowHalf(fixture.glow),
+      angle: run ? 0 : facing,
+      ...(run && { legs: run.legs }),
       aims: ONE_SIDED.has(family),
       rises: true,
       stored: point,
     });
     const outside = corners !== null && outsideOutline(fixture.glow.at.x + W / 2, fixture.glow.at.z + D / 2, corners);
-    return {
-      ...fixture.glow,
-      beam: fixture.beam,
-      back: fixture.back,
-      color: lampColour(i),
-      outside,
-    };
+    const whole: Lamp = { ...fixture.glow, beam: fixture.beam, back: fixture.back, color: lampColour(stops[0]!), stops, outside };
+    const own = pieces.length === 1 ? [whole] : pieces.map((piece, i): Lamp => ({ ...whole, ...piece, stops: [stops[i]!], share: 1 / pieces.length }));
+    piecesOf.set(whole, own);
+    lamps.push(...own);
+    return whole;
   });
+  if (strays.length > 0) {
+    const lines = new LineSegments(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(strays, 3)), new LineBasicMaterial({ color: STRAY, transparent: true, opacity: 0.7, toneMapped: false }));
+    lines.userData[OVERLAY] = true;
+    scene.add(lines);
+  }
 
-  // The house's own lights after the Hue ones, so a palette's stops still fall on the Hue lights by index.
-  const hueLamps = lamps.length;
+  // The house's own lights after the Hue ones.
   for (const light of decorLights(config, H)) {
     const point = roomToScene(light.x, light.y, light.height, dims);
     const id = decorLightObjectId(light.id);
@@ -632,8 +654,10 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   }));
 
   // Only the Hue lights get the few real lights and set the rig; the house's own are a glow.
-  const lampLit = !options.calm && lamps.slice(0, hueLamps).some((lamp) => !lamp.outside);
-  const real = lampLit ? lampLights(lamps.slice(0, hueLamps), Math.max(W, D) * 1.1, options.shadows, planes) : null;
+  const lampLit = !options.calm && hues.some((lamp) => !lamp.outside);
+  const real = lampLit ? lampLights(hues, Math.max(W, D) * 1.1, options.shadows, planes) : null;
+  // One real light for a lamp, whatever its zones are: there are few of them.
+  for (const [whole, pieces] of piecesOf) for (const piece of pieces) piece.litByLight = whole.litByLight;
   if (real) scene.add(...real.objects);
 
   yield;
@@ -955,7 +979,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     setThrows(editing) {
       if (options.calm) return;
       if (!throws) {
-        throws = buildBeams(lamps.slice(0, hueLamps), { w: W, d: D, h: H });
+        throws = buildBeams(hues, { w: W, d: D, h: H });
         if (throws) scene.add(throws.group);
       }
       painted[3] = editing;

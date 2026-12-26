@@ -23,6 +23,65 @@ a different zone let its dots drift out of their parent's box and the next save 
 that no longer round-tripped. If you touch one of the three, check the other two: they have to
 agree on which zone a channel belongs to or the contract breaks on save, not on screen.
 
+**A Hue lamp of several zones is one light in the room and stays one record a zone in the file.** The
+bridge gives a gradient strip, a Signe or a tube a channel for each part that has a colour of its own, and
+each channel has its record in `hueChannels`: the stream, room-aware sampling, Save to bridge and the numbers
+the bridge gives all go by those, and an older build reads them. The room used to draw and move each as a lamp
+of its own, three tubes for one. Which belong together is read from `lightKey`, `<service>:<segment>`, which
+stays when the bridge numbers its channels anew; a channel of two lamps, or one with no key yet, is a light by
+itself. Nothing about it is stored.
+
+It is one conversion at one place. `inLamps` (`model/hueLamps.ts`) turns the stored room into the one shown, and
+`useRoomMapDocument` hands that out as `config` and takes every edit back through `withSegments`; the reducer,
+history, saves, copies of a room and what the bridge says stay on the records. So nothing behind the document
+asks how many zones a light has: a list, a card, a mark, a group and a snap see one light, under its first zone's
+number, in the middle of them all. A lamp remembers its records under a symbol, which a spread keeps and JSON
+drops, so it cannot reach the file. For the same reason two shown rooms are not compared by their JSON alone: a
+lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
+
+- **What moves no lamp sends what it sent before.** A size typed or a wall pulled is worked out on the records
+  (`applyToRecords`, `useRoomSizes`): each has a place of its own to keep, and a cube grows round every one it
+  holds. A template, a room switch and the read of the file are on them anyway. An edit of a cube changes the cube
+  alone, and one deleted lets each zone out where it had it (`freedLight`). `segmentsOf` keeps a lamp read in one
+  room and shown in another by the same rule: a cube of another size leaves its zones as far apart as they were, and
+  one that is gone leaves them where they stood. The lamp's middle alone does not tell, since it is the same in the
+  middle of a cube of any size.
+- **What moves a lamp moves every zone by one step**, the one its middle was given, in metres: carried, snapped,
+  stepped, raised, put by a number, in a group. A wall, the floor, the ceiling or the edge of its cube stops them all
+  where it stops the first; one longer than there stands with its middle in the middle. A turn takes them round
+  their middle and then in from a wall by one step, and each step of a scrubbed angle starts from where the scrub
+  began, or what a wall pushed it in by on the way out stayed on the way back. An inner wall counts for the zones in no
+  cube, as it does for any light. What was not changed is not rewritten, so a room that is only
+  opened stays as it is on disk.
+- **A lamp can be in a cube with some of its zones**, dragged there before the room knew of lamps. The cube's card
+  counts it and shows half a ring, its own card names the cube, and a press takes the whole of it out where it is, or
+  wholly in (`cubesOf`, `isPartlyIn`). It is never put right unasked. Let go over a cube, a lamp goes in only if all
+  of it lies inside (`zoneDrop`): taken by its middle, it was shifted to fit and lay elsewhere than it was put. A cube holds ten channels, and a lamp counts
+  by its own, since that is what the bridge counts.
+- A name, a lock, a look and a facing are written to all of them. Before that they are the first zone's that has
+  one, and a lamp is locked while any of its zones is.
+- A lamp that lies along its zones has an angle, and the card, R and the menu turn it by that. One that shines to one
+  side has a facing instead, however its zones stand (`turnAngle`).
+- The lit part is cut into a piece for each zone (`scene/lampZones.ts`), each with its own channel's stop of a
+  palette by the channel's place in the stored list (`channelStops`): the bridge may number another lamp's between
+  them. The real lights are few: a lamp has one, in the mean
+  of its zones' colours.
+- **Zones someone carried apart are left where they are**, since that is where their light is taken from. A strip
+  is drawn through them, bend and all, as the bridge itself places one round a screen. A rigid lamp is drawn whole
+  in their middle, with a line through the places they are at (`astray`), and from above and in the flat picture
+  every lamp has that line. A move takes them all along as they stand. "Bring together", under "More" of such a
+  lamp alone, lays them along the body again (`model/lampTogether.ts`), where the scene draws each one's part of it:
+  round their middle, or on a Signe's pole. A strip keeps the longest stretch that is whole, and the rest goes on from
+  there; it is known for torn by a gap much wider than the others, in height too, since the bridge itself lays one up,
+  over and down round a screen. A zone that is then out of its cube is out of it. `everySegment` gives the records to what
+  asks where light really is: whether a speaker or a picture is in a lamp's way.
+
+`one_lamp.json` holds an area with a strip, a Signe, a tube and two bulbs as it stood and as it stood once each was
+moved, and what was sent for it, written down before the room knew of lamps. `channels_tests.rs` streams it,
+`save_load.rs` saves it to the bridge and `oneLamp.test.ts` makes the same moves on the lamps.
+`lampEdits.compare.test.ts` draws rooms with lamps wholly, partly and not in a cube, does every edit both on the
+lamps and on the records one by one, and holds the two rules above.
+
 **A Hue zone edit is checked before anything moves.** The rules — the size band, the walls, the ten
 lights an area carries, one area per zone — are pure functions in `model/hueZoneRules.ts` that return
 either the patch or a refusal, and nothing outside the editor knows them: Rust reads the stored zones

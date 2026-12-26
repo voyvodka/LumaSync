@@ -11,6 +11,7 @@ import { Callout } from "@/shared/ui/Callout/Callout";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
 import { roomAwareStatus } from "../model/roomAware";
+import { inLamps, storedRoom } from "../model/hueLamps";
 import { applyRoomTemplate, isBare, isRoomMapEmpty } from "../model/roomTemplate";
 import { useHueLampFamilies } from "../state/useHueLampFamilies";
 import { useRoomMapDocument } from "../state/useRoomMapDocument";
@@ -199,7 +200,7 @@ export function RoomMapSurface({
   const { onPick } = rooms;
   const handleTemplateSelect = useCallback(
     (template: RoomMapConfig) => {
-      const shown = applyRoomTemplate(config, template);
+      const shown = inLamps(applyRoomTemplate(storedRoom(config), template));
       void onPick(template, { to: "here", shown });
       setFirstPick(true);
       setArrival("whole");

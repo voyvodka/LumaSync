@@ -1,16 +1,19 @@
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
-import { findHueChannel, FURNITURE_VARIANTS, replaceHueChannel, resolveFurnitureVariant, resolveStripWrap, translateStrip } from "@/shared/contracts/roomMap";
+import { findHueChannel, FURNITURE_VARIANTS, replaceHueChannel, resolveFurnitureVariant, resolveRoomFootprint, resolveStripWrap, translateStrip } from "@/shared/contracts/roomMap";
 
 import { backlightOf, tvEdited } from "./backlight";
 import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
 import { moveHueChannelToWorld, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
+import { lampAngle, segmentSpots, turnedLamp } from "./hueLamps";
 import { lightStopped, pieceStopped, pointStopped, stripStopped } from "./innerStop";
+import { shiftAllInside } from "./insideWalls";
 import { copySpot } from "./makeWay";
 import { monitorCopy } from "./monitorSpot";
 import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
 import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
+import { pointBox } from "./roomGroups";
 import type { InspectorTarget } from "./resolveInspectorTarget";
 import { screenTurnedBy } from "./screenTurned";
 import { editStructure } from "./storedStructures";
@@ -49,7 +52,7 @@ export interface RoomObjectAdapter<K extends RoomObjectKind> {
   moveTo: (config: RoomMapConfig, ref: RoomObjectRef<K>, x: number, y: number, ctx: RoomObjectContext) => Patch | null;
   /** Reads the newest config: a held arrow applies many of these in a row. `base` is the map the key was pressed on. */
   nudge: ((config: RoomMapConfig, ref: RoomObjectRef<K>, direction: NudgeDirection, ctx: RoomObjectContext, base?: RoomMapConfig) => Patch) | null;
-  rotateBy: ((config: RoomMapConfig, ref: RoomObjectRef<K>, degrees: number) => Patch) | null;
+  rotateBy: ((config: RoomMapConfig, ref: RoomObjectRef<K>, degrees: number, ctx?: RoomObjectContext) => Patch) | null;
   /** A new name, from the inspector's name field. */
   rename: ((config: RoomMapConfig, ref: RoomObjectRef<K>, label: string, ctx: RoomObjectContext) => Patch) | null;
   inspect: (config: RoomMapConfig, ref: RoomObjectRef<K>) => InspectorTarget | null;
@@ -269,7 +272,17 @@ export const ROOM_OBJECT_KINDS = {
         return seatMovedLight(was, moveHueChannelToWorld(was, cfg.zones, at.x, at.y), cfg);
       }),
     }),
-    rotateBy: null,
+    // A lamp that lies along its zones. One on a spot faces a way by its own field.
+    rotateBy: (config, ref, degrees, ctx?: RoomObjectContext) => ({
+      hueChannels: updateScopedHueChannel(config.hueChannels, ctx?.hueAreaId ?? null, ref.channelIndex, (ch) => {
+        if (lampAngle(ch, config) === null) return ch;
+        const turned = turnedLamp(ch, degrees, config);
+        const by = shiftAllInside(segmentSpots(turned, config).map(pointBox), resolveRoomFootprint(config));
+        if (!by) return ch;
+        const { widthMeters, depthMeters } = config.dimensions;
+        return nudgeHueChannel(turned, config.zones, (2 * by.x) / widthMeters, (-2 * by.y) / depthMeters);
+      }),
+    }),
     rename: (config, ref, label, { hueAreaId }) => ({
       hueChannels: updateScopedHueChannel(config.hueChannels, hueAreaId, ref.channelIndex, (ch) => ({ ...ch, label })),
     }),

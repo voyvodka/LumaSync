@@ -5,10 +5,10 @@ import { type HueChannelPlacement, resolveHueFacing, resolveHueFixture } from "@
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 
+import { shownAngle } from "../../model/carryLanding";
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelDotText, hueChannelIdLabel, hueChannelName } from "../../model/hueChannelLabel";
 import {
-  hueChannelZRange,
   hueToMetres,
   hueToPlanMetres,
   metresToHue,
@@ -19,23 +19,26 @@ import {
 } from "../../model/hueChannelPosition";
 import { autoHueFacing } from "../../model/hueFacing";
 import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
+import { cubesOf, isPartlyIn, lampZRange, reachDown, turnAngle } from "../../model/hueLamps";
 import { lightStopped } from "../../model/innerStop";
+import { isLampApart, lampSpots } from "../../model/lampTogether";
 import { lightHeightMetres, pieceUnder, SITTING_METRES } from "../../model/lightSeat";
 import { hueChannelObjectId } from "../../model/objectId";
 import { getZoneColor } from "../../model/zoneColor";
 import { useHeldEdit } from "../../state/useHeldEdit";
 import type { CardRender, Field, HeightStop } from "../dock/card";
-import { lockParts, positionFields } from "../dock/cardFields";
+import { angleField, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
 import styles from "../dock/CardParts.module.css";
 import type { CardSource } from "../dock/DockCard";
 import { IconIdentify } from "../dock/dockIcons";
-import { IconHang } from "../dock/menuIcons";
+import { IconHang, IconTogether } from "../dock/menuIcons";
 import { Disc } from "../dock/DockParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { blinkMain, blinkStatus } from "../view/hueBlink";
 
 const AUTO = "auto";
 const NO_ZONE = "none";
+const PARTLY = "partly";
 const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 
@@ -73,8 +76,9 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const at = drag.held ?? { x: world.x, y: world.y, z: worldZ };
   const plan = hueToPlanMetres(at, widthMeters, depthMeters);
 
-  const range = hueChannelZRange(channel, config.zones);
+  const range = lampZRange(channel, config.zones, config);
   const metres = (z: number) => hueToMetres(z, heightMeters);
+  const down = reachDown(channel, config);
   const toZ = (m: number) => clamp(metresToHue(m, heightMeters), range.min, range.max);
   const height = metres(clamp(at.z, range.min, range.max));
   const setHeight = (m: number) => actions.onHueChannelHeightChange(channelIndex, toZ(m));
@@ -97,9 +101,9 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
       ? {
           label: seatName,
           title: t("roomMap:inspector.hueSeatOn", { name: seatName }),
-          at: seat.top,
-          on: height >= seat.top - 0.02 && height - seat.top <= SITTING_METRES,
-          onPress: () => setHeight(seat.top),
+          at: seat.top + down,
+          on: height - down >= seat.top - 0.02 && height - down - seat.top <= SITTING_METRES,
+          onPress: () => setHeight(seat.top + down),
         }
       : hangsAt !== null
         ? {
@@ -114,16 +118,21 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const unread = channelId != null && liveChannelIds === null;
   const ghost = channelId != null && liveChannelIds !== null && !liveChannelIds.has(channelId);
   const bridgeChannel = channelId == null ? undefined : areaChannels.find((c) => c.channelId === channelId);
-  const zoneIndex = channel.zoneId ? zones.findIndex((z) => z.id === channel.zoneId) : -1;
+  const [cube] = cubesOf(channel);
+  const zoneIndex = cube ? zones.findIndex((z) => z.id === cube) : -1;
   const zone = zones[zoneIndex];
-  const limit = range.zone && (range.min > -1 || range.max < 1) ? range.zone : null;
+  const partly = zone !== undefined && isPartlyIn(channel, zone.id);
+  const limit = range.zone && Math.abs(range.zone.scaleZ) < 1 ? range.zone : null;
   const blink = blinkOf({ id, lightIds: bridgeChannel?.lightIds ?? [], ghost, unread });
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
   const online = hueBridgeStatus === "connected";
   const band =
     at.z <= -0.34 ? t("roomMap:inspector.hueHeightFloor") : at.z >= 0.34 ? t("roomMap:inspector.hueHeightCeiling") : t("roomMap:inspector.hueHeightEye");
 
-  const facing: Field = ONE_SIDED.has(drawnAs)
+  const lies = turnAngle(channel, drawnAs, config);
+  const facing: Field = lies !== null
+    ? angleField(t, shownAngle(lies), locked, (angle, held) => angle !== undefined && actions.onTurnHueLamp(channelIndex, angle, held))
+    : ONE_SIDED.has(drawnAs)
     ? {
         key: "facing",
         label: t("roomMap:inspector.hueFacingLabel"),
@@ -209,13 +218,14 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         kind: "pick",
         span: 3,
         rank: 1,
-        value: zone?.id ?? NO_ZONE,
+        value: partly ? PARTLY : (zone?.id ?? NO_ZONE),
         disabled: locked || zones.length === 0,
         options: [
+          ...(partly && zone ? [{ value: PARTLY, label: t("roomMap:inspector.zonePartly", { zone: zone.name }), mark: <Disc ring={getZoneColor(zone, zoneIndex)} /> }] : []),
           { value: NO_ZONE, label: t("roomMap:hueZones.unassignedTitle"), mark: <Disc /> },
           ...zones.map((z, i) => ({ value: z.id, label: z.name, mark: <Disc fill={getZoneColor(z, i)} /> })),
         ],
-        onChange: (next) => actions.onAssignChannelToZone(channelIndex, next === NO_ZONE ? null : next),
+        onChange: (next) => next !== PARTLY && actions.onAssignChannelToZone(channelIndex, next === NO_ZONE ? null : next),
       },
     ],
     more: [
@@ -258,8 +268,11 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         { bounds: { x: widthMeters, y: depthMeters }, onScrubEnd: drag.release },
       ),
     ],
-    verbs: [],
+    verbs: lies === null ? [] : [rotateVerb(t, actions.onRotate, locked)],
     moreVerbs: [
+      ...(isLampApart(lampSpots(channel, config), drawnAs)
+        ? [{ key: "together", label: t("roomMap:inspector.hueTogether"), icon: <IconTogether />, disabled: locked, onPress: () => actions.onBringLampTogether(channelIndex, drawnAs) }]
+        : []),
       ...(seat && !hung && hangsAt !== null
         ? [{ key: "hang", label: t("roomMap:inspector.hueHang"), icon: <IconHang />, disabled: locked, onPress: () => setHeight(hangsAt) }]
         : []),

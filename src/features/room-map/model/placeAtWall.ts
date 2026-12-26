@@ -24,6 +24,7 @@ import { tvEdited } from "./backlight";
 import { floorSpot } from "./floorSpot";
 import { modelSize, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { boxInside, shiftInside } from "./insideWalls";
 import { SCREEN_FOOTPRINT } from "./libraryDrop";
 import { lightHeightMetres } from "./lightSeat";
@@ -82,7 +83,7 @@ function takenIn(config: RoomMapConfig, screenToo: boolean): Taken[] {
     else add(beforeWall(on, on.width / 2, HANGS_OUT), s.sillMeters, s.sillMeters + s.heightMeters);
   }
   const { widthMeters, depthMeters } = config.dimensions;
-  for (const channel of config.hueChannels) {
+  for (const channel of everySegment(config)) {
     const lamp = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
     const height = lightHeightMetres(channel, config);
     add(around(lamp.x, lamp.y, LAMP, LAMP), height - LAMP, height + LAMP);

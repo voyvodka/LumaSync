@@ -5,6 +5,7 @@ import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
 import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { type AboveMarks, aboveMarks, aimAt, BEHIND_PX, fannedLights, ringRadius } from "../aboveMarks";
+import { inLamps } from "../hueLamps";
 
 const PPM = 100;
 const px = (n: number) => n / PPM;
@@ -147,5 +148,24 @@ describe("aimAt", () => {
     const marks: AboveMarks = { ...base, under: [{ id: "furniture-pc", x: 2, y: 2, width: 0.2, depth: 0.6, rotation: 90, desk: "d" }] };
     expect(aim(marks, 2.28, 2)?.id).toBe("furniture-pc");
     expect(aim(marks, 2, 2.28)).toBeNull();
+  });
+});
+
+describe("aboveMarks — a lamp of several zones", () => {
+  const zones = [-0.4, 0, 0.4].map((x, i) => ({ ...lamp(i, x, 0), lightKey: `strip:${i}` }));
+  const config = inLamps(room({ hueChannels: [...zones, { ...lamp(3, 0, -0.5), lightKey: "bulb:0" }] }));
+  const marks = aboveMarks(config, { models: new Map(), overhead: new Set(), screen: null });
+
+  it("has one number, in its middle, and says where its zones are", () => {
+    expect(marks.lights.map(({ id, x, y, run }) => [id, x, y, run?.map((p) => Math.round(p.x * 100) / 100)])).toEqual([
+      ["hue-0", 2.5, 2, [1.5, 2.5, 3.5]],
+      ["hue-3", 2.5, 3, undefined],
+    ]);
+  });
+
+  it("is pressed on its number and along its zones", () => {
+    expect(aim(marks, 2.5, 2)).toEqual({ id: "hue-0" });
+    expect(aim(marks, 1.7, 2.05)).toEqual({ id: "hue-0" });
+    expect(aim(marks, 1.7, 2.3)).toBeNull();
   });
 });

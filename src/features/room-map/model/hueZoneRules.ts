@@ -7,8 +7,9 @@ import {
   type ZoneRelativePosition,
 } from "@/shared/contracts/roomMap";
 
-import { detachHueChannel, zoneRelativeAt } from "./hueChannelPosition";
+import { zoneRelativeAt } from "./hueChannelPosition";
 import { findScopedHueChannel } from "./hueChannelScope";
+import { freedLight, segmentsOf } from "./hueLamps";
 import { ZONE_SCALE_MIN } from "./zoneRect";
 
 // What a Hue zone may be and may hold, and the one place its edits are worked out. Pure: an edit
@@ -41,7 +42,7 @@ export type HueZonePatch = Pick<RoomMapConfig, "zones"> & Partial<Pick<RoomMapCo
 
 export type HueZoneEdit = { ok: true; patch: HueZonePatch } | { ok: false; refusal: HueZoneRefusal };
 
-type Room = Pick<RoomMapConfig, "zones" | "hueChannels" | "hueLightsAside">;
+type Room = Pick<RoomMapConfig, "zones" | "hueChannels" | "hueLightsAside" | "dimensions">;
 
 const AXES = ["X", "Y", "Z"] as const;
 
@@ -85,7 +86,7 @@ export function updateZone(room: Room, zoneId: string, change: (zone: HueZone) =
 /** Its lights stay on the map, each where the zone had it, the ones set aside too. */
 export function deleteZone(room: Room, zoneId: string): HueZoneEdit {
   if (!room.zones.some((z) => z.id === zoneId)) return refuse(HUE_ZONE_REFUSAL.NOT_FOUND);
-  const out = (ch: HueChannelPlacement) => (ch.zoneId === zoneId ? detachHueChannel(ch, room.zones) : ch);
+  const out = (ch: HueChannelPlacement) => freedLight(ch, room, zoneId);
   return {
     ok: true,
     patch: {
@@ -107,13 +108,16 @@ export interface ChannelAssignment {
 }
 
 /** Writes the three fields that say a light is in a zone together: its `zoneId` and
- *  `zoneRelativePosition`, and the zones' `channelIndices`. */
+ *  `zoneRelativePosition`, and the zones' `channelIndices`. A lamp of several channels goes in and out with all of
+ *  them, and each is one of the channels a zone holds. */
 export function assignChannel(room: Room, { channelIndex, areaId, zoneId, dropped }: ChannelAssignment): HueZoneEdit {
   const unchanged: HueZoneEdit = { ok: true, patch: { zones: room.zones } };
   const stored = findScopedHueChannel(room.hueChannels, areaId, channelIndex);
   if (!stored) return unchanged;
   const channel = dropped?.channel ?? stored;
-  if ((channel.zoneId ?? null) === zoneId) return unchanged;
+  const own = segmentsOf(channel, room);
+  if (own.every((one) => (one.zoneId ?? null) === zoneId)) return unchanged;
+  const indices = own.map((one) => one.channelIndex);
 
   const target = zoneId === null ? null : (room.zones.find((z) => z.id === zoneId) ?? null);
   if (zoneId !== null && target === null) return refuse(HUE_ZONE_REFUSAL.NOT_FOUND);
@@ -127,12 +131,13 @@ export function assignChannel(room: Room, { channelIndex, areaId, zoneId, droppe
     }
     const at = dropped?.at ?? zoneRelativeAt(channel, room.zones, target);
     if (!inUnit(at.x) || !inUnit(at.y) || !inUnit(at.z)) return refuse(HUE_ZONE_REFUSAL.OUT_OF_BOUNDS);
-    if (!target.channelIndices.includes(channelIndex) && target.channelIndices.length >= HUE_AREA_CHANNEL_LIMIT) {
+    const more = indices.filter((index) => !target.channelIndices.includes(index)).length;
+    if (more > 0 && target.channelIndices.length + more > HUE_AREA_CHANNEL_LIMIT) {
       return refuse(HUE_ZONE_REFUSAL.LIMIT_REACHED);
     }
     next = { ...channel, zoneId: target.id, zoneRelativePosition: at };
   } else {
-    next = detachHueChannel(channel, room.zones);
+    next = freedLight(channel, room);
   }
 
   // Another area's zone holding the same index holds another light. A record with no area belongs to
@@ -140,8 +145,8 @@ export function assignChannel(room: Room, { channelIndex, areaId, zoneId, droppe
   const area = channel.entertainmentAreaId || target?.entertainmentAreaId || areaId;
   const zones = room.zones.map((z) => {
     if (area && z.entertainmentAreaId !== area) return z;
-    const others = z.channelIndices.filter((i) => i !== channelIndex);
-    return { ...z, channelIndices: z === target ? [...others, channelIndex] : others };
+    const others = z.channelIndices.filter((i) => !indices.includes(i));
+    return { ...z, channelIndices: z === target ? [...others, ...indices] : others };
   });
   return { ok: true, patch: { zones, hueChannels: replaceHueChannel(room.hueChannels, next) } };
 }

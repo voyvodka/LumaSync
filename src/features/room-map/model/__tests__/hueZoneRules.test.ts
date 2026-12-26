@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type HueZone } from "@/shared/contracts/roomMap";
 
+import { cubesOf, inLamps, isPartlyIn } from "../hueLamps";
 import {
   addZone,
   assignChannel,
@@ -36,7 +37,7 @@ const light = (channelIndex: number, patch: Partial<HueChannelPlacement> = {}): 
   ...patch,
 });
 
-const room = (zones: HueZone[] = [], hueChannels: HueChannelPlacement[] = []) => ({ zones, hueChannels });
+const room = (zones: HueZone[] = [], hueChannels: HueChannelPlacement[] = []) => ({ zones, hueChannels, dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 } });
 
 const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
 
@@ -194,7 +195,7 @@ describe("assignChannel", () => {
     expect(joined.zones.map((z) => z.channelIndices)).toEqual([[0], [0]]);
     expect(joined.hueChannels![0]).toEqual(other);
 
-    const freed = applied(assignChannel({ zones: joined.zones, hueChannels: joined.hueChannels! }, into(null)));
+    const freed = applied(assignChannel({ ...room(), zones: joined.zones, hueChannels: joined.hueChannels! }, into(null)));
     expect(freed.zones.map((z) => z.channelIndices)).toEqual([[], [0]]);
     expect(freed.hueChannels![0]).toEqual(other);
   });
@@ -204,5 +205,32 @@ describe("assignChannel", () => {
     const legacy = light(0, { entertainmentAreaId: undefined, zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } });
     const patch = applied(assignChannel(room(zones, [legacy]), { channelIndex: 0, areaId: null, zoneId: null }));
     expect(patch.zones.map((z) => z.channelIndices)).toEqual([[], []]);
+  });
+});
+
+describe("a lamp of several channels", () => {
+  const lamp = (from: number, count: number, over: (i: number) => Partial<HueChannelPlacement> = () => ({})) =>
+    Array.from({ length: count }, (_, i) => light(from + i, { lightKey: `lamp-${from}:${i}`, x: i * 0.05, ...over(i) }));
+  const at = { x: 0, y: 0, z: 0 };
+  const shown = (zones: HueZone[], hueChannels: HueChannelPlacement[]) => inLamps({ ...DEFAULT_ROOM_MAP, ...room(zones, hueChannels) });
+  const into = (zoneId: string | null) => ({ channelIndex: 0, areaId: "area-1", zoneId });
+
+  it("is counted by its channels, and refused where they do not all fit", () => {
+    const [seven, eight] = [zone("a", { channelIndices: upTo(7).map((i) => i + 20) }), zone("a", { channelIndices: upTo(8).map((i) => i + 20) })];
+    expect(applied(assignChannel(shown([seven], lamp(0, 3)), into("a"))).zones[0]!.channelIndices).toHaveLength(HUE_AREA_CHANNEL_LIMIT);
+    expect(refusal(assignChannel(shown([eight], lamp(0, 3)), into("a")))).toBe(HUE_ZONE_REFUSAL.LIMIT_REACHED);
+    // The rest of one that is in it in part.
+    const partly = shown([{ ...eight, channelIndices: [...eight.channelIndices, 0] }], lamp(0, 2, (i) => (i === 0 ? { zoneId: "a", zoneRelativePosition: at } : {})));
+    expect(applied(assignChannel(partly, into("a"))).zones[0]!.channelIndices).toHaveLength(HUE_AREA_CHANNEL_LIMIT);
+  });
+
+  it("goes out of a cube that holds part of it, and wholly into it", () => {
+    const partly = shown([zone("a", { channelIndices: [0] })], lamp(0, 2, (i) => (i === 0 ? { zoneId: "a", zoneRelativePosition: at } : {})));
+    const out = applied(assignChannel(partly, into(null)));
+    expect(out.zones[0]!.channelIndices).toEqual([]);
+    expect(cubesOf(out.hueChannels![0]!)).toEqual([]);
+    const whole = applied(assignChannel(partly, into("a")));
+    expect(whole.zones[0]!.channelIndices).toEqual([0, 1]);
+    expect(isPartlyIn(whole.hueChannels![0]!, "a")).toBe(false);
   });
 });

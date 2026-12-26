@@ -13,6 +13,7 @@ import {
   type RoomObjectKind,
 } from "./objectId";
 import { hueChannelName } from "./hueChannelLabel";
+import { cubesOf } from "./hueLamps";
 import { numberedNames } from "./numberedNames";
 import { screenName } from "./screenName";
 import { wallItemNames, wallItemObjectId, wallItems } from "./wallItems";
@@ -86,7 +87,7 @@ export function buildObjectList(
       type: "hue",
       label: hueChannelName(ch, t),
       locked: ch.locked ?? undefined,
-      zoneId: ch.zoneId,
+      zoneId: cubesOf(ch)[0],
     });
   }
   return rows;
