@@ -109,6 +109,7 @@ export function ModeStage({
             dense={dense}
             solid={mode.solid ?? DEFAULT_SOLID_COLOR}
             own={ownColours}
+            isRunning={!off}
             onCommit={(solid) => onModeChange({ kind: LIGHTING_MODE_KIND.SOLID, solid })}
           />
         );

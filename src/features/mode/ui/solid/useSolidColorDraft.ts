@@ -29,12 +29,12 @@ function isSameSolidDraft(left: SolidDraft, right: SolidDraft): boolean {
 }
 
 const isPainted = ({ painted }: SolidDraft) => painted != null && Object.keys(painted).length > 0;
-const isSameColour = (a: SolidDraft, b: SolidDraft) =>
-  a.kelvin != null || b.kelvin != null ? a.kelvin === b.kelvin : a.r === b.r && a.g === b.g && a.b === b.b;
+const colourOf = ({ r, g, b, kelvin }: SolidDraft) => (kelvin != null ? `${kelvin} K` : `${r},${g},${b}`);
 
-/** The painting that a colour for all of them last took back, and the colour that did. Whichever page it was done
- *  on, both can put it back: until the lights show anything else. */
-let before: { look: SolidDraft; by: SolidDraft } | null = null;
+/** The painting that a colour for all of them last took back, and every colour chosen since: a drag's answers lag it, so
+ *  what runs may be any step of it. Whichever page it was done on, both can put it back, until the lights show a
+ *  colour that was not chosen here. */
+let before: { look: SolidDraft; since: Set<string> } | null = null;
 
 /** Test seam. */
 export function __forgetPaintingForTests(): void {
@@ -43,12 +43,16 @@ export function __forgetPaintingForTests(): void {
 
 export interface UseSolidColorDraftOptions {
   incoming: SolidDraft;
+  /** Solid is what runs. A step that still waits as it ends would start it again, over an Off too. */
+  isRunning: boolean;
   onCommit: (draft: SolidDraft) => void;
 }
 
-export function useSolidColorDraft({ incoming, onCommit }: UseSolidColorDraftOptions) {
+export function useSolidColorDraft({ incoming, isRunning, onCommit }: UseSolidColorDraftOptions) {
   const [draft, setDraft] = useState<SolidDraft>(incoming);
-  const throttle = useThrottledCommit(onCommit, SOLID_COMMIT_MIN_INTERVAL_MS);
+  const throttle = useThrottledCommit((next: SolidDraft) => {
+    if (isRunning) onCommit(next);
+  }, SOLID_COMMIT_MIN_INTERVAL_MS);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the fields, not the object callers rebuild every render
   useEffect(() => {
@@ -60,9 +64,11 @@ export function useSolidColorDraft({ incoming, onCommit }: UseSolidColorDraftOpt
     setDraft(next);
     throttle.push(next);
   };
-  const isOver = before !== null && !isPainted(draft) && isSameColour(draft, before.by);
+  const isOver = before !== null && !isPainted(draft) && before.since.has(colourOf(draft));
   const sendForAll = (next: SolidDraft) => {
-    before = isPainted(draft) ? { look: draft, by: next } : isOver ? { ...before!, by: next } : null;
+    if (isPainted(draft)) before = { look: draft, since: new Set(isSamePainted(before?.look.painted, draft.painted) ? before?.since : []) };
+    else if (!isOver) before = null;
+    before?.since.add(colourOf(next));
     send(next);
   };
 

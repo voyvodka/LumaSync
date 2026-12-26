@@ -23,6 +23,8 @@ export interface SolidStageProps {
   /** The compact window: the colour opens in a popover from its swatch. */
   dense?: boolean;
   disabled?: boolean;
+  /** False while the stage stands dimmed under an Off. */
+  isRunning?: boolean;
   onCommit: (solid: SolidDraft) => void;
   /** Lights that have colours of their own: how many of a painting are there, and where they are chosen. */
   own?: { countOf: (painted: Painted | null | undefined) => number; onOpen: () => void };
@@ -33,11 +35,12 @@ export function SolidStage({
   solid,
   dense = false,
   disabled = false,
+  isRunning = true,
   onCommit,
   own,
 }: SolidStageProps) {
   const { t } = useTranslation();
-  const { draft, setColor, setKelvin, setBrightness, putBack } = useSolidColorDraft({ incoming: solid, onCommit });
+  const { draft, setColor, setKelvin, setBrightness, putBack } = useSolidColorDraft({ incoming: solid, isRunning, onCommit });
   const tone: SolidTone = draft.kelvin != null ? "white" : "colour";
   // White reopens at the temperature it last had, Colour on the colour it had; a solid first seen
   // as White has only its white.

@@ -39,14 +39,15 @@ export interface LightPaint {
 export function useLightPaint(picked: readonly ListedLight[]): LightPaint {
   const running = useRunningLightingMode();
   const actions = useOptionalLightingActions();
+  const isOn = running?.kind === LIGHTING_MODE_KIND.SOLID && actions !== null;
   const solid = running?.solid ?? DEFAULT_SOLID_COLOR;
   const { draft, setColor, setKelvin, setBrightness, setPainted, putBack } = useSolidColorDraft({
     incoming: solid,
+    isRunning: isOn,
     onCommit: (next) => actions?.changeMode({ kind: LIGHTING_MODE_KIND.SOLID, solid: next }),
   });
   const { painted } = draft;
   const keys = useMemo(() => [...new Set(picked.flatMap(({ paintKey }) => paintKey ?? []))], [picked]);
-  const isOn = running?.kind === LIGHTING_MODE_KIND.SOLID && actions !== null;
   const everybody: PaintLook = { r: draft.r, g: draft.g, b: draft.b, ...(draft.kelvin != null && { kelvin: draft.kelvin }) };
 
   const look = (): LightPaint["look"] => {
