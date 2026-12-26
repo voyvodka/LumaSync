@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::host::Place;
 use super::saved::address;
-use super::wire::LightSettings;
+use super::wire::{LightBrandOffer, LightSettings};
 use crate::commands::local_outputs::ListedPort;
 
 const BRANDS_JSON: &str = include_str!("../../../src/shared/contracts/lightBrands.json");
@@ -19,10 +19,23 @@ static TABLE: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(|| {
     serde_json::from_str(BRANDS_JSON).expect("lightBrands.json is checked by its tests")
 });
 
+/// What the user has to do before a light of it can be added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Way {
+    Found,
+    Setting,
+    Button,
+    Cable,
+    Address,
+}
+
 #[derive(Deserialize)]
 struct Entry {
     label: String,
+    way: Way,
     asks: Vec<String>,
+    hardware: Vec<String>,
     /// One connection of it can have several lights.
     parts: bool,
 }
@@ -95,6 +108,14 @@ impl LightBrand {
         TABLE.get(self.0).is_some_and(|entry| entry.parts)
     }
 
+    /// Its lights take orders from whoever pressed a button on them, and give a key for it.
+    pub(super) fn needs_a_key(self) -> bool {
+        self != Self::HUE
+            && TABLE
+                .get(self.0)
+                .is_some_and(|entry| entry.way == Way::Button)
+    }
+
     /// What the user has to say before such a light can be reached, since it answers nothing.
     pub(super) fn lacks(self, said: LightSettings) -> Option<&'static str> {
         if self.card().is_none_or(|card| card.answers) {
@@ -103,6 +124,28 @@ impl LightBrand {
         let settings = [("zones", said.zones), ("universe", said.universe)];
         let lacking = |(name, said): &(&str, Option<u16>)| self.asks_for(name) && said.is_none();
         settings.into_iter().find(lacking).map(|(name, _)| name)
+    }
+
+    /// It says when a picture has arrived.
+    pub(super) fn answers(self) -> bool {
+        self.card().is_some_and(|card| card.answers)
+    }
+
+    /// It can be told this of what is behind its controller.
+    pub(super) fn takes_hardware(self, part: &str) -> bool {
+        let entry = TABLE.get(self.0);
+        entry.is_some_and(|entry| entry.hardware.iter().any(|takes| takes == part))
+    }
+
+    /// Every one there is, on this computer, in the order of the table.
+    pub(super) fn all(offered: &[Self]) -> Vec<LightBrandOffer> {
+        let offer = |(name, entry): (&'static String, &'static Entry)| LightBrandOffer {
+            brand: Self(name),
+            offered: offered.contains(&Self(name)),
+            reachable: has_a_way_to(name, std::env::consts::OS),
+            way: entry.way,
+        };
+        TABLE.iter().map(offer).collect()
     }
 
     /// It is on the network and says nothing to anybody, so it is taken as the user types it.
@@ -160,9 +203,12 @@ impl LightBrand {
     }
 }
 
-/// Linux drives such keyboards itself, and gives no program their lamps.
+/// Linux drives a `lamp_array` itself, and gives no program its lamps. No Mac has a board of these makers.
 fn has_a_way_to(brand: &str, system: &str) -> bool {
-    (brand, system) != ("lamp_array", "linux")
+    !matches!(
+        (brand, system),
+        ("lamp_array", "linux") | ("asus" | "gigabyte" | "msi", "macos")
+    )
 }
 
 #[cfg(test)]
@@ -248,6 +294,8 @@ mod tests {
             let entry = &table[name];
             let has_parts = code.contains("    fn parts(");
             assert_eq!(entry["parts"], json!(has_parts), "{name}");
+            let pairs = code.contains("    fn pair(");
+            assert_eq!(entry["way"] == "button", pairs, "{name}");
             for (word, list, reads) in [
                 ("zones", "asks", code.contains("setup.zones_by_hand()")),
                 ("universe", "asks", code.contains("setup.universe")),
@@ -277,6 +325,20 @@ mod tests {
             assert_eq!(offered.contains(&named), is_offered, "{named:?}");
         }
         assert!(!has_a_way_to("lamp_array", "linux") && has_a_way_to("lamp_array", "windows"));
-        assert!(has_a_way_to("nanoleaf_usb", "linux"));
+        assert!(has_a_way_to("nanoleaf_usb", "linux") && has_a_way_to("openrgb", "macos"));
+        assert!(!has_a_way_to("asus", "macos") && has_a_way_to("asus", "linux"));
+        let all = LightBrand::all(&offered);
+        assert_eq!(all.len(), BRANDS.len() + 1);
+        let ways = |way| {
+            all.iter()
+                .filter(move |one| one.way == way)
+                .map(|one| one.brand.0)
+        };
+        assert_eq!(ways(Way::Button).collect::<Vec<_>>(), ["hue", "nanoleaf"]);
+        assert_eq!(
+            ways(Way::Address).collect::<Vec<_>>(),
+            ["artnet", "ddp", "sacn"]
+        );
+        assert!(all.iter().all(|one| one.reachable || !one.offered));
     }
 }

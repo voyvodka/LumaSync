@@ -237,6 +237,7 @@
   "device:strip.add.foundWled_other": "5220c231",
   "device:strip.add.hasParts": "d2ce61f3",
   "device:strip.add.hide": "ac20a57b",
+  "device:strip.add.keyNotSaved": "ed0b8aab",
   "device:strip.add.needsSetting": "4b9fba4f",
   "device:strip.add.network": "3d27eac3",
   "device:strip.add.newAddress": "b71b5df4",

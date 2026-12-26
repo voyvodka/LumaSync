@@ -96,7 +96,8 @@ export async function dispatch<T>(command: string, args?: Record<string, unknown
   await sleep(latencyFor(command));
   const forcedCode = getWorld().forcedCodes[command];
   const result = (
-    forcedCode === undefined ? handler(args) : applyForcedCode(handler(args), forcedCode)
+    // A pairing waits for a hand.
+    forcedCode === undefined ? await handler(args) : applyForcedCode(await handler(args), forcedCode)
   ) as T;
 
   const landedGeneration = getWorld().generation;

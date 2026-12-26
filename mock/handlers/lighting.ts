@@ -33,6 +33,7 @@ import type { ShellState } from "../../src/shared/contracts/shell";
 import type { AppLight } from "../../src/shared/contracts/appLight";
 import { readStoredScenes, sceneLevel as levelOf, sceneSmoothing, toModeConfig } from "../../src/features/scenes/model/sceneLibrary";
 import { appRows, appsWorld, sayOfApps } from "../apps";
+import { switched } from "../brandLights";
 import { emitMockEvent } from "../events";
 import { isNotDriven } from "../../src/features/lights/model/lightState";
 import { forgetWhatItSays, isReachable, lightCounts, lightRows } from "../lights";
@@ -426,6 +427,10 @@ export function turnStripsOff(): void {
 /** `switch_saved` in `outputs/switch.rs`: written, the strips that came on connected, the others let go. */
 function switchSaved(choice: LightChoice): void {
   const before = stripsOf(getWorld().shellState as ShellState);
+  const lights = switched(choice);
+  if (lights) patchShellStateAsRust({ lights });
+  for (const id of Object.keys(choice)) if (!before.some((strip) => strip.id === id)) forgetWhatItSays(id);
+  if (lights && !Object.keys(choice).some((id) => id === "hue" || before.some((strip) => strip.id === id))) return;
   const next = switchLights(before, savedTargets(true), choice);
   patchShellStateAsRust({ ledStrips: next.strips, lastOutputTargets: next.targets });
   for (const strip of next.strips) {

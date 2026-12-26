@@ -12,7 +12,10 @@ pub(crate) mod commands;
 // The search and the roster use it. A look, a pairing and a report of a light come with the commands for them.
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]
 pub(crate) mod host;
+mod keys;
 pub(crate) mod list;
+pub(crate) mod pairing;
+pub(crate) mod reporting;
 mod roster;
 mod saved;
 pub(crate) mod search;
@@ -34,11 +37,13 @@ mod strip_length_tests;
 mod tests;
 
 pub use adding::{add_light, find_light_at, replace_light, start_light_search, stop_light_search};
-pub use commands::{blink_light, forget_light, retry_light, update_light};
+pub use commands::{blink_light, forget_light, get_light_brands, retry_light, update_light};
 pub use list::{
     count_lights, get_lights, note_changed, note_hue_health, note_lighting, note_saved,
     LightCounts, LightsState,
 };
+pub use pairing::{pair_light, stop_pairing};
+pub use reporting::report_light;
 pub(crate) use roster::{follow_rows, install, ports_listed, quit};
 pub(crate) use saved::{address, Device};
 pub(crate) use search::offers;

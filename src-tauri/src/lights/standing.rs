@@ -142,18 +142,22 @@ fn of_trouble(trouble: Trouble, on_a_cable: bool) -> Standing {
         }
         Trouble::NeedsPairing => Standing::blocked(LightReason::NeedsPairing),
         Trouble::Unsupported => Standing::blocked(LightReason::Unsupported),
-        Trouble::NeedsUser(step) => Standing::blocked(match step {
-            UserStep::PressButton => LightReason::PressButton,
-            UserStep::AllowLocalControl => LightReason::AllowLocalControl,
-            UserStep::UpdateFirmware => LightReason::UpdateFirmware,
-            UserStep::PowerCycle => LightReason::PowerCycle,
-            UserStep::Replug => LightReason::Replug,
-            UserStep::SetZoneCount => LightReason::SetZoneCount,
-            UserStep::SetUniverse => LightReason::SetUniverse,
-            // No brand that is offered says it, and its sentence comes with the first that does.
-            UserStep::MoveToWifi => LightReason::Unsupported,
-            UserStep::SwitchOffDynamicLighting => LightReason::SwitchOffDynamicLighting,
-        }),
+        Trouble::NeedsUser(step) => Standing::blocked(of_step(step)),
+    }
+}
+
+pub(super) fn of_step(step: UserStep) -> LightReason {
+    match step {
+        UserStep::PressButton => LightReason::PressButton,
+        UserStep::AllowLocalControl => LightReason::AllowLocalControl,
+        UserStep::UpdateFirmware => LightReason::UpdateFirmware,
+        UserStep::PowerCycle => LightReason::PowerCycle,
+        UserStep::Replug => LightReason::Replug,
+        UserStep::SetZoneCount => LightReason::SetZoneCount,
+        UserStep::SetUniverse => LightReason::SetUniverse,
+        // No brand that is offered says it, and its sentence comes with the first that does.
+        UserStep::MoveToWifi => LightReason::Unsupported,
+        UserStep::SwitchOffDynamicLighting => LightReason::SwitchOffDynamicLighting,
     }
 }
 

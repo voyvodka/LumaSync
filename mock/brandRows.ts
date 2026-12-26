@@ -4,6 +4,7 @@
  */
 import lightBrands from "../src/shared/contracts/lightBrands.json";
 import { LIGHT_BRAND, LIGHT_REASON, LIGHT_STATE, type LightBrand, type LightRow } from "../src/shared/contracts/lights";
+import { drivenRow, isOffered } from "./brandLights";
 import type { ShellState } from "../src/shared/contracts/shell";
 
 type Stored = Record<string, unknown>;
@@ -20,15 +21,14 @@ const OWN_KEYS: readonly string[] = Object.values(LIGHT_BRAND);
 const isKnown = (brand: string | null): brand is LightBrand => brand !== null && brand in lightBrands && !OWN_KEYS.includes(brand);
 
 /** `taken`: the ids the strips and Hue have. */
-export function brandRows(shellState: Partial<ShellState>, taken: readonly string[]): LightRow[] {
+export function brandRows(shellState: Partial<ShellState>, taken: readonly string[], runs = false): LightRow[] {
   const ids = new Set(taken);
   return storedRows(shellState).flatMap((stored) => {
     if (!isObject(stored) || typeof stored.id !== "string" || text(stored.id) === null || ids.has(stored.id)) return [];
     ids.add(stored.id);
     const brand = text(stored.brand);
     const known = isKnown(brand);
-    return [
-      {
+    const row: LightRow = {
         id: stored.id,
         brand: known ? brand : null,
         name: text(stored.name),
@@ -45,8 +45,9 @@ export function brandRows(shellState: Partial<ShellState>, taken: readonly strin
         deviceZones: null,
         afterOff: null,
         firmware: null,
-      },
-    ];
+        device: null,
+      };
+    return [isOffered(row.brand) ? drivenRow(stored, row, runs) : row];
   });
 }
 

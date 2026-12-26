@@ -404,6 +404,15 @@ impl Hosted {
         self.tells(change);
     }
 
+    pub(crate) fn notes_for_tests(&self, seconds: u64) {
+        self.notes(Duration::from_secs(seconds), Event::Pressed);
+    }
+
+    /// Its thread has ended.
+    pub(crate) fn is_gone(&self) {
+        self.ends(|report| report.clone());
+    }
+
     /// How often its thread was told anything.
     pub(crate) fn rings(&self) -> u64 {
         self.slot.rings()
@@ -441,10 +450,22 @@ impl Target {
 struct Running {
     hosted: Arc<Hosted>,
     target: Target,
+    identity: Option<String>,
     thread: JoinHandle<()>,
 }
 
 impl Running {
+    /// Whoever is called `identity` can be this light: another device can have its address by now. What it was
+    /// started as counts, since what answers its thread can be that other one.
+    fn may_be(&self, identity: Option<&str>) -> bool {
+        let own = self
+            .identity
+            .clone()
+            .or_else(|| self.hosted.report().met?.identity);
+        let pair = own.as_deref().zip(identity);
+        pair.is_none_or(|(own, identity)| own.eq_ignore_ascii_case(identity))
+    }
+
     fn drives(&self, target: &Target) -> bool {
         let moved_to = self.hosted.report().moved_to;
         let place = moved_to.as_ref().unwrap_or(&self.target.place);
@@ -462,8 +483,16 @@ pub(crate) struct Host {
     /// Lights that are out of the list and still being put back, by the id they had. Locked after
     /// `lights`.
     leaving: Mutex<Vec<(String, Running)>>,
-    /// The pairing under way: closed, it stops.
-    pairing: Mutex<Option<Arc<Slot>>>,
+    pairing: Mutex<Pairing>,
+}
+
+/// The pairing under way.
+#[derive(Default)]
+struct Pairing {
+    /// The number of the last that began or was stopped.
+    turn: u64,
+    /// Closed, it stops.
+    slot: Option<Arc<Slot>>,
 }
 
 impl Host {
@@ -503,7 +532,7 @@ impl Host {
         self.leaving.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn pairing(&self) -> MutexGuard<'_, Option<Arc<Slot>>> {
+    fn pairing(&self) -> MutexGuard<'_, Pairing> {
         self.pairing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -546,7 +575,7 @@ impl Host {
             })
             .collect();
         let hosted = Arc::new(Hosted::telling(Arc::clone(&self.changed)));
-        let id = spec.id.clone();
+        let (id, identity) = (spec.id.clone(), spec.identity.clone());
         let shown = Arc::clone(&hosted);
         let (time, ways) = (Arc::clone(&self.time), Arc::clone(&self.ways));
         let journal = Arc::clone(&self.journal);
@@ -564,6 +593,7 @@ impl Host {
         let running = Running {
             hosted: Arc::clone(&hosted),
             target,
+            identity,
             thread,
         };
         lights.insert(id, running);
