@@ -290,3 +290,18 @@ describe("a lamp of several zones and the ways back", () => {
     expect(seenOf()).toBe((await readRoom()).seen);
   });
 });
+
+describe("the lamps of a room at another size", () => {
+  const resize = async (corners: [number, number][], height = H) => change("room-1", [{ do: "size", corners, height }], { seen: (await readRoom()).seen });
+  const L: [number, number][] = [[0, 0], [W, 0], [W, 2.4], [3, 2.4], [3, D], [0, D]];
+
+  it("come out of a corner that is cut off, whole, and are said to have gone along; the others stay", async () => {
+    putRoom([...lamp("strip", [[2.6, 2.9, 1], [3.2, 2.9, 1], [3.8, 2.9, 1]]), ...lamp("tube", TUBE)], { structures: [], furniture: [] });
+    const before = zonesOf("tube");
+    const { room, along } = okOf(await resize(L));
+    expect(spotsOf("strip")).toEqual(near([[2.6, 2.4, 1], [3.2, 2.4, 1], [3.8, 2.4, 1]]));
+    expect(along).toEqual([(await named("TV strip")).id]);
+    expect(room.lamps.find(({ name }) => name === "TV strip")).toMatchObject({ at: [3.2, 2.4] });
+    expect(zonesOf("tube")).toEqual(before);
+  });
+});
