@@ -10,8 +10,9 @@ import { forgetPressedLight, useLitOnceReady } from "../useLitOnceReady";
 vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
-const bare = stripRow("noLeds", { id: "tv", layout: null });
+const bare = stripRow("ready", { id: "tv", layout: null, reason: "setZoneCount" });
 const laidOut = { ...bare, layout: LAYOUT };
+const opening = stripRow("connecting", { id: "tv", layout: null });
 const listed = (...rows: Parameters<typeof lightsNow>) => act(() => void lightsStore.ingest(lightsNow(...rows)));
 const added = () => act(() => lightAdded.emit({ id: "tv" }));
 const turnOn = vi.fn<() => void>();
@@ -24,14 +25,25 @@ beforeEach(() => {
   listed();
 });
 
-it("answers the press on a strip once its LEDs are set up, and once", () => {
+it("lights a new strip at once, before its LEDs are set up, and once", () => {
   mount();
   listed(bare);
   added();
-  expect(turnOn).not.toHaveBeenCalled();
+  expect(turnOn).toHaveBeenCalledTimes(1);
+  listed({ ...bare, name: "TV" });
   listed(laidOut);
   expect(turnOn).toHaveBeenCalledTimes(1);
-  listed({ ...laidOut, name: "TV" });
+});
+
+it.each([
+  ["with no layout yet", bare],
+  ["with the layout it was given meanwhile", laidOut],
+])("lights one that is still being opened as soon as it is there, %s", (_how, there) => {
+  mount();
+  listed(opening);
+  added();
+  expect(turnOn).not.toHaveBeenCalled();
+  listed(there);
   expect(turnOn).toHaveBeenCalledTimes(1);
 });
 
@@ -39,7 +51,6 @@ it("leaves a running mode, which the strip joins by itself", () => {
   mount(false);
   listed(bare);
   added();
-  listed(laidOut);
   expect(turnOn).not.toHaveBeenCalled();
 });
 
@@ -77,13 +88,16 @@ it("lights Hue once its area can be lit", () => {
   expect(turnOn).toHaveBeenCalledTimes(1);
 });
 
-it("does not light a Hue that comes back long after the press", () => {
+it.each([
+  ["Hue", "hue", hueRow("unreachable"), hueRow("ready")],
+  ["strip", "tv", opening, bare],
+])("does not light a %s that comes back long after the press", (_light, id, away, back) => {
   vi.useFakeTimers();
   mount();
-  listed(hueRow("unreachable"));
-  act(() => lightAdded.emit({ id: "hue" }));
+  listed(away);
+  act(() => lightAdded.emit({ id }));
   act(() => vi.advanceTimersByTime(60_000));
-  listed(hueRow("ready"));
+  listed(back);
   expect(turnOn).not.toHaveBeenCalled();
   vi.useRealTimers();
 });
@@ -91,10 +105,10 @@ it("does not light a Hue that comes back long after the press", () => {
 // The wish outlived it, and saving a layout weeks later lit the room.
 it("gives way to an Off by hand after the press", () => {
   const view = mount(false);
-  listed(bare);
+  listed(opening);
   added();
   view.rerender({ off: true, asked: 1 });
-  listed(laidOut);
+  listed(bare);
   expect(turnOn).not.toHaveBeenCalled();
 });
 

@@ -4,7 +4,7 @@
 // laptop panel got 164 LEDs whatever strip was on it. The numbers sit on the
 // canvas edges and read top, right, left, bottom.
 
-import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -20,8 +20,6 @@ import {
   type DisplayInfo,
   type DisplayOverlayCommandResult,
 } from "@/shared/contracts/display";
-import { lightAdded } from "@/features/lights/state/lightAdded";
-import { useLitOnceReady } from "@/features/setup/state/useLitOnceReady";
 import { displaySnapshot } from "@/test/displays";
 import { lightsNow, stripRow } from "@/test/lights";
 import { invokeFromCommands } from "@/test/mockCommands";
@@ -127,20 +125,6 @@ async function pickDisplay(user: ReturnType<typeof userEvent.setup>, name: RegEx
   // A pick is handed over once its tint lands, and the list then settles out.
   await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 }
-
-// "Light it" opened a question about LEDs, and nothing said that the light was still on its way.
-it("says that the strip lights once saved, to whoever came here to light it", async () => {
-  const other = stripRow("noLeds", { id: "other", address: "COM9" });
-  listed = lightsNow(PANEL, other);
-  renderHook(() => useLitOnceReady({ lightsOff: true, turnOn: () => {}, lastOutcome: null }));
-  await renderPage({ stripId: PANEL.id });
-  const line = () => screen.queryByText("calibration:page.totalStep.litOnceSaved");
-  expect(line()).toBeNull();
-  act(() => lightAdded.emit({ id: "other" }));
-  expect(line()).toBeNull();
-  act(() => lightAdded.emit({ id: PANEL.id }));
-  expect(line()).toBeInTheDocument();
-});
 
 describe("LED Setup opening", () => {
   // An empty display list read as "no displays", the monitor drew 16:9 and reshaped, and Test
