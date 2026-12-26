@@ -377,7 +377,8 @@ Linux passes no click on, so both keep theirs, and nothing of this runs.
   opened on the last picture of the other layout. A page that does not answer in a second, dead or still
   loading, leaves the window as "Open LumaSync" opens it.
 - *Nothing of a visit is saved.* Rust keeps the window's placement, a maximized one included, and puts it back
-  once it is hidden; the page goes back to its layout, its section and its errand. While the frame is lent
+  once it is hidden, without the fade Windows gives a closing window (`hide_page_before_a_move`): that is drawn
+  where the window has been moved to by then. The page goes back to its layout, its section and its errand. While the frame is lent
   (`lendFrame`), `persistWindowState` writes nothing. "Open LumaSync" then opens what the user had left.
 - *What would be lost keeps its window.* With LED Setup or a dialog open, a pairing, the colour order wizard or
   an edit of a Hue area under way (`useUnfinishedWork`), or the cursor in a field, the click brings the window as
