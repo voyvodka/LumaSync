@@ -1063,6 +1063,12 @@ light coming from another screen, "Close Stuck Windows", and a page that has not
 after its window came (`PAGE_SILENT`). A page that breaks ends it from its error boundary. The window goes first and
 the lights change after, since a change of the lights can wait on a slow bridge.
 
+"Test scenes" under Ambilight is that session again, with the app's own pictures in it (`model/pictures.ts`, drawn by
+`PictureApp`) for every light to follow: a colour on each edge, a wheel, a sunset, drifting fields, a film between black
+bars. The bar has them by name and goes three seconds after the last move. One only watches, so a quarter of an hour
+without a touch ends it and not a minute. "Test picture" beside a lamp offers the same ones, the last chosen first; Rust
+keeps which that was (`test_scene`), and another one is only drawn, with the lights as they run.
+
 **What is dragged is kept as it is let go, by Rust.** Each move goes to the worker's cell alone, over the room as it is
 saved (`set_on_screen_look`), at most one a frame and one on its way (`dragSender.ts`); the one with `keep` is written to
 the record of every part of the lamp. A record is needed for that, so the Hue page first saves the place of a light the room has

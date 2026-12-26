@@ -67,3 +67,28 @@ fn cpu_times() -> Option<CpuTimes> {
         &std::fs::read_to_string("/proc/self/stat").ok()?,
     )
 }
+
+/// From `/proc/stat` and `/proc/self/stat`, both in hundredths of a second.
+#[cfg(not(target_os = "windows"))]
+fn parse_proc(system: &str, own: &str) -> Option<CpuTimes> {
+    const TICKS: f64 = 100.0;
+    let ticks: Vec<f64> = system
+        .lines()
+        .find_map(|line| line.strip_prefix("cpu "))?
+        .split_whitespace()
+        // What guests took is in the first two already.
+        .take(8)
+        .map_while(|value| value.parse().ok())
+        .collect();
+    let total: f64 = ticks.iter().sum();
+    let idle = ticks.get(3)? + ticks.get(4)?;
+    // The name in brackets may hold spaces, and brackets.
+    let mut after_name = own.rsplit_once(')')?.1.split_whitespace().skip(11);
+    let mut next = || after_name.next()?.parse::<f64>().ok();
+    let own = next()? + next()?;
+    Some(CpuTimes {
+        busy: (total - idle) / TICKS,
+        total: total / TICKS,
+        own: own / TICKS,
+    })
+}

@@ -77,7 +77,7 @@ const shell: AddedCatalogue<typeof enShell> = {
       stopFailed: "{{targets}}: Stoppen fehlgeschlagen, das Licht ist noch an",
       stopFailedUsb: "{{targets}}: Stoppen fehlgeschlagen – Modus „Aus“ wählen, um den Streifen zu stoppen",
       onScreen: {
-        noLight: "Einstellen am Bildschirm geht nicht – kein Licht kann es zeigen",
+        noLight: "Kein Licht kann es zeigen – zuerst eines verbinden oder einschalten",
         noHue: "Einstellen am Bildschirm geht nicht – Hue leuchtet nicht",
         noRoom: "Einstellen am Bildschirm geht nicht – der gespeicherte Raum ist nicht lesbar",
         noDisplay: "Einstellen am Bildschirm geht nicht – kein Bildschirm ist verbunden",

@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State};
 
 use super::colours::ColourFeed;
 use super::exclusion;
-use super::scene::{self, SceneKind};
+use super::scene::{self, SceneKind, TestScene};
 use super::windows::{build_overlay, is_on_screen_window, next_overlay_label, reuse_on_display};
 use crate::commands::displays::{light_display_off_main, DisplayInfoPayload, DisplaySnapshot};
 use crate::commands::hue::hue_config::room_sampling_for;
@@ -44,6 +44,8 @@ const ON_SCREEN_CLOSE_FAILED: &str = "ON_SCREEN_CLOSE_FAILED";
 
 /// Nobody has picked, dragged or pressed a key for this long, and the session ends by itself.
 const UNTOUCHED: Duration = Duration::from_secs(60);
+/// The pictures are only watched.
+const UNTOUCHED_SCENES: Duration = Duration::from_secs(15 * 60);
 /// A page that has not asked for its session by then is a dead one, over the whole screen.
 const PAGE_SILENT: Duration = Duration::from_secs(10);
 /// The focus is nobody's for a moment while it goes from one window to the next.
@@ -90,6 +92,8 @@ pub enum Shown {
     },
     /// A flashing picture, to see how late the lights are.
     Delay,
+    /// The app's own pictures, to see what the lights make of them.
+    Scenes,
 }
 
 /// `OnScreenSession` in `src/shared/contracts/onScreen.ts`.
@@ -108,6 +112,8 @@ pub enum OnScreenSession {
         /// The lights are still on their way.
         starting: bool,
         content: Content,
+        /// Of the app's own pictures the one that was chosen last.
+        test_scene: TestScene,
         #[serde(flatten)]
         shown: Shown,
     },
@@ -134,6 +140,11 @@ pub enum OpenOnScreenPayload {
         lights: Vec<LightAreaAsk>,
     },
     Delay,
+    /// With none named, the one that was chosen last.
+    Scenes {
+        #[serde(default)]
+        scene: Option<TestScene>,
+    },
 }
 
 struct OpenSession {
@@ -172,7 +183,7 @@ pub(super) struct SceneTarget {
 }
 
 impl OpenSession {
-    fn wire(&self) -> OnScreenSession {
+    fn wire(&self, test_scene: TestScene) -> OnScreenSession {
         let mut shown = self.shown.clone();
         if let Shown::Area { picture, .. } = &mut shown {
             *picture = self.scene == Some(SceneKind::Colour);
@@ -181,6 +192,7 @@ impl OpenSession {
             display_id: self.display.id.clone(),
             starting: self.scene_starting,
             content: self.content,
+            test_scene,
             shown,
         }
     }
@@ -207,6 +219,8 @@ struct Inner {
     /// Where the open session has lights look, by channel, `None` for where they look by themselves. Over the
     /// saved room until the session is over.
     looks: BTreeMap<u8, Option<HueLookAt>>,
+    /// Kept from one session to the next.
+    test_scene: TestScene,
     /// How long the lights are held back while that is tried, for as long as the session.
     held_back: Option<u16>,
     /// Somebody waits for the lights to have them follow what is dragged, and reads the newest once they are free.
@@ -219,7 +233,7 @@ impl Inner {
             OnScreenSession::Closed {
                 ended_by: self.ended_by,
             },
-            OpenSession::wire,
+            |open| open.wire(self.test_scene),
         )
     }
 
@@ -355,7 +369,11 @@ impl OnScreenState {
             let left = PAGE_SILENT.saturating_sub(open.opened.elapsed());
             return Some((left, EndedBy::Failed));
         }
-        let left = UNTOUCHED.saturating_sub(open.touched.elapsed());
+        let limit = match open.shown {
+            Shown::Scenes => UNTOUCHED_SCENES,
+            Shown::Area { .. } | Shown::Delay => UNTOUCHED,
+        };
+        let left = limit.saturating_sub(open.touched.elapsed());
         Some((left, EndedBy::Untouched))
     }
 
@@ -389,6 +407,14 @@ impl OnScreenState {
         self.lock().looks.clone()
     }
 
+    /// `true` where the app's picture is on the screen already, and only draws another from now on.
+    pub(super) fn choose_test_scene(&self, scene: TestScene) -> bool {
+        let mut inner = self.lock();
+        inner.test_scene = scene;
+        let open = inner.open.as_ref();
+        open.is_some_and(|open| open.scene == Some(SceneKind::Colour))
+    }
+
     pub(super) fn hold_back(&self, delay_ms: u16) {
         self.lock().held_back = Some(delay_ms);
     }
@@ -417,7 +443,7 @@ impl OnScreenState {
     pub(super) fn area_id(&self) -> Option<String> {
         match &self.lock().open.as_ref()?.shown {
             Shown::Area { area_id, .. } => Some(area_id.clone()),
-            Shown::Delay => None,
+            Shown::Delay | Shown::Scenes => None,
         }
     }
 
@@ -543,6 +569,7 @@ impl OnScreenState {
     pub(super) fn set_scene(&self, press: u64, kind: SceneKind) -> SceneSet {
         let mut inner = self.lock();
         let pressed_since = inner.scene_start > press;
+        let test_scene = inner.test_scene;
         let Some(open) = inner.open.as_mut() else {
             return SceneSet::Closed;
         };
@@ -551,7 +578,7 @@ impl OnScreenState {
         }
         open.scene_starting = false;
         open.scene = Some(open.scene.filter(|_| pressed_since).unwrap_or(kind));
-        SceneSet::Playing(open.wire())
+        SceneSet::Playing(open.wire(test_scene))
     }
 
     // Every write of the gate happens under the session lock, so a show, a
@@ -579,7 +606,7 @@ impl OnScreenState {
     /// Also answers why an end came while it opened.
     fn commit(&self, open: OpenSession) -> (OnScreenSession, Option<EndedBy>) {
         let mut inner = self.lock();
-        let wire = open.wire();
+        let wire = open.wire(inner.test_scene);
         inner.open = Some(open);
         inner.opening = false;
         inner.ended_by = None;
@@ -812,6 +839,12 @@ pub async fn open_on_screen<R: Runtime>(
 ) -> Result<OnScreenResult, String> {
     let shown = match payload {
         OpenOnScreenPayload::Delay => Shown::Delay,
+        OpenOnScreenPayload::Scenes { scene } => {
+            if let Some(scene) = scene {
+                app.state::<OnScreenState>().choose_test_scene(scene);
+            }
+            Shown::Scenes
+        }
         OpenOnScreenPayload::Area {
             area_id,
             channel_id,
@@ -846,6 +879,7 @@ pub async fn open_on_screen<R: Runtime>(
     let kind = match &shown {
         Shown::Area { .. } => SceneKind::Screen,
         Shown::Delay => SceneKind::Delay,
+        Shown::Scenes => SceneKind::Colour,
     };
     let state = app.state::<OnScreenState>();
     let shown_already = state.reshow(&shown);

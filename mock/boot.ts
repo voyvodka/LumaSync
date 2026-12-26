@@ -29,6 +29,7 @@ import { MOCK_HAS_REAL_IPC } from "./runtime";
 import { playFilm } from "./film";
 import { installAppRules } from "./handlers/lighting";
 import { installLightsAnnouncer } from "./lights";
+import { sceneOnScreen } from "./handlers/onScreen";
 import { setOnThisTab } from "./onScreenTab";
 import { installLocalOutputsAnnouncer } from "./localOutputs";
 import { restoreWorld, setWorld } from "./state";
@@ -85,8 +86,9 @@ if (!MOCK_HAS_REAL_IPC) {
     return dispatch(command, args);
   });
   // A window over the screen exists only while something is set there, and has nothing to show otherwise.
-  if (label !== "main") void setOnThisTab(query.get("show") === "delay" ? "delay" : "area");
-  if (label.startsWith(ON_SCREEN_LABEL_PREFIX)) playFilm();
+  const show = query.get("show");
+  if (label !== "main") void setOnThisTab(show === "delay" || show === "scenes" ? show : "area");
+  if (label.startsWith(ON_SCREEN_LABEL_PREFIX)) playFilm(sceneOnScreen);
 }
 
 console.info(

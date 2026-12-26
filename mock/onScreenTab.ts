@@ -8,9 +8,9 @@ import { dispatch } from "./dispatch";
 import { patchShellStateAsRust } from "./handlers/shell";
 import { getWorld } from "./state";
 
-/** The first lamp of the area that is chosen, or the delay. */
+/** The first lamp of the area that is chosen, the delay, or a test scene. */
 export async function setOnThisTab(show: OpenOnScreenPayload["show"]): Promise<void> {
-  if (show === "delay") {
+  if (show !== "area") {
     await dispatch(ON_SCREEN_COMMANDS.OPEN, { payload: { show } });
     return;
   }
