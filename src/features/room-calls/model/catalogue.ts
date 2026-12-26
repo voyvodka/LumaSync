@@ -4,7 +4,7 @@ import { REMOVED_ROOMS_MAX } from "@/shared/contracts/roomCopies";
 import { ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
 import { CURTAIN_TONES, FLOOR_FINISHES, PICTURE_TONES, SCREEN_ASPECTS, SCREEN_STYLES_OF, WALL_COLORS } from "@/shared/contracts/roomMap";
 
-import { BEAM, BUILD_SIZES, COLUMN, COLUMN_SHAPES, coloursOf, fixedOf, leastByShapeOf, legColoursOf, legsOf, PIECE_KINDS, shapesOf, sizesOf, standsOf } from "./kinds";
+import { BEAM, BUILD_SIZES, COLUMN, COLUMN_SHAPES, coloursOf, fixedOf, heightsByLegsOf, leastByShapeOf, legColoursOf, legsOf, PIECE_KINDS, shapesOf, sizesOf, standsOf, usualByShapeOf } from "./kinds";
 import { HOUSE_LIGHT_WORDS, LAMP_WORDS } from "./lampWords";
 import { CHANGES_MAX, ROOM_CORNERS, THINGS_MAX } from "./limits";
 import { OPENING_KINDS, OPENING_SIZES } from "./openingSizes";
@@ -22,6 +22,10 @@ export interface CalledKind {
   legs_colours?: readonly string[];
   /** The least width and depth of each of its shapes, where they differ. */
   shapes_least?: Readonly<Record<string, readonly [number, number]>>;
+  /** What each of them comes in when nobody says a size. */
+  shapes_usual?: Readonly<Record<string, readonly [number, number]>>;
+  /** The least and the most height with these legs, where they set it. */
+  legs_heights?: Readonly<Record<string, readonly [number, number]>>;
   /** The sides that nothing sets. */
   fixed?: readonly string[];
 }
@@ -32,6 +36,7 @@ const sized = ({ usual, least, most }: { usual: Readonly<Size>; least: Readonly<
 export function catalogue() {
   const kinds = PIECE_KINDS.map((piece): CalledKind => {
     const [shapes, legs, legColours, least, fixed] = [shapesOf(piece), legsOf(piece), legColoursOf(piece), leastByShapeOf(piece), fixedOf(piece.kind)];
+    const [usual, heights] = [usualByShapeOf(piece), heightsByLegsOf(piece)];
     return {
       kind: piece.kind,
       name: piece.name,
@@ -42,7 +47,9 @@ export function catalogue() {
       ...(shapes && { shapes }),
       ...(legs && { legs }),
       ...(legColours && { legs_colours: legColours }),
+      ...(heights && { legs_heights: heights }),
       ...(least && { shapes_least: least }),
+      ...(usual && { shapes_usual: usual }),
       ...(fixed && { fixed }),
     };
   });

@@ -1,9 +1,9 @@
 // The library's pieces by one word each. Sizes, tones and what a piece can stand on are the library's own.
-import { DESK_MIN } from "@/features/room-view/model/deskPlan";
+import { DESK_MIN, DESK_START } from "@/features/room-view/model/deskPlan";
 import { autoVariant, COMPUTER_HEIGHT, CORNER_LEAST, type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
 import { isExtra, modelSize, standsOnTop } from "@/features/room-map/model/furnitureKinds";
 import { furnitureTile } from "@/features/room-map/model/paletteTiles";
-import { LEAST_TYPED_M } from "@/features/room-map/model/pieceSizing";
+import { LEAST_TYPED_M, LIFT_TOP_M } from "@/features/room-map/model/pieceSizing";
 import { ROOM_SIDE_MAX_M } from "@/features/room-map/model/roomResize";
 import { SIZE_UNITS, widthForDiagonal } from "@/features/room-map/model/screenSize";
 import {
@@ -11,6 +11,7 @@ import {
   DESK_LEG_TONES,
   DESK_LEGS,
   DESK_SHAPES,
+  type DeskShape,
   FURNITURE_CATALOGUE,
   type FurniturePlacement,
   type FurnitureType,
@@ -127,6 +128,18 @@ export const fixedOf = (kind: string): readonly Side[] | undefined => (kind === 
 
 /** The least a desk of each shape is made, along its back and away from it. */
 export const leastByShapeOf = ({ kind }: PieceKind): Readonly<Record<string, readonly [number, number]>> | undefined => (kind === "desk" ? DESK_MIN : undefined);
+
+/** What a new desk of each shape comes in when nobody says a size. */
+export const DESK_USUAL = Object.fromEntries(
+  Object.values(DESK_SHAPES).map((shape) => {
+    const { width, depth } = modelSize("table", "desk");
+    return [shape, [Math.max(width, DESK_START[shape][0]), Math.max(depth, DESK_START[shape][1])]] as const;
+  }),
+) as Readonly<Record<DeskShape, readonly [number, number]>>;
+export const usualByShapeOf = ({ kind }: PieceKind): Readonly<Record<string, readonly [number, number]>> | undefined => (kind === "desk" ? DESK_USUAL : undefined);
+
+/** Legs that reach only so low and so high, whatever the desk's own least and most are. */
+export const heightsByLegsOf = ({ kind }: PieceKind): Readonly<Record<string, readonly [number, number]>> | undefined => (kind === "desk" ? { [DESK_LEGS.LIFT]: LIFT_TOP_M } : undefined);
 
 export const COLUMN = "column";
 export const BEAM = "beam";

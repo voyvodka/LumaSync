@@ -6,7 +6,7 @@ import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/mode
 import { coveredHalf } from "@/features/room-map/model/pieceGeometry";
 import { LIFT_TOP_M } from "@/features/room-map/model/pieceSizing";
 import { screenDiagonal, widthForDiagonal } from "@/features/room-map/model/screenSize";
-import { coveredRects, DESK_MIN, DESK_START } from "@/features/room-view/model/deskPlan";
+import { coveredRects, DESK_MIN } from "@/features/room-view/model/deskPlan";
 import { baseOf, drawnTop, type FurnitureModel, modelTop, placedSurfaceTop } from "@/features/room-view/model/furnitureModel";
 import { turnedAbout } from "@/features/room-view/model/screenFrame";
 import {
@@ -31,7 +31,7 @@ import { clamp } from "@/shared/lib/math";
 import type { ChangeOf, ThingFields } from "./changes";
 import { middleOf, mm, turnOfPiece, upTo360 } from "./describe";
 import type { Hands } from "./hands";
-import { coloursOf, kindOf, legColoursOf, legsOf, type PieceKind, shapesOf, type Sizes, sizesOf, standsOf } from "./kinds";
+import { coloursOf, DESK_USUAL, kindOf, legColoursOf, legsOf, type PieceKind, shapesOf, type Sizes, sizesOf, standsOf } from "./kinds";
 import { needed } from "./shape";
 import { pieceId, type Thing, type ThingOf } from "./things";
 import { refuse, type Size } from "./wire";
@@ -178,7 +178,7 @@ export function putPiece(h: Hands, change: ChangeOf<"put">, kind: PieceKind): vo
   const asked = sized(change.size, sizes);
   const shape = known(change.shape, shapesOf(kind));
   const deskShape = kind.kind === "desk" ? ((shape ?? DESK_SHAPES.STRAIGHT) as DeskShape) : undefined;
-  const [width, depth] = asked ?? (deskShape ? sizes.usual.map((side, i) => Math.max(side, DESK_START[deskShape][i] ?? 0)) : sizes.usual);
+  const [width, depth] = asked ?? (deskShape ? DESK_USUAL[deskShape] : sizes.usual);
   if (deskShape && (width! < DESK_MIN[deskShape][0] - SAME_M || depth! < DESK_MIN[deskShape][1] - SAME_M)) refuse("does_not_fit");
   const rotation = upTo360((change.turn ?? 0) + backTurn(kind.type));
   let item: FurniturePlacement = {
