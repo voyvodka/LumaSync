@@ -281,6 +281,8 @@ describe("RoomView3D", () => {
 
   // Built in one go, a large room held the whole page: a press on another one waited for it.
   it("builds a room in slices, and lets go of it when the page is left meanwhile", async () => {
+    // Between two slices the page's turn comes by this test's clock.
+    vi.stubGlobal("scheduler", { postTask: async (run: () => void) => void setTimeout(run) });
     const clock = performance.now.bind(performance);
     let late = 0;
     vi.spyOn(performance, "now").mockImplementation(() => clock() + (late += 5));
@@ -302,6 +304,7 @@ describe("RoomView3D", () => {
     expect(builds.scene).not.toBeNull();
     expect(onFail).not.toHaveBeenCalled();
     again.unmount();
+    vi.unstubAllGlobals();
   });
 
   it("keeps its renderer when the room map changes", () => {
