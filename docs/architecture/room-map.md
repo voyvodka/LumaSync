@@ -1296,8 +1296,10 @@ the real light all ask: what is sent has both in it, so its strongest part is th
 is sent black is out, as with its light off, whatever the mode's level is; the one real light of a lamp has the mean of
 its zones. The zones fade in, go out and stay as the strips do. A lamp the frame has nothing for, or one never
 matched to a channel, is as the mode has it, and so are all of them while the stream has no colours yet and a frame
-says so by having none. A run with no strip sends no frames (`set_layout` in `room_feed.rs`), so a room of Hue lamps alone
-keeps the mode's colours.
+says so by having none. A run on Hue alone has the same feed with no LED in it, at the same beat. It is on before the
+stream is (`set_layout` in `room_feed.rs`), since the worker's next frame is all that tells of a stream that comes up.
+A frame of it is 16 bytes and three for each zone, 76 for 20 of them, where a strip of 164 LEDs has 508. A run on
+neither has no frame: a light of another brand is in none.
 
 *A computer that draws it too slowly gets less.* One picture 15 times a second leaves the page's own frames
 on time however long each takes, so the watch above does not see it. The room asks the GPU for a fence after

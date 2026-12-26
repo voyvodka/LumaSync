@@ -53,6 +53,13 @@ describe("the strips' own colours", () => {
     vi.advanceTimersByTime(ROOM_FRAME_MS);
     const { lamps } = readRoomLights(frames[0]!, layout)!;
     expect(lamps.get(5)).not.toEqual(lamps.get(2));
+
+    // With no strip in the run the lamps play on by themselves.
+    run({ kind: "ambilight", targets: ["hue"] });
+    const alone = open().layout;
+    expect(alone).toMatchObject({ strips: [], lamps: [5, 2] });
+    vi.advanceTimersByTime(ROOM_FRAME_MS);
+    expect(readRoomLights(frames[frames.length - 1]!, alone)!.lamps.size).toBe(2);
   });
 
   it("plays 5 a second for a slow computer", () => {

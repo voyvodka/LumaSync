@@ -1,6 +1,6 @@
 /**
  * The lights' own colours for the 3D room, played as Rust would send them: on the subscriber's channel, at
- * the pace it asked for, for every strip the running mode drives, and a frame that repeats the last one not
+ * the pace it asked for, for every strip and lamp the running mode drives, and a frame that repeats the last one not
  * at all. A film that moves under Ambilight, the effect's own colours running along each strip, the colour
  * of Solid once.
  *
@@ -108,7 +108,7 @@ export function roomColours(seconds: number): { leds: Rgb[]; lamps: Rgb[] } {
 function send(): void {
   if (!feed || isOff()) return;
   const now = layoutNow();
-  if (now.strips.length === 0) return;
+  if (now.strips.length + now.lamps.length === 0) return;
   const { leds, lamps } = roomColours(isStill ? 0 : performance.now() / 1000);
   const key = `${now.layoutRevision}:${leds.join()}:${lamps.join()}`;
   if (key === lastSent) return;

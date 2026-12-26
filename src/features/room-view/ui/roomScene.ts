@@ -1,6 +1,6 @@
 // The 3D room's scene, built from the room map. Everything here runs only while the view is on
-// screen and is torn down with it (`disposeScene`). The strips can show their own colours (`setLive`);
-// the lamps' are placeholders until they do too.
+// screen and is torn down with it (`disposeScene`). The strips and the lamps can show their own
+// colours (`setLive`).
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { lampColour } from "../model/lampColours";
