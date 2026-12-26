@@ -734,6 +734,12 @@ setup, turn on), with one page for strips and another for the bridge; the first 
   looks on is lit without a press, after 1.5 s in which no second one came. One that was there already waits for a press.
 - *A light that can never say that it is lit* (`confirmed: false`) blinks, and the user is asked once whether it lit up.
   "No" takes it out of the list and brings back what was typed.
+- *A device with several lights asks once which of them* (`LightParts`): all are meant, one press lights them one after
+  another, and what did not open stays there with why. Two of one name are numbered, since a light can only blink once it
+  is in the list.
+- *A light of another brand stays in the list once it is lit* (`LitRow`), with the way to its place in the room, so three
+  bulbs can be added one after another. A strip leaves for LED Setup, which it needs before anything else. At the first
+  start the page then waits for "Done".
 - *"Light it" on a strip without a layout opens LED Setup*, and the lights come on once that is saved
   (`useLitOnceReady`), unless a mode runs, which the strip joins by itself. The first card there says so.
 - *A Hue Bridge leads to its rooms* on the same page, and to what was guessed about the one that is lit
@@ -747,8 +753,8 @@ and what an Off does to it where it has something to go back to. What only its b
 - *One word and one thing to do.* A trouble has its button in place of "Blink": try again, take it back from another app,
   connect it anew, or see what its maker's app has to allow. The last two are the steps of the page that adds a light.
 - *"Needs permission"* is said wherever something else has to let us in: the maker's app, or this computer with its firewall,
-  its keychain or a port's rights. The line under the word says which. The tray's menu, which has one line and no such page, keeps to "not connected" and
-  "could not open".
+  its keychain or a port's rights. The line under the word says which. The tray's menu, which has one line and no such
+  page, keeps to "not connected" and "could not open".
 - *A report is the user's to send.* The page shows the text that Rust made, and copies it or opens it in a new issue.
 - *A forgotten light is spoken of by its name for the half minute in which it is put back.* Nothing says how that ended, so
   the line says what to do if it did not.

@@ -62,8 +62,19 @@ describe("lightViewOf", () => {
       const isStrip = brand !== "govee";
       expect(needsLeds(row), brand).toBe(isStrip);
       expect(lightViewOf(row), brand).toBe(isStrip ? LIGHT_VIEW.oneColour : LIGHT_VIEW.lit);
-      expect(leadsOn({ ...row, tone: "lit" }), brand).toBe(isStrip);
+      expect(leadsOn({ ...row, ...lightViewOf(row) }), brand).toBe(isStrip);
     }
+  });
+
+  it("has one colour for a light of another brand until it has a place, and leads there", () => {
+    const device = { model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed: true } as const;
+    const lit = brandRow("lit", { device: { ...device, counts: [] } });
+    expect(lightViewOf(lit)).toBe(LIGHT_VIEW.oneColour);
+    expect(leadsOn({ ...lit, ...lightViewOf(lit) })).toBe(true);
+    expect(lightViewOf({ ...lit, device: { ...device, counts: [], sides: [{ side: "top" }] } })).toBe(LIGHT_VIEW.lit);
+    // Off, it takes none at all.
+    const off = brandRow("off", { device: { ...device, counts: [] }, on: false });
+    expect(leadsOn({ ...off, ...lightViewOf(off) })).toBe(false);
   });
 
   it("has a word of its own for every way a light can be", () => {

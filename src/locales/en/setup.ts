@@ -48,8 +48,18 @@ export default {
     hint: "WLED shows its address on its Info page, the Hue app in the settings of the Hue Bridge.",
     nobody: "No light answers at this address. Is it on, and on this network?",
   },
+  parts: {
+    title: "Which should light up?",
+    nameless: "Light",
+    light_one: "Light {{count}} part",
+    light_other: "Light {{count}} parts",
+  },
+  added: {
+    oneColour: "Lit · one colour",
+  },
   brands: {
     title: "Which brand?",
+    which: "Which one is {{name}}?",
     usb: "USB strip",
   },
   wish: {

@@ -51,8 +51,18 @@ const setup: AddedCatalogue<typeof enSetup> = {
     hint: "WLED affiche son adresse sur sa page Info, l’app Hue dans les réglages du Hue Bridge.",
     nobody: "Aucune lumière ne répond à cette adresse. Est-elle allumée et sur ce réseau ?",
   },
+  parts: {
+    title: "Lesquelles allumer ?",
+    nameless: "Lumière",
+    light_one: "Allumer {{count}} élément",
+    light_other: "Allumer {{count}} éléments",
+  },
+  added: {
+    oneColour: "Allumée · une couleur",
+  },
   brands: {
     title: "Quelle marque ?",
+    which: "Lequel est {{name}} ?",
     usb: "Ruban USB",
   },
   wish: {

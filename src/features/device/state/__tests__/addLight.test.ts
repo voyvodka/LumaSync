@@ -63,7 +63,7 @@ describe("adding what was found", () => {
   });
 
   it.each([
-    [answer<AddLightStatusCode>("LIGHT_HAS_PARTS", lightsNow(desk)), { kind: "parts" }],
+    [answer<AddLightStatusCode>("LIGHT_HAS_PARTS", lightsNow(desk)), { kind: "parts", parts: [] }],
     [answer<AddLightStatusCode>("LIGHT_NOT_OPENED", lightsNow(desk), { reason: "needsPairing" }), { kind: "needs", what: "pairing", foundId: "usb:COM4" }],
     [answer<AddLightStatusCode>("LIGHT_NOT_OPENED", lightsNow(desk), { reason: "allowLocalControl" }), { kind: "needs", what: "permission", foundId: "usb:COM4" }],
     [{ ...answer<AddLightStatusCode>("LIGHT_NEEDS_SETTING", lightsNow(desk)), status: { code: "LIGHT_NEEDS_SETTING", message: "", details: "zones" } } as const, { kind: "needs", what: "zones", foundId: "usb:COM4" }],

@@ -30,9 +30,9 @@ export interface LightAdding {
   stayHere: () => void;
 }
 
-/** Adding, for a page as a whole: two at once would open two ports for one press each. `onDone` opens the light it
- *  came to. */
-export function useLightAdding(onDone: (id: LightId) => void): LightAdding {
+/** Adding, for a page as a whole: two at once would open two ports for one press each. `onDone` hears the light it came to, and
+ *  whether that was one already. */
+export function useLightAdding(onDone: (id: LightId, wasThere?: boolean) => void): LightAdding {
   const [working, setWorking] = useState<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [problems, setProblems] = useState<LightAdding["problems"]>({});
@@ -62,7 +62,7 @@ export function useLightAdding(onDone: (id: LightId) => void): LightAdding {
       setWorking(null);
       setProblems((current) => ({ ...current, [row]: outcome.kind === "problem" ? outcome.problem : undefined }));
       const isSeen = outcome.kind === "opened" || (outcome.kind === "added" && !outcome.unsure);
-      if (!left.current && isSeen) onDone(outcome.id);
+      if (!left.current && isSeen) onDone(outcome.id, outcome.kind === "opened");
       return outcome;
     },
     [onDone],

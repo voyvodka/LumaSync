@@ -51,8 +51,18 @@ const setup: Catalogue<typeof enSetup> = {
     hint: "WLED adresini Info sayfasında gösterir, Hue uygulaması Hue Bridge'in ayarlarında.",
     nobody: "Bu adreste yanıt veren ışık yok. Açık ve bu ağda mı?",
   },
+  parts: {
+    title: "Hangileri yansın?",
+    nameless: "Işık",
+    light_one: "{{count}} parçayı yak",
+    light_other: "{{count}} parçayı yak",
+  },
+  added: {
+    oneColour: "Yanıyor · tek renk",
+  },
   brands: {
     title: "Hangi marka?",
+    which: "{{name}} hangisi?",
     usb: "USB şerit",
   },
   wish: {

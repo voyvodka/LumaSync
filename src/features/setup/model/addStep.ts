@@ -34,6 +34,8 @@ export type Step =
   | { at: "pair"; foundId: string; name: string; said?: Said }
   /** Its maker's app has to let us in first. */
   | { at: "permit"; foundId: string; name: string; brand: LightBrand; said?: Said }
+  /** The lights of one device that has several, by their `foundId`. */
+  | { at: "parts"; parts: readonly string[] }
   | DetailsStep
   | SeenStep;
 
@@ -58,7 +60,7 @@ export interface SeenStep {
 
 export const LIST: Step = { at: "list" };
 /** The steps a search goes on beside. */
-export const SEARCHES: readonly Step["at"][] = ["list", "notInList", "brands", "brand", "pair", "permit", "details", "seen"];
+export const SEARCHES: readonly Step["at"][] = ["list", "notInList", "brands", "brand", "pair", "permit", "parts", "details", "seen"];
 /** The steps the page is not taken from under. */
 export const HELD: readonly Step["at"][] = ["bridge", "rooms", "lit", "pair", "seen"];
 /** No light is at a typed address. */

@@ -50,10 +50,10 @@ const found = (...lights: FoundLight[]) => {
 };
 const says = <T extends string>(code: T, details: string | null = null) => ({ status: { code, message: "", details }, snapshot: now() });
 
-function Page() {
+function Page(props: Partial<Parameters<typeof AddLight>[0]>) {
   const adding = useLightAdding(onDone);
   const hue = hueState({ ...noBridge, credentials: null, bridges: [], discover });
-  return <AddLight isActive title="Add" hue={hue} adding={adding} onOpenHue={() => {}} onHueDone={() => {}} />;
+  return <AddLight isActive title="Add" hue={hue} adding={adding} onOpenHue={() => {}} onDone={() => {}} {...props} />;
 }
 async function open(...lights: FoundLight[]) {
   there = { found: [], lights: [] };
@@ -124,7 +124,7 @@ describe("a brand that is not in the list", () => {
     found(GOVEE, { ...GOVEE, foundId: "govee:2", address: "10.0.0.9" });
     await wait(2_000);
     expect(api.addLight).toHaveBeenCalledExactlyOnceWith("govee:2", undefined, { brand: "govee" });
-    expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
+    expect(onDone).toHaveBeenCalledExactlyOnceWith("new", false);
     expect(step()).toBe("list");
   });
 
@@ -166,7 +166,7 @@ it("shows what to allow where a light lets nobody in, and lights it on the next 
   expect(screen.getByTestId("step")).toHaveTextContent("setup:wish.inWiz");
   await wait(1_000);
   await click("permit-try");
-  expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
+  expect(onDone).toHaveBeenCalledExactlyOnceWith("new", false);
 });
 
 describe("a light with a button", () => {
@@ -184,7 +184,7 @@ describe("a light with a button", () => {
     expect(api.addLight).not.toHaveBeenCalled();
     await press("LIGHT_PAIRED");
     expect(api.addLight).toHaveBeenCalledExactlyOnceWith("nanoleaf:1");
-    expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
+    expect(onDone).toHaveBeenCalledExactlyOnceWith("new", false);
     expect(api.stopPairing).not.toHaveBeenCalled();
   });
 
@@ -244,5 +244,97 @@ describe("a light that never answers", () => {
     await click("seen-yes");
     expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
     expect(api.forgetLight).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a device with several lights", () => {
+  const RIG = foundWled("", { foundId: "openrgb:1", brands: ["openrgb"], deviceName: null });
+  const part = (at: number, name: string, patch: Partial<FoundLight> = {}) => foundWled("", { ...RIG, foundId: `openrgb:1#${at}`, deviceName: name, part: at, ...patch });
+  const PARTS = [part(0, "RAM"), part(1, "RAM"), part(2, "Keyboard")];
+
+  beforeEach(() => {
+    api.addLight.mockImplementation(async (foundId) => {
+      if (foundId === RIG.foundId) {
+        there = { ...there, found: PARTS };
+        return { ...says("LIGHT_HAS_PARTS"), lightId: null, reason: null };
+      }
+      if (foundId === "openrgb:1#1") return { ...says("LIGHT_NOT_OPENED"), lightId: null, reason: "noAnswer" };
+      const id = `light-${foundId.slice(-1)}`;
+      there = {
+        found: there.found.map((each) => (each.foundId === foundId ? { ...each, lightId: id } : each)),
+        lights: [...there.lights, brandRow("lit", { id, name: id, brand: "openrgb", on: true, device: device(true) })],
+      };
+      return { ...says("LIGHT_ADDED"), lightId: id, reason: null };
+    });
+  });
+
+  it("asks once which of them, all of them meant, and lights those one after another", async () => {
+    await open(RIG);
+    await pressRow("openrgb:1");
+    await wait(1_000);
+    expect(step()).toBe("parts");
+    expect(screen.getAllByRole("switch").map((each) => each.getAttribute("aria-label"))).toEqual(["RAM 1", "RAM 2", "Keyboard"]);
+    fireEvent.click(screen.getByRole("switch", { name: "RAM 2" }));
+    await click("parts-light");
+    expect(api.addLight.mock.calls.slice(1)).toEqual([["openrgb:1#0"], ["openrgb:1#2"]]);
+    expect(step()).toBe("list");
+    // The one that was left out can still be lit.
+    expect(screen.getAllByTestId("found-row").map(({ dataset }) => dataset.row)).toEqual(["openrgb:1#1"]);
+    expect(screen.getAllByTestId("lit-row").map(({ dataset }) => dataset.light)).toEqual(["light-0", "light-2"]);
+  });
+
+  it("stays on the one that did not open, and says why", async () => {
+    await open(RIG);
+    await pressRow("openrgb:1");
+    await wait(1_000);
+    await click("parts-light");
+    expect(step()).toBe("parts");
+    expect(screen.getAllByTestId("light-part")).toHaveLength(1);
+    expect(screen.getByTestId("light-part")).toHaveTextContent("lights:state.unreachable");
+  });
+
+  it("wants the number of LEDs of a part that is meant and does not know it", async () => {
+    PARTS[2] = part(2, "Header", { needs: "zones" });
+    await open(RIG);
+    await pressRow("openrgb:1");
+    await wait(1_000);
+    fireEvent.click(screen.getByRole("switch", { name: "RAM 2" }));
+    await click("parts-light");
+    expect(api.addLight).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("part-count")).toBeInvalid();
+    fireEvent.change(screen.getByTestId("part-count"), { target: { value: "60" } });
+    await click("parts-light");
+    expect(api.addLight.mock.calls.slice(1)).toEqual([["openrgb:1#0"], ["openrgb:1#2", undefined, { settings: { zones: 60 } }]]);
+  });
+});
+
+describe("a light that was just added", () => {
+  it("stays in the list, with the way to its place, while the next is added", async () => {
+    const onShowPlace = vi.fn<() => void>();
+    there = { found: [], lights: [] };
+    found(GOVEE, PANELS);
+    render(<Page onShowPlace={onShowPlace} />);
+    await act(async () => {});
+    await pressRow("govee:1");
+    expect(screen.getByTestId("lit-row")).toHaveTextContent("setup:added.oneColour");
+    expect(screen.getAllByTestId("found-row").length).toBeGreaterThan(0);
+    await click("lit-show-place");
+    expect(onShowPlace).toHaveBeenCalledOnce();
+    // Forgotten elsewhere, it is no row here.
+    there = { ...there, lights: [] };
+    act(() => void lightsStore.ingest(now()));
+    expect(screen.queryByTestId("lit-row")).toBeNull();
+  });
+
+  it("holds the first start until the user is done with the list", async () => {
+    const onInHand = vi.fn<(inHand: boolean) => void>();
+    there = { found: [], lights: [] };
+    found(GOVEE);
+    render(<Page isStart onInHand={onInHand} />);
+    await act(async () => {});
+    expect(screen.queryByTestId("add-light-done")).toBeNull();
+    await pressRow("govee:1");
+    expect(onInHand).toHaveBeenLastCalledWith(true);
+    expect(screen.getByTestId("add-light-done")).toBeInTheDocument();
   });
 });

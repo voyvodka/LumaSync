@@ -42,7 +42,8 @@ export function SetupPage({ onInHand }: SetupPageProps) {
         adding={adding}
         onOpenHue={() => void goToSection(SECTION_IDS.DEVICES, "hue")}
         // Lights takes the place of the list, there being a light.
-        onHueDone={() => onInHand(false)}
+        onDone={() => onInHand(false)}
+        onShowPlace={() => void goToSection(SECTION_IDS.ROOM_MAP)}
         onOpenRoom={() => void goToSection(SECTION_IDS.ROOM_MAP)}
         onInHand={onInHand}
       />

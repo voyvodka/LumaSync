@@ -45,7 +45,7 @@ import { AddLight } from "../AddLight";
 const SALON = { id: "bridge-9", name: "Salon", ip: "10.0.0.2" };
 const onDone = vi.fn<(id: string) => void>();
 const onOpenHue = vi.fn<() => void>();
-const onHueDone = vi.fn<() => void>();
+const onSettled = vi.fn<() => void>();
 const discover = vi.fn<UseHueOnboardingResult["discover"]>();
 const pair = vi.fn<UseHueOnboardingResult["pair"]>();
 const selectBridge = vi.fn<UseHueOnboardingResult["selectBridge"]>();
@@ -61,7 +61,7 @@ const without = (overrides: Partial<UseHueOnboardingResult> = {}) => hueState({ 
 
 function Page(props: Props) {
   const adding = useLightAdding(onDone);
-  return <AddLight isActive title="Add" hue={without()} adding={adding} onOpenHue={onOpenHue} onHueDone={onHueDone} {...props} />;
+  return <AddLight isActive title="Add" hue={without()} adding={adding} onOpenHue={onOpenHue} onDone={onSettled} {...props} />;
 }
 
 async function renderPage(found: FoundLight[] = [], lights: LightRow[] = [], props: Props = {}) {
@@ -100,7 +100,7 @@ describe("the list", () => {
     expect(press("usb:COM4")).toHaveAccessibleDescription("CH340 · COM4");
     work.addFound.mockResolvedValue({ kind: "added", id: "strip-2" });
     fireEvent.click(press("usb:COM4"));
-    await waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith("strip-2"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledExactlyOnceWith("strip-2", false));
     expect(work.addFound).toHaveBeenCalledExactlyOnceWith("usb:COM4");
   });
 

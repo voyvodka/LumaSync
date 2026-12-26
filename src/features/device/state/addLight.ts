@@ -46,8 +46,8 @@ export type AddOutcome =
   | { kind: "added"; id: LightId; unsure?: true }
   | { kind: "opened"; id: LightId }
   | { kind: "needs"; what: AddNeed; foundId: string }
-  /** It has several lights, which stand in the list in its place now. */
-  | { kind: "parts" }
+  /** It has several lights, which stand in the list in its place now: `parts`, by their `foundId`. */
+  | { kind: "parts"; parts: readonly string[] }
   | { kind: "problem"; problem: AddProblem }
   | { kind: "asked" };
 
@@ -71,9 +71,12 @@ function problemOf(code: AddLightStatusCode | ReplaceLightStatusCode | FindLight
 
 const NEEDS: readonly string[] = ["zones", "universe", "brand"] satisfies AddNeed[];
 
-function refused(result: LightDeviceResult<AddLightStatusCode | ReplaceLightStatusCode>, foundId: string): AddOutcome {
+function refused(result: LightDeviceResult<AddLightStatusCode | ReplaceLightStatusCode>, foundId: string, before: readonly FoundLight[]): AddOutcome {
   const { status, reason } = result;
-  if (status.code === ADD_LIGHT_STATUS.HAS_PARTS) return { kind: "parts" };
+  if (status.code === ADD_LIGHT_STATUS.HAS_PARTS) {
+    const isNew = (each: FoundLight) => each.part !== null && before.every((other) => other.foundId !== each.foundId);
+    return { kind: "parts", parts: result.snapshot.found.filter(isNew).map((each) => each.foundId) };
+  }
   if (status.code === ADD_LIGHT_STATUS.NEEDS_SETTING && NEEDS.includes(status.details ?? "")) {
     return { kind: "needs", what: status.details as AddNeed, foundId };
   }
@@ -95,6 +98,7 @@ function refused(result: LightDeviceResult<AddLightStatusCode | ReplaceLightStat
 }
 
 const rows = (): readonly LightRow[] => lightsStore.store.get().snapshot?.lights ?? [];
+const foundNow = (): readonly FoundLight[] => lightsStore.store.get().snapshot?.found ?? [];
 /** A controller that says nothing is taken for Adalight, which most ready-made ones run and which cannot answer. */
 const saidNothing = ({ firmware, brand }: LightRow) => firmware === null && brand === LIGHT_BRAND.ADALIGHT;
 
@@ -119,10 +123,11 @@ async function told(what: string, attempt: () => Promise<AddOutcome>): Promise<A
 export function addFound(...device: Parameters<typeof addFoundLight>): Promise<AddOutcome> {
   return told("adding the light", async () => {
     const before = rows();
+    const there = foundNow();
     const result = await addFoundLight(...device);
     const id = result.lightId;
     if (result.status.code === ADD_LIGHT_STATUS.ALREADY_ADDED && id !== null) return { kind: "opened", id };
-    if (result.status.code !== ADD_LIGHT_STATUS.ADDED || id === null) return refused(result, device[0]);
+    if (result.status.code !== ADD_LIGHT_STATUS.ADDED || id === null) return refused(result, device[0], there);
     const light = result.snapshot.lights.find((row) => row.id === id);
     const port = light ? portOf(light) : null;
     if (light && port !== null) {
@@ -141,8 +146,9 @@ export function moveOnto(...given: Parameters<typeof replaceLightDevice>): Promi
     const before = rows();
     const old = before.find((row) => row.id === id);
     const first = old?.brand === null && !(await hasFirmware(id));
+    const there = foundNow();
     const result = await replaceLightDevice(...given);
-    if (result.status.code !== REPLACE_LIGHT_STATUS.REPLACED) return refused(result, given[1]);
+    if (result.status.code !== REPLACE_LIGHT_STATUS.REPLACED) return refused(result, given[1], there);
     const now = result.snapshot.lights.find((row) => row.id === id);
     const port = now ? portOf(now) : null;
     if (now && port !== null) {

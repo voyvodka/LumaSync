@@ -9,7 +9,8 @@ import type { DevicePort } from "@/features/device/types";
 import { useSerialPorts } from "@/features/device/useSerialPorts";
 import { sameBridgeId } from "@/features/hue/model/bridgeIdentity";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
-import { portOf } from "@/features/lights/model/stripRows";
+import { needsPlace } from "@/features/lights/model/lightState";
+import { isStripRow, portOf } from "@/features/lights/model/stripRows";
 import { sameRows, useFoundLights, useLightRows } from "@/features/lights/state/lightsStore";
 import type { UsbBoard } from "@/shared/contracts/device";
 import { HUE_CREDENTIAL_STATUS, HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
@@ -50,6 +51,8 @@ import { FoundRowItem } from "./FoundRowItem";
 import { HueLit } from "./HueLit";
 import { HueRooms } from "./HueRooms";
 import { LightDetails } from "./LightDetails";
+import { LightParts, type PartRow } from "./LightParts";
+import { LitRow } from "./LitRow";
 import { NotInList } from "./NotInList";
 import { PairLight } from "./PairLight";
 import { PermitLight } from "./PermitLight";
@@ -70,9 +73,11 @@ interface AddLightProps {
   onCancel?: () => void;
   /** The bridge is paired already and has its area: its page is next. */
   onOpenHue: () => void;
-  /** A Hue room is lit, and what was guessed about it is settled. */
-  onHueDone: () => void;
+  /** What was lit here is settled, and the page has nothing left to ask. */
+  onDone: () => void;
   onOpenRoom?: () => void;
+  /** To the room, for the place of a light that was just added. */
+  onShowPlace?: () => void;
   /** A step is on that the page may not be taken from under. */
   onInHand?: (inHand: boolean) => void;
   /** Said under the heading. */
@@ -97,8 +102,9 @@ export function AddLight({
   into,
   onCancel,
   onOpenHue,
-  onHueDone,
+  onDone,
   onOpenRoom,
+  onShowPlace,
   onInHand,
   children,
 }: AddLightProps) {
@@ -108,6 +114,9 @@ export function AddLight({
   const found = useFoundLights();
   const { ports } = useSerialPorts();
   const [step, setStep] = useState<Step>(LIST);
+  // They stay in the list with the way to their place, so several can be added one after another.
+  const [added, setAdded] = useState<readonly LightId[]>([]);
+  const lit = added.flatMap((id) => lights.find((light) => light.id === id && !isStripRow(light)) ?? []);
   const isAdding = into === undefined;
   const receiver = isAdding ? undefined : lights.find(({ id }) => id === into);
   const brands = useLightBrands(isActive && isAdding);
@@ -120,6 +129,7 @@ export function AddLight({
     asksFirst: (each) => givesWay(each, lights, into) !== null,
     // Behind a press, so Philips' server may be asked too.
     askForBridges: () => void hue.discover(),
+    onLit: (id) => setAdded((was) => (was.includes(id) ? was : [...was, id])),
   });
 
   const heldBridgeId = hue.credentials === null ? null : hue.selectedBridgeId;
@@ -157,7 +167,8 @@ export function AddLight({
     if (!isActive) leaveRooms();
   }, [isActive, leaveRooms]);
 
-  const inHand = HELD.includes(step.at) || adding.busy !== null;
+  // At the first start the page goes once there is a light, and one more is to be added from here.
+  const inHand = HELD.includes(step.at) || adding.busy !== null || (isStart && lit.length > 0);
   useEffect(() => onInHand?.(inHand), [inHand, onInHand]);
 
   // The button that was pressed went with the step before, and focus with it.
@@ -227,7 +238,10 @@ export function AddLight({
     return goesOff(into, () => take(row));
   };
 
-  const next = rows.length === 1 && !isAdding ? rows[0]!.key : nextRow(rows, now, (key) => adding.problems[key] !== undefined);
+  const hasFailed = rows.some(({ key }) => adding.problems[key] !== undefined);
+  /** One amber button: the place of the last one that was lit, before the next light. */
+  const unplaced = onShowPlace === undefined || hasFailed ? undefined : lit.filter(needsPlace).pop()?.id;
+  const next = unplaced !== undefined ? null : rows.length === 1 && !isAdding ? rows[0]!.key : nextRow(rows, now, (key) => adding.problems[key] !== undefined);
   const problemOf = (key: string): AddProblem | null => adding.problems[key] ?? null;
   const doesOf = (row: FoundRow) => {
     const isLocked = row.kind === "bridge" ? !holdsKeyOf(hue, row.bridge) : row.found.needs === "pairing";
@@ -375,7 +389,7 @@ export function AddLight({
         onChange={() => openRooms(false)}
         onDone={() => {
           setStep(LIST);
-          onHueDone();
+          onDone();
         }}
       />
     );
@@ -445,15 +459,25 @@ export function AddLight({
         onSubmit={(typed, settings) => steps.askDetails(details, typed, settings)}
       />
     );
+  } else if (step.at === "parts") {
+    const parts = rows.filter((row): row is PartRow => row.kind === "light" && step.parts.includes(row.key));
+    body = <LightParts parts={parts} isBusy={adding.busy !== null} problemOf={problemOf} onLight={(chosen) => void steps.lightParts(chosen)} />;
   } else if (step.at === "seen") {
     const seen = step;
     body = <DidItLight id={seen.id} picture={seen.typed === null ? "cable" : "chip"} onAnswer={(isLit) => void steps.answerSeen(seen, isLit, now.order)} />;
   } else {
     body = (
       <>
-        {rows.length > 0 ? <ul className={styles.rows}>{rows.map((row) => item(row))}</ul> : null}
+        {rows.length + lit.length > 0 ? (
+          <ul className={styles.rows}>
+            {lit.map((light) => (
+              <LitRow key={light.id} light={light} name={nameOf(light.id)} isNext={light.id === unplaced} onShowPlace={onShowPlace} />
+            ))}
+            {rows.map((row) => item(row))}
+          </ul>
+        ) : null}
         {search.waits ? <AskNetwork withBrands={tiles.length > 0} onBegin={search.begin} /> : null}
-        {rows.length === 0 && !search.isFirstRound ? <Missing withNetwork={!search.waits} withBridge={isAdding} /> : null}
+        {rows.length + lit.length === 0 && !search.isFirstRound ? <Missing withNetwork={!search.waits} withBridge={isAdding} /> : null}
         {search.trouble !== null && !search.isFirstRound ? (
           <div className={styles.trouble} data-testid="search-trouble">
             <RowNote tone="status">{t(search.trouble === "failed" ? "setup:search.failed" : "setup:search.unsupported")}</RowNote>
@@ -465,9 +489,17 @@ export function AddLight({
           </div>
         ) : null}
         {linkTo(t("setup:notInList.open"), tiles.length > 0 ? () => setStep({ at: "brands", of: null }) : openNotInList, "not-in-list")}
+        {isStart && lit.length > 0 ? (
+          <div className={styles.done}>
+            <RowButton onClick={onDone} data-testid="add-light-done">
+              {t("setup:lit.done")}
+            </RowButton>
+          </div>
+        ) : null}
       </>
     );
   }
+  const ofStep = step.at === "brand" ? rows.filter((row) => isOfTile(row, step.tile)).length : 0;
   const heading = {
     list: title,
     notInList: t("setup:notInList.title"),
@@ -475,9 +507,10 @@ export function AddLight({
     rooms: t(hueSetup.choices.some(({ kind }) => kind === "area") ? "setup:rooms.whichOne" : "setup:rooms.which"),
     lit: t("setup:bridge.title"),
     brands: t("setup:brands.title"),
-    brand: step.at === "brand" ? tileName(step.tile, t) : "",
+    brand: step.at === "brand" ? (ofStep > 1 ? t("setup:brands.which", { name: tileName(step.tile, t) }) : tileName(step.tile, t)) : "",
     pair: step.at === "pair" ? step.name : "",
     permit: step.at === "permit" ? step.name : "",
+    parts: t("setup:parts.title"),
     details: step.at === "details" ? tileName(step.brand, t) : "",
     seen: step.at === "seen" ? tileName(step.brand, t) : "",
   }[step.at];
@@ -511,7 +544,7 @@ export function AddLight({
       <p className="sr-only" role="status" data-testid="add-light-says">
         {failed?.problem ? `${failed.name}: ${t(failed.problem.word)}` : isSearching && search.isFirstRound ? t("setup:searching") : ""}
       </p>
-      {onOpenRoom && step.at === "list" ? (
+      {onOpenRoom && step.at === "list" && lit.length === 0 ? (
         <button type="button" className={cx(styles.link, styles.foot)} onClick={onOpenRoom} data-testid="no-lights-room">
           {t("setup:noLights")} <span aria-hidden="true">›</span>
         </button>

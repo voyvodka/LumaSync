@@ -1,0 +1,48 @@
+import { useTranslation } from "react-i18next";
+
+import { lightViewOf, needsPlace } from "@/features/lights/model/lightState";
+import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
+import { IconCheck } from "@/shared/ui/icons";
+import { RowButton } from "@/shared/ui/SettingRow/SettingRow";
+
+import styles from "./AddLight.module.css";
+import { BrandMark } from "./drawings";
+
+interface LitRowProps {
+  light: LightRow;
+  name: string;
+  /** The next thing to do: the last one that was added. */
+  isNext: boolean;
+  /** To the room, where its place is. */
+  onShowPlace?: () => void;
+}
+
+/** A light that was just added: it stays in the list, lit in one colour, with the way to its place. */
+export function LitRow({ light, name, isNext, onShowPlace }: LitRowProps) {
+  const { t } = useTranslation();
+  const { word, tone } = lightViewOf({ ...light, device: null });
+  const isWell = tone === "lit" || tone === "rest";
+  const hasNoPlace = needsPlace(light);
+  return (
+    <li className={styles.row} data-testid="lit-row" data-light={light.id}>
+      <span className={styles.mark}>
+        <BrandMark brand={light.brand ?? LIGHT_BRAND.WLED} />
+      </span>
+      <span className={styles.text}>
+        <span className={styles.name}>
+          {name}
+          {light.name === null && light.deviceName !== null ? <span className={styles.own}>{light.deviceName}</span> : null}
+        </span>
+        <span className={styles.litPlace} data-tone={isWell ? undefined : "fault"}>
+          {isWell ? <IconCheck /> : null}
+          {t(isWell && hasNoPlace ? "setup:added.oneColour" : word)}
+        </span>
+      </span>
+      {hasNoPlace && onShowPlace ? (
+        <RowButton primary={isNext} onClick={onShowPlace} data-testid="lit-show-place">
+          {t("device:light.place.show")} <span aria-hidden="true">›</span>
+        </RowButton>
+      ) : null}
+    </li>
+  );
+}

@@ -94,7 +94,10 @@ export function BulbMark() {
 export function RowMark({ row }: { row: FoundRow }) {
   if (row.kind === "bridge") return BULB;
   if (isUnnamedUsb(row.found)) return USB;
-  const [brand = LIGHT_BRAND.WLED] = row.found.brands;
+  return <BrandMark brand={row.found.brands[0] ?? LIGHT_BRAND.WLED} />;
+}
+
+export function BrandMark({ brand }: { brand: LightBrand }) {
   return brand === LIGHT_BRAND.WLED ? WIFI : (OWN_MARK[brand] ?? FORM_MARK[infoOf(brand).form]);
 }
 

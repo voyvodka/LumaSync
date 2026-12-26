@@ -12,6 +12,12 @@ import { rowName } from "../model/foundRows";
 
 const OWN_CABLE: readonly LightBrand[] = [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT];
 
+/** One of several lights on a device, with what was said of it. */
+export interface ChosenPart {
+  foundId: string;
+  settings?: LightSettings;
+}
+
 interface BrandStepsInput {
   /** The light that is given another device; without one a new light is made. */
   into: LightId | undefined;
@@ -20,10 +26,12 @@ interface BrandStepsInput {
   /** A press on this one asks something first. */
   asksFirst: (found: FoundLight) => boolean;
   askForBridges: () => void;
+  /** It is a light now, and was seen to be. */
+  onLit: (id: LightId) => void;
 }
 
 /** What a light of another brand needs on its way into the list, one step at a time. */
-export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges }: BrandStepsInput) {
+export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges, onLit }: BrandStepsInput) {
   const { t } = useTranslation();
 
   /** The step for what a light needs first. */
@@ -45,7 +53,13 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges 
       askFor(outcome.what, outcome.foundId, said);
       return;
     }
+    if (outcome.kind === "parts") {
+      // A light that is given another device takes one of them, from the list.
+      setStep(into === undefined && outcome.parts.length > 0 ? { at: "parts", parts: outcome.parts } : LIST);
+      return;
+    }
     if (outcome.kind !== "added" || !outcome.unsure) {
+      if (outcome.kind === "added") onLit(outcome.id);
       setStep(LIST);
       return;
     }
@@ -83,6 +97,7 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges 
   /** A light nobody saw is no light: it leaves the list, and what was said of it is asked again. */
   const answerSeen = async ({ id, brand, typed }: SeenStep, isLit: boolean, there: readonly string[]) => {
     if (isLit) {
+      onLit(id);
       setStep(LIST);
       adding.done(id);
       return;
@@ -103,5 +118,16 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges 
     if (tile !== "usb") void lightIt(foundId, { brand: tile });
   };
 
-  return { askFor, follow, lightIt, askAddress, askDetails, answerSeen, pick, pickFor };
+  /** All that were chosen of one device, one after another. What fails stays on the page, with why. */
+  const lightParts = async (chosen: readonly ChosenPart[]) => {
+    let isWhole = true;
+    for (const { foundId, settings } of chosen) {
+      const outcome = await (settings === undefined ? adding.add(foundId) : adding.add(foundId, undefined, { settings }));
+      if (outcome?.kind === "added") onLit(outcome.id);
+      else if (outcome?.kind !== "opened") isWhole = false;
+    }
+    if (isWhole) setStep(LIST);
+  };
+
+  return { askFor, follow, lightIt, lightParts, askAddress, askDetails, answerSeen, pick, pickFor };
 }
