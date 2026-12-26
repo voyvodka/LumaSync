@@ -182,7 +182,7 @@ lifetime. Three rules keep that safe, and the tests in `credential_store.rs` fai
 them: a write **evicts** its own entry, and no other light's, rather than populates, so `migrate_hue_credentials_to_keychain` still
 proves itself against the real backend instead of comparing a value to itself; errors are never
 cached, so one flaky D-Bus call cannot pin the session to the plaintext fallback; and a read that
-raced a write is discarded via a generation counter, because a stale key surviving a re-pair is
+raced a write of the same account is discarded via a generation counter, because a stale key surviving a re-pair is
 worse than the reads the cache removes. The accepted cost: a credential edited outside the app is
 not seen until restart.
 
