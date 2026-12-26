@@ -298,7 +298,7 @@ async fn open<R: Runtime>(
         Candidate::Port(port) => open_port(app, port, brand).await,
         Candidate::Wled(device) => open_wled(app, device.ip.clone()).await,
         // It is found, and no light can be made of it yet.
-        Candidate::Other => Err(NotOpened::Because(
+        Candidate::Other { .. } => Err(NotOpened::Because(
             LightReason::NotOffered,
             "no light of this brand can be added yet".to_string(),
         )),
@@ -437,7 +437,7 @@ async fn add_with<R: Runtime>(
         return Add::Gone;
     };
     let offered = search::offers(app);
-    if let Some(id) = saved.light_on(&seen, &offered) {
+    if let Some(id) = saved.light_on(&seen, &local, &offered) {
         return Add::AlreadyAdded(id);
     }
     if is_full(&saved) {
@@ -455,7 +455,7 @@ async fn add_with<R: Runtime>(
     let saved = save(app, move |state| {
         // The open takes seconds, in which another window can have added it.
         let lights = saved::read(state);
-        if let Some(id) = lights.light_on(&seen, &offered) {
+        if let Some(id) = lights.light_on(&seen, &local, &offered) {
             return Err((Add::AlreadyAdded(id), Switched::default()));
         }
         if is_full(&lights) {
@@ -546,7 +546,7 @@ async fn replace_with<R: Runtime>(
         return Replace::Gone;
     };
     let offered = search::offers(app);
-    if let Some(id) = saved.light_on(&seen, &offered) {
+    if let Some(id) = saved.light_on(&seen, &local, &offered) {
         return Replace::AlreadyAdded(id);
     }
     let opened = match open(app, &candidate, brand).await {
@@ -557,7 +557,7 @@ async fn replace_with<R: Runtime>(
     let (transport, profile) = (opened.transport.clone(), opened.profile);
     let of = id.to_string();
     let saved = save(app, move |state| {
-        if let Some(id) = saved::read(state).light_on(&seen, &offered) {
+        if let Some(id) = saved::read(state).light_on(&seen, &local, &offered) {
             return Err((Replace::AlreadyAdded(id), None));
         }
         match move_in(state, &of, transport, profile) {

@@ -16,6 +16,7 @@ use super::device_connection::{
 };
 use super::status::CommandStatus;
 use super::wled_sink::WledSinkConfig;
+use crate::lights::host::Plug;
 
 /// `SerialOutputStatus` in `src/shared/contracts/device.ts`.
 #[derive(Clone, Debug, Serialize)]
@@ -107,17 +108,7 @@ pub struct ListedPort {
     pub supported: bool,
     /// What the adapter calls itself.
     pub product: Option<String>,
-    pub usb: Option<UsbPort>,
-}
-
-/// The device behind a serial port, by what tells one from another.
-#[derive(Clone, Debug, PartialEq)]
-pub struct UsbPort {
-    pub vid: u16,
-    pub pid: u16,
-    pub serial: Option<String>,
-    /// The socket it is in, by its place in the USB tree.
-    pub location: Option<String>,
+    pub(crate) usb: Option<Plug>,
 }
 
 /// A strip a run asked for that did not start.
@@ -473,7 +464,7 @@ impl LocalOutputRegistry {
                 let listed = ListedPort {
                     supported: port.is_supported,
                     product: usb.and_then(|usb| usb.product.clone()),
-                    usb: usb.map(|usb| UsbPort {
+                    usb: usb.map(|usb| Plug {
                         vid: usb.vid,
                         pid: usb.pid,
                         serial: usb.serial_number.clone(),

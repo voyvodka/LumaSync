@@ -13,6 +13,7 @@ use crate::commands::hue::hue_config::has_pairing;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{FirmwareProfile, SERIAL_BAUD_RATES};
+use crate::commands::local_outputs::LocalFacts;
 use crate::models::led_strips::{
     strips_chosen, strips_with_unknown_kinds, SavedStrip, StripTransport,
 };
@@ -87,7 +88,12 @@ impl Saved {
     }
 
     /// The light that is on this device already, in whichever list.
-    pub(super) fn light_on(&self, seen: &Seen, offered: &[LightBrand]) -> Option<String> {
+    pub(super) fn light_on(
+        &self,
+        seen: &Seen,
+        local: &LocalFacts,
+        offered: &[LightBrand],
+    ) -> Option<String> {
         let device = match address(&seen.address) {
             Some(_) => Device::Wled {
                 ip: seen.address.clone(),
@@ -99,7 +105,10 @@ impl Saved {
             .strips
             .iter()
             .find(|strip| strip.device.is_same(&device));
-        let row = || self.offered_rows(offered).find(|row| row.is_on(seen));
+        let row = || {
+            self.offered_rows(offered)
+                .find(|row| row.is_on(seen, local))
+        };
         strip
             .map(|strip| strip.id.clone())
             .or_else(|| row().map(|row| row.id.clone()))

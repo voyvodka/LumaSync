@@ -5,10 +5,10 @@
 
 use serde_json::{json, Map, Value};
 
-use super::host::usable;
+use super::host::{found_again, usable, Plug};
 use super::saved::{address, trimmed};
 use super::wire::{LightBrand, HUE_LIGHT_ID};
-use crate::commands::local_outputs::UsbPort;
+use crate::commands::local_outputs::LocalFacts;
 use crate::commands::shell_state::{LIGHTS_KEY, LIGHTS_UNREAD_KEY};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -26,7 +26,7 @@ pub(super) struct BrandRow {
     pub address: Option<String>,
     /// What the device called itself, in lower case.
     pub identity: Option<String>,
-    pub usb: Option<UsbPort>,
+    pub usb: Option<Plug>,
 }
 
 /// A device that is there, by what tells it from another.
@@ -36,14 +36,13 @@ pub(super) struct Seen {
     pub brand: Option<LightBrand>,
     pub address: String,
     pub identity: Option<String>,
-    pub usb: Option<UsbPort>,
 }
 
 impl BrandRow {
     /// It could be behind this port, or on the network where there is none, and nothing tells: what says who it
     /// is would have been known.
-    pub(super) fn could_be_on(&self, there: Option<&UsbPort>) -> bool {
-        let is_its_kind = |own: &UsbPort| {
+    pub(super) fn could_be_on(&self, there: Option<&Plug>) -> bool {
+        let is_its_kind = |own: &Plug| {
             let is_its_chip =
                 there.is_some_and(|there| (own.vid, own.pid) == (there.vid, there.pid));
             is_its_chip && usable(own.serial.as_ref()).is_none()
@@ -55,40 +54,39 @@ impl BrandRow {
         self.brand == SavedBrand::Known(brand)
     }
 
+    /// The port its device is at now: of all that are listed, the one the host would open for it.
+    pub(super) fn port<'a>(&self, local: &'a LocalFacts) -> Option<&'a str> {
+        let was_at = self.address.as_deref().unwrap_or_default();
+        let ports = local.ports.as_ref()?;
+        match &self.usb {
+            Some(usb) => {
+                let there = ports.iter();
+                let there = there.filter_map(|(port, on)| Some((port.as_str(), on.usb.as_ref()?)));
+                found_again(there, was_at, usb)
+            }
+            None => ports.get_key_value(was_at).map(|(port, _)| port.as_str()),
+        }
+    }
+
     /// It is this very device. A name of its own counts before the address it has, which others get after it.
-    /// On a cable it is the device the host would open for it (`host::cable`).
-    pub(super) fn is_on(&self, seen: &Seen) -> bool {
-        if let (Some(own), Some(there)) = (&self.usb, &seen.usb) {
-            let serial = usable(own.serial.as_ref());
-            if (own.vid, own.pid) != (there.vid, there.pid)
-                || serial != usable(there.serial.as_ref())
-            {
-                return false;
-            }
-            if serial.is_some() {
-                return true;
-            }
-            if own.location != there.location {
-                return false;
-            }
+    pub(super) fn is_on(&self, seen: &Seen, local: &LocalFacts) -> bool {
+        let Some(brand) = seen.brand else {
+            return self.port(local) == Some(seen.address.as_str());
+        };
+        match (&self.identity, &seen.identity) {
+            (Some(own), Some(other)) if self.is_of(brand) => return own == other,
+            // One that knows its own name would have answered for its own brand.
+            (Some(_), _) if !self.is_of(brand) => return false,
+            _ => {}
         }
-        if seen.brand.is_some_and(|brand| self.is_of(brand)) {
-            if let (Some(own), Some(other)) = (&self.identity, &seen.identity) {
-                return own == other;
-            }
-        }
-        let here = self.address.as_deref();
-        let is_named = here == Some(seen.address.as_str());
-        let is_reached = here
-            .and_then(address)
-            .is_some_and(|ip| Some(ip) == address(&seen.address));
-        (self.usb.is_none() || seen.usb.is_some()) && (is_named || is_reached)
+        let here = self.address.as_deref().and_then(address);
+        self.usb.is_none() && here.is_some() && here == address(&seen.address)
     }
 }
 
-fn usb(value: &Value) -> Option<UsbPort> {
+fn usb(value: &Value) -> Option<Plug> {
     let id = |field: &str| u16::try_from(value[field].as_u64()?).ok();
-    Some(UsbPort {
+    Some(Plug {
         vid: id("vid")?,
         pid: id("pid")?,
         serial: trimmed(&value["serial"]).map(str::to_string),

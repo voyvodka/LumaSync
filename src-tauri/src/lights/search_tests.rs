@@ -15,13 +15,17 @@ use super::super::list::{snapshot, LightsState};
 use super::super::saved;
 use super::super::tests::{listed, wled_at};
 use super::super::wire::{FoundLight, LightBrand, LightSearchState, LightSettings};
-use super::{asked, BrandsHandle, Search, WledBrowseHandle, LASTS, MOST_FOUND, NOT_ASKED};
+use super::{
+    asked, candidate, BrandsHandle, Candidate, Search, WledBrowseHandle, LASTS, MOST_FOUND,
+    NOT_ASKED,
+};
 use crate::commands::device_connection::SerialPortDescriptor;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::local_reconnect::WledAskHandle;
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{WledDeviceInfo, WledRound};
 use crate::network::mdns::MdnsBrowserError;
+use crate::network::own::Network;
 use crate::test_wait::wait_until;
 
 const SHELF: &str = "192.168.1.60";
@@ -283,6 +287,10 @@ fn home(offered: &[&'static str]) -> Home {
     app.manage(BrandsHandle {
         offered: offered.to_vec(),
         air: Arc::clone(&air),
+        networks: vec![Network {
+            at: "192.168.1.20".parse().unwrap(),
+            mask: "255.255.255.0".parse().unwrap(),
+        }],
     });
     app.manage(WledBrowseHandle(Arc::new(|| round(&[]))));
     let asked = Arc::clone(&wled);
@@ -433,9 +441,8 @@ fn a_typed_address_is_all_that_is_asked_also_by_the_add_that_follows() {
 
     let found = home.finds(ip, None, NOTHING_SAID);
     assert_eq!(found, "LIGHT_FOUND yeelight:192.168.1.9");
-    // A first try is enough, or a second where the machine stood still.
     assert_eq!(
-        home.air.asked()[..2],
+        home.air.asked(),
         [only("twinkly", ip), only("yeelight", ip)]
     );
     assert_eq!(home.found_ids(), ["yeelight:192.168.1.9"]);
@@ -449,16 +456,19 @@ fn a_typed_address_is_all_that_is_asked_also_by_the_add_that_follows() {
         .all(|(_, to)| *to == To::Only(at(ip))));
     assert_eq!(*home.wled.lock().unwrap(), [ip]);
 
-    // A named one is asked alone. Which of two has the address is the host's to say, and its tests hold the
-    // clock for that.
+    // Of two the first of the list has it; a named one is asked alone.
     home.air.light("twinkly", at(ip), &string("Desk"));
+    assert_eq!(
+        home.finds(ip, None, NOTHING_SAID),
+        "LIGHT_FOUND twinkly:192.168.1.9"
+    );
     let before = home.air.asked().len();
     let named = home.finds(ip, Some("yeelight"), NOTHING_SAID);
     assert_eq!(named, "LIGHT_FOUND yeelight:192.168.1.9");
     assert!(home.air.asked()[before..]
         .iter()
         .all(|(brand, _)| *brand == "yeelight"));
-    assert_eq!(home.wled.lock().unwrap().len(), 1);
+    assert_eq!(home.wled.lock().unwrap().len(), 2);
 
     let nobody = home.finds(other, None, NOTHING_SAID);
     assert_eq!(nobody, "LIGHT_NO_ANSWER WLED_DISCOVERY_TIMEOUT");
@@ -500,6 +510,60 @@ fn a_light_that_never_answers_is_named_with_what_it_cannot_say_and_gets_no_packe
     assert!(home.air.asked().is_empty() && home.wled.lock().unwrap().is_empty());
 }
 
+/// Everybody there would answer it, or act on it.
+#[test]
+fn an_address_that_is_no_devices_is_refused_before_anything_is_asked() {
+    let home = home(&["wled", "yeelight", "ddp"]);
+    let said = LightSettings {
+        zones: Some(60),
+        universe: None,
+    };
+    for ip in ["192.168.1.255", "192.168.1.0", "255.255.255.255", "0.0.0.0"] {
+        for brand in [None, Some("wled"), Some("yeelight"), Some("ddp")] {
+            let answer = home.finds(ip, brand, said);
+            assert_eq!(answer, "LIGHT_ADDRESS_INVALID ", "{ip} {brand:?}");
+        }
+    }
+    assert!(home.found().is_empty());
+    assert!(home.air.asked().is_empty() && home.wled.lock().unwrap().is_empty());
+    let near = home.finds("192.168.1.254", Some("ddp"), said);
+    assert_eq!(near, "LIGHT_FOUND ddp:192.168.1.254");
+}
+
+#[test]
+fn what_was_said_with_an_address_is_there_for_the_add() {
+    let home = home(&["sacn", "yeelight"]);
+    let ip = "192.168.1.9";
+    let said = |zones, universe| LightSettings { zones, universe };
+    let kept = |id: &str| {
+        let found = candidate(home.app.handle(), &Default::default(), id);
+        match found.expect("it is there").0 {
+            Candidate::Other { said } => said,
+            other => panic!("{other:?}"),
+        }
+    };
+    let sacn = "sacn:192.168.1.9";
+    home.finds(ip, Some("sacn"), said(Some(90), Some(2)));
+    assert_eq!(kept(sacn), said(Some(90), Some(2)));
+    home.finds(ip, Some("sacn"), said(Some(60), Some(3)));
+    assert_eq!(kept(sacn), said(Some(60), Some(3)));
+
+    // One that answers says it anew in every round.
+    home.air.light("yeelight", at(ip), LAMP);
+    home.finds(ip, Some("yeelight"), said(Some(30), None));
+    let lamp = "yeelight:192.168.1.9";
+    assert_eq!(kept(lamp), said(Some(30), None));
+    home.finds(ip, Some("yeelight"), NOTHING_SAID);
+    assert_eq!(kept(lamp), said(Some(30), None));
+    let state = home.app.state::<LightsState>();
+    let mut search = state.search.lock().unwrap();
+    let turn = search.turn;
+    assert!(search.sighted(turn, sighting("yeelight", ip, Some("cd"))));
+    assert!(!search.sighted(turn, sighting("yeelight", ip, Some("cd"))));
+    drop(search);
+    assert_eq!(kept(lamp), said(Some(30), None));
+}
+
 fn sighting(brand: &'static str, ip: &str, identity: Option<&str>) -> Sighting {
     Sighting {
         brand,
@@ -512,22 +576,37 @@ fn sighting(brand: &'static str, ip: &str, identity: Option<&str>) -> Sighting {
 }
 
 #[test]
-fn sixty_four_are_kept_the_first_that_came_and_each_is_news_once() {
+fn sixty_four_of_the_others_are_kept_the_first_that_came_and_each_is_news_once() {
     let mut search = Search::default();
     let turn = search.begin(Instant::now()).unwrap();
-    assert!(search.heard(turn, round(&[SHELF])));
     let of = |n: usize| sighting("yeelight", &format!("10.0.0.{n}"), None);
     let news = (1..=70).filter(|n| search.sighted(turn, of(*n))).count();
-    assert_eq!(news + 1, MOST_FOUND);
+    assert_eq!(news, MOST_FOUND);
     assert!((1..=70).all(|n| !search.sighted(turn, of(n))));
     // It is another kind of light at one address, and news about one that is there.
     assert!(!search.sighted(turn, sighting("wiz", "10.0.0.1", None)));
     assert!(search.sighted(turn, sighting("yeelight", "10.0.0.1", Some("ab"))));
-    assert!(search.heard(turn, round(&[PANEL, SHELF])));
-    assert_eq!(search.devices.len(), 1);
     // What the user typed joins all the same.
-    search.answered(device(PANEL));
-    assert_eq!(search.devices.len(), 2);
+    let typed = ("10.0.0.99".parse().unwrap(), LightBrand::WLED);
+    assert!(search.joins(typed, Default::default()));
+    assert_eq!(search.others.len(), MOST_FOUND + 1);
+}
+
+/// There was no end to them before other brands were looked for.
+#[test]
+fn every_wled_device_is_found_however_many_there_are() {
+    let mut search = Search::default();
+    let turn = search.begin(Instant::now()).unwrap();
+    let lamps = (1..=70).map(|n| sighting("yeelight", &format!("10.0.0.{n}"), None));
+    lamps.for_each(|lamp| drop(search.sighted(turn, lamp)));
+    let ips: Vec<String> = (1..=100).map(|n| format!("192.168.1.{n}")).collect();
+    let ips: Vec<&str> = ips.iter().map(String::as_str).collect();
+    assert!(search.heard(turn, round(&ips)));
+    assert_eq!(search.devices.len(), 100);
+    // And they take no place from the others.
+    let mut search = heard(&ips);
+    let turn = search.turn;
+    assert!(search.sighted(turn, sighting("yeelight", "10.0.0.1", None)));
 }
 
 fn offers(names: &[&str]) -> Vec<LightBrand> {
@@ -547,6 +626,19 @@ fn what_is_found_is_the_light_with_its_name_or_at_its_address() {
         // It moved, and another one has its address.
         (known(there), named, &on, "192.168.1.9 a -"),
         (known(here), Some("0xcd"), &on, "192.168.1.9 - -"),
+        // It is known by its name, and what has its address now answered for another brand.
+        (
+            json!([{ "id": "a", "brand": "wiz", "address": here, "identity": "a8bb50" }]),
+            named,
+            &offers(&["wled", "yeelight", "wiz"]),
+            "192.168.1.9 - -",
+        ),
+        (
+            json!([{ "id": "a", "brand": "wiz", "address": here, "identity": "a8bb50" }]),
+            None,
+            &offers(&["wled", "yeelight", "wiz"]),
+            "192.168.1.9 - -",
+        ),
         (json!([row("a", here, None)]), named, &on, "192.168.1.9 a -"),
         // Everybody was asked, and nothing is at its address.
         (
@@ -661,7 +753,10 @@ fn a_controller_without_a_serial_number_is_known_only_in_the_socket_it_was_in() 
     for (serial, was_in, is_in, says) in [
         (None, Some("1-4"), Some("1-4"), "COM4 a -"),
         (None, Some("1-4"), Some("1-2"), "COM4 - a"),
-        (None, None, Some("1-2"), "COM4 - a"),
+        // Where the system does not say it, the name has to do.
+        (None, None, Some("1-2"), "COM4 a -"),
+        (None, Some("1-4"), None, "COM4 a -"),
+        (None, None, None, "COM4 a -"),
         (Some("0001"), Some("1-4"), Some("1-2"), "COM4 - a"),
         (own, Some("1-4"), Some("1-2"), "COM4 a -"),
     ] {
@@ -677,6 +772,38 @@ fn a_controller_without_a_serial_number_is_known_only_in_the_socket_it_was_in() 
         let saved = saved::read(state.as_object().unwrap());
         let found = Search::default().found(&saved, &registry.facts(), &offers(&["awa"]));
         assert_eq!(self::says(found), [says], "{state}");
+    }
+}
+
+/// Some makers give every board the same one.
+#[test]
+fn of_two_boards_with_one_number_only_the_one_at_its_place_is_the_light() {
+    let board = |name: &str, socket: Option<&str>| {
+        let mut board = port(name, (0x2E8A, 0x000A), None, Some("5A7B2210"));
+        if let Some(usb) = &mut board.usb {
+            usb.location = socket.map(str::to_string);
+        }
+        board
+    };
+    let (own, twin) = (|| board("COM4", Some("1-4")), || board("COM5", Some("1-2")));
+    let moved = || board("COM6", Some("1-3"));
+    for (plugged, says) in [
+        (vec![own(), twin()], vec!["COM4 a -", "COM5 - -"]),
+        (vec![twin(), moved()], vec!["COM5 - -", "COM6 - -"]),
+        (vec![moved()], vec!["COM6 a -"]),
+        (
+            vec![board("COM4", None), board("COM5", None)],
+            vec!["COM4 a -", "COM5 - -"],
+        ),
+    ] {
+        let usb = json!({ "vid": 0x2E8A, "pid": 0x000A, "serial": "5A7B2210", "location": "1-4" });
+        let row = json!({ "id": "a", "brand": "awa", "address": "COM4", "usb": usb });
+        let state = json!({ "lights": { "rows": [row] } });
+        let registry = LocalOutputRegistry::default();
+        registry.ports_listed(&plugged);
+        let saved = saved::read(state.as_object().unwrap());
+        let found = Search::default().found(&saved, &registry.facts(), &offers(&["awa"]));
+        assert_eq!(self::says(found), says);
     }
 }
 

@@ -482,22 +482,24 @@ comes with two `brands`: which of them it is shows when it is added.
   is hidden or loads its page anew: mDNS and a question to each device every few seconds are for somebody who looks.
   The page that asks stays mounted in the tray, so it asks only while the window is on screen, and at once when it
   is again (`useLightSearch`).
-  A typed address is asked only inside the local network, by the rule a Hue Bridge goes by.
+  A typed address is asked only inside the local network, by the rule a Hue Bridge goes by, and never where it is the
+  first or the last address of a network this computer stands in (`network::own`): everybody there would be asked.
 - *Other brands are asked in the same search* (`ask_the_others`, over `Finder`, `light-host.md`): each offered brand that
   answers a question gets it at once, a second later in case the first was lost, and then every five seconds. The end
   of the search drops the `Searching`, and the sockets with it. **While no such brand is offered nothing is made and
   nothing is sent.** Everything that asks goes by `offers`, and a test runs the search and a typed address over the
   brands the crate offers and holds that no other is asked. A light answers every round, so an answer is news only
   where it says something else, and one that comes for a search that is over is dropped by its turn.
-- *Sixty-four rows* of the network are kept, the first that came: anybody on it can answer for lights without end. What
-  the user typed joins all the same.
+- *Sixty-four rows* of the other brands are kept, the first that came: anybody on the network can answer for lights
+  without end. What the user typed joins all the same. WLED devices are not counted, as they never were.
 - *A typed address* is asked alone, never a group. With no brand named WLED and every other brand that is asked are
   asked beside each other, and the first in the crate's order has it. One that never answers (DDP, sACN) has to be
-  named: it is taken as typed, without a packet, and `LIGHT_NEEDS_SETTING` says what the user still has to say.
+  named: it is taken as typed, without a packet, and `LIGHT_NEEDS_SETTING` says what the user still has to say. What was
+  said is kept with the row for the add, also when the light answers again.
 - *Whether it is a light already* (`Saved::light_on`) goes over both lists. What a device calls itself, or its USB serial
-  number, counts before its address, which another one can have by now. On a cable it is the device the host would open
-  for that row ([`light-host.md`](light-host.md), "Who owns a port"), and the host's `cable.rs` says which serial numbers
-  tell nothing. Without one the port's name, the ids and the socket (`usb.location`) must all be the same. A brand light
+  number, counts before its address, which another one can have by now. So a light that is known by its name is not what
+  answers for another brand at its old address. On a cable the host's `found_again` says once which of all the ports is
+  that row's ([`light-host.md`](light-host.md), "Who owns a port"). A brand light
   this build does not offer is left out: what is at its address may be a light of its own here.
 - *A port has every brand its ids can mean,* the two framings of a strip first. No light can be made of another brand
   yet, so adding one is `LIGHT_NOT_OPENED`.

@@ -91,6 +91,8 @@ keyring = { version = "4", features = ["apple-native-keyring-store"] }
 # This crate has moved its consumer surface across minors before (0.13→0.19 took
 # ScopedIpV4/ResolvedService), so review a minor against `network::mdns`.
 mdns-sd = "0.23"
+# Already in the tree through mdns-sd: the masks of this computer's networks (`network::own`).
+if-addrs = "0.15"
 uuid = { version = "1", features = ["v4"] }
 # The light drivers. docs/architecture/light-brands/README.md
 lights = { path = "crates/lights", version = "0.1.0" }

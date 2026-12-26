@@ -2473,6 +2473,7 @@ version = "1.5.5-rc.6"
 dependencies = [
  "block2",
  "chrono",
+ "if-addrs",
  "keyring",
  "lights",
  "log",
