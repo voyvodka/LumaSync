@@ -1329,7 +1329,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     }
 
     /// The mode did not run. What was running still runs — unless it drives a
-    /// target the user has just deselected, which must not stay lit. A torn
+    /// target the user has just deselected, which must not stay lit, or ran on
+    /// lights that no target names and that are all off by now. A torn
     /// down mode (`running_after` Off) is a failed start, not a refusal.
     async fn refuse(
         &mut self,
@@ -1347,8 +1348,12 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let deselected = running_targets(&running_after)
             .iter()
             .any(|target| !intent.targets.contains(target));
+        let on_nothing = running_after.kind != LightingModeKind::Off
+            && running_targets(&running_after).is_empty()
+            && !self.lights_on();
         if self.ends_an_app_light
             || (deselected && !self.kind.is_boot())
+            || on_nothing
             || blocking(self.app, lights_one_that_is_off).await?
         {
             self.publish_phase(LightingPhase::Stopping);

@@ -1048,6 +1048,10 @@ answer every place below does what it did before there was a question.
 - *A test that names one* is no test on the screen alone, and a lock ends it. With no strip to size its picture it is
   drawn for 60 LEDs round the screen. The scene that measures the delay does not count them: nothing measures it there.
 
+A request that is refused leaves what runs alone, but not a mode that ran on such lights and has none left on
+(`refuse`): nothing names them among its targets, so the check of deselected targets cannot see it, and the app would
+say that the mode is on and go on capturing for nobody.
+
 `driven_tests.rs` runs each of these with such a light and without one.
 
 **What a light with a thread of its own is told** (`driven.rs`) is settled from two things: what runs, and what was

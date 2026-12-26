@@ -2,7 +2,7 @@
 //! of their own. A run that breaks a rule names its seed and what happened; `LUMASYNC_DRIVEN_SEEDS` runs more
 //! of them, or `7..8` one alone.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use lights::driver::End;
@@ -72,6 +72,9 @@ enum Act {
     Unplug,
     PlugIn,
     Switch(&'static str, bool),
+    /// Every lamp goes off, and before a turn has followed that, the strip is chosen: for a mode, or for
+    /// the one that runs.
+    LampsForTheStrip(Option<LightingModeKind>),
     Refresh,
     RestartHue,
     Blink,
@@ -90,12 +93,14 @@ enum Step {
     SilentBridge(Act, Act),
     /// The next start of a stream, and the next capture, are refused.
     Refusals,
+    /// A mode on the lamps alone, and the choice that takes them from it is refused: the strip is gone.
+    LampsAway(LightingModeKind, bool),
 }
 
 fn act(dice: &mut Dice) -> Act {
     use LightingModeKind::{Ambilight, Effect, Off, Solid};
     let reason = |dice: &mut Dice| dice.of(&[Reason::Locked, Reason::DisplayOff, Reason::Asleep]);
-    match dice.below(24) {
+    match dice.below(25) {
         0..=4 => {
             let targets = dice.once_in(2).then(|| dice.below(TARGETS.len()));
             Act::Choose(dice.of(&[Solid, Ambilight, Effect]), targets)
@@ -126,8 +131,21 @@ fn act(dice: &mut Dice) -> Act {
         20 => Act::PlugIn,
         21 => Act::Switch(dice.of(&LAMPS), dice.once_in(2)),
         22 => Act::Refresh,
+        23 => Act::LampsForTheStrip(dice.once_in(2).then_some(Ambilight)),
         _ => Act::RestartHue,
     }
+}
+
+/// What a bridge is asked for.
+fn about_hue(dice: &mut Dice) -> Act {
+    let (with, without) = (2 + dice.below(2), dice.below(2));
+    dice.of(&[
+        Act::Choose(LightingModeKind::Ambilight, Some(with)),
+        Act::Targets(with),
+        Act::Targets(without),
+        Act::RestartHue,
+        Act::Off,
+    ])
 }
 
 fn step(dice: &mut Dice) -> Step {
@@ -139,8 +157,19 @@ fn step(dice: &mut Dice) -> Step {
                 acts: (0..many).map(|_| act(dice)).collect(),
             }
         }
-        3 | 4 => Step::SilentBridge(act(dice), act(dice)),
+        3 | 4 => Step::SilentBridge(
+            about_hue(dice),
+            if dice.once_in(2) {
+                dice.of(&[Act::Off, Act::Away(Reason::Locked, true)])
+            } else {
+                act(dice)
+            },
+        ),
         5 => Step::Refusals,
+        6 => {
+            use LightingModeKind::{Ambilight, Effect, Solid};
+            Step::LampsAway(dice.of(&[Solid, Ambilight, Effect]), dice.once_in(2))
+        }
         _ => Step::One(act(dice)),
     }
 }
@@ -165,7 +194,12 @@ struct World {
     rig: Rig,
     /// An app that closes under a test waits for its end.
     closing: Vec<JoinHandle<()>>,
+    /// The words of the log that were looked at.
     seen: usize,
+    /// Lights that were told to go dark and have not done it, with no mode chosen since.
+    owed_an_off: BTreeSet<String>,
+    /// Lights that are dark for a pause, or were lit since by nothing the user chose.
+    held: BTreeSet<String>,
 }
 
 impl World {
@@ -183,6 +217,8 @@ impl World {
         let world = Self {
             closing: Vec::new(),
             seen: 0,
+            owed_an_off: BTreeSet::new(),
+            held: BTreeSet::new(),
             rig,
         };
         world.change("back", |light| light.restores = true);
@@ -272,6 +308,12 @@ impl World {
                 // The turn of a choice that switches a light, which names no output.
                 sends(asks(None, None))
             }
+            Act::LampsForTheStrip(kind) => {
+                for id in LAMPS {
+                    self.change(id, |light| light.on = false);
+                }
+                sends(asks(kind, Some(1)))
+            }
             Act::Refresh => Some(spawn(async move {
                 refresh_running_with(&app).await.unwrap();
             })),
@@ -304,6 +346,20 @@ impl World {
         }
         self.closing.retain(|one| !one.inner().is_finished());
         self.rig.wait_for_rest();
+    }
+
+    /// What ends the picture that is shown over what the user has, where one is.
+    fn end_of_the_borrowed(&self) -> Option<Act> {
+        let state = self.rig.state();
+        let owner = state.lock_owner_recovered();
+        if owner.preview.active_test_pattern.is_some() {
+            Some(Act::StopTest)
+        } else if owner.preview.has_the_lights() {
+            Some(Act::StopScene)
+        } else {
+            let app_has_them = state.outputs.app_light_kind_for_tests().is_some();
+            app_has_them.then_some(Act::AppCloses)
+        }
     }
 
     fn wants(&self) -> BTreeMap<String, Want> {
@@ -402,6 +458,17 @@ impl World {
                 let acts = [first.clone(), second.clone()];
                 self.ended_by_an_off(&acts, &before, nothing_borrowed && !was_pausing)?;
             }
+            Step::LampsAway(kind, names_it) => {
+                self.change("lamp", |light| light.on = true);
+                for act in [
+                    Act::Unplug,
+                    Act::Choose(*kind, Some(0)),
+                    Act::LampsForTheStrip(names_it.then_some(*kind)),
+                ] {
+                    let begun = self.begin(&act);
+                    self.rests(vec![begun]);
+                }
+            }
             Step::Refusals => {
                 let refused = [("CONFIG_NOT_READY_GATE_BLOCKED", None)];
                 self.rig.hue.rescript_starts(&refused);
@@ -413,7 +480,34 @@ impl World {
                 self.rig.capture.refuse(None);
             }
         }
-        self.keeps_the_rules()
+        let acts = match step {
+            Step::One(act) => vec![act],
+            Step::Crossing { acts, .. } => acts.iter().collect(),
+            Step::SilentBridge(first, second) => vec![first, second],
+            Step::Refusals | Step::LampsAway(..) => Vec::new(),
+        };
+        let is_chosen = matches!(step, Step::Refusals | Step::LampsAway(..))
+            || acts.iter().any(|act| matches!(act, Act::Choose(..)));
+        let may_end_a_pause = |act: &&Act| {
+            matches!(
+                act,
+                Act::Away(_, false) | Act::AppCloses | Act::AppStarts(_)
+            )
+        };
+        let is_steady = was_pausing
+            && self.is_pausing()
+            && !is_chosen
+            && self.closing.is_empty()
+            && !acts.iter().any(may_end_a_pause);
+        self.keeps_the_rules(is_chosen, is_steady)
+    }
+
+    /// Every thread does what it was told.
+    fn hears(&mut self) {
+        self.driven().hear_for_tests();
+        let wants = self.wants();
+        self.owed_an_off
+            .retain(|id| wants[id] != Want::Left(End::Dark));
     }
 
     /// The user's Off came last, over a mode of theirs, and whatever stood before it was overtaken or ran:
@@ -454,7 +548,8 @@ impl World {
     }
 
     /// What holds once nobody waits for the lights any more, and for every word that was said since.
-    fn keeps_the_rules(&mut self) -> Result<(), String> {
+    /// `is_chosen`: a mode was. `is_steady`: whatever paused the lights did so all the time.
+    fn keeps_the_rules(&mut self, is_chosen: bool, is_steady: bool) -> Result<(), String> {
         let log = self.driven().log();
         let mut last: BTreeMap<&str, &Word> = BTreeMap::new();
         for (at, word) in log.iter().enumerate() {
@@ -463,15 +558,44 @@ impl World {
                 continue;
             }
             may_follow(was, word)?;
+            if word.wish.want == Want::Paused {
+                self.held.insert(word.id.clone());
+            } else if word.wish.want != Want::Lit && self.held.remove(&word.id) {
+                // The user's own word, or an app's light over lights that were off, which is over.
+                let is_said = word.said == Some(Said::Off) || word.said == Some(Said::Ended);
+                if is_steady && word.on && !is_said {
+                    return Err(format!("{} was let go of in the pause: {word:?}", word.id));
+                }
+            }
+            match word.wish.want {
+                Want::Lit => {}
+                Want::Left(End::Dark) => {
+                    self.owed_an_off.insert(word.id.clone());
+                }
+                want if !is_chosen && self.owed_an_off.contains(&word.id) => {
+                    return Err(format!("{} never heard its Off and is {want:?}", word.id));
+                }
+                _ => {}
+            }
         }
         self.seen = log.len();
+        if is_chosen {
+            self.owed_an_off.clear();
+            self.held.clear();
+        }
 
         let app = self.rig.handle();
         let state = app.state::<super::LightingRuntimeState>();
-        let (source, runs) = {
+        let (source, runs, has_no_output) = {
             let owner = state.lock_owner_recovered();
-            (owner.source, owner.run())
+            let mode = &owner.active_mode;
+            let is_borrowed = owner.preview.has_the_lights();
+            let names_none = mode.targets.as_ref().is_some_and(Vec::is_empty);
+            (owner.source, owner.run(), !is_borrowed && names_none)
         };
+        if runs.is_some() && has_no_output && !state.outputs.driven.any_on() {
+            return Err("a mode runs with no light on".to_string());
+        }
         let run = state.outputs.driven.run();
         let same = |run: &super::driven::Run| (run.source, run.shown.clone());
         if run.as_ref().map(same) != runs.as_ref().map(same) {
@@ -582,7 +706,9 @@ fn whatever_happens_every_light_is_told_what_it_should_be() {
                     blind: false,
                 }
             } else {
-                step(&mut dice)
+                let ends = world.end_of_the_borrowed();
+                let ends = ends.filter(|_| dice.once_in(3));
+                ends.map_or_else(|| step(&mut dice), Step::One)
             };
             steps.push(step.clone());
             if let Err(broken) = world.does(&step) {
@@ -590,7 +716,7 @@ fn whatever_happens_every_light_is_told_what_it_should_be() {
                 panic!("seed {seed}, step {at}: {broken}\n{steps:#?}\n{log:#?}");
             }
             if dice.once_in(2) {
-                world.driven().hear_for_tests();
+                world.hears();
             }
         }
         if let Err(broken) = world.quits(&mut dice) {
