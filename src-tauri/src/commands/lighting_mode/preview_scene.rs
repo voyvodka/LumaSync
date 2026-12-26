@@ -136,7 +136,10 @@ fn light_scene<R: Runtime>(
         strips.primary().is_some(),
         hue_streams(app),
     );
-    if targets.is_empty() {
+    let measuring = kind == SceneKind::Latency;
+    // The delay is measured on the strips and Hue alone.
+    let shows_lights = !measuring && runtime_state.outputs.driven.any_on();
+    if targets.is_empty() && !shows_lights {
         return Ok(SceneLighting::NoOutput);
     }
 
@@ -156,7 +159,6 @@ fn light_scene<R: Runtime>(
     );
     stamp_stand_in(&mut config, &strips);
     hydrate_mode_payload(&mut config, &|| persisted.clone());
-    let measuring = kind == SceneKind::Latency;
     if measuring {
         // A flip must reach the output as it is: unsmoothed — a saved preset
         // would win over the alpha, so it goes too — the frame uncropped, and not held back.
@@ -195,6 +197,7 @@ fn light_scene<R: Runtime>(
             ApplyRequest {
                 mode: config,
                 strips,
+                lights_on: shows_lights,
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
                 // Pressed again, a scene starts anew where its worker or its capture died.
