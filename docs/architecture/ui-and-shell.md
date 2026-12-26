@@ -725,7 +725,9 @@ setup, turn on), with one page for strips and another for the bridge; the first 
   Philips' server out. "Not in the list?" is a press, and asks it. On macOS the search waits for a press as well, since
   the system asks about the local network. What is not in the list is asked for by its address, WLED first and then Hue.
 - *"Light it" on a strip without a layout opens LED Setup*, and the lights come on once that is saved
-  (`useLitAfterLayout`), unless a mode runs, which the strip joins by itself.
+  (`useLitOnceReady`), unless a mode runs, which the strip joins by itself. The first card there says so.
+- *A Hue Bridge leads to its rooms* on the same page, and to what was guessed about the one that is lit
+  ([`hue.md`](hue.md), "A room lights at once").
 
 **The room map is not on the first-run path.** It is the advanced surface for people who want
 per-edge placement tuned to their room, and the defaults work without it. First run must reach

@@ -12,6 +12,7 @@ export function FirstRunCard({
   knownDensity,
   floor,
   ceiling,
+  litOnceSaved = false,
   onPlace,
   onSkip,
 }: {
@@ -23,6 +24,8 @@ export function FirstRunCard({
   knownDensity: number | undefined;
   floor: number;
   ceiling: number;
+  /** "Light it" led here, and nothing has come on yet: the strip does once its layout is saved. */
+  litOnceSaved?: boolean;
   onPlace: (leds: number, ledsPerMeter: number | undefined) => void;
   onSkip: () => void;
 }) {
@@ -54,6 +57,7 @@ export function FirstRunCard({
     >
       <label htmlFor={ledsId} className={styles.question}>
         {t("calibration:page.totalStep.question")}
+        {litOnceSaved ? <span className={styles.after}>{t("calibration:page.totalStep.litOnceSaved")}</span> : null}
       </label>
       <TapeFields
         large

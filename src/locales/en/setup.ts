@@ -73,4 +73,26 @@ export default {
     title: "Philips Hue",
     press: "Press the button on the Hue Bridge",
   },
+  rooms: {
+    which: "Which room?",
+    whichOne: "Which one should light up?",
+    ready: "Ready on the Hue Bridge",
+    room: "Room",
+    some: "{{count}} of {{all}} lights",
+    none: "No light that can join",
+    current: "In use",
+    noRoom: "Lights in no room",
+  },
+  lit: {
+    screen: "Hue follows the screen",
+    on: "Hue is lit",
+    change: "Change",
+    done: "Done",
+    sides: {
+      front: "Front",
+      left: "Left",
+      right: "Right",
+      behind: "Behind",
+    },
+  },
 };

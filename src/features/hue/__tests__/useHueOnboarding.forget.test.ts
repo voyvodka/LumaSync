@@ -39,7 +39,7 @@ vi.mock("../hueOnboardingApi", () => ({
   identifyHueLights: vi.fn<typeof hueOnboardingApiModule.identifyHueLights>(),
   listHueEntertainmentAreas: vi.fn<typeof hueOnboardingApiModule.listHueEntertainmentAreas>().mockResolvedValue({
     status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null },
-    areas: [{ id: "area-1", name: "Living room", channelCount: 2, lightCount: 2, roomName: null, activeStreamer: false }],
+    areas: [{ id: "area-1", name: "Living room", kind: "screen", channelCount: 2, lightCount: 2, roomName: null, activeStreamer: false }],
   }),
   migrateHueCredentials: vi.fn<typeof hueOnboardingApiModule.migrateHueCredentials>(),
   pairHueBridge: vi.fn<typeof hueOnboardingApiModule.pairHueBridge>(),

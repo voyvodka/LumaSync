@@ -10,15 +10,16 @@ In Ambilight's settings on the Lights page, **Response → Subtle** makes the ch
 
 - A square Hue Bridge or a Hue Bridge Pro on the same network as your computer. The first, round bridge and lights used over
   Bluetooth do not work.
-- An **entertainment area** with the lights you want to use. Make it in the Hue app, under **Settings → Entertainment areas**.
+- Colour lights that can be in an entertainment area. LumaSync makes the area itself; one from the Hue app works as well.
 
 ## Pair
 
 1. The bridge turns up on the **Lights** page while you have no light, else under **Devices → Add a light**. LumaSync asks
    your own network for it. **Not in the list?** also asks Philips' service at `discovery.meethue.com`.
 2. Press **Connect**, then the button on the bridge within a minute. LumaSync notices it by itself.
-3. LumaSync picks an entertainment area. Press **Change** beside **Area** for another one.
-4. Press **Ambilight** on the Lights page.
+3. Press **Light it** beside your room. Its lights come on and follow the screen. LumaSync makes an entertainment area for it on
+   the bridge, with ten lights at most. With a single room, or a single area for a screen, this step does itself.
+4. Wrong room? Press **Change**. If LumaSync asks where a lamp is, say so, and press **Done**.
 
 Bridge not found? Press **Not in the list?** and type its address. The Hue app shows it in the bridge's settings.
 
@@ -39,7 +40,7 @@ Bridge not found? Press **Not in the list?** and type its address. The Hue app s
 
 | You see | Do this |
 |---|---|
-| No entertainment areas found | Make one in the Hue app, then press **Refresh areas** |
+| No light that can join | Those lights cannot follow the screen. It takes Hue colour lights |
 | Timed out | Press **Try again**, then the button on the bridge within a minute |
 | Area in use | Stop the other app. The page updates by itself |
 | Key refused | Press **Re-pair**, then the button on the bridge |

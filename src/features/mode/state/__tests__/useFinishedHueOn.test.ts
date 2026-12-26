@@ -12,7 +12,7 @@ vi.mock("@/features/lights/state/lightCommands", () => ({ retryOneLight }));
 
 function mount(initial: Partial<FinishedHueInput> = {}) {
   const switchLights = vi.fn<FinishedHueInput["switchLights"]>(async () => {});
-  const input: FinishedHueInput = { ready: true, hueConfigured: false, hueSwitchedOn: false, hueStreaming: false, switchLights, ...initial };
+  const input: FinishedHueInput = { ready: true, hueConfigured: false, hueSwitchedOn: false, hueStreaming: false, hueAskedFor: false, switchLights, ...initial };
   const view = renderHook((props: FinishedHueInput) => useFinishedHueOn(props), { initialProps: input });
   const set = (patch: Partial<FinishedHueInput>) => view.rerender({ ...input, ...patch });
   return { view, set, switchLights };
@@ -66,6 +66,15 @@ describe("useFinishedHueOn", () => {
     set({ hueConfigured: true, hueSwitchedOn: true });
     expect(retryOneLight).toHaveBeenCalledExactlyOnceWith("hue");
     expect(switchLights).not.toHaveBeenCalled();
+  });
+
+  // Another room was pressed for a Hue that is off: the area in its place comes back, and a try alone leaves it dark.
+  it.each([true, false])("switches a Hue whose area comes back on only where it was asked for (%s)", (hueAskedFor) => {
+    const { set, switchLights } = mount({ hueConfigured: true });
+    set({ hueConfigured: false });
+    set({ hueConfigured: true, hueAskedFor });
+    expect(switchLights).toHaveBeenCalledTimes(hueAskedFor ? 1 : 0);
+    expect(retryOneLight).toHaveBeenCalledTimes(hueAskedFor ? 0 : 1);
   });
 
   it("waits for the launch before anything counts as finished", () => {

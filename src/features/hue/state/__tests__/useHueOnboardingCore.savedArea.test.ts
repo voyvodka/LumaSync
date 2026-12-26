@@ -32,7 +32,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
 }));
 
 const BRIDGE = { id: "bridge-1", ip: "192.168.1.20", name: "Bridge" };
-const area = (id: string) => ({ id, name: id, roomName: null, channelCount: 1, lightCount: 1, activeStreamer: false });
+const area = (id: string) => ({ id, name: id, roomName: null, kind: "screen", channelCount: 1, lightCount: 1, activeStreamer: false });
 const listAreasMock = vi.fn<typeof hueOnboardingApiModule.listHueEntertainmentAreas>();
 
 vi.mock("../../hueOnboardingApi", () => ({

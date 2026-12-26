@@ -13,6 +13,7 @@ fn held_area() -> HueEntertainmentArea {
         id: "area-1".to_string(),
         name: "TV".to_string(),
         room_name: None,
+        kind: "screen".to_string(),
         channel_count: 3,
         light_count: 3,
         active_streamer: true,
@@ -93,7 +94,7 @@ fn a_null_active_streamer_means_the_area_is_free() {
 #[test]
 fn an_area_carries_its_id_name_and_channel_count() {
     let payload = r#"{"data":[
-        {"id":"a","metadata":{"name":"Room"},"channels":[{"channel_id":0},{"channel_id":1}]}
+        {"id":"a","configuration_type":"music","metadata":{"name":"Room"},"channels":[{"channel_id":0},{"channel_id":1}]}
     ]}"#;
 
     let areas = parse_area_list_payload(payload).expect("valid payload");
@@ -101,6 +102,7 @@ fn an_area_carries_its_id_name_and_channel_count() {
     assert_eq!(areas.len(), 1);
     assert_eq!(areas[0].id, "a");
     assert_eq!(areas[0].name, "Room");
+    assert_eq!(areas[0].kind, "music");
     assert_eq!(areas[0].channel_count, 2);
     assert!(!areas[0].active_streamer);
 }

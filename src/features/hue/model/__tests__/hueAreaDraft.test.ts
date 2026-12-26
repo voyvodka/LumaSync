@@ -24,7 +24,7 @@ const read = (lights: HueAreaLight[], patch: Partial<HueAreaReadResult> = {}): H
   status: { code: "HUE_AREA_READ", message: "", details: null },
   area: null,
   lights,
-  suggestedName: null,
+  rooms: [], suggestedName: null,
   areaIds: [],
   ...patch,
 });
@@ -37,7 +37,7 @@ const BED = light("bed", { roomId: "bed", roomName: "Bedroom" });
 const edited = read([PLAY, LAMP, CEILING, BED], { area: area() });
 
 describe("a new area", () => {
-  const offer = read([light("play", { suggested: true }), light("lamp", { suggested: true }), BED], { suggestedName: "Living room" });
+  const offer = read([light("play", { suggested: true }), light("lamp", { suggested: true }), BED], { rooms: [], suggestedName: "Living room" });
 
   it("opens with the suggested name and lights", () => {
     const draft = openDraft(offer, "Lights");

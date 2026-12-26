@@ -52,7 +52,7 @@ import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/no
 import { currentNoticeView, saidOnView } from "./features/shell/notices/noticeModel";
 import { useShellNoticeQueue } from "./features/shell/notices/useShellNoticeQueue";
 import { ShellNoticeAnnouncer, ShellNoticeSlot } from "./features/shell/notices/ShellNoticeSlot";
-import { useLitAfterLayout } from "./features/setup/state/useLitAfterLayout";
+import { forgetPressedLight, useLitOnceReady, usePressedLight } from "./features/setup/state/useLitOnceReady";
 import { useBackgroundUpdateChecks } from "./features/updater/useBackgroundUpdateChecks";
 import { UpdateStatusItem } from "./features/updater/UpdateStatusItem";
 import {
@@ -281,6 +281,7 @@ function Shell() {
     hueConfigured: hueStartConfig !== null,
     hueSwitchedOn,
     hueStreaming,
+    hueAskedFor: usePressedLight() === HUE_LIGHT_ID,
     switchLights,
   });
 
@@ -397,12 +398,16 @@ function Shell() {
   const lightsOff = lightingMode.kind === LIGHTING_MODE_KIND.OFF;
   const lightingControlActions = {
     changeMode: (next: LightingModeConfig, scene?: ScenePlay) => {
+      if (next.kind === LIGHTING_MODE_KIND.OFF) forgetPressedLight();
       void handleLightingModeChange(next, scene);
     },
     switchLight: ({ id }: Pick<Light, "id">, on: boolean) => switchLights({ [id]: on }),
     // Off with nothing running, the stream is one that an Off did not end: that is asked for again, and the
     // user's own word on Hue stays.
-    stopHue: () => (lightsOff ? handleLightingModeChange({ kind: LIGHTING_MODE_KIND.OFF }) : switchLights({ [HUE_LIGHT_ID]: false })),
+    stopHue: () => {
+      forgetPressedLight();
+      return lightsOff ? handleLightingModeChange({ kind: LIGHTING_MODE_KIND.OFF }) : switchLights({ [HUE_LIGHT_ID]: false });
+    },
   };
   const navigationActions = {
     goToSection: handleSectionChange,
@@ -413,7 +418,7 @@ function Shell() {
 
   const lastLit = usePreference("lastLitKind");
   // The kind alone, as the stage's button does: Rust keeps each mode's last settings.
-  useLitAfterLayout({ lightsOff, turnOn: () => lightingControlActions.changeMode({ kind: lastLit }) });
+  useLitOnceReady({ lightsOff, turnOn: () => void mode.startUnlessAway(lastLit), lastOutcome: mode.lastOutcome });
 
   // The same inputs the layouts gate the mode buttons on, so the notice that
   // explains a dim button can never disagree with it.

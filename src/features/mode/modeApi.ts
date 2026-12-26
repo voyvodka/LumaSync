@@ -49,10 +49,12 @@ function mapModeApiError(command: string, error: unknown): ModeApiError {
 // ---------------------------------------------------------------------------
 
 /** Reconcile the running mode and outputs toward the request; the reply's
- * `snapshot` is what runs afterwards. Coded refusals ride `status`. */
+ * `snapshot` is what runs afterwards. Coded refusals ride `status`. `unlessAway` is for a start that comes a
+ * while after its press. */
 export async function applyOutputs(
   request: ApplyOutputsRequest,
   invoker: CommandInvoker = invokeCommand,
+  unlessAway = false,
 ): Promise<ApplyOutputsResult> {
   // The kind and whichever payload the caller has, normalised. A payload left
   // out keeps the last one in Rust, so it must not be filled with a default here.
@@ -67,6 +69,7 @@ export async function applyOutputs(
   try {
     return await invoker(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, {
       request: { ...request, mode },
+      ...(unlessAway ? { unlessAway } : {}),
     });
   } catch (error) {
     throw mapModeApiError(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, error);

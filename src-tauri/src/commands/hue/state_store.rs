@@ -1055,6 +1055,7 @@ mod tests {
             id: id.to_string(),
             name: id.to_string(),
             room_name: None,
+            kind: "screen".to_string(),
             channel_count: 2,
             light_count: 2,
             active_streamer: true,

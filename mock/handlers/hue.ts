@@ -252,6 +252,7 @@ export const hueHandlers = {
         channelCount: a.channelCount,
         lightCount: a.lightCount,
         roomName: a.roomName,
+        kind: a.kind ?? "screen",
         activeStreamer: a.activeStreamer,
       })),
     };

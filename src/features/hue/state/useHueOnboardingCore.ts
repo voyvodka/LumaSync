@@ -312,13 +312,8 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
   );
 
   const savedAreaIdRef = useRef<string | null>(null);
-  // A new pairing's first area is chosen for the user, who has none; nothing after it is, or the lamps of
-  // another room light up. Off again as soon as there has been one.
-  const firstAreaRef = useRef(false);
-
   const areaSavesRef = useRef(0);
   const saveArea = useCallback((areaId: string | null, what: string) => {
-    firstAreaRef.current = false;
     areaSavesRef.current += 1;
     // Emit only once the write has landed: the subscriber re-reads the
     // store, so firing early hands it the value this call replaced.
@@ -342,7 +337,6 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         if (!("lastHueAreaId" in saved) || areaSavesRef.current > 0) return;
         const areaId = saved.lastHueAreaId ?? null;
         savedAreaIdRef.current = areaId;
-        if (areaId !== null) firstAreaRef.current = false;
         if (stateRef.current.selectedAreaId !== areaId) patchState((prev) => ({ ...prev, selectedAreaId: areaId }));
       }),
     [patchState],
@@ -377,9 +371,8 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
 
       const flattened = flattenAreaGroups(normalizedGroups);
       const stored = stateRef.current.selectedAreaId;
-      const first = stored === null && firstAreaRef.current ? (flattened[0]?.id ?? null) : null;
-      const nextSelectedAreaId = flattened.some((area) => area.id === stored) ? stored : first;
-      if (stored !== null || first !== null) firstAreaRef.current = false;
+      // None is chosen in its place: which one lights is the user's to say.
+      const nextSelectedAreaId = flattened.some((area) => area.id === stored) ? stored : null;
 
       patchState((prev) => ({
         ...prev,
@@ -883,10 +876,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         }));
 
         if (response.credentials) {
-          // The same bridge paired again has none because its area was let go.
-          const pairedBefore = setAsideRef.current?.selectedBridgeId;
           setAsideRef.current = null;
-          if (stateRef.current.selectedAreaId === null && !(pairedBefore && sameBridgeId(pairedBefore, bridge.id))) firstAreaRef.current = true;
           // Only the literal `"keychain"` licenses the delete — see docs/architecture/hue.md.
           const keychainOwnsCredentials =
             response.credentialStorageBackend === HUE_CREDENTIAL_BACKENDS.KEYCHAIN;
