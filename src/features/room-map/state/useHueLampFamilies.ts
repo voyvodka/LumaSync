@@ -68,6 +68,9 @@ export function useHueLampFamilies(channels: readonly HueAreaChannelInfo[]): Rea
 
   return useMemo(() => {
     if (archetypes === null || archetypes.ids !== idsKey) return NONE;
-    return new Map(channels.map((channel) => [channel.index, channelLampFamily(channel.lightIds, archetypes.value)]));
+    // The bridge gives a light a channel for each of its colours.
+    const zones = new Map<string, number>();
+    for (const id of channels.flatMap((channel) => channel.lightIds)) zones.set(id, (zones.get(id) ?? 0) + 1);
+    return new Map(channels.map((channel) => [channel.index, channelLampFamily(channel.lightIds, archetypes.value, zones)]));
   }, [archetypes, channels, idsKey]);
 }
