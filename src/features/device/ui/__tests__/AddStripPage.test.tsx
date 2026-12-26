@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as lightsApi from "@/features/lights/lightsApi";
 import { lightsStore, useFoundLights } from "@/features/lights/state/lightsStore";
 import type { FoundLight, LightsSnapshot } from "@/shared/contracts/lights";
+import type { MainWindowVisibility } from "@/shared/contracts/shell";
 import { foundUsb, foundWled, lightsFound, lightsNow, stripRow } from "@/test/lights";
 
 import type * as addLight from "../../state/addLight";
@@ -22,6 +23,14 @@ const { api, work } = vi.hoisted(() => ({
 vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}), startLightSearch: api.start, stopLightSearch: api.stop }));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 vi.mock("../../state/addLight", () => work);
+let pushWindow: ((visibility: MainWindowVisibility) => void) | null = null;
+vi.mock("@/features/shell/windowVisibilityApi", () => ({ getMainWindowVisibility: () => Promise.resolve({ visible: true }) }));
+vi.mock("@/features/shell/windowVisibilityEventsApi", () => ({
+  listenMainWindowVisibility: (handler: (visibility: MainWindowVisibility) => void) => {
+    pushWindow = handler;
+    return Promise.resolve(() => {});
+  },
+}));
 
 import { AddStripPage } from "../AddStripPage";
 
@@ -216,6 +225,20 @@ describe("AddStripPage: the search", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(api.stop).toHaveBeenCalledTimes(1);
     expect(api.start).toHaveBeenCalledTimes(2);
+  });
+
+  // In the tray or minimised the page stays mounted, and each ask bought the search another 30 s.
+  it("rests while the window is not on screen, and asks at once when it is again", async () => {
+    vi.useFakeTimers();
+    await renderPage();
+    const show = (visible: boolean) => act(async () => pushWindow!({ visible }));
+    await show(false);
+    expect(api.stop).toHaveBeenCalledTimes(1);
+    api.start.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.start).not.toHaveBeenCalled();
+    await show(true);
+    expect(api.start).toHaveBeenCalledTimes(1);
   });
 
   it("says it searches, then that nothing is there, and lists what turns up later", async () => {

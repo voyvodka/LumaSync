@@ -438,6 +438,8 @@ comes with two `brands`: which of them it is shows when it is added.
   counts as missing when something says so: it stopped answering, the launch gave it up, or a search heard others.
 - *A search* (`lights/search.rs`) ends thirty seconds after it was last asked for, and at once when the main window
   is hidden or loads its page anew: mDNS and a question to each device every few seconds are for somebody who looks.
+  The page that asks stays mounted in the tray, so it asks only while the window is on screen, and at once when it
+  is again (`useLightSearch`).
   A typed address is asked only inside the local network, by the rule a Hue Bridge goes by.
 - *An older file* whose saved outputs name nothing it could light has its strip on (`strips_chosen`). The first
   write of a list would turn that into a choice against it, so `edit_rows` writes the outputs down with it.

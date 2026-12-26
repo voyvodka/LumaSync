@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from "react";
 
+import { useWindowVisible } from "@/features/shell/windowVisibility";
 import { LIGHT_SEARCH_STATE, type LightSearchState } from "@/shared/contracts/lights";
 
 import { endLightSearch, searchLights } from "./lightCommands";
@@ -17,18 +18,20 @@ export interface LightSearch {
   again: () => void;
 }
 
-/** Looks for lights on the network while `active`. What it finds is in the list, `useFoundLights`. */
+/** Looks for lights on the network while `active` and on screen: in the tray the page stays mounted. What it finds
+ *  is in the list, `useFoundLights`. */
 export function useLightSearch(active: boolean): LightSearch {
   const state = useLightSearchState() ?? LIGHT_SEARCH_STATE.IDLE;
   const again = useCallback(() => void logged("looking for lights on the network", searchLights()), []);
+  const looking = useWindowVisible() && active;
   useEffect(() => {
-    if (!active) return;
+    if (!looking) return;
     again();
     const timer = setInterval(again, ASK_EVERY_MS);
     return () => {
       clearInterval(timer);
       void logged("ending the search for lights", endLightSearch());
     };
-  }, [active, again]);
+  }, [looking, again]);
   return { state, again };
 }
