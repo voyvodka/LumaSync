@@ -10,7 +10,7 @@ use super::super::transport::{is_safe_resource_id, is_valid_bridge_addr};
 use super::change::{is_ours, Came, HueAreaChanges, Report, Work};
 use super::clip::{ids_of, Area, Bridge, Unread};
 use super::kept::{allow, keep, may_change};
-use super::offer::{lights_for, suggest, Household};
+use super::offer::{lights_for, rooms_of, Household};
 use super::wire::{
     HueAreaChange, HueAreaChangeResult, HueAreaDraft, HueAreaReadResult, HueAreaState,
     HueAreaStreamer,
@@ -123,6 +123,7 @@ fn nothing_read(status: CommandStatus) -> HueAreaReadResult {
         status,
         area: None,
         lights: Vec::new(),
+        rooms: Vec::new(),
         suggested_name: None,
         area_ids: Vec::new(),
     }
@@ -168,16 +169,23 @@ pub(super) async fn read_with<R: Runtime>(
     }
     let placed_in: Vec<&str> = placed_in.iter().map(String::as_str).collect();
     let mut lights = lights_for(&household, area.as_ref(), room.as_ref(), &placed_in);
-    let suggested_name = if area.is_none() {
+    let rooms = if area.is_none() {
         let taken: Vec<String> = areas.iter().map(|item| Area::read(item).name).collect();
-        suggest(&mut lights, &taken)
+        rooms_of(&household, &lights, &taken)
     } else {
-        None
+        Vec::new()
     };
+    let suggested = rooms.first().filter(|room| room.light_count > 0);
+    for light in &mut lights {
+        light.suggested =
+            suggested.is_some_and(|room| room.service_ids.contains(&light.service_id));
+    }
+    let suggested_name = suggested.and_then(|room| room.area_name.clone());
     HueAreaReadResult {
         status: read_status("HUE_AREA_READ", "The bridge was read.", None),
         area: area.map(|area| state_of(app, &area)),
         lights,
+        rooms,
         suggested_name,
         area_ids: ids_of(&areas),
     }

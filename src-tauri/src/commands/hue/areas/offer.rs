@@ -1,6 +1,7 @@
 //! The lights an area can be made of, each with the place it most likely has.
 
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -10,7 +11,7 @@ use super::assumptions::{
 };
 use super::clip::{Area, Bridge, Unread};
 use super::place::{guesses, middle_of, says, spot_of, with_middle_at, Unplaced};
-use super::wire::{HueAreaLight, HueAreaPlaceFrom, HueAreaPoint};
+use super::wire::{HueAreaLight, HueAreaPlaceFrom, HueAreaPoint, HueAreaRoom};
 
 /// What the bridge says of its lights and rooms, each list in one read.
 pub(super) struct Household {
@@ -259,42 +260,79 @@ fn as_in_the_room(places: &[(f64, f64, Option<f64>)], shape: &[HueAreaPoint]) ->
     with_middle_at(shape, first.0, first.1)
 }
 
-/// Ticks the lights of one Hue room, and names the area after it. The room of a
-/// light that says TV or Play, else the one with the most lights that can join.
-pub(super) fn suggest(lights: &mut [HueAreaLight], taken: &[String]) -> Option<String> {
+/// The Hue rooms a new area can be made of, the likeliest first: the room of a light
+/// that says TV or Play, else the one with the most lights that can join. A room whose
+/// lights all cannot is last and takes none.
+pub(super) fn rooms_of(
+    household: &Household,
+    lights: &[HueAreaLight],
+    taken: &[String],
+) -> Vec<HueAreaRoom> {
     let is_by_the_screen = |light: &HueAreaLight| {
         let says =
             |text: &Option<String>| says(text.as_deref().unwrap_or_default(), &["tv", "play"]);
         says(&light.name) || says(&light.archetype)
     };
-    let mut rooms: Vec<(&str, usize, bool)> = Vec::new();
-    for light in lights.iter() {
-        let id = light.room_id.as_deref().unwrap_or_default();
-        let at = rooms.iter().position(|(known, ..)| *known == id);
-        let at = at.unwrap_or_else(|| {
-            rooms.push((id, 0, false));
-            rooms.len() - 1
-        });
-        rooms[at].1 += 1;
-        rooms[at].2 |= is_by_the_screen(light);
+    let mut rooms: Vec<(Option<&str>, Vec<&HueAreaLight>)> = Vec::new();
+    for light in lights {
+        let id = light.room_id.as_deref();
+        match rooms.iter_mut().find(|(known, _)| *known == id) {
+            Some((_, of_room)) => of_room.push(light),
+            None => rooms.push((id, vec![light])),
+        }
     }
-    // The first of equals, so the lights' own order decides and not the bridge's.
-    let best = rooms
+    // Stable, so of equals the lights' own order decides and not the bridge's.
+    rooms.sort_by_key(|(id, of_room)| {
+        let screen = of_room.iter().any(|light| is_by_the_screen(light));
+        Reverse((screen, id.is_some(), of_room.len()))
+    });
+    let described = rooms.into_iter().map(|(id, mut of_room)| {
+        let light_count = of_room.len();
+        // Of more than fit, those beside the screen first.
+        of_room.sort_by_key(|light| !is_by_the_screen(light));
+        of_room.truncate(TICKED_AT_FIRST);
+        let name = of_room[0].room_name.clone();
+        HueAreaRoom {
+            room_id: id.map(str::to_string),
+            area_name: name.as_deref().map(|name| free_name(name, taken)),
+            name,
+            service_ids: of_room.iter().map(|l| l.service_id.clone()).collect(),
+            light_count,
+        }
+    });
+    let mut described: Vec<HueAreaRoom> = described.collect();
+    described.extend(rooms_without(household, &described));
+    described
+}
+
+/// The rooms that have lights, and none that can be in an area.
+fn rooms_without(household: &Household, known: &[HueAreaRoom]) -> Vec<HueAreaRoom> {
+    let lit: HashSet<&str> = household
+        .lights
         .iter()
-        .rev()
-        .max_by_key(|(id, count, screen)| (*screen, !id.is_empty(), *count))?;
-    let room_id = best.0.to_string();
-    let mut ticked: Vec<usize> = (0..lights.len())
-        .filter(|&at| lights[at].room_id.as_deref().unwrap_or_default() == room_id)
+        .filter_map(|light| text(Some(light), "/owner/rid"))
         .collect();
-    // Of more than fit, those beside the screen first.
-    ticked.sort_by_key(|&at| !is_by_the_screen(&lights[at]));
-    ticked.truncate(TICKED_AT_FIRST);
-    for at in &ticked {
-        lights[*at].suggested = true;
-    }
-    let room_name = lights[*ticked.first()?].room_name.clone()?;
-    Some(free_name(&room_name, taken))
+    let has_lights = |room: &&Value| {
+        let children = room.get("children").and_then(Value::as_array);
+        let mut devices = children.into_iter().flatten();
+        devices.any(|child| text(Some(child), "/rid").is_some_and(|id| lit.contains(id)))
+    };
+    let is_known = |id: &str| known.iter().any(|room| room.room_id.as_deref() == Some(id));
+    let rooms = household.rooms.iter().filter(has_lights);
+    let mut without: Vec<HueAreaRoom> = rooms
+        .filter_map(|room| {
+            let id = text(Some(room), "/id").filter(|id| !is_known(id))?;
+            Some(HueAreaRoom {
+                room_id: Some(id.to_string()),
+                name: text(Some(room), "/metadata/name").map(str::to_string),
+                area_name: None,
+                service_ids: Vec::new(),
+                light_count: 0,
+            })
+        })
+        .collect();
+    without.sort_by_cached_key(|room| room.name.as_deref().unwrap_or_default().to_lowercase());
+    without
 }
 
 /// `name`, with a number where another area has it, within the bridge's length.

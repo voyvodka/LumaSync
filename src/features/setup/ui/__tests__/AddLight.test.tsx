@@ -8,6 +8,8 @@ import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { hueState, noBridge, runtime } from "@/features/hue/ui/__tests__/hueFixture";
 import type * as lightsApi from "@/features/lights/lightsApi";
 import { lightsStore } from "@/features/lights/state/lightsStore";
+import type * as hueAreasApi from "@/features/hue/hueAreasApi";
+import type { HueAreaReadResult } from "@/shared/contracts/hueAreas";
 import type { FoundLight, LightRow, LightsSnapshot } from "@/shared/contracts/lights";
 import type { MainWindowVisibility } from "@/shared/contracts/shell";
 import { __resetSessionStateForTests } from "@/shared/lib/useSessionState";
@@ -16,7 +18,8 @@ import { foundUsb, foundWled, lightsFound, stripRow } from "@/test/lights";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key}(${values.name})` : key) }),
 }));
-const { api, work, os, serial } = vi.hoisted(() => ({
+const { api, areas, work, os, serial } = vi.hoisted(() => ({
+  areas: { read: vi.fn<typeof hueAreasApi.readHueArea>() },
   api: { start: vi.fn<typeof lightsApi.startLightSearch>(), stop: vi.fn<typeof lightsApi.stopLightSearch>() },
   work: { addFound: vi.fn<typeof addLight.addFound>(), moveOnto: vi.fn<typeof addLight.moveOnto>(), addAt: vi.fn<typeof addLight.addAt>() },
   os: { name: "Windows" },
@@ -24,6 +27,7 @@ const { api, work, os, serial } = vi.hoisted(() => ({
 }));
 vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}), startLightSearch: api.start, stopLightSearch: api.stop }));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
+vi.mock("@/features/hue/hueAreasApi", () => ({ readHueArea: areas.read }));
 vi.mock("@/features/device/state/addLight", () => work);
 vi.mock("@/features/device/useSerialPorts", () => ({ useSerialPorts: () => ({ ports: serial.ports }) }));
 vi.mock("@/shared/lib/issueReport", () => ({ detectOsName: () => os.name }));
@@ -40,7 +44,8 @@ import { AddLight } from "../AddLight";
 
 const SALON = { id: "bridge-9", name: "Salon", ip: "10.0.0.2" };
 const onDone = vi.fn<(id: string) => void>();
-const onBridgePaired = vi.fn<() => void>();
+const onOpenHue = vi.fn<() => void>();
+const onHueDone = vi.fn<() => void>();
 const discover = vi.fn<UseHueOnboardingResult["discover"]>();
 const pair = vi.fn<UseHueOnboardingResult["pair"]>();
 const selectBridge = vi.fn<UseHueOnboardingResult["selectBridge"]>();
@@ -56,7 +61,7 @@ const without = (overrides: Partial<UseHueOnboardingResult> = {}) => hueState({ 
 
 function Page(props: Props) {
   const adding = useLightAdding(onDone);
-  return <AddLight isActive title="Add" hue={without()} adding={adding} onBridgePaired={onBridgePaired} {...props} />;
+  return <AddLight isActive title="Add" hue={without()} adding={adding} onOpenHue={onOpenHue} onHueDone={onHueDone} {...props} />;
 }
 
 async function renderPage(found: FoundLight[] = [], lights: LightRow[] = [], props: Props = {}) {
@@ -391,10 +396,10 @@ describe("the bridge's button", () => {
     // Its areas are still asked for: the page after this one would open unread.
     view.rerender(<Page hue={without({ ...key, areasRead: false, status: status("HUE_PAIRING_OK") })} />);
     await act(() => vi.advanceTimersByTimeAsync(5_000));
-    expect(onBridgePaired).not.toHaveBeenCalled();
+    expect(onOpenHue).not.toHaveBeenCalled();
     view.rerender(<Page hue={without({ ...key, areasRead: true })} />);
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(onBridgePaired).toHaveBeenCalledTimes(1);
+    expect(onOpenHue).toHaveBeenCalledTimes(1);
   });
 
   it("stays to be read where the button was pressed at once", async () => {
@@ -403,9 +408,9 @@ describe("the bridge's button", () => {
     fireEvent.click(press("bridge:bridge-9"));
     view.rerender(<Page hue={without({ ...waiting, isPairing: false, credentials: { username: "u", clientKey: "k" }, credentialState: "valid", areasRead: true })} />);
     await act(() => vi.advanceTimersByTimeAsync(1_900));
-    expect(onBridgePaired).not.toHaveBeenCalled();
+    expect(onOpenHue).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(200));
-    expect(onBridgePaired).toHaveBeenCalledTimes(1);
+    expect(onOpenHue).toHaveBeenCalledTimes(1);
   });
 
   it("goes on, and not back, once the bridge has given its key", async () => {
@@ -414,7 +419,7 @@ describe("the bridge's button", () => {
     view.rerender(<Page hue={without({ ...waiting, isPairing: false, credentials: { username: "u", clientKey: "k" }, credentialState: "valid", areasRead: true })} />);
     fireEvent.click(screen.getByTestId("add-light-back"));
     expect(selectBridge).not.toHaveBeenCalled();
-    expect(onBridgePaired).toHaveBeenCalledTimes(1);
+    expect(onOpenHue).toHaveBeenCalledTimes(1);
     await act(async () => {});
   });
 
@@ -454,5 +459,44 @@ describe("the bridge's button", () => {
     expect(selectBridge).toHaveBeenCalledExactlyOnceWith(null);
     expect(screen.getByTestId("add-light")).toHaveAttribute("data-step", "list");
     await act(async () => {});
+  });
+});
+
+describe("a Hue room", () => {
+  const paired = (overrides: Partial<UseHueOnboardingResult> = {}) => hueState({ bridges: [SALON], selectedBridgeId: SALON.id, selectedBridge: SALON, selectedAreaId: null, selectedArea: null, discover, ...overrides });
+  const room = (name: string, count: number, taken = count) => ({
+    roomId: name,
+    name,
+    areaName: name,
+    serviceIds: Array.from({ length: taken }, (_, at) => `${name}-${at}`),
+    lightCount: count,
+  });
+  const read = (rooms: HueAreaReadResult["rooms"]): HueAreaReadResult => ({ status: { code: "HUE_AREA_READ", message: "", details: null }, area: null, lights: [], rooms, suggestedName: null, areaIds: [] });
+
+  // Paired in a session that ended before a room was chosen: its row had gone from the list.
+  it("is asked for where the bridge is paired already", async () => {
+    areas.read.mockResolvedValue(read([room("Hall", 14, 10), room("Bed", 2), room("Bath", 0)]));
+    await renderPage([], [], { hue: paired() });
+    fireEvent.click(press("bridge:bridge-9"));
+    expect(pair).not.toHaveBeenCalled();
+    expect(await screen.findByRole("heading", { name: "setup:rooms.which" })).toBeInTheDocument();
+    await waitFor(() => expect(row("room:Hall")).toHaveTextContent("setup:rooms.some"));
+    expect(press("room:Bed")).toHaveAccessibleName("setup:lightNamed(Bed)");
+    expect(within(row("room:Bath")).queryByRole("button")).toBeNull();
+    expect(row("room:Bath")).toHaveTextContent("setup:rooms.none");
+    fireEvent.click(screen.getByTestId("add-light-back"));
+    expect(row("bridge:bridge-9")).toBeInTheDocument();
+    await act(async () => {});
+  });
+
+  it("offers to read again while the bridge is silent", async () => {
+    areas.read.mockResolvedValue({ ...read([]), status: { code: "HUE_AREA_NOT_REACHED", message: "", details: null } });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await renderPage([], [], { hue: paired() });
+    fireEvent.click(press("bridge:bridge-9"));
+    expect(await screen.findByTestId("rooms-say")).toHaveTextContent("hue:areaEdit.says.notRead");
+    areas.read.mockResolvedValue(read([room("Hall", 2), room("Bed", 2)]));
+    fireEvent.click(screen.getByTestId("rooms-again"));
+    await waitFor(() => expect(row("room:Hall")).toBeInTheDocument());
   });
 });

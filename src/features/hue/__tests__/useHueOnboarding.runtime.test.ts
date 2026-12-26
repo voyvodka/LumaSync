@@ -49,7 +49,7 @@ describe("useHueOnboarding runtime wiring", () => {
           id: "area-1",
           name: "Living Room",
           roomName: "Salon",
-          channelCount: 3,
+          kind: "screen", channelCount: 3,
           lightCount: 3,
           activeStreamer: false,
         },

@@ -24,7 +24,7 @@
 //!    still does, the delete, or the save whose lights come or go, says that Hue
 //!    did not let go (`HUE_AREA_STILL_LIT`).
 //! 10. A Hue room lists its lights as devices, in `children[].rid`, and an
-//!     `entertainment` service names its device in `owner.rid`.
+//!     `entertainment` service and a light name their device in `owner.rid`.
 //! 11. An area takes new lights as soon as our stream is off it, and can be
 //!     streamed to again as soon as the change reads back.
 //! 12. A light that left the area is still put back by a write to the light, and

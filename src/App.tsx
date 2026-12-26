@@ -52,7 +52,7 @@ import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/no
 import { currentNoticeView, saidOnView } from "./features/shell/notices/noticeModel";
 import { useShellNoticeQueue } from "./features/shell/notices/useShellNoticeQueue";
 import { ShellNoticeAnnouncer, ShellNoticeSlot } from "./features/shell/notices/ShellNoticeSlot";
-import { useLitAfterLayout } from "./features/setup/state/useLitAfterLayout";
+import { useLitOnceReady, usePressedLight } from "./features/setup/state/useLitOnceReady";
 import { useBackgroundUpdateChecks } from "./features/updater/useBackgroundUpdateChecks";
 import { UpdateStatusItem } from "./features/updater/UpdateStatusItem";
 import {
@@ -281,6 +281,7 @@ function Shell() {
     hueConfigured: hueStartConfig !== null,
     hueSwitchedOn,
     hueStreaming,
+    hueAskedFor: usePressedLight() === HUE_LIGHT_ID,
     switchLights,
   });
 
@@ -413,7 +414,7 @@ function Shell() {
 
   const lastLit = usePreference("lastLitKind");
   // The kind alone, as the stage's button does: Rust keeps each mode's last settings.
-  useLitAfterLayout({ lightsOff, turnOn: () => lightingControlActions.changeMode({ kind: lastLit }) });
+  useLitOnceReady({ lightsOff, turnOn: () => lightingControlActions.changeMode({ kind: lastLit }) });
 
   // The same inputs the layouts gate the mode buttons on, so the notice that
   // explains a dim button can never disagree with it.

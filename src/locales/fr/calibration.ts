@@ -5,6 +5,7 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
   page: {
     testKeepsLastValid: "Le test en cours garde la dernière disposition valide jusqu’à ce que les nombres soient de nouveau corrects.",
     totalStep: {
+      litOnceSaved: "S’allume une fois enregistré.",
       question: "Combien de LED votre ruban a-t-il ?",
       fromWled_one: "Votre appareil WLED annonce {{count}} LED.",
       fromWled_other: "Votre appareil WLED annonce {{count}} LED.",

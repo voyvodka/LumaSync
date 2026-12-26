@@ -9,6 +9,7 @@ export function FirstRunCard({
   knownTotal,
   floor,
   ceiling,
+  litOnceSaved = false,
   onDistribute,
   onSkip,
 }: {
@@ -17,6 +18,8 @@ export function FirstRunCard({
   knownTotal: number | null;
   floor: number;
   ceiling: number;
+  /** "Light it" led here, and nothing has come on yet: the strip does once its layout is saved. */
+  litOnceSaved?: boolean;
   onDistribute: (total: number) => void;
   onSkip: () => void;
 }) {
@@ -43,6 +46,7 @@ export function FirstRunCard({
     >
       <label htmlFor={inputId} className={styles.question}>
         {t("calibration:page.totalStep.question")}
+        {litOnceSaved ? <span className={styles.after}>{t("calibration:page.totalStep.litOnceSaved")}</span> : null}
       </label>
       <div className={styles.row}>
         <input

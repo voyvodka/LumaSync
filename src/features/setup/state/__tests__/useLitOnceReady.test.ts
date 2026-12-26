@@ -3,9 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { lightAdded } from "@/features/lights/state/lightAdded";
 import { lightsStore } from "@/features/lights/state/lightsStore";
-import { LAYOUT, lightsNow, stripRow } from "@/test/lights";
+import { LAYOUT, hueRow, lightsNow, stripRow } from "@/test/lights";
 
-import { useLitAfterLayout } from "../useLitAfterLayout";
+import { useLitOnceReady } from "../useLitOnceReady";
 
 vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
@@ -15,7 +15,7 @@ const laidOut = { ...bare, layout: LAYOUT };
 const listed = (...rows: Parameters<typeof lightsNow>) => act(() => void lightsStore.ingest(lightsNow(...rows)));
 const added = () => act(() => lightAdded.emit({ id: "tv" }));
 const turnOn = vi.fn<() => void>();
-const mount = (lightsOff = true) => renderHook((off: boolean) => useLitAfterLayout({ lightsOff: off, turnOn }), { initialProps: lightsOff });
+const mount = (lightsOff = true) => renderHook((off: boolean) => useLitOnceReady({ lightsOff: off, turnOn }), { initialProps: lightsOff });
 
 beforeEach(() => {
   turnOn.mockClear();
@@ -39,6 +39,32 @@ it("leaves a running mode, which the strip joins by itself", () => {
   added();
   listed(laidOut);
   expect(turnOn).not.toHaveBeenCalled();
+});
+
+// Its area is saved and read after the press, and its switch goes on with that.
+it("lights Hue once its area can be lit", () => {
+  mount();
+  listed(hueRow("noLights", { on: false }));
+  act(() => lightAdded.emit({ id: "hue" }));
+  listed(hueRow("off"));
+  listed(hueRow("connecting"));
+  expect(turnOn).not.toHaveBeenCalled();
+  listed(hueRow("ready"));
+  expect(turnOn).toHaveBeenCalledTimes(1);
+  listed(hueRow("noLights"));
+  listed(hueRow("ready"));
+  expect(turnOn).toHaveBeenCalledTimes(1);
+});
+
+it("does not light a Hue that comes back long after the press", () => {
+  vi.useFakeTimers();
+  mount();
+  listed(hueRow("unreachable"));
+  act(() => lightAdded.emit({ id: "hue" }));
+  act(() => vi.advanceTimersByTime(60_000));
+  listed(hueRow("ready"));
+  expect(turnOn).not.toHaveBeenCalled();
+  vi.useRealTimers();
 });
 
 // The wish outlived it, and saving a layout weeks later lit the room.

@@ -22,6 +22,13 @@ describe("useSessionState", () => {
     expect(renderHook(() => useSessionState("page", "general")).result.current[0]).toBe("general");
   });
 
+  it("is one value for two that are up at once", () => {
+    const first = renderHook(() => useSessionState("page", "general"));
+    const second = renderHook(() => useSessionState("page", "general"));
+    act(() => first.result.current[1]("about"));
+    expect(second.result.current[0]).toBe("about");
+  });
+
   it("keeps each key apart", () => {
     const settings = renderHook(() => useSessionState("settings.page", "general"));
     act(() => settings.result.current[1]("help"));

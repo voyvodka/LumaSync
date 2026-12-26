@@ -22,6 +22,7 @@ import {
   type HueAreaLight,
   type HueAreaPart,
   type HueAreaPoint,
+  type HueAreaRoom,
   type HueAreaState,
   type HueAreaStreamer,
   type HueAreaUndoOf,
@@ -80,14 +81,9 @@ function offered(area: MockHueArea | undefined): HueAreaLight[] {
   const { hue } = getWorld();
   const held = area ? lightsOf(hue, area) : [];
   const lamps = lampsOf(hue);
-  const byTheScreen = lamps.find(({ name, archetype }) => /\b(tv|play)\b/i.test(name) || /play|tv/.test(archetype));
-  const firstRoom = (byTheScreen ?? lamps[0])?.room;
-  let ticked = 0;
   return lamps.map((lamp) => {
     const own = held.find((light) => light.serviceId === lamp.serviceId);
     const points = own?.points ?? lamp.points;
-    const suggested = !area && lamp.room === firstRoom && ticked < TICKED_AT_FIRST;
-    if (suggested) ticked += 1;
     return {
       serviceId: lamp.serviceId,
       lightId: lamp.lightId,
@@ -100,9 +96,31 @@ function offered(area: MockHueArea | undefined): HueAreaLight[] {
       points,
       spot: spotOf(points),
       placeFrom: !area || !own ? lamp.placeFrom : standsElsewhere(area.id, lamp.serviceId, points) ? HUE_AREA_PLACE_FROM.ROOM : HUE_AREA_PLACE_FROM.BRIDGE,
-      suggested,
+      suggested: false,
     };
   });
+}
+
+const isByTheScreen = ({ name, archetype }: HueAreaLight) => /\b(tv|play)\b/i.test(name ?? "") || /play|tv/.test(archetype ?? "");
+
+/** `rooms_of` in `offer.rs`: the room by the screen first, then the one with the most lights. */
+function roomsOf(lights: readonly HueAreaLight[]): HueAreaRoom[] {
+  const { hue } = getWorld();
+  const taken = (name: string) => hue.areas.some((other) => other.name === name);
+  const free = (name: string, n = 1): string => {
+    const numbered = n === 1 ? name : `${name} ${n}`;
+    return taken(numbered) ? free(name, n + 1) : numbered;
+  };
+  const rooms = [...new Set(lights.map(({ roomId }) => roomId))].map((roomId) => {
+    const of = lights.filter((light) => light.roomId === roomId);
+    const name = of[0]?.roomName ?? null;
+    const rank = (of.some(isByTheScreen) ? 1000 : 0) + (roomId === null ? 0 : 100) + of.length;
+    const first = [...of.filter(isByTheScreen), ...of.filter((light) => !isByTheScreen(light))];
+    return { roomId, name, areaName: name === null ? null : free(name), serviceIds: first.slice(0, TICKED_AT_FIRST).map(({ serviceId }) => serviceId), lightCount: of.length, rank };
+  });
+  const lit = rooms.sort((a, b) => b.rank - a.rank).map(({ rank: _, ...room }) => room);
+  const dark = (hue.roomsWithout ?? []).map((name) => ({ roomId: `room-${name}`, name, areaName: null, serviceIds: [], lightCount: 0 }));
+  return [...lit, ...dark];
 }
 
 /** `null` while the bridge can be asked. */
@@ -124,10 +142,11 @@ function result<TCode extends string>(
     area: area ? stateOf(area) : null,
     areas: noBridge()
       ? null
-      : hue.areas.map(({ id, name, roomName, channelCount, lightCount, activeStreamer }) => ({
+      : hue.areas.map(({ id, name, roomName, kind = "screen", channelCount, lightCount, activeStreamer }) => ({
           id,
           name,
           roomName,
+          kind,
           channelCount,
           lightCount,
           activeStreamer,
@@ -218,21 +237,21 @@ function movedArea(value: unknown, from: string, to: string): unknown {
 export const hueAreaHandlers = {
   [HUE_AREA_COMMANDS.READ]: ({ areaId }) => {
     const { hue } = getWorld();
-    const nothing = { area: null, lights: [], suggestedName: null, areaIds: hue.areas.map(({ id }) => id) };
+    const nothing = { area: null, lights: [], rooms: [], suggestedName: null, areaIds: hue.areas.map(({ id }) => id) };
     const stopped = noBridge();
     if (stopped) return { ...nothing, areaIds: [], status: status(stopped.code, stopped.message) };
     const area = areaId === null ? undefined : find(areaId);
     if (areaId !== null && !area) return { ...nothing, status: status(READ_HUE_AREA_STATUS.GONE, "No such area") };
     const lights = offered(area);
-    const room = lights.find(({ suggested }) => suggested)?.roomName ?? null;
-    const taken = (name: string) => hue.areas.some((other) => other.name === name);
-    const numbered = (n: number): string => (taken(n === 1 ? `${room}` : `${room} ${n}`) ? numbered(n + 1) : n === 1 ? `${room}` : `${room} ${n}`);
+    const rooms = area ? [] : roomsOf(lights);
+    const [first] = rooms;
     return {
       ...nothing,
       status: status(READ_HUE_AREA_STATUS.READ, "Read"),
       area: area ? stateOf(area) : null,
-      lights,
-      suggestedName: area || room === null ? null : numbered(1),
+      lights: lights.map((light) => ({ ...light, suggested: first?.serviceIds.includes(light.serviceId) ?? false })),
+      rooms,
+      suggestedName: first?.areaName ?? null,
     };
   },
 

@@ -8,6 +8,7 @@ import { distribute, maxTotal, minTotal } from "../model/ledLayout";
 import type { CalibrationValidationCode } from "../model/validation";
 import { draftOf, startOf } from "../state/layoutEdit";
 import { useCalibrationSession } from "../state/useCalibrationSession";
+import { usePressedLight } from "@/features/setup/state/useLitOnceReady";
 import { FirstRunCard } from "./FirstRunCard";
 import { SetupTopBar } from "./top/SetupTopBar";
 import styles from "./CalibrationPage.module.css";
@@ -63,6 +64,7 @@ export function CalibrationPage({
   registerLeaveGuard,
 }: CalibrationPageProps) {
   const { t } = useTranslation();
+  const pressedLight = usePressedLight();
   const session = useCalibrationSession({ stripId, initialConfig, onNavigateBack, onSaved, registerLeaveGuard });
   const {
     config,
@@ -194,6 +196,7 @@ export function CalibrationPage({
             knownTotal={knownTotal}
             floor={minTotal(draft)}
             ceiling={maxTotal(draft, display)}
+            litOnceSaved={stripId !== undefined && pressedLight === stripId}
             onDistribute={session.handleDistribute}
             onSkip={session.handleSkipTotal}
           />

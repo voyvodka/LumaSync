@@ -76,6 +76,28 @@ const setup: Catalogue<typeof enSetup> = {
     title: "Philips Hue",
     press: "Hue Bridge'in düğmesine bas",
   },
+  rooms: {
+    which: "Hangi oda?",
+    whichOne: "Hangisi yansın?",
+    ready: "Hue Bridge'de hazır",
+    room: "Oda",
+    some: "{{count}} / {{all}} ışık",
+    none: "Uygun ışık yok",
+    current: "Şimdiki",
+    noRoom: "Odasız ışıklar",
+  },
+  lit: {
+    screen: "Hue ekranı izliyor",
+    on: "Hue yanıyor",
+    change: "Değiştir",
+    done: "Tamam",
+    sides: {
+      front: "Önde",
+      left: "Solda",
+      right: "Sağda",
+      behind: "Arkada",
+    },
+  },
 };
 
 export default setup;

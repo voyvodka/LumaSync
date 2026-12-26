@@ -312,6 +312,62 @@ fn ten_at_most_are_ticked_and_those_beside_the_screen_first() {
 }
 
 #[test]
+fn a_new_area_can_be_made_of_any_room_the_one_by_the_screen_first() {
+    let plug = Lamp {
+        can_join: false,
+        ..Lamp::new("w", "White", "sultan_bulb").in_room("Bath")
+    };
+    let mut lamps = vec![
+        Lamp::new("n", "None", "sultan_bulb"),
+        Lamp::new("k", "Kitchen", "sultan_bulb").in_room("Kitchen"),
+        Lamp::new("p", "Hue play", "hue_play").in_room("Study"),
+        plug,
+    ];
+    let hall = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "l"];
+    lamps.extend(
+        hall.into_iter()
+            .map(|id| Lamp::new(id, id, "sultan_bulb").in_room("Hall")),
+    );
+    let rig = Rig::new(RigSetup::default());
+    let taken = area("one", "Kitchen", vec![held("k", &[[0.0; 3]])]);
+    let hue = AreaBridge::start(lamps, vec![taken]);
+    let bridge = Bridge::new(&hue.bridge.authority, "app-key").unwrap();
+
+    let read = block_on(read_with(&rig.handle(), &bridge, None));
+
+    let rooms: Vec<_> = read
+        .rooms
+        .iter()
+        .map(|room| {
+            let area_name = room.area_name.as_deref();
+            (
+                room.name.as_deref(),
+                area_name,
+                room.service_ids.len(),
+                room.light_count,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rooms,
+        [
+            (Some("Study"), Some("Study"), 1, 1),
+            (Some("Hall"), Some("Hall"), 10, 11),
+            (Some("Kitchen"), Some("Kitchen 2"), 1, 1),
+            (None, None, 1, 1),
+            (Some("Bath"), None, 0, 0),
+        ]
+    );
+    let ticked: Vec<_> = read.lights.iter().filter(|light| light.suggested).collect();
+    assert_eq!(ticked.len(), 1, "the lights of the first room");
+    assert_eq!(read.suggested_name.as_deref(), Some("Study"));
+
+    let one = block_on(read_with(&rig.handle(), &bridge, Some("one")));
+    assert!(one.rooms.is_empty(), "an area there is made of no room");
+    assert_eq!(one.area.map(|area| area.kind).as_deref(), Some("screen"));
+}
+
+#[test]
 fn a_light_the_user_placed_in_the_room_is_offered_there() {
     let placed = |area: &str, key: &str, x: f64, y: f64, z: Option<&str>| {
         json!({

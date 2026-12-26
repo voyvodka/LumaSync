@@ -39,7 +39,9 @@ export function SetupPage({ onInHand }: SetupPageProps) {
         title={t("setup:title")}
         hue={hue}
         adding={adding}
-        onBridgePaired={() => void goToSection(SECTION_IDS.DEVICES, "hue")}
+        onOpenHue={() => void goToSection(SECTION_IDS.DEVICES, "hue")}
+        // Lights takes the place of the list, there being a light.
+        onHueDone={() => onInHand(false)}
         onOpenRoom={() => void goToSection(SECTION_IDS.ROOM_MAP)}
         onInHand={onInHand}
       />
