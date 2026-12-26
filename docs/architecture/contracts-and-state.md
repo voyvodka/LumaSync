@@ -358,8 +358,8 @@ through the `PersistedShellState` accessors.
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
 
 **Brand lights have a key of their own.** A light of any brand but the strips', WLED's and Hue's is a row of
-`lights.rows`, which Rust alone writes (`lights/brand_rows.rs`). The app drives none of them yet: this build only
-makes a file safe that a later one wrote.
+`lights.rows`, which Rust alone writes (`lights/brand_rows.rs`). Which brands are offered stands in the driver crate.
+A row of one that is not is kept safe for the build that wrote it.
 
 - *A list Rust alone writes has no step.* No key of today changes its meaning, and builds that do not know `lights`
   carry it: 1.5.4 and the 1.5.5 candidates save the whole object back, later ones write key by key, and the migration
@@ -369,7 +369,8 @@ makes a file safe that a later one wrote.
   `id` of its own (none, blank, `hue`, a strip's, or that of a row before it) is kept and not listed, since no command
   could name it.
 - *A brand this build does not know* is `newerVersion`; one it knows and does not offer is `notOffered`. A strip, a
-  WLED device or Hue in this list was moved there by a later build, and is `newerVersion` too. Each crosses with
+  WLED device or Hue in this list was moved there by a later build, and is `newerVersion` too. The list ends at 32 lights,
+  strips and Hue counted, and a row behind that is `notOffered` as well. Each crosses with
   `on: false` whatever is stored, so it counts in no `lightsOn`; it has no switch, and a choice that names it is
   refused ("Switching a light"). It can be renamed and forgotten.
 - *A light that is forgotten* may have a key in the keychain. This build has no use for it and does not delete it: the
@@ -383,6 +384,33 @@ like, how it is reached and what it asks for. Both languages read it. Rust tests
 what it asks for to what each driver reads of its setup.
 Whether the app offers a brand stands in the crate alone and crosses as `offered` beside the list. `brandRows` in
 `lights.json` holds the reading and the two writes for Rust and for the dev mock.
+
+**A brand light has a thread** (`lights/roster.rs`). A row that is offered and says where its light is becomes a
+`LightSpec` for the host ([`light-host.md`](light-host.md)) and a `DrivenLight` for the turns
+([`lighting-transaction.md`](lighting-transaction.md), "What a light with a thread of its own is told").
+
+- *The threads follow the file.* `follow_rows` runs in every write of a key the list is read from, under the
+  store's lock, so in the order of the writes. **It waits for no light**, because a light's thread takes that lock too:
+  it asks whether its port is a strip's. The locks go one way, the store's, the roster's, `Driven`'s, the host's.
+- *What a change costs.* A thread is started anew for what it was started with: brand, address, USB device, part, key,
+  hardware, settings, the total of the layout. It gets its light's last word at once. A place alone (`sides`, `screen`)
+  keeps the thread. Both end in `LIGHT_ROWS_CHANGED`, never in `lights`: every count a lamp reports is a write of `lights`
+  and would restart the worker. A name, what an Off does to it and what it said itself cost neither. A switch has a turn of its own.
+- *What a light says of itself* (`known`, the first `identity`, a new address, the socket) is written by `learn`, after
+  the list was read, on a thread that may wait for the disk, and once in five seconds at most. Silence takes nothing
+  back, and nothing is written into a row that is another light by now. An address or a cable the light itself moved to is
+  no change of its row.
+- *Where it is.* The first of `layout`, `sides` and `screen` counts, and with none of them it is the whole picture. A lamp
+  and panels do not run along an edge, so a side means the quarter of the picture there. Which of these a light is, it
+  says itself, so its place can change with the first answer, and then what runs is applied again.
+- *The journal is cleaned once*, at the start, by the ids of every row, whoever drives it. **Not where the list is missing
+  or cannot be read,** nor where it was begun anew beside `lightsUnread`, nor where the settings came out of `.bak`: a
+  list that lacks a lamp by accident would throw away how that lamp was before a crash.
+- *A plug that is out and in.* Its thread does not look again by itself, since a board that hangs is listed all the
+  while. The port watcher tells it (`ports_listed`) when its port comes, and once when it stands there unplugged with its
+  port listed, which is a plug that was quicker than the watcher. HID devices are told alike, and which
+  of them is the light says the rule by which the host opens one (`hid.rs`). They are asked for only while a light of the list is one,
+  beside the watcher, since one that hangs holds up the list. A list that does not come says nothing.
 
 **In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
 never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user
@@ -437,6 +465,11 @@ The first line that fits counts:
 | Hue left out of the run | by `HueLeftOutReason`, one `match` with no default |
 | Hue: key refused; no answer; the stream failed | `blocked`, `needsPairing`; `silent`, `noAnswer`; `taken`, `otherApp` or `blocked`, `fault` |
 | Hue: nothing known against it | `ready` |
+| a brand light: no thread for it, or one that ended on a panic | `blocked`, `fault` |
+| a brand light: nothing runs | `unplugged` where its cable is not listed; `ready`, with the reason of the last try where that failed |
+| a brand light is opened: another one answers there; silent; its answers do not get here | `silent`: `otherDevice`; `noAnswer`; `unheard` |
+| a brand light is opened: the keychain is locked; its port is taken; the system lets nobody at it; it said no, or something unreadable | `blocked`: `keychainLocked`; `portInUse`; `permissionDenied`; `fault` with `REFUSED(n)` or `GARBLED(what)` |
+| a brand light only the user can help | `blocked`, by `UserStep` and `Trouble`, one `match` each with no default |
 
 `detail` carries the code itself. A port's code is text, so no compiler asks for one that is added: a test
 reads them out of the source. `lights.json` holds a case for every state and every reason; Rust makes the
@@ -454,9 +487,11 @@ the other.
   moves it.
 - *One WLED device at a time* (`device-output.md`): the one that comes on switches another off.
 - *A light without a device* has no switch and stays as it is. An id no light has refuses the whole choice, and so does
-  a light this build does not drive: a strip on a transport a newer build added, or a brand light. No window sends
+  a light this build does not drive: a strip on a transport a newer build added, or a light of a brand that is not offered. No window sends
   one, since such a row has no switch, so a choice that does was made over an older list. To leave the light out
   without a word would answer that it was done.
+- *A brand light* has its switch in its own row, `on`. A choice of brand lights alone writes nothing else: they are
+  behind no output, and the strips' switches would come out of it as the outputs left them.
 - *A choice by outputs* (`choose_outputs`) saves its `targets` as they are and leaves the switches alone, so `usb`
   brings back the strips that were on with it. With none left on it is the first strip that has a device.
 

@@ -1,6 +1,9 @@
 //! What a light with a thread of its own is told through the turns at the lights: whose word it is when a
 //! bridge is slow, a turn is overtaken or the app quits. The table itself is in `driven_said_tests.rs`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use lights::driver::End;
 use lights::life::Want;
 use serde_json::json;
@@ -468,6 +471,41 @@ fn a_launch_behind_a_lock_leaves_the_lamp_dark_until_the_return() {
         rig.wait_for_rest();
         assert_eq!(word(), Some(BACK), "{saved}");
     }
+}
+
+/// The system suspends soon after it said so, and a lamp keeps its last picture through the whole sleep.
+#[test]
+fn the_computer_goes_to_sleep_once_the_lamp_is_dark() {
+    sleeps_once_the_lamp_is_dark(false);
+}
+
+/// It crosses no edge then, and the lamp may still be on its way.
+#[test]
+fn a_computer_that_sleeps_right_after_its_lock_waits_for_the_lamp_too() {
+    sleeps_once_the_lamp_is_dark(true);
+}
+
+fn sleeps_once_the_lamp_is_dark(is_locked: bool) {
+    let rig = lit(Solid, &[]);
+    with_the_rule(&rig);
+    if is_locked {
+        crate::away::note(&rig.handle(), crate::away::Reason::Locked, true);
+    }
+    let lamp = rig.state().outputs.driven.light(LAMP).unwrap().light;
+    let (app, sleeps) = (rig.handle(), Arc::new(AtomicBool::new(false)));
+    let goes = {
+        let sleeps = Arc::clone(&sleeps);
+        std::thread::spawn(move || {
+            crate::away::note(&app, crate::away::Reason::Asleep, true);
+            sleeps.store(true, Ordering::SeqCst);
+        })
+    };
+    wait_until("the lamp is told", || told(&rig, LAMP) == Want::Paused);
+    rig.wait_for_rest();
+    (0..1_000).for_each(|_| std::thread::yield_now());
+    assert!(!sleeps.load(Ordering::SeqCst), "the lamp is lit still");
+    lamp.says(|report| report.at_rest = true);
+    goes.join().unwrap();
 }
 
 /// A start that was waiting for its turn, or for the bridge, when the app quit.

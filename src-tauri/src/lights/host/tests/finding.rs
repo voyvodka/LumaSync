@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use lights::driver::{secs, Card, Outcome, SIGHT};
+use lights::driver::{secs, Card, Outcome, Trouble, SIGHT};
 
 use super::super::time::HostTime;
 use super::super::way::Seeks;
@@ -222,7 +222,7 @@ fn a_device_on_usb_is_found_in_the_systems_list_with_its_name_and_its_number() {
     };
     air.plugs("keyboard", keyboard, (1, 6), None);
     let finder = Finder::over(&air);
-    let plugged = || finder.plugged(&["nanoleaf_usb", "asus", "twinkly"]);
+    let plugged = || finder.plugged("nanoleaf_usb").unwrap();
     let strip = Plugged {
         brand: "nanoleaf_usb",
         place: Place::Hid("strip".to_string()),
@@ -230,7 +230,12 @@ fn a_device_on_usb_is_found_in_the_systems_list_with_its_name_and_its_number() {
         name: Some("Screen Mirror".to_string()),
     };
     assert_eq!(plugged(), [strip]);
-    assert_eq!(finder.plugged(&["asus"]), [], "a brand nobody asked for");
+    assert_eq!(
+        finder.plugged("asus"),
+        Ok(vec![]),
+        "a brand nobody asked for"
+    );
+    assert_eq!(finder.plugged("twinkly"), Err(Trouble::Unsupported));
     air.unplugs("strip");
     assert_eq!(plugged(), []);
     assert!(air.asked().is_empty(), "nothing went out");
@@ -248,7 +253,9 @@ fn a_board_with_a_driver_of_its_own_is_not_found_a_second_time_as_a_lamp_array()
     let lamp_array = (0x59, 1);
     air.plugs("gigabyte", plug(0x048D, 0x5711), lamp_array, None);
     air.plugs("keyboard", plug(0x0B05, 0x1B00), lamp_array, None);
-    let plugged = Finder::over(&air).plugged(&["gigabyte", "lamp_array"]);
+    let finder = Finder::over(&air);
+    let plugged = ["gigabyte", "lamp_array"].map(|brand| finder.plugged(brand).unwrap());
+    let plugged = plugged.concat();
     let found: Vec<_> = plugged.iter().map(|on| (on.brand, &on.place)).collect();
     let keyboard = Place::Hid("keyboard".to_string());
     assert_eq!(found, [("lamp_array", &keyboard)]);

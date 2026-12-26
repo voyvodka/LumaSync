@@ -13,7 +13,8 @@ use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
     accept_retunes_after_restore, apply_and_broadcast, is_ambilight_start_ok,
-    restore_mode_after_test, settle_after_restore, stop_led_test_pattern_blocking,
+    restore_mode_after_test, settle_after_restore, start_led_test_pattern_blocking,
+    stop_led_test_pattern_blocking,
 };
 use super::live::retune_ambilight_live;
 use super::outputs::{
@@ -198,6 +199,7 @@ fn light_scene<R: Runtime>(
                 mode: config,
                 strips,
                 lights_on: shows_lights,
+                lights: runtime_state.outputs.driven.all(),
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
                 // Pressed again, a scene starts anew where its worker or its capture died.
@@ -306,19 +308,65 @@ pub(crate) async fn revive_borrowed_queued<R: Runtime>(app: AppHandle<R>) -> Res
             (scene, preview.active_test_pattern.is_some())
         };
         if let Some((kind, press)) = scene {
-            if !matches!(
-                light_scene(app, kind, press)?,
-                SceneLighting::Running { .. }
-            ) {
-                stop_scene_lighting(app)?;
-                crate::commands::preview::scene_superseded(app, press);
-            }
+            play_again(app, kind, press)?;
         } else if test {
             stop_led_test_pattern_blocking(app)?;
         }
         Ok(scene.is_some() || test)
     })
     .await
+}
+
+fn play_again<R: Runtime>(app: &AppHandle<R>, kind: SceneKind, press: u64) -> Result<(), String> {
+    let lit = light_scene(app, kind, press)?;
+    if !matches!(lit, SceneLighting::Running { .. }) {
+        stop_scene_lighting(app)?;
+        crate::commands::preview::scene_superseded(app, press);
+    }
+    Ok(())
+}
+
+/// Test hook called as a test is about to be drawn anew: a blink can paint into the running one until then.
+#[cfg(test)]
+pub(super) struct RedrawProbe(pub(super) Box<dyn Fn() + Send + Sync>);
+
+/// Starts the test or the scene that has the lights once more, where a light with a thread of its own was
+/// added, placed anew or changed since: its worker draws for the ones there were. A user who places a light
+/// has a test on to see where it is. In the turn at the lights.
+pub(super) fn draw_borrowed_anew<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let state = app.state::<LightingRuntimeState>();
+    let lights = state.outputs.driven.all();
+    let (scene, test) = {
+        let owner = state.lock_owner_recovered();
+        let preview = &owner.preview;
+        // The delay is measured on none of them.
+        if owner.draws_for(&lights) || preview.latency_worker {
+            return Ok(());
+        }
+        let test = preview.test_payload.clone();
+        let test = test.filter(|_| preview.active_test_pattern.is_some());
+        let scene = preview.scene.map(|kind| (kind, preview.scene_press));
+        (scene, test)
+    };
+    if dark_while_away(app) {
+        return Ok(());
+    }
+    if let Some((kind, press)) = scene {
+        play_again(app, kind, press)?;
+    } else if let Some(test) = test {
+        state.lock_owner_recovered().preview.test_goes_on = true;
+        #[cfg(test)]
+        if let Some(probe) = app.try_state::<RedrawProbe>() {
+            (probe.0)();
+        }
+        let answer = start_led_test_pattern_blocking(app, test);
+        state.lock_owner_recovered().preview.test_goes_on = false;
+        let answer = answer?;
+        if !answer.active {
+            log::warn!("[preview] the test was not drawn anew: {:?}", answer.status);
+        }
+    }
+    Ok(())
 }
 
 /// `stop_scenes_up_to` in the mode-change queue.

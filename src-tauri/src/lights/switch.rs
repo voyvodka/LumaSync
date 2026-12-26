@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
+use super::brand_rows;
 use super::saved::{self, Device, Strip};
-use super::wire::HUE_LIGHT_ID;
+use super::wire::{LightBrand, HUE_LIGHT_ID};
 use crate::models::led_strips::{
     put_strip_back, remove_strip, set_enabled, strips_chosen, RemovedStrip,
 };
@@ -44,10 +45,11 @@ pub(super) fn edit_rows(
 }
 
 /// `Err` with the id no light has that this build drives; nothing is changed then. A light without a device has
-/// no switch and stays as it is.
+/// no switch and stays as it is. `offered`: the brands whose lights are driven.
 pub(crate) fn switch_lights(
     state: &mut Map<String, Value>,
     choice: &LightChoice,
+    offered: &[LightBrand],
 ) -> Result<Switched, String> {
     let before = saved::read(state);
     let is_light = |id: &str| match id {
@@ -55,11 +57,21 @@ pub(crate) fn switch_lights(
         _ => {
             let mut strips = before.strips.iter();
             strips.any(|strip| strip.id == id && !matches!(strip.device, Device::Unknown(_)))
+                || before.driven_rows(offered).any(|row| row.id == id)
         }
     };
     if let Some(unknown) = choice.keys().find(|id| !is_light(id)) {
         return Err(unknown.clone());
     }
+    let of_brands = |id: &String| before.brands.iter().any(|row| row.id == *id);
+    let (brands, choice): (LightChoice, LightChoice) =
+        (choice.clone().into_iter()).partition(|(id, _)| of_brands(id));
+    brand_rows::switch(state, &brands);
+    if choice.is_empty() && !brands.is_empty() {
+        // The outputs say nothing of these lights, and the strips keep the switches they have.
+        return Ok(Switched::default());
+    }
+    let choice = &choice;
 
     let mut on: Vec<bool> = before
         .strips
