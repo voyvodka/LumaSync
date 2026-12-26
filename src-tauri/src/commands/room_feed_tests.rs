@@ -332,6 +332,67 @@ fn a_late_goodbye_ends_its_own_feed_alone() {
     assert_eq!(rig.state().room.every(), None);
 }
 
+/// Each light as it is sent, a step of a drag too: the LEDs by the strip's id, the lamps by their own names, and a
+/// strip nobody laid out in the one colour it has.
+#[test]
+fn a_painted_light_is_drawn_in_its_own_colours() {
+    let painted = |r: u8| {
+        let half = json!([{ "from": 0, "to": 5000, "r": 0, "g": 0, "b": 255, "share": 50 }]);
+        let most = json!([{ "from": 0, "to": 9000, "r": 0, "g": 0, "b": 255 }]);
+        let white = json!([{ "from": 0, "to": 10000, "r": 1, "g": 1, "b": 1, "kelvin": 6500 }]);
+        let solid = json!({ "r": r, "g": 0, "b": 0, "brightness": 0.5, "painted": {
+            "desk": half, "bare": most, "hue:a": half, "shelf": white } });
+        LightingModeConfig {
+            solid: serde_json::from_value(solid).unwrap(),
+            ..mode(LightingModeKind::Solid)
+        }
+    };
+    let shown = |r: u8, g: u8, b: u8, brightness: f32| {
+        static_frame(&LightingModeConfig {
+            solid: Some(SolidColorPayload {
+                g,
+                b,
+                brightness,
+                ..red(r)
+            }),
+            ..mode(LightingModeKind::Solid)
+        })
+    };
+    let blue = shown(0, 0, 255, 0.25);
+    let white = shown(255, 255, 255, 0.5);
+    let rig = two_strips();
+    let page = Page::default();
+    choose(&rig, painted(200));
+    look(&rig, &page);
+    let holds = |r: u8| {
+        let frame = page.last().expect("a frame")[16..].to_vec();
+        let leds = frame.as_chunks::<3>().0;
+        assert_eq!(leds.len(), 2 * LEDS);
+        let (desk, shelf) = leds.split_at(LEDS);
+        let (own, of_all) = desk.split_at(LEDS / 2);
+        assert!(own.iter().all(|led| *led == blue), "{own:?}");
+        assert!(of_all.iter().all(|led| *led == shown(r, 0, 0, 0.5)));
+        assert!(shelf.iter().all(|led| *led == white), "{shelf:?}");
+    };
+    holds(200);
+    let tuning = LightingTuning {
+        solid: painted(90).solid,
+        ..LightingTuning::default()
+    };
+    block_on(retune_lighting(rig.handle(), tuning)).expect("it resolves");
+    holds(90);
+
+    let lamps = [Some("a:1"), None, Some("a:0")];
+    let (leds, lamps) = painted_frame(&painted(200), &[(Some("bare"), 1)], &lamps).unwrap();
+    let big = shown(200, 0, 0, 0.5);
+    assert_eq!((leds, lamps), (vec![big], vec![big, big, blue]));
+    let plain = LightingModeConfig {
+        solid: Some(red(200)),
+        ..mode(LightingModeKind::Solid)
+    };
+    assert!(painted_frame(&plain, &[], &[]).is_none());
+}
+
 /// With no strip the lamps are all there is, and a stream that drops and comes back brings its own: nothing
 /// but the worker's next frame tells of that.
 #[test]
