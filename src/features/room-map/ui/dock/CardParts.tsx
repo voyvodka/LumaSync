@@ -91,6 +91,7 @@ function Control({ field, describedBy }: { field: Field; describedBy?: string })
         unit: field.unit,
         prefix: field.prefix,
         unitSwitch: field.unitSwitch,
+        action: field.action,
         min: field.min,
         max: field.max,
         step: field.step,
@@ -131,6 +132,7 @@ function Control({ field, describedBy }: { field: Field; describedBy?: string })
             describedBy={describedBy}
             testId={field.testId}
             panel={field.panel}
+            panelWidth={field.panelWidth}
             onChange={field.onChange}
           />
         </span>

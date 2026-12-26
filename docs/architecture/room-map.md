@@ -222,8 +222,7 @@ has their old places; with nothing else to say, its press opens Devices. A heigh
 whole in `ShellState.roomLayouts` (`shared/contracts/roomLayouts.ts`), at most twelve. A file without
 that key is one room; it gets the key with its second one or with a name. `useRooms` holds the operations
 over `model/roomLayouts.ts`, and `RoomPicker` shows them: the open room's name beside View | Edit, in both
-faces, from the second room on. With one room nothing of this is on screen but "Copy this room" in the
-room's panel.
+faces and with one room too, since its list is where that one is copied and a new one is laid out from a template.
 
 - **A template never takes the place of a room worked on.** It opens as a new room beside it, and the line
   over the dock says which one is kept, with the way back. `isRoomWorkedOn` decides: a typed name says so
@@ -432,9 +431,8 @@ for every other mesh writes depth, and a zone's box drawn that way put out the b
 light let go inside a drawn zone's cube joins it at the spot it was put
 down (`model/zoneDrop.ts`); the smallest zone wins where they overlap. One over a zone's floor but
 above or below its cube stays loose, since joining would cut its height to the cube's. Only a drawn zone takes it — the
-one being edited, or every zone of the area with the zones toggle — since one hidden took the light
-unseen. The light card's zone picker still assigns, at the zone's middle. From its corner the room has no grid, so the switch for it is hidden (the zones' one is
-not), and the keys list drops the pointer's panning and
+one being edited, or every zone of the area with the eye in "Objects" on — since one hidden took the light
+unseen. The light card's zone picker still assigns, at the zone's middle. From its corner the room has no grid, so the room panel hides the switch for it, and the keys list drops the pointer's panning and
 box selection. Edit opens on the 3D room; the stage picked
 is remembered for the session, like the face, and not stored. The corner's capsule is the same on every stage, and the
 daylight, of which there is none to set from above, only shows there that it is full, so the stage
@@ -584,8 +582,8 @@ ratio). What each drag meets:
   met on both axes at once, by distance, and outranks the per-axis targets — it is the pair being set
   up; its guide is tagged "symmetric".
 
-⌥ held moves free for that drag (Figma and Blender suspend snapping with a held key the same way); "Snap to objects" in the room
-panel turns it off for good (`roomMapSnapToObjects`, absent ⇒ on). The grid's snap is separate: it
+⌥ held moves free for that drag (Figma and Blender suspend snapping with a held key the same way); the magnet beside undo and redo
+turns it off for good (`roomMapSnapToObjects`, absent ⇒ on). The grid's snap is separate: it
 follows "Show grid", and the nearer of a piece's two sides takes a line (`sideToGrid`). In the 3D room the TV meets only side-to-side targets, because its scene box is the glass,
 not the footprint the map stores, and the carry hint names ⌥ while snapping is on.
 
@@ -819,6 +817,20 @@ every edge. Now each kind says its card once as data (`ui/dock/card.ts`, built b
 `ui/objects/`) and one bar lays them all out (`CardBar`), so a new kind cannot bring a layout of its
 own:
 
+- *The models are picked by their pictures* (`objects/ModelGrid.tsx`): a row of three, or four to a row where there are
+  more, under the one that goes by the piece's size and place. The pictures are drawn from the 3D models by
+  `node scripts/build/model-pictures.mjs` and committed as WebP (`objects/modelPictures/`), since drawing them in the
+  app would open a second WebGL context for a list, and starting one there takes longer than reading the list. Beside
+  them `made.json` keeps what each model was made of: its points, its box and its mean colour.
+  `mock/__tests__/modelPictures.test.ts` fails for a model without a picture, one that went, and one whose points,
+  size or colour changed since; run the script again and look at the pictures. A change that leaves all three as they
+  were is not noticed. They are files of their own, not inlined, so the card's chunk does not grow with them.
+- *The 15° step sits in the box of the angle* (`angleField`'s `action`): a button apart from the number it steps
+  read as another thing. A desk's and a Hue lamp's angle is under "More", so their buttons stay in the row, and a group and a
+  TV that hangs have no angle to sit in.
+- *The room's panel holds the room*: height, shape, floor and walls, and the grid where one is drawn. What is done in it
+  stands where it is used: the magnet over the room, the eye that draws every zone's bounds over the Hue lights in
+  "Objects", a floor plan among the furniture in "Add", and a copy or a template under the room's name.
 - *Three looks for three things.* A box is a value to change, a filled button does something, plain
   text only tells. Amber is at most one button, and only where it is what to do next: a house light's
   "Use a Hue light", a strip off its wall.
@@ -1098,6 +1110,34 @@ part by part in the order they were made: a white paint is a lacquer, in another
 in the mesh nothing was found. Another pick on the way goes on from there. In a quick run of them the room is built every
 200 ms and not once the run rests, as it is for a drag of a number: waiting, a piece kept the colour the run began with.
 A piece taken up is in its own colours at once, since a lift copies them.
+
+**A new floor is laid over the old one, piece by piece** (`scene/floorLaying.ts`, 0.9 s; the maintainer's idea, December 2026).
+Straight boards come row by row, herringbone zigzag by zigzag, slabs in diagonals (on a checkerboard a dark line,
+then a light one), and what has no pieces, carpet and poured concrete, spreads with a soft edge.
+
+- *No geometry is made for it.* A floor is already a quad for each piece, so each vertex is only given the moment its
+  piece lands and the piece's middle, and the vertex shader holds it back until then: a mask in the fragment shader would
+  have cost the floor its early depth test. Only the spreading floors discard.
+- *A resting floor is drawn by the shader it always had.* The lines are added to the new floor's own material as it is laid,
+  so the first change compiles one program, while the old picture stands. The code is in the editor's chunk (`editTools`), since a
+  floor is changed nowhere else.
+- *The old floor moves into the new scene*, 4 mm under the new one, and goes once the last piece is down. The room's bed is
+  2 cm down, so five fit; the lowest is always a whole one, or the bed was seen through fast picks.
+- *Another floor picked meanwhile is laid over the one still going*, which goes on under it; and a room built again for
+  something else takes the laying over where it was.
+- *A board comes in along the floor, away from the camera.* From this camera that looks the same as from above, and a board
+  that was really in the air came down through the rug. From straight above it only grows, or it came from outside the walls.
+- *It starts in the corner farthest from the camera.* From the middle of the room, the rug hid how it began.
+
+Measured on an RTX 4060 Ti at 1280 × 764: 3.5 ms a frame against 2.7 at rest, at 165 frames a second. With reduced motion, a
+template or another room size, the floor is there at once.
+
+**Another model settles into the old one's place** (`scene/newModel.ts`, 0.28 s). The old room is drawn once more and the part of
+it round the piece kept as a still over the canvas, which fades in 0.14 s: a piece of the merged room cannot be
+made see-through without a material of its own, and the fade costs no draw. Under it the new model is lifted out and comes up
+from four fifths, a little past its size and back. A piece with anything on it, a locked thing and a light
+included, only fades, or its monitors hung over a desk still coming up; and one on a desk comes up from the desk's top. Only what was picked counts: a table that reads as a coffee table because a sofa was put beside it was
+not touched. A view back from the park plays neither: the change was seen in the other look. It is a `Morph` like a template's, so whatever ends that one, as a hand on a piece does, ends this one too.
 
 **Background images are copied in, capped at 20 MB, and pruned only at startup.** An imported
 image is copied into `room-map-backgrounds/` in the app data dir under a UUID name, because the

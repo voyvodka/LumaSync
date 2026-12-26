@@ -83,7 +83,7 @@ describe("ModeStage under the light of an app", () => {
   });
 });
 
-// Off leaves the stage standing, dimmed, with a step of the drag before it still waiting.
+// The stage goes with the light, and with it the step of a drag that still waited.
 it("sends no colour once the lights are off", () => {
   vi.useFakeTimers();
   const onModeChange = vi.fn<(next: LightingModeConfig) => void>();

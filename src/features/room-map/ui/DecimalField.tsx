@@ -26,6 +26,8 @@ interface CommonProps {
   unit?: string;
   /** Makes the unit a button that changes it, named by `label`; a view choice, so a locked field keeps it. */
   unitSwitch?: { label: string; onPress: () => void };
+  /** A button at the end of the box, for what steps the value; off with the field. */
+  action?: { label: string; title?: string; icon: ReactNode; onPress: () => void };
   disabled?: boolean;
   describedBy?: string;
   id?: string;
@@ -81,6 +83,7 @@ export function DecimalField(props: DecimalFieldProps) {
     normalize,
     unit,
     unitSwitch,
+    action,
     disabled = false,
     describedBy,
     id,
@@ -227,7 +230,7 @@ export function DecimalField(props: DecimalFieldProps) {
   };
 
   // A button may not sit inside a label; the box needs none of a label's own behaviour anyway.
-  const Box = unitSwitch ? "div" : "label";
+  const Box = unitSwitch || action ? "div" : "label";
   return (
     <Box
       ref={boxRef as React.Ref<HTMLLabelElement & HTMLDivElement>}
@@ -323,6 +326,20 @@ export function DecimalField(props: DecimalFieldProps) {
             {unit}
           </span>
         ))}
+      {action && (
+        <button
+          type="button"
+          className={styles.action}
+          aria-label={action.label}
+          title={action.title ?? action.label}
+          disabled={disabled}
+          // Its own press, not the start of a drag across the field.
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={action.onPress}
+        >
+          {action.icon}
+        </button>
+      )}
     </Box>
   );
 }

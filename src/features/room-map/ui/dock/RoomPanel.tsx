@@ -1,7 +1,6 @@
-import { type MouseEvent, type ReactNode, type RefObject, useId } from "react";
+import { type ReactNode, type RefObject, useId } from "react";
 import { useTranslation } from "react-i18next";
 
-import { setPreference, usePreference } from "@/features/persistence/preferences";
 import { floorSwatchCss, wallSwatchCss } from "@/features/room-view/model/surfaceColours";
 import {
   DEFAULT_ROOM_DIMENSIONS,
@@ -11,10 +10,8 @@ import {
   resolveRoomSurfaces,
   WALL_COLORS,
 } from "@/shared/contracts/roomMap";
-import { ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
-import { IconImage } from "@/shared/ui/icons";
 import { SwatchRow } from "@/shared/ui/SwatchRow/SwatchRow";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
@@ -22,7 +19,6 @@ import { Toggle } from "@/shared/ui/Toggle/Toggle";
 import { DecimalField } from "../DecimalField";
 import type { FootprintShape } from "../../model/roomFootprint";
 import { ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M } from "../../model/roomResize";
-import { IconDuplicate, IconTemplates } from "./dockIcons";
 import { Tip } from "./DockParts";
 import { DockSlider } from "./DockSlider";
 import { RoomShapeField } from "./RoomShapeField";
@@ -44,41 +40,31 @@ export interface RoomSettings {
   onShowGridChange: (show: boolean) => void;
   gridStrokeWidth: number;
   onGridStrokeWidthChange: (width: number) => void;
-  showHueZones: boolean;
-  onShowHueZonesChange: (show: boolean) => void;
   /** Looked down on, where the grid is drawn; from its corner the room has none, and no switch for it. */
   gridDrawn: boolean;
   /** There is a view from above to pull the walls in; without 3D there is none. */
   wallsPulled: boolean;
   /** What the room is finished in; the 3D room draws it. */
   surfaces: { value: RoomSurfaces | undefined; onChange: (patch: RoomSurfaces) => void };
-  /** Opens a copy of the room beside it. */
-  onCopy: () => void;
-  /** There is no space for one more room. */
-  copyFull: boolean;
 }
 
-/** The room itself: its height and shape, what is drawn over it, and ways to another one. */
+/** The room itself: its height and shape, its floor and walls, and the grid where one is drawn. What is done in it
+ *  stands where it is used: snapping over the room, the zones' bounds in Objects, a floor plan in Add, and a copy or a
+ *  new room under the room's name. */
 export function RoomPanel({
   open,
   onClose,
   anchorRef,
   id,
   settings,
-  onTemplates,
-  onAddImage,
 }: {
   open: boolean;
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
   id: string;
   settings: RoomSettings;
-  /** Opens the template picker over the room. */
-  onTemplates?: () => void;
-  onAddImage?: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const { t } = useTranslation();
-  const snapToObjects = usePreference("roomMapSnapToObjects");
   const hintId = useId();
   const { dimensions, onDimensionsChange } = settings;
 
@@ -112,26 +98,6 @@ export function RoomPanel({
 
         <SurfaceFields {...settings.surfaces} />
 
-        {/* However the room is seen, pieces are carried and zones drawn. */}
-        <Row label={t("roomMap:settings.snapToObjects")} htmlFor={`${hintId}-snap-switch`}>
-          <Toggle
-            id={`${hintId}-snap-switch`}
-            checked={snapToObjects}
-            onChange={(on) => void setPreference("roomMapSnapToObjects", on)}
-            label={t("roomMap:settings.snapToObjects")}
-          />
-        </Row>
-
-        <Row label={t("roomMap:settings.showHueZones")} hint={t("roomMap:settings.showHueZonesHint")} hintId={`${hintId}-zones`} htmlFor={`${hintId}-zones-switch`}>
-          <Toggle
-            id={`${hintId}-zones-switch`}
-            checked={settings.showHueZones}
-            onChange={settings.onShowHueZonesChange}
-            label={t("roomMap:settings.showHueZones")}
-            aria-describedby={`${hintId}-zones`}
-          />
-        </Row>
-
         {settings.gridDrawn && (
           <>
             <Row label={t("roomMap:settings.showGrid")} htmlFor={`${hintId}-grid-switch`}>
@@ -151,38 +117,6 @@ export function RoomPanel({
             </Row>
           </>
         )}
-
-        <div className={styles.actions}>
-          {onAddImage && (
-            <button type="button" className={styles.action} data-testid="room-add-image" onClick={onAddImage}>
-              <IconImage />
-              {t("roomMap:settings.addImage")}
-            </button>
-          )}
-          {onTemplates && (
-            <button type="button" className={styles.action} onClick={onTemplates}>
-              <IconTemplates />
-              {t("roomMap:settings.templates")}
-            </button>
-          )}
-          <div className={styles.withTip}>
-            <button
-              type="button"
-              className={styles.action}
-              disabled={settings.copyFull}
-              aria-describedby={settings.copyFull ? `${hintId}-copy` : undefined}
-              data-testid="room-panel-copy"
-              onClick={() => {
-                onClose();
-                settings.onCopy();
-              }}
-            >
-              <IconDuplicate />
-              {t("roomMap:rooms.copy")}
-            </button>
-            {settings.copyFull && <Tip about={t("roomMap:rooms.copy")} id={`${hintId}-copy`}>{t("roomMap:rooms.full", { max: ROOM_LAYOUTS_MAX })}</Tip>}
-          </div>
-        </div>
       </div>
     </Popover>
   );

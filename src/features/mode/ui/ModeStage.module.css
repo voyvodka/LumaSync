@@ -1,53 +1,30 @@
 @layer components {
-  .holder { position: relative; }
   /* Under the stage and not in it: it is about the light, and no setting of it. */
   .forApp { margin: 0; padding: 10px 20px 0; font-size: 12px; line-height: 1.4; color: var(--lm-ink-faint); }
   .forApp[data-dense] { padding: 8px 14px 0; }
-  .stage { transition: opacity var(--lm-dur-base) var(--lm-ease-out); }
-  /* Off: the last lit mode's stage stays where it was, faded and out of reach. Faint enough that
-     its labels and values no longer compete with the words on the veil. */
-  .holder[data-dormant] .stage { opacity: 0.2; }
 
-  /* One even veil over the whole stage, its corners the stage's: nothing half-covers a control.
-     The settings the lights come back with still show as shapes, never as words beside "Lights
-     off". No blur: a filter over a surface this size costs every frame it is up. */
-  .veil {
-    position: absolute;
-    inset: 0;
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--lm-panel) 70%, transparent);
-    animation: veil-in var(--lm-dur-base) var(--lm-ease-out);
-  }
-  /* In the middle of a short stage; near the top of a tall one (Effect), so it needs no scroll. */
-  .dormant {
-    position: absolute;
-    top: min(50%, 132px);
-    left: 50%;
+  /* Off, the card is one line: there is nothing to set, and settings under it read as something that runs. */
+  .off {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 8px;
-    /* Placed at the middle, it is offered only the half to its right, and broke its one line there. */
-    width: max-content;
-    max-width: 100%;
-    transform: translate(-50%, -50%);
-    animation: dormant-in var(--lm-dur-base) var(--lm-ease-out) var(--lm-dur-follow) backwards;
-  }
-  .powerMark {
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 12px 8px 20px;
+    border-radius: 14px;
     background: var(--lm-panel);
-    box-shadow: inset 0 0 0 1px var(--lm-line-2);
-    color: var(--lm-ink-faint);
   }
-  .powerMark svg { width: 14px; height: 14px; }
-  .dormantText { max-width: 200px; color: var(--lm-ink-dim); font-size: 13px; font-weight: 500; text-align: center; text-wrap: balance; }
+  .powerMark { display: grid; flex-shrink: 0; color: var(--lm-ink-faint); }
+  .powerMark svg { width: 16px; height: 16px; }
+  .offText { flex: 1; min-width: 0; color: var(--lm-ink-dim); font-size: 13px; font-weight: 500; line-height: 1.35; text-wrap: balance; }
+  /* What does not fit beside the words goes under them, and only there takes the whole line. */
+  .off[data-dense] { flex-wrap: wrap; gap: 10px; padding: 12px 12px 12px 14px; }
+  .off[data-dense] .offText { flex: 999 1 auto; max-width: calc(100% - 26px); }
+  .off[data-dense] .turnOn { flex-grow: 1; }
   .turnOn {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
+    justify-content: center;
     gap: 8px;
     height: 32px;
     padding: 0 14px 0 12px;
@@ -70,18 +47,10 @@
   .turnOn:disabled { cursor: default; border-color: var(--lm-line-2); color: var(--lm-ink-faint); }
   .turnOn:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
 
-  .veil[data-leaving] { animation: veil-out var(--lm-dur-quick) var(--lm-ease-leave) forwards; }
-  @keyframes veil-in { from { opacity: 0; } }
-  @keyframes veil-out { to { opacity: 0; } }
-  @keyframes dormant-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 4px)); } }
-
-  :global(:root[data-reduced-motion]) .stage,
   :global(:root[data-reduced-motion]) .turnOn { transition: none; }
-  :global(:root[data-reduced-motion]) .veil,
-  :global(:root[data-reduced-motion]) .dormant { animation: none; }
 
   @media (forced-colors: active) {
-    .veil { background: Canvas; opacity: 0.9; }
+    .off { outline: 1px solid CanvasText; outline-offset: -1px; }
     .turnOn { border-color: ButtonText; }
     .turnOn:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   }

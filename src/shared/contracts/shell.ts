@@ -595,7 +595,7 @@ export interface ShellState {
   /** What a screen's diagonal is shown in. The frontend's alone; absent ⇒ inches. Additive. */
   roomMapScreenUnit?: RoomMapScreenUnit;
   /**
-   * Room settings "Snap to objects": a carried piece or light catches on other pieces, walls and its
+   * The magnet over the room, "Snap to objects": a carried piece or light catches on other pieces, walls and its
    * pair wherever the room is seen from. Not the grid's snap, which stays with "Show grid". The
    * frontend's alone; absent ⇒ on. Additive, no schema bump.
    */

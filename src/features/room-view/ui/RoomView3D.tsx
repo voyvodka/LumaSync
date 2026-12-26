@@ -78,6 +78,7 @@ import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
 import { compileScene } from "./scene/compile";
 import { EDIT_KIT } from "./scene/editKit";
 import { finishMaterial } from "./scene/finishes";
+import type { FloorLaying } from "./scene/floorLaying";
 import type { FloorPlans } from "./scene/floorPlans";
 import { furnitureParts } from "./scene/furniture";
 import { firstSurfaceHit } from "./scene/surfaceHit";
@@ -533,6 +534,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         else at(LIVE_DONE_MS, () => judge(!isDone()));
       });
     };
+    const render = ({ scene }: RoomScene) => (bloom && !calm ? bloom.render(scene, camera) : renderer.render(scene, camera));
     const draw = (now: number) => {
       frame = 0;
       if (!room || lost || compiling > 0) return;
@@ -543,6 +545,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       // Damping moves the camera a little on every update; keep drawing only while it does.
       const moving = orbit.update();
       cut(room, performance.now());
+      const laying = floorLaying?.step(now);
       pixelsPerMetre = host.clientHeight / ((camera.top - camera.bottom) / camera.zoom);
       room.setPixelsPerMetre(pixelsPerMetre);
       room.faceCamera(camera.quaternion, camera);
@@ -551,8 +554,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         carry.guides.setPixelsPerMetre(pixelsPerMetre);
         carry.guides.orient(camera.quaternion);
       }
-      if (bloom && !calm) bloom.render(room.scene, camera);
-      else renderer.render(room.scene, camera);
+      render(room);
       shapes?.drawOver(renderer, !(above && calm));
       disposeReplaced();
       handlers.spot()?.(spotOf(selected));
@@ -564,7 +566,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         host.setAttribute("data-ready", "");
         handlers.drawn();
       }
-      if (moving || room.settling()) request();
+      if (moving || room.settling() || laying) request();
       if (watch) timeFrame(now);
       if (isLive) timeLive(began);
       isLive = false;
@@ -650,7 +652,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     /** A template stands in the room's place. */
     let previewing = false;
     /** The room it does so for, and where that was looked at from. */
-    let before: { of: RoomMapConfig; above: boolean; pose: Pose } | null = null;
+    let ownView: { of: RoomMapConfig; above: boolean; pose: Pose } | null = null;
     const moodNow = { colour: new Color(LAMP_COLOURS[0]), level: 1, ambient: 1, strip: 1, daylight: DUSK_AT };
     let stopMood = () => {};
     let moodTarget: RoomMood | null = null;
@@ -779,14 +781,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     const remember = (of: RoomMapConfig) => {
       const at = seen();
       const pose = above ? { ...at, zoom: at.zoom / wholeRoom } : at;
-      before = { of, above, pose };
+      ownView = { of, above, pose };
       views.set((above ? "above:" : "") + shownRoom, pose);
     };
     /** Where the room is looked at from as a template comes or goes with `config`; null where that is not its doing. */
     const previewPose = (current: RoomScene, config: RoomMapConfig, same: boolean): Pose | null => {
       if (previewing) return whole(current);
-      const was = before;
-      before = null;
+      const was = ownView;
+      ownView = null;
       // The template picked is the room now: it is seen as it was tried.
       if (!was || was.above !== above || (config !== was.of && (same || !sameRoom(config, was.of)))) return null;
       return above ? { ...was.pose, zoom: was.pose.zoom * wholeRoom } : was.pose;
@@ -1817,6 +1819,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     };
     closeHooks.push(endMorph);
     let floorPlans: FloorPlans | null = null;
+    let floorLaying: FloorLaying | null = null;
+    /** Just taken out of the park: what changed meanwhile was seen to change in the other look. */
+    let missed = false;
     closeHooks.push(() => floorPlans?.dispose());
     let plansNow: { plans: readonly FloorPlan[]; faded: boolean } = { plans: [], faded: false };
     /** They lie there from above alone, where the calm room is drawn. */
@@ -1868,7 +1873,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (closed) return;
       const wasPreviewing = previewing;
       previewing = preview;
-      if (preview && !before && room && shownConfig) remember(shownConfig);
+      if (preview && !ownView && room && shownConfig) remember(shownConfig);
       /** For a room that stands already, which is not built and framed anew. */
       const reframe = () => {
         if (preview === wasPreviewing || !room || turning) return;
@@ -1884,6 +1889,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         if (builtConfig === shownConfig) builtConfig = config;
         if (making) making.config = config;
         shownConfig = config;
+        if (builtConfig === config) missed = false;
         if (drawnConfig === config) reframe();
         request();
         return;
@@ -1895,6 +1901,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       // Back before the other room was there: the one that stands is it.
       if (room && builtConfig && builtBy && sameDrawn(by, builtBy) && sameRoom(config, builtConfig) && !slid.any() && redrawn === null && !rehung) {
         morphNext = false;
+        missed = false;
         builtConfig = config;
         drawnConfig = config;
         reframe();
@@ -2023,7 +2030,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       paintMood();
       live.again();
       // The zoom from above is a share of one the fit has still to find.
-      if (!first && (previewing || before)) fit();
+      if (!first && (previewing || ownView)) fit();
       const tried = first ? null : previewPose(room, config, false);
       if (first) {
         const kept = sessionCamera;
@@ -2071,7 +2078,18 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         morph = startMorph(plan, (objectId) => current.lift(objectId, false), leaving);
       }
       stopPaint();
-      const paint = before && !plan && ready && !prefersReducedMotion() ? room.repaintFrom(before) : null;
+      const eases = before && was && !plan && ready && !missed && !prefersReducedMotion();
+      missed = false;
+      const drawOld = () => {
+        // The floor plans went over into the new room, and are in the old one's picture too.
+        floorPlans?.lay(before!.scene, was!.dimensions);
+        render(before!);
+        floorPlans?.lay(next.scene, config.dimensions);
+      };
+      if (eases && sameSize) morph = edit()?.settleNewModel({ was, config, before, after: room, camera, canvas, drawOld }) ?? null;
+      if (eases && sameSize) (floorLaying ??= edit()?.createFloorLaying() ?? null)?.take(before.scene, room.scene, was, config, camera);
+      else floorLaying?.end();
+      const paint = eases ? room.repaintFrom(before) : null;
       if (paint) {
         stopPaint = play(PAINT_MS, (t) => {
           paint(easeOut(t));
@@ -2082,10 +2100,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       builtAt = performance.now();
       // Before it can draw: opened over a slower view it already takes the pointer, at the size and camera shown.
       fit();
-      const drawable = readyToDraw(room, plan !== null);
+      const drawable = readyToDraw(room);
       if (first) opening = drawable;
     };
-    const readyToDraw = async (current: RoomScene, morphs: boolean) => {
+    const readyToDraw = async (current: RoomScene) => {
       compiling++;
       try {
         await (bloom && !calm ? bloom.compile(current.scene, camera) : compileScene(renderer, current.scene, camera));
@@ -2103,7 +2121,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       ready = true;
       if (opens) fit();
       else request();
-      if (morphs && morph && room === current) morphFrame = requestAnimationFrame(playMorph);
+      if (morph && room === current) morphFrame = requestAnimationFrame(playMorph);
     };
     const playMorph = () => {
       if (!morph || closed) return;
@@ -2530,6 +2548,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       },
       adopt(next) {
         away = false;
+        missed = true;
         host = next;
         host.appendChild(renderer.domElement);
         easeThrows();

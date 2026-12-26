@@ -422,6 +422,22 @@ describe("RoomView3D from straight above — what is not a piece", () => {
     expect(laid()[0]!.position.x).toBeCloseTo(1);
   });
 
+  // The old room is drawn once more for the still the old model fades out of, and its plan had gone over already.
+  it("keeps the floor plan in the picture as another model comes in", async () => {
+    const plan = { id: "p", image: document.createElement("img"), opacity: 0.5, x: 0, y: 0, width: 6, depth: 4 };
+    const view = await open({ above: true, floorPlans: [plan] });
+    const withPlan: boolean[] = [];
+    const old = builds.scene;
+    let drewOld = false;
+    (gl.renderers[gl.renderers.length - 1] as unknown as { render: { mockImplementation: (draw: (scene: Object3D) => void) => void } }).render.mockImplementation((scene) => {
+      withPlan.push(scene.children.some((child) => child.renderOrder < 0));
+      drewOld ||= scene === old;
+    });
+    await view.set({ config: { ...room, furniture: [{ ...SOFA, variant: "cornerLeft" }] } });
+    expect(drewOld).toBe(true);
+    expect(withPlan).not.toContain(false);
+  });
+
   it("leaves the picture where it is on screen as a wall goes out, and fits any other new size", async () => {
     const dropRef = { current: null as RoomDropTarget | null };
     const wider = { ...room, dimensions: { ...room.dimensions, widthMeters: 7 }, furniture: [{ ...SOFA, x: 3 }] };
