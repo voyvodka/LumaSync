@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { IconTrash } from "@/shared/ui/icons";
+import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 
 import type { CardRender } from "./card";
 import { duplicateVerb, rotateVerb } from "./cardFields";
@@ -44,7 +45,7 @@ export function GroupCard({ group, children }: { group: GroupSelection; children
       onPress: group.onDelete,
     },
     quick: group.movesTogether
-      ? [{ key: "together", label: "", kind: "node", span: 4, wide: 5, rank: 2, node: <span className={styles.aside}>{t("roomMap:dock.groupHint")}</span> }]
+      ? [{ key: "together", label: "", kind: "node", span: 1, rank: 2, node: <InfoTip label={t("common:hintFor", { label: t("roomMap:dock.groupSelected", { count: group.names.length }) })}>{t("roomMap:dock.groupHint")}</InfoTip> }]
       : [],
     more: [],
     // Disabled rather than away, so neither ever stands in the other's place.

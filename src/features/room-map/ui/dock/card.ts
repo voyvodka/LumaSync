@@ -151,8 +151,10 @@ export interface Card {
   status: { text: string; short?: string; tone?: StateTone; warn?: boolean; title?: string } | null;
   /** With no values beside it, the name and the state take the width they need. */
   roomy?: boolean;
-  /** What the main button would do, first under "More". */
+  /** What is wrong with it now, first under "More". */
   note?: string;
+  /** What the main button would do, behind an ⓘ beside its word there. */
+  mainHint?: string;
   main?: Main;
   /** In the bar, most used first. */
   quick: readonly Field[];

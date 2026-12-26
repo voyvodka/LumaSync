@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
 import { IconCheck } from "@/shared/ui/icons";
+import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { Popover } from "@/shared/ui/Popover/Popover";
 
 import type { Card, Field, MenuVerb } from "./card";
@@ -96,6 +97,12 @@ export function MoreMenu({ card, extra, stopToo }: { card: Card; extra: readonly
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={ref} side="above" width={296} id={id} label={t("roomMap:dock.more")} role="dialog">
         <div ref={sheet} className={styles.sheet} onKeyDown={onRowKeys}>
           {card.note && <p className={styles.note}>{card.note}</p>}
+          {card.main && card.mainHint && (
+            <span className={styles.about}>
+              {card.main.label}
+              <InfoTip label={t("common:hintFor", { label: card.main.label })}>{card.mainHint}</InfoTip>
+            </span>
+          )}
           {fields.length > 0 && (
             <div className={styles.fields}>
               {fields.map((row) => (

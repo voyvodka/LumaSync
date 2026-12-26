@@ -44,7 +44,7 @@ export function DecorLightCard({ light, source, children }: { light: LightStruct
     name: decorLightNames(config, t).get(light.id) ?? light.id,
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
     status: { text: t("roomMap:inspector.decorNotDriven"), short: t("roomMap:inspector.typeDecor") },
-    note: locked ? undefined : t("roomMap:inspector.decorDriveInfo"),
+    mainHint: locked ? undefined : t("roomMap:inspector.decorDriveInfo"),
     main: lock.main ?? driveMain(t, channels, (channelIndex) => actions.onDriveDecorWithHue(light.id, channelIndex)),
     quick: [
       {

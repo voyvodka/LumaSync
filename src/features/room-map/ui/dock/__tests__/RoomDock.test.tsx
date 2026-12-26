@@ -359,6 +359,7 @@ describe("RoomDock", () => {
       render(<Harness initial="furniture-sofa" group={group()} />);
       expect(screen.getByTestId("dock-card-name")).toHaveTextContent('roomMap:dock.groupSelected {"count":2}');
       expect(screen.getByText("Couch, Armchair")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /^common:hintFor/ }));
       expect(screen.getByText("roomMap:dock.groupHint")).toBeInTheDocument();
       expect(screen.queryByRole("spinbutton")).toBeNull();
       expect(screen.queryByTestId("dock-more")).toBeNull();
@@ -398,7 +399,7 @@ describe("RoomDock", () => {
       fireEvent.click(button);
       expect(none.onDelete).not.toHaveBeenCalled();
       // Where every one is locked, a drag moves none.
-      expect(screen.queryByText("roomMap:dock.groupHint")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^common:hintFor/ })).toBeNull();
     });
   });
 

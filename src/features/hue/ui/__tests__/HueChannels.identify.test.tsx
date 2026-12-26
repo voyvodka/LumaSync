@@ -98,14 +98,14 @@ describe("HueChannels — light names and Identify", () => {
     }
   });
 
-  it("blinks a light while Hue streams, and the note about positions is not the button's", async () => {
+  it("blinks a light while Hue streams, and says nothing about positions beside it", async () => {
     const onIdentify = vi.fn(async () => status("HUE_IDENTIFY_BLOCKED_STREAMING"));
     const user = userEvent.setup();
     renderPanel({ onIdentify, isStreaming: true });
 
     const button = screen.getByTestId("hue-chmap-identify-0");
     expect(button).toBeEnabled();
-    expect(screen.getByTestId("hue-chmap-streaming-note")).toHaveTextContent("hue:channelMap.streamingNote");
+    expect(screen.queryByText("hue:channelMap.streamingNote")).toBeNull();
     expect(button).not.toHaveAttribute("aria-describedby");
 
     await user.click(button);

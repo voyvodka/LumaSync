@@ -3,59 +3,46 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    padding: 4px;
   }
 
-  .height {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding-left: 8px;
-  }
-  .heightLabel {
-    flex-shrink: 0;
-    font-size: 12px;
-    color: var(--lm-ink-dim);
-  }
-
-  .toggle {
+  /* Names on the left, every control on the right edge. */
+  .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     min-height: 32px;
-    padding: 0 8px;
-    font-size: 12px;
-    color: var(--lm-ink);
-    cursor: pointer;
   }
-
-  .slider {
+  .surface { align-items: flex-start; }
+  .surface > .label { line-height: 32px; }
+  .name {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding-left: 8px;
+    gap: 6px;
+    min-width: 0;
   }
-  .sliderLabel {
-    flex-shrink: 0;
+  .label {
+    min-width: 0;
     font-size: 12px;
     color: var(--lm-ink-dim);
+    transition: color var(--lm-dur-quick);
   }
+  label.label:hover { color: var(--lm-ink); }
 
-  /* The floor and walls: a short name, then the discs, each the colour the 3D room turns. */
-  .surfaces { display: flex; flex-direction: column; }
-  .surfaceRow {
+  /* A value to change is a box, as on the dock beside it. */
+  .value {
     display: flex;
-    align-items: flex-start;
-    gap: 4px;
-    min-height: 32px;
-    padding-left: 8px;
+    flex: 0 0 88px;
+    height: 32px;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 6%);
+    transition: background var(--lm-dur-quick);
   }
-  .surfaceLabel {
-    flex: 0 0 52px;
-    font-size: 12px;
-    line-height: 32px;
-    color: var(--lm-ink-dim);
-  }
+  .value:hover { background: rgb(255 255 255 / 9%); }
+  .number { flex: 1 1 auto; min-width: 0; }
+
+  .surfaces { display: flex; flex-direction: column; }
   /* Two rows of five, light to dark: ten in one row ran out of the panel. */
   .swatches { display: grid; grid-template-columns: repeat(5, 30px); flex-shrink: 0; }
   /* 30 px across, 32 px tall to the pointer. */
@@ -88,42 +75,52 @@
     .swatch[aria-checked="true"] .swatchDisc { outline: 2px solid Highlight; outline-offset: 2px; }
   }
 
-  .rule {
-    width: 100%;
-    margin: 4px 0;
-    border: 0;
-    border-top: 1px solid var(--lm-line);
+  /* What does something is a filled button with its mark, as on a card. */
+  .actions {
+    display: grid;
+    gap: 4px;
+    margin-top: 6px;
   }
-
-  .templates {
-    align-self: flex-start;
+  .withTip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .action {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 9px;
     height: 32px;
-    padding: 0 8px;
+    min-width: 0;
+    padding: 0 10px;
     border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--lm-ink-dim);
-    font: 500 12px/1 var(--lm-sans);
-    cursor: pointer;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 11%);
+    color: var(--lm-ink);
+    font: 500 12.5px/1 var(--lm-sans);
+    text-align: left;
+    white-space: nowrap;
     transition: background var(--lm-dur-quick);
   }
-  .templates:hover:not(:disabled) {
-    background: var(--lm-panel-2);
-    color: var(--lm-ink);
+  .action svg { flex-shrink: 0; width: 15px; height: 15px; color: var(--lm-ink-dim); }
+  .action:hover:not(:disabled) { background: rgb(255 255 255 / 17%); }
+  .action:disabled {
+    background: rgb(255 255 255 / 5%);
+    color: var(--lm-ink-dim);
+    cursor: not-allowed;
   }
-  .templates:disabled {
-    cursor: default;
-    opacity: 0.4;
-  }
-  .templates:focus-visible {
+  .action:focus-visible {
     outline: 2px solid transparent;
     box-shadow: var(--lm-focus-ring-inset);
   }
 
-  :global(:root[data-reduced-motion]) .templates { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.action, .value, .label) { transition: none; }
 
   @media (forced-colors: active) {
-    .templates { color: LinkText; }
-    .templates:focus-visible { outline: 2px solid Highlight; }
+    .action { border: 1px solid ButtonBorder; }
+    .action:disabled { color: GrayText; }
+    .action:focus-visible { outline: 2px solid Highlight; }
+    .value { outline: 1px solid CanvasText; outline-offset: -1px; }
   }
 }
