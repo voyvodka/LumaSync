@@ -37,7 +37,7 @@ pub use list::{
     count_lights, get_lights, note_changed, note_hue_health, note_lighting, note_saved,
     LightCounts, LightsState,
 };
-pub(crate) use roster::{follow_rows, install, ports_listed};
+pub(crate) use roster::{follow_rows, install, ports_listed, quit};
 pub(crate) use saved::{address, Device};
 pub(crate) use search::offers;
 

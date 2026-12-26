@@ -11,6 +11,7 @@ use super::super::run_tests::{choose, two_strips};
 use super::super::search::BrandsHandle;
 use super::super::wire::LightState;
 use super::*;
+use crate::away::{note as note_away, AwayWatch, Reason};
 use crate::commands::lighting_mode::outputs::{
     apply_outputs_with, ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin,
 };
@@ -18,6 +19,7 @@ use crate::commands::lighting_mode::snapshot::LightingRuntimeSnapshot;
 use crate::commands::lighting_mode::{calibration_for_tests, LightingModeKind, PlaceSide, Rig};
 use crate::commands::shell_state::{persisted, update_as_user};
 use crate::events::LIGHTS_CHANGED_EVENT;
+use crate::shutdown::{app_cleanup_steps, run_cleanup, CleanupBudget};
 use crate::test_wait::{wait_until, FAR_OFF};
 
 use LightingModeKind::{Off, Solid};
@@ -30,6 +32,8 @@ const DARK: Want = Want::Left(End::Dark);
 struct Fake {
     started: Mutex<Vec<(LightSpec, Arc<Hosted>)>>,
     ended: Mutex<Vec<String>>,
+    /// What each light was wanted to be when the app let go of it.
+    left: Mutex<Vec<(String, Option<Want>)>>,
 }
 
 impl Threads for Arc<Fake> {
@@ -42,6 +46,14 @@ impl Threads for Arc<Fake> {
 
     fn ends(&self, id: &str) {
         self.ended.lock().unwrap().push(id.to_string());
+    }
+
+    fn quits(&self, _: Duration) {
+        let started = self.started.lock().unwrap();
+        let word = |light: &Hosted| light.wished().map(|wish| wish.want);
+        let lights = started.iter();
+        let lights = lights.map(|(spec, light)| (spec.id.clone(), word(light)));
+        self.left.lock().unwrap().extend(lights);
     }
 }
 
@@ -435,6 +447,8 @@ fn a_thread_that_asks_the_store_while_the_rows_are_followed_ends() {
                 setup: Setup::default(),
             });
         }
+
+        fn quits(&self, _: Duration) {}
     }
     let (rig, _ports) = two_strips();
     rig.app.manage(BrandsHandle {
@@ -892,6 +906,55 @@ fn only_a_list_that_can_be_read_says_what_is_owed_no_more() {
         let ids: Vec<&String> = file["owed"].as_object().unwrap().keys().collect();
         assert_eq!(ids, kept, "{saved}");
         std::fs::remove_file(&path).unwrap();
+    }
+}
+
+/// The host puts back what is lit, and leaves dark what is dark for a lock: a restart behind it would light the
+/// room. A mode that was still to start lights nothing any more.
+#[test]
+fn a_quit_leaves_each_light_to_the_host_as_it_was_wanted_last() {
+    for is_locked in [false, true] {
+        let (rig, fake) = rig(&["govee"], json!([bars()]));
+        rig.app.manage(AwayWatch::default());
+        choose(&rig, Solid);
+        if is_locked {
+            note_away(&rig.handle(), Reason::Locked, true);
+            rig.wait_for_rest();
+        }
+        let wanted = if is_locked { Want::Paused } else { Want::Lit };
+        assert_eq!(want(&rig, "bars"), Some(wanted));
+
+        let handle = rig.handle();
+        let state = handle.state::<LightingRuntimeState>();
+        let turn = state.hold_transition_for_tests();
+        let app = rig.handle();
+        let late = tauri::async_runtime::spawn(async move {
+            let request = ApplyOutputsRequest {
+                mode: Some(serde_json::from_value(json!({ "kind": "ambilight" })).unwrap()),
+                targets: None,
+                lights: None,
+                origin: LightingOrigin::User,
+                scene: None,
+            };
+            apply_outputs_with(&app, request).await
+        });
+        rig.wait_in_the_queue(1);
+        let budget = CleanupBudget {
+            lighting: FAR_OFF,
+            hue_deadline: FAR_OFF,
+            hue_grace: FAR_OFF,
+            lights_deadline: FAR_OFF,
+        };
+        run_cleanup(app_cleanup_steps(&handle), &budget);
+        assert_eq!(
+            *fake.left.lock().unwrap(),
+            [("bars".to_string(), Some(wanted))]
+        );
+        let last = told(&rig, "bars").unwrap().light.wished();
+        drop(turn);
+        block_on(late).unwrap().unwrap();
+        rig.wait_for_rest();
+        assert_eq!(told(&rig, "bars").unwrap().light.wished(), last);
     }
 }
 

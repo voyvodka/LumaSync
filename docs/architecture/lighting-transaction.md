@@ -706,6 +706,12 @@ has answered, before bringing a stream up. The quit never takes `transitions`, s
 blocked on a Hue start cannot hold it up; when that start returns, the transaction sees the flag
 and ends `OUTPUTS_SHUTTING_DOWN` without starting a worker.
 
+The lights with a thread of their own are let go of beside steps 1 and 2, from the first moment and on a thread of its
+own (`CleanupSteps::quit_lights`): `Driven` is closed, then the host puts back what is lit and leaves dark what is dark
+for a lock, as a restart behind it would light the room. Behind step 2 it is waited for until 3.3 s after the start. So
+one that hangs keeps no strip and no bridge waiting, and what is not done by then is in the host's journal for the next
+launch, whose first turn lights it or puts it back.
+
 **The one Hue retry without the user**, ported from the frontend's boot retry: a launch restore the bridge
 refused with `CONFIG_NOT_READY_GATE_BLOCKED` probes readiness every 3 s for up to 25 s (a Tokio
 task with a cancel token). Busy is decided by readiness, not by the start code. Once the area is
@@ -1119,6 +1125,9 @@ light follows a source of its own for three beats and is then given its own word
 run that starts anew under it, for a setting, waits for its end; any other word ends it at once, an Off first of all.
 An Off the light had not heard is still that Off afterwards. One it had heard is "put back", since the dark it was in is
 what the blink read as it began. Under a test, a scene or a lock none starts.
+
+*Before the computer sleeps* a lamp has to be dark, as it keeps its last picture through the whole sleep. The turn only
+tells it, so `away.rs` waits with what is left of its 2 s for every such light that is wanted dark (`is_dark_by`).
 
 *From the first moment of the quit nobody is told anything.* The host puts the lights back then, and a start still under
 way must not light one again. One that a blink, a test or an app lit over an Off or a pause is given that word first: the host

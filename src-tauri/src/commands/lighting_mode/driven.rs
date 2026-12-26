@@ -5,6 +5,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 use lights::driver::End;
 use lights::life::Want;
@@ -632,6 +633,18 @@ impl Driven {
             }
         }
         told.is_closed = true;
+    }
+
+    /// Every light that is wanted dark is as dark as it will be, by `until`. One that is wanted lit, as where
+    /// the lights stay on for a user who is away, is not waited for.
+    pub(crate) fn is_dark_by(&self, until: Instant) -> bool {
+        let lights: Vec<Arc<Hosted>> = {
+            let told = self.lock();
+            let dark = |row: &&Row| !matches!(row.want, None | Some(Want::Lit));
+            let rows = told.rows.iter().filter(dark);
+            rows.map(|row| Arc::clone(&row.light.light)).collect()
+        };
+        lights.iter().all(|light| light.rests_by(until))
     }
 
     /// Whether anybody is there to be told.

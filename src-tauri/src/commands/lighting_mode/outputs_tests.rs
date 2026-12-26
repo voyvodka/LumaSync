@@ -2928,6 +2928,7 @@ fn quit_completes_while_a_start_waits_on_hue_and_nothing_starts_after() {
             lighting: FAR_OFF,
             hue_deadline: FAR_OFF,
             hue_grace: FAR_OFF,
+            lights_deadline: FAR_OFF,
         },
     );
     assert!(began.elapsed() < FAR_OFF, "a step waited for the start");

@@ -51,6 +51,8 @@ pub(super) trait Threads: Send + Sync {
     fn starts(&self, light: LightSpec) -> Option<Arc<Hosted>>;
     /// Out of the list: it is put back, and its thread ends by itself.
     fn ends(&self, id: &str);
+    /// The app ends: every light that is lit is put back, and nobody is waited for longer than `within`.
+    fn quits(&self, within: Duration);
 }
 
 impl Threads for Host {
@@ -60,6 +62,10 @@ impl Threads for Host {
 
     fn ends(&self, id: &str) {
         self.remove(id);
+    }
+
+    fn quits(&self, within: Duration) {
+        self.quit(within);
     }
 }
 
@@ -631,6 +637,14 @@ pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) {
         Arc::new(move || note_changed(&of)),
     );
     begin(app, Box::new(host), &journal);
+}
+
+/// The app ends. What is not put back by `deadline` is in the journal, for the next launch.
+pub(crate) fn quit<R: Runtime>(app: &AppHandle<R>, deadline: Instant) {
+    if let Some(roster) = app.try_state::<Roster>() {
+        let within = deadline.saturating_duration_since(Instant::now());
+        roster.threads.quits(within);
+    }
 }
 
 pub(super) fn begin<R: Runtime>(app: &AppHandle<R>, threads: Box<dyn Threads>, journal: &Journal) {

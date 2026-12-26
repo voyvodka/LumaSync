@@ -593,6 +593,20 @@ fn a_run_without_a_worker_gives_its_colour_to_whoever_is_lit() {
     assert_eq!(given(&driven), None);
 }
 
+/// Before the computer sleeps. One that is to stay lit would be waited for in vain.
+#[test]
+fn a_light_that_is_wanted_dark_is_waited_for_and_one_that_is_lit_is_not() {
+    let driven = driven();
+    let is_dark = |driven: &Driven| driven.is_dark_by(Instant::now());
+    assert!(is_dark(&driven), "nobody told it anything");
+    driven.runs(Some(run(1)));
+    assert!(is_dark(&driven));
+    driven.ends(Said::Paused, BY);
+    assert!(!is_dark(&driven));
+    hears(&driven);
+    assert!(is_dark(&driven));
+}
+
 #[test]
 fn only_a_light_that_is_on_counts() {
     let driven = Driven::default();
