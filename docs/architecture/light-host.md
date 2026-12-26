@@ -215,7 +215,7 @@ where it says no does `Unheard` become `AllowInFirewall`, for which the page has
 program with a rule that blocks it, and yes for one with a rule that lets it in and for one that has none. A firewall of
 another maker is not known there, and macOS and Linux are not asked, so there it stays "its answers do not arrive".
 Such a light is tried again like one that is silent, and Windows is asked every two seconds meanwhile, as after its
-Dynamic Lighting, so it comes without a press as soon as it is let in.
+Dynamic Lighting. As soon as it is let in it comes without a press, and one that nobody wants lit is said to be well.
 
 A program on this computer (`Seek::Here`) is one try to connect to its port. That it listens is all that is known of
 it then.

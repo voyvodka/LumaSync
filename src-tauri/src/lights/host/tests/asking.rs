@@ -76,6 +76,22 @@ fn a_light_that_is_kept_out_by_the_firewall_says_so_and_comes_once_it_is_let_in(
         assert_eq!(light.report().state, State::Lit, "nobody pressed anything");
         assert_eq!(light.report().trouble, None);
     }
+
+    // With nothing running it is only asked how it is, and what was wrong then goes as well.
+    for wish in [None, Some(Want::Left(End::Dark))] {
+        let home = Home::new();
+        home.net.lamp(at(7), Lamp::new("a", 9));
+        *home.net.kept.lock().unwrap() = Some(true);
+        let light = home.add::<Apart>("lamp", at(7), Setup::default());
+        if let Some(want) = wish {
+            home.wishes(&["lamp"], want);
+        }
+        assert_eq!(probed::<Apart>(&home, at(7)), Err(LET_IN));
+        assert_eq!(light.report().trouble, Some(LET_IN), "{wish:?}");
+        *home.net.kept.lock().unwrap() = None;
+        home.clock.run_for(secs(4));
+        assert_eq!(light.report().trouble, None, "{wish:?}");
+    }
 }
 
 #[test]

@@ -215,7 +215,10 @@ impl<D: Driver> Light<D> {
                 self.answers_who_asks(now);
                 self.lets_go();
             } else {
-                self.time.wait(&slot, rings, None);
+                self.asks_the_firewall(now);
+                self.tells();
+                let looks = self.is_shut_out.then(|| now + SWITCH);
+                self.time.wait(&slot, rings, looks);
             }
             return true;
         };
@@ -235,15 +238,7 @@ impl<D: Driver> Light<D> {
         if is_switched_on && !self.ways.system_lights(&self.place) {
             self.life.found(now);
         }
-        let mut waits_to_be_let_in = self.is_shut_out && self.life.state() == State::Opening;
-        if waits_to_be_let_in {
-            let port = D::CARD.wire.answers_on();
-            waits_to_be_let_in = port.is_some_and(|port| self.ways.shuts_out(port));
-            if !waits_to_be_let_in {
-                self.is_shut_out = false;
-                self.life.found(now);
-            }
-        }
+        self.asks_the_firewall(now);
         if slot.take_picture(&mut self.picture) {
             (self.has_picture, self.is_posted) = (true, false);
         }
@@ -275,7 +270,7 @@ impl<D: Driver> Light<D> {
                 }
                 // A wish may have changed what it is without a step to take.
                 self.tells();
-                let looks = (is_switched_on || waits_to_be_let_in).then(|| now + SWITCH);
+                let looks = (is_switched_on || self.is_shut_out).then(|| now + SWITCH);
                 let until = [until, closing, looks].into_iter().flatten().min();
                 self.time.wait(&slot, rings, until);
                 Ok(())
@@ -299,6 +294,21 @@ impl<D: Driver> Light<D> {
             self.lets_go();
         }
         true
+    }
+
+    /// Whether it is let in by now. One that is wanted is tried at once, and of one that is not nothing is wrong any more.
+    fn asks_the_firewall(&mut self, now: Duration) {
+        let port = D::CARD.wire.answers_on().filter(|_| self.is_shut_out);
+        let Some(port) = port else { return };
+        if self.ways.shuts_out(port) {
+            return;
+        }
+        self.is_shut_out = false;
+        if self.wish.is_some_and(|wish| wish.want == Want::Lit) {
+            self.life.found(now);
+        } else {
+            self.asked = Some(Ok(()));
+        }
     }
 
     fn follows(&mut self, wish: Wish, now: Duration) {
@@ -568,6 +578,7 @@ impl<D: Driver> Light<D> {
             .reads(probe::<D>)
             .map(|probed| Looked::of_probe(probed, self.identity.as_deref(), self.plug.as_ref()));
         self.asked = Some(looked.as_ref().map(|_| ()).map_err(|trouble| *trouble));
+        self.is_shut_out = matches!(looked, Err(SHUT_OUT));
         match &looked {
             Ok(looked) => {
                 self.stranger = looked.stranger;
