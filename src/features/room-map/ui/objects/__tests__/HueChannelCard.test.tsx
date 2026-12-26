@@ -7,7 +7,7 @@ import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contr
 
 import type { Blink } from "../../view/hueBlink";
 import { type CardSource, fetchHueCards } from "../../dock/DockCard";
-import { cardActions, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
+import { cardActions, dragHeight, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -42,7 +42,7 @@ function show(over: Partial<HueChannelPlacement> = {}, { config, ...source }: Pa
   const channel = { ...CHANNEL, ...over };
   return renderCard({ kind: "hueChannel", channel }, { config: { ...ROOM, hueChannels: [channel], zones: [...(source.zones ?? [])], ...config }, channels: [channel], ...source });
 }
-const slider = () => screen.getByRole("slider") as HTMLInputElement;
+const slider = () => screen.getByRole("slider");
 const pick = (label: string, option: string) => {
   fireEvent.click(screen.getByRole("button", { name: (name) => name.startsWith(`${label}: `) }));
   fireEvent.click(screen.getByRole("option", { name: option }));
@@ -79,20 +79,18 @@ describe("HueChannelCard — height", () => {
     const tvAnchor = { x: 1.5, y: 0, width: 1.2, height: 0.1, mountHeightMeters: 0.8 };
     const actions = held();
     show({ zOrigin: null }, { config: { tvAnchor }, actions });
-    expect(slider().value).toBe("0.8");
+    expect(slider()).toHaveAttribute("aria-valuenow", "0.8");
     openMore();
     drag(field("roomMap:inspector.xLabel"), 40);
     expect(actions.onPreviewHueChannel.mock.calls[0]![1]).toMatchObject({ z: 0, zOrigin: null });
     expect(actions.onHueChannelHeightChange).not.toHaveBeenCalled();
-    fireEvent.pointerDown(slider());
-    fireEvent.change(slider(), { target: { value: "1.25" } });
-    fireEvent.pointerUp(slider());
+    fireEvent.pointerUp(dragHeight([1.25]), { pointerId: 1 });
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledExactlyOnceWith(0, expect.closeTo(0, 6));
   });
 
   it("is saved in the cube, from the slider and from the typed number", () => {
     const { actions } = show();
-    fireEvent.change(slider(), { target: { value: "2" } });
+    dragHeight([2]);
     expect(actions.onHueChannelHeightChange.mock.lastCall).toEqual([0, expect.closeTo(0.6, 6), false]);
     type(field("roomMap:inspector.heightLabel"), "0.5");
     expect(actions.onHueChannelHeightChange.mock.lastCall).toEqual([0, expect.closeTo(-0.6, 6), false]);
@@ -111,17 +109,17 @@ describe("HueChannelCard — height", () => {
 
   it("is off on a locked light", () => {
     show({ locked: true });
-    expect(slider()).toBeDisabled();
+    expect(slider()).toHaveAttribute("aria-disabled", "true");
     expect(field("roomMap:inspector.heightLabel")).toBeDisabled();
   });
 
   it("is limited to what the light's zone lets it reach, and says why", () => {
     show({ zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } }, { zones: [ZONE] });
-    expect(slider().min).toBe("0.625");
-    expect(slider().max).toBe("1.875");
+    expect(slider()).toHaveAttribute("aria-valuemin", "0.63");
+    expect(slider()).toHaveAttribute("aria-valuemax", "1.88");
     const limit = 'roomMap:inspector.hueHeightZoneLimit {"name":"Sofa","min":"0.63","max":"1.88"}';
     expect(slider()).toHaveAccessibleDescription(limit);
-    expect(slider().closest(`[title='${limit}']`)).not.toBeNull();
+    expect(field("roomMap:inspector.heightLabel").closest(`[title='${limit}']`)).not.toBeNull();
     cleanup();
     show({ zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } }, { zones: [{ ...ZONE, scaleZ: 1 }] });
     expect(slider()).not.toHaveAccessibleDescription();
@@ -334,7 +332,7 @@ describe("HueChannelCard — hanging from the ceiling", () => {
     cleanup();
     show({ z: 1 });
     expect(hang()).toBeNull();
-    expect(screen.getByRole("button", { name: "roomMap:inspector.hueHung" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("· roomMap:inspector.hueHung")).toBeInTheDocument();
   });
 
   it("offers nothing for a floor lamp, or where the light's zone stops below the ceiling", () => {
@@ -357,13 +355,13 @@ describe("HueChannelCard — standing on a piece", () => {
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledWith(0, cube(0.75));
     cleanup();
     seated(cube(0.8));
-    expect(stand()).toHaveAttribute("aria-pressed", "true");
+    expect(stand()).toBeNull();
+    expect(screen.getByText("· Bar")).toBeInTheDocument();
   });
 
   it("puts a drag that ends near the piece's top on it", () => {
     const { actions } = seated(-1);
-    fireEvent.pointerDown(slider());
-    fireEvent.change(slider(), { target: { value: "0.78" } });
+    dragHeight([0.78]);
     expect(actions.onHueChannelHeightChange).toHaveBeenLastCalledWith(0, cube(0.75), false);
   });
 
@@ -410,12 +408,10 @@ describe("HueChannelCard — a drag across its values", () => {
   it("holds the height slider the same way and writes it where it is let go", () => {
     const actions = held();
     show({}, { actions });
-    fireEvent.pointerDown(slider());
-    fireEvent.change(slider(), { target: { value: "1.6" } });
-    fireEvent.change(slider(), { target: { value: "2" } });
+    dragHeight([1.6, 2]);
     expect(actions.onPreviewHueChannel).toHaveBeenLastCalledWith(0, expect.objectContaining({ z: expect.closeTo(0.6, 6), zOrigin: "user" }));
     expect(actions.onHueChannelHeightChange).not.toHaveBeenCalled();
-    fireEvent.pointerUp(slider());
+    fireEvent.pointerUp(slider(), { pointerId: 1 });
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledTimes(1);
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledWith(0, expect.closeTo(0.6, 6));
   });
@@ -454,7 +450,7 @@ describe("HueChannelCard — a drag across its values", () => {
 
   it("writes each step where no room view can show it", () => {
     const { actions } = show();
-    fireEvent.change(slider(), { target: { value: "2" } });
+    dragHeight([2]);
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledTimes(1);
   });
 });

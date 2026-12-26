@@ -4,9 +4,6 @@ import type { StateTone } from "@/shared/ui/StateWord/StateWord";
 
 import type { DockOption } from "./DockPicker";
 
-/** How far a dragged height is taken to the stop beside it: the ceiling, or the piece under the light. */
-export const STOP_REACH_M = 0.04;
-
 export interface HeightStop {
   /** The word on its button; `title` says it whole. */
   label: string;
@@ -74,12 +71,16 @@ export interface HeightField extends FieldPlace {
   fallback?: { inUse: boolean; onRestore: (held?: boolean) => void };
   disabled?: boolean;
   valueText?: string;
-  stop?: HeightStop;
   onChange: (next: number, change: HeightChange) => void;
   /** Let go after a drag. */
   onRelease?: () => void;
   /** Given up mid-drag: drops a height only shown; false when its steps were saved as they came. */
   onCancel?: () => boolean;
+}
+
+/** A height set on the stick beside the thing in the room, and nowhere else. */
+export interface StickField extends Omit<HeightField, Exclude<keyof FieldPlace, "key" | "label" | "hint">> {
+  stop?: HeightStop;
 }
 
 export interface PickField extends FieldPlace {
@@ -151,13 +152,15 @@ export interface Card {
   status: { text: string; short?: string; tone?: StateTone; warn?: boolean; title?: string } | null;
   /** With no values beside it, the name and the state take the width they need. */
   roomy?: boolean;
-  /** What the main button would do, first under "More". */
+  /** What is wrong with it now, first under "More". */
   note?: string;
+  /** What the main button would do, behind an ⓘ beside its word there. */
+  mainHint?: string;
   main?: Main;
   /** In the bar, most used first. */
   quick: readonly Field[];
-  /** For the stick from above alone, where the bar has it as a number or not at all: a zone's base. */
-  stick?: HeightField;
+  /** How high it hangs or stands, on the stick beside it. */
+  stick?: StickField;
   /** Under "More", always. */
   more: readonly Field[];
   verbs: readonly Verb[];

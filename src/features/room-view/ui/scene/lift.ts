@@ -1,6 +1,4 @@
-import { BufferAttribute, BufferGeometry, Group, type Material, Mesh, type MeshBasicMaterial, type Object3D, type Scene, Vector3 } from "three";
-
-import { TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
+import { BufferAttribute, BufferGeometry, Group, type Material, Mesh, type MeshBasicMaterial, type Object3D, type Scene, type TypedArray, Vector3 } from "three";
 
 const UP = new Vector3(0, 1, 0);
 
@@ -19,11 +17,9 @@ export interface Liftable {
 }
 
 export interface LiftedPiece {
-  /** What stands on the piece or under it and moves with it: a desk's monitor, which keeps facing the
-   *  room, and its speakers, its computer and a strip along its edge, which turn round the desk with it. */
+  /** What stands on the piece or under it and moves with it: a desk's monitor, its speakers, its computer and a
+   *  strip along its edge, which turn round the desk with it. */
   riders: readonly string[];
-  /** How far aside the monitor stands of its place beside the desk's middle, turned as it is now. */
-  aside(): { x: number; y: number };
   /** Where it was built, in the scene. */
   pivot: { readonly x: number; readonly z: number };
   moveTo(x: number, z: number): void;
@@ -32,6 +28,7 @@ export interface LiftedPiece {
   /** Scaled across and up about the height `aboutY`, then raised: a screen resized in place. `scaleZ` for one
    *  whose depth is dragged too. */
   reshape(scaleX: number, scaleY: number, aboutY: number, raise: number, scaleZ?: number): void;
+  show(shown: boolean): void;
   restore(): void;
   /** Into another scene, for a piece that outlives the room it was lifted from. */
   rehome(scene: Scene): void;
@@ -86,6 +83,17 @@ function disposeMaterials(node: Object3D) {
   }
 }
 
+/** Where a merged mesh's indices reach its vertex `at`. */
+function firstIndexAt(array: TypedArray, at: number): number {
+  let [low, high] = [0, array.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (array[middle]! < at) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 function copySpan({ mesh, start, count }: Span): BufferGeometry {
   const source = mesh.geometry;
   const copy = new BufferGeometry();
@@ -94,17 +102,17 @@ function copySpan({ mesh, start, count }: Span): BufferGeometry {
     copy.setAttribute(name, new BufferAttribute(a.array.slice(start * a.itemSize, (start + count) * a.itemSize), a.itemSize, a.normalized));
   }
   if (source.index) {
-    const index: number[] = [];
-    const end = start + count;
-    for (const i of source.index.array) if (i >= start && i < end) index.push(i - start);
-    copy.setIndex(index);
+    const { array } = source.index;
+    // Merged part by part, so a span's indices lie together: looked for one by one, a room's lifts took 80 ms.
+    const from = firstIndexAt(array, start);
+    copy.setIndex(new BufferAttribute(Uint32Array.from(array.subarray(from, firstIndexAt(array, start + count)), (i) => i - start), 1));
   }
   return copy;
 }
 
-/** Copied out and collapsed onto the origin, a zero-area point, so nothing is rebuilt while carried. `screenAside`: how
- *  far a screen among the riders goes aside at a turn, on the plan. */
-export function liftPiece(home: Scene, piece: Liftable, riders: ReadonlyMap<string, Liftable> = new Map(), screenAside: (radians: number) => { x: number; y: number } = () => ({ x: 0, y: 0 })): LiftedPiece {
+/** Copied out and collapsed onto the origin, a zero-area point, so nothing is rebuilt while carried. `turnOf`: how far
+ *  a rider turns on its own spot, where that is not as far as the piece does. */
+export function liftPiece(home: Scene, piece: Liftable, riders: ReadonlyMap<string, Liftable> = new Map(), turnOf: (id: string, radians: number) => number = (_id, radians) => radians): LiftedPiece {
   let scene = home;
   const carried = [...riders].map(([id, rider]) => ({ id, rider, lifted: liftPiece(scene, rider) }));
   const pivot = new Group();
@@ -138,19 +146,15 @@ export function liftPiece(home: Scene, piece: Liftable, riders: ReadonlyMap<stri
   const place = () => {
     pivot.position.set(piece.pivot.x + dx, 0, piece.pivot.z + dz);
     pivot.rotation.y = 0 - turned;
+    const [c, s] = [Math.cos(turned), Math.sin(turned)];
     for (const { id, rider, lifted } of carried) {
-      const screen = id === TV_ANCHOR_OBJECT_ID;
-      const by = screen ? 0 : turned;
-      const aside = screen ? screenAside(turned) : { x: 0, y: 0 };
       const [x, z] = [rider.pivot.x - piece.pivot.x, rider.pivot.z - piece.pivot.z];
-      const [c, s] = [Math.cos(by), Math.sin(by)];
-      lifted.moveTo(piece.pivot.x + dx + aside.x + x * c - z * s, piece.pivot.z + dz + aside.y + x * s + z * c);
-      lifted.turnTo(by);
+      lifted.moveTo(piece.pivot.x + dx + x * c - z * s, piece.pivot.z + dz + x * s + z * c);
+      lifted.turnTo(turnOf(id, turned));
     }
   };
   return {
     riders: carried.map(({ id }) => id),
-    aside: () => screenAside(turned),
     pivot: { x: piece.pivot.x, z: piece.pivot.z },
     moveTo(x, z) {
       [dx, dz] = [x - piece.pivot.x, z - piece.pivot.z];
@@ -164,6 +168,9 @@ export function liftPiece(home: Scene, piece: Liftable, riders: ReadonlyMap<stri
       stretch.scale.set(scaleX, scaleY, scaleZ);
       stretch.position.y = aboutY + raise;
       inner.position.y = -aboutY;
+    },
+    show(shown) {
+      pivot.visible = shown;
     },
     rehome(next) {
       for (const { lifted } of carried) lifted.rehome(next);

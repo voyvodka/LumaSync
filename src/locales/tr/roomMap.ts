@@ -269,8 +269,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     roomHeight: "Oda yüksekliği",
     roomHeightHint: "Zeminden tavana. Hue ışıklarının ekranı hangi yükseklikten örnekleyeceğini belirler.",
     addImage: "Görsel ekle…",
-    templates: "Şablonlar…",
-    templatesHint: "Üzerinde çalıştığın oda durur, şablon yeni oda olarak açılır.",
+    templates: "Şablondan yeni oda…",
   },
   persistError: "Harita kaydedilemedi. Değişiklikler yeniden başlatmada kaybolabilir.",
   persistRetry: "Tekrar dene",
@@ -562,6 +561,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     delete: "Sil",
     rotate: "15° döndür",
     rotateQuarter: "90° döndür",
+    nextWall: "Sonraki duvara as",
   },
   carryHint: {
     turn: "döndür",

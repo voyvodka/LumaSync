@@ -84,6 +84,16 @@ describe("useLibraryDrop", () => {
     expect(args.onAddTv).toHaveBeenCalledWith({ x: expect.closeTo(2.5 - TV_DEFAULT_FOOTPRINT.width / 2), y: expect.closeTo(1 - TV_DEFAULT_FOOTPRINT.depth / 2) });
   });
 
+  it("shows and puts a TV at a side wall as it hangs there, not as wide as it is into the room", () => {
+    const { drop, args, target } = setup();
+    drop.hover({ kind: "tv" }, ...planPoint(3.98, 1.5));
+    const { width, depth } = TV_DEFAULT_FOOTPRINT;
+    const there = { x: expect.closeTo(4 - depth / 2 - width / 2), y: expect.closeTo(1.5 - depth / 2) };
+    expect(target.preview).toHaveBeenLastCalledWith(expect.objectContaining({ piece: expect.objectContaining({ ...there, rotation: 270 }) }));
+    expect(drop.land({ kind: "tv" }, ...planPoint(3.98, 1.5))).toBe(true);
+    expect(args.onAddTv).toHaveBeenCalledWith(there);
+  });
+
   it("puts a computer down at its own size, facing the room", () => {
     const { drop, args } = setup();
     expect(drop.land({ kind: "furniture", type: "other", variant: "computer" }, ...planPoint(2, 1.5))).toBe(true);

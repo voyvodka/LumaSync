@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueAreaChannelInfo } from "@/features/hue/hueOnboardingApi";
@@ -47,5 +47,35 @@ describe("useHueLampFamilies", () => {
     const second = renderHook(() => useHueLampFamilies(channels));
     await waitFor(() => expect(second.result.current.get(0)).toBe("playBar"));
     expect(api.names).toHaveBeenCalledTimes(1);
+  });
+
+  // Opened again, the room was built with every lamp a bulb, and once more as the shapes were in.
+  it("starts from the shapes it read last, before the lights are known and after, and hands on the same ones", async () => {
+    const first = renderHook(() => useHueLampFamilies(channels));
+    await waitFor(() => expect(first.result.current.get(0)).toBe("playBar"));
+    const shapes = first.result.current;
+    first.unmount();
+    const seen = new Set<unknown>();
+    const { rerender, result } = renderHook(({ of }) => {
+      const families = useHueLampFamilies(of);
+      seen.add(families);
+      return families;
+    }, { initialProps: { of: [] as typeof channels } });
+    rerender({ of: structuredClone(channels) });
+    await waitFor(() => expect(result.current.get(0)).toBe("playBar"));
+    expect([...seen]).toEqual([shapes]);
+    expect(seen.has(shapes)).toBe(true);
+    await act(async () => rerender({ of: channels.map((channel) => ({ ...channel, lightIds: [`other-${channel.index}`] })) }));
+    expect(seen.size).toBeGreaterThan(1);
+    expect(result.current.get(0)).toBe("bulb");
+  });
+
+  it("takes a light of an unknown kind that has several channels for a strip", async () => {
+    api.names.mockResolvedValue({ ...answered, lights: [{ id: "new", name: "New", archetype: "hue_lantern_2030" }, answered.lights[1]] });
+    const zone = (index: number, id: string) => ({ ...channels[0]!, index, channelId: index, lightIds: [id] });
+    const area = [zone(0, "new"), zone(1, "new"), zone(2, "new"), zone(3, "bulb")];
+    const { result } = renderHook(() => useHueLampFamilies(area));
+    await waitFor(() => expect(result.current.size).toBe(4));
+    expect([...result.current.values()]).toEqual(["lightstrip", "lightstrip", "lightstrip", "bulb"]);
   });
 });

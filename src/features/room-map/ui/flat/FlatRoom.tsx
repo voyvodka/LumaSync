@@ -1,4 +1,4 @@
-import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { usePreference } from "@/features/persistence/preferences";
@@ -8,12 +8,14 @@ import type { ScreenHold } from "@/features/room-view/model/screenHold";
 import { zoneAtFloor } from "@/features/room-view/model/zoneGesture";
 import { draggedFrom } from "@/features/room-view/model/carryIntent";
 import type { AboveFrame, Aimed } from "@/features/room-view/ui/aboveView";
+import type { StandingSpot } from "@/features/room-view/ui/standingSpot";
 import type { CameraCommand, CardTarget, DropGhost, GroupMembers, MoveGroup, MovePiece } from "@/features/room-view/ui/RoomView3D";
 import type { ShapedStrip } from "@/features/room-view/ui/stripShaping";
 import { type RoomCorner, type RoomMapConfig, stripPath } from "@/shared/contracts/roomMap";
 
 import { aimAt, type AboveMarks } from "../../model/aboveMarks";
 import { type FitInsets, landsBy, metOnTheWay, movesFlat, pieceAt, piecesByHeight } from "../../model/flatRoom";
+import { flatSpot } from "../../model/flatSpot";
 import { groupStep } from "../../model/groupMove";
 import { middleOf } from "../../model/carryLanding";
 import type { Aside } from "../../model/makeWay";
@@ -64,6 +66,8 @@ export interface FlatRoomProps {
   onMovePiece: MovePiece;
   onMoveGroup: MoveGroup;
   onBox: (box: { x0: number; y0: number; x1: number; y1: number }, additive: boolean) => void;
+  /** Where what is picked stands, for the height stick beside it; null while it is in the hand. */
+  onSpot: (spot: StandingSpot | null) => void;
   dropRef: RefObject<CardTarget | null>;
   /** The marks over the picture, the ones the view from above has. */
   children: (frame: AboveFrame) => ReactNode;
@@ -103,7 +107,7 @@ const boxOf = (a: RoomCorner, b: RoomCorner) => ({ x0: Math.min(a.x, b.x), y0: M
 /** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces, lights, windows,
  *  doors and pictures move, and nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
 export function FlatRoom(props: FlatRoomProps) {
-  const { config, corners, models, hold, marks, zones, nameOf, lost, label, selectedId, group, shaped, gridStep, insets, panning, command, dropRef, children } = props;
+  const { config, corners, models, hold, marks, zones, nameOf, lost, label, selectedId, group, shaped, gridStep, insets, panning, command, dropRef, onSpot, children } = props;
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const { view, pan, zoom } = useFlatView(hostRef, config.dimensions, insets, command);
@@ -291,6 +295,12 @@ export function FlatRoom(props: FlatRoomProps) {
     strip: null,
     squares,
   };
+  // Each time it is drawn, as the 3D view tells it after each frame.
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    onSpot(view && host && !held ? flatSpot(config, marks, selectedId, zones?.held, view, { width: host.clientWidth, height: host.clientHeight }) : null);
+  });
+  useEffect(() => () => onSpot(null), [onSpot]);
   const place = (rect: { x: number; y: number; width: number; height: number }): CSSProperties => ({ left: rect.x * view!.scale, top: rect.y * view!.scale, width: rect.width * view!.scale, height: rect.height * view!.scale });
   const mirror = held?.guides.find((g) => g.kind === "mirror" && g.at !== undefined);
 
@@ -326,7 +336,7 @@ export function FlatRoom(props: FlatRoomProps) {
               </svg>
             )}
             {mirror && (
-              <span className={overlay.chip} aria-hidden="true" style={{ left: mirror.position * view.scale + 8, top: mirror.at! * view.scale - 30 }}>
+              <span className={overlay.chip} aria-hidden="true" style={{ left: (mirror.axis === "x" ? mirror.position : mirror.at!) * view.scale + 8, top: (mirror.axis === "x" ? mirror.at! : mirror.position) * view.scale - 30 }}>
                 {t("roomMap:alignGuide.symmetric")}
               </span>
             )}

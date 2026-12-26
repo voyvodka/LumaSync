@@ -47,7 +47,7 @@ Do these with the window closed unless the line says otherwise.
 - [ ] With a mode on the strip and Hue, unplug the strip. After ten seconds, not before, the menu's second line says
       "Strip: not connected · Go to Device", the icon has a dot, and resting on it says the same under the mode. Plugged
       in again all three go.
-- [ ] Pressed in compact, that line opens the full window on the strip's page with "‹ Compact" in the title bar. Quit
+- [ ] Pressed in compact, that line opens the full window on the strip's page with the window button leading back to compact. Quit
       there and start again: compact opens.
 - [ ] With the mode on the strip alone, unplug it and wait: the line and the dot come, the icon is hollow, and its text
       says the strip and not "Lights off". "Turn Lights Off" from the window, or opening the strip's page, takes them away.
@@ -131,7 +131,7 @@ Only a real taskbar can show these. Do them once with the icon in the taskbar an
       pairing a bridge: a left click brings that window.
 - [ ] With the window open, also under another one or minimised, a left click brings it forward where it is.
 - [ ] Moved by its title bar it stays after a click elsewhere, and opens there the next time from the menu.
-- [ ] A light's line and the window button lead to the full window at its own place; "‹ Compact" leads back to compact at
+- [ ] A light's line and the window button lead to the full window at its own place; the same button leads back to compact at
       its own place and not beside the icon.
 - [ ] "Show LEDs on Screen" on, then a left click and a click elsewhere: compact stays. Turned off from the menu or the
       bar, compact closes with them.

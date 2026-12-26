@@ -671,6 +671,11 @@ export interface TvAnchorPlacement {
   width: number;
   /** Footprint depth along y, in metres. Not the screen's height. */
   height: number;
+  /** Where it faces, in the plan's degrees as `FurniturePlacement.rotation`: clockwise about the footprint's
+   * middle, 180 into the room from the TV wall. Absent ⇒ 180, not 0: read it with `resolveScreenRotation` and
+   * write it with `withScreenRotation`. A stored 180 is no less: over a turned desk it tells a screen set to face the
+   * room from one an older build left so (`facingSaid`). Rust sorts the Hue lights left and right by it. */
+  rotation?: number;
   locked?: boolean;
   /** What the user calls this screen; absent ⇒ named by its kind. It is the thing's and not the role's: it goes
    * with it when the lights follow another monitor. Frontend-only like `screenKind`. */
@@ -689,6 +694,37 @@ export interface TvAnchorPlacement {
   /** Absent ⇒ strips near the screen; null ⇒ none; a string ⇒ that strip. Frontend-only like
    * `screenKind`; absent must keep meaning proximity, or stored files need a migration. */
   backlightStripId?: string | null;
+}
+
+/** Where a screen with no angle faces: into the room from the TV wall. */
+const FACES_ROOM = 180;
+
+/** Where the screen faces, 0 up to 360. A file may hold anything there: what is no finite number is none, as Rust
+ *  reads it. */
+export function resolveScreenRotation(tv: { rotation?: unknown }): number {
+  const { rotation } = tv;
+  if (typeof rotation !== "number" || !Number.isFinite(rotation)) return FACES_ROOM;
+  const degrees = ((rotation % 360) + 360) % 360;
+  // A turn summed in radians lands a hair off a whole degree as often as on it.
+  const whole = Math.round(degrees);
+  return (Math.abs(degrees - whole) < 1e-6 ? whole : degrees) % 360;
+}
+
+/** How far it is turned from there, -180 up to 180: 0 for a screen with no angle. */
+export const screenTurn = (tv: { rotation?: unknown }): number => ((resolveScreenRotation(tv) + 360 - FACES_ROOM + 180) % 360) - 180;
+
+/** The screen facing there. The one way an angle is written: facing the room it has none, and a room nobody turned
+ *  a screen in stays as it was. */
+export function withScreenRotation(tv: TvAnchorPlacement, degrees: unknown): TvAnchorPlacement {
+  const { rotation: _was, ...rest } = tv;
+  const rotation = resolveScreenRotation({ rotation: degrees });
+  return rotation === FACES_ROOM ? rest : { ...rest, rotation };
+}
+
+/** The room with a stored angle that is no angle taken out: read raw, one put the screen nowhere with the next edit. */
+export function withReadableScreenAngle<T extends { tvAnchor?: TvAnchorPlacement }>(room: T): T {
+  const { tvAnchor: tv } = room;
+  return !tv || tv.rotation === undefined || (typeof tv.rotation === "number" && Number.isFinite(tv.rotation)) ? room : { ...room, tvAnchor: withScreenRotation(tv, undefined) };
 }
 
 /** What the captured screen is drawn as. */

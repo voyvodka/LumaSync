@@ -178,20 +178,20 @@ describe("CHAN-05: save to bridge write-back", () => {
   });
 
   // A disabled button never shows its title, so the reason used to be invisible.
-  it("says why save and pull are off while streaming, as text on the page (H-9)", () => {
+  it("says why save and pull are off while streaming, under them (H-9)", () => {
     render(<HueChannels {...writebackProps} isStreaming={true} />);
-    const note = screen.getByTestId("hue-chmap-streaming-note");
-    expect(note).toHaveTextContent("hue:channelMap.streamingNote");
-    // Behind "…", both actions are off, and each is described by the line that says why.
+    expect(screen.queryByText("hue:channelMap.streamingNote")).toBeNull();
     for (const item of [bridgeAction("save"), bridgeAction("pull")]) {
       expect(item).toBeDisabled();
       expect(item).toHaveAccessibleDescription("hue:channelMap.streamingNote");
     }
+    expect(screen.getByText("hue:channelMap.streamingNote")).toBeVisible();
   });
 
   it("shows no streaming note while idle", () => {
     render(<HueChannels {...writebackProps} isStreaming={false} />);
-    expect(screen.queryByTestId("hue-chmap-streaming-note")).toBeNull();
+    bridgeAction("save");
+    expect(screen.queryByText("hue:channelMap.streamingNote")).toBeNull();
   });
 
   it("save button is enabled when isStreaming is false and credentials present", () => {

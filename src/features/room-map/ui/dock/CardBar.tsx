@@ -19,7 +19,7 @@ export function CardBar({ card, onClose }: { card: Card; onClose: () => void }) 
       <Identity card={card} />
       <div ref={ref} className={styles.fields}>
         {shown.map((field) => (
-          <Cell key={field.key} field={field} width={fieldWidth(field, size)} compact={size === "narrow"} />
+          <Cell key={field.key} field={field} width={fieldWidth(field, size)} />
         ))}
       </div>
       <div className={styles.tail}>
@@ -28,7 +28,7 @@ export function CardBar({ card, onClose }: { card: Card; onClose: () => void }) 
           <VerbIcon key={verb.key} verb={verb} />
         ))}
         {card.main?.last && <MainButton main={card.main} />}
-        <MoreMenu card={card} extra={rest} stopToo={size === "narrow"} />
+        <MoreMenu card={card} extra={rest} />
         <IconButton className={styles.icon} label={t("roomMap:dock.close")} icon={<IconClose />} onClick={onClose} />
       </div>
     </div>

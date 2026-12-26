@@ -34,6 +34,15 @@ describe("useSavedStrips", () => {
     expect(result.current).toEqual([{ id: "strip-1", transport: { kind: "serial", portName: "COM3" } }]);
   });
 
+  it("is the same array for a map opened again", () => {
+    const first = renderHook(useSavedStrips);
+    listed(stripRow("lit", { layout: LAYOUT }));
+    const strips = first.result.current;
+    first.unmount();
+    listed(stripRow("stopped", { layout: LAYOUT }));
+    expect(renderHook(useSavedStrips).result.current).toBe(strips);
+  });
+
   it("draws the room without them when the lights cannot be read", () => {
     const { result } = renderHook(useSavedStrips);
     act(() => lightsStore.store.set({ snapshot: null, unread: true }));

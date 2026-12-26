@@ -150,7 +150,7 @@ function build(w: number, d: number, model: Exclude<FurnitureModel, { kind: "com
     case "bench":
       return bench(w, d, f);
     case "desk":
-      return desk(w, d, model.screenX ?? model.keys?.x ?? null, model.keys?.turned ?? turned, f);
+      return desk(w, d, model.screenX ?? model.keys?.x ?? null, model.keys?.turned ?? model.turned ?? turned, f);
     case "coffeeTable":
       return coffeeTable(w, d, f);
     case "sideTable":
@@ -431,7 +431,7 @@ function desk(w: number, d: number, screenX: number | null, turned: boolean, f: 
     frame.geometry.translate(sx * Math.max(w / 2 - 0.07, 0.03), 0, 0);
     parts.push(frame);
   }
-  // The screen faces the room however the desk is turned, so that is the side the sitter is on.
+  // The side the sitter is on is the one the screen faces.
   const sitter = screenX === null || turned ? -1 : 1;
   parts.push(block(Math.max(w - 0.16, 0.05), 0.05, 0.018, 0, topY - 0.05, -sitter * (frameZ - 0.03), PALETTE.metal, 0.005));
   if (screenX === null) return parts;

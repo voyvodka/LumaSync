@@ -377,6 +377,40 @@
         "tv": { "x": 1, "y": 0, "width": 1.2, "height": 0.1 },
         "huePlacements": [{ "channelId": 4, "positionX": 0.5, "positionY": 1, "positionZ": 0.3 }]
       }
+    },
+    {
+      "name": "where the screen faces reaches the runtime",
+      "state": {
+        "roomMap": {
+          "dimensions": { "widthMeters": 4, "depthMeters": 5, "heightMeters": 2.5 },
+          "tvAnchor": { "x": 3.56, "y": 2.475, "width": 0.6, "height": 0.05, "rotation": 270 },
+          "hueChannels": [{ "channelIndex": 0, "channelId": 4, "entertainmentAreaId": "area-1", "x": 0.5, "y": 1, "z": 0.3, "zOrigin": "user" }],
+          "zones": []
+        },
+        "lastHueAreaId": "area-1"
+      },
+      "expected": {
+        "dimensions": { "widthMeters": 4, "depthMeters": 5, "heightMeters": 2.5 },
+        "tv": { "x": 3.56, "y": 2.475, "width": 0.6, "height": 0.05, "rotation": 270 },
+        "huePlacements": [{ "channelId": 4, "positionX": 0.5, "positionY": 1, "positionZ": 0.3 }]
+      }
+    },
+    {
+      "name": "an angle that is no number is none, and the screen stays",
+      "state": {
+        "roomMap": {
+          "dimensions": { "widthMeters": 4, "depthMeters": 5, "heightMeters": 2.5 },
+          "tvAnchor": { "x": 3.56, "y": 2.475, "width": 0.6, "height": 0.05, "rotation": "abc" },
+          "hueChannels": [{ "channelIndex": 0, "channelId": 4, "entertainmentAreaId": "area-1", "x": 0.5, "y": 1, "z": 0.3, "zOrigin": "user" }],
+          "zones": []
+        },
+        "lastHueAreaId": "area-1"
+      },
+      "expected": {
+        "dimensions": { "widthMeters": 4, "depthMeters": 5, "heightMeters": 2.5 },
+        "tv": { "x": 3.56, "y": 2.475, "width": 0.6, "height": 0.05 },
+        "huePlacements": [{ "channelId": 4, "positionX": 0.5, "positionY": 1, "positionZ": 0.3 }]
+      }
     }
   ]
 }

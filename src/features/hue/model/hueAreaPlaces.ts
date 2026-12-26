@@ -4,6 +4,7 @@ import { moveHueChannelToWorld, resolveHueChannelWorld } from "@/features/room-m
 import { findScopedHueChannel, updateScopedHueChannel } from "@/features/room-map/model/hueChannelScope";
 import { readLightsInRooms } from "@/features/room-map/model/hueLightNumbers";
 import { assignChannel } from "@/features/room-map/model/hueZoneRules";
+import type { StoredRooms } from "@/features/room-map/model/storedRooms";
 import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
 import type { HueAreaChannelPlace, HueAreaState } from "@/shared/contracts/hueAreas";
 import { DEFAULT_ROOM_MAP, hueChannelsForArea, type HueChannelPlacement, type RoomMapConfig } from "@/shared/contracts/roomMap";
@@ -11,7 +12,7 @@ import type { ShellState } from "@/shared/contracts/shell";
 
 import { bridgeSnapshot } from "./hueSyncState";
 
-type StoredPlaces = Pick<ShellState, "roomMap" | "roomLayouts" | "hueBridgeSyncedPositions">;
+type StoredPlaces = StoredRooms & Pick<ShellState, "hueBridgeSyncedPositions">;
 
 /** A light as the room had it before a save put it at `x`, `y`. */
 export interface PlaceBefore {

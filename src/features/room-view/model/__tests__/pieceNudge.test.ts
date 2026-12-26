@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { pieceNudge, pieceNudges } from "../pieceNudge";
+import { hungAnew, pieceNudge, pieceNudges } from "../pieceNudge";
 
 const sofa = { id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 };
 const chair = { id: "chair", type: "chair" as const, x: 3, y: 1, width: 0.5, height: 0.5 };
@@ -150,5 +150,25 @@ describe("pieceNudges", () => {
       { furniture: both, structures: [light, { ...picture, x: 0, y: 1 }, window] as RoomMapConfig["structures"] },
       { furniture: both, structures: [light, picture, { ...window, x: 2 }] as RoomMapConfig["structures"] },
     ]) expect(pieceNudges(room, { ...room, ...change })).toBeNull();
+  });
+});
+
+describe("hungAnew", () => {
+  const wide = { id: "w", kind: "window" as const, x: 0, y: 2, width: 1, sillMeters: 0.9, heightMeters: 1.2 };
+  const picture = { id: "p", kind: "picture" as const, x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+  const column = { id: "c", kind: "column" as const, x: 2, y: 2, width: 0.3, depth: 0.3 };
+  const room = { ...built, structures: [wide, picture, column] };
+
+  it("names what is on a wall and changed, however many", () => {
+    expect(hungAnew(room, { ...room, structures: [{ ...wide, width: 1.4 }, { ...picture, x: 2.3 }, column] })).toEqual(new Set(["window-w", "picture-p"]));
+    expect(hungAnew(room, { ...room, structures: [wide, { ...picture, bottomMeters: 1.3 }, column] })).toEqual(new Set(["picture-p"]));
+  });
+
+  it("is nothing for a column, one more or one less, and anything else that changed with it", () => {
+    expect(hungAnew(room, room)).toBeNull();
+    expect(hungAnew(room, { ...room, structures: [wide, picture, { ...column, x: 1 }] })).toBeNull();
+    expect(hungAnew(room, { ...room, structures: [wide, column] })).toBeNull();
+    expect(hungAnew(room, { ...room, structures: [wide, { ...picture, id: "q" }, column] })).toBeNull();
+    expect(hungAnew(room, { ...room, structures: [{ ...wide, width: 1.4 }, picture, column], furniture: [] })).toBeNull();
   });
 });

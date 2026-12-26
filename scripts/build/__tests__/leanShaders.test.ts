@@ -67,7 +67,7 @@ describe("the shaders the build ships", () => {
       if (/^#if/.test(line)) depth += 1;
       expect(depth, line).toBeGreaterThan(0);
       if (depth === 1 && /^#if/.test(line)) {
-        expect(line).toMatch(/USE_(?:TRANSMISSION|IRIDESCENCE|CLEARCOAT|BATCHING|SKINNING|MORPH|INSTANCING_MORPH|ALPHAHASH|BUMPMAP|DISPLACEMENTMAP)|NUM_(?:CLIPPING_PLANES|LIGHT_PROBE_GRIDS) > 0/);
+        expect(line).toMatch(/USE_(?:TRANSMISSION|IRIDESCENCE|CLEARCOAT|BATCHING|SKINNING|MORPH|INSTANCING_MORPH|ALPHAHASH|BUMPMAP|DISPLACEMENTMAP|ANISOTROPY|ENVMAP|AOMAP|NORMALMAP|EMISSIVEMAP|FOG|LOGARITHMIC_DEPTH_BUFFER)|DITHERING|NUM_(?:CLIPPING_PLANES|LIGHT_PROBE_GRIDS) > 0/);
       }
       if (/^#endif/.test(line)) depth -= 1;
     }
@@ -79,6 +79,7 @@ describe("the shaders the build ships", () => {
     expect(build('import { MeshPhysicalMaterial } from "three";', app).errors[0]).toContain("MeshPhysicalMaterial");
     // Its material is a default of three's own.
     expect(build("scene.add(new Points(geometry));", app).errors[0]).toContain("Points");
+    expect(build("scene.background = new Color(0);", app).errors[0]).toContain("scene.background");
     expect(build('import { MeshStandardMaterial } from "three";', app).errors).toEqual([]);
   });
 });

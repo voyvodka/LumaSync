@@ -19,6 +19,8 @@ export interface Pickable {
   line?: boolean;
   /** Carried up and down as well, with ⇧: the TV, a light, a strip and a picture. */
   rises?: boolean;
+  /** Furniture with a height of its own, set on the stick beside it: a monitor. */
+  raised?: boolean;
   /** A one-sided light, which a facing turns. */
   aims?: boolean;
   /** A bent strip's straight runs, picked and marked one by one, or a corner desk's run and wing; the box

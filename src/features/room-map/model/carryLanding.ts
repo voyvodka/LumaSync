@@ -1,6 +1,5 @@
-import { monitorAside } from "@/features/room-view/model/monitorAside";
 import { ridersOf } from "@/features/room-view/model/riders";
-import { type FurniturePlacement, resolveRoomFootprint, type RoomCorner, type RoomMapConfig, resolveStripWrap, stripCentre, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, resolveRoomFootprint, resolveScreenRotation, type RoomCorner, type RoomMapConfig, resolveStripWrap, stripCentre, stripPoints, translateStrip, type TvAnchorPlacement, type UsbStripPlacement, withScreenRotation } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
 import { tvEdited } from "./backlight";
@@ -10,12 +9,13 @@ import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope"
 import { pieceStopped, pointStopped, stripStopped } from "./innerStop";
 import { shiftAllInside } from "./insideWalls";
 import { lightHeightMetres } from "./lightSeat";
-import { parseObjectId } from "./objectId";
+import { parseObjectId, TV_ANCHOR_OBJECT_ID } from "./objectId";
 import { keepStripInside, landCarriedPiece, roomBoxOf, slidInside } from "./pieceGeometry";
 import { ROOM_OBJECT_KINDS, roomObjectAdapter, type RoomObjectContext } from "./roomObjectKinds";
 import { legBoxes } from "./roomGroups";
 import type { Aside } from "./makeWay";
 import { anchorWallItem, pointOn } from "./roomStructures";
+import { facesAfter, facesCarriedTo } from "./screenTurned";
 import { drawnStripPath, stripStartRange, withPoints } from "./stripPath";
 import { woundAt } from "./stripWrap";
 import { moveWallItem, pictureBottom, wallItemOf } from "./wallItems";
@@ -37,7 +37,9 @@ export function carriedTo(config: RoomMapConfig, objectId: string, to: RoomCorne
     }
     case "tv": {
       const tv = config.tvAnchor;
-      return tv ? middle(pieceStopped(tv, slidInside({ ...tv, x: to.x - tv.width / 2, y: to.y - tv.height / 2 }, roomBoxOf(config)), config)) : to;
+      if (!tv) return to;
+      const there = withScreenRotation({ ...tv, x: to.x - tv.width / 2, y: to.y - tv.height / 2 }, facesCarriedTo(config, to, turnDeg));
+      return middle(pieceStopped(tv, slidInside(there, roomBoxOf(config)), config));
     }
     case "usb": {
       const strip = config.usbStrips.find((s) => s.stripId === ref.stripId);
@@ -62,7 +64,7 @@ export function carriedTo(config: RoomMapConfig, objectId: string, to: RoomCorne
 
 /**
  * What the map becomes when the 3D room puts `objectId` down with its middle at (`cx`, `cy`) on the
- * plan, in metres. Furniture also takes the turn it was given while carried; the TV, a strip and a
+ * plan, in metres. Furniture and the screen also take the turn they were given while carried; a strip and a
  * Hue light keep their own axes. Each kind lands through the same adapter typed positions use, so it
  * stops at the walls and a zone-bound light stays in its zone. Null for what cannot move or is locked.
  * `raised` sets the TV's centre to `centreY`, or lifts a light or a strip, every point of it, by `rise`
@@ -91,9 +93,11 @@ export function landCarried(
     case "tv": {
       const tv = config.tvAnchor;
       if (!tv || tv.locked) return null;
+      const rotation = facesCarriedTo(config, { x: cx, y: cy }, turnDeg);
       return tvEdited(config, {
         x: cx - tv.width / 2,
         y: cy - tv.height / 2,
+        ...(rotation !== resolveScreenRotation(tv) && { rotation }),
         ...(raised && { mountHeightMeters: centimetres(clamp(raised.centreY, 0, config.dimensions.heightMeters)) }),
       });
     }
@@ -195,13 +199,17 @@ export function landCarriedWith(
   shown?: Aside,
 ): Partial<RoomMapConfig> | null {
   const landed = landCarried(config, objectId, cx, cy, turnDeg, ctx, raised, shown);
-  return landed && takenAlong(config, objectId, landed, turnDeg, riders);
+  return landed && takenAlong(config, objectId, landed, turnOf(config, objectId, landed, turnDeg), riders);
 }
+
+/** How far the piece turned, for what stands on it: a TV may have been turned by the wall it went to. */
+const turnOf = (config: RoomMapConfig, objectId: string, landed: Partial<RoomMapConfig>, degrees: number): number =>
+  objectId === TV_ANCHOR_OBJECT_ID && landed.tvAnchor ? resolveScreenRotation(landed.tvAnchor) - resolveScreenRotation(config.tvAnchor!) : degrees;
 
 /**
  * `landed`, with each rider moved by as far as the piece went and round its middle by `turnDeg`: the one rule for what a
- * desk takes along, however it is moved. A locked one stays. A monitor faces the room whatever its desk does, so it keeps
- * its place beside the middle and goes no way round, but for what keeps it on the top. They are named where nothing moved too, or a number dragged out and back would leave them at its last step.
+ * desk takes along, however it is moved. A locked one stays. They are named where nothing moved too, or a number dragged
+ * out and back would leave them at its last step.
  */
 export function takenAlong(config: RoomMapConfig, objectId: string, landed: Partial<RoomMapConfig>, turnDeg: number, riders: readonly string[]): Partial<RoomMapConfig> {
   const [from, to] = [middleOf(config, objectId), middleOf({ ...config, ...landed }, objectId)];
@@ -223,8 +231,9 @@ export function takenAlong(config: RoomMapConfig, objectId: string, landed: Part
     if (!at) continue;
     if (ref?.kind === "tv" && next.tvAnchor && !next.tvAnchor.locked) {
       const { x, y } = next.tvAnchor;
-      const aside = desk ? monitorAside(desk, next.tvAnchor, turnDeg) : { x: 0, y: 0 };
-      patch = { ...patch, ...tvEdited(next, still ? { x, y } : { x: x + to.x - from.x + aside.x, y: y + to.y - from.y + aside.y }) };
+      const spot = round(at);
+      const turnedTo = { x: spot.x - next.tvAnchor.width / 2, y: spot.y - next.tvAnchor.height / 2, rotation: facesAfter(next.tvAnchor, turnDeg, desk) };
+      patch = { ...patch, ...tvEdited(next, still ? { x, y } : turnDeg === 0 ? { x: x + to.x - from.x, y: y + to.y - from.y } : turnedTo) };
     } else if (ref?.kind === "furniture" && !still) {
       const spot = round(at);
       const put = (item: FurniturePlacement): FurniturePlacement => {
@@ -250,7 +259,16 @@ const turned = (rotation: number | undefined, by: number) => ((((rotation ?? 0) 
 export function turnedBy(config: RoomMapConfig, objectId: string, degrees: number): Partial<RoomMapConfig> | null {
   const ref = parseObjectId(objectId);
   const landed = ref && roomObjectAdapter(ref).rotateBy?.(config, ref, degrees);
-  return landed ? takenAlong(config, objectId, landed, degrees, ridersOf(config, new Set([objectId]))) : null;
+  return landed ? takenAlong(config, objectId, landed, turnOf(config, objectId, landed, degrees), ridersOf(config, new Set([objectId]))) : null;
+}
+
+/** The screen changed by its card or its knob, which sets where it faces and takes it to no other wall: what stands on
+ *  its unit goes round with it. */
+export function screenEdited(config: RoomMapConfig, patch: Partial<TvAnchorPlacement>): Partial<RoomMapConfig> {
+  const { tvAnchor: tv } = config;
+  const by = tv && "rotation" in patch ? resolveScreenRotation(patch) - resolveScreenRotation(tv) : 0;
+  if (by === 0) return tvEdited(config, patch);
+  return takenAlong(config, TV_ANCHOR_OBJECT_ID, tvEdited(config, { rotation: patch.rotation }), by, ridersOf(config, new Set([TV_ANCHOR_OBJECT_ID])));
 }
 
 /** A place typed for one piece: it goes there as far as the walls let it, with what stands on it. Null for what cannot

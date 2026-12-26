@@ -12,6 +12,7 @@ import { monitorCopy } from "./monitorSpot";
 import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
 import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
+import { screenTurnedBy } from "./screenTurned";
 import { editStructure } from "./storedStructures";
 import { polesMeet, stepStrip, woundAt } from "./stripWrap";
 import { findWallItem, moveWallItem, nudgeWallItem, updateWallItem, type WallItem, wallItemAdded, wallItemObjectId } from "./wallItems";
@@ -137,7 +138,7 @@ export const ROOM_OBJECT_KINDS = {
       if (!tv) return {};
       return tvEdited({ ...cfg, usbStrips: base.usbStrips }, { x: tv.x + dx, y: tv.y + dy });
     },
-    rotateBy: null,
+    rotateBy: (config, _ref, degrees) => screenTurnedBy(config, degrees),
     rename: (config, _ref, label) => (config.tvAnchor ? { tvAnchor: { ...config.tvAnchor, label } } : {}),
     inspect: (config) => (config.tvAnchor ? { kind: "tv", tv: config.tvAnchor } : null),
   },

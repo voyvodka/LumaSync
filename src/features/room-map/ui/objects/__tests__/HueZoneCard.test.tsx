@@ -9,8 +9,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 
-import type { HeightField } from "../../dock/card";
-import { cardActions, cardSource, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
+import type { StickField } from "../../dock/card";
+import { cardActions, cardSource, field, renderCard, ROOM } from "../../dock/__tests__/renderCard";
 import { DockCard, fetchHueCards } from "../../dock/DockCard";
 
 vi.mock("react-i18next", () => ({
@@ -70,12 +70,11 @@ function renderZone({
     stored = { ...stored, ...patch };
     store({ kind: "hueZone", zone: stored });
   });
-  openMore();
   return {
     ...actions,
     onClose,
     size: screen.getByTestId("hue-zone-size-input") as HTMLInputElement,
-    height: screen.getByTestId("hue-zone-height-input") as HTMLInputElement,
+    height: field("roomMap:inspector.zoneHeightLabel"),
   };
 }
 
@@ -281,7 +280,7 @@ describe("HueZoneCard — name and actions", () => {
 describe("HueZoneCard — its base on the stick", () => {
   const stickOf = (zone: HueZone, onPreviewHueZone = vi.fn<(id: string, zone: HueZone | null) => boolean>(() => true)) => {
     const actions = { ...cardActions(), onPreviewHueZone };
-    let field: HeightField | undefined;
+    let field: StickField | undefined;
     render(
       <DockCard target={{ kind: "hueZone", zone }} group={null} source={cardSource({ zones: [zone], actions })}>
         {(card) => {

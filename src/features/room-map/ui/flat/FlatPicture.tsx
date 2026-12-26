@@ -1,8 +1,9 @@
 import { memo } from "react";
 
 import { type FurnitureModel, furnitureColours, screenKindOf } from "@/features/room-view/model/furnitureModel";
-import type { ScreenHold } from "@/features/room-view/model/screenHold";
-import { type FurniturePlacement, type RoomCorner, type RoomMapConfig, resolveScreenAspect, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
+import { middleOf } from "@/features/room-view/model/screenFrame";
+import { heldFacingFoot, type ScreenHold } from "@/features/room-view/model/screenHold";
+import { type FurniturePlacement, type RoomCorner, type RoomMapConfig, resolveScreenAspect, screenTurn, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
@@ -26,7 +27,7 @@ export interface FlatPictureProps {
   /** Pixels a metre. */
   scale: number;
   /** What is in the hand, and how far from its place. */
-  held: { ids: ReadonlySet<string>; dx: number; dy: number } | null;
+  held: { ids: ReadonlySet<string>; dx: number; dy: number; turn?: number } | null;
   /** The rest of the group, marked round. */
   group: { has(id: string): boolean } | null;
 }
@@ -38,6 +39,8 @@ export const FlatPicture = memo(function FlatPicture({ config, corners, pieces, 
   const moved = (id: string) => (held?.ids.has(id) ? { transform: `translate(${px(held.dx)}px, ${px(held.dy)}px)` } : undefined);
   const outline = `${corners.map((c, i) => `${i ? "L" : "M"}${px(c.x)} ${px(c.y)}`).join("")}Z`;
   const tv = config.tvAnchor;
+  // Gone to another wall in the hand, it faces out of that one.
+  const turn = tv ? screenTurn(tv) + (held?.ids.has(TV_ANCHOR_OBJECT_ID) ? (held.turn ?? 0) : 0) : 0;
   const drawnZones = zones ? [...zones.others, ...(zones.active ? [zones.active] : [])] : [];
   return (
     <svg className={styles.picture} width={1} height={1} aria-hidden="true">
@@ -73,10 +76,12 @@ export const FlatPicture = memo(function FlatPicture({ config, corners, pieces, 
       })}
       {tv && (
         <g data-flat={TV_ANCHOR_OBJECT_ID} style={moved(TV_ANCHOR_OBJECT_ID)}>
-          <svg x={px(tv.x)} y={px(tv.y)} width={px(tv.width)} height={px(tv.height)} overflow="visible">
-            <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} hold={hold} middle={tv.y + tv.height / 2} />
-          </svg>
-          {group?.has(TV_ANCHOR_OBJECT_ID) && <rect className={styles.grouped} x={px(tv.x) - 3} y={px(tv.y) - 3} width={px(tv.width) + 6} height={px(tv.height) + 6} />}
+          <g transform={turn === 0 ? undefined : `rotate(${turn} ${px(tv.x + tv.width / 2)} ${px(tv.y + tv.height / 2)})`}>
+            <svg x={px(tv.x)} y={px(tv.y)} width={px(tv.width)} height={px(tv.height)} overflow="visible">
+              <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} hold={hold && heldFacingFoot(hold, middleOf(tv))} middle={tv.y + tv.height / 2} />
+            </svg>
+            {group?.has(TV_ANCHOR_OBJECT_ID) && <rect className={styles.grouped} x={px(tv.x) - 3} y={px(tv.y) - 3} width={px(tv.width) + 6} height={px(tv.height) + 6} />}
+          </g>
         </g>
       )}
       <path className={styles.walls} d={outline} />

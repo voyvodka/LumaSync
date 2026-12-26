@@ -35,12 +35,7 @@
   }
   .open .chevron { transform: none; }
 
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 4px;
-  }
+  .row { padding: 4px; }
 
   /* Two parts' colours, each row named. */
   .parts {
@@ -49,63 +44,23 @@
     align-items: center;
     padding: 2px 4px 2px 12px;
   }
-  .parts .row { flex-wrap: nowrap; }
   .part {
     color: var(--lm-ink-faint);
     font-size: var(--lm-text-xs, 12px);
   }
 
-  /* A 32 px hit area around a 20 px disc; the chosen one gets a ring and a check, not colour alone. */
-  .swatch {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    cursor: pointer;
-  }
-  .swatch:focus-visible {
-    outline: 2px solid transparent;
-    box-shadow: var(--lm-focus-ring);
-  }
-  .swatch:disabled { cursor: not-allowed; opacity: 0.5; }
   .disc {
     display: block;
-    width: 20px;
-    height: 20px;
     border: 1px solid var(--lm-line-2);
     border-radius: 999px;
-  }
-  .discDefault {
-    background:
-      linear-gradient(135deg, transparent 45%, var(--lm-ink-faint) 45% 55%, transparent 55%),
-      transparent;
-  }
-  .swatch[aria-checked="true"] .disc {
-    box-shadow: 0 0 0 2px var(--lm-bg), 0 0 0 4px var(--lm-amber);
-  }
-  .swatch[aria-checked="true"]::after {
-    content: "";
-    position: absolute;
-    width: 6px;
-    height: 10px;
-    border: solid var(--lm-ink);
-    border-width: 0 2px 2px 0;
-    transform: translate(0, -1px) rotate(45deg);
-    filter: drop-shadow(0 0 1px var(--lm-bg));
+    transition: background-color var(--lm-dur-base) var(--lm-ease-out);
   }
 
   :global(:root[data-reduced-motion]) .button,
+  :global(:root[data-reduced-motion]) .disc,
   :global(:root[data-reduced-motion]) .chevron { transition: none; }
 
   @media (forced-colors: active) {
-    .swatch[aria-checked="true"] .disc {
-      outline: 2px solid Highlight;
-      outline-offset: 1px;
-    }
     .disc { forced-color-adjust: none; }
     .button { outline: 1px solid ButtonBorder; }
     .open { outline: 1px solid Highlight; }

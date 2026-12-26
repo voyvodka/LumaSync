@@ -295,12 +295,3 @@ export function DecimalField(props: DecimalFieldProps) {
     </Box>
   );
 }
-
-/** A line under the fields it explains, aligned with their values. */
-export function FieldHint({ id, children }: { id?: string; children: ReactNode }) {
-  return (
-    <p id={id} className={styles.hint}>
-      {children}
-    </p>
-  );
-}

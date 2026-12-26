@@ -36,6 +36,9 @@ beforeEach(() => {
   pictures.drawn = 0;
 });
 
+/** A point of the plan on the picture, in its own pixels. */
+const middleOnScreen = ({ x, y }: { x: number; y: number }) => ({ x: frame!.x + x * frame!.pxPerMetre, y: frame!.y + y * frame!.pxPerMetre });
+
 function open(over: Partial<FlatRoomProps> = {}) {
   const models = new Map();
   const props: FlatRoomProps = {
@@ -63,6 +66,7 @@ function open(over: Partial<FlatRoomProps> = {}) {
     onMovePiece: vi.fn<FlatRoomProps["onMovePiece"]>(),
     onMoveGroup: vi.fn<FlatRoomProps["onMoveGroup"]>(),
     onBox: vi.fn<FlatRoomProps["onBox"]>(),
+    onSpot: vi.fn<FlatRoomProps["onSpot"]>(),
     dropRef: createRef<CardTarget>() as FlatRoomProps["dropRef"],
     children: (now) => {
       frame = now;
@@ -324,5 +328,16 @@ describe("FlatRoom — a library card held over it", () => {
     expect(screen.getByTestId("flat-ghost")).toHaveAttribute("data-refused");
     act(() => target.settle());
     expect(screen.queryByTestId("flat-ghost")).toBeNull();
+  });
+});
+
+describe("where what is picked stands, for its height stick", () => {
+  it("is told as the picture is drawn, its floor and its ceiling one spot, and no more once it goes", () => {
+    config = { ...config, hueChannels: [{ channelIndex: 1, channelId: 1, x: 0, y: 0, z: 0 }] };
+    const { props, unmount } = open({ selectedId: "hue-1" });
+    const at = middleOnScreen({ x: 2.5, y: 2 });
+    expect(props.onSpot).toHaveBeenLastCalledWith(expect.objectContaining({ id: "hue-1", above: true, floorY: at.y, ceilingY: at.y }));
+    unmount();
+    expect(props.onSpot).toHaveBeenLastCalledWith(null);
   });
 });
