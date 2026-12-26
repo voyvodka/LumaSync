@@ -1059,6 +1059,27 @@ in the mesh nothing was found. Another pick on the way goes on from there. In a 
 200 ms and not once the run rests, as it is for a drag of a number: waiting, a piece kept the colour the run began with.
 A piece taken up is in its own colours at once, since a lift copies them.
 
+**A new floor is laid over the old one, piece by piece** (`scene/floorLaying.ts`, 0.9 s; the maintainer's idea, December 2026).
+Straight boards come row by row, herringbone zigzag by zigzag, slabs in diagonals (on a checkerboard a dark line,
+then a light one), and what has no pieces, carpet and poured concrete, spreads with a soft edge.
+
+- *No geometry is made for it.* A floor is already a quad for each piece, so each vertex is only given the moment its
+  piece lands and the piece's middle, and the vertex shader holds it back until then: a mask in the fragment shader would
+  have cost the floor its early depth test. Only the spreading floors discard.
+- *A resting floor is drawn by the shader it always had.* The lines are added to the new floor's own material as it is laid,
+  so the first change compiles one program, while the old picture stands. The code is in the editor's chunk (`editTools`), since a
+  floor is changed nowhere else.
+- *The old floor moves into the new scene*, 4 mm under the new one, and goes once the last piece is down. The room's bed is
+  2 cm down, so four fit.
+- *Another floor picked meanwhile is laid over the one still going*, which goes on under it; and a room built again for
+  something else takes the laying over where it was.
+- *A board comes in along the floor, away from the camera.* From this camera that looks the same as from above, and a board
+  that was really in the air came down through the rug. From straight above it only grows, or it came from outside the walls.
+- *It starts in the corner farthest from the camera.* From the middle of the room, the rug hid how it began.
+
+Measured on an RTX 4060 Ti at 1280 × 764: 3.5 ms a frame against 2.7 at rest, at 165 frames a second. With reduced motion, a
+template or another room size, the floor is there at once.
+
 **Background images are copied in, capped at 20 MB, and pruned only at startup.** An imported
 image is copied into `room-map-backgrounds/` in the app data dir under a UUID name, because the
 `fs:allow-read-file` capability is scoped to exactly that directory and the source may be on a

@@ -55,15 +55,22 @@ export function landing(laying: Laying, at: Spot, spot: Spot, room: { width: num
 function layingOf(finish: FloorFinish): { laying: Laying; slab?: number } {
   const look: FloorLook = FLOOR_PALETTE[finish] ?? FLOOR_PALETTE.oak;
   if ("planks" in look) return { laying: look.herringbone ? "zigzag" : "rows" };
-  return look.size === 0 ? { laying: "spread" } : { laying: "diagonal", slab: look.size };
+  // Carpet is one sheet and concrete is poured, whatever lines are cut in it after.
+  return look.size === 0 || look.size > 1 ? { laying: "spread" } : { laying: "diagonal", slab: look.size };
 }
 
-const VERTEX = /* glsl */ `
+const BOARDS = /* glsl */ `
 float lmDown = clamp((lmLaid - lay.x) / ${LANDING.toFixed(3)}, 0.0, 1.0);
 float lmLeft = 1.0 - lmDown;
 transformed.xz = mix(transformed.xz, lay.yz, lmLeft * lmLeft * 0.7);
 transformed.xz += lmOff * lmLeft * lmLeft;
 vColor.rgb *= 1.0 + 0.35 * lmLeft;
+`;
+
+/** The edge comes thread by thread over this share of the way, and never as a drawn circle. */
+const SPREAD = /* glsl */ `
+float lmFar = distance(lmAt, lmFrom.xy) / lmFrom.z + 0.012 * (sin(lmAt.x * 3.1) + sin(lmAt.y * 4.3 + 1.0));
+if ((lmLaid - lmFar) / ${(LANDING * 0.8).toFixed(3)} < fract(sin(dot(floor(lmAt * 110.0), vec2(127.1, 311.7))) * 43758.5453)) discard;
 `;
 
 interface Layer {
@@ -91,8 +98,8 @@ export function createFloorLaying({ three: { Float32BufferAttribute }, FLOOR_NAM
     last = null;
   };
 
-  const hold = (mesh: Mesh, laying: Laying, spot: Spot, off: readonly [number, number], room: { width: number; depth: number }, slab: number | undefined, since: number): Layer => {
-    const geometry = mesh.geometry as BufferGeometry;
+  /** Gives each piece its moment and its middle, which the shader has no other way to know. */
+  const order = (geometry: BufferGeometry, laying: Laying, spot: Spot, room: { width: number; depth: number }, slab?: number) => {
     const [position, uv] = [geometry.getAttribute("position") as BufferAttribute, geometry.getAttribute("uv") as BufferAttribute];
     const lay = new Float32Array(position.count * 3).fill(-1);
     for (let i = 0; i < position.count; ) {
@@ -109,29 +116,43 @@ export function createFloorLaying({ three: { Float32BufferAttribute }, FLOOR_NAM
     const latest = lay.reduce((most, value, i) => (i % 3 === 0 && value > most ? value : most), 0) || 1;
     for (let i = 0; i < lay.length; i += 3) if (lay[i]! > 0) lay[i]! /= latest;
     geometry.setAttribute("lay", new Float32BufferAttribute(lay, 3));
+  };
+
+  const hold = (mesh: Mesh, laying: Laying, spot: Spot, off: readonly [number, number], room: { width: number; depth: number }, slab: number | undefined, since: number): Layer => {
+    if (laying !== "spread") order(mesh.geometry, laying, spot, room, slab);
     const laid = { value: 0 };
     const material = mesh.material as Material;
     const own = material.onBeforeCompile.bind(material);
-    const key = material.customProgramCacheKey();
+    const key = `${material.customProgramCacheKey()}-${laying === "spread" ? "spread" : "laid"}`;
     material.onBeforeCompile = (shader, renderer) => {
       own(shader, renderer);
+      const add = (stage: "vertexShader" | "fragmentShader", after: string, lines: string) => {
+        shader[stage] = shader[stage].replace(`#include <${after}>`, `#include <${after}>\n${lines}`);
+      };
       shader.uniforms.lmLaid = laid;
+      if (laying === "spread") {
+        shader.uniforms.lmFrom = { value: [spot.x, spot.z, Math.hypot(room.width, room.depth)] };
+        add("vertexShader", "common", "varying vec2 lmAt;");
+        add("vertexShader", "begin_vertex", "lmAt = position.xz;");
+        add("fragmentShader", "common", "varying vec2 lmAt;\nuniform float lmLaid;\nuniform vec3 lmFrom;");
+        add("fragmentShader", "color_fragment", SPREAD);
+        return;
+      }
       shader.uniforms.lmOff = { value: off };
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec3 lay;\nuniform float lmLaid;\nuniform vec2 lmOff;")
-        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${VERTEX}`)
-        .replace("#include <project_vertex>", "#include <project_vertex>\nif (lmDown <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);")
-        // Its grain goes with it.
-        .replace("#include <shadowmap_vertex>", "#include <shadowmap_vertex>\nlmWorldPos = position;");
+      add("vertexShader", "common", "attribute vec3 lay;\nuniform float lmLaid;\nuniform vec2 lmOff;");
+      add("vertexShader", "begin_vertex", BOARDS);
+      add("vertexShader", "project_vertex", "if (lmDown <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);");
+      // Its grain goes with it.
+      add("vertexShader", "shadowmap_vertex", "lmWorldPos = position;");
     };
-    material.customProgramCacheKey = () => `${key}-laid`;
+    material.customProgramCacheKey = () => key;
     return { mesh, since, laid };
   };
 
   return {
     /** Before the old room is freed: where the floor is another, the old one goes over into `after`, under the new.
-     *  A floor still being laid goes on in a room built again meanwhile. It starts in the corner
-     *  farthest from the camera, and comes toward it. */
+     *  A floor still being laid goes on in a room built again meanwhile. It starts in the corner farthest from the
+     *  camera and comes toward it: from the middle, the rug hid how it began. */
     take(before: Scene, after: Scene, was: RoomMapConfig, config: RoomMapConfig, camera: Camera) {
       const next = after.getObjectByName(FLOOR_NAME) as Mesh | undefined;
       const old = before.getObjectByName(FLOOR_NAME) as Mesh | undefined;
@@ -142,7 +163,8 @@ export function createFloorLaying({ three: { Float32BufferAttribute }, FLOOR_NAM
       const [, , , , , , , , outX, , outZ] = camera.matrixWorld.elements;
       const spot = { x: ((outX! < -0.01 ? 1 : -1) * room.width) / 2, z: ((outZ! < -0.01 ? 1 : -1) * room.depth) / 2 };
       const flat = Math.hypot(outX!, outZ!);
-      const off = flat < 0.01 ? ([0, -DROP_M] as const) : ([(-outX! / flat) * DROP_M, (-outZ! / flat) * DROP_M] as const);
+      // From straight above nothing is seen to drop, and there it came in from outside the walls.
+      const off = flat < 0.01 ? ([0, 0] as const) : ([(-outX! / flat) * DROP_M, (-outZ! / flat) * DROP_M] as const);
       const { laying, slab } = layingOf(finish);
       if (anew) {
         if (layers.length === 0) layers = [{ mesh: old, since: null, laid: { value: 2 } }];
