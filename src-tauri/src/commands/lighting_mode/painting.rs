@@ -44,6 +44,24 @@ pub(crate) struct PartColour {
     pub(crate) share: u8,
 }
 
+/// The light of `parts`, each at its share, by a `correct` that is asked once for each colour in a row. The share
+/// is of the light and not of the code before its gamma, where 30 % would come to 7.
+pub(crate) fn lights_of(
+    parts: &[PartColour],
+    correct: impl Fn([u8; 3]) -> [f32; 3],
+) -> Vec<[f32; 3]> {
+    let mut last: Option<(PartColour, [f32; 3])> = None;
+    let light = |part: &PartColour| match last {
+        Some((of, light)) if of == *part => light,
+        _ => {
+            let light = correct(part.rgb).map(|v| v * f32::from(part.share) / 100.0);
+            last = Some((*part, light));
+            light
+        }
+    };
+    parts.iter().map(light).collect()
+}
+
 impl Stretch {
     fn read(value: &Value) -> Option<Self> {
         let place = |key: &str| {
@@ -208,7 +226,6 @@ impl SolidColorPayload {
 
     /// The colours of a light of `parts` LEDs, zones or panels, in their order on it. A part belongs to the
     /// stretch its middle is in. `None` for a light nobody painted: it is sent the one colour, as it always was.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn colours(&self, key: &str, parts: usize) -> Option<Vec<PartColour>> {
         let stretches = self.stretches(key)?;
         let length = u64::from(PAINT_LENGTH);
@@ -226,7 +243,6 @@ impl SolidColorPayload {
 
     /// The colour of a light with no parts to tell apart, a strip nobody laid out: only one that is painted from
     /// end to end has its own.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn whole(&self, key: &str) -> Option<PartColour> {
         match self.stretches(key)? {
             [one] if (one.from, one.to) == (0, PAINT_LENGTH) => Some(one.colour()),

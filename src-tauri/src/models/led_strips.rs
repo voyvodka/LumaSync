@@ -263,7 +263,18 @@ pub fn add_strip(state: &mut Map<String, Value>, strip: &LedStrip) {
     state.insert("ledStrips".into(), Value::Array(rows));
 }
 
-/// An id no strip has. A strip on `port` borrows that of the room-map placement on it, and the first one
+/// The colour that runs or was last lit, or a scene, has the light `id` in a colour of its own.
+fn is_painted_somewhere(state: &Map<String, Value>, id: &str) -> bool {
+    let paints = |look: &Value| {
+        let painted = look.get("solid").and_then(|solid| solid.get("painted"));
+        painted.is_some_and(|painted| painted.get(id).is_some())
+    };
+    let scenes = state.get("scenes").and_then(Value::as_array);
+    state.get("lightingMode").is_some_and(paints) || scenes.into_iter().flatten().any(paints)
+}
+
+/// An id no strip has, nor had when something was painted that still names it: a strip that is added would
+/// come up in the colours of one that was forgotten. A strip on `port` borrows that of the room-map placement on it, and the first one
 /// that of the first placement; no other is given an id a placement has, whose drawing it is not.
 pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
     let rows = rows_to_edit(state);
@@ -284,7 +295,9 @@ pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
         return id.to_owned();
     }
     let is_free = |id: &String| {
-        !rows.iter().any(|row| is_strip(row, id)) && placements.iter().all(|(drawn, _)| drawn != id)
+        !rows.iter().any(|row| is_strip(row, id))
+            && placements.iter().all(|(drawn, _)| drawn != id)
+            && !is_painted_somewhere(state, id)
     };
     (1..)
         .map(|number| format!("strip-{number}"))
@@ -599,12 +612,26 @@ pub fn other_strips_changed(before: &Map<String, Value>, after: &Map<String, Val
 
 #[cfg(test)]
 mod tests {
-    use super::{primary_strip, strip_json, strips_from_legacy, StripTransport};
+    use super::{new_strip_id, primary_strip, strip_json, strips_from_legacy, StripTransport};
     use serde_json::{json, Value};
 
     const FIXTURE: &str = include_str!(
         "../../../src/features/strips/model/__tests__/fixtures/legacyStrips.parity.json"
     );
+
+    /// A strip that was forgotten leaves its colours in the painting and in the scenes that have them.
+    #[test]
+    fn a_new_strip_takes_no_id_that_something_is_painted_under() {
+        let painted = |id: &str| json!({ "solid": { "painted": { id: [] } } });
+        let state = json!({
+            "ledStrips": [{ "id": "strip-1" }],
+            "lightingMode": painted("strip-2"),
+            "scenes": [{ "id": "a", "kind": "effect" }, painted("strip-3")],
+        });
+        assert_eq!(new_strip_id(state.as_object().unwrap(), None), "strip-4");
+        let bare = json!({ "ledStrips": [{ "id": "strip-1" }], "scenes": "odd" });
+        assert_eq!(new_strip_id(bare.as_object().unwrap(), None), "strip-2");
+    }
 
     #[test]
     fn derives_the_same_strips_as_the_frontend() {

@@ -607,6 +607,9 @@ pub struct LightingModeConfig {
     /// is the primary's. Stamped by `stamp_stand_in`.
     #[serde(skip)]
     pub unplaced: bool,
+    /// The id of the strip the mode is for, which is what it is painted under. Stamped by `stamp_stand_in`.
+    #[serde(skip)]
+    pub strip_id: Option<String>,
     /// Lights with a thread of their own take part, so naming no output is no fall-back to USB
     /// (`drives_usb`). Every apply says it anew from what is on by then (`ApplyRequest::lights_on`), and
     /// `payload_for` of a plan that names none.
@@ -657,6 +660,7 @@ impl Default for LightingModeConfig {
             room_geometry: None,
             saved_hardware: SavedHardware::default(),
             unplaced: false,
+            strip_id: None,
             with_lights: false,
         }
     }
@@ -736,6 +740,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
     let color_order = config.color_order;
     let saved_hardware = config.saved_hardware;
     let unplaced = config.unplaced;
+    let strip_id = config.strip_id.clone();
     let with_lights = config.with_lights;
     let level = config.level;
     match config.kind {
@@ -747,6 +752,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
             chip_type,
             color_order,
             saved_hardware,
+            strip_id,
             ..LightingModeConfig::default()
         },
         LightingModeKind::Ambilight => {
@@ -776,6 +782,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 // Only the ambilight worker samples by room; Off and Solid drop it.
                 room_geometry: config.room_geometry,
                 saved_hardware,
+                strip_id,
                 unplaced,
             }
         }
@@ -803,6 +810,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 color_order,
                 room_geometry: None,
                 saved_hardware,
+                strip_id,
                 unplaced,
             }
         }
@@ -826,6 +834,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 // Drawn in screen space, so Hue samples it by room like Ambilight.
                 room_geometry: config.room_geometry,
                 saved_hardware,
+                strip_id,
                 unplaced,
             }
         }

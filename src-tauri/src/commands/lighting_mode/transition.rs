@@ -99,6 +99,7 @@ fn planned_extras(
             let uncounted = || uncounted_leds(&strip.output);
             let leds = layout.as_ref().map_or_else(uncounted, |l| l.total_leds);
             Some(ActiveStrip {
+                id: strip.strip_id.clone(),
                 plan: strip.output.clone(),
                 led_count: usize::from(leds),
                 layout,
@@ -197,6 +198,8 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         with_lights: _,
         // Said by the layout that is not there.
         unplaced: _,
+        // Solid alone reads it, which has no worker.
+        strip_id: _,
     } = mode;
     // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
     // alone must not restart it. The speed is the one sent at, not the one saved.
