@@ -146,22 +146,38 @@ fn of_the_brand<'a>(ids: &[Hid], listed: &'a [Listed]) -> Vec<&'a Listed> {
     ours
 }
 
-/// Where `plug` is by now. By its serial number it is known at any path. Without one it is known by the
+/// Whether the light that was at `path` is among those that are `plugged` in, by the rule it is opened by.
+pub(crate) fn is_plugged(plugged: &[Plugged], path: &str, plug: Option<&Plug>) -> bool {
+    let there = plugged.iter().filter_map(|on| match &on.place {
+        Place::Hid(path) => Some((path.as_str(), &on.plug)),
+        _ => None,
+    });
+    let there: Vec<_> = there.collect();
+    match plug {
+        Some(plug) => found_again(&there, path, plug).is_some(),
+        None => there.iter().any(|(at, _)| *at == path),
+    }
+}
+
+/// Where `plug` is by now, of the paths and devices that are `ours`. By its serial number it is known at any path. Without one it is known by the
 /// socket it is in, and where the system names none, by being the only one: unlike a serial chip's, these
 /// ids are on nothing but the brand's own devices.
-fn found_again<'a>(ours: &[&'a Listed], path: &str, plug: &Plug) -> Option<&'a Listed> {
+fn found_again<'a>(ours: &[(&'a str, &Plug)], path: &str, plug: &Plug) -> Option<&'a str> {
     let own = plug.own_serial();
-    let is_it = |on: &&&Listed| {
-        (on.plug.vid, on.plug.pid) == (plug.vid, plug.pid) && on.plug.own_serial() == own
+    let is_it = |(_, on): &&(&str, &Plug)| {
+        (on.vid, on.pid) == (plug.vid, plug.pid) && on.own_serial() == own
     };
     let of_its_kind: Vec<_> = ours.iter().filter(is_it).copied().collect();
-    match of_its_kind[..] {
+    let found = match of_its_kind[..] {
         [only] if own.is_some() || plug.location.is_none() => Some(only),
-        _ => of_its_kind.into_iter().find(|on| match &plug.location {
-            Some(_) => on.plug.location == plug.location,
-            None => on.path == path,
-        }),
-    }
+        _ => of_its_kind
+            .into_iter()
+            .find(|(at, on)| match &plug.location {
+                Some(_) => on.location == plug.location,
+                None => *at == path,
+            }),
+    };
+    found.map(|(at, _)| at)
 }
 
 impl HidDevices {
@@ -235,10 +251,12 @@ impl HidDevices {
         };
         let listed = self.lists.reads(card, slot)?;
         let ours = of_the_brand(ids, &listed);
-        let found = match plug {
-            Some(plug) => found_again(&ours, path, plug),
-            None => ours.into_iter().find(|on| on.path == path),
+        let there: Vec<_> = ours.iter().map(|on| (on.path.as_str(), &on.plug)).collect();
+        let path = match plug {
+            Some(plug) => found_again(&there, path, plug).ok_or(Trouble::Gone)?,
+            None => path,
         };
+        let found = ours.iter().find(|on| on.path == path).copied();
         let Listed { path, plug, .. } = found.ok_or(Trouble::Gone)?.clone();
         // Its thread is still in it, and a second one would only join that.
         let hangs = |device: &Arc<Device>| device.hangs.load(Ordering::Acquire);

@@ -338,7 +338,8 @@ picture it shows is believed to be ours for an hour after a crash.
 - **No backup file.** It would be one write older and could put an old picture on a light that was given back
   since. A file that makes no sense is set aside as `.unread` and counts as empty. One that is there and cannot
   be read now, because a scanner or a backup has it, is asked for again at each use and never written over before
-  that; what was noted meanwhile is added to it.
+  that; what was noted meanwhile is added to it. One of a later version is left to the build that wrote it: neither set
+  aside nor written over, and what this run notes is lost with it.
 - An entry of another device is not put on this one: brand and identity have to match.
 - **The held parts of a board** are kept beside it until the computer starts again, also after an Off that got
   through. When it started is worked out from the clock, so two readings within two minutes are the same start.

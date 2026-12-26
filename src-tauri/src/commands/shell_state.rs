@@ -610,6 +610,8 @@ struct Loaded {
     /// Whether the file now on disk may be rotated into `.bak`. A file that
     /// failed to load must never be, or it would overwrite the last good copy.
     disk_is_good: bool,
+    /// The file could not be read, so this began from what stood in its place: `.bak`, or nothing.
+    is_recovered: bool,
     /// The state as an earlier run left it, until this run raises its version: Rust writes before
     /// the window that upgrades it has loaded. `None` for what this run began, since a new install's
     /// first writes carry no version and its first load raises one without anything being upgraded.
@@ -686,6 +688,11 @@ impl ShellStateStore {
             state: state_of(&loaded.root).cloned(),
             revision: loaded.revision,
         })
+    }
+
+    /// The settings of this run began from the backup.
+    pub(crate) fn is_recovered(&self) -> bool {
+        self.with_loaded(|loaded| loaded.is_recovered)
     }
 
     /// `read` over the state object, `None` when nothing is stored. Under the lock and without the copy
@@ -935,6 +942,11 @@ fn load(path: Option<&Path>) -> Loaded {
         root,
         revision: 0,
         disk_is_good,
+        is_recovered: false,
+    };
+    let recovered = |path: &Path| Loaded {
+        is_recovered: true,
+        ..fresh(load_backup(path), false)
     };
     let Some(path) = path else {
         return fresh(Map::new(), false);
@@ -951,7 +963,7 @@ fn load(path: Option<&Path>) -> Loaded {
                 "[shell-state] could not read {} ({error}); trying the backup",
                 path.display()
             );
-            return fresh(load_backup(path), false);
+            return recovered(path);
         }
     };
 
@@ -970,7 +982,7 @@ fn load(path: Option<&Path>) -> Loaded {
                     path.display()
                 ),
             }
-            fresh(load_backup(path), false)
+            recovered(path)
         }
     }
 }

@@ -378,11 +378,12 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
   and panels do not run along an edge, so a side means the quarter of the picture there. Which of these a light is, it
   says itself, so its place can change with the first answer, and then what runs is applied again.
 - *The journal is cleaned once*, at the start, by the ids of every row, whoever drives it. **Not where the list is missing
-  or cannot be read:** an empty one would throw away how each lamp was before a crash.
+  or cannot be read,** nor where it was begun anew beside `lightsUnread`, nor where the settings came out of `.bak`: a
+  list that lacks a lamp by accident would throw away how that lamp was before a crash.
 - *A plug that is out and in.* Its thread does not look again by itself, since a board that hangs is listed all the
   while. The port watcher tells it (`ports_listed`) when its port comes, and once when it stands there unplugged with its
-  port listed, which is a plug that was quicker than the watcher. HID devices go by the same rule, with the system's
-  path in place of the port. They are asked for only while a light of the list is one.
+  port listed, which is a plug that was quicker than the watcher. HID devices are told alike, and which
+  of them is the light says the rule by which the host opens one (`hid.rs`). They are asked for only while a light of the list is one.
 
 **In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
 never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user

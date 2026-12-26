@@ -670,16 +670,19 @@ fn a_kit_is_told_once_when_its_port_is_there_again() {
     assert_eq!(rings(&own()), 0);
 }
 
+fn hid_id(brand: &str) -> &'static ::lights::driver::Hid {
+    let mut brands = ::lights::drivers::BRANDS.iter();
+    let ids = brands.find_map(|one| match one.card.seek {
+        Seek::Hid([id, ..]) if one.card.brand == brand => Some(id),
+        _ => None,
+    });
+    ids.unwrap()
+}
+
 /// It has a path of the system in place of a port, and nobody lists such devices for a list without one.
 #[test]
 fn a_hid_device_is_told_when_it_is_plugged_in_again() {
-    let id = ::lights::drivers::BRANDS
-        .iter()
-        .find_map(|brand| match brand.card.seek {
-            Seek::Hid([id, ..]) if brand.card.brand == "nanoleaf_usb" => Some(id),
-            _ => None,
-        })
-        .unwrap();
+    let id = hid_id("nanoleaf_usb");
     let plug = Plug {
         vid: id.vid.unwrap(),
         pid: id.pid.unwrap(),
@@ -694,6 +697,7 @@ fn a_hid_device_is_told_when_it_is_plugged_in_again() {
     let rings = || {
         let before = light.rings();
         ports_listed(&rig.handle(), &[]);
+        rig.wait_for_rest();
         light.rings() - before
     };
     assert_eq!(rings(), 0);
@@ -702,6 +706,44 @@ fn a_hid_device_is_told_when_it_is_plugged_in_again() {
     assert_eq!(rings(), 0);
     air.unplugs("hid-2");
     assert_eq!(rings(), 0);
+}
+
+/// Not every one says a number. Its socket tells it then, and where the system says none, that it is the only
+/// one there; its path is another one after each plug.
+#[test]
+fn a_hid_device_without_a_number_is_told_too() {
+    for (was_in, is_in, others, comes) in [
+        (Some("1-4"), Some("1-4"), 0, true),
+        (Some("1-4"), Some("1-2"), 0, false),
+        (None, None, 0, true),
+        // Of two nobody can tell which it is.
+        (None, None, 1, false),
+    ] {
+        let id = hid_id("nanoleaf_usb");
+        let plug = |location: Option<&str>| Plug {
+            vid: id.vid.unwrap(),
+            pid: id.pid.unwrap(),
+            serial: None,
+            location: location.map(str::to_string),
+        };
+        let usb = json!({ "vid": id.vid, "pid": id.pid, "location": was_in });
+        let edge = json!({ "id": "edge", "brand": "nanoleaf_usb", "address": "hid-1", "on": true, "usb": usb });
+        let (rig, fake) = rig(&["nanoleaf_usb"], json!([edge]));
+        let light = fake.last("edge").1;
+        let air = Arc::clone(&rig.app.state::<BrandsHandle>().air);
+        let looks = || {
+            let before = light.rings();
+            ports_listed(&rig.handle(), &[]);
+            rig.wait_for_rest();
+            light.rings() - before
+        };
+        assert_eq!(looks(), 0);
+        for other in 0..=others {
+            let path = format!("hid-{}", other + 2);
+            air.plugs(&path, plug(is_in), id.usage.unwrap_or_default(), None);
+        }
+        assert_eq!(looks(), u64::from(comes), "{was_in:?} {is_in:?} {others}");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -725,6 +767,11 @@ fn only_a_list_that_can_be_read_says_what_is_owed_no_more() {
         (json!({ "lights": "x" }), vec!["bars", "gone"]),
         (json!({ "lights": { "rows": {} } }), vec!["bars", "gone"]),
         (json!({}), vec!["bars", "gone"]),
+        // Begun anew: the first write set the damaged one aside.
+        (
+            json!({ "lights": { "rows": [bars()] }, "lightsUnread": ["x"] }),
+            vec!["bars", "gone"],
+        ),
     ] {
         let path = nowhere("left");
         std::fs::write(&path, left.to_string()).unwrap();
@@ -737,4 +784,29 @@ fn only_a_list_that_can_be_read_says_what_is_owed_no_more() {
         assert_eq!(ids, kept, "{saved}");
         std::fs::remove_file(&path).unwrap();
     }
+}
+
+/// `.bak` is one write older, and the light that is dark may have been added in that write.
+#[test]
+fn a_list_out_of_the_backup_says_nothing_of_what_is_owed() {
+    let folder = nowhere("backup").with_extension("");
+    std::fs::create_dir(&folder).unwrap();
+    let (settings, left) = (folder.join("shell-state.json"), folder.join("left.json"));
+    let owed = json!({ "brand": "govee", "identity": null, "before": { "on": true }, "darkened": false, "at": 1 });
+    let owed = json!({ "version": 1, "owed": { "gone": owed }, "held": {}, "startedAt": null })
+        .to_string();
+    let saved = json!({ "shell-state": { "lights": { "rows": [bars()] } } }).to_string();
+    for (now, keeps) in [("{ \"shell-state\": { \"li", true), (&*saved, false)] {
+        std::fs::write(&settings, now).unwrap();
+        let backup = crate::commands::shell_state::backup_path(&settings);
+        std::fs::write(backup, &saved).unwrap();
+        std::fs::write(&left, &owed).unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(ShellStateStore::new(settings.clone()));
+        let fake = Box::new(Arc::<Fake>::default());
+        begin(app.handle(), fake, &Journal::at(left.clone()));
+        let kept = std::fs::read_to_string(&left).unwrap();
+        assert_eq!(kept.contains("gone"), keeps, "{now}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }

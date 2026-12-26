@@ -16,8 +16,8 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::brand_rows::{self, BrandRow, Known, KnownShape, SavedBrand, Settings};
 use super::host::{
-    found_again, strips_of, Cables, Finder, Found, Host, Hosted, Journal, Key, LightSpec, Place,
-    Plug, Report, Secret, JOURNAL_FILE,
+    found_again, is_plugged, strips_of, Cables, Finder, Found, Host, Hosted, Journal, Key,
+    LightSpec, Place, Plug, Report, Secret, JOURNAL_FILE,
 };
 use super::list::{locked, note_changed, LightsState};
 use super::saved::{self, Saved};
@@ -30,7 +30,9 @@ use crate::commands::led_output::{white_led_light, LedChipType};
 use crate::commands::lighting_mode::driven::{DrivenLight, LIGHT_ROWS_CHANGED};
 use crate::commands::lighting_mode::outputs::note_settings_saved;
 use crate::commands::lighting_mode::{later, Area, LightingRuntimeState};
-use crate::commands::shell_state::{update_from_rust, ShellStateStore, LIGHTS_KEY};
+use crate::commands::shell_state::{
+    update_from_rust, ShellStateStore, LIGHTS_KEY, LIGHTS_UNREAD_KEY,
+};
 
 /// A light that counts its zones anew in every answer costs no more than this many writes.
 const LEARNS_EVERY: Duration = Duration::from_secs(5);
@@ -348,28 +350,22 @@ pub(crate) fn ports_listed<R: Runtime>(app: &AppHandle<R>, ports: &[SerialPortDe
         let finder = roster.finder.get_or_init(|| finder(app));
         finder.plugged(&brands)
     };
-    let hids: Vec<(&str, Option<Plug>)> = hids
-        .iter()
-        .filter_map(|one| match &one.place {
-            Place::Hid(path) => Some((path.as_str(), Some(one.plug.clone()))),
-            _ => None,
-        })
-        .collect();
     let ports = ports.iter().map(|port| (port.name.as_str(), port.plug()));
     let ports: Vec<(&str, Option<Plug>)> = ports.collect();
     for kept in locked(&roster.kept).values_mut() {
-        let (listed, was_at) = match &kept.drive.place {
-            Place::Port(port) => (&ports, port),
-            Place::Hid(path) => (&hids, path),
-            Place::Net(_) | Place::Here => continue,
-        };
-        let is_there = match &kept.drive.plug {
-            Some(plug) => {
-                let plugs = listed.iter();
+        let brand = kept.drive.brand.name();
+        let is_there = match (&kept.drive.place, &kept.drive.plug) {
+            (Place::Port(port), Some(plug)) => {
+                let plugs = ports.iter();
                 let plugs = plugs.filter_map(|(at, plug)| Some((*at, plug.as_ref()?)));
-                found_again(plugs, was_at, plug).is_some()
+                found_again(plugs, port, plug).is_some()
             }
-            None => listed.iter().any(|(at, _)| at == was_at),
+            (Place::Port(port), None) => ports.iter().any(|(at, _)| at == port),
+            (Place::Hid(path), plug) => {
+                let of_the_brand = hids.iter().filter(|on| on.brand == brand).cloned();
+                is_plugged(&of_the_brand.collect::<Vec<_>>(), path, plug.as_ref())
+            }
+            (Place::Net(_) | Place::Here, _) => continue,
         };
         let state = kept.light.report().state;
         let cable = &mut kept.cable;
@@ -530,9 +526,15 @@ pub(super) fn learn<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The ids of every row, whoever drives it. `None` where the list is not there or cannot be read, which says
-/// nothing of the lights.
-pub(super) fn ids_in(state: &Map<String, Value>) -> Option<Vec<&str>> {
+/// The ids of every row, whoever drives it. `None` where that says nothing of the lights there were: the list is
+/// not there or cannot be read, or it was begun anew beside one that could not.
+fn ids_in(state: &Map<String, Value>) -> Option<Vec<&str>> {
+    if state
+        .get(LIGHTS_UNREAD_KEY)
+        .is_some_and(|unread| !unread.is_null())
+    {
+        return None;
+    }
     let rows = state.get(LIGHTS_KEY)?.get("rows")?.as_array()?;
     Some(rows.iter().filter_map(|row| row["id"].as_str()).collect())
 }
@@ -562,10 +564,13 @@ pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) {
 
 pub(super) fn begin<R: Runtime>(app: &AppHandle<R>, threads: Box<dyn Threads>, journal: &Journal) {
     app.manage(Roster::over(threads));
-    app.state::<ShellStateStore>().with_state(|state| {
+    let store = app.state::<ShellStateStore>();
+    // A backup is one write older, and a light can have been added in that one.
+    let is_whole = !store.is_recovered();
+    store.with_state(|state| {
         let Some(state) = state else { return };
         // Of a light that has left the list nothing is owed any more.
-        if let Some(ids) = ids_in(state) {
+        if let Some(ids) = ids_in(state).filter(|_| is_whole) {
             journal.keeps_only(&ids);
         }
         // What a mode that comes back is applied with, so nothing has to be applied again.
