@@ -555,6 +555,19 @@ fn kept_rooms(state: &StateMap) -> Option<Vec<&Value>> {
     Some(rooms)
 }
 
+/// The open room and those kept beside it, as far as they can be read.
+pub(crate) fn rooms(state: &StateMap) -> Vec<&Value> {
+    let mut rooms: Vec<&Value> = state.get("roomMap").into_iter().collect();
+    for (key, list) in ROOM_LISTS {
+        let entries = state.get(key).and_then(|kept| kept.get(list));
+        for entry in entries.and_then(Value::as_array).into_iter().flatten() {
+            rooms.extend(entry.get("config"));
+            rooms.extend(entry.get("before").and_then(|copy| copy.get("config")));
+        }
+    }
+    rooms
+}
+
 /// The same rooms to change, as far as they can be read.
 pub(crate) fn for_each_kept_room(state: &mut StateMap, mut edit: impl FnMut(&mut Value)) {
     for (key, list) in ROOM_LISTS {

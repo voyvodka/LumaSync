@@ -12,6 +12,7 @@
 use serde_json::{json, Map, Value};
 
 use super::strip_tape::StripTape;
+use crate::commands::shell_state::rooms;
 
 /// `FIRST_STRIP_ID` in `src/shared/contracts/strips.ts`.
 pub const FIRST_STRIP_ID: &str = "strip-1";
@@ -263,7 +264,17 @@ pub fn add_strip(state: &mut Map<String, Value>, strip: &LedStrip) {
     state.insert("ledStrips".into(), Value::Array(rows));
 }
 
-/// An id no strip has. A strip on `port` borrows that of the room-map placement on it, and the first one
+/// A strip in a room names `id`, in the open room or in any that is kept: a strip that is added would take the place
+/// of one that was forgotten.
+fn is_placed_somewhere(state: &Map<String, Value>, id: &str) -> bool {
+    let places = |room: &Value| {
+        let strips = room.get("usbStrips").and_then(Value::as_array);
+        (strips.into_iter().flatten()).any(|strip| text(strip.get("lightId")) == Some(id))
+    };
+    rooms(state).into_iter().any(places)
+}
+
+/// An id no strip has, nor had when a room was laid out that still names it. A strip on `port` borrows that of the room-map placement on it, and the first one
 /// that of the first placement; no other is given an id a placement has, whose drawing it is not.
 pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
     let rows = rows_to_edit(state);
@@ -279,12 +290,15 @@ pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
         .find(|(_, on)| port.is_some() && *on == port)
         .or(placements.first().filter(|_| rows.is_empty()))
         .map(|(id, _)| *id)
-        .filter(|id| !rows.iter().any(|row| is_strip(row, id)));
+        .filter(|id| !rows.iter().any(|row| is_strip(row, id)))
+        .filter(|id| !is_placed_somewhere(state, id));
     if let Some(id) = on_the_port {
         return id.to_owned();
     }
     let is_free = |id: &String| {
-        !rows.iter().any(|row| is_strip(row, id)) && placements.iter().all(|(drawn, _)| drawn != id)
+        !rows.iter().any(|row| is_strip(row, id))
+            && placements.iter().all(|(drawn, _)| drawn != id)
+            && !is_placed_somewhere(state, id)
     };
     (1..)
         .map(|number| format!("strip-{number}"))
@@ -729,6 +743,32 @@ mod tests {
         moved["name"] = json!("Shelf");
         moved["transport"] = json!({ "kind": "serial", "portName": "COM9" });
         assert!(!changed(state(row("a", true, 60), moved)));
+    }
+
+    /// A place in any room names its strip by the id, so one that is forgotten leaves its id to nobody.
+    #[test]
+    fn a_new_strip_takes_no_id_that_a_place_in_a_room_names() {
+        let room =
+            |id: &str| json!({ "usbStrips": [{ "stripId": format!("usb-{id}"), "lightId": id }] });
+        let state = json!({
+            "ledStrips": [],
+            "roomMap": { "usbStrips": [{ "stripId": "strip-1", "lightId": "strip-1", "portName": "COM3" }] },
+            "roomLayouts": { "rooms": [{ "id": "a" }, { "id": "b", "config": room("strip-2") }] },
+            "roomCopies": {
+                "changed": [{ "roomId": "b", "config": room("strip-3") }],
+                "removed": [{ "config": room("strip-4"), "before": { "config": room("strip-5") } }],
+            },
+        });
+        let state = state.as_object().unwrap();
+        assert_eq!(super::new_strip_id(state, Some("COM3")), "strip-6");
+        assert_eq!(super::new_strip_id(state, None), "strip-6");
+        // One that names no strip lends the first its own id, as ever.
+        let drawn =
+            json!({ "roomMap": { "usbStrips": [{ "stripId": "drawn" }] }, "roomLayouts": 3 });
+        assert_eq!(
+            super::new_strip_id(drawn.as_object().unwrap(), None),
+            "drawn"
+        );
     }
 
     /// Neither ever had a single-output key, so a change of either has a name of its own.
