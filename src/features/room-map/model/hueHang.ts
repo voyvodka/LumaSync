@@ -13,13 +13,14 @@ const PENDANT_LOWEST_M = 1.2;
 const PENDANT_CLEARANCE_M = 0.3;
 
 /** Fixtures that only ever hang: choosing one moves the light up to where it hangs. */
-export const HANGING_FIXTURES: ReadonlySet<LampFamily> = new Set<LampFamily>(["ceiling", "pendant"]);
+export const HANGING_FIXTURES: ReadonlySet<LampFamily> = new Set<LampFamily>(["ceiling", "ceilingPanel", "pendant"]);
 
 /** The height in metres a fixture hangs at, or null for one that stands. A spot or a bulb can do
  *  either, so it has one too. */
 export function hangHeight(family: LampFamily, ceiling: number): number | null {
   switch (family) {
     case "ceiling":
+    case "ceilingPanel":
     case "spot":
     case "bulb":
       return ceiling;
