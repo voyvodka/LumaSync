@@ -61,6 +61,8 @@ export interface CardActions {
   /** Has the lights go by this monitor in place of the one they follow. */
   onFollowMonitor: (id: string) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurniturePlacement>, held?: boolean) => void;
+  /** What holds a monitor, and the one it shares a stand with. */
+  onUpdateStands: (patch: Partial<RoomMapConfig>) => void;
   /** A desk's shape or legs: an undo step for each press. */
   onUpdateDesk: (id: string, patch: Partial<FurniturePlacement>, beside?: BesideDesk) => void;
   onUpdateUsbStrip: (stripId: string, patch: Partial<UsbStripPlacement>, held?: boolean) => void;

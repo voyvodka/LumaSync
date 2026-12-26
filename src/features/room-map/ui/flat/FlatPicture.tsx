@@ -78,7 +78,7 @@ export const FlatPicture = memo(function FlatPicture({ config, corners, pieces, 
         <g data-flat={TV_ANCHOR_OBJECT_ID} style={moved(TV_ANCHOR_OBJECT_ID)}>
           <g transform={turn === 0 ? undefined : `rotate(${turn} ${px(tv.x + tv.width / 2)} ${px(tv.y + tv.height / 2)})`}>
             <svg x={px(tv.x)} y={px(tv.y)} width={px(tv.width)} height={px(tv.height)} overflow="visible">
-              <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} hold={hold && heldFacingFoot(hold, middleOf(tv))} middle={tv.y + tv.height / 2} />
+              <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} bent={tv.screenCurve} hold={hold && heldFacingFoot(hold, middleOf(tv))} middle={tv.y + tv.height / 2} />
             </svg>
             {group?.has(TV_ANCHOR_OBJECT_ID) && <rect className={styles.grouped} x={px(tv.x) - 3} y={px(tv.y) - 3} width={px(tv.width) + 6} height={px(tv.height) + 6} />}
           </g>

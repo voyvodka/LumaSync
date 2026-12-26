@@ -68,7 +68,7 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel, 
     model.kind === "computer" || model.kind === "speaker"
       ? (accents?.[model.kind](KIT, w, d, f.wood) ?? [block(w, modelTop(model), d, 0, 0, 0, f.wood, 0.01)])
       : model.kind === "monitor"
-      ? (accents?.monitor(KIT, monitorHold(model), screenBend("monitor", model.aspect, w)) ?? [block(w, model.tall, 0.02, 0, model.mount - model.tall / 2, 0, PALETTE.bezel, 0.004)])
+      ? (accents?.monitor(KIT, monitorHold(model), screenBend("monitor", model.aspect, w, model.curve)) ?? [block(w, model.tall, 0.02, 0, model.mount - model.tall / 2, 0, PALETTE.bezel, 0.004)])
       : model.kind === "desk" && model.look
         ? shapedDesk(w, d, model.screenX ?? model.keys?.x ?? null, model.look, f, top ?? DESK_TOP, accents)
         : build(w, d, model, f, rand, top, Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6);

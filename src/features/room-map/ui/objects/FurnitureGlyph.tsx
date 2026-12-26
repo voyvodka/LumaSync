@@ -443,7 +443,7 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
       // As the followed one is drawn, turned to where it faces, with its glass dark.
       pen.shapes.push(
         <g key="monitor" transform={`rotate(180 ${w / 2} ${d / 2})`}>
-          <ScreenGlyph width={w} depth={d} kind="monitor" aspect={model.aspect} hold={monitorHold(model)} dark />
+          <ScreenGlyph width={w} depth={d} kind="monitor" aspect={model.aspect} bent={model.curve} hold={monitorHold(model)} dark />
         </g>,
       );
       return;

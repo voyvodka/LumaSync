@@ -990,6 +990,7 @@ export function RoomMapEditor({
       say({ text: t("roomMap:notice.followsMonitor"), action: onOpenLedSetup && { label: t("roomMap:inspector.usbLedSetup"), onPress: () => onOpenLedSetup(strip) } });
     },
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
+    onUpdateStands: (patch) => apply(patch),
     onUpdateDesk: (id, patch, beside) => apply((cfg) => deskEdited(cfg, id, patch, beside)),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count, density or pole goes from the strip as the scrub found it: run out to the wall

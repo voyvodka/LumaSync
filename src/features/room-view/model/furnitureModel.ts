@@ -20,16 +20,22 @@ import {
   resolveFurnitureType,
   resolveFurnitureVariant,
   resolveScreenAspect,
+  resolveScreenCurve,
+  resolveScreenTilt,
+  type ScreenCurve,
   resolveScreenKind,
   resolveScreenStyle,
   resolveScreenRotation,
   screenHeightPerWidth,
   screenTurn,
+  SCREEN_CURVES,
   SCREEN_KINDS,
   type ScreenAspect,
   type ScreenKind,
   type ScreenStyle,
 } from "@/shared/contracts/roomMap";
+
+import type { StandPole } from "./sharedStand";
 
 import { coveredRects, deskPlan, legsFit, type LocalRect, pieceOf } from "./deskPlan";
 import { deskHangs, wallBehind } from "./deskWall";
@@ -104,6 +110,10 @@ export interface MonitorModel {
   on: string | null;
   width: number;
   aspect: ScreenAspect;
+  curve?: ScreenCurve;
+  tilt?: number;
+  /** The two-arm stand it is on. */
+  pole?: StandPole;
   style: ScreenStyle;
   tall: number;
   mount: number;
@@ -189,10 +199,17 @@ export const cornerRun = (width: number, depth: number) => ({ runD: Math.min(0.9
 /** How much of a TV unit is the open bay between its two wings; a short one is all doors. */
 export const tvUnitBay = (width: number) => (width >= 1.1 ? width * 0.36 : 0);
 
-/** The radius a screen is bent to, or null for a flat one. Only a monitor made much wider than 16:9 is
- *  bent, and a very wide one more gently: its half width has to fit inside the radius. */
-export const screenBend = (kind: ScreenKind, aspect: ScreenAspect, width: number): number | null =>
-  kind === SCREEN_KINDS.MONITOR && screenHeightPerWidth(aspect) < 0.45 ? Math.max(1.8, width) : null;
+/** The radius a screen is bent to, or null for a flat one: 1.8 m or 1 m for a monitor, 3 m for a TV, as they are sold. A
+ *  very wide one is bent more gently, since its half width has to fit inside the radius. */
+export function screenBend(kind: ScreenKind, aspect: ScreenAspect, width: number, stored?: unknown): number | null {
+  const curve = resolveScreenCurve(stored) ?? curveUnsaid(kind, aspect);
+  if (curve === SCREEN_CURVES.FLAT) return null;
+  if (kind === SCREEN_KINDS.TV) return Math.max(3, width);
+  return curve === SCREEN_CURVES.STRONG ? Math.max(1, width * 0.7) : Math.max(1.8, width);
+}
+/** With no bend picked, only a monitor made much wider than 16:9 has one. */
+export const curveUnsaid = (kind: ScreenKind, aspect: ScreenAspect): ScreenCurve =>
+  kind === SCREEN_KINDS.MONITOR && screenHeightPerWidth(aspect) < 0.45 ? SCREEN_CURVES.SLIGHT : SCREEN_CURVES.FLAT;
 
 /** A door every half metre or so, in the flat picture and in the room. */
 export const wardrobeDoors = (width: number) => clamp(Math.round(width / 0.5), 2, 12);
@@ -426,6 +443,8 @@ function monitorModel(item: FurniturePlacement, base: number, on: string | null,
     on,
     width: item.width,
     aspect,
+    curve: resolveScreenCurve(item.screenCurve),
+    tilt: resolveScreenTilt(item),
     style: resolveScreenStyle(item.screenStyle, SCREEN_KINDS.MONITOR),
     tall,
     mount: top - tall / 2,

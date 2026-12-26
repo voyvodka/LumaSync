@@ -50,9 +50,11 @@ function asScreen(config: RoomMapConfig, role: Partial<TvAnchorPlacement>, { ite
     width: item.width,
     height: depth,
     screenKind: SCREEN_KINDS.MONITOR,
-    // As stored: a shape or a stand of a later build goes along.
+    // As stored: a shape, a bend or a stand of a later build goes along.
     screenAspect: item.screenAspect,
     screenStyle: item.screenStyle,
+    screenCurve: item.screenCurve,
+    screenTilt: item.screenTilt,
     label: item.label,
     locked: item.locked,
     // Past the ceiling the worker takes no geometry at all, and every light falls back to the bridge's place for it.
@@ -74,6 +76,8 @@ function asPiece(after: RoomMapConfig, item: FurniturePlacement, tv: TvAnchorPla
     rotation: resolveScreenRotation(tv),
     screenAspect: tv.screenAspect,
     screenStyle: tv.screenStyle,
+    screenCurve: tv.screenCurve,
+    screenTilt: tv.screenTilt,
     label: tv.label,
     locked: tv.locked,
     topMeters: undefined,

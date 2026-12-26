@@ -78,6 +78,7 @@ import { BLOOM_LAYER, OVERLAY } from "./scene/bloom";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
 import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
+import { standsIn } from "../model/screenHold";
 import { KIT } from "./scene/accentKit";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
@@ -302,6 +303,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   yield;
 
   const models = classifyFurniture(config);
+  const stands = standsIn(config, models);
   const byFinish = new Map<string, { kind: FinishKind; castShadow: boolean; parts: Part[]; owners: (string | null)[]; at: number[] }>();
   const runs: Painted["parts"] = new Map();
   const shadows: BufferGeometry[] = [wallFootShade(edges, gaps)];
@@ -340,7 +342,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const place = new Matrix4()
       .makeTranslation(centre.x, base, centre.z)
       .multiply(new Matrix4().makeRotationY(-((item.rotation ?? 0) * Math.PI) / 180));
-    const parts = furnitureParts(item, model, options.accents);
+    const parts = furnitureParts(item, model.kind === "monitor" ? { ...model, pole: stands.get(item.id) } : model, options.accents);
     transformParts(parts, place);
     const id = furnitureObjectId(item.id);
     liftable(id, centre.x, centre.z).turn = -((item.rotation ?? 0) * Math.PI) / 180;

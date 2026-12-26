@@ -180,7 +180,8 @@ function notDesk(item: FurniturePlacement): Partial<FurniturePlacement> {
 /** What a monitor gives up when it stops being one: made one again at a monitor's width, an upright shape kept from
  *  before drew a panel over a metre tall. */
 function notScreen(item: FurniturePlacement): Partial<FurniturePlacement> {
-  return { ...(item.screenAspect !== undefined && { screenAspect: undefined }), ...(item.screenStyle !== undefined && { screenStyle: undefined }) };
+  const own = (["screenAspect", "screenStyle", "screenCurve", "screenTilt"] as const).filter((key) => item[key] !== undefined);
+  return Object.fromEntries(own.map((key) => [key, undefined]));
 }
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;

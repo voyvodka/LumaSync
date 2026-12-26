@@ -3,11 +3,13 @@ import { useTranslation } from "react-i18next";
 import { shortPortName } from "@/features/device/model/deviceRail";
 import { autoScreenKind, monitorOnDesk } from "@/features/room-view/model/furnitureModel";
 import { screenHold, screenStyleUnseen } from "@/features/room-view/model/screenHold";
+import { FOLLOWED } from "@/features/room-view/model/sharedStand";
 import {
   FURNITURE_VARIANTS,
   resolveFurnitureVariant,
   resolveRoomFootprint,
   resolveScreenAspect,
+  resolveScreenTilt,
   resolveScreenKind,
   resolveScreenStyle,
   SCREEN_KINDS,
@@ -24,6 +26,7 @@ import { IconTv } from "@/shared/ui/icons";
 
 import { backlightCandidates, backlightOf } from "../../model/backlight";
 import { TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
+import { standPicked } from "../../model/standEdit";
 import { defaultTvMountHeight } from "../../model/roomAware";
 import { outsideOutline } from "../../model/roomFootprint";
 import { screenOwnName } from "../../model/screenName";
@@ -33,7 +36,7 @@ import type { CardRender, Field } from "../dock/card";
 import { angleField, deleteVerb, lockParts, nextWallVerb, positionFields } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
-import { STYLE_UNSEEN, useScreenFields } from "./screenFields";
+import { otherArm, standPanel, STYLE_UNSEEN, useScreenFields } from "./screenFields";
 
 // The worker accepts 0, but a screen centre on the floor is never meant.
 const MIN_MOUNT_HEIGHT_M = 0.01;
@@ -80,7 +83,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       ? t("roomMap:inspector.backlightAutoMany", { count: several })
       : t("roomMap:inspector.backlightAutoNone");
   const lock = lockParts(t, locked, () => actions.onToggleLock(TV_ANCHOR_OBJECT_ID));
-  const { size, shape } = useScreenFields({ width: tv.width, aspect, locked, testId: "tv-size", update });
+  const { size, shape, bend, lean } = useScreenFields({ width: tv.width, aspect, kind: kind ?? autoKind, curve: tv.screenCurve, tilt: resolveScreenTilt(tv), locked, testId: "tv-size", update });
   const oneOfTwo = config.furniture.some((f) => resolveFurnitureVariant(f) === FURNITURE_VARIANTS.MONITOR);
 
   return children({
@@ -171,8 +174,13 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         testId: "tv-style",
         options: styles.map((value) => ({ value, label: t(`roomMap:inspector.screenStyle.${value}`) })),
         // The kind's own is stored as nothing, so a room put back as it was reads as one never touched.
-        onChange: (next) => update({ screenStyle: next === styles[0] ? undefined : (next as ScreenStyle) }),
+        ...((kind ?? autoKind) === SCREEN_KINDS.MONITOR ? standPanel(t, styles, style) : {}),
+        onChange: (next) => actions.onUpdateStands(standPicked(config, FOLLOWED, next === styles[0] ? undefined : (next as ScreenStyle))),
       },
+      ...otherArm(t, source, FOLLOWED, style, locked),
+      bend,
+      // A TV on its feet or its wall leans nowhere.
+      ...((kind ?? autoKind) === SCREEN_KINDS.MONITOR ? [lean] : []),
       ...positionFields(t, tv, locked, (to, held) => actions.onMoveObject(TV_ANCHOR_OBJECT_ID, to.x ?? tv.x, to.y ?? tv.y, held)),
     ],
     verbs: [...(hangs ? [nextWallVerb(t, actions.onRotate, locked, !staysOnKey(config))] : []), deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],

@@ -604,9 +604,11 @@ export interface FurniturePlacement {
   deskLegs?: DeskLegs;
   deskLegTone?: DeskLegTone;
   /** A monitor's alone, which is one the lights do not follow: that is `tvAnchor`, always. `width` is its
-   *  panel's and `height` its foot's depth. Read as the anchor's own two are, `resolveScreenAspect` and
-   *  `resolveScreenStyle`; a value this build does not know is kept as stored. */
+   *  panel's and `height` its foot's depth. Read as the anchor's own four are, `resolveScreenAspect` and
+   *  the three beside it; a value this build does not know is kept as stored. */
   screenAspect?: ScreenAspect;
+  screenCurve?: ScreenCurve;
+  screenTilt?: number;
   screenStyle?: ScreenStyle;
 }
 
@@ -696,6 +698,10 @@ export interface TvAnchorPlacement {
   screenKind?: ScreenKind;
   /** Absent ⇒ 16:9. Frontend-only like `screenKind`: the screen's height is drawn, never sampled. */
   screenAspect?: ScreenAspect;
+  /** Read through `resolveScreenCurve`. Frontend-only like `screenKind`, as the tilt is. */
+  screenCurve?: ScreenCurve;
+  /** Degrees it leans back, on what holds a monitor; read through `resolveScreenTilt`. */
+  screenTilt?: number;
   /** What holds the screen, or frames it. Absent, or one its kind does not take (kept as stored) ⇒ the
    * kind's first. Frontend-only like `screenKind`; read through `resolveScreenStyle`. */
   screenStyle?: ScreenStyle;
@@ -766,6 +772,10 @@ export const SCREEN_STYLES = {
   COLUMN: "column",
   DISC: "disc",
   ARM: "arm",
+  /** One pole with two arms, clamped to the desk or on a foot of its own. Two monitors that stand on one over the
+   *  same desk share it (`sharedStand.ts`): nothing says with whom. */
+  TWO_ARMS: "twoArms",
+  TWO_ARMS_FOOT: "twoArmsFoot",
 } as const;
 
 export type ScreenStyle = (typeof SCREEN_STYLES)[keyof typeof SCREEN_STYLES];
@@ -773,13 +783,29 @@ export type ScreenStyle = (typeof SCREEN_STYLES)[keyof typeof SCREEN_STYLES];
 /** The styles each kind takes, its own first. */
 export const SCREEN_STYLES_OF = {
   tv: [SCREEN_STYLES.FEET, SCREEN_STYLES.PLATE, SCREEN_STYLES.FRAME],
-  monitor: [SCREEN_STYLES.COLUMN, SCREEN_STYLES.DISC, SCREEN_STYLES.ARM],
+  monitor: [SCREEN_STYLES.COLUMN, SCREEN_STYLES.DISC, SCREEN_STYLES.ARM, SCREEN_STYLES.TWO_ARMS, SCREEN_STYLES.TWO_ARMS_FOOT],
 } as const satisfies Record<ScreenKind, readonly ScreenStyle[]>;
 
 /** The stored style when the screen's kind takes it, else the kind's first. */
 export function resolveScreenStyle(stored: unknown, kind: ScreenKind): ScreenStyle {
   const styles: readonly ScreenStyle[] = SCREEN_STYLES_OF[kind];
   return styles.find((style) => style === stored) ?? styles[0]!;
+}
+
+/** How a panel is bent. Absent, or a bend this build does not know (kept as stored) ⇒ a monitor from 21:9 up is
+ *  `slight` and any other screen flat. */
+export const SCREEN_CURVES = {
+  FLAT: "flat",
+  SLIGHT: "slight",
+  STRONG: "strong",
+} as const;
+export type ScreenCurve = (typeof SCREEN_CURVES)[keyof typeof SCREEN_CURVES];
+export const resolveScreenCurve = (stored: unknown): ScreenCurve | undefined => Object.values(SCREEN_CURVES).find((curve) => curve === stored);
+
+/** Forward and back, as far as a monitor's stand lets it lean. */
+export const SCREEN_TILT_RANGE = [-15, 25] as const;
+export function resolveScreenTilt({ screenTilt }: { screenTilt?: unknown }): number {
+  return typeof screenTilt === "number" && Number.isFinite(screenTilt) ? Math.min(Math.max(screenTilt, SCREEN_TILT_RANGE[0]), SCREEN_TILT_RANGE[1]) : 0;
 }
 
 export const SCREEN_ASPECTS = {

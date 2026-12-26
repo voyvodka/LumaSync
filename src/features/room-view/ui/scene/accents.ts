@@ -4,6 +4,7 @@ import type { PictureStructure, WindowStructure } from "@/shared/contracts/roomM
 
 import type { CurtainRun } from "../../model/curtains";
 import type { ScreenHold } from "../../model/screenHold";
+import type { StandPole } from "../../model/sharedStand";
 import type { AccentKit } from "./accentKit";
 import type { Part } from "./parts";
 
@@ -72,6 +73,7 @@ export function screenStyle(k: AccentKit, hold: ScreenHold, rear: number, curve:
       ],
     };
   }
+  if (by === "pole" && hold.pole) return { parts: poleAndArm(k, hold, rear, hold.pole) };
   if (by !== "arm") return null;
   const at = k.armPost(hold);
   if (!at) return null;
@@ -104,6 +106,61 @@ export function screenStyle(k: AccentKit, hold: ScreenHold, rear: number, curve:
   };
 }
 
+const POLE_R = 0.0175;
+/** The least an arm's two links are long, each; longer where the pole is further off. */
+const LINK = 0.2;
+
+/** One arm of a pole's two, and the pole with the first of them. The arm is two links that lie level, on a collar
+ *  each: the first swings on the pole, the second on its elbow, and the head tilts and turns the panel. */
+function poleAndArm(k: AccentKit, { mount, support, toWall }: ScreenHold, rear: number, pole: StandPole): Part[] {
+  const { PALETTE: P, bar, block, turned } = k;
+  const { dx: x, dy: z, turn, foot, draws, arm } = pole;
+  const parts: Part[] = [];
+  const post = (r: number, h: number, px: number, py: number, pz: number, color: number) => turned([[0, 0], [r - 0.002, 0], [r, 0.002], [r, h - 0.002], [r - 0.002, h], [0, h]], px, py, pz, color, 28);
+  if (draws) {
+    const base: Part[] = [];
+    if (foot) base.push(block(0.34, 0.012, 0.24, 0, 0, 0.05, P.metal, 0.012), post(0.036, 0.022, 0, 0.012, 0, P.metal));
+    else {
+      base.push(block(0.09, 0.03, 0.07, 0, 0, 0.006, P.metal, 0.008), block(0.055, 0.012, 0.055, 0, -0.06, 0.004, P.metal, 0.004), bar([0, -0.085, 0.004], [0, -0.05, 0.004], 0.011, 0.011, P.metalSoft, 12));
+      if (toWall + z > 0.05) base.push(block(0.055, 0.09, 0.01, 0, -0.06, -0.036, P.metal, 0.003));
+    }
+    for (const { geometry } of base) {
+      geometry.rotateY((-turn * Math.PI) / 180);
+      geometry.translate(x, support, z);
+    }
+    parts.push(...base, post(POLE_R, pole.top, x, support + 0.01, z, PLATE), post(POLE_R + 0.002, 0.012, x, support + pole.top + 0.006, z, P.metal));
+  }
+  // Two at one height sit on collars over each other.
+  const level = Math.max(mount - 0.02 - arm * 0.052, support + 0.05 + (1 - arm) * 0.052);
+  const headZ = rear - 0.06;
+  const away = Math.hypot(x, z - headZ);
+  const long = Math.max(LINK, (away / 2) * 1.06);
+  const bow = Math.sqrt(Math.max(long * long - (away / 2) ** 2, 0));
+  const [ux, uz] = away > 1e-6 ? [(z - headZ) / away, -x / away] : [1, 0];
+  // The elbow swings to the back, where the wall lets it, and never into the panel.
+  const elbowAt = (side: number) => [x / 2 + side * ux * bow, (z + headZ) / 2 + side * uz * bow] as const;
+  const [ex, ez] = [elbowAt(1), elbowAt(-1)].filter(([, at]) => at < rear - 0.04).sort((a, b) => a[1] - b[1]).find(([, at]) => at > 0.05 - toWall) ?? elbowAt(uz > 0 ? 1 : -1);
+  const link = (from: readonly [number, number], to: readonly [number, number], at: number, r: number) => {
+    const reach = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const body = block(reach, r * 2.1, r * 1.7, 0, at - r * 1.05, 0, GREY, r * 0.8);
+    body.geometry.rotateY(-Math.atan2(to[1] - from[1], to[0] - from[0]));
+    body.geometry.translate((from[0] + to[0]) / 2, 0, (from[1] + to[1]) / 2);
+    return satin(body);
+  };
+  parts.push(
+    post(0.029, 0.046, x, level - 0.023, z, P.metal),
+    post(0.023, 0.05, ex, level - 0.024, ez, P.metal),
+    link([x, z], [ex, ez], level, 0.0165),
+    link([ex, ez], [0, headZ], level + 0.004, 0.0145),
+    post(0.02, Math.abs(mount - level) + 0.044, 0, Math.min(mount, level) - 0.022, headZ, P.metal),
+    // The tilt's own pin, across, and the plate on the case.
+    bar([-0.03, mount, headZ + 0.018], [0.03, mount, headZ + 0.018], 0.013, 0.013, P.metalSoft, 18),
+    block(0.05, 0.05, 0.034, 0, mount - 0.025, headZ + 0.034, P.metal, 0.008),
+    block(0.115, 0.115, 0.007, 0, mount - 0.0575, rear - 0.005, P.metal, 0.003),
+  );
+  return parts.map((part) => (part.finish ? part : steel(part)));
+}
+
 /** A monitor the lights do not follow, as the followed one is built and with a dark glass. Its front is at −z, as
  *  a speaker's is. */
 export function monitor(k: AccentKit, hold: ScreenHold, curve: number | null): Part[] {
@@ -113,6 +170,7 @@ export function monitor(k: AccentKit, hold: ScreenHold, curve: number | null): P
   // What the glass's own shader reads: metres over it, and how far up it is.
   const glass = k.shaded({ geometry, color: 0xffffff, finish: "glass" }, (_x, y) => (y - midY) / height + 0.5);
   for (let i = 0; i < uv.count; i++) uv.setXY(i, at.getX(i) + width / 2, at.getY(i) - midY);
+  if (hold.tilt) for (const { geometry: each } of [...parts, glass]) each.translate(0, -hold.mount, 0).rotateX((-hold.tilt * Math.PI) / 180).translate(0, hold.mount, 0);
   const all = [...parts, ...(screenStyle(k, hold, rear, curve)?.parts ?? []), ...k.screenStand(hold, rear, curve), glass];
   for (const part of all) part.geometry.rotateY(Math.PI);
   return all;
