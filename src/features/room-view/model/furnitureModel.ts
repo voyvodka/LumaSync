@@ -78,7 +78,7 @@ export type FurnitureModel =
   | { kind: "nightstand" }
   | { kind: "tvUnit" }
   | { kind: "bed" }
-  | { kind: "plant"; style: "topiary" | "leafy" | "palm" }
+  | ({ kind: "plant"; style: "topiary" | "leafy" | "palm" } & MaybeStood)
   | { kind: "rug"; round: boolean }
   | { kind: "stool" }
   | { kind: "beanbag" }
@@ -90,7 +90,13 @@ export type FurnitureModel =
   | { kind: "computer"; base: number; on: string | null; under: string | null }
   | { kind: "speaker"; base: number; on: string | null }
   | MonitorModel
-  | { kind: "box" };
+  | ({ kind: "box" } & MaybeStood);
+
+/** What stands on the floor, and small enough on another piece: `base` its top and `on` its object id. */
+interface MaybeStood {
+  base?: number;
+  on?: string;
+}
 
 /** Where a second monitor stands along a desk the followed screen is not on, for the keyboard before it, and whether
  *  it faces the desk's back, which is then the side its sitter is on. `screenX` stays the followed screen's: its desk
@@ -416,8 +422,39 @@ function readModels(config: RoomMapConfig): Map<string, FurnitureModel> {
         break;
     }
   }
+  for (const { item } of typed) {
+    const model = models.get(item.id);
+    if (model?.kind !== "box" && model?.kind !== "plant") continue;
+    const host = hostWhole(item, items, models);
+    if (host) models.set(item.id, { ...model, ...host });
+  }
   for (const { item, type, variant } of typed) if (type === "other" && variant !== undefined) models.set(item.id, standingModel(item, variant, config, models));
   return models;
+}
+
+/** What a box or a plant that is all within it stands on. In a table's or a desk's outline it may as well be under it,
+ *  and stays on the floor. */
+const HOSTS = new Set<FurnitureModel["kind"]>(["cabinet", "bookshelf", "wardrobe", "nightstand", "dresser", "tvUnit", "counter", "island", "fridge"]);
+const HOST_SLACK = 0.02;
+
+function hostWhole(item: FurniturePlacement, items: readonly FurniturePlacement[], models: ReadonlyMap<string, FurnitureModel>): { base: number; on: string } | null {
+  const { x, y } = centreOf(item);
+  const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => pieceTurnedCorner(item, sx, sy)));
+  let best: { base: number; on: string } | null = null;
+  for (const host of items) {
+    const model = models.get(host.id);
+    if (!model || !HOSTS.has(model.kind) || !covers(host, x, y) || !corners.every((at) => covers(host, at.x, at.y, HOST_SLACK))) continue;
+    const base = placedSurfaceTop(model, resolveFurnitureTop(host));
+    if (!best || base > best.base) best = { base, on: furnitureObjectId(host.id) };
+  }
+  return best;
+}
+
+function pieceTurnedCorner(item: FurniturePlacement, sx: number, sy: number): { x: number; y: number } {
+  const { x, y } = centreOf(item);
+  const a = ((item.rotation ?? 0) * Math.PI) / 180;
+  const [dx, dy] = [(sx * item.width) / 2, (sy * item.height) / 2];
+  return { x: x + dx * Math.cos(a) - dy * Math.sin(a), y: y + dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
 /** A desk's or a table's legs leave room under it; anything else reaches the floor. */
@@ -469,8 +506,11 @@ function standingModel(item: FurniturePlacement, variant: FurnitureVariant, conf
   return beneath ? { kind: "computer", base: 0, on: null, under: on } : { kind: "computer", base, on, under: null };
 }
 
-/** The top a piece stands on: the floor for all but a computer, a speaker and a monitor. */
-export const baseOf = (model: FurnitureModel | undefined): number => (model && "base" in model ? model.base : 0);
+/** Whether it is stood on what is under it: what is made to be, and what is small enough. */
+export const isStood = (model: FurnitureModel): boolean => "base" in model || model.kind === "box" || model.kind === "plant";
+
+/** The top a piece stands on: the floor for most. */
+export const baseOf = (model: FurnitureModel | undefined): number => (model && "base" in model ? (model.base ?? 0) : 0);
 
 /** A rug, a bed's frame edge: too low to stand anything on as a surface of its own. */
 const LOWEST_SEAT = 0.05;
@@ -486,6 +526,7 @@ export function pieceAt(
   for (const item of items) {
     const model = models.get(item.id);
     if (!model) continue;
+    if (baseOf(model) > 0) continue;
     const top = placedSurfaceTop(model, resolveFurnitureTop(item));
     if (top < LOWEST_SEAT || (best && top <= best.top)) continue;
     if (covers(item, x, y)) best = { item, top };
@@ -745,6 +786,9 @@ export function autoVariant(model: FurnitureModel): FurnitureVariant | null {
   }
 }
 
+/** A box or a plant on another piece is a small one until it is given a height. */
+const SMALL = 0.4;
+
 export const COMPUTER_HEIGHT = 0.46;
 export const SPEAKER_HEIGHT = 0.27;
 
@@ -785,7 +829,7 @@ export function modelTop(model: FurnitureModel): number {
     case "bed":
       return 0.99;
     case "plant":
-      return model.style === "palm" ? 1.6 : model.style === "leafy" ? 0.9 : 1.15;
+      return (model.style === "palm" ? 1.6 : model.style === "leafy" ? 0.9 : 1.15) * (model.on ? SMALL : 1);
     case "rug":
       return 0.012;
     case "stool":
@@ -807,7 +851,7 @@ export function modelTop(model: FurnitureModel): number {
     case "monitor":
       return model.mount + model.tall / 2;
     case "box":
-      return 0.75;
+      return model.on ? 0.75 * SMALL : 0.75;
   }
 }
 
@@ -936,6 +980,9 @@ export interface FurnitureColours {
   woodToned: boolean;
 }
 
+/** What comes in a case of its own colour and not in wood. */
+const MADE = new Set<FurnitureModel["kind"]>(["computer", "speaker", "monitor"]);
+
 export function furnitureColours(item: FurniturePlacement, model: FurnitureModel): FurnitureColours {
   // The model's own colours: one seat with arms reads as an armchair and takes the warm upholstery,
   // a small armless seat is a slipper chair, a sofa stays slate.
@@ -952,8 +999,8 @@ export function furnitureColours(item: FurniturePlacement, model: FurnitureModel
           ? FURNITURE_TONE_COLORS.slate
           : FURNITURE_TONE_COLORS.sage;
   // Wardrobes are painted unless a tone says otherwise: a wall of them in oak read as one brown block.
-  const ownWood = model.kind === "wardrobe" ? FURNITURE_TONE_COLORS.white : "base" in model ? FURNITURE_TONE_COLORS.black : FURNITURE_TONE_COLORS.oak;
-  const plain: FurnitureColours = { fabric: ownFabric, wood: ownWood, woodToned: model.kind === "wardrobe" || "base" in model };
+  const ownWood = model.kind === "wardrobe" ? FURNITURE_TONE_COLORS.white : MADE.has(model.kind) ? FURNITURE_TONE_COLORS.black : FURNITURE_TONE_COLORS.oak;
+  const plain: FurnitureColours = { fabric: ownFabric, wood: ownWood, woodToned: model.kind === "wardrobe" || MADE.has(model.kind) };
   const tone = resolveFurnitureTone(item);
   // A plant's tone is its pot, whichever family the tone comes from.
   if (model.kind === "plant") return { ...plain, fabric: toneColour(tone ?? "cream", true) };

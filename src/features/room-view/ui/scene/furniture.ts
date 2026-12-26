@@ -75,8 +75,10 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel, 
   tagFinishes(parts, f);
   // A stored height scales the model upright; the shelving kinds and a desk of a picked look take it as a
   // dimension instead, and a monitor as where its panel hangs.
-  if (top !== undefined && !(model.kind === "desk" && model.look) && model.kind !== "monitor" && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
-    const scale = top / modelTop(model);
+  const stood = (model.kind === "box" || model.kind === "plant") && model.on ? modelTop(model) : undefined;
+  const tall = top ?? stood;
+  if (tall !== undefined && !(model.kind === "desk" && model.look) && model.kind !== "monitor" && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
+    const scale = tall / (stood === undefined ? modelTop(model) : modelTop({ ...model, on: undefined } as FurnitureModel));
     for (const part of parts) part.geometry.scale(1, scale, 1);
   }
   return parts;

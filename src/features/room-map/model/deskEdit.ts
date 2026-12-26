@@ -250,7 +250,7 @@ function slidOnto(config: RoomMapConfig, desk: FurniturePlacement, tops: readonl
   const on = new Set(tops.map((f) => furnitureObjectId(f.id)));
   const standing = config.furniture.filter((f) => {
     const model = models.get(f.id);
-    return model && "on" in model && model.on !== null && on.has(model.on);
+    return model && "on" in model && model.on && on.has(model.on);
   });
   const tv = config.tvAnchor;
   const glass = tv && { id: "", type: "other" as const, x: tv.x, y: tv.y, width: tv.width, height: tv.height, locked: tv.locked, ...(screenTurn(tv) !== 0 && { rotation: resolveScreenRotation(tv) }) };

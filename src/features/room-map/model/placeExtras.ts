@@ -53,7 +53,7 @@ const seatAt = (config: RoomMapConfig, x: number, y: number): string | null => {
 function standing(config: RoomMapConfig, piece: NewPiece): { base: number; on: string | null; under: string | null } | null {
   const models = readWith(config, piece);
   const model = models.get(TRIAL)!;
-  if (!("base" in model)) return null;
+  if (!("base" in model) || model.kind === "box" || model.kind === "plant") return null;
   const { hx, hy } = coveredHalf({ w: piece.width, h: piece.height, r: piece.rotation ?? 0 });
   const [cx, cy] = [piece.x + piece.width / 2, piece.y + piece.height / 2];
   const outline = resolveRoomFootprint(config);

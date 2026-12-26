@@ -57,7 +57,7 @@ import { needsAccents } from "../model/accentNeed";
 import { needsLooks } from "../model/lampLooks";
 import { CARRIED_KINDS, draggedFrom, pressStartsCarry } from "../model/carryIntent";
 import { lightPickHalf, type Pickable, type PickKind, pickObject, rayBoxDistance } from "../model/picking";
-import { classifyFurniture, type FurnitureModel } from "../model/furnitureModel";
+import { baseOf, classifyFurniture, type FurnitureModel, isStood } from "../model/furnitureModel";
 import { hueChannelScenePoint, roomToScene, tvMountHeight, zoneSceneBox } from "../model/roomSpace";
 import { planMorph } from "../model/templateMorph";
 import { GRIP_CURSOR, gripAt, insideRect, moveZoneRect, type PlanPoint, sameRect, sceneToPlan, zoneAtFloor, zoneGrips } from "../model/zoneGesture";
@@ -1523,8 +1523,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const { widthMeters: w, depthMeters: d } = cfg.dimensions;
       const over = item && { ...item, x: c.ghost.position.x + (w - item.width) / 2, y: c.ghost.position.z + (d - item.height) / 2 };
       const model = over && classifyFurniture({ ...cfg, furniture: cfg.furniture.map((f) => (f === item ? over : f)) }).get(id);
-      if (!model || !("base" in model)) return;
-      c.seat = model.base + c.halfY - c.fromY;
+      if (!model || !isStood(model)) return;
+      c.seat = baseOf(model) + c.halfY - c.fromY;
       standAt(c);
     };
     const standAt = (c: NonNullable<typeof carry>) => {
