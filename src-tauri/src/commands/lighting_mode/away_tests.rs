@@ -38,6 +38,7 @@ fn solid() -> LightingModeConfig {
             b: 30,
             brightness: 1.0,
             kelvin: None,
+            painted: None,
         }),
         ..LightingModeConfig::default()
     }

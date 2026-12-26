@@ -75,6 +75,7 @@ import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import { wallItemEdited, wallItemOf } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
+import { useLightNames } from "../state/useLightNames";
 import { useLandCarried } from "../state/useLandCarried";
 import { useLibraryDrop } from "../state/useLibraryDrop";
 import type { RoomMapDocument } from "../state/useRoomMapDocument";
@@ -128,7 +129,7 @@ import { type BlinkTarget, hueBlink } from "./view/hueBlink";
 import { CarryHint } from "./CarryHint";
 import { ContextMenu, type ContextMenuAction } from "./ContextMenu";
 import { CornerControls } from "./CornerControls";
-import { ROOM_MAP_FIT_INSETS, ROOM_MAP_PREVIEW_INSETS } from "./dock/dockGeometry";
+import { type DrawerBox, insetsBeside, ROOM_MAP_FIT_INSETS } from "./dock/dockGeometry";
 import type { CardActions } from "./dock/DockCard";
 import type { GroupSelection } from "./dock/GroupCard";
 import { RoomDock } from "./dock/RoomDock";
@@ -139,6 +140,7 @@ import styles from "./RoomMapEditor.module.css";
 import { RoomNotice } from "./RoomNotice";
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
+const NO_NAMES: ReadonlyMap<number, string> = new Map();
 /** Past the object menu's exit. */
 const MENU_EXIT_MS = 200;
 
@@ -158,6 +160,8 @@ export interface RoomMapEditorProps {
   focusOnMount?: boolean;
   /** Each Hue channel's fixture as the bridge names it, for the inspector's model choice. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
+  /** What the bridge calls each, by its channel index. */
+  lampNames?: ReadonlyMap<number, string>;
   /** Whether the room can be edited in 3D: false once it could not be drawn, which `onRoomFail` reports. */
   room3d?: boolean;
   onRoomFail?: (error: unknown) => void;
@@ -209,6 +213,7 @@ export function RoomMapEditor({
   roomAware = null,
   focusOnMount = false,
   lampFamilies = NO_FAMILIES,
+  lampNames = NO_NAMES,
   room3d = false,
   onRoomFail,
   roomFailure = null,
@@ -239,6 +244,8 @@ export function RoomMapEditor({
   } = doc;
   // A template the drawer rests on is shown in place of the room; nothing of it is saved until applied.
   const [template, setTemplate] = useState<RoomMapConfig | null>(null);
+  /** What it keeps clear of while it does. */
+  const [clearOfDrawer, setClearOfDrawer] = useState(ROOM_MAP_FIT_INSETS);
   /** What was on show before it. */
   const templateBefore = useRef<RoomMapConfig | null>(null);
   // Each change to or from a template is one the 3D room plays out piece by piece.
@@ -387,10 +394,11 @@ export function RoomMapEditor({
     const lost = liveChannelIds != null && ch?.channelId != null && !liveChannelIds.has(ch.channelId);
     return glow && !lost ? "lit" : "off";
   }, [hover.hoveredId, visibleHueChannels, liveChannelIds, glow]);
-  const names = useMemo(() => new Map(buildObjectList(scopedConfig, t).map((row) => [row.id, row.label])), [scopedConfig, t]);
-  const nameOf = useCallback((objectId: string) => names.get(objectId) ?? "", [names]);
+  const names = useLightNames(lampNames);
+  const rowNames = useMemo(() => new Map(buildObjectList(scopedConfig, names, t).map((row) => [row.id, row.label])), [scopedConfig, names, t]);
+  const nameOf = useCallback((objectId: string) => rowNames.get(objectId) ?? "", [rowNames]);
   // The picked one says its name beside itself.
-  const hoveredName = !preview && hover.hoveredId && !((above || flat) && hover.hoveredId === selectedId) ? (names.get(hover.hoveredId) ?? null) : null;
+  const hoveredName = !preview && hover.hoveredId && !((above || flat) && hover.hoveredId === selectedId) ? (rowNames.get(hover.hoveredId) ?? null) : null;
   const lostLights = useMemo(
     () => new Set(visibleHueChannels.filter((ch) => liveChannelIds != null && ch.channelId != null && !liveChannelIds.has(ch.channelId)).map((ch) => hueChannelObjectId(ch.channelIndex))),
     [visibleHueChannels, liveChannelIds],
@@ -398,8 +406,9 @@ export function RoomMapEditor({
 
   const dockTemplates = useMemo(
     () => ({
-      onPreview: (next: RoomMapConfig | null) => {
+      onPreview: (next: RoomMapConfig | null, drawer?: DrawerBox) => {
         if (next === template) return;
+        if (drawer && stageRef.current) setClearOfDrawer(insetsBeside(stageRef.current.getBoundingClientRect(), drawer));
         templateBefore.current = template;
         setTemplate(next);
         setMorphKey((key) => key + 1);
@@ -950,7 +959,7 @@ export function RoomMapEditor({
   const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false, unread: false }).failure : null;
   const groupSelection = (): GroupSelection | null => {
     if (!grouped) return null;
-    const rows = buildObjectList(docScopedConfig, t);
+    const rows = buildObjectList(docScopedConfig, names, t);
     return {
       ids: groupSet,
       names: [...groupSet].map((id) => rows.find((row) => row.id === id)?.label ?? id),
@@ -1090,7 +1099,7 @@ export function RoomMapEditor({
   // The dock shows the room as it is: a preview is the stage's alone.
   const screenShown = docConfig.tvAnchor ? screenKindOf(docConfig) : null;
   const hasHue = hueBridgeConfigured || hueAreaId !== null || visibleHueChannels.length > 0 || hueZones.length > 0;
-  const insets = preview ? ROOM_MAP_PREVIEW_INSETS : ROOM_MAP_FIT_INSETS;
+  const insets = preview ? clearOfDrawer : ROOM_MAP_FIT_INSETS;
   const marksOver: Omit<AboveMarksProps, "children"> = {
     config: scopedConfig,
     corners: outline,
@@ -1161,12 +1170,14 @@ export function RoomMapEditor({
             config={scopedConfig}
             lampFamilies={lampFamilies}
             strips={doc.savedStrips}
-            label={t("roomMap:face.editLabel")}
+            label={t(above ? "roomMap:face.aboveLabel" : "roomMap:face.editLabel")}
             selectedId={selectedId}
             group={roomGroup}
             zones={roomZones}
             bottomInset={insets.bottom}
             topInset={insets.top}
+            leftInset={insets.left}
+            rightInset={insets.right}
             cameraCommand={cameraCommand}
             mood={mood}
             unlit={unlit}
@@ -1196,6 +1207,7 @@ export function RoomMapEditor({
             fadedForPlan={pickedPlan !== undefined}
             // Both only grow, so the sum moves when either does.
             morphKey={morphKey + roomSeq}
+            previewing={preview !== null}
           />
         ) : (
           <FlatRoom
@@ -1213,6 +1225,7 @@ export function RoomMapEditor({
             shaped={shapedInRoom}
             gridStep={showGrid ? gridStepM : 0}
             insets={insets}
+            previewing={preview !== null}
             panning={spaceHeld}
             command={cameraCommand}
             canCarry={canCarry}
@@ -1361,6 +1374,7 @@ export function RoomMapEditor({
           savedStrips={doc.savedStrips}
           stripPoint={stripPoint}
           flat={flat}
+          names={names}
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{
@@ -1395,6 +1409,7 @@ export function RoomMapEditor({
                 }
               : null
           }
+          zoneBounds={{ shown: showHueZones, onChange: setShowHueZones }}
           room={{
             dimensions: docConfig.dimensions,
             onDimensionsChange: handleDimensionsChange,
@@ -1406,13 +1421,9 @@ export function RoomMapEditor({
             onShowGridChange: setShowGrid,
             gridStrokeWidth,
             onGridStrokeWidthChange: setGridStrokeWidth,
-            showHueZones,
-            onShowHueZonesChange: setShowHueZones,
             gridDrawn: above || flat,
             wallsPulled: room3d,
             // Spread over what is stored, so a value from a newer build survives a pick of the other.
-            onCopy: rooms.onCopy,
-            copyFull: rooms.full,
             surfaces: {
               value: config.surfaces,
               onChange: (patch) =>

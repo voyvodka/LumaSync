@@ -2,11 +2,14 @@ import { describe, it, expect } from "vitest";
 import type { TFunction } from "i18next";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
+import { lightNames } from "../lightNames";
 import { buildObjectList } from "../objectList";
 
 /** Echoes the key plus any interpolation, so label *sourcing* stays visible in assertions. */
 const t = ((key: string, opts?: Record<string, string>) =>
   opts ? `${key}(${Object.values(opts).join(",")})` : key) as unknown as TFunction;
+
+const NAMES = lightNames(new Map(), new Map(), t);
 
 function configWith(overrides: Partial<RoomMapConfig>): RoomMapConfig {
   return {
@@ -22,7 +25,7 @@ function configWith(overrides: Partial<RoomMapConfig>): RoomMapConfig {
 
 describe("buildObjectList", () => {
   it("returns nothing for an empty map", () => {
-    expect(buildObjectList(configWith({}), t)).toEqual([]);
+    expect(buildObjectList(configWith({}), NAMES, t)).toEqual([]);
   });
 
   it("orders rows images → tv → furniture → usb → house lights → windows and doors → hue", () => {
@@ -40,6 +43,7 @@ describe("buildObjectList", () => {
           { id: "d1", kind: "door", x: 5, y: 2, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" },
         ],
       }),
+      NAMES,
       t,
     );
 
@@ -55,11 +59,11 @@ describe("buildObjectList", () => {
   it("tells two monitors apart by number, the followed one first, or by the names they were given", () => {
     const monitor = { id: "m", type: "other" as const, variant: "monitor" as const, x: 2, y: 0.1, width: 0.6, height: 0.2 };
     const tvAnchor = { x: 1.3, y: 0.1, width: 0.6, height: 0.05, screenKind: "monitor" as const };
-    const names = (over: Partial<RoomMapConfig>) => buildObjectList(configWith(over), t).map((row) => row.label);
+    const names = (over: Partial<RoomMapConfig>) => buildObjectList(configWith(over), NAMES, t).map((row) => row.label);
     const word = "roomMap:inspector.screenKind.monitor";
     // The two words are one in every language.
     const same = ((key: string) => (key === "roomMap:furniture.variant.monitor" ? word : key)) as unknown as TFunction;
-    const both = buildObjectList(configWith({ tvAnchor, furniture: [monitor, { ...monitor, id: "n" }] }), same).map((row) => row.label);
+    const both = buildObjectList(configWith({ tvAnchor, furniture: [monitor, { ...monitor, id: "n" }] }), NAMES, same).map((row) => row.label);
     expect(both).toEqual([word, `${word} 2`, `${word} 3`]);
     expect(names({ tvAnchor: { ...tvAnchor, label: "Film" }, furniture: [{ ...monitor, label: "Chat" }] })).toEqual(["Film", "Chat"]);
     expect(names({ tvAnchor: { ...tvAnchor, screenKind: "tv" }, furniture: [monitor] })).toEqual(["roomMap:objectPanel.tvLabel", "roomMap:furniture.variant.monitor"]);
@@ -67,7 +71,7 @@ describe("buildObjectList", () => {
   });
 
   it("calls the screen a monitor where it is drawn as one, picked or standing on a desk", () => {
-    const named = (over: Partial<RoomMapConfig>) => buildObjectList(configWith(over), t).find((r) => r.type === "tv")?.label;
+    const named = (over: Partial<RoomMapConfig>) => buildObjectList(configWith(over), NAMES, t).find((r) => r.type === "tv")?.label;
     const tvAnchor = { x: 1.3, y: 0.1, width: 0.7, height: 0.05 };
     expect(named({ tvAnchor })).toBe("roomMap:objectPanel.tvLabel");
     expect(named({ tvAnchor: { ...tvAnchor, screenKind: "monitor" } })).toBe("roomMap:inspector.screenKind.monitor");
@@ -85,6 +89,7 @@ describe("buildObjectList", () => {
         usbStrips: [{ stripId: "s1", startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 60 }],
         hueChannels: [{ channelIndex: 3, x: 0, y: 0, z: 0 }],
       }),
+      NAMES,
       t,
     );
 
@@ -94,6 +99,7 @@ describe("buildObjectList", () => {
   it("keys a Hue row on channelIndex, not on array position", () => {
     const rows = buildObjectList(
       configWith({ hueChannels: [{ channelIndex: 5, x: 0, y: 0, z: 0 }] }),
+      NAMES,
       t,
     );
 
@@ -106,6 +112,7 @@ describe("buildObjectList", () => {
         furniture: [{ id: "f1", type: "chair", x: 0, y: 0, width: 1, height: 1, label: "Reading chair" }],
         hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0, label: "Left wall" }],
       }),
+      NAMES,
       t,
     );
 
@@ -122,6 +129,7 @@ describe("buildObjectList", () => {
           { channelIndex: 1, x: 0, y: 0, z: 0 },
         ],
       }),
+      NAMES,
       t,
     );
 
@@ -135,6 +143,7 @@ describe("buildObjectList", () => {
     const nightstand = { type: "storage" as const, variant: "nightstand" as const, ...at };
     const rows = buildObjectList(
       configWith({ furniture: [{ id: "a", ...nightstand }, { id: "b", type: "bed", ...at }, { id: "c", ...nightstand }, { id: "d", ...nightstand, label: "Mine" }, { id: "e", type: "sofa", ...at, label: "Mine" }] }),
+      NAMES,
       t,
     );
     const name = "roomMap:furniture.variant.nightstand";
@@ -147,6 +156,7 @@ describe("buildObjectList", () => {
         furniture: [{ id: "f1", type: "sofa", x: 0, y: 0, width: 1, height: 1, locked: true }],
         hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0, zoneId: "zone-a" }],
       }),
+      NAMES,
       t,
     );
 
@@ -155,7 +165,7 @@ describe("buildObjectList", () => {
   });
 
   it("omits the TV row entirely when no anchor is placed", () => {
-    const rows = buildObjectList(configWith({ tvAnchor: undefined }), t);
+    const rows = buildObjectList(configWith({ tvAnchor: undefined }), NAMES, t);
     expect(rows.some((r) => r.type === "tv")).toBe(false);
   });
 });

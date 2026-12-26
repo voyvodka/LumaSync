@@ -46,52 +46,9 @@
   /* Two rows of five, light to dark: ten in one row ran out of the panel. */
   .swatches { --disc: 18px; display: grid; grid-template-columns: repeat(5, 32px); flex-shrink: 0; gap: 0; }
 
-  /* What does something is a filled button with its mark, as on a card. */
-  .actions {
-    display: grid;
-    gap: 4px;
-    margin-top: 6px;
-  }
-  .withTip {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .action {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    gap: 9px;
-    height: 32px;
-    min-width: 0;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 8px;
-    background: rgb(255 255 255 / 11%);
-    color: var(--lm-ink);
-    font: 500 12.5px/1 var(--lm-sans);
-    text-align: left;
-    white-space: nowrap;
-    transition: background var(--lm-dur-quick);
-  }
-  .action svg { flex-shrink: 0; width: 15px; height: 15px; color: var(--lm-ink-dim); }
-  .action:hover:not(:disabled) { background: rgb(255 255 255 / 17%); }
-  .action:disabled {
-    background: rgb(255 255 255 / 5%);
-    color: var(--lm-ink-dim);
-    cursor: not-allowed;
-  }
-  .action:focus-visible {
-    outline: 2px solid transparent;
-    box-shadow: var(--lm-focus-ring-inset);
-  }
-
-  :global(:root[data-reduced-motion]) :is(.action, .value, .label) { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.value, .label) { transition: none; }
 
   @media (forced-colors: active) {
-    .action { border: 1px solid ButtonBorder; }
-    .action:disabled { color: GrayText; }
-    .action:focus-visible { outline: 2px solid Highlight; }
     .value { outline: 1px solid CanvasText; outline-offset: -1px; }
   }
 }

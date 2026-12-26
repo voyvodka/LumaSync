@@ -24,9 +24,10 @@ import { hasSerialLinkBudget, type RuntimeHealth } from "@/shared/contracts/tele
 import { rgbToHex } from "@/shared/lib/color";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
-import { isHueOn, isWithoutArea, lightName, lightToFix, type Light } from "../model/lights";
+import { isHueOn, isWithoutArea, lightName, lightToFix, paintedCount, type Light } from "../model/lights";
 import { useStageChange } from "../state/useStageChange";
 import { OutputsRail } from "./OutputsRail";
+import { useAreaLamps } from "./useAreaLamps";
 import { useTvAnchor } from "./useTvAnchor";
 import styles from "./LightsPage.module.css";
 
@@ -56,6 +57,8 @@ export interface LightsPageProps {
   /** The Hue page, where the area a paired bridge lacks is made or chosen. */
   onOpenHue?: () => void;
   onOpenLight?: (light: Light) => void;
+  /** Where single lights have their colours. */
+  onOpenRoom?: () => void;
 }
 
 /**
@@ -76,9 +79,11 @@ export function LightsPage({
   onAddOutput,
   onOpenHue,
   onOpenLight,
+  onOpenRoom,
 }: LightsPageProps) {
   const { t, i18n } = useTranslation();
   const tvAnchor = useTvAnchor();
+  const areaLamps = useAreaLamps();
   const changeStage = useStageChange(onModeChange, mode.kind !== LIGHTING_MODE_KIND.OFF);
   const lastLit = usePreference("lastLitKind");
   const picture = usePlayingPicture();
@@ -162,6 +167,7 @@ export function LightsPage({
               onAddLight={availability === "none" ? (missingArea === null ? onAddOutput : onOpenHue) : undefined}
               missingArea={missingArea}
               noneIsOn={availability === "off"}
+              ownColours={onOpenRoom && { countOf: (painted) => paintedCount(painted, lights, areaLamps), onOpen: onOpenRoom }}
               trouble={
                 fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
               }

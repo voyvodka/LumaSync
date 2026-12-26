@@ -11,7 +11,7 @@ import { useSceneEdit } from "@/features/scenes/state/scenesStore";
 
 import { AmbilightStage } from "@/features/mode/ui/ambilight/AmbilightStage";
 import { EffectControls } from "@/features/mode/ui/effects/EffectControls";
-import { SolidStage } from "@/features/mode/ui/solid/SolidStage";
+import { SolidStage, type SolidStageProps } from "@/features/mode/ui/solid/SolidStage";
 import { MODE_KIND_ORDER, modeKind } from "@/features/mode/model/modeKinds";
 import {
   DEFAULT_SOLID_COLOR,
@@ -50,6 +50,8 @@ interface ModeStageProps {
   trouble?: { name: string; word: string; onOpen: () => void };
   /** Every light is switched off, which their switches beside the stage put right: there is nothing to press here. */
   noneIsOn?: boolean;
+  /** For Solid, on the page the lights are on. */
+  ownColours?: SolidStageProps["own"];
 }
 
 /**
@@ -68,6 +70,7 @@ export function ModeStage({
   missingArea = null,
   trouble,
   noneIsOn = false,
+  ownColours,
 }: ModeStageProps) {
   const { t } = useTranslation();
   // A scene being made or edited is shaped with its settings, not its choice of effect.
@@ -100,6 +103,7 @@ export function ModeStage({
             disabled={disabled}
             dense={dense}
             solid={mode.solid ?? DEFAULT_SOLID_COLOR}
+            own={ownColours}
             onCommit={(solid) => onModeChange({ kind: LIGHTING_MODE_KIND.SOLID, solid })}
           />
         );

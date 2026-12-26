@@ -1,0 +1,10 @@
+@layer components {
+  /* On the values' line, as the buttons at the other end are. */
+  .back { flex-shrink: 0; padding-top: 16px; }
+  .note { display: flex; flex: 1 1 0; justify-content: flex-end; min-width: 0; }
+  .hint {
+    padding: 0 8px;
+    color: var(--lm-ink-dim);
+    font-size: 12px;
+  }
+}

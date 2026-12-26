@@ -33,6 +33,7 @@ import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields, rotat
 import type { CardSource } from "../dock/DockCard";
 import { TonePicker } from "../dock/DockSwatches";
 import { FurnitureGlyph } from "./FurnitureGlyph";
+import { ModelGrid, modelGridWidth } from "./ModelGrid";
 import { useDeskFields } from "./useDeskFields";
 
 const AUTO = "auto";
@@ -96,6 +97,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     onCommit: (next, held) => next !== undefined && update({ [key]: next }, held),
   });
 
+  const models = spec.variants.filter((v) => v !== FURNITURE_VARIANTS.MONITOR);
   const modelFields: Field[] =
     spec.variants.length === 0
       ? []
@@ -113,8 +115,18 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             disabled: locked,
             options: [
               { value: AUTO, label: t("roomMap:inspector.modelAuto", { model: autoName }) },
-              ...spec.variants.filter((v) => v !== FURNITURE_VARIANTS.MONITOR).map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
+              ...models.map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
             ],
+            panel: (pick) => (
+              <ModelGrid
+                type={type}
+                models={models.map((v) => ({ variant: v, name: t(`roomMap:furniture.variant.${v}`) }))}
+                picked={variant}
+                auto={t("roomMap:inspector.modelAuto", { model: autoName })}
+                onPick={(next) => pick(next ?? AUTO)}
+              />
+            ),
+            panelWidth: modelGridWidth(models.length),
             onChange: (next) => update(remodelFurniture(item, next === AUTO ? undefined : (next as FurnitureVariant), config)),
           },
         ];
@@ -140,7 +152,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
           },
         ];
   const depthField = side("height", t("roomMap:inspector.depthLabel"));
-  const angle = angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held));
+  const angle = angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held), desk ? undefined : actions.onRotate);
 
   return children({
     id,
@@ -214,7 +226,8 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       ...positionFields(t, item, locked, (to, held) => actions.onMoveObject(id, to.x ?? item.x, to.y ?? item.y, held)),
     ],
     verbs: [
-      rotateVerb(t, actions.onRotate, locked),
+      // A desk's angle is under More, and its turn stays at hand.
+      ...(desk ? [rotateVerb(t, actions.onRotate, locked)] : []),
       duplicateVerb(t, () => actions.onDuplicate(id)),
       deleteVerb(t, () => actions.onDelete(id), locked),
     ],

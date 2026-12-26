@@ -144,7 +144,7 @@ export function RoomMapSurface({
     setCardsBack(empty && (face === ROOM_FACES.VIEW || firstPick));
   }
   // Edit reads them too: a Hue light's inspector names the model the bridge reports.
-  const lampFamilies = useHueLampFamilies(doc.hue.areaChannels);
+  const lamps = useHueLampFamilies(doc.hue.areaChannels);
 
   const noteFailure = useCallback((next: typeof failure) => {
     failure = next;
@@ -214,17 +214,7 @@ export function RoomMapSurface({
 
   const pickerRef = useRef<HTMLButtonElement | null>(null);
   const templatesId = useId();
-  const [listOpen, setListOpen] = useState(false);
   const [templates, setTemplates] = useState<"closed" | "open" | "unread">("unread");
-  // Deleting down to one room keeps the name while its list is up, or the list went from under the press.
-  const named = rooms.kept || listOpen;
-  const wasNamed = useRef(named);
-  useLayoutEffect(() => {
-    const gone = wasNamed.current && !named;
-    wasNamed.current = named;
-    if (gone && (!document.activeElement || document.activeElement === document.body)) switchRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-  }, [named]);
-
   // The press on the line, and the room it was over, take the keys with them.
   const seenBackRef = useRef(backSeq);
   useLayoutEffect(() => {
@@ -317,53 +307,48 @@ export function RoomMapSurface({
   return (
     <>
       {said}
-      <div className={styles.surface} data-named={named || undefined}>
+      <div className={styles.surface}>
         <FaceSwitch ref={switchRef} onReach={preloadEditor} face={face} viewFailed={failed !== null} onChange={handleFace} />
-        {named && (
-          <div className={styles.rooms}>
-            <RoomPicker
-              rooms={rooms.rooms}
-              activeId={rooms.activeId}
-              busy={rooms.busy}
-              failed={rooms.failed}
-              onSwitch={rooms.onSwitch}
-              onRename={rooms.onRename}
-              onDelete={rooms.onDelete}
-              onCopy={rooms.onCopy}
-              onFromTemplate={() => setTemplates("open")}
-              onOpenChange={(up) => {
-                // A blank room opens in Edit, whichever face it is picked in.
-                preloadEditor();
-                setListOpen(up);
-              }}
-              triggerRef={pickerRef}
-            />
-            {templates !== "unread" && (
-              <Suspense fallback={null}>
-                <TemplatesPopover
-                  open={templates === "open"}
-                  onClose={() => setTemplates("closed")}
-                  anchorRef={pickerRef}
-                  id={templatesId}
-                  side="below"
-                  onPreview={noPreview}
-                  full={rooms.full}
-                  onApply={(template) => {
-                    setTemplates("closed");
-                    void onPick(template, { to: "beside" });
-                    pickerRef.current?.focus();
-                  }}
-                />
-              </Suspense>
-            )}
-          </div>
-        )}
+        <div className={styles.rooms}>
+          <RoomPicker
+            rooms={rooms.rooms}
+            activeId={rooms.activeId}
+            busy={rooms.busy}
+            failed={rooms.failed}
+            onSwitch={rooms.onSwitch}
+            onRename={rooms.onRename}
+            onDelete={rooms.onDelete}
+            onCopy={rooms.onCopy}
+            onFromTemplate={() => setTemplates("open")}
+            // A blank room opens in Edit, whichever face it is picked in.
+            onOpenChange={preloadEditor}
+            triggerRef={pickerRef}
+          />
+          {templates !== "unread" && (
+            <Suspense fallback={null}>
+              <TemplatesPopover
+                open={templates === "open"}
+                onClose={() => setTemplates("closed")}
+                anchorRef={pickerRef}
+                id={templatesId}
+                side="below"
+                onPreview={noPreview}
+                full={rooms.full}
+                onApply={(template) => {
+                  setTemplates("closed");
+                  void onPick(template, { to: "beside" });
+                  pickerRef.current?.focus();
+                }}
+              />
+            </Suspense>
+          )}
+        </div>
         <Suspense fallback={waiting}>
           <div key={face} className={cx(styles.face, arrival === "chrome" && styles.arriving, arrival === "whole" && styles.whole)} data-testid={`room-face-${face}`}>
             {face === ROOM_FACES.VIEW ? (
               <ViewStage
                 doc={doc}
-                lampFamilies={lampFamilies}
+                lamps={lamps}
                 roomAware={roomAware}
                 hueReachable={hueReachable}
                 onEdit={() => {
@@ -382,7 +367,8 @@ export function RoomMapSurface({
                 hueReachable={hueReachable}
                 roomAware={roomAware}
                 focusOnMount={editTakesFocus}
-                lampFamilies={lampFamilies}
+                lampFamilies={lamps.families}
+                lampNames={lamps.names}
                 room3d={!failed}
                 onRoomFail={handleViewFail}
                 roomFailure={roomFailure}

@@ -9,6 +9,7 @@ import { ROOM_TEMPLATES } from "../../model/roomTemplates";
 import { templateFacts } from "../../model/templateFacts";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { RoomPreview } from "../RoomPreview";
+import type { DrawerBox } from "./dockGeometry";
 import styles from "./TemplatesPopover.module.css";
 
 // Once the pointer rests: a sweep across the cards on the way to one would build every room it crossed.
@@ -24,7 +25,8 @@ export interface TemplatesPopoverProps {
   id: string;
   /** Above the dock, or below the rooms' name. */
   side?: "above" | "below";
-  onPreview: (template: RoomMapConfig | null) => void;
+  /** `drawer`: where the cards lie in the window, which the room on show stays clear of. */
+  onPreview: (template: RoomMapConfig | null, drawer?: DrawerBox) => void;
   /** The pointer went on from what it asked for: a room not on show yet is no longer wanted. */
   onMoveOn?: () => void;
   onApply: (template: RoomMapConfig) => void;
@@ -60,11 +62,14 @@ export function TemplatesPopover({ open, onClose, anchorRef, id, side = "above",
     intent.current = setTimeout(() => {
       intent.current = null;
       setPreviewed(id);
-      onPreview(template);
+      // As laid out, not as drawn: it may still be growing out of its button.
+      const drawer = gridRef.current?.closest<HTMLElement>("[role=dialog]");
+      if (template && drawer) onPreview(template, { top: drawer.offsetTop, left: drawer.offsetLeft, right: drawer.offsetLeft + drawer.offsetWidth });
+      else onPreview(null);
     }, PREVIEW_INTENT_MS);
   };
   const follow = (id: string, template: RoomMapConfig, { clientX: x, clientY: y }: PointerEvent) => {
-    if (picked.current) return;
+    if (!open || picked.current) return;
     const at = hovered.current;
     const same = at?.id === id;
     if (same && (intent.current === null || Math.hypot(x - at.x, y - at.y) < REST_PX)) return;
@@ -100,7 +105,8 @@ export function TemplatesPopover({ open, onClose, anchorRef, id, side = "above",
         data-testid="templates-cards"
         onPointerLeave={() => {
           hovered.current = null;
-          if (!picked.current) onMoveOn?.();
+          // Closed under the pointer it leaves too, with the room itself on its way back: given up, the template stayed.
+          if (open && !picked.current) onMoveOn?.();
           want(null, null);
         }}
         onBlur={(event) => {

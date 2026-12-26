@@ -3,7 +3,8 @@ import type { TFunction } from "i18next";
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
 import { IconTrash } from "@/shared/ui/icons";
 
-import { hueChannelDotText, hueChannelName } from "../../model/hueChannelLabel";
+import { hueChannelDotText } from "../../model/hueChannelLabel";
+import type { LightNames } from "../../model/lightNames";
 import type { Main, MenuVerb, NumberField, Verb } from "./card";
 import { IconDuplicate, IconRotate } from "./dockIcons";
 import { Disc } from "./DockParts";
@@ -38,8 +39,8 @@ export function positionFields(
   ];
 }
 
-/** Where it faces, in the plan's degrees. */
-export function angleField(t: TFunction, value: number, disabled: boolean, onCommit: NumberField["onCommit"]): NumberField {
+/** Where it faces, in the plan's degrees. With `onRotate` the button that turns it a step sits in the same box. */
+export function angleField(t: TFunction, value: number, disabled: boolean, onCommit: NumberField["onCommit"], onRotate?: () => void): NumberField {
   return {
     key: "angle",
     label: t("roomMap:inspector.furnitureRotationLabel"),
@@ -55,6 +56,7 @@ export function angleField(t: TFunction, value: number, disabled: boolean, onCom
     value,
     disabled,
     onCommit,
+    action: onRotate && { label: t("roomMap:contextMenu.rotate"), title: `${t("roomMap:contextMenu.rotate")} (R)`, icon: <IconRotate />, onPress: onRotate },
   };
 }
 
@@ -85,7 +87,7 @@ export function duplicateVerb(t: TFunction, onPress: () => void): Verb {
 }
 
 /** A house light's way under LumaSync: the shown area's Hue lights, one of which takes its place. */
-export function driveMain(t: TFunction, channels: readonly HueChannelPlacement[], onDrive: (channelIndex: number) => void): Main {
+export function driveMain(t: TFunction, channels: readonly HueChannelPlacement[], names: LightNames, onDrive: (channelIndex: number) => void): Main {
   const free = channels.filter((ch) => !ch.locked);
   return {
     label: free.length > 0 ? t("roomMap:inspector.decorDriveLabel") : t("roomMap:inspector.decorDriveNone"),
@@ -94,7 +96,7 @@ export function driveMain(t: TFunction, channels: readonly HueChannelPlacement[]
     list: {
       options: free.map((ch) => ({
         value: String(ch.channelIndex),
-        label: hueChannelName(ch, t),
+        label: names.lamp(ch),
         mark: <Disc fill="rgb(255 255 255 / 80%)">{hueChannelDotText(ch.channelId)}</Disc>,
       })),
       onPick: (value) => onDrive(Number(value)),

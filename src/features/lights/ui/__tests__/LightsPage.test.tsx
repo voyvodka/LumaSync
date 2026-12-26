@@ -311,7 +311,7 @@ describe("LightsPage", () => {
     await waitFor(() => {
       expect(onModeChange).toHaveBeenLastCalledWith({
         kind: "solid",
-        solid: { r: 0, g: 255, b: 0, brightness: 0.35 },
+        solid: { r: 0, g: 255, b: 0, brightness: 0.35, painted: {} },
       } satisfies LightingModeConfig);
     });
   });

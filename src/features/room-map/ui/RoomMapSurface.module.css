@@ -66,8 +66,15 @@
   }
   /* The name takes the space the room-aware pill's words stood in: its dot stays, the words are its
      tooltip and its panel. */
+  @media (width < 1032px) {
+    .surface [data-room-aware="popover"] [data-room-aware-words] { display: none; }
+  }
+  /* As much of it as the corner's controls leave, in the longest of the languages. */
+  @media (width < 888px) {
+    .surface:has([data-stages="3"]) .rooms { --room-name-w: 92px; }
+  }
   @media (width < 860px) {
-    .surface[data-named] [data-room-aware="popover"] [data-room-aware-words] { display: none; }
+    .rooms { --room-name-w: 144px; }
   }
 
   /* The chosen face is marked by one plate that slides between the two; the labels never move. */

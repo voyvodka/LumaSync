@@ -37,30 +37,14 @@ export function useViewLightFacts(): (light: ViewLight) => string {
   const { t } = useTranslation();
   return useCallback(
     (light: ViewLight) => {
-      if (light.kind === "tv") return t("roomMap:view.tvBacklight");
-      if (light.kind === "usb") return t("roomMap:view.strip");
       if (light.kind === "decor") return t("roomMap:inspector.decorNotDriven");
       const parts = [
-        light.zone?.name,
+        light.zone,
         light.family ? t(FAMILY_KEY[light.family]) : undefined,
         light.lightCount !== null && light.lightCount > 1 ? t("roomMap:view.lightCount", { count: light.lightCount }) : undefined,
       ];
       return parts.filter((part): part is string => !!part).join(" · ");
     },
     [t],
-  );
-}
-
-/** What a chip says to a screen reader and in its tooltip: the name, then its facts. */
-export function useViewLightLabel(): (light: ViewLight) => string {
-  const { t } = useTranslation();
-  const facts = useViewLightFacts();
-  return useCallback(
-    (light: ViewLight) => {
-      const known = facts(light);
-      const base = known ? `${light.name}, ${known}` : light.name;
-      return light.ghost ? `${base} — ${t("roomMap:inspector.hueGhostShort")}` : base;
-    },
-    [facts, t],
   );
 }

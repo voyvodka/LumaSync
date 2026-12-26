@@ -1,6 +1,7 @@
 import { type CSSProperties, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { setPreference, usePreference } from "@/features/persistence/preferences";
 import { cx } from "@/shared/lib/cx";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
@@ -12,7 +13,7 @@ import styles from "./CornerControls.module.css";
 import { IS_MAC } from "./keyCaps";
 import { RoomAwareIndicator } from "./RoomAwareIndicator";
 import { NoDaylight, RoomDaylight } from "./RoomDaylight";
-import { ShortcutsHelp } from "./ShortcutsHelp";
+import { LOOKING, ShortcutsHelp } from "./ShortcutsHelp";
 import { RoomLights } from "./view/RoomLights";
 
 export interface CornerHistoryControls {
@@ -37,6 +38,7 @@ export interface CornerViewControls {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
+  /** Pieces are moved here, and its keys work. */
   carries?: boolean;
   /** How Edit has it drawn: looked down on, it moves and zooms, and never turns. */
   from?: EditStage;
@@ -69,6 +71,7 @@ export function CornerControls({
     <div className={styles.corner} data-room-corner="">
       {stage && (
         <div className={cx(styles.capsule, styles.stages)} data-own="" style={{ "--i": STAGE_ORDER.indexOf(stage.value) } as CSSProperties}
+          data-stages={stage.flat ? 3 : 2}
           onPointerDownCapture={() => {
             pressed.current = true;
           }}
@@ -120,12 +123,15 @@ export function CornerControls({
               />
               <span className={styles.rule} data-own="" aria-hidden="true" />
               <span className={styles.group} data-own="">
-                <ShortcutsHelp buttonClassName={styles.button} from={view?.from} />
+                <SnapSwitch />
               </span>
-              {view && <span className={styles.rule} data-own="" aria-hidden="true" />}
             </>
           )}
-          {view && <CameraButtons view={view} />}
+          <span className={styles.group}>
+            <ShortcutsHelp buttonClassName={styles.button} from={history ? view?.from : LOOKING} />
+          </span>
+          {view && <span className={styles.rule} aria-hidden="true" />}
+          {view && <CameraButtons view={view} resetKey={view.carries ? `${mod}0` : undefined} />}
         </div>
       )}
       {daylight === "full" && <NoDaylight className={cx(styles.capsule, styles.solo, styles.still)} />}
@@ -135,13 +141,23 @@ export function CornerControls({
   );
 }
 
-const CAMERA_HINT = {
-  room: "roomMap:view.cameraCarryHint",
-  above: "roomMap:view.cameraAboveHint",
-  flat: "roomMap:view.cameraFlatHint",
-} as const satisfies Record<EditStage, string>;
+/** Whether a carried piece is caught by what it comes near; Alt lets go of it for a while. */
+function SnapSwitch() {
+  const { t } = useTranslation();
+  const on = usePreference("roomMapSnapToObjects");
+  return (
+    <IconButton
+      className={styles.button}
+      label={t("roomMap:settings.snapToObjects")}
+      aria-pressed={on}
+      icon={<IconMagnet />}
+      onClick={() => void setPreference("roomMapSnapToObjects", !on)}
+      data-testid="room-snap"
+    />
+  );
+}
 
-function CameraButtons({ view }: { view: CornerViewControls }) {
+function CameraButtons({ view, resetKey }: { view: CornerViewControls; resetKey?: string }) {
   const { t } = useTranslation();
   return (
     <>
@@ -151,12 +167,20 @@ function CameraButtons({ view }: { view: CornerViewControls }) {
       <IconButton
         className={styles.button}
         label={t("roomMap:view.resetCamera")}
-        title={t(view.carries ? CAMERA_HINT[view.from ?? EDIT_STAGES.ROOM] : "roomMap:view.cameraHint")}
+        title={resetKey ? `${t("roomMap:view.resetCamera")} (${resetKey})` : undefined}
         icon={<IconResetView />}
         onClick={view.onReset}
         data-testid="view-reset-camera"
       />
     </>
+  );
+}
+
+function IconMagnet() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 2.5h3.2v5.3a1.8 1.8 0 0 0 3.6 0V2.5H13v5.3a5 5 0 0 1-10 0zM3 5.4h3.2M9.8 5.4H13" />
+    </svg>
   );
 }
 

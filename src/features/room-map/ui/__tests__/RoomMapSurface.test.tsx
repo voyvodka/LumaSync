@@ -2,13 +2,14 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { lightsStore } from "@/features/lights/state/lightsStore";
-import { lightsNow } from "@/test/lights";
+import { LAYOUT, lightsNow, stripRow } from "@/test/lights";
 
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
 
-import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
+import { furnitureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../../model/objectId";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
+import { __closeLightList } from "../view/ViewStage";
 import type { RoomFailure } from "../RoomMapEditor";
 import { __openFlatForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface } from "../RoomMapSurface";
 
@@ -64,11 +65,14 @@ vi.mock("../RoomMapEditor", () => ({
 
 interface ViewerProps {
   onFail: (error: unknown) => void;
-  onPick?: (objectId: string | null) => void;
+  onPick?: (objectId: string | null, additive?: boolean) => void;
   onMovePiece?: unknown;
   morphKey?: number;
   config?: RoomMapConfig;
   selectedId?: string | null;
+  group?: ReadonlyMap<string, boolean> | null;
+  leftInset?: number;
+  hintedId?: string | null;
   lampFamilies?: ReadonlyMap<number, string>;
 }
 
@@ -82,7 +86,7 @@ vi.mock("@/features/room-view/ui/RoomView3DHost", () => ({
   },
 }));
 
-const lamps = vi.hoisted(() => new Map([[0, "playBar"]]));
+const lamps = vi.hoisted(() => ({ families: new Map([[0, "playBar"]]), names: new Map([[0, "Reading lamp"]]) }));
 vi.mock("../../state/useHueLampFamilies", () => ({ useHueLampFamilies: () => lamps }));
 
 vi.mock("../TemplateSelector", () => ({
@@ -122,6 +126,7 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetRoomViewFailure();
+  __closeLightList();
   store.failLoad = false;
   vi.restoreAllMocks();
 });
@@ -153,16 +158,77 @@ describe("RoomMapSurface — faces", () => {
     expect(screen.getByTestId("room-said")).toBeEmptyDOMElement();
   });
 
-  it("carries nothing in View, and a click on a piece there keeps the light", async () => {
-    stored({ tvAnchor: TV, furniture: [{ id: "sofa", type: "sofa", x: 1, y: 2, width: 2, height: 0.9 }] });
+  it("carries nothing in View, takes the screen for the strip behind it, and keeps the light at a click on a piece", async () => {
+    stored({ tvAnchor: TV, usbStrips: [{ stripId: "s", startX: 2, startY: 0.15, endX: 3.2, endY: 0.15, ledCount: 60 }], furniture: [{ id: "sofa", type: "sofa", x: 1, y: 2, width: 2, height: 0.9 }] });
     await renderSurface();
     expect(viewer.props?.onMovePiece).toBeUndefined();
 
     act(() => viewer.props?.onPick?.(TV_ANCHOR_OBJECT_ID));
-    expect(viewer.props?.selectedId).toBe(TV_ANCHOR_OBJECT_ID);
+    expect(viewer.props?.selectedId).toBe(usbStripObjectId("s"));
 
     act(() => viewer.props?.onPick?.(furnitureObjectId("sofa")));
-    expect(viewer.props?.selectedId).toBe(TV_ANCHOR_OBJECT_ID);
+    expect(viewer.props?.selectedId).toBe(usbStripObjectId("s"));
+  });
+
+  it("lists the lights beside the room, which moves aside, and keeps the list open for the session", async () => {
+    lightsStore.ingest(lightsNow(stripRow("lit", { name: "Screen strip" }), stripRow("lit", { id: "hall", address: "COM4", name: "Hall" })));
+    stored({ tvAnchor: TV, usbStrips: [{ stripId: "s", startX: 2, startY: 0.15, endX: 3.2, endY: 0.15, ledCount: 60, portName: "COM3" }] });
+    const first = await renderSurface();
+    expect(viewer.props?.leftInset).toBe(0);
+    await act(async () => fireEvent.click(screen.getByTestId("view-lights-button")));
+    expect(viewer.props?.leftInset).toBeGreaterThan(272);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Screen strip" }));
+    expect([viewer.props?.selectedId, viewer.props?.group ?? null]).toEqual([usbStripObjectId("s"), null]);
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Hall" }));
+    expect(viewer.props?.hintedId).toBe("light-hall");
+    // The room has nothing to ring for it, and is shown whole.
+    fireEvent.click(screen.getByRole("button", { name: "Hall" }));
+    expect(viewer.props?.selectedId).toBeNull();
+    expect(screen.getByRole("button", { name: "Hall" })).toHaveAttribute("aria-pressed", "true");
+
+    act(() => viewer.props?.onPick?.(null));
+    expect(screen.getByRole("button", { name: "roomMap:view.list.all" })).toHaveAttribute("aria-pressed", "true");
+    first.unmount();
+    await renderSurface();
+    expect(screen.getByTestId("room-lights-panel")).toBeInTheDocument();
+  });
+
+  it("marks several lights together, picked in the room with ⇧", async () => {
+    lightsStore.ingest(lightsNow(stripRow(), stripRow("lit", { id: "hall", address: "COM4" })));
+    const strip = { startX: 1, startY: 2, endX: 2, endY: 2, ledCount: 60 };
+    stored({ tvAnchor: TV, usbStrips: [{ ...strip, stripId: "a", portName: "COM3" }, { ...strip, stripId: "b", startY: 3, endY: 3, portName: "COM4" }] });
+    await renderSurface();
+    act(() => viewer.props?.onPick?.(usbStripObjectId("a")));
+    act(() => viewer.props?.onPick?.(usbStripObjectId("b"), true));
+    expect([...(viewer.props?.group ?? [])]).toEqual([[usbStripObjectId("a"), false], [usbStripObjectId("b"), false]]);
+    // One of them alone.
+    act(() => viewer.props?.onPick?.(usbStripObjectId("b")));
+    expect([viewer.props?.group, viewer.props?.selectedId]).toEqual([null, usbStripObjectId("b")]);
+  });
+
+  it("keeps the pick at ⇧ on one of the house's own lights", async () => {
+    const strip = { stripId: "a", startX: 1, startY: 2, endX: 2, endY: 2, ledCount: 60 };
+    const light = { channelIndex: 0, x: 0, y: 0, z: 0 };
+    stored({ tvAnchor: TV, usbStrips: [strip], hueChannels: [light], structures: [{ id: "p", kind: "light", x: 1, y: 1, fixture: "pendant" }] });
+    await renderSurface();
+    act(() => viewer.props?.onPick?.(usbStripObjectId("a")));
+    act(() => viewer.props?.onPick?.("decor-p", true));
+    expect(viewer.props?.selectedId).toBe(usbStripObjectId("a"));
+    act(() => viewer.props?.onPick?.("decor-p"));
+    expect(viewer.props?.selectedId).toBe("decor-p");
+  });
+
+  it("gives a strip a place in the room by its port, and opens Edit on it", async () => {
+    lightsStore.ingest(lightsNow(stripRow(), stripRow("lit", { id: "hall", address: "COM4", name: "Hall", layout: LAYOUT })));
+    await renderSurface();
+    await act(async () => fireEvent.click(screen.getByTestId("view-lights-button")));
+    fireEvent.click(await screen.findByRole("button", { name: "Hall" }));
+    act(() => fireEvent.click(screen.getByTestId("view-card-place")));
+    const placed = held.doc?.config.usbStrips ?? [];
+    expect(placed.map(({ portName, ledCount }) => [portName, ledCount])).toEqual([["COM4", 40]]);
+    expect(held.doc?.selectedId).toBe(usbStripObjectId(placed[0]!.stripId));
+    expect(screen.getByTestId("editor")).toHaveAttribute("data-can-undo", "true");
   });
 
   it("keeps the map's history across a switch, because the map is the surface's", async () => {
@@ -180,7 +246,7 @@ describe("RoomMapSurface — faces", () => {
   // Edit needs them too: a Hue light's inspector names the model the bridge reports.
   it("hands the lamp shapes to either face", async () => {
     await renderSurface();
-    expect(viewer.props?.lampFamilies).toBe(lamps);
+    expect(viewer.props?.lampFamilies).toBe(lamps.families);
 
     act(() => radio("roomMap:face.edit").click());
     expect(screen.getByTestId("editor")).toHaveAttribute("data-lamps", "1");

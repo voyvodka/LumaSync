@@ -672,6 +672,27 @@ stored object. The default is one constant per language, compared by `verify:she
 `colorCorrection.parity.json` holds both readers to the same result. A new field of the wrong type
 falls back alone: refusing it would drop the whole correction, gamma included.
 
+**A colour that does not name the painting keeps it, and `{}` takes it back.** `solid.painted` (`painting.ts`,
+`painting.rs`) holds the lights that have a colour of their own under Solid: by the light's key, stretches of its
+length in ten-thousandths, each with a colour or a white and, where it is dimmer than everybody, a `share` of the
+brightness in whole percents. It stands inside the colour, so whatever carries a colour carries it: a choice, a drag,
+the saved mode, a scene, the tray's copy, the light of an app, the way back after a test.
+- *In a request* an absent `painted` leaves the one there is, as with the output delay, so a turn of the brightness, or
+  a page that knows nothing of it, wipes no room. A colour that is meant for all of them says `{}`: the wheel, White, a
+  scene that paints nothing (`saidInFull`; from the tray and for an app `said_in_full`), and a colour asked for from
+  outside. It does not hang on `scene`, which a request from outside can lose on its way. Rust settles it before it is
+  stored and published (`inherit_painted`), so the file and the snapshot say what is painted or nothing at all, never
+  `{}`, and whoever paints nothing has the file they had, byte for byte.
+- *Two values of a drag that become one* keep what the first said of it (`retuneCoalescer.ts`, `useSolidColorDraft.ts`):
+  the wheel and right after it the brightness is still a colour for all.
+- *It is read leniently and alike in both languages* (`painting.parity.json`): a broken stretch goes alone, what was
+  painted last wins, neighbours alike are one. At most 64 stretches, 32 on one light: a light that goes over is left out
+  whole, asked in the order of the keys, by code point, since UTF-16 sorts some of them another way.
+- *Which scene runs* counts the whole painting, lights that are gone too: with only those that are there, a scene would
+  be lit in the list by unplugging a strip. A white is compared by its temperature alone.
+- *An older build* plays the colour of all, and the first save of the mode it makes drops the running painting. Scenes
+  keep theirs, but for one it edits. No `schemaVersion` step: back here nothing has to be read another way.
+
 **A sender that does not name the output delay keeps it.** `ambilight.outputDelayMs` belongs to a
 late screen, not to a look, so a scene, a mode button and a brightness drag leave it out, while each
 of them replaces the whole Ambilight payload. Rust therefore fills a missing delay from the payload it

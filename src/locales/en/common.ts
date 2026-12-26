@@ -8,7 +8,7 @@ export default {
     shift: "Shift",
   },
   mode: {
-    title: "LED mode",
+    title: "Mode of the lights",
     options: {
       off: "Off",
       ambilight: "Ambilight",

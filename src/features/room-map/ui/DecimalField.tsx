@@ -1,4 +1,5 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
@@ -25,6 +26,8 @@ interface CommonProps {
   unit?: string;
   /** Makes the unit a button that changes it, named by `label`; a view choice, so a locked field keeps it. */
   unitSwitch?: { label: string; onPress: () => void };
+  /** A button at the end of the box, for what steps the value; off with the field. */
+  action?: { label: string; title?: string; icon: ReactNode; onPress: () => void };
   disabled?: boolean;
   describedBy?: string;
   id?: string;
@@ -80,6 +83,7 @@ export function DecimalField(props: DecimalFieldProps) {
     normalize,
     unit,
     unitSwitch,
+    action,
     disabled = false,
     describedBy,
     id,
@@ -110,6 +114,34 @@ export function DecimalField(props: DecimalFieldProps) {
     if (props.optional) props.onCommit(next, held);
     else if (next !== undefined) props.onCommit(next, held);
   };
+
+  const committed = useRef(commit);
+  committed.current = commit;
+  const ended = useRef(onScrubEnd);
+  ended.current = onScrubEnd;
+  // One step a frame: each is a whole room to its caller, and a mouse says it moved more often than it is drawn.
+  const pace = useRef<{ frame: number; next?: number }>({ frame: 0 });
+  const commitStep = (next: number) => {
+    const at = pace.current;
+    if (at.frame !== 0) {
+      at.next = next;
+      return;
+    }
+    committed.current(next, true);
+    at.frame = requestAnimationFrame(() => {
+      at.frame = 0;
+      const { next: waiting } = at;
+      at.next = undefined;
+      if (waiting !== undefined) commitStep(waiting);
+    });
+  };
+  const flushSteps = () => {
+    const at = pace.current;
+    cancelAnimationFrame(at.frame);
+    if (at.next !== undefined) committed.current(at.next, true);
+    pace.current = { frame: 0 };
+  };
+  useEffect(() => () => cancelAnimationFrame(pace.current.frame), []);
 
   // A small "no", played on the box that stays, as LED Setup's total does.
   const reject = () => {
@@ -179,16 +211,18 @@ export function DecimalField(props: DecimalFieldProps) {
     const steps = Math.round(dx / SCRUB_PX_PER_STEP);
     const raw = s.base + steps * step * (event.shiftKey ? 10 : 1);
     const folded = normalize ? normalize(raw) : raw;
-    commit(roundTo(clamp(folded, min, max), decimals), true);
+    commitStep(roundTo(clamp(folded, min, max), decimals));
   };
   const endScrub = () => {
     const s = scrub.current;
     if (!s) return;
+    // Drawn before it is said to be let go: a caller that holds the last step saves the one it knows of.
+    flushSync(flushSteps);
     scrub.current = null;
     setScrubbing(false);
     if (s.moved) {
       swallowClick.current = true;
-      onScrubEnd?.();
+      ended.current?.();
       return;
     }
     inputRef.current?.focus();
@@ -196,7 +230,7 @@ export function DecimalField(props: DecimalFieldProps) {
   };
 
   // A button may not sit inside a label; the box needs none of a label's own behaviour anyway.
-  const Box = unitSwitch ? "div" : "label";
+  const Box = unitSwitch || action ? "div" : "label";
   return (
     <Box
       ref={boxRef as React.Ref<HTMLLabelElement & HTMLDivElement>}
@@ -292,6 +326,20 @@ export function DecimalField(props: DecimalFieldProps) {
             {unit}
           </span>
         ))}
+      {action && (
+        <button
+          type="button"
+          className={styles.action}
+          aria-label={action.label}
+          title={action.title ?? action.label}
+          disabled={disabled}
+          // Its own press, not the start of a drag across the field.
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={action.onPress}
+        >
+          {action.icon}
+        </button>
+      )}
     </Box>
   );
 }
