@@ -17,16 +17,16 @@ import type {
 /** A command's answer: the value itself, or a function of the invoke args. A
  * function that throws (or returns a rejected promise) makes the command
  * reject, which is how a transport failure is simulated. */
-export type CommandFixture<K extends CommandName> =
+type CommandFixture<K extends CommandName> =
   | CommandResult<K>
   | ((...args: CommandArgsTuple<K>) => CommandResult<K> | Promise<CommandResult<K>>);
 
-export type CommandFixtures = { [K in CommandName]?: CommandFixture<K> };
+type CommandFixtures = { [K in CommandName]?: CommandFixture<K> };
 
 type RecordedInvoke = (command: CommandName, args?: unknown) => Promise<unknown>;
 
 /** A {@link CommandInvoker} that also records its calls. */
-export type MockCommandInvoker = CommandInvoker & Mock<RecordedInvoke>;
+type MockCommandInvoker = CommandInvoker & Mock<RecordedInvoke>;
 
 async function answer(fixtures: CommandFixtures, command: string, args: unknown[]): Promise<unknown> {
   if (!Object.prototype.hasOwnProperty.call(fixtures, command)) {

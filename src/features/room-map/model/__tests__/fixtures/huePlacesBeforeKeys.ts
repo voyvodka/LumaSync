@@ -44,7 +44,7 @@ export function mergeHueChannels(
 }
 
 // model/hueChannelSeeding.ts
-export function resolveChannelPlacement(
+function resolveChannelPlacement(
   ch: HueAreaChannelInfo,
   placements: readonly HueChannelPlacement[],
   zones: readonly HueZone[],

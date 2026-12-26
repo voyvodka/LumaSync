@@ -9,7 +9,12 @@ import { roomLights } from "../../src/features/room-view/ui/scene/environment";
 import { type FinishKind, finishMaterial } from "../../src/features/room-view/ui/scene/finishes";
 import * as looks from "../../src/features/room-view/ui/scene/lookRoom";
 import { mergeParts, type Part } from "../../src/features/room-view/ui/scene/parts";
-import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "../../src/shared/contracts/roomMap";
+import * as accents from "../../src/features/room-view/ui/scene/accents";
+import { furnitureParts } from "../../src/features/room-view/ui/scene/furniture";
+import { block } from "../../src/features/room-view/ui/scene/parts";
+import { classifyFurniture, type MonitorModel } from "../../src/features/room-view/model/furnitureModel";
+import { standsIn } from "../../src/features/room-view/model/screenHold";
+import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig, SCREEN_CURVES, SCREEN_STYLES_OF } from "../../src/shared/contracts/roomMap";
 import { kelvinToRgb } from "../../src/shared/lib/color";
 import { LAMP_ROOM_M, lampPlace, lampShape, partsOf, PICTURED, type Pictured, type Shape, shapeOf } from "./shape";
 
@@ -37,9 +42,9 @@ const materialOf = (kind: FinishKind) => {
   return made;
 };
 
-function modelOf(pictured: Pictured): Group {
+function modelOf(all: readonly Part[]): Group {
   const byFinish = new Map<FinishKind, Part[]>();
-  for (const part of partsOf(pictured)) byFinish.set(part.finish ?? "matte", [...(byFinish.get(part.finish ?? "matte") ?? []), part]);
+  for (const part of all) byFinish.set(part.finish ?? "matte", [...(byFinish.get(part.finish ?? "matte") ?? []), part]);
   const group = new Group();
   for (const [kind, parts] of byFinish) group.add(mergeParts(parts, materialOf(kind))!);
   group.rotation.y = Math.PI;
@@ -48,7 +53,11 @@ function modelOf(pictured: Pictured): Group {
 }
 
 function draw(pictured: Pictured): string {
-  const group = modelOf(pictured);
+  return drawParts(partsOf(pictured));
+}
+
+function drawParts(all: readonly Part[], yaw = YAW, rise = RISE): string {
+  const group = modelOf(all);
   const scene = new Scene();
   const { hemisphere, key, fill } = roomLights(4, 4, 2.6, true);
   key.position.set(1.4, 5.6, 3);
@@ -57,7 +66,7 @@ function draw(pictured: Pictured): string {
 
   const centre = new Box3().setFromObject(group).getCenter(new Vector3());
   const camera = new OrthographicCamera();
-  camera.position.set(Math.sin(YAW) * Math.cos(RISE), Math.sin(RISE), Math.cos(YAW) * Math.cos(RISE)).multiplyScalar(10).add(centre);
+  camera.position.set(Math.sin(yaw) * Math.cos(rise), Math.sin(rise), Math.cos(yaw) * Math.cos(rise)).multiplyScalar(10).add(centre);
   camera.lookAt(centre);
   camera.updateMatrixWorld();
   const seen = new Box3();
@@ -91,7 +100,7 @@ const WARM = (({ r, g, b }) => (r << 16) | (g << 8) | b)(kelvinToRgb(2700));
 const [ROUND, AT_LEAST_M] = [1.4, 0.24];
 
 /** Lit, in a room of its own that ends in the dark: the floor, the wall or the ceiling it belongs to is in the picture. */
-function drawLamp(family: LampFamily): string {
+function drawLamp(family: LampFamily, lying = false): string {
   const { width, depth, height } = LAMP_ROOM_M;
   const [up, off, facing] = lampPlace(family);
   const config: RoomMapConfig = {
@@ -100,7 +109,7 @@ function drawLamp(family: LampFamily): string {
     tvAnchor: undefined,
     furniture: [],
     surfaces: { floor: "walnut", walls: "charcoal" },
-    hueChannels: [{ channelIndex: 0, x: 0, y: 1 - (2 * off) / depth, z: (2 * up) / height - 1, zOrigin: "user", fixture: family, facing }],
+    hueChannels: [{ channelIndex: 0, x: 0, y: 1 - (2 * off) / depth, z: (2 * up) / height - 1, zOrigin: "user", fixture: family, facing, lying }],
   };
   const room = buildRoomScene(config, { shadows: true, lambert: false, looks });
   const overhead = up > 1.6;
@@ -148,7 +157,27 @@ interface Made {
   shapes: Record<string, Shape>;
 }
 /** By the folder each set is kept in. */
-export type MadePictures = Record<"modelPictures" | "lampPictures", Made>;
+export type MadePictures = Record<"modelPictures" | "lampPictures" | "stylePictures", Made>;
+
+/** A monitor or two over a piece of desk, seen from behind for what holds them and from above for how they are bent. */
+function drawScreens(patch: Partial<FurniturePlacement>, two: boolean, behind: boolean): string {
+  const at = (x: number, rotation: number, id: string): FurniturePlacement => ({ id, type: "other", variant: "monitor", x: x - 0.299, y: behind ? 1.32 : 1.3, width: 0.598, height: 0.2, rotation, ...patch });
+  const monitors = two ? [at(1.49, 172, "a"), at(2.11, 188, "b")] : [at(1.8, 180, "a")];
+  const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 3.6, depthMeters: 3.2, heightMeters: 2.5 }, tvAnchor: undefined, furniture: [{ id: "desk", type: "table", variant: "desk", x: 0.9, y: 1.18, width: 1.8, height: 0.75 }, ...monitors] };
+  const models = classifyFurniture(config);
+  const stands = standsIn(config, models);
+  const parts = monitors.flatMap((item) => {
+    const made = furnitureParts(item, { ...models.get(item.id)!, pole: stands.get(item.id) } as MonitorModel, accents);
+    for (const { geometry } of made) geometry.rotateY((-item.rotation! * Math.PI) / 180).translate(item.x + 0.299 - 1.8, 0, item.y + 0.1 - 1.555);
+    return made;
+  });
+  const top = block(two ? 1.3 : 0.72, 0.028, behind ? 0.42 : 0.5, 0, -0.028, behind ? -0.165 : -0.12, 0xb88d63, 0.004);
+  const all = [...parts, { ...top, finish: "wood" as const }];
+  // `drawParts` shows the front of what faces -z.
+  for (const { geometry } of all) geometry.rotateY(Math.PI);
+  return behind ? drawParts(all, Math.PI - 0.5, 0.3) : drawParts(all, 0.3, 1.05);
+}
+
 
 const made: MadePictures = {
   modelPictures: {
@@ -158,6 +187,14 @@ const made: MadePictures = {
   lampPictures: {
     pictures: Object.fromEntries(FIXTURE_ORDER.map((family) => [family, drawLamp(family)])),
     shapes: Object.fromEntries(FIXTURE_ORDER.map((family) => [family, lampShape(family)])),
+  },
+  stylePictures: {
+    pictures: {
+      ...Object.fromEntries(SCREEN_STYLES_OF.monitor.map((style) => [style, drawScreens({ screenStyle: style }, style.startsWith("two"), true)])),
+      barLying: drawLamp("playBar", true),
+      ...Object.fromEntries(Object.values(SCREEN_CURVES).map((curve) => [curve, drawScreens({ screenCurve: curve }, false, false)])),
+    },
+    shapes: {},
   },
 };
 await fetch("/made", { method: "POST", body: JSON.stringify(made) });

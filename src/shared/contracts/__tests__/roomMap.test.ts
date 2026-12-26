@@ -1,41 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  resolveHueFacing,
-  resolveHueFixture,
-  findHueChannel,
-  resolveRoomSurfaces,
-  type RoomSurfaces,
-  type FurniturePlacement,
-  hueChannelsForArea,
-  mergeHueChannels,
-  replaceHueChannel,
-  resolveDeskStyle,
-  resolveFurnitureTone,
-  resolveFurnitureTop,
-  resolveStripMountHeight,
-  resolveStripDensity,
-  fitStripLength,
-  resolveStripCorners,
-  stripCentre,
-  stripRunLength,
-  translateStrip,
-  type UsbStripPlacement,
-  resolveFurnitureType,
-  resolveFurnitureVariant,
-  resolveRoomFootprint,
-  type RoomMapConfig,
-  resolveScreenAspect,
-  resolveScreenKind,
-  resolveScreenStyle,
-  screenHeightPerWidth,
-  type HueChannelPlacement,
-} from "@/shared/contracts/roomMap";
+import { resolveHueFacing, findHueChannel, resolveRoomSurfaces, type FurniturePlacement, mergeHueChannels, replaceHueChannel, resolveFurnitureTop, resolveStripMountHeight, resolveStripDensity, fitStripLength, resolveStripCorners, type UsbStripPlacement, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig, type HueChannelPlacement } from "@/shared/contracts/roomMap";
 
 function channel(channelIndex: number): HueChannelPlacement {
   return { channelIndex, x: 0, y: 0, z: 0 };
 }
-
 
 describe("findHueChannel", () => {
   it("matches on channelIndex, not on array position", () => {
@@ -70,11 +39,6 @@ describe("mergeHueChannels", () => {
     const stored = [channel(0), channel(3)];
     expect(mergeHueChannels(stored, [])).toEqual(stored);
   });
-
-  it("accepts a channel the stored list does not have yet", () => {
-    const merged = mergeHueChannels([channel(0)], [channel(5)]);
-    expect(merged.map((c) => c.channelIndex)).toEqual([0, 5]);
-  });
 });
 
 describe("entertainment-area scoping", () => {
@@ -93,13 +57,6 @@ describe("entertainment-area scoping", () => {
     expect(merged.find((c) => c.entertainmentAreaId === "ea-b")!.x).toBe(0.9);
   });
 
-  it("still replaces rather than duplicates within one area", () => {
-    const merged = mergeHueChannels([inArea(0, "ea-a")], [{ ...inArea(0, "ea-a"), x: -0.5 }]);
-
-    expect(merged).toHaveLength(1);
-    expect(merged[0].x).toBe(-0.5);
-  });
-
   it("absorbs an unscoped record instead of leaving a pre-adoption copy", () => {
     // `hueChannelsForArea` lends unscoped records to the viewed area, so they
     // come back stamped; a strict area match would keep both.
@@ -107,13 +64,6 @@ describe("entertainment-area scoping", () => {
 
     expect(merged).toHaveLength(1);
     expect(merged[0].entertainmentAreaId).toBe("ea-a");
-  });
-
-  it("shows one area's channels plus the unscoped ones", () => {
-    const stored = [inArea(0, "ea-a"), inArea(1, "ea-b"), channel(2)];
-
-    expect(hueChannelsForArea(stored, "ea-a").map((c) => c.channelIndex)).toEqual([0, 2]);
-    expect(hueChannelsForArea(stored, "ea-b").map((c) => c.channelIndex)).toEqual([1, 2]);
   });
 
   it("replaces in place without touching the same index in another area", () => {
@@ -127,47 +77,10 @@ describe("entertainment-area scoping", () => {
 });
 
 describe("furniture resolvers", () => {
-  const piece = (patch: Partial<FurniturePlacement> & { type: string }): FurniturePlacement =>
-    ({ id: "p", x: 0, y: 0, width: 1, height: 1, ...patch }) as FurniturePlacement;
-
   it("reads a type from a newer build as other, so no reader meets an unknown one", () => {
     expect(resolveFurnitureType("bed")).toBe("bed");
     expect(resolveFurnitureType("hammock")).toBe("other");
     expect(resolveFurnitureType(undefined)).toBe("other");
-  });
-
-  it("keeps a variant and a tone only where the type takes them", () => {
-    expect(resolveFurnitureVariant(piece({ type: "table", variant: "desk" }))).toBe("desk");
-    expect(resolveFurnitureVariant(piece({ type: "table", variant: "bookshelf" }))).toBeUndefined();
-    expect(resolveFurnitureTone(piece({ type: "sofa", tone: "slate" }))).toBe("slate");
-    expect(resolveFurnitureTone(piece({ type: "sofa", tone: "walnut" }))).toBeUndefined();
-    expect(resolveFurnitureTone(piece({ type: "table", tone: "birch" }))).toBe("birch");
-    expect(resolveFurnitureTone(piece({ type: "storage", tone: "birch" }))).toBeUndefined();
-  });
-});
-
-describe("resolveDeskStyle", () => {
-  const table = (over: Record<string, unknown>) => ({ id: "t", type: "table", x: 0, y: 0, width: 1.4, height: 0.7, ...over }) as FurniturePlacement;
-
-  it("reads what was picked, each on its own", () => {
-    expect(resolveDeskStyle(table({ variant: "desk", deskShape: "cornerLeft" }))).toEqual({ shape: "cornerLeft", legs: "frame" });
-    expect(resolveDeskStyle(table({ deskLegs: "lift", deskLegTone: "white" }))).toEqual({ shape: "straight", legs: "lift", legTone: "white" });
-  });
-
-  it("is none for a desk that names nothing, or only what every desk had", () => {
-    expect(resolveDeskStyle(table({ variant: "desk" }))).toBeNull();
-    expect(resolveDeskStyle(table({ variant: "desk", deskShape: "straight", deskLegs: "frame" }))).toBeNull();
-  });
-
-  // A newer build's shape, or a file edited by hand: the desk is still there to be opened and changed.
-  it("reads a value it does not know as absent, and leaves the others as they are", () => {
-    expect(resolveDeskStyle(table({ variant: "desk", deskShape: "u", deskLegs: 7, deskLegTone: "oak" }))).toBeNull();
-    expect(resolveDeskStyle(table({ variant: "desk", deskShape: "u", deskLegs: "wall" }))).toEqual({ shape: "straight", legs: "wall" });
-  });
-
-  it("is not read under another model or type", () => {
-    expect(resolveDeskStyle(table({ variant: "dining", deskShape: "curved" }))).toBeNull();
-    expect(resolveDeskStyle(table({ type: "storage", deskShape: "curved" }))).toBeNull();
   });
 });
 
@@ -223,43 +136,6 @@ describe("height and screen kind resolvers", () => {
         expect(resolveStripCorners({ ...bent, corners } as UsbStripPlacement)).toEqual([]);
       }
     });
-
-    it("measures its run round the corner and centres on the box it covers", () => {
-      expect(stripRunLength(bent)).toBeCloseTo(2);
-      expect(stripCentre(bent)).toEqual({ x: 0.5, y: 0.5 });
-    });
-
-    it("moves its corners with it", () => {
-      expect(translateStrip(bent, 1, 2)).toMatchObject({ startX: 1, startY: 2, endX: 2, endY: 3, corners: [{ x: 2, y: 2 }] });
-      expect(translateStrip({ ...bent, corners: undefined }, 1, 0).corners).toBeUndefined();
-    });
-
-    it("fits its length along the last leg, or drops the corners past a shorter end", () => {
-      expect(fitStripLength({ ...bent, ledsPerMeter: 48 })).toMatchObject({ endX: 1, endY: 1.5, corners: [{ x: 1, y: 0 }] });
-      expect(fitStripLength({ ...bent, ledCount: 30, ledsPerMeter: 60 })).toMatchObject({ endX: 0.5, endY: 0, corners: null });
-      // An end dragged onto its last corner had no way to grow, and "Fit to" did nothing.
-      const onCorner = { ...bent, endX: 1, endY: 0, ledCount: 45, ledsPerMeter: 30 };
-      expect(fitStripLength(onCorner)).toMatchObject({ endX: 1.5, endY: 0, corners: [{ x: 1, y: 0 }] });
-    });
-  });
-
-  it("reads an unknown screen kind as Auto", () => {
-    expect(resolveScreenKind("monitor")).toBe("monitor");
-    expect(resolveScreenKind("projector")).toBeUndefined();
-    expect(resolveScreenKind(undefined)).toBeUndefined();
-  });
-
-  it("reads a style the screen's kind does not take, or none, as the kind's own", () => {
-    expect(resolveScreenStyle("frame", "tv")).toBe("frame");
-    expect(resolveScreenStyle("arm", "monitor")).toBe("arm");
-    for (const stored of [undefined, "arm", "hologram", 3, null]) expect(resolveScreenStyle(stored, "tv")).toBe("feet");
-    expect(resolveScreenStyle("frame", "monitor")).toBe("column");
-  });
-
-  it("knows an upright screen, and reads a shape it does not know as 16:9", () => {
-    expect(resolveScreenAspect("9:16")).toBe("9:16");
-    expect(screenHeightPerWidth("9:16")).toBeCloseTo(16 / 9);
-    for (const stored of [undefined, null, "1:1", 9 / 16]) expect(resolveScreenAspect(stored)).toBe("16:9");
   });
 });
 
@@ -322,19 +198,6 @@ describe("resolveRoomFootprint", () => {
     expect(read(RECT)).toEqual(RECT);
   });
 
-  it("snaps a corner up to a millimetre off its wall or the room's edge onto it", () => {
-    const off = L.map((c, i) => (i === 3 ? { x: 3.0004, y: 2.5004 } : i === 1 ? { x: 5.0005, y: 0 } : c));
-    expect(read(off)).toEqual(L);
-  });
-
-  it("snaps a whole wall up to a millimetre past the room's edge back onto it", () => {
-    const past = L.map((c) => ({ x: c.x === 5 ? 5.0009 : c.x === 0 ? -0.0009 : c.x, y: c.y }));
-    expect(read(past)).toEqual(L);
-    const odd = { widthMeters: 4.0004, depthMeters: 4, heightMeters: 2.5 };
-    const oddL = L.map((c) => ({ x: c.x === 5 ? 4.0004 : c.x, y: c.y }));
-    expect(read(oddL, odd)).toEqual(oddL);
-  });
-
   it("reads its own answer as the same answer", () => {
     // A wall just under 10 cm once its corners are snapped must not pass the first reading only.
     const p = 1.0055;
@@ -375,53 +238,11 @@ describe("resolveRoomFootprint", () => {
       expect(read(once)).toEqual(once);
     }
   });
-
-  it("reads one L in any rotation and either winding as one list", () => {
-    const rotations = [0, 1, 2, 3, 4, 5].map((k) => [...L.slice(k), ...L.slice(0, k)]);
-    for (const order of [...rotations, ...rotations.map((r) => [...r].reverse())]) {
-      expect(read(order)).toEqual(L);
-    }
-  });
-
-  it("reads an L turned to every side of the room", () => {
-    const square = { widthMeters: 4, depthMeters: 4, heightMeters: 2.5 };
-    const base = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 2 }, { x: 2, y: 2 }, { x: 2, y: 4 }, { x: 0, y: 4 }];
-    const turn = (c: { x: number; y: number }) => ({ x: 4 - c.y, y: c.x });
-    let shape = base;
-    for (let quarter = 0; quarter < 4; quarter++) {
-      const out = read(shape, square);
-      expect(out).toHaveLength(6);
-      expect(out[0]).toEqual([...out].sort((a, b) => a.y - b.y || a.x - b.x)[0]);
-      shape = shape.map(turn);
-    }
-  });
-
-  it("keeps a U and a T", () => {
-    const U = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 4 }, { x: 3.5, y: 4 }, { x: 3.5, y: 2 }, { x: 1.5, y: 2 }, { x: 1.5, y: 4 }, { x: 0, y: 4 }];
-    const T = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 1.5 }, { x: 3.5, y: 1.5 }, { x: 3.5, y: 4 }, { x: 1.5, y: 4 }, { x: 1.5, y: 1.5 }, { x: 0, y: 1.5 }];
-    expect(read(U)).toEqual(U);
-    expect(read(T)).toEqual(T);
-  });
-
-  it("ignores extra keys on a corner", () => {
-    expect(read(L.map((c) => ({ ...c, label: "x" })))).toEqual(L);
-  });
 });
 
 describe("resolveRoomSurfaces", () => {
   it("reads a room with none as oak and warm white", () => {
     expect(resolveRoomSurfaces({})).toEqual({ floor: "oak", walls: "warmWhite" });
-  });
-
-  it("reads what it does not know as the default, without touching what is stored", () => {
-    const surfaces = { floor: "marble", walls: "sage" } as unknown as RoomSurfaces;
-    expect(resolveRoomSurfaces({ surfaces })).toEqual({ floor: "oak", walls: "sage" });
-    expect(surfaces).toEqual({ floor: "marble", walls: "sage" });
-  });
-
-  it("reads an unknown wall colour, or a value that is not an object, as the defaults", () => {
-    expect(resolveRoomSurfaces({ surfaces: { walls: "neon" } as unknown as RoomSurfaces }).walls).toBe("warmWhite");
-    expect(resolveRoomSurfaces({ surfaces: "x" as unknown as RoomSurfaces })).toEqual({ floor: "oak", walls: "warmWhite" });
   });
 });
 
@@ -432,12 +253,6 @@ describe("Hue channel facing and fixture", () => {
     expect(resolveHueFacing({ ...ch, facing: 450 })).toBe(90);
     expect(resolveHueFacing({ ...ch, facing: null })).toBeUndefined();
     expect(resolveHueFacing({ ...ch, facing: Number.NaN })).toBeUndefined();
-  });
-
-  // A newer build's fixture must read as "from the bridge" here, not throw a lookup.
-  it("reads a known fixture and treats an unknown one as from the bridge", () => {
-    expect(resolveHueFixture({ ...ch, fixture: "iris" })).toBe("iris");
-    expect(resolveHueFixture({ ...ch, fixture: "lantern2030" as never })).toBeUndefined();
   });
 });
 

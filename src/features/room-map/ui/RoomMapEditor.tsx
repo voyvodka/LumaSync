@@ -6,6 +6,7 @@ import { shortPortName } from "@/features/device/model/deviceRail";
 import { placementStrip } from "@/features/strips/model/placementStrip";
 import { usePreference } from "@/features/persistence/preferences";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { outlineCorners } from "@/features/room-view/model/roomOutline";
 import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { screenHold } from "@/features/room-view/model/screenHold";
@@ -476,6 +477,7 @@ export function RoomMapEditor({
     handleAddMonitor,
     handleFollowMonitor,
     handleAddWallItem,
+    handleAddHouseLamp,
     handleAddUsb,
     deleteById,
     handleDelete,
@@ -992,6 +994,7 @@ export function RoomMapEditor({
       say({ text: t("roomMap:notice.followsMonitor"), action: onOpenLedSetup && { label: t("roomMap:inspector.usbLedSetup"), onPress: () => onOpenLedSetup(strip) } });
     },
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
+    onUpdateStands: (patch) => apply(patch),
     onUpdateDesk: (id, patch, beside) => apply((cfg) => deskEdited(cfg, id, patch, beside)),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count, density or pole goes from the strip as the scrub found it: run out to the wall
@@ -1386,6 +1389,7 @@ export function RoomMapEditor({
             onAddPieces: handleAddPieces,
             onAddMonitor: handleAddMonitor,
             onAddWallItem: handleAddWallItem,
+            onAddHouseLamp: handleAddHouseLamp,
             onAddTv: handleAddTv,
             onAddScreen: handleAddScreen,
             onSelectTv: handleTvSelect,
@@ -1429,6 +1433,7 @@ export function RoomMapEditor({
             // Spread over what is stored, so a value from a newer build survives a pick of the other.
             surfaces: {
               value: config.surfaces,
+              walls: outlineCorners(config.dimensions.widthMeters, config.dimensions.depthMeters, resolveRoomFootprint(config)),
               onChange: (patch) =>
                 apply(
                   (cfg) => ({

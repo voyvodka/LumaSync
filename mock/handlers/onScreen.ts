@@ -50,11 +50,6 @@ function letGo(): void {
   feed = null;
 }
 
-export function resetOnScreen(): void {
-  letGo();
-  session = CLOSED;
-}
-
 /** Done, and whatever takes the lights from it: a mode, an output, a test, LED Setup. */
 export function endOnScreen(endedBy: OnScreenEnd = "modeChosen"): void {
   if (session.state === "closed") return;

@@ -6,6 +6,7 @@ import { usePreference } from "@/features/persistence/preferences";
 import { outputAvailability } from "@/features/mode/model/outputAvailability";
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
 import { useIsOnScreen } from "@/features/light-area/state/onScreenStore";
+import { LampsOnScreenRow } from "@/features/light-area/ui/LampsOnScreenRow";
 import { useMissingHueArea } from "@/features/hue/state/missingHueArea";
 import { roomAwareStatus } from "@/features/room-map/model/roomAware";
 import { Scenes } from "@/features/scenes/ui/Scenes";
@@ -102,6 +103,7 @@ export function LightsPage({
   // A choice in flight is not a lock: the strip and scenes ignore presses then, without dimming.
   const nonOffLocked = availability !== "ready";
   const fix = availability === "none" ? lightToFix(lights) : null;
+  const hue = lights.find((light) => light.kind === "hue" && light.unfinished === null);
   const missingArea = useMissingHueArea();
   const normalized = normalizeLightingModeConfig(mode);
   const kind = normalized.kind;
@@ -165,6 +167,7 @@ export function LightsPage({
             missingArea={missingArea}
             noneIsOn={availability === "off"}
             ownColours={onOpenRoom && { countOf: (painted) => paintedCount(painted, lights, areaLamps), onOpen: onOpenRoom }}
+            lampsOnScreen={hue && !isWithoutArea(hue) ? <LampsOnScreenRow hue={hue} disabled={nonOffLocked} /> : null}
             trouble={
               fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
             }

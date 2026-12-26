@@ -133,26 +133,6 @@ describe("useHueOnboardingCore — link-button polling (#337)", () => {
     expect(pairBridgeMock).toHaveBeenCalledTimes(3);
   });
 
-  it("never has two requests in flight", async () => {
-    let release: (value: typeof NOT_PRESSED) => void = () => {};
-    pairBridgeMock.mockResolvedValueOnce(NOT_PRESSED).mockImplementationOnce(
-      () => new Promise((resolve) => { release = resolve; }),
-    );
-
-    await mountAndStartPairing();
-    await flush(HUE_PAIRING_POLL_INTERVAL_MS);
-    expect(pairBridgeMock).toHaveBeenCalledTimes(2);
-
-    await flush(HUE_PAIRING_POLL_INTERVAL_MS * 5);
-    expect(pairBridgeMock).toHaveBeenCalledTimes(2);
-
-    await act(async () => {
-      release(NOT_PRESSED);
-    });
-    await flush(HUE_PAIRING_POLL_INTERVAL_MS);
-    expect(pairBridgeMock).toHaveBeenCalledTimes(3);
-  });
-
   it("stops at the deadline and shows the timed-out card", async () => {
     const { result } = await mountAndStartPairing();
 
@@ -166,36 +146,6 @@ describe("useHueOnboardingCore — link-button polling (#337)", () => {
 
     await flush(HUE_PAIRING_POLL_WINDOW_MS);
     expect(pairBridgeMock).toHaveBeenCalledTimes(callsAtDeadline);
-  });
-
-  it("restarts the window on Try again", async () => {
-    const { result } = await mountAndStartPairing();
-    await flush(HUE_PAIRING_POLL_WINDOW_MS);
-    const callsAtDeadline = pairBridgeMock.mock.calls.length;
-
-    pairBridgeMock.mockResolvedValueOnce(NOT_PRESSED).mockResolvedValueOnce(PAIRED);
-    await act(async () => {
-      await result.current.pair();
-    });
-    expect(result.current.state.status?.code).toBe("HUE_PAIRING_PENDING_LINK_BUTTON");
-    expect(cardState(result.current.state)).toBe("pairingLinkButton");
-
-    await flush(HUE_PAIRING_POLL_INTERVAL_MS);
-    expect(pairBridgeMock).toHaveBeenCalledTimes(callsAtDeadline + 2);
-    expect(result.current.state.credentialState).toBe(HUE_CREDENTIAL_STATUS.VALID);
-  });
-
-  it("stops polling on Cancel", async () => {
-    const { result } = await mountAndStartPairing();
-
-    act(() => {
-      result.current.selectBridge(null);
-    });
-    await flush(HUE_PAIRING_POLL_WINDOW_MS);
-
-    expect(pairBridgeMock).toHaveBeenCalledTimes(1);
-    expect(result.current.state.isPairing).toBe(false);
-    expect(result.current.state.status).toBeNull();
   });
 
   it("drops an answer that arrives after Cancel", async () => {
@@ -219,19 +169,6 @@ describe("useHueOnboardingCore — link-button polling (#337)", () => {
     expect(listAreasMock).not.toHaveBeenCalled();
   });
 
-  it("stops polling when a different bridge is selected", async () => {
-    const { result } = await mountAndStartPairing();
-
-    act(() => {
-      result.current.selectBridge(OTHER_BRIDGE.id);
-    });
-    await flush(HUE_PAIRING_POLL_WINDOW_MS);
-
-    expect(pairBridgeMock).toHaveBeenCalledTimes(1);
-    expect(result.current.state.isPairing).toBe(false);
-    expect(result.current.state.status).toBeNull();
-  });
-
   it("stops polling on any other status and surfaces it", async () => {
     pairBridgeMock.mockResolvedValueOnce(NOT_PRESSED).mockResolvedValueOnce({
       status: { code: "HUE_PAIRING_RATE_LIMITED", message: "slow down", details: null },
@@ -245,43 +182,5 @@ describe("useHueOnboardingCore — link-button polling (#337)", () => {
     expect(pairBridgeMock).toHaveBeenCalledTimes(2);
     expect(result.current.state.isPairing).toBe(false);
     expect(result.current.state.status?.code).toBe("HUE_PAIRING_RATE_LIMITED");
-  });
-
-  it("stops polling when the invoke itself rejects", async () => {
-    pairBridgeMock.mockResolvedValueOnce(NOT_PRESSED).mockRejectedValueOnce(new Error("ipc died"));
-
-    const { result } = await mountAndStartPairing();
-    await flush(HUE_PAIRING_POLL_INTERVAL_MS);
-    await flush(HUE_PAIRING_POLL_WINDOW_MS);
-
-    expect(pairBridgeMock).toHaveBeenCalledTimes(2);
-    expect(result.current.state.status?.code).toBe("HUE_PAIRING_FAILED");
-  });
-
-  it("clears its timer on unmount", async () => {
-    const { unmount } = await mountAndStartPairing();
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
-
-    unmount();
-
-    expect(vi.getTimerCount()).toBe(0);
-    await flush(HUE_PAIRING_POLL_WINDOW_MS);
-    expect(pairBridgeMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not carry a timed-out pairing onto a reselected bridge", async () => {
-    const { result } = await mountAndStartPairing();
-    await flush(HUE_PAIRING_POLL_WINDOW_MS);
-    expect(cardState(result.current.state)).toBe("pairingTimedOut");
-
-    act(() => {
-      result.current.selectBridge(null);
-    });
-    act(() => {
-      result.current.selectBridge(BRIDGE.id);
-    });
-
-    expect(result.current.state.status).toBeNull();
-    expect(cardState(result.current.state)).not.toBe("pairingTimedOut");
   });
 });

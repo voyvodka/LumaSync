@@ -1,8 +1,11 @@
 import { type HueChannelPlacement, type RoomCorner, type RoomDimensions, type RoomMapConfig, resolveRoomFootprint, translateStrip } from "@/shared/contracts/roomMap";
 
+import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
+
 import { isOutsideRoom } from "./hueChannelPosition";
 import { inLamps, segmentsOf, segmentSpots, withSegments } from "./hueLamps";
 import { lightInside } from "./innerStop";
+import { underCeiling } from "./lightSeat";
 import { clearedWalls } from "./makeWay";
 import { moveStructures } from "./movedStructures";
 import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
@@ -116,6 +119,16 @@ export function resizeRoom(config: RoomMapConfig, d: RoomDimensions, pxPerMeter:
     ...sizedContents(config, { dimensions: d, footprint }),
     imageLayers: dx === 0 && dy === 0 ? config.imageLayers : config.imageLayers.map((l) => ({ ...l, offsetX: l.offsetX + dx, offsetY: l.offsetY + dy })),
   };
+  if (d.heightMeters !== config.dimensions.heightMeters) {
+    const models = classifyFurniture(config);
+    const kept = (lights: readonly HueChannelPlacement[], from: readonly HueChannelPlacement[]) =>
+      lights.map((light, i) => {
+        const to = underCeiling(from[i]!, config, d.heightMeters, models);
+        return to === from[i] ? light : { ...light, z: to.z, zOrigin: to.zOrigin };
+      });
+    patch.hueChannels = kept(patch.hueChannels ?? config.hueChannels, config.hueChannels);
+    if (config.hueLightsAside) patch.hueLightsAside = kept(patch.hueLightsAside ?? config.hueLightsAside, config.hueLightsAside);
+  }
   if (footprint !== config.footprint) patch.footprint = footprint;
   if (patch.structures) patch.structures = clearedWalls(config, { ...config, ...patch });
   return patch;

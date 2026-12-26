@@ -6,7 +6,7 @@ import type { TFunction } from "i18next";
 import type { FurnitureType, FurnitureVariant, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 
 import { decorLightNames } from "../../model/decorLight";
-import type { NewPiece } from "../../model/furnitureKinds";
+import { isRaisedPiece, type NewPiece } from "../../model/furnitureKinds";
 import { furnitureName } from "../../model/furnitureName";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../../model/hueChannelPosition";
 import type { LibraryDrop } from "../../model/libraryDrop";
@@ -57,6 +57,7 @@ export interface DockAdd {
   onAddPieces: (pieces: readonly NewPiece[]) => void;
   onAddMonitor: (placed: PlacedMonitor | null) => void;
   onAddWallItem: (item: NewWallItem | null) => void;
+  onAddHouseLamp?: () => void;
   onAddTv: () => void;
   onAddScreen: (placed: PlacedScreen) => void;
   onSelectTv: () => void;
@@ -127,6 +128,7 @@ function describe(target: CardTarget, config: RoomMapConfig, names: LightNames, 
 
 /** What hangs or is hung at a height of its own, raised and lowered where it is. */
 const RAISED = new Set<CardTarget["kind"]>(["hueChannel", "decor", "tv", "picture"]);
+const isRaised = (target: CardTarget) => RAISED.has(target.kind) || (target.kind === "furniture" && isRaisedPiece(target.item));
 
 /** The piece it stands over, for the stick from straight above; none under a picture or a zone. */
 function pieceBelow(target: CardTarget, config: RoomMapConfig, t: TFunction): { name: string; at: number } | null {
@@ -298,7 +300,7 @@ export function RoomDock(props: RoomDockProps) {
   }, [key, locked, t]);
 
   const [besideSlot, setBesideSlot] = useState<HTMLElement | null>(null);
-  const raised = group !== null || target.kind === "empty" ? null : target.kind === "hueZone" ? `zone-${target.zone.id}` : RAISED.has(target.kind) ? selectedId : null;
+  const raised = group !== null || target.kind === "empty" ? null : target.kind === "hueZone" ? `zone-${target.zone.id}` : isRaised(target) ? selectedId : null;
   const below = useMemo(() => (raised === null || target.kind === "empty" || !followSpot ? null : pieceBelow(target, config, t)), [raised, target, config, t, followSpot]);
   const close = () => {
     props.onPopSelection();
@@ -443,6 +445,7 @@ export function RoomDock(props: RoomDockProps) {
             onAddMonitor={(placed, event) => fromDock(event, () => add.onAddMonitor(placed), placed === null)}
             onFollowMonitor={(id, event) => fromDock(event, () => props.actions.onFollowMonitor(id))}
             onAddWallItem={(item, event) => fromDock(event, () => add.onAddWallItem(item), item === null)}
+            onAddHouseLamp={add.onAddHouseLamp && ((event) => fromDock(event, add.onAddHouseLamp!))}
             onAddFurniture={(type, event, variant) => fromDock(event, () => add.onAddFurniture(type, undefined, variant))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
             onAddScreen={(placed, event) => fromDock(event, () => add.onAddScreen(placed))}

@@ -39,7 +39,7 @@ import { RoomNotice } from "../RoomNotice";
 import { HoverChip } from "./HoverChip";
 import { createRoomSight } from "./roomSight";
 import { RoomViewDock } from "./RoomViewDock";
-import { useLightControls } from "./useLightControls";
+import { onScreenPress, useLightControls } from "./useLightControls";
 import { useLightPaint } from "./useLightPaint";
 
 // Read as its button is reached: most visits only look at the room.
@@ -128,6 +128,8 @@ export function ViewStage({
   // Marked together, and nothing here carries them.
   const together = useMemo(() => (inRoom.length > 1 ? new Map(inRoom.map((id) => [id, false])) : null), [inRoom]);
   const setOnScreen = useLampOnScreen({ areaId: hueAreaId, areaChannels: hue.areaChannels, placed: doc.visibleHueChannels, families: lamps.families, names });
+  const firstLamp = hue.areaChannels[0]?.channelId;
+  const onScreenOfAll = setOnScreen && firstLamp !== undefined ? onScreenPress(hueNow, t, () => setOnScreen(firstLamp)) : null;
   const controlsOf = useLightControls({ identify, blink, canIdentify: hueBridgeConfigured && hueBridgeIp !== null, setOnScreen, channels: doc.visibleHueChannels });
   // A house light is picked in the room alone: the list has what LumaSync drives.
   const house = picked.length === 0 ? (lights.find((light) => light.id === viewSelectedId) ?? null) : null;
@@ -265,6 +267,7 @@ export function ViewStage({
             isAll={picked.length === 0 && house === null}
             colour={colour}
             controlsOf={controlsOf}
+            onScreenOfAll={onScreenOfAll}
             paints={paints}
             onPick={pickOne}
             onPickAll={(ids) => {

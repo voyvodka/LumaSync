@@ -80,7 +80,7 @@ function placedAs(channel: HueChannelPlacement, placed: HueChannelPlacement): Hu
     ...(channel.channelId != null ? {} : { channelId: placed.channelId }),
     ...(channel.lightKey || !placed.lightKey ? {} : { lightKey: placed.lightKey }),
   };
-  for (const key of ["zOrigin", "label", "locked", "zoneId", "zoneRelativePosition", "facing", "fixture", "lookAt"] as const) {
+  for (const key of ["zOrigin", "label", "locked", "zoneId", "zoneRelativePosition", "facing", "lying", "fixture", "lookAt"] as const) {
     if (placed[key] === undefined) delete next[key];
     else (next as unknown as Record<string, unknown>)[key] = placed[key];
   }

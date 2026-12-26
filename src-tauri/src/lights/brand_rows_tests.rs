@@ -39,7 +39,7 @@ fn listed(state: &Map<String, Value>) -> Vec<String> {
         .collect()
 }
 
-/// The dev mock reads the same cases (`mock/__tests__/brandRows.test.ts`).
+/// The dev mock reads the same cases.
 #[test]
 fn a_list_of_a_later_build_is_read_and_written_as_the_fixture_says() {
     for case in cases() {

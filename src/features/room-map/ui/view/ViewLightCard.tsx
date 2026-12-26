@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
-import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconHouseLight, IconLed } from "@/shared/ui/icons";
 
 import type { LightNames } from "../../model/lightNames";
@@ -107,7 +106,7 @@ export function ViewLightCard({ light, now, level, controls, controlsAreBeside, 
         </p>
       )}
       <div className={parts.tail}>
-        {onScreen && <IconButton className={parts.icon} label={t("hue:look.setWhere")} icon={<IconOnScreen />} disabled={onScreen.blocked} onClick={onScreen.onPress} data-testid="view-card-on-screen" />}
+        {onScreen && <MainButton main={{ label: t("hue:look.set"), icon: <IconOnScreen />, disabled: onScreen.blocked !== null, title: onScreen.blocked ?? t("hue:look.setWhere"), testId: "view-card-on-screen", onPress: onScreen.onPress }} />}
         {first && <MainButton main={first} />}
         {onPlace && <MainButton main={{ label: t("roomMap:view.list.place"), testId: "view-card-place", onPress: onPlace }} />}
         {onEdit && <MainButton main={{ label: t("roomMap:view.edit"), testId: "view-card-edit", onPress: onEdit }} />}

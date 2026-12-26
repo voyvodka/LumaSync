@@ -4,8 +4,7 @@
 //! in-memory shell state, then reads what the hardware saw (one ordered event
 //! log), what was published, and what was saved.
 //!
-//! Most scenarios port a case of the frontend orchestrator's suite
-//! (`useLightingModeOrchestrator.test.ts`); the name says the behaviour, the
+//! Most scenarios port a case of the frontend orchestrator's suite of that time; the name says the behaviour, the
 //! comment above it names the case it came from.
 
 use std::sync::atomic::{AtomicBool, Ordering};

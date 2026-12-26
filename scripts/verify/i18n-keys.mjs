@@ -70,6 +70,7 @@ const DYNAMIC_PREFIX_DOMAINS = {
   "roomMap:inspector.deskShape": { sources: ["roomMap.ts DESK_SHAPES"] },
   "roomMap:inspector.screenKind": { sources: ["roomMap.ts SCREEN_KINDS"] },
   "roomMap:inspector.screenStyle": { sources: ["roomMap.ts SCREEN_STYLES"] },
+  "roomMap:inspector.screenCurve": { sources: ["roomMap.ts SCREEN_CURVES"] },
   "roomMap:surfaces.floor": { sources: ["roomMap.ts FLOOR_FINISHES"] },
   "roomMap:surfaces.walls": { sources: ["roomMap.ts WALL_COLORS"] },
   "settings:nav.sections": { sources: ["shell.ts SECTION_IDS"] },

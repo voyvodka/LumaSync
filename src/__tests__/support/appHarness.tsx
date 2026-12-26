@@ -18,7 +18,6 @@ import {
 import { useLeaveGuardRegistrar, useNavigationActions, useNavigationState, type NavigationActions } from "@/features/shell/navigationStore";
 import { useHueShellStatus } from "@/features/hue/state/hueShellStatus";
 import { useLights } from "@/features/lights/state/lights";
-import { runtimeStatus } from "@/features/hue/__tests__/fakeHueHealth";
 import {
   DEVICE_COMMANDS,
   type DrivenOutputRef,
@@ -49,7 +48,7 @@ interface SavedState {
   hueAppKey?: string;
 }
 
-export const env = {
+const env = {
   // Controllable isConnected for hot-plug tests
   isConnected: true,
   activeWledIp: null as string | null,
@@ -88,17 +87,17 @@ export const env = {
   heldLeave: null as (() => void) | null,
 };
 
-export const loadShellStateMock = vi.fn();
+const loadShellStateMock = vi.fn();
 export const saveShellStateMock = vi.fn();
-export const initWindowLifecycleMock = vi.fn();
-export const resizeToModeMock = vi.fn();
-export const checkForUpdatesMock = vi.fn().mockResolvedValue(undefined);
-export const checkForUpdatesInBackgroundMock = vi.fn().mockResolvedValue("done");
+const initWindowLifecycleMock = vi.fn();
+const resizeToModeMock = vi.fn();
+const checkForUpdatesMock = vi.fn().mockResolvedValue(undefined);
+const checkForUpdatesInBackgroundMock = vi.fn().mockResolvedValue("done");
 // Mock invoke for Tauri commands (used in bootstrap for USB status check)
 export const invokeMock = vi.fn();
 export const applyOutputsMock = vi.fn();
 export const retuneLightingMock = vi.fn();
-export const getLightingRuntimeMock = vi.fn();
+const getLightingRuntimeMock = vi.fn();
 
 // ---------------------------------------------------------------------------
 // Module mocks
@@ -333,7 +332,7 @@ export const mockSettingsLayout = {
 /** Serial status is the only per-test variable; every other command keeps the
  * shape its contract declares. Overriding invokeMock wholesale used to discard
  * those shapes, so callers reading `.status.code` fell into their own catch. */
-export function installInvokeDispatch(serialConnected: boolean): void {
+function installInvokeDispatch(serialConnected: boolean): void {
   invokeMock.mockImplementation((command: string) => {
     switch (command) {
       case DEVICE_COMMANDS.GET_RUNTIME_TELEMETRY:
@@ -381,7 +380,7 @@ const DISPLAY: DisplayInfo = {
 
 let localOutputsRevision = 0;
 
-export const TEST_PORT = "/dev/cu.usbserial-test";
+const TEST_PORT = "/dev/cu.usbserial-test";
 
 /** The registry as `env` says it now: the strip, then any WLED device. */
 function localOutputsSnapshot(serialConnected: boolean): LocalOutputsSnapshot {
@@ -465,21 +464,6 @@ async function loadShellStateSettled(): Promise<void> {
   await Promise.allSettled(loadShellStateMock.mock.results.map(({ value }) => value as unknown));
 }
 
-/** Rust's event after a light changed. */
-export function syncLights(): void {
-  act(() => void env.lights?.ingest(lightsNow(...lightRows())));
-}
-
-/**
- * Reads the registry again, as Rust's event after a change would bring it. Imported late: the mock
- * factories import this module, and a static import of the store would wait on them.
- */
-export async function syncLocalOutputs(): Promise<void> {
-  const { localOutputs } = await import("@/features/device/state/localOutputsStore");
-  await localOutputs.refresh();
-  env.lights?.ingest(lightsNow(...lightRows()));
-}
-
 /** A fresh revision every time, whatever `overrides` carries over. */
 export function snapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): LightingRuntimeSnapshot {
   env.revision += 1;
@@ -552,21 +536,11 @@ export function nextApplyRuns(
 }
 
 export const choices = () => applyOutputsMock.mock.calls.map(([request]) => request as ApplyOutputsRequest);
-export const telemetryPolls = () =>
-  invokeMock.mock.calls.filter(([command]) => command === DEVICE_COMMANDS.GET_RUNTIME_TELEMETRY).length;
 export const hueState = () => screen.getByTestId("light-state-hue");
 export const bootDone = () =>
   waitFor(() => expect(choices().some((request) => request.origin === "boot")).toBe(true));
 
-/** Sets the mocked updater's state and re-renders its holder, as a progress event would. */
-export function setUpdaterState(next: typeof env.updaterState): void {
-  env.updaterState = next;
-  act(() => {
-    env.rerenderUpdater?.();
-  });
-}
-
-export const CALIBRATION = {
+const CALIBRATION = {
   templateId: "monitor-27-16-9",
   counts: { top: 10, right: 10, bottom: 10, left: 10 },
   bottomMissing: 0,
@@ -583,11 +557,6 @@ export const PAIRED = {
   hueClientKey: "AABBCCDD11223344",
   lastHueAreaId: "area-1",
 };
-
-/** The stream as the Hue health monitor reports it. */
-export const hueStream = (state: "Running" | "Reconnecting" | "Failed" | "Idle") => ({
-  stream: { active: state === "Running" || state === "Reconnecting", status: runtimeStatus(state) },
-});
 
 /** The shared beforeEach, after `vi.clearAllMocks()`. */
 export function resetAppHarness(): void {

@@ -130,8 +130,30 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             onChange: (next) => update(remodelFurniture(item, next === AUTO ? undefined : (next as FurnitureVariant), config)),
           },
         ];
+  // Told to be on the desk, or under it, and not where neither is a choice.
+  const fits = model?.kind === "computer" && classifyFurniture({ ...config, furniture: config.furniture.map((f) => (f.id === item.id ? { ...f, onTop: undefined } : f)) }).get(item.id);
+  const standFields: Field[] =
+    fits && fits.kind === "computer" && fits.under
+      ? [
+          {
+            key: "stands",
+            label: t("roomMap:inspector.computerStandsLabel"),
+            kind: "pick",
+            span: 3,
+            rank: 1,
+            value: item.onTop ? "on" : "under",
+            disabled: locked,
+            testId: "computer-stands",
+            options: [
+              { value: "under", label: t("roomMap:inspector.computerStands.under") },
+              { value: "on", label: t("roomMap:inspector.computerStands.on") },
+            ],
+            onChange: (next) => update({ onTop: next === "on" ? true : undefined }),
+          },
+        ]
+      : [];
   const topFields: Field[] =
-    type === "rug" || !model
+    type === "rug" || !model || model.kind === "laptop" || model.kind === "wallShelf"
       ? []
       : [
           {
@@ -170,10 +192,25 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
         : { text: furnitureOwnName(item) ? typeName : `${formatNumber(item.width, 2)} × ${formatNumber(item.height, 2)} m` },
     note: onFrame?.note,
     main: lock.main,
+    stick:
+      model?.kind === "wallShelf"
+        ? {
+            key: "height",
+            label: t("roomMap:inspector.heightLabel"),
+            kind: "height",
+            value: model.base,
+            min: LEAST_TYPED_M,
+            max: Math.max(config.dimensions.heightMeters - modelTop(model), LEAST_TYPED_M),
+            fallback: { inUse: resolveFurnitureTop(item) === undefined, onRestore: (held) => update({ topMeters: undefined }, held) },
+            disabled: locked,
+            onChange: (height, { held }) => update({ topMeters: Math.round(height * 1000) / 1000 }, held),
+          }
+        : undefined,
     // A desk's shape, legs and size are changed more often than its model and its angle, which leave the bar to
     // them; the height of one that lifts is what it was bought for, and its depth leaves the bar to that.
     quick: [
       ...(desk ? deskFields : modelFields),
+      ...standFields,
       ...(lifts ? topFields : []),
       {
         key: "tone",

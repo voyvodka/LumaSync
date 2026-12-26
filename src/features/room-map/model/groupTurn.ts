@@ -42,7 +42,7 @@ const middleOfBox = ({ x0, x1, y0, y1 }: Box): RoomCorner => ({ x: (x0 + x1) / 2
  */
 export function turnGroup(cfg: RoomMapConfig, picked: Members, members: Members, hueAreaId: string | null, degrees: number, base: RoomMapConfig = cfg): GroupMoved | null {
   const { widthMeters, depthMeters } = cfg.dimensions;
-  const { tv, furniture, strips, lights, decor } = moversIn(cfg, members, hueAreaId);
+  const { tv, furniture, strips, lights, decor } = moversIn(cfg, members, hueAreaId, base);
   const behind = tv ? backlightOf(base)?.strip.stripId : undefined;
   const lightAt = (channel: (typeof lights)[number]) => hueToPlanMetres(resolveHueChannelWorld(channel, cfg.zones), widthMeters, depthMeters);
   const poles = strips.filter((strip) => resolveStripWrap(strip));

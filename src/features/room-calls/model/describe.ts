@@ -131,7 +131,7 @@ function describePiece({ id, item }: ThingOf<"piece">, config: RoomMapConfig, mo
   const colour = kind.kind === "monitor" ? undefined : (resolveFurnitureTone(item) ?? (model && ownLook(item, model).tone));
   const [shape, legs] = model?.kind === "desk" ? [model.look?.shape ?? "straight", model.look?.legs ?? DESK_LEGS.FRAME] : model?.kind === "monitor" ? [model.aspect, model.style] : [];
   const legTone = legColoursOf(kind) && resolveDeskStyle(item)?.legTone;
-  const on = model && "on" in model ? calledBy(model.on) : undefined;
+  const on = model && "on" in model ? calledBy(model.on ?? null) : undefined;
   const under = model?.kind === "computer" ? calledBy(model.under) : undefined;
   return {
     id,

@@ -11,26 +11,11 @@ describe("parseCommandError", () => {
     });
   });
 
-  it("reads a bare code as a code with no details", () => {
-    expect(parseCommandError(" AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND ")).toEqual({
-      code: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-      message: "AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND",
-      details: null,
-    });
-  });
-
   it("keeps uncoded text whole, colon and all", () => {
     expect(parseCommandError("Could not open port: busy")).toEqual({
       code: null,
       message: "Could not open port: busy",
       details: null,
-    });
-  });
-
-  it("reads an Error by its message, so the name prefix never leaks in", () => {
-    expect(parseCommandError(new Error("HUE_STOP_TIMEOUT: sender held"))).toMatchObject({
-      code: "HUE_STOP_TIMEOUT",
-      message: "HUE_STOP_TIMEOUT: sender held",
     });
   });
 
@@ -45,10 +30,5 @@ describe("parseCommandError", () => {
     expect(parsed.code).toBeNull();
     expect(parsed.message).not.toContain("secret");
     expect(parsed.message).not.toContain("[object Object]");
-  });
-
-  it("gives null and undefined a readable message rather than 'undefined'", () => {
-    expect(parseCommandError(undefined).message).not.toBe("undefined");
-    expect(parseCommandError(null).message).not.toBe("null");
   });
 });

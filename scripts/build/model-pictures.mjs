@@ -4,8 +4,8 @@
 //   node scripts/build/model-pictures.mjs           draw them all in a browser of its own (Windows)
 //   node scripts/build/model-pictures.mjs --open    say the address instead, to open in any browser
 //
-// Beside them `made.json` says what each model was made of, which mock/__tests__/modelPictures.test.ts holds to the
-// models of now. docs/architecture/room-map.md, "The models are picked by their pictures".
+// Beside them `made.json` says what each model was made of, for a look at what changed.
+// docs/architecture/room-map.md, "The models are picked by their pictures".
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

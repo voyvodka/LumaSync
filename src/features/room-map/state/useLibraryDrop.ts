@@ -3,7 +3,7 @@ import { type RefObject, useMemo, useRef } from "react";
 import type { CardTarget } from "@/features/room-view/ui/RoomView3D";
 import type { FurnitureVariant, RoomCorner, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
 
-import { extraAt, type NewPiece, standsOnTop } from "../model/furnitureKinds";
+import { extraAt, type NewPiece, facesRoom } from "../model/furnitureKinds";
 import { type DropRect, dropRect, type LibraryCard, type LibraryDrop } from "../model/libraryDrop";
 import { furnitureTile } from "../model/paletteTiles";
 import { outsideOutline } from "../model/roomFootprint";
@@ -61,7 +61,7 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
         const valid = fits(rect);
         const tile = card.kind === "furniture" ? furnitureTile(card.type, card.variant) : null;
         latest.current.targetRef.current?.preview({
-          piece: { ...(card.kind === "furniture" && standsOnTop(card.variant) ? extraAt(card.variant, rect) : { type: tile?.type ?? "other", ...(tile?.piece.variant && { variant: tile.piece.variant }), x: rect.x, y: rect.y, width: rect.width, height: rect.depth, ...(rect.rotation !== undefined && { rotation: rect.rotation }) }), id: "library-drop" },
+          piece: { ...(card.kind === "furniture" && facesRoom(card.variant) ? extraAt(card.variant, rect) : { type: tile?.type ?? "other", ...(tile?.piece.variant && { variant: tile.piece.variant }), x: rect.x, y: rect.y, width: rect.width, height: rect.depth, ...(rect.rotation !== undefined && { rotation: rect.rotation }) }), id: "library-drop" },
           model: tile?.model ?? null,
           valid,
         });
@@ -78,7 +78,7 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
         const spot = { x: rect.x, y: rect.y };
         if (card.kind === "tv") latest.current.onAddTv(spot);
         else if (card.kind !== "furniture") latest.current.onAddTv(spot, card.kind);
-        else if (standsOnTop(card.variant)) latest.current.onAddPieces([extraAt(card.variant, rect)]);
+        else if (facesRoom(card.variant)) latest.current.onAddPieces([extraAt(card.variant, rect)]);
         else if (card.variant) latest.current.onAddFurniture(card.type, spot, card.variant);
         else latest.current.onAddFurniture(card.type, spot);
         latest.current.onLanded();

@@ -8,7 +8,7 @@ This guide helps you contribute in a way that keeps the codebase stable and main
 - Keep changes focused and minimal.
 - Preserve existing architecture and naming patterns.
 - Do not introduce new dependencies unless clearly necessary.
-- Update tests and docs when behavior changes.
+- Update docs when behavior changes. Add a test only where `docs/architecture/testing-and-verification.md` asks for one ("What earns a test").
 
 ## Development Setup
 

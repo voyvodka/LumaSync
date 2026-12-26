@@ -19,7 +19,8 @@ import { flatSpot } from "../../model/flatSpot";
 import { groupStep } from "../../model/groupMove";
 import { middleOf } from "../../model/carryLanding";
 import type { Aside } from "../../model/makeWay";
-import { furnitureObjectId, parseObjectId } from "../../model/objectId";
+import { lampsOn } from "../../model/lightSeat";
+import { furnitureObjectId, hueChannelObjectId, parseObjectId } from "../../model/objectId";
 import type { SnapGuide, SnapHold } from "../../model/snapGeometry";
 import { wheelGesture } from "../../model/wheelGesture";
 import type { ZoneMarks } from "../../model/zoneMarks";
@@ -164,7 +165,7 @@ export function FlatRoom(props: FlatRoomProps) {
     const id = p.id!;
     const movers = group?.has(id) ? new Set([...group].flatMap(([member, moves]) => (moves ? [member] : []))) : new Set([id]);
     const riders = ridersOf(config, movers, models);
-    const ids = new Set([...movers, ...riders]);
+    const ids = new Set([...movers, ...riders, ...lampsOn(config, new Set([...movers, ...riders]), models).map((lamp) => hueChannelObjectId(lamp.channelIndex))]);
     const raw = { dx: at.x - p.at.x, dy: at.y - p.at.y };
     const met = free || !snaps ? { ...raw, guides: [], hold: {} } : metOnTheWay(config, id, raw, { scale: view!.scale, grid: gridStep, hold: guide.current, own: ids });
     guide.current = met.hold;

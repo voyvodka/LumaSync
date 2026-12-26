@@ -803,18 +803,3 @@ export const lightingRuntimeHandlers = {
     });
   },
 } satisfies TypedHandlers;
-
-/** Test seam: the session selection is module state. */
-export function __resetMockLightingRuntime(): void {
-  selection = null;
-  heldOut = null;
-  usbHeldOut = null;
-  missing = [];
-  unasked = false;
-  lastOutcome = null;
-  testRun = 0;
-  runningTest = null;
-  shared = null;
-  sceneLevel = null;
-  restsAt = null;
-}

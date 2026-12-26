@@ -1,7 +1,8 @@
 // Where one more monitor fits on a desk: beside those that stand there, clear of what else does.
 import { coveredPieces, coveredRects } from "@/features/room-view/model/deskPlan";
 import { baseOf, classifyFurniture, drawnTop, type FurnitureModel, type MonitorModel } from "@/features/room-view/model/furnitureModel";
-import { MONITOR_SETBACK, screenHold } from "@/features/room-view/model/screenHold";
+import { MONITOR_SETBACK, screenHold, standsIn } from "@/features/room-view/model/screenHold";
+import { FOLLOWED } from "@/features/room-view/model/sharedStand";
 import { type FurniturePlacement, resolveFurnitureType, resolveRoomFootprint, resolveScreenRotation, type RoomCorner, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { MONITOR_SIZE, type NewPiece } from "./furnitureKinds";
@@ -146,7 +147,10 @@ export function monitorOn(config: RoomMapConfig, desk: FurniturePlacement): NewP
   const by = followed ?? (other && stoodAs(other.item));
   if (by) {
     const topMeters = followed ? levelWith(config, desk, models, followed.mount, tall) : other!.item.topMeters !== undefined ? mm(other!.model.mount + tall / 2) : undefined;
-    return fitted(config, desk, topMeters === undefined ? own : { ...own, topMeters }, SIDES.map((side) => beside(by, side, own.width)));
+    // The arm that is free on the stand it comes beside is for it.
+    const pole = standsIn(config, models).get(followed ? FOLLOWED : other!.item.id);
+    const screenStyle = pole?.other === null ? (followed ? config.tvAnchor!.screenStyle : other!.item.screenStyle) : undefined;
+    return fitted(config, desk, { ...own, ...(topMeters !== undefined && { topMeters }), ...(screenStyle && { screenStyle }) }, SIDES.map((side) => beside(by, side, own.width)));
   }
   const run = coveredRects(desk)[0]!;
   const a = radians(desk.rotation ?? 0);

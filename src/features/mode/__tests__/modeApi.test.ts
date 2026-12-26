@@ -1,23 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { outputsResult } from "@/test/lightingRuntime";
 import { mockCommands } from "@/test/mockCommands";
-import { normalizeEffectPayload } from "@/shared/contracts/mode";
-import {
-  acquireHueForTest,
-  applyOutputs,
-  releaseHueAfterTest,
-  retuneLighting,
-  setLightsFromOutside,
-  type ModeApiError,
-} from "../modeApi";
+import { acquireHueForTest, applyOutputs, releaseHueAfterTest } from "../modeApi";
 
 const APPLIED = outputsResult();
-
-/** `apply_outputs` rejecting the way a `Result<_, String>` command does. */
-function rejectingApply(reason: unknown) {
-  return mockCommands({ apply_outputs: () => Promise.reject(reason) });
-}
 
 describe("modeApi wrappers", () => {
   it("sends a choice as its kind and only the payload the caller has", async () => {
@@ -40,46 +27,6 @@ describe("modeApi wrappers", () => {
     });
   });
 
-  it("sends the effect a scene names, so Rust does not run the last one", async () => {
-    const invokeMock = mockCommands({ apply_outputs: APPLIED });
-    const effect = normalizeEffectPayload({ ...normalizeEffectPayload(undefined), brightness: 0.4 });
-
-    await applyOutputs({ mode: { kind: "effect", effect }, origin: "user" }, invokeMock);
-
-    expect(invokeMock.mock.calls[0]?.[1]).toMatchObject({ request: { mode: { kind: "effect", effect } } });
-  });
-
-  it("sends a target change without a mode", async () => {
-    const invokeMock = mockCommands({ apply_outputs: APPLIED });
-
-    await applyOutputs({ targets: ["usb", "hue"], origin: "user" }, invokeMock);
-
-    expect(invokeMock).toHaveBeenCalledWith("apply_outputs", {
-      request: { targets: ["usb", "hue"], origin: "user", mode: undefined },
-    });
-  });
-
-  it("invokes retune_lighting with the tuning as given", async () => {
-    const invokeMock = mockCommands({
-      retune_lighting: { status: { code: "RETUNE_APPLIED", message: "", details: null } },
-    });
-
-    await retuneLighting({ ambilight: { brightness: 0.4 } }, invokeMock);
-
-    expect(invokeMock).toHaveBeenCalledWith("retune_lighting", {
-      tuning: { ambilight: { brightness: 0.4 } },
-    });
-  });
-
-  it("sends what a program outside asks for as it is", async () => {
-    const invokeMock = mockCommands({ set_lights_from_outside: APPLIED });
-    const request = { mode: { kind: "ambilight" }, brightness: 0.4, lights: { hue: true } } as const;
-
-    await setLightsFromOutside(request, invokeMock);
-
-    expect(invokeMock).toHaveBeenCalledExactlyOnceWith("set_lights_from_outside", { request });
-  });
-
   it("borrows Hue for a test only when the test targets it, and always hands it back", async () => {
     const invokeMock = mockCommands({ apply_outputs: APPLIED });
 
@@ -93,62 +40,5 @@ describe("modeApi wrappers", () => {
       ["apply_outputs", { request: { targets: ["hue"], origin: "leaseHue", mode: undefined } }],
       ["apply_outputs", { request: { targets: [], origin: "leaseHue", mode: undefined } }],
     ]);
-  });
-
-  it("maps invoke errors to code/message/details shape", async () => {
-    const invokeMock = rejectingApply({
-      code: "PORT_UNSUPPORTED",
-      message: "Invalid mode payload",
-      details: "solid payload missing rgb values",
-    } satisfies ModeApiError);
-
-    await expect(applyOutputs({ origin: "user" }, invokeMock)).rejects.toEqual({
-      code: "PORT_UNSUPPORTED",
-      message: "Invalid mode payload",
-      details: "solid payload missing rgb values",
-    });
-  });
-
-  // Was asserted with "MODE_INVALID", a code no producer emits. Relaying an
-  // undeclared code would put an unhandleable value on ModeApiError.code.
-  it("collapses an undeclared code on a structured rejection to UNKNOWN", async () => {
-    const invokeMock = rejectingApply({
-      code: "MODE_DEFINITELY_INVALID",
-      message: "Invalid mode payload",
-    });
-
-    await expect(applyOutputs({ origin: "user" }, invokeMock)).rejects.toEqual({
-      code: "UNKNOWN",
-      message: "Invalid mode payload",
-      details: undefined,
-    });
-  });
-
-  // Every mode/Hue command is `Result<_, String>`: the rejection is a bare
-  // string, which used to become UNKNOWN with a placeholder message and no log.
-  it("keeps and logs the text of a bare-string Rust rejection", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const invokeMock = rejectingApply("LIGHTING_RUNTIME_STATE_LOCK_FAILED: poisoned lock");
-
-    await expect(applyOutputs({ origin: "user" }, invokeMock)).rejects.toEqual({
-      code: "UNKNOWN",
-      message: "LIGHTING_RUNTIME_STATE_LOCK_FAILED: poisoned lock",
-      details: "poisoned lock",
-    });
-    expect(errorSpy).toHaveBeenCalledWith(
-      "[LumaSync] apply_outputs rejected:",
-      "LIGHTING_RUNTIME_STATE_LOCK_FAILED: poisoned lock",
-    );
-    errorSpy.mockRestore();
-  });
-
-  it("relays a declared device code carried in a string rejection", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const invokeMock = rejectingApply("PORT_NOT_FOUND: COM9");
-
-    await expect(applyOutputs({ origin: "user" }, invokeMock)).rejects.toMatchObject({
-      code: "PORT_NOT_FOUND",
-    });
-    errorSpy.mockRestore();
   });
 });

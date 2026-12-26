@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconPlus, IconPower } from "@/shared/ui/icons";
@@ -52,6 +53,8 @@ interface ModeStageProps {
   noneIsOn?: boolean;
   /** For Solid, on the page the lights are on. */
   ownColours?: SolidStageProps["own"];
+  /** For Ambilight, there too. */
+  lampsOnScreen?: ReactNode;
 }
 
 /**
@@ -71,6 +74,7 @@ export function ModeStage({
   trouble,
   noneIsOn = false,
   ownColours,
+  lampsOnScreen,
 }: ModeStageProps) {
   const { t } = useTranslation();
   // A scene being made or edited is shaped with its settings, not its choice of effect.
@@ -94,6 +98,7 @@ export function ModeStage({
             dense={dense}
             ambilight={normalizeAmbilightPayload(mode.ambilight)}
             linkNote={linkNote}
+            lamps={lampsOnScreen}
             onChange={(ambilight) => onModeChange({ kind: LIGHTING_MODE_KIND.AMBILIGHT, ambilight })}
           />
         );

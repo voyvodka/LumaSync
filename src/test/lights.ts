@@ -65,15 +65,6 @@ export function hueRow(way: LightWay = "lit", patch: Partial<LightRow> = {}): Li
   return { ...EMPTY, id: "hue", brand: "hue", address: "10.0.0.2", afterOff: "turnOff", on: way !== "off", ...WAYS[way], ...patch };
 }
 
-/** A Govee on the network, as this build has it: seen, and not driven. */
-export function brandRow(way: LightWay = "notSupported", patch: Partial<LightRow> = {}): LightRow {
-  return { ...EMPTY, id: "bars", brand: "govee", address: "10.0.0.7", on: false, enabled: false, ...WAYS[way], ...patch };
-}
-
-export function stripLight(way?: LightWay, patch?: Partial<LightRow>): Light {
-  return lightsOf([stripRow(way, patch)])[0]!;
-}
-
 export function hueLight(way?: LightWay, patch?: Partial<LightRow>): Light {
   return lightsOf([hueRow(way, patch)])[0]!;
 }
