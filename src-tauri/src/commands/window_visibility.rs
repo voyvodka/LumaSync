@@ -311,6 +311,9 @@ pub(crate) fn let_page_rest<R: Runtime>(window: &WebviewWindow<R>) {
 /// Asks a page nobody sees for its memory once it has been hidden for a while. Of its own for a
 /// launch into the tray, whose window was never on screen to be hidden.
 pub(crate) fn rest_unless_shown<R: Runtime>(window: &WebviewWindow<R>) {
+    if window.label() == crate::MAIN_WINDOW_LABEL {
+        crate::lights::search::stop(window.app_handle());
+    }
     let Some(rest) = window.try_state::<PageRest>() else {
         return;
     };

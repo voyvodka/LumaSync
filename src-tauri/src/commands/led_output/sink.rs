@@ -27,7 +27,6 @@ pub struct SerialSink {
     bridge: LedOutputBridge,
     port_name: Option<String>,
     brightness: f32,
-    baud: u32,
     // Its plan is never built per frame. A running sink is handed a new correction as a plan
     // already built, and its colour order is patched in place.
     encoder: PacketEncoder,
@@ -61,7 +60,6 @@ impl SerialSink {
             bridge,
             port_name,
             brightness,
-            baud: wire.baud,
             encoder: PacketEncoder::new(
                 wire.profile,
                 wire.chip,
@@ -129,9 +127,7 @@ impl SerialSink {
 
 impl crate::commands::led_sink::LedSink for SerialSink {
     fn start(&mut self) -> Result<(), String> {
-        if let Some(port) = self.port_name.as_deref() {
-            self.bridge.set_speed(port, self.baud);
-        }
+        // Its port is told its speed and opened before the run (`usb_output::open_all`).
         Ok(())
     }
 

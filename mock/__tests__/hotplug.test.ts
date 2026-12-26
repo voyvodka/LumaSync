@@ -32,7 +32,9 @@ import { dispatch } from "../dispatch";
 import { followDisplays } from "../displayEvents";
 import { installLocalOutputsAnnouncer, localOutputsSnapshot } from "../localOutputs";
 
-import { savedSerialPort, savedWledSink } from "../../src/features/strips/model/stripSelectors";
+import { savedWledSink } from "../../src/features/strips/model/stripSelectors";
+import { savedPort } from "../stripLinks";
+import type { ShellState } from "../../src/shared/contracts/shell";
 import { __resetMockLightingRuntime } from "../handlers/lighting";
 import { patchShellStateAsRust } from "../handlers/shell";
 import { plugDisplay, rejectSerialPort, setSerialConnected, setWledBound, unplugDisplay } from "../hotplug";
@@ -91,7 +93,7 @@ describe("serial hot-plug", () => {
     setSerialConnected(PORT, true);
 
     expect(getWorld().serial.connectedPort).toBe(PORT);
-    expect(savedSerialPort(getWorld().shellState)).toBe(PORT);
+    expect(savedPort(getWorld().shellState as ShellState)).toBe(PORT);
     expect(serialEntry(localOutputsSnapshot())).toMatchObject({ portName: PORT, connected: true });
   });
 
@@ -107,7 +109,7 @@ describe("serial hot-plug", () => {
     setSerialConnected(PORT, false);
     // The launch reconnects the saved strip, so clearing
     // it on unplug would mean the strip is never re-found on the next launch.
-    expect(savedSerialPort(getWorld().shellState)).toBe(PORT);
+    expect(savedPort(getWorld().shellState as ShellState)).toBe(PORT);
   });
 });
 

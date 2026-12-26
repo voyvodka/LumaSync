@@ -7,6 +7,7 @@ use log::warn;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::saved::{self, address, Device, Hue, Saved, Strip};
+use super::search::Search;
 use super::standing::{of_hue, of_strip, Answered, HueFacts, Standing, StripFacts};
 use super::wire::{LightBrand, LightHardware, LightRow, LightState, LightsSnapshot, HUE_LIGHT_ID};
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
@@ -122,6 +123,8 @@ pub struct LightsState {
     held: Mutex<Held>,
     pace: Mutex<Pace>,
     lighting: Mutex<Lighting>,
+    /// Taken under `held`, and never the other way round.
+    pub(super) search: Mutex<Search>,
     /// Held from a count to its publish, so an older one is never published last.
     counting: Mutex<()>,
 }
@@ -164,7 +167,8 @@ pub fn count_lights<R: Runtime, T>(
         return publish(LightCounts::default());
     };
     let _counting = locked(&state.counting);
-    publish(LightCounts::of(&rows(app)))
+    let (saved, local) = strips_now(app);
+    publish(LightCounts::of(&rows(app, &saved, &local)))
 }
 
 /// What a light came to by itself, a strip that connected or a stream that dropped, moves the numbers too.
@@ -182,7 +186,7 @@ fn show_counts<R: Runtime>(app: &AppHandle<R>, counted: LightCounts) {
     });
 }
 
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -319,10 +323,22 @@ fn announce<R: Runtime>(app: &AppHandle<R>) {
 /// Reads the list again. Under the lock from the first read to the revision, or a slow look could put
 /// back what a later one had already seen change.
 fn look<R: Runtime>(app: &AppHandle<R>, held: &mut Held) {
-    let lights = rows(app);
-    if held.snapshot.lights != lights {
+    let (saved, local) = strips_now(app);
+    let lights = rows(app, &saved, &local);
+    let (found, search) = {
+        let state = app.state::<LightsState>();
+        let search = locked(&state.search);
+        (search.found(&saved, &local), search.state())
+    };
+    let now = LightsSnapshot {
+        revision: held.snapshot.revision,
+        lights,
+        found,
+        search,
+    };
+    if held.snapshot != now {
+        held.snapshot = now;
         held.snapshot.revision += 1;
-        held.snapshot.lights = lights;
     }
 }
 
@@ -348,7 +364,8 @@ pub async fn get_lights<R: Runtime>(app: AppHandle<R>) -> LightsSnapshot {
     snapshot(&app)
 }
 
-fn rows<R: Runtime>(app: &AppHandle<R>) -> Vec<LightRow> {
+/// What is saved and what is connected, which the rows and what is found are both read from.
+pub(super) fn strips_now<R: Runtime>(app: &AppHandle<R>) -> (Saved, LocalFacts) {
     let saved = app
         .try_state::<ShellStateStore>()
         .map(|store| store.with_state(|state| state.map(saved::read).unwrap_or_default()))
@@ -357,13 +374,17 @@ fn rows<R: Runtime>(app: &AppHandle<R>) -> Vec<LightRow> {
         .try_state::<LocalOutputRegistry>()
         .map(|registry| registry.facts())
         .unwrap_or_default();
+    (saved, local)
+}
+
+fn rows<R: Runtime>(app: &AppHandle<R>, saved: &Saved, local: &LocalFacts) -> Vec<LightRow> {
     let sends = app
         .try_state::<RuntimeTelemetryState>()
         .map(|telemetry| send_trouble(&telemetry.shared_snapshot()))
         .unwrap_or_default();
     let hue = saved.hue.is_some();
-    let hue = hue.then(|| hue_facts(app, &local, &sends));
-    rows_of(&saved, &local, &sends, hue.as_ref())
+    let hue = hue.then(|| hue_facts(app, local, &sends));
+    rows_of(saved, local, &sends, hue.as_ref())
 }
 
 /// The rows, in the order the strips are saved and Hue last: a light never moves for its state.

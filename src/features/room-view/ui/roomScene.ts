@@ -53,7 +53,7 @@ import { monitorAside } from "../model/monitorAside";
 import { OVER_SCREEN, WALL_OPENINGS_SHARE } from "../model/pictureDrawn";
 import { ridersOf } from "../model/riders";
 import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, type WallGap, wallGeometry } from "./scene/environment";
-import { baseOf, classifyFurniture, modelTop, placedSurfaceTop } from "../model/furnitureModel";
+import { baseOf, classifyFurniture, drawnTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { DUSK_AT, filmShare, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
 import { furnitureParts, groundShade } from "./scene/furniture";
@@ -320,10 +320,8 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       shadows.push(contactShadow(s.hw, s.hd, s.shade, place.clone().multiply(new Matrix4().makeTranslation(s.x, 0, s.z)), s.round, s.margin));
       shadowOwners.push(id);
     }
-    const storedTop = resolveFurnitureTop(item);
-    const scale = storedTop !== undefined ? storedTop / modelTop(model) : 1;
-    const top = placedSurfaceTop(model, storedTop);
-    const height = Math.max(modelTop(model) * scale, 0.02);
+    const top = placedSurfaceTop(model, resolveFurnitureTop(item));
+    const height = Math.max(drawnTop(item, model), 0.02);
     const angle = ((item.rotation ?? 0) * Math.PI) / 180;
     const covered = coveredRects(item).map((r) => ({
       ...r,
@@ -695,7 +693,9 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     else outside.lerpColors(SKY_OUTSIDE.dusk, SKY_OUTSIDE.day, pastDusk(daylight));
     (materials.get("pane") as MeshBasicMaterial | undefined)?.color.copy(outside);
     // By the strip's level: Ambilight keeps the lamps at a fifth, which left the picture all but gone.
-    screen?.paint(lampColour, strip, palette, filmShare({ level, strip }), glass.copy(unlit.sky).multiplyScalar(unlit.hemi), behind === undefined || !dark.has(behind));
+    glass.copy(unlit.sky).multiplyScalar(unlit.hemi);
+    (materials.get("glass") as MeshBasicMaterial | undefined)?.color.copy(glass);
+    screen?.paint(lampColour, strip, palette, filmShare({ level, strip }), glass, behind === undefined || !dark.has(behind));
     paintStrip = (material, i) => material.color.set(paletteColour(palette, i + 1) ?? lampColour ?? STRIP_GLOW).lerp(UNLIT_STRIP, dark.has(stripOf.get(material) ?? "") ? 1 : 1 - strip);
     stripMaterials.forEach(paintStrip);
   };

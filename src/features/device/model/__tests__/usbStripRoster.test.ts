@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import type { ShellState } from "@/shared/contracts/shell";
+import type { LedStrip } from "@/shared/contracts/strips";
 import { backlightOf } from "@/features/room-map/model/backlight";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import {
   ensureStripForPort,
   FALLBACK_STRIP_LED_COUNT,
+  moveStripToPort,
   stripLedCount,
   syncStripLedCount,
   withStripForPort,
@@ -116,16 +118,10 @@ describe("withStripForPort", () => {
 
   // A legacy drawn strip came back on COM3 (nothing written); the user
   // then connected COM4, and the COM3 strip was relabelled COM4.
-  it("leaves an unlinked strip to the port that was driving it", () => {
+  it("leaves an unlinked strip to the light that was there before", () => {
     const drawn = strip();
-    const { roomMap: next } = withStripForPort(roomMap([drawn]), PORT, 90, () => "usb-new", "/dev/cu.usbserial-9");
+    const { roomMap: next } = withStripForPort(roomMap([drawn]), PORT, 90, () => "usb-new", false);
     expect(next.usbStrips).toEqual([drawn, expect.objectContaining({ stripId: "usb-new", portName: PORT })]);
-  });
-
-  it("adopts it when the port connecting is the one that was driving it", () => {
-    const drawn = strip();
-    const { roomMap: next } = withStripForPort(roomMap([drawn]), PORT, 90, () => "usb-new", PORT);
-    expect(next.usbStrips).toEqual([{ ...drawn, portName: PORT, ledsPerMeter: null }]);
   });
 
   it("adopts none when two unlinked strips could each be this one", () => {
@@ -157,8 +153,11 @@ describe("ensureStripForPort", () => {
     saveMock.mockClear();
   });
 
-  it("writes one entry however often the same port connects", async () => {
-    stateRef.current = { ledStrips: [{ id: "strip-1", enabled: true, transport: null, hardware: {}, layout: LAYOUT }] };
+  // The first strip's count was taken for every strip that came after it.
+  it("writes one entry however often it is asked, with the LED count of the strip on that port", async () => {
+    const on = (id: string, portName: string, layout?: LedCalibrationConfig) =>
+      ({ id, enabled: true, transport: { kind: "serial", portName }, hardware: {}, layout }) as LedStrip;
+    stateRef.current = { ledStrips: [on("strip-1", "COM9", { totalLeds: 30 } as LedCalibrationConfig), on("strip-2", PORT, LAYOUT)] };
 
     const first = await ensureStripForPort(PORT);
     const second = await ensureStripForPort(PORT);
@@ -173,6 +172,44 @@ describe("ensureStripForPort", () => {
     stateRef.current = { roomMap: roomMap([drawn]) };
 
     await expect(ensureStripForPort(PORT)).resolves.toEqual([drawn]);
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("moveStripToPort", () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+  });
+
+  it("takes the strip's place in the room along to its new port, and leaves the others", async () => {
+    const [desk, shelf] = [strip({ stripId: "a", portName: PORT }), strip({ stripId: "b", portName: "COM4" })];
+    stateRef.current = { roomMap: roomMap([desk, shelf]) };
+    await moveStripToPort(PORT, "COM9");
+    expect(stateRef.current.roomMap!.usbStrips).toEqual([{ ...desk, portName: "COM9" }, shelf]);
+  });
+
+  it.each([null, "COM7"])("gives one that had no place there (%s) one, as an added strip gets", async (from) => {
+    const other = strip({ portName: "COM4" });
+    stateRef.current = { roomMap: roomMap([other]) };
+    await moveStripToPort(from, PORT);
+    expect(stateRef.current.roomMap!.usbStrips).toEqual([other, expect.objectContaining({ portName: PORT })]);
+  });
+
+  it("takes a drawing without a port for its own only when it is the one strip light", async () => {
+    const drawn = strip();
+    for (const from of [null, "COM7"]) {
+      stateRef.current = { roomMap: roomMap([drawn]) };
+      await moveStripToPort(from, PORT, false);
+      expect(stateRef.current.roomMap!.usbStrips).toEqual([drawn, expect.objectContaining({ portName: PORT })]);
+      stateRef.current = { roomMap: roomMap([drawn]) };
+      await moveStripToPort(from, PORT, true);
+      expect(stateRef.current.roomMap!.usbStrips).toEqual([expect.objectContaining({ stripId: drawn.stripId, portName: PORT })]);
+    }
+  });
+
+  it("writes nothing when a strip in the room has the new port already", async () => {
+    stateRef.current = { roomMap: roomMap([strip({ stripId: "a", portName: PORT }), strip({ stripId: "b", portName: "COM9" })]) };
+    await moveStripToPort(PORT, "COM9");
     expect(saveMock).not.toHaveBeenCalled();
   });
 });

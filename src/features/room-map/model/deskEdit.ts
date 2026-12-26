@@ -22,7 +22,7 @@ import { clamp, roundTo } from "@/shared/lib/math";
 
 import { tvEdited } from "./backlight";
 import { takenAlong } from "./carryLanding";
-import { fromBack, isExtra, withoutWing } from "./furnitureKinds";
+import { fromBack, standsOnTop, withoutWing } from "./furnitureKinds";
 import { pieceStopped } from "./innerStop";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { lightHeightMetres, SITTING_METRES } from "./lightSeat";
@@ -94,10 +94,10 @@ export function joinedDesk(config: RoomMapConfig, item: FurniturePlacement, shap
 }
 
 /** What a wing stops at, in the desk's own frame: every piece on the floor and every column, a rug, what stands
- *  beneath a desk and the chairs at this one aside. */
+ *  on a desk or beneath one and the chairs at this one aside. */
 function standingRound(config: RoomMapConfig, desk: FurniturePlacement, passed: ReadonlySet<string>): Box[] {
   const pieces = config.furniture
-    .filter((f) => f.id !== desk.id && !passed.has(f.id) && resolveFurnitureType(f.type) !== "rug" && !isExtra(resolveFurnitureVariant(f)))
+    .filter((f) => f.id !== desk.id && !passed.has(f.id) && resolveFurnitureType(f.type) !== "rug" && !standsOnTop(resolveFurnitureVariant(f)))
     .flatMap(coveredPieces);
   const columns = (config.structures ?? [])
     .filter((s) => s.kind === STRUCTURE_KINDS.COLUMN)
@@ -167,7 +167,7 @@ function withWing(config: RoomMapConfig, run: FurniturePlacement, shape: DeskSha
     .filter(({ box: b }) => Math.abs(b.x0 + b.x1) / 2 < hw && b.y0 < front + CHAIR_REACH && b.y1 > front - 0.2);
   // Every chair there, so that none is a matter of which was put down first.
   const [firstChair, lastChair] = [Math.min(...chairs.map((c) => c.box.x0)), Math.max(...chairs.map((c) => c.box.x1))];
-  const middle = (model?.kind === "desk" ? model.screenX : null) ?? (chairs.length > 0 ? (firstChair + lastChair) / 2 : 0);
+  const middle = (model?.kind === "desk" ? (model.screenX ?? model.keys?.x) : null) ?? (chairs.length > 0 ? (firstChair + lastChair) / 2 : 0);
   const round = standingRound(config, run, new Set([...chairs.map((c) => c.id), ...(joined ? [joined.id] : [])]));
   const inRoom = lineInRoom(config, run);
   const [leastW, leastD] = DESK_MIN[shape];
@@ -346,7 +346,9 @@ export function furnitureEdited(config: RoomMapConfig, id: string, patch: Partia
 function pieceEdited(config: RoomMapConfig, id: string, patch: Partial<FurniturePlacement>): Partial<RoomMapConfig> {
   const before = config.furniture.find((f) => f.id === id);
   if (!before) return {};
-  const after = { ...before, ...patch };
+  // A monitor's size keeps its middle, as the screen's does; a handle says where it leaves the box.
+  const about = resolveFurnitureVariant(before) === FURNITURE_VARIANTS.MONITOR && patch.width !== undefined && patch.x === undefined;
+  const after = { ...before, ...patch, ...(about && { x: before.x - (patch.width! - before.width) / 2 }) };
   const furniture = config.furniture.map((f) => (f === before ? pieceStopped(f, keepEditedInside(f, after, roomBoxOf(config)), config) : f));
   const tv = config.tvAnchor;
   const held = "topMeters" in patch && tv?.mountHeightMeters != null && !tv.locked ? monitorOnDesk(config) : null;

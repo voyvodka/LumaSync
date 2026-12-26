@@ -97,9 +97,8 @@ tooltip go with it.
 - *A screen that is off is waited for, not a fault*: the line says so and leads to choosing another, the icon is
   hollow, and there is no dot. Neither is there one for "LED setup needed" and "No light connected", which only
   say why every mode is grey while nothing runs, or why the strip stays out of the mode that does: nothing broke,
-  so it is not counted with what did either. Only a press that has just failed for it brings the dot. A new strip
-  that is not saved has no row, so the page's word that there is a light (`previewAvailable`) keeps the second
-  one away.
+  so it is not counted with what did either. Only a press that has just failed for it brings the dot. The page's word
+  that there is a light (`previewAvailable`) keeps the second one away while its row is still on the way.
 - *A launch that lights nothing for want of a strip says nothing here*, as it says nothing anywhere: nobody chose
   just now. One that gave Hue up, or never saw the screen, is said, since the window has a notice for it too.
   So is a strip that did not come back after a lock or a sleep, once the wait for it is over: the lights are off
@@ -806,36 +805,43 @@ and the close-to-tray hint. `scripts/verify/launch-smoke.mjs` reads the constant
 hardcoding it, so renaming the string is safe — but separating the constant from the call, or
 removing either, breaks CI rather than silently passing.
 
-**Devices → USB has one add path.** A controller plugged in and not a strip yet is a faint row in
-the rail and a row on "Add a strip"; its Add connects it, and a strip's own Connect does the same
-(`device/state/connectAsUser.ts`). There used to be two half-paths: "Pair as strip" only connected,
-and "+ Add LED strip" only wrote a room-map placement and never connected. Now a connect the user
-asks for also makes sure the strip is in the roster (`device/model/usbStripRoster.ts`): nothing is
-written if a placement already names the port, and a new one takes its LED count from the saved LED
-layout (60 before there is one). A placement drawn before strips carried a port is adopted rather
-than duplicated, but only when that is unambiguous — it is the one unlinked placement, and no other
-port (the one connected, or last connected, before this connect) was driving it; otherwise a second
-controller would relabel the first one's strip. The write goes through `shellStore.update`, a
+**Devices → USB has one add path.** A controller plugged in and not a strip yet is a faint row in the rail and a
+row on "Add a strip", both from what Rust found (`FoundLight`); Add makes it a strip of its own beside the ones
+that are there (`device/state/addLight.ts`). Two controllers of one make are named by their port. What the search
+finds on the network is on the page alone: it comes and goes with the search. One add runs at a time across the
+pages (`useLightAdding`), and a user who went on to another page is not pulled back by it.
+
+When exactly one strip has lost its device and something of its kind turns up, the row asks "Is this the same
+strip?" in place of Add. "Yes" gives the strip the new port with `replace_light`, so its name, layout, settings and
+place in the room stay: on Windows an adapter in another socket has another COM number. "No" adds it. The same
+page, opened from "Change its controller" behind a strip's "…", gives any strip another device, and a strip
+without one has nothing but that page.
+
+What the user adds also gets a place in the room map (`device/model/usbStripRoster.ts`): nothing is
+written if a placement already names the port, and a new one takes its LED count from that strip's layout (60
+before there is one). A placement drawn before strips carried a port is adopted rather
+than duplicated, but only when that is unambiguous — it is the one unlinked placement, and there is no
+other strip light of any kind; otherwise a second controller would relabel the first one's strip. A WLED light's
+drawing never has a port, so a USB strip added beside it gets a place of its own. A strip that is given another
+port takes its placement along (`moveStripToPort`). The write goes through `shellStore.update`, a
 revision-guarded replace, because a plain save of `roomMap` would revert Hue channels or zones written
 between its read and its write. A strip that comes back by itself writes nothing, so an existing setup
-gains no strip it did not ask for; one connected that way and missing from the roster offers "Add to
-room map" behind its "…", which runs the same function. A roster write that fails is said on the
-strip's page, and the next connect tries again. What was just added opens as the strip it became and asks whether it lit: one
-flash of the test pattern and a question beside the button, because a connect that works says
-nothing about the ground and data wiring a strip also needs. Until several strips are driven at
-once, adding one moves the strip that is driven now — its layout and settings come along — and the
-page says so before Add is pressed.
+gains no strip it did not ask for; one missing from the map offers "Add to room map" behind its "…", which runs
+the same function and is the way on when a write failed, which the strip's page says. What was just added opens as
+the strip it became and asks whether it lit: one blink and a question beside the button, because a port that opens
+says nothing about the ground and data wiring a strip also needs.
 The placement changes no light: output and capture never read `roomMap.usbStrips` — it is the
 roster and the room map's drawing — so the room map stays off the first-run path. A strip linked to
 a port does not make the map "non-empty" (`room-map/model/roomTemplate.ts`), so a USB user's first
 visit still opens on the template picker, and applying a template keeps every port-linked strip —
 the first takes the template's strip placement — along with the Hue channels and zones. Ports that fail the VID/PID allowlist are named under a folded "Other ports" on "Add a strip", with no action: they explain an empty list without inviting a click.
 
-**The first connect points at LED Setup; it does not open it.** It used to switch the window to LED
+**Adding a strip points at LED Setup; it does not open it.** The first connect used to switch the window to LED
 Setup, so the chip type and colour order on the page the user connected from went unseen. It now
-raises `LED_SETUP_NEXT` (`useLedSetupPrompt`), once a session, only once boot has read the saved
-layout, and only for a connect the user made: that is all `connectionEvents` carries. Keyed on `connected` flipping, it
-had nudged a user with no layout on every launch. It gives way to the onboarding step and the calibration notice, which say the same.
+raises `LED_SETUP_NEXT` (`useLedSetupPrompt`), for the strip that was added and while that one has no layout: a
+second strip is told of though the first has its own, and the line opens that strip's. Only what the user adds
+counts (`lightAdded`). Keyed on a strip being connected, it had nudged a user with no layout on every launch. It
+gives way to the onboarding step and the calibration notice, which say the same.
 
 **LED Setup asks for the strip's total before the per-edge counts.** With no saved layout the panel
 opens on "How many LEDs does your strip have?" with the rows hidden. The first fill used to come
@@ -1090,7 +1096,7 @@ inside another branch's binary that way.
 
 | Window | App commands |
 |---|---|
-| `main` | 76 of the 84: the 75 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
+| `main` | 74 of the 82: the 73 its `*Api.ts` bridges reach, and `simulate_hue_fault` for the dev mock's panel, which passes it through to Rust from this window. Not the bar's five or the twin's one below, and not the two in the last row |
 | `led-control-popup-*` (the bar) | `get_shell_state` (the language at boot); `get_preview_session` (`usePreviewSession`), `close_preview` (× and Escape); `fit_preview_bar` (how large it drew itself) and `expand_preview_bar` (a press on the small one); `start_preview_scene`, `stop_preview_scene`, `set_preview_scene_brightness` and `set_preview_scene_black_borders` (its tiles and the row a picture has); `open_log_dir` (`GlobalErrorBoundary`'s "Show logs"); `start_window_drag` (its press on macOS). No settings write: it saves nothing |
 | `led-twin-overlay-*` | `get_shell_state` (the language at boot); `subscribe_twin_frames` (its layout and frames, `useTwinFeed`) |
 | `led-preview-scene-*` | `get_shell_state` (the language at boot); `get_preview_session` (the scene the session names, `usePreviewSession`); `stop_preview_scene` (a press on it, `sceneWayOut.ts`) |
@@ -1128,7 +1134,7 @@ agree.
 - **A popover in compact has to be portalled and placed from a measured height.** The compact layout scrolls (`overflow-y: auto` in `LightsCompact.module.css`), which clips anything anchored inside it, so the shared `Popover` renders through a portal into `document.body` at a fixed position computed from the anchor's rect. The position is set in a layout effect from the popover's measured height, before the first paint of each opening, and it stays unplaced until then so a `"fit"` popover sizes to that opening's content. An estimated height left it hanging off-screen at 320×480; one that fits on neither side takes the roomier one and scrolls inside.
 - **`RoomMapEditor` is among the largest single pieces of UI in the codebase**, at the head of a large `features/room-map/` tree, for a surface most users never open. Worth knowing before adding to it. The section itself is `RoomMapSurface`, which owns the map and shows the editor as its Edit face; it lives in its own feature module, the same way `CalibrationPage` does: `SettingsLayout` is a router, not an owner.
 - **The calibration lock needs a strip, not just a selected `usb`.** Every fresh install selects `usb`, so `canEnableLedMode` locked a Hue-only user out of every mode behind a layout for a strip they did not own, and finishing Hue setup never added `hue`. The lock now also needs a bound strip or WLED panel (`localSink`), the same condition Rust asks for a layout under, so its "finish the LED layout" copy only ever names a strip that is there. Completing Hue setup (the start config going from missing to present after launch) switches Hue on, mirroring the strip below (`useFinishedHueOn`). A pairing that lands while the start config is already present counts too: a bridge whose key was lost (a keychain entry gone, a debug build reading its own file) keeps its bridge and area, so re-pairing it never crossed that edge and Hue stayed out of the outputs. Pairing is the user asking for Hue, so it also switches on a Hue they had turned off, and starts it if a mode is running: one that is switched on and was left out gets one more try (`retry_light`), which joins it. That goes by the saved switch and by whether Hue streams, never by `Light.on`, which stays true while the row still asks for the pairing that was just made. An area that only comes back in the same session was no press: Hue is tried again and its switch stays as it was. Off and the output rows are never under the lock — only a transition disables them: with Hue-only Ambilight running, plugging a strip auto-added `usb`, raised the lock, and left the lights running with Off greyed out in full mode (compact never locked it).
-- **A strip the user connects is switched on by itself, by its own id.** Connecting is the intent, so nothing further should be asked of the user: `useConnectedStripOn`, in `App`, finds the row of that port or address and sends it as its switch would, for a USB strip and for a WLED device (`connectionEvents`, `wledConnectionEvents`). It hangs on the user's connect, never on the registry's edge: one that comes back by itself leaves the switches as they were. On the edge, a launch or a replug turned USB back on, and saved it, for a user who had turned it off.
+- **A light the user adds is switched on with it, by Rust.** `add_light` does it in its own write, by the rule every switch follows, so the window sends no second choice. A strip that is given another device keeps its switch, unless it had no device and so no switch. One that comes back by itself leaves the switches as they were: on the registry's edge, a launch or a replug turned USB back on, and saved it, for a user who had turned it off.
 - **Bootstrap must not strip `usb` from the output targets when nothing is connected yet.** The launch restore races the strip, which waits out the ~2 s bootloader settle before it can report anything; roughly a quarter of starts used to drop the user's persisted USB target that way. The target is kept — `modeGuard` already renders the disabled state from `isConnected`, so nothing is hidden from the user — and Rust resumes the restore when the strip connects (`lighting-transaction.md`, "The launch's wait for a strip").
 - **A saved port refused at launch drops `usb` for the session, and nothing is saved.** Which refusals count, and when, is Rust's (`lighting-transaction.md`, "A saved port refused at launch leaves this session only"). The window raises the notice from `usbHeldOutReason: "portRefused"`, from the first snapshot too since Rust can have met the port before a window was there, and picks the text by whether `hue` is in the same snapshot's selection: "switched to Hue only" is said only when it is.
 - **Switching a light off in a running mode re-applies the mode on what stays; it never calls `stop_lighting` for one light.** `stop_lighting` is not a USB stop — it turns the whole backend mode Off, so removing USB from `[usb, hue]` that way took the worker feeding Hue with it while the stream stayed open, holding the bridge's one streamer slot and keep-aliving its last frame. The transaction re-applies the mode on the targets that stay (`lighting-transaction.md`, phase 2), which stops the old worker and starts one that never plans the removed output, so an unplugged port is never opened. The switch is saved; an unplug saves nothing: a cable falling out is not the user giving up the strip.

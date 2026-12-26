@@ -2,10 +2,6 @@ import type { Catalogue } from "@/features/i18n/catalogue";
 import type enDevice from "@/locales/en/device";
 
 const device: Catalogue<typeof enDevice> = {
-  status: {
-    errorTitle: "Bağlantı denemesi başarısız",
-    errorBody: "Bağlantı tamamlanamadı. Tekrar dene.",
-  },
   strip: {
     color: {
       default: "Varsayılan",
@@ -45,7 +41,6 @@ const device: Catalogue<typeof enDevice> = {
       speed: "Adalight yazılımının derlendiği baud hızı; çoğunda {{usual}}. Şerit başka bir hızda karanlık kalır. Yazılım daha hızlısını destekliyorsa gecikme kısalır, en çok da uzun şeritte.",
       colorOrder: "Renkleri yer değiştiren bir şeridi düzeltir; örneğin kırmızı yeşil görünüyorsa. Sırayı bul, doğrusunu senin için bulur.",
       health: "Portun var olduğunu, desteklendiğini ve açıldığını, ardından bellenimin yanıt verdiğini kontrol eder. Adalight hiç yanıt vermez; onunla kontrol portta biter; alışılmıştan farklı bir hızda ise ardından denetleyiciyi dinler.",
-      wledHealth: "Cihazın LED sayısının uyduğunu kontrol eder, tek bir test karesi gönderir ve cihaza onu gösterip göstermediğini sorar.",
     },
     layoutValue: "{{count}} LED · {{edges}} kenar",
     layoutNone: "Kurulmadı",
@@ -67,6 +62,7 @@ const device: Catalogue<typeof enDevice> = {
       more: "{{name}} için daha fazla",
       add: "Ekle",
       adding: "Ekleniyor…",
+      changeController: "Denetleyicisini değiştir",
       forget: "Unut",
     },
     flash: {
@@ -102,7 +98,6 @@ const device: Catalogue<typeof enDevice> = {
       passed: "Tüm adımlar geçti · {{time}}",
       portWorks: "Port çalışıyor · {{time}}",
       never: "Henüz çalıştırılmadı",
-      problem: "Sorun bulundu",
       inUse: "Işıklar şu an bu şeridi kullanıyor. Işıkları kapat, sonra tekrar kontrol et.",
     },
     add: {
@@ -123,7 +118,20 @@ const device: Catalogue<typeof enDevice> = {
       newAddressHint: "Yönlendirici cihaza başka bir adres verdiyse buraya yaz. Şerit düzenini korur.",
       foundWled_one: "{{ip}} · 1 LED",
       foundWled_other: "{{ip}} · {{count}} LED",
-      replaces: "{{name}} düzeni ve ayarlarıyla buraya geçer: şimdilik bir seferde tek şerit sürülür.",
+      noSearch: "Bu bilgisayarda yapılamıyor",
+      changing: "Adı, düzeni ve ayarları olduğu gibi kalır.",
+      same: {
+        usb: "{{name}} takılı değil. Bu aynı şerit mi?",
+        wled: "{{name}} yanıt vermiyor. Bu aynı cihaz mı?",
+        noController: "{{name}} için denetleyici yok. Bu onun mu?",
+        yes: "Evet, aynısı",
+        no: "Hayır, yeni bir şerit",
+      },
+      already: "Bu ışık zaten listende.",
+      gone: "Artık orada değil. Tak ya da tekrar ara.",
+      tooMany: "En fazla 32 ışık olabilir.",
+      notSaved: "Değişiklik kaydedilemedi. Hiçbir şey değişmedi.",
+      failed: "Eklenemedi. Hiçbir şey değişmedi.",
       otherPorts: "Diğer portlar",
       otherPortsHint: "Desteklenen bir LED denetleyicisi olmayan seri portlar; örneğin Bluetooth ya da hata ayıklama portları. LumaSync bunları açmaz.",
       show: "Göster",
@@ -131,7 +139,7 @@ const device: Catalogue<typeof enDevice> = {
     },
     wledProtocol: "{{port}} portuna {{protocol}} gönderir.",
     ledCountValue: "{{count}} · cihazdan",
-    roomMapFailed: "Bağlandı, ama şerit oda haritasına eklenemedi. Yeniden bağlanmak bir kez daha dener.",
+    roomMapFailed: "Şerit oda haritasına eklenemedi. Menüsündeki “Oda haritasına ekle” yeniden dener.",
     codeTip: "Neden",
     codeLabel: "Kod",
     forgetConfirm: "{{name}} unutulsun mu? Düzeni ve ayarları da gider; LumaSync açılışta ona bir daha bağlanmaz.",
@@ -248,7 +256,6 @@ const device: Catalogue<typeof enDevice> = {
       invalidIp: "192.168.1.42 gibi bir IPv4 adresi gir.",
       ipRequired: "Cihazı bulmak için WLED cihazının IP adresini gir.",
       status: {
-        discoveryOk: "Tarama tamamlandı.",
         discoveryTimeout: "Bu adreste yanıt veren olmadı. Cihazın açık ve aynı ağda olduğunu kontrol et.",
         discoveryUnreachable: "Bu adrese ulaşılamadı. Cihazın açık ve bu bilgisayarla aynı ağda olduğunu kontrol et.",
         bridgeUnreachable: "WLED cihazına erişilemiyor. Açık ve bu ağda olduğunu kontrol et.",
@@ -257,18 +264,8 @@ const device: Catalogue<typeof enDevice> = {
         invalidIp: "Bu adres kullanılamaz: loopback, multicast ya da broadcast değil, cihazın kendi IPv4 adresini gir.",
         invalidLedCount: "WLED cihazı geçersiz LED sayısı bildiriyor (0).",
         clientBuildFailed: "Yerel HTTP istemcisi başlatılamadı.",
-        connectOk: "Bağlandı. LumaSync artık bu cihazın ışıklarını gönderiyor.",
-        testLiveConfirmed: "Test karesi gösterildi — cihaz LumaSync'i gösterdiğini doğruladı.",
-        testSentUnconfirmed: "Test karesi gönderildi ama cihaz gösterdiğini doğrulamadı. LED'lerin kırmızı yanıp yanmadığına bak.",
-        realtimePortMismatch: "Cihaz canlı veriyi başka bir portta dinliyor. WLED'deki Sync ayarlarını kontrol et.",
-        testSendFailed: "Test karesi cihaza gönderilemedi.",
         sinkNotStarted: "Test etmeden önce cihaza bağlan.",
         workerFailed: "LumaSync isteği tamamlayamadı. Tekrar dene.",
-        browseOk: "Arama bitti.",
-        browseUnsupported: "Bu bilgisayar ağda cihaz arayamıyor. Adresi elle gir.",
-        browseFailed: "Ağda cihaz araması başlamadı.",
-        disconnectOk: "Bağlantı kesildi. LumaSync artık bu cihaza göndermiyor.",
-        disconnectFailed: "Cihazın bağlantısı kesilmedi: çalışan mod onu bırakmadı.",
       },
     },
   },

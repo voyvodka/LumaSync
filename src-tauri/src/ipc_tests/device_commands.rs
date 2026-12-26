@@ -4,12 +4,13 @@ use serde_json::{json, Value};
 use tauri::test::MockRuntime;
 use tauri::App;
 
-use super::{apply_mode, assert_camel_case_keys, invoke, main_webview, mock_app, status_code};
+use super::{
+    apply_mode, assert_camel_case_keys, invoke, main_webview, mock_app, open_port, status_code,
+};
 
 fn app() -> App<MockRuntime> {
     mock_app(tauri::generate_handler![
         crate::commands::device_connection::list_serial_ports,
-        crate::commands::device_connection::connect_serial_port,
         crate::commands::local_outputs::get_local_outputs
     ])
 }
@@ -42,14 +43,8 @@ fn list_serial_ports_returns_camel_case_descriptors() {
 #[test]
 fn connect_to_absent_port_resolves_with_port_not_found() {
     let app = app();
-    let webview = main_webview(&app);
 
-    let response = invoke(
-        &webview,
-        "connect_serial_port",
-        json!({ "portName": ABSENT_PORT, "chipType": null }),
-    )
-    .expect("connect_serial_port must resolve, never reject");
+    let response = open_port(&app, ABSENT_PORT);
 
     assert_eq!(status_code(&response), "PORT_NOT_FOUND");
     assert_eq!(response["connected"], json!(false));
@@ -86,12 +81,7 @@ fn connect_to_unsupported_port_is_blocked() {
         return;
     };
 
-    let response = invoke(
-        &webview,
-        "connect_serial_port",
-        json!({ "portName": port_name, "chipType": null }),
-    )
-    .expect("connect_serial_port must resolve, never reject");
+    let response = open_port(&app, &port_name);
 
     assert_eq!(
         status_code(&response),
@@ -115,12 +105,7 @@ fn failed_connect_leaves_nothing_driven() {
     let app = app();
     let webview = main_webview(&app);
 
-    invoke(
-        &webview,
-        "connect_serial_port",
-        json!({ "portName": ABSENT_PORT, "chipType": null }),
-    )
-    .expect("connect must resolve");
+    open_port(&app, ABSENT_PORT);
 
     let after = invoke(&webview, "get_local_outputs", json!({})).expect("outputs must resolve");
     assert_eq!(after["outputs"], json!([]));
@@ -135,12 +120,7 @@ fn path_shaped_port_names_are_refused_without_becoming_an_entry() {
     let webview = main_webview(&app);
 
     for name in ["", "../../etc/passwd", "/etc/passwd", ABSENT_PORT] {
-        let response = invoke(
-            &webview,
-            "connect_serial_port",
-            json!({ "portName": name, "chipType": null }),
-        )
-        .expect("connect must resolve");
+        let response = open_port(&app, name);
 
         assert_eq!(status_code(&response), "PORT_NOT_FOUND", "input {name:?}");
         assert_eq!(response["portName"], Value::Null, "input {name:?}");
@@ -155,17 +135,9 @@ fn path_shaped_port_names_are_refused_without_becoming_an_entry() {
 /// next mode change. The gate must hold instead.
 #[test]
 fn refused_connect_does_not_arm_usb_output() {
-    let app = mock_app(tauri::generate_handler![
-        crate::commands::device_connection::connect_serial_port
-    ]);
-    let webview = main_webview(&app);
+    let app = mock_app(tauri::generate_handler![]);
 
-    invoke(
-        &webview,
-        "connect_serial_port",
-        json!({ "portName": ABSENT_PORT, "chipType": null }),
-    )
-    .expect("connect must resolve");
+    open_port(&app, ABSENT_PORT);
 
     let response = apply_mode(
         app.handle(),
@@ -189,7 +161,7 @@ fn unregistered_command_rejects() {
     let app = app();
     let webview = main_webview(&app);
 
-    let error: Value = invoke(&webview, "connect_serial_port_typo", json!({}))
+    let error: Value = invoke(&webview, "list_serial_ports_typo", json!({}))
         .expect_err("an unregistered command must reject");
 
     assert!(

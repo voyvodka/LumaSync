@@ -78,7 +78,7 @@ pub fn smoothing_preset(value: Option<&Value>) -> Option<LightingSmoothingPreset
 }
 
 /// `WledUdpSinkConfig` in `src/shared/contracts/device.ts`, as far as a file from any version holds
-/// it. `protocol` is what `connect_wled_sink` takes, a retired name included.
+/// it. `protocol` is what `sink_config` takes, a retired name included.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedWledSink {

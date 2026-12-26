@@ -59,6 +59,14 @@ describe("FurnitureCard — model", () => {
     }
   });
 
+  // Made one in a room with no screen, a box stood there as a monitor the lights did not go by.
+  it("offers a box to be a computer or a speaker and no monitor, which the library adds", () => {
+    show({ id: "b", type: "other", x: 1, y: 1, width: 0.6, height: 0.6 });
+    fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.modelLabel: / }));
+    const offered = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(offered.slice(1)).toEqual(["roomMap:furniture.variant.computer", "roomMap:furniture.variant.speaker"]);
+  });
+
   it("keeps a pick and clears it on Auto", () => {
     const first = show();
     choose("roomMap:inspector.modelLabel", "roomMap:furniture.variant.desk");

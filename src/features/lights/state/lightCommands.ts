@@ -1,6 +1,16 @@
-import type { LightChange, LightCommandResult, LightId } from "@/shared/contracts/lights";
+import type { LightChange, LightCommandResult, LightId, LightsSnapshot, NetworkLightBrand } from "@/shared/contracts/lights";
 
-import { blinkLight, forgetLight, retryLight, updateLight } from "../lightsApi";
+import {
+  addLight,
+  blinkLight,
+  findLightAt,
+  forgetLight,
+  replaceLight,
+  retryLight,
+  startLightSearch,
+  stopLightSearch,
+  updateLight,
+} from "../lightsApi";
 import { lightsStore } from "./lightsStore";
 
 /** Every answer brings the list as it is by then, so the pages need not wait for the event. */
@@ -16,3 +26,16 @@ export const changeLight = (id: LightId, change: LightChange) => answered(update
 export const blinkOneLight = (id: LightId) => answered(blinkLight(id));
 export const retryOneLight = (id: LightId) => answered(retryLight(id));
 export const forgetOneLight = (id: LightId) => answered(forgetLight(id));
+
+/** The whole answer of a command that says more than a code; its list is taken like any other. */
+async function taken<T extends { snapshot: LightsSnapshot }>(command: Promise<T>): Promise<T> {
+  const result = await command;
+  lightsStore.ingest(result.snapshot);
+  return result;
+}
+
+export const addFoundLight = (foundId: string) => taken(addLight(foundId));
+export const replaceLightDevice = (id: LightId, foundId: string) => taken(replaceLight(id, foundId));
+export const askAddress = (brand: NetworkLightBrand, address: string) => taken(findLightAt(brand, address));
+export const searchLights = async () => void lightsStore.ingest(await startLightSearch());
+export const endLightSearch = async () => void lightsStore.ingest(await stopLightSearch());

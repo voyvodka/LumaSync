@@ -19,9 +19,9 @@ import { __openFlatForTests, __preloadFacesForTests, RoomMapSurface } from "../R
 import { fetchHueCards } from "../dock/DockCard";
 import { drawn, handOn, layFlat, picture } from "./flatHand";
 
-const RoomMapEditor = ({ onNavigateToDevices }: { onNavigateToDevices?: () => void }) => {
+const RoomMapEditor = ({ onNavigateToDevices, onOpenLedSetup }: { onNavigateToDevices?: () => void; onOpenLedSetup?: (stripId: string | null) => void }) => {
   __openFlatForTests();
-  return <RoomMapSurface onNavigateToDevices={onNavigateToDevices} />;
+  return <RoomMapSurface onNavigateToDevices={onNavigateToDevices} onOpenLedSetup={onOpenLedSetup} />;
 };
 
 vi.mock("react-i18next", () => ({
@@ -90,8 +90,8 @@ async function flush() {
 const hand = handOn(() => store.state.roomMap as RoomMapConfig);
 layFlat();
 
-async function renderEditor(onNavigateToDevices?: () => void) {
-  const view = render(<RoomMapEditor onNavigateToDevices={onNavigateToDevices} />);
+async function renderEditor(onNavigateToDevices?: () => void, onOpenLedSetup?: (stripId: string | null) => void) {
+  const view = render(<RoomMapEditor onNavigateToDevices={onNavigateToDevices} onOpenLedSetup={onOpenLedSetup} />);
   await flush();
   const root = view.container.querySelector(".lm-room-editor") as HTMLElement;
   expect(root).not.toBeNull();
@@ -835,6 +835,51 @@ describe("RoomMapEditor — several pieces at once", () => {
     fireEvent.keyDown(root, { key: "Delete", code: "Delete" });
     await flush();
     expect(lastSave()?.furniture).toEqual([]);
+  });
+});
+
+describe("RoomMapEditor — two monitors on a desk", () => {
+  const DESK = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1.5, y: 1, width: 2, height: 0.7 };
+  const SECOND = { id: "m", type: "other" as const, variant: "monitor" as const, x: 2.7, y: 1.14, width: 0.5, height: 0.2, rotation: 200 };
+  const TV = { x: 1.9, y: 1.115, width: 0.6, height: 0.05, screenKind: "monitor" as const };
+  const undoKey = (root: HTMLElement) => fireEvent.keyDown(root, { key: "z", code: "KeyZ", metaKey: true });
+
+  it("has the lights follow the other one by its button, picks it, and says where the captured screen is chosen", async () => {
+    stored({ furniture: [DESK, SECOND], tvAnchor: TV });
+    const onOpenLedSetup = vi.fn<(stripId: string | null) => void>();
+    const { root } = await renderEditor(undefined, onOpenLedSetup);
+    hand.press(2.95, 1.24);
+    await flush();
+    fireEvent.click(screen.getByTestId("follow-monitor"));
+    await flush();
+    expect(lastSave()).toMatchObject({ tvAnchor: { width: 0.5 }, furniture: [DESK, { id: "m", width: 0.6, rotation: 180 }] });
+    // Its card is the followed screen's now, and has no such button.
+    expect(screen.queryAllByTestId("follow-monitor").filter((button) => !button.closest("[inert]"))).toEqual([]);
+    expect(screen.getByText("roomMap:inspector.screenFollowed")).toBeInTheDocument();
+    const line = screen.getByTestId("room-notice");
+    expect(line).toHaveTextContent("roomMap:notice.followsMonitor");
+    fireEvent.click(within(line).getByRole("button", { name: "roomMap:inspector.usbLedSetup" }));
+    expect(onOpenLedSetup).toHaveBeenCalledWith(null);
+    undoKey(root);
+    await flush();
+    expect(lastSave()).toMatchObject({ tvAnchor: TV, furniture: [DESK, SECOND] });
+  });
+
+  it.each([false, true])("goes by the one that is left once the followed one is deleted, alone or with its desk (%s), and takes it back by the line", async (withDesk) => {
+    stored({ furniture: [DESK, SECOND], tvAnchor: TV });
+    const { root } = await renderEditor();
+    hand.press(2.2, 1.14);
+    if (withDesk) hand.press(1.7, 1.6, { shiftKey: true });
+    await flush();
+    fireEvent.keyDown(root, { key: "Delete", code: "Delete" });
+    await flush();
+    expect(lastSave()!.tvAnchor).toMatchObject({ width: 0.5 });
+    expect(lastSave()!.furniture).toHaveLength(withDesk ? 0 : 1);
+    const line = screen.getByTestId("room-notice");
+    expect(line).toHaveTextContent("roomMap:notice.monitorTookOver");
+    fireEvent.click(within(line).getByRole("button", { name: "roomMap:rooms.undo" }));
+    await flush();
+    expect(lastSave()).toMatchObject({ tvAnchor: TV, furniture: [DESK, SECOND] });
   });
 });
 

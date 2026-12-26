@@ -17,7 +17,6 @@ import {
   type DecorLightFixture,
   type DoorStructure,
   type NicheStructure,
-  resolveFurnitureTop,
   type RoomMapConfig,
   STRUCTURE_KINDS,
   type WallColor,
@@ -29,7 +28,7 @@ import { kelvinToRgb } from "@/shared/lib/color";
 
 import { clothFoot, curtainsAt } from "../../model/curtains";
 import { coveredPieces } from "../../model/deskPlan";
-import { baseOf, classifyFurniture, modelTop } from "../../model/furnitureModel";
+import { baseOf, classifyFurniture, drawnTop } from "../../model/furnitureModel";
 import type { Pickable } from "../../model/picking";
 import { pictureUnder, UNDER_WALL_TOP } from "../../model/pictureDrawn";
 import type { OutlineEdge } from "../../model/roomOutline";
@@ -359,7 +358,7 @@ function standingBefore(p: Placed, half: number, config: RoomMapConfig): number 
     const [x, z] = [f.x + f.width / 2 - W / 2, f.y + f.height / 2 - D / 2];
     const [along, halfAlong, across, halfAcross] = p.alongX ? [x, hx, z, hy] : [z, hy, x, hx];
     if (Math.abs(along - p.along) >= half + halfAlong || Math.abs(across - p.face) >= halfAcross + 0.15) continue;
-    top = Math.max(top, baseOf(model) + (resolveFurnitureTop(f) ?? modelTop(model)));
+    top = Math.max(top, baseOf(model) + drawnTop(f, model));
   }
   return top;
 }

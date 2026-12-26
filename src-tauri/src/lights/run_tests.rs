@@ -2,6 +2,7 @@
 //! and did not start, one a test holds dark. And how the list is announced.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,7 @@ use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
 use tauri::{Listener, Manager};
 
+use super::commands::retry_light;
 use super::list::{note_changed, note_lighting, snapshot, LightsState};
 use super::tests::{answer, listed};
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
@@ -22,7 +24,7 @@ use crate::commands::lighting_mode::{
     calibration_for_tests, LightingModeConfig, LightingModeKind, Rig, RigSetup, TEST_PORT,
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::test_wait::{wait_until, FAR_OFF};
+use crate::test_wait::{wait_until, Gate, FAR_OFF};
 
 pub(super) const SECOND: &str = "COM-B";
 
@@ -103,6 +105,13 @@ pub(super) fn two_strips() -> (Rig, Arc<Ports>) {
 }
 
 pub(super) fn choose(rig: &Rig, kind: LightingModeKind) -> String {
+    block_on(chosen(&rig.handle(), kind))
+}
+
+async fn chosen(
+    app: &tauri::AppHandle<tauri::test::MockRuntime>,
+    kind: LightingModeKind,
+) -> String {
     let request = ApplyOutputsRequest {
         mode: Some(LightingModeConfig {
             kind,
@@ -113,8 +122,8 @@ pub(super) fn choose(rig: &Rig, kind: LightingModeKind) -> String {
         origin: LightingOrigin::User,
         scene: None,
     };
-    let result = block_on(apply_outputs_with(&rig.handle(), request)).expect("it resolves");
-    result.status.code
+    let result = apply_outputs_with(app, request).await;
+    result.expect("it resolves").status.code
 }
 
 /// `id: state` or `id: state reason detail` of every light but Hue.
@@ -199,10 +208,213 @@ fn the_only_strip_that_fails_keeps_its_reason_under_the_off_it_left() {
 }
 
 #[test]
-fn a_solid_lights_the_modes_strip_alone() {
+fn a_solid_and_an_effect_light_every_strip() {
     let (rig, _ports) = two_strips();
+    for kind in [LightingModeKind::Solid, LightingModeKind::Effect] {
+        assert_eq!(choose(&rig, kind), "OUTPUTS_APPLIED");
+        assert_eq!(says(&rig), ["desk: lit", "shelf: lit"]);
+    }
+}
+
+/// Takes what is written, once the gate it was opened with is open.
+struct GatedPort {
+    gate: Option<Gate>,
+    wrote: Arc<Ports>,
+    name: String,
+}
+
+impl std::io::Write for GatedPort {
+    fn write(&mut self, packet: &[u8]) -> std::io::Result<usize> {
+        if let Some(gate) = &self.gate {
+            gate.pass();
+        }
+        let sent = (self.name.clone(), packet.to_vec());
+        self.wrote.wrote.lock().unwrap().push(sent);
+        Ok(packet.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The production writer over a strip beside the mode's own that hangs in its write.
+#[test]
+fn a_strip_that_hangs_is_left_out_of_a_solid_and_lit_by_a_press_on_try_again() {
+    let (rig, _) = two_strips();
+    let gate = Gate::default();
+    let wrote = Arc::<Ports>::default();
+    let (to, passes) = (Arc::clone(&wrote), gate.clone());
+    let opened = AtomicUsize::new(0);
+    let ports = move |port: &str| -> Result<Box<dyn std::io::Write + Send>, LedOutputError> {
+        let hangs = port == SECOND && opened.fetch_add(1, Ordering::SeqCst) == 0;
+        Ok(Box::new(GatedPort {
+            gate: hangs.then(|| passes.clone()),
+            wrote: Arc::clone(&to),
+            name: port.to_string(),
+        }))
+    };
+    // The start alone gives up on it, and every other port is waited for.
+    let starts = Arc::new(AtomicBool::new(true));
+    let (stands, gives_up) = (gate.clone(), Arc::clone(&starts));
+    let hangs =
+        move |port: &str| port == SECOND && gives_up.load(Ordering::SeqCst) && stands.came() > 0;
+    let bridge = LedOutputBridge::with_serial_writer_on_time_for_tests(ports, hangs);
+    rig.state().replace_output_bridge_for_tests(bridge);
+
     assert_eq!(choose(&rig, LightingModeKind::Solid), "OUTPUTS_APPLIED");
-    assert_eq!(says(&rig), ["desk: lit", "shelf: ready"]);
+    assert_eq!(
+        says(&rig),
+        ["desk: lit".into(), format!("shelf: {REFUSED}")]
+    );
+    assert!(wrote.lit(TEST_PORT) && !wrote.lit(SECOND));
+    starts.store(false, Ordering::SeqCst);
+
+    // The press opens the port anew: the write that hangs has let go of nothing.
+    let retried = block_on(retry_light(rig.handle(), "shelf".to_string()));
+    assert_eq!(retried.status.code, "LIGHT_RETRYING");
+    wait_until("it did not light", || {
+        says(&rig) == ["desk: lit", "shelf: lit"]
+    });
+    assert!(wrote.lit(SECOND));
+    gate.open();
+    choose(&rig, LightingModeKind::Off);
+    assert!(!wrote.lit(TEST_PORT));
+}
+
+/// The production writer over `held`, whose first open hangs until the gate opens, and the opens so far.
+fn held_in_its_open(
+    rig: &Rig,
+    held: &'static str,
+    gate: &Gate,
+) -> (Arc<Ports>, Arc<Mutex<Vec<String>>>) {
+    let (wrote, opens) = (
+        Arc::<Ports>::default(),
+        Arc::<Mutex<Vec<String>>>::default(),
+    );
+    let (to, passes, opened) = (Arc::clone(&wrote), gate.clone(), Arc::clone(&opens));
+    let ports = move |port: &str| -> Result<Box<dyn std::io::Write + Send>, LedOutputError> {
+        let before = {
+            let mut opened = opened.lock().unwrap();
+            opened.push(port.to_string());
+            opened.iter().filter(|one| *one == port).count()
+        };
+        if port == held && before == 1 {
+            passes.pass();
+        }
+        Ok(Box::new(GatedPort {
+            gate: None,
+            wrote: Arc::clone(&to),
+            name: port.to_string(),
+        }))
+    };
+    // Everybody else is waited for.
+    let (stands, opened) = (gate.clone(), Arc::clone(&opens));
+    let hangs = move |port: &str| {
+        let of = |opened: &Vec<String>| opened.iter().filter(|one| *one == held).count();
+        port == held && stands.came() > 0 && of(&opened.lock().unwrap()) == 1
+    };
+    let bridge = LedOutputBridge::with_serial_writer_on_time_for_tests(ports, hangs);
+    rig.state().replace_output_bridge_for_tests(bridge);
+    (wrote, opens)
+}
+
+/// `choose` on a thread of its own, so one that never comes back fails the test instead of holding it.
+fn choose_beside(rig: &Rig, kind: LightingModeKind) -> String {
+    let (handle, (send, code)) = (rig.handle(), std::sync::mpsc::channel());
+    std::thread::spawn(move || send.send(block_on(chosen(&handle, kind))));
+    code.recv_timeout(FAR_OFF / 2)
+        .unwrap_or_else(|_| panic!("{kind:?} never came back"))
+}
+
+const NOT_OPENED: &str = "blocked fault LED_OUTPUT_PORT_OPEN_FAILED";
+
+#[test]
+fn a_strip_that_hangs_in_its_open_is_left_out_of_an_effect_and_an_ambilight_and_an_off_returns() {
+    for kind in [LightingModeKind::Effect, LightingModeKind::Ambilight] {
+        let (rig, _) = two_strips();
+        let gate = Gate::default();
+        let (wrote, _) = held_in_its_open(&rig, SECOND, &gate);
+
+        assert_eq!(choose_beside(&rig, kind), "OUTPUTS_APPLIED");
+        assert_eq!(
+            says(&rig),
+            ["desk: lit".into(), format!("shelf: {NOT_OPENED}")]
+        );
+        wait_until("the strip that is there stays dark", || {
+            !wrote.taken(TEST_PORT).is_empty()
+        });
+        choose_beside(&rig, LightingModeKind::Off);
+        assert!(wrote.taken(SECOND).is_empty());
+        gate.open();
+    }
+}
+
+#[test]
+fn the_modes_own_strip_that_hangs_in_its_open_gives_way_to_another() {
+    let (rig, _) = two_strips();
+    let gate = Gate::default();
+    let (wrote, opens) = held_in_its_open(&rig, TEST_PORT, &gate);
+
+    assert_eq!(
+        choose_beside(&rig, LightingModeKind::Effect),
+        "OUTPUTS_APPLIED"
+    );
+    assert_eq!(
+        says(&rig),
+        [format!("desk: {NOT_OPENED}"), "shelf: lit".into()]
+    );
+    wait_until("the other strip stays dark", || {
+        !wrote.taken(SECOND).is_empty()
+    });
+    let shelf = |port: &&String| *port == SECOND;
+    assert_eq!(
+        opens.lock().unwrap().iter().filter(shelf).count(),
+        1,
+        "its board was reset once more"
+    );
+    choose_beside(&rig, LightingModeKind::Off);
+    gate.open();
+}
+
+fn without_a_layout(id: &str, port: &str) -> Value {
+    let mut bare = strip(id, port);
+    bare["layout"] = Value::Null;
+    bare["hardware"] = json!({ "firmwareProfile": "adalight" });
+    bare
+}
+
+/// It had the packets of the first strip's firmware, at the first strip's length.
+#[test]
+fn a_strip_without_a_layout_does_not_take_the_mode_of_one_that_is_away() {
+    let (rig, ports) = rig_with(json!([
+        strip("desk", TEST_PORT),
+        without_a_layout("shelf", SECOND)
+    ]));
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .serial_lost(TEST_PORT, u128::MAX);
+    for kind in [LightingModeKind::Solid, LightingModeKind::Ambilight] {
+        choose(&rig, kind);
+        assert!(ports.wrote.lock().unwrap().is_empty(), "{kind:?}");
+        assert_eq!(says(&rig)[1], "shelf: blocked setZoneCount");
+    }
+}
+
+/// No other strip can carry the mode, which is no reason to say that none is connected.
+#[test]
+fn a_mode_whose_strip_fails_beside_one_without_a_layout_ends_as_a_failed_start() {
+    let (rig, ports) = rig_with(json!([
+        strip("desk", TEST_PORT),
+        without_a_layout("shelf", SECOND)
+    ]));
+    ports.dead.lock().unwrap().insert(TEST_PORT.to_string());
+    assert_eq!(
+        choose(&rig, LightingModeKind::Solid),
+        "OUTPUTS_START_FAILED"
+    );
+    assert_eq!(says(&rig)[0], format!("desk: {REFUSED}"));
+    assert!(ports.wrote.lock().unwrap().is_empty());
 }
 
 /// For the tray, and for a window that does not have the list.
@@ -223,8 +435,10 @@ fn the_lighting_snapshot_counts_the_lights_that_are_on_and_those_that_are_lit() 
         (shown.lights_on, shown.lights_lit)
     };
     // With the answer, not a moment after it.
+    ports.dead.lock().unwrap().insert(SECOND.to_string());
     choose(&rig, LightingModeKind::Solid);
     assert_eq!(counted(), (2, 1));
+    ports.dead.lock().unwrap().clear();
     choose(&rig, LightingModeKind::Ambilight);
     assert_eq!(counted(), (2, 2));
 

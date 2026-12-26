@@ -18,8 +18,15 @@
     color: var(--lm-ink);
     overflow-wrap: anywhere;
   }
-  /* What adding changes, under the heading: a consequence, not a caption. */
-  .heading + [data-testid="add-strip-replaces"] { margin: -4px 0 8px; }
+  /* What a change of device leaves as it is, under the heading, with the way back. */
+  .changing {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: -4px 0 8px;
+  }
+  .changing p { margin: 0; }
 
   .nameInput {
     width: min(320px, 60vw);

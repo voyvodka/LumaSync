@@ -5,6 +5,7 @@ import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/room
 import { stripCentre } from "@/shared/contracts/roomMap";
 
 import type { Arrow } from "../model/cameraArrows";
+import { tookOver } from "../model/followedScreen";
 import { moveGroup } from "../model/groupMove";
 import { removeGroup } from "../model/groupRemove";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../model/hueChannelPosition";
@@ -39,6 +40,7 @@ export function useGroupSelection({
   apply,
   select,
   handleDelete,
+  onTookOver,
 }: {
   /** What is drawn: the map, or a template's preview of it. */
   config: RoomMapConfig;
@@ -52,6 +54,8 @@ export function useGroupSelection({
   apply: RoomMapDocument["apply"];
   select: RoomMapDocument["select"];
   handleDelete: () => void;
+  /** The followed screen went with the group, and the lights go by a monitor that is left. */
+  onTookOver: () => void;
 }) {
   const { widthMeters, depthMeters } = config.dimensions;
   const [picked, setGroup] = useState<readonly string[]>([]);
@@ -137,9 +141,10 @@ export function useGroupSelection({
     }
     // Hue lights are the bridge's and are only deselected.
     apply((cfg) => removeGroup(cfg, group, { hueAreaId }));
+    if (tookOver(docConfig, removeGroup(docConfig, group, { hueAreaId }))) onTookOver();
     setGroup([]);
     select(null);
-  }, [grouped, group, handleDelete, apply, hueAreaId, select]);
+  }, [grouped, group, handleDelete, apply, docConfig, hueAreaId, select, onTookOver]);
 
   return { groupSet, grouped, pick, pickAll, nudgeGroup, handleMarquee, handleDeleteSelection };
 }

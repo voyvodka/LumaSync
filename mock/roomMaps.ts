@@ -24,7 +24,7 @@ import {
   type TvAnchorPlacement,
 } from "../src/shared/contracts/roomMap";
 
-export const ROOM_MAP_PRESET_IDS = ["none", "simple", "zoned", "legacy-gapped", "tv-anchored", "studio", "dressed", "strips"] as const;
+export const ROOM_MAP_PRESET_IDS = ["none", "simple", "zoned", "legacy-gapped", "tv-anchored", "studio", "dressed", "strips", "two-monitors"] as const;
 
 export type RoomMapPresetId = (typeof ROOM_MAP_PRESET_IDS)[number];
 
@@ -312,6 +312,24 @@ function strips(): RoomMapConfig {
   };
 }
 
+/** Two monitors on one desk: the lights follow the left one, which has the strip, and the right one is a piece. */
+function twoMonitors(): RoomMapConfig {
+  return {
+    dimensions: { widthMeters: 3.6, depthMeters: 3.2, heightMeters: 2.5 },
+    hueChannels: [],
+    usbStrips: [{ stripId: "monitor-strip", startX: 1.55, startY: 0.1, endX: 2.05, endY: 0.1, ledCount: 60, portName: "/dev/cu.usbserial-1420" }],
+    furniture: [
+      { id: "desk-1", type: "table", variant: "desk", x: 1, y: 0, width: 1.7, height: 0.75 },
+      { id: "chair-1", type: "chair", variant: "office", x: 1.55, y: 0.85, width: 0.62, height: 0.62 },
+      { id: "computer-1", type: "other", variant: "computer", x: 1.08, y: 0.18, width: 0.22, height: 0.45, rotation: 180 },
+      { id: "monitor-2", type: "other", variant: "monitor", x: 2.101, y: 0.142, width: 0.598, height: 0.2, rotation: 200 },
+    ],
+    tvAnchor: { x: 1.501, y: 0.115, width: 0.598, height: 0.05, screenKind: "monitor" },
+    zones: [],
+    imageLayers: [],
+  };
+}
+
 export const ROOM_MAP_PRESETS: Record<RoomMapPresetId, RoomMapPreset> = {
   none: {
     id: "none",
@@ -360,5 +378,11 @@ export const ROOM_MAP_PRESETS: Record<RoomMapPresetId, RoomMapPreset> = {
     label: "Three strips",
     summary: "One behind the screen, one on a wall and one on the floor, each on a port of its own.",
     build: strips,
+  },
+  "two-monitors": {
+    id: "two-monitors",
+    label: "Two monitors",
+    summary: "One desk with the monitor the lights follow, its strip behind it, and a second one turned in beside it.",
+    build: twoMonitors,
   },
 };

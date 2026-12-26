@@ -5,14 +5,14 @@ import { carryGroup, groupStep } from "@/features/room-map/model/groupMove";
 import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
-import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "@/features/room-map/model/objectId";
+import { furnitureObjectId, hueChannelObjectId, parseObjectId, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { anchorWallItem, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
 import { type Aside, NOTHING_ASIDE } from "@/features/room-map/model/makeWay";
 import { gripOn, picturesUpTo, wallItemOf, type WallGrip, wallSpot } from "@/features/room-map/model/wallItems";
 import { bottomKeptCenterZ } from "@/features/room-map/model/zoneCube";
 import { IS_MAC } from "@/features/room-map/ui/keyCaps";
 import { wheelGesture } from "@/features/room-map/model/wheelGesture";
-import { sideToGrid } from "@/features/room-map/model/pieceGeometry";
+import { sideToGrid, wallHeld } from "@/features/room-map/model/pieceGeometry";
 import { CLICK_SLOP_PX, computeSnap, getObjectRects, type ObjectRect, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "@/features/room-map/model/snapGeometry";
 import { rectToZone, resizeZoneRect, type ZoneHandle, type ZoneRect, zoneRect } from "@/features/room-map/model/zoneRect";
 import { type MutableRefObject, useEffect, useRef, useState } from "react";
@@ -1146,6 +1146,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         // One of several lights on a spot is taken from where its mark was fanned out to.
         const origin = mark && builtConfig ? { x: mark.x - builtConfig.dimensions.widthMeters / 2 - storedDx, z: mark.y - builtConfig.dimensions.depthMeters / 2 - storedDz } : { x: item.centre.x, z: item.centre.z };
         const strip = item.line && item.outline ? builtConfig?.usbStrips.find((s) => usbStripObjectId(s.stripId) === id) : undefined;
+        const piece = builtConfig?.furniture.find((f) => furnitureObjectId(f.id) === id);
+        const panel = piece && wallHeld(piece);
         carry = {
           id,
           kind: item.kind,
@@ -1169,7 +1171,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           rise: 0,
           grip: null,
           onWall: at && builtConfig ? { pictures: createAsidePictures(room, builtConfig), shown: NOTHING_ASIDE, by: gripOn(at, sceneToPlan(onFloor.x, onFloor.z, builtConfig.dimensions)), at, over, aside: -(storedDx * Math.cos(item.angle) + storedDz * Math.sin(item.angle)) } : null,
-          foot: { w: hx * 2, d: hz * 2 },
+          foot: { w: hx * 2, d: panel === piece ? hz * 2 : panel!.height },
           guides,
           hold: {},
           storedY: item.kind === "light" && item.stored ? item.stored.y : null,

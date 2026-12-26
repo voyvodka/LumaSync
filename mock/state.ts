@@ -1,7 +1,7 @@
 /**
  * The mock's world, and the only mutable thing in `mock/`.
  *
- * Fixtures are not constants. `connect_serial_port` has to change what
+ * Fixtures are not constants. A light's switch has to change what
  * `get_local_outputs` answers next, and a Hue start has to
  * change `get_hue_stream_status` — without that, a whole class of bug (state
  * written on one call and read on another) simply cannot appear, and the mock
@@ -21,7 +21,7 @@ import type {
 } from "../src/shared/contracts/device";
 import type { CaptureDisplayState } from "../src/shared/contracts/display";
 import type { HueAreaPlaceFrom, HueAreaPoint, HueAreaUndoOf } from "../src/shared/contracts/hueAreas";
-import type { LightRow } from "../src/shared/contracts/lights";
+import type { LightRow, LightSearchState } from "../src/shared/contracts/lights";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
@@ -36,7 +36,7 @@ export interface MockSerialPort {
   pid: number;
   manufacturer: string | null;
   product: string | null;
-  /** What `connect_serial_port` does when this port is opened. A port that
+  /** What opening this port comes to. A port that
    *  enumerates but refuses to open is a distinct, previously unreachable path. */
   connectOutcome: keyof typeof import("../src/shared/contracts/device").SERIAL_CONNECT_STATUS;
   /** What the firmware advertises at handshake; `null` answers nothing, as an Adalight sketch does.
@@ -143,10 +143,8 @@ export interface MockWorld {
   wled: {
     devices: MockWledDevice[];
     connectedHost: string | null;
-    /** `test_wled_bridge` has three live outcomes, and only one means the
-     *  device echoed `live: true` back. Conflating them is the worst lie the
-     *  fixtures could tell, because it is the code the UI trusts most. */
-    testOutcome: "WLED_TEST_LIVE_CONFIRMED" | "WLED_TEST_SENT_UNCONFIRMED" | "WLED_TEST_SEND_FAILED";
+    /** Hosts that turn up in a search and do not answer when they are added. */
+    silent?: string[];
   };
   hue: {
     bridges: MockHueBridge[];
@@ -198,6 +196,12 @@ export interface MockWorld {
   lighting: { mode: LightingModeConfig };
   /** Light id → what the list says of it, whatever the world would make of it. */
   lightsSay?: Record<string, MockLightStanding>;
+  /** The search on the add page. Absent, none runs. */
+  lightSearch?: LightSearchState;
+  /** Hosts a typed address found, listed until the search ends. */
+  foundAt?: string[];
+  /** What a search comes to instead of answers. */
+  searchComesTo?: "unsupported" | "failed";
   /** The apps open now and whose light is on. Absent, none is. */
   apps?: MockApps;
   /** The lights a running test named; it lights these and no other. */

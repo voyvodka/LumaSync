@@ -24,7 +24,6 @@ import { chooseCaptureDisplay } from "./features/calibration/calibrationApi";
 import { useRuntimeHealth } from "./features/telemetry/runtimeHealthSource";
 import type { RuntimeHealth } from "./shared/contracts/telemetry";
 import { useHueSolidColorNotice } from "./features/mode/state/useHueSolidColorNotice";
-import { useConnectedStripOn } from "./features/mode/state/useConnectedStripOn";
 import { useFinishedHueOn } from "./features/mode/state/useFinishedHueOn";
 import { useFollowPreviewSession, usePreviewOn } from "./features/preview/state/previewSessionStore";
 import { useHoldPreview } from "./features/preview/state/useHoldPreview";
@@ -80,7 +79,7 @@ import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import { useHeldFlag, useLateFlag } from "@/shared/lib/useHeldFlag";
 import { CAPTURE_FAILURE_BUCKET } from "./shared/contracts/capture";
 import { useLedSetupPrompt } from "./features/calibration/state/useLedSetupPrompt";
-import { useDeviceConnection } from "./features/device/useDeviceConnection";
+import { useSerialPorts } from "./features/device/useSerialPorts";
 import { localSinkOf, sameDriven } from "./features/device/model/localOutputs";
 import { useLocalOutputs } from "./features/device/state/localOutputsStore";
 import {
@@ -205,7 +204,7 @@ function Shell() {
   const savedCalibration = useLightRows(selectCalibration, sameRows);
   const stripMeasured = useLightRows(selectMeasured);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
-  const { isConnected, ports } = useDeviceConnection();
+  const { ports } = useSerialPorts();
   // The Lights screen needs to know whether *any* local output is bound, not
   // whether a serial port is. Without this a WLED-only setup reads as "no
   // strip connected" and every non-Off mode stays disabled, while Rust is
@@ -251,7 +250,7 @@ function Shell() {
   } = mode;
   const { switchLights, switchedOff, notSaved: switchNotSaved } = useLightSwitches(mode.chooseLights);
 
-  const lights = useShellLights({ localSink, missingTargets: missingOutputTargets, hueConfigured: hueStartConfig !== null });
+  const lights = useShellLights({ missingTargets: missingOutputTargets, hueConfigured: hueStartConfig !== null });
   const hueIsOn = isHueOn(lights);
   // What the light's own switch says; `hueIsOn` is false as well for a Hue the session went on without.
   const hueSwitchedOn = useLightRows(selectHueSwitch);
@@ -300,7 +299,6 @@ function Shell() {
     restoreLighting: mode.restoreAtBoot,
   });
 
-  useConnectedStripOn(switchLights);
   useFinishedHueOn({
     ready: bootstrapDone && lightingRestored,
     hueConfigured: hueStartConfig !== null,
@@ -385,11 +383,9 @@ function Shell() {
     });
   }, [navigation, onErrand, switchUIMode]);
 
-  // A connect the user made with no saved layout points at LED Setup; the user stays put.
-  const ledSetupNextPort = useLedSetupPrompt({
-    ready: bootstrapDone,
-    connected: isConnected,
-    hasCalibration: savedCalibration !== undefined,
+  // A strip the user added has no layout: a line points at LED Setup, and the user stays put.
+  const ledSetupNext = useLedSetupPrompt({
+    lights,
     onLedSetup: ledSetupOpen,
   });
 
@@ -603,7 +599,7 @@ function Shell() {
           onboardingPending: onboarding.pending,
           ambilightReady: !ambilightDisabled,
           modeTransitioning: isModeTransitioning,
-          ledSetupNext: ledSetupNextPort,
+          ledSetupNext,
           localTargetConfigured,
           localTransport,
           settingsWriteFailing,
@@ -651,7 +647,7 @@ function Shell() {
       onboarding.pending,
       ambilightDisabled,
       isModeTransitioning,
-      ledSetupNextPort,
+      ledSetupNext,
       localTargetConfigured,
       localTransport,
       settingsWriteFailing,

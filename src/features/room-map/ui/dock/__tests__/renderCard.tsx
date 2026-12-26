@@ -13,6 +13,7 @@ export const ROOM: RoomMapConfig = { ...DEFAULT_ROOM_MAP, dimensions: { widthMet
 
 export const cardActions = () => ({
   onUpdateTvAnchor: vi.fn<CardActions["onUpdateTvAnchor"]>(),
+  onFollowMonitor: vi.fn<CardActions["onFollowMonitor"]>(),
   onUpdateFurniture: vi.fn<CardActions["onUpdateFurniture"]>(),
   onUpdateDesk: vi.fn<CardActions["onUpdateDesk"]>(),
   onUpdateUsbStrip: vi.fn<CardActions["onUpdateUsbStrip"]>(),

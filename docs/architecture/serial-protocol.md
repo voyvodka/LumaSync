@@ -204,7 +204,7 @@ connect status's `details` — and keeps sending v1 frames.
 
 - **On connect**, on the same handle, after the settle delay, with a 250 ms window
   (`CONNECT_HANDSHAKE_TIMEOUT`); a LumaSync firmware answers in about 12 ms. An answer populates
-  `SerialConnectionStatus.firmware`. Silence or garbage leaves it absent and connects exactly as a
+  the port's entry in the registry (`SerialOutputStatus.firmware`). Silence or garbage leaves it absent and connects exactly as a
   device that was never asked — Adalight and older sketches cost the 250 ms and nothing else.
   On a port no saved strip is on, the PING goes out again every 250 ms for up to 2 s
   (`probe_until_answered`): the answer picks the new strip's framing

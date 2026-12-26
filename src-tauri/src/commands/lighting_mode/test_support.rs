@@ -944,7 +944,6 @@ impl Rig {
                 mac: None,
                 led_count: 59,
                 name: None,
-                version: None,
             })
         })));
         app.manage(HueRuntimeStateStore::streaming_into(hue.output_live()));

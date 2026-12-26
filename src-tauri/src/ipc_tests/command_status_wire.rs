@@ -10,12 +10,11 @@
 
 use serde::Serialize;
 
-use crate::commands::device_connection::{SerialConnectionStatus, SerialPortListResponse};
+use crate::commands::device_connection::SerialPortListResponse;
 use crate::commands::hue_onboarding::{HueStreamReadiness, HueStreamReadinessResponse};
 use crate::commands::lighting_mode::LedTestPatternResult;
 use crate::commands::status::CommandStatus;
 use crate::commands::updater::{UpdateCheckResponse, UpdateInstallResponse};
-use crate::commands::wled_discovery::{WledConnectResponse, WledDiscoveryResponse};
 
 /// Quotes, a non-ASCII dash and a newline, so escaping is part of the pin.
 fn details() -> Option<String> {
@@ -43,17 +42,6 @@ fn bare_status_sends_details_as_null_or_string_never_absent() {
 
 #[test]
 fn serial_responses_are_unchanged() {
-    assert_wire(
-        "connect_serial_port",
-        &SerialConnectionStatus {
-            port_name: Some("COM3".into()),
-            connected: false,
-            status: CommandStatus::new("CONNECT_FAILED", "Failed", details()),
-            updated_at_unix_ms: 1_700_000_000_000,
-            firmware: None,
-        },
-        r#"{"portName":"COM3","connected":false,"status":{"code":"CONNECT_FAILED","message":"Failed","details":"port \"COM3\" — busy\n"},"updatedAtUnixMs":1700000000000}"#,
-    );
     assert_wire(
         "list_serial_ports",
         &SerialPortListResponse {
@@ -90,33 +78,6 @@ fn hue_responses_are_unchanged() {
             },
         },
         r#"{"status":{"code":"CONFIG_NOT_READY","message":"x","details":null},"readiness":{"ready":false,"reasons":["r"]}}"#,
-    );
-}
-
-#[test]
-fn wled_responses_are_unchanged() {
-    assert_wire(
-        "discover_wled_devices",
-        &WledDiscoveryResponse {
-            status: CommandStatus::new("WLED_DISCOVERY_TIMEOUT", "t", details()),
-            devices: vec![],
-        },
-        r#"{"status":{"code":"WLED_DISCOVERY_TIMEOUT","message":"t","details":"port \"COM3\" — busy\n"},"devices":[]}"#,
-    );
-    assert_wire(
-        "browse_wled_devices",
-        &WledDiscoveryResponse {
-            status: CommandStatus::ok("WLED_BROWSE_OK", "ok"),
-            devices: vec![],
-        },
-        r#"{"status":{"code":"WLED_BROWSE_OK","message":"ok","details":null},"devices":[]}"#,
-    );
-    assert_wire(
-        "connect_wled_sink",
-        &WledConnectResponse {
-            status: CommandStatus::ok("WLED_CONNECT_OK", "ok"),
-        },
-        r#"{"status":{"code":"WLED_CONNECT_OK","message":"ok","details":null}}"#,
     );
 }
 

@@ -1,14 +1,14 @@
 // The flat picture of the room, for a computer that draws no 3D: where it lies in its view, what a press on it is
 // on, and where what is carried would land.
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
-import { baseOf, type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
+import { baseOf, drawnTop, type FurnitureModel } from "@/features/room-view/model/furnitureModel";
 import type { FurniturePlacement, RoomCorner, RoomDimensions, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
 import { landCarriedWith, middleOf } from "./carryLanding";
 import type { Aside } from "./makeWay";
 import { parseObjectId, type RoomObjectKind } from "./objectId";
-import { sideToGrid } from "./pieceGeometry";
+import { sideToGrid, wallHeld } from "./pieceGeometry";
 import { anchorWallItem, pointOn, wallFacing } from "./roomStructures";
 import { computeSnap, getObjectRects, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "./snapGeometry";
 import { gripOn, wallItemOf, wallSpot } from "./wallItems";
@@ -48,7 +48,7 @@ export function zoomedAt(view: FlatView, factor: number, at: RoomCorner): FlatVi
 export function piecesByHeight(furniture: readonly FurniturePlacement[], models: ReadonlyMap<string, FurnitureModel>): FurniturePlacement[] {
   const top = (item: FurniturePlacement) => {
     const model = models.get(item.id);
-    return model ? baseOf(model) + (item.topMeters ?? modelTop(model)) : 0;
+    return model ? baseOf(model) + drawnTop(item, model) : 0;
   };
   return furniture
     .filter((item) => {
@@ -94,8 +94,9 @@ export function metOnTheWay(
   // On a wall it is the wall that says where.
   if (!from || wallItemOf(config, objectId)) return { ...by, guides: [], hold: {} };
   const ref = parseObjectId(objectId);
-  const box = ref?.kind === "furniture" ? config.furniture.find((f) => f.id === ref.furnitureId) : ref?.kind === "tv" ? config.tvAnchor : undefined;
-  const [w, h, r] = [box?.width ?? 0, box?.height ?? 0, ref?.kind === "furniture" ? ((box as FurniturePlacement).rotation ?? 0) : 0];
+  const piece = ref?.kind === "furniture" ? config.furniture.find((f) => f.id === ref.furnitureId) : undefined;
+  const box = piece ? wallHeld(piece) : ref?.kind === "tv" ? config.tvAnchor : undefined;
+  const [w, h, r] = [box?.width ?? 0, box?.height ?? 0, piece?.rotation ?? 0];
   const at = { id: objectId, x: from.x + by.dx - w / 2, y: from.y + by.dy - h / 2, w, h, ...(r && { r }) };
   const reach = snapReach(SNAP_ENGAGE_PX, 1 / scale);
   const met = computeSnap(at, getObjectRects(config, objectId).filter(({ id }) => !own.has(id.split("~")[0]!)), reach, { release: snapReach(SNAP_RELEASE_PX, 1 / scale), hold });

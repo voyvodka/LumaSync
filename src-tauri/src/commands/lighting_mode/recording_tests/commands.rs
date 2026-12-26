@@ -31,7 +31,7 @@ use crate::commands::led_output::{
 };
 use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry};
 use crate::commands::test_pattern::TestPatternKind;
-use crate::commands::wled_discovery::disconnect_wled_with;
+use crate::commands::wled_discovery::let_go_of_wled;
 use crate::commands::wled_sink::{WledProtocol, KEPT_SOCKETS};
 
 const SECOND_PORT: &str = "COM-B";
@@ -345,15 +345,10 @@ impl Room {
     fn lets_go(&mut self) {
         self.does("the output is let go of", |room| {
             let handle = room.rig.handle();
-            let code = match &room.wires.device {
-                Some(_) => {
-                    block_on(disconnect_wled_with(&handle, "127.0.0.1"))
-                        .status
-                        .code
-                }
-                None => block_on(disconnect_serial_with(&handle, PORT)).status.code,
-            };
-            assert!(code.ends_with("_OK"), "{code}");
+            match &room.wires.device {
+                Some(_) => block_on(let_go_of_wled(&handle, [127, 0, 0, 1].into())).unwrap(),
+                None => block_on(disconnect_serial_with(&handle, PORT)).unwrap(),
+            }
         });
     }
 

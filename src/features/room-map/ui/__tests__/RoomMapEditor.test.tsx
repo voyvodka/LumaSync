@@ -100,7 +100,7 @@ vi.mock("../../state/useRoomMapState", async () => {
         dimensions: { widthMeters: 5, depthMeters: 4 },
         furniture: [],
         // Something in it, or the start list is shown in its place.
-        tvAnchor: { x: 0, y: 0, widthMeters: 1, depthMeters: 0.1, label: "TV" },
+        tvAnchor: { x: 0, y: 0, widthMeters: 1, depthMeters: 0.1 },
         usbStrips: [],
         hueChannels: [],
         hueZones: [],

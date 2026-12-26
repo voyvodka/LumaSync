@@ -212,7 +212,7 @@ const RoomMapPanel = memo(function RoomMapPanel() {
   const { goToSection, openLedSetup } = useNavigationActions();
   const openDevices = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
   const openHue = useCallback(() => void goToSection(SECTION_IDS.DEVICES, "hue"), [goToSection]);
-  const openStripLayout = useCallback((stripId: string) => void openLedSetup(stripId), [openLedSetup]);
+  const openStripLayout = useCallback((stripId: string | null) => void openLedSetup(stripId), [openLedSetup]);
   return (
     <div className="h-full overflow-hidden">
       <RoomMapSurface.Component

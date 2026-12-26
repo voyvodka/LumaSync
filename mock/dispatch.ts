@@ -31,17 +31,18 @@ export const MIN_FIXTURE_LATENCY_MS = 120;
 /** Commands that are slow in the real app, so a fixture that is fast misleads. */
 const SLOW_COMMANDS: Record<string, number> = {
   discover_hue_bridges: 900,
-  discover_wled_devices: 1200,
-  browse_wled_devices: 2500,
   list_serial_ports: 350,
   run_serial_health_check: 800,
-  test_wled_bridge: 1500,
   pair_hue_bridge: 400,
   create_hue_area: 600,
   save_hue_area: 600,
   delete_hue_area: 600,
   undo_hue_area_change: 600,
   blink_light: 1500,
+  find_light_at: 1200,
+  // A port nobody has asked yet is given two seconds to say what it is.
+  add_light: 2000,
+  replace_light: 2000,
 };
 
 export function isPassthrough(command: string): boolean {

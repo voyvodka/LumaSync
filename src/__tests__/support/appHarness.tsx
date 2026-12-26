@@ -183,29 +183,10 @@ export const mockWindowLifecycle = {
   resizeToMode: (mode: unknown) => resizeToModeMock(mode),
 };
 
-export const mockDeviceConnection = {
-  useDeviceConnection: () => ({
-    isConnected: env.isConnected,
-    connectedPort: env.isConnected ? "/dev/cu.usbserial-test" : null,
+export const mockSerialPorts = {
+  useSerialPorts: () => ({
     ports: env.isConnected ? [{ portName: TEST_PORT, isSupported: true }] : [],
   }),
-};
-
-// Not a convenience stub. Both hooks read shell state through
-// `shellStore.load()`, which *is* the mocked `windowShellState.loadShellState`,
-// so leaving them real gives every scenario's `mockResolvedValueOnce` a second
-// consumer racing App's bootstrap — the loser silently falls through to the
-// beforeEach default and the persisted targets under test disappear.
-export const mockWledSink = {
-  useActiveWledSink: () => ({
-    activeWledIp: env.activeWledIp,
-    savedSink: null,
-    markConnected: async () => undefined,
-  }),
-};
-
-export const mockEntryFlow = {
-  shouldPromptLedSetupOnConnection: () => false,
 };
 
 export const mockModeGuard = {

@@ -1,5 +1,5 @@
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
-import { findHueChannel, replaceHueChannel, resolveStripWrap, translateStrip } from "@/shared/contracts/roomMap";
+import { findHueChannel, FURNITURE_VARIANTS, replaceHueChannel, resolveFurnitureVariant, resolveStripWrap, translateStrip } from "@/shared/contracts/roomMap";
 
 import { backlightOf, tvEdited } from "./backlight";
 import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
@@ -8,6 +8,7 @@ import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
 import { lightStopped, pieceStopped, pointStopped, stripStopped } from "./innerStop";
 import { copySpot } from "./makeWay";
+import { monitorCopy } from "./monitorSpot";
 import { furnitureObjectId, usbStripObjectId, type RoomObjectKind, type RoomObjectRef } from "./objectId";
 import { keepStripInside, roomBoxOf, slidInside } from "./pieceGeometry";
 import type { InspectorTarget } from "./resolveInspectorTarget";
@@ -137,7 +138,7 @@ export const ROOM_OBJECT_KINDS = {
       return tvEdited({ ...cfg, usbStrips: base.usbStrips }, { x: tv.x + dx, y: tv.y + dy });
     },
     rotateBy: null,
-    rename: null,
+    rename: (config, _ref, label) => (config.tvAnchor ? { tvAnchor: { ...config.tvAnchor, label } } : {}),
     inspect: (config) => (config.tvAnchor ? { kind: "tv", tv: config.tvAnchor } : null),
   },
   furniture: {
@@ -151,9 +152,13 @@ export const ROOM_OBJECT_KINDS = {
       const src = config.furniture.find((f) => f.id === ref.furnitureId);
       if (!src) return null;
       const id = crypto.randomUUID();
-      const dup = besideOriginal(
+      // 20 cm off its original it hung through it.
+      const other = resolveFurnitureVariant(src) === FURNITURE_VARIANTS.MONITOR ? monitorCopy(config, src, id) : undefined;
+      if (other === null) return null;
+      const dup = other ?? besideOriginal(
         (step) => pieceStopped(src, slidInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)), config),
-        offset,
+        // In a room with no place beside it, past its panel all the same.
+        other === undefined && resolveFurnitureVariant(src) === FURNITURE_VARIANTS.MONITOR ? src.width : offset,
         (copy) => config.furniture.some((f) => near(f.x, copy.x) && near(f.y, copy.y)),
       );
       return { patch: { furniture: [...config.furniture, dup] }, objectId: furnitureObjectId(dup.id) };

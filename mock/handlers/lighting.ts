@@ -7,7 +7,6 @@
  * window renders from.
  */
 
-import { DEVICE_COMMANDS } from "../../src/shared/contracts/device";
 import {
   HUE_COMMANDS,
   HUE_FORGET_STATUS,
@@ -768,19 +767,6 @@ export const lightingRuntimeHandlers = {
     });
     publish();
     return status(HUE_FORGET_STATUS.OK, "The Hue bridge was forgotten.");
-  },
-
-  // The local channel loses its device as on an unplug: session only.
-  [DEVICE_COMMANDS.DISCONNECT_WLED_DEVICE]: ({ request }) => {
-    const world = getWorld();
-    if (world.wled.connectedHost === request.ip) {
-      if (world.serial.connectedPort === null) dropLocalOutput("released");
-      mutate((w) => {
-        w.wled.connectedHost = null;
-      });
-    }
-    publish();
-    return { status: status("WLED_DISCONNECT_OK", "The WLED device was let go of.") };
   },
 
   [LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME]: () => snapshot(),

@@ -1,19 +1,17 @@
 import { useTranslation } from "react-i18next";
 
 import { shortPortName } from "@/features/device/model/deviceRail";
-import type { TranslationKey } from "@/features/i18n/catalogue";
-import { setPreference, usePreference } from "@/features/persistence/preferences";
 import { autoScreenKind, monitorOnDesk } from "@/features/room-view/model/furnitureModel";
 import { screenHold, screenStyleUnseen } from "@/features/room-view/model/screenHold";
 import {
+  FURNITURE_VARIANTS,
+  resolveFurnitureVariant,
   resolveRoomFootprint,
   resolveScreenAspect,
   resolveScreenKind,
   resolveScreenStyle,
-  SCREEN_ASPECTS,
   SCREEN_KINDS,
   SCREEN_STYLES_OF,
-  type ScreenAspect,
   type ScreenKind,
   type ScreenStyle,
   screenHeightPerWidth,
@@ -27,29 +25,23 @@ import { backlightCandidates, backlightOf } from "../../model/backlight";
 import { TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { defaultTvMountHeight } from "../../model/roomAware";
 import { outsideOutline } from "../../model/roomFootprint";
-import { screenDiagonal, type SizeUnit, SIZE_UNITS, widthForDiagonal } from "../../model/screenSize";
+import { screenOwnName } from "../../model/screenName";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import type { CardRender, Field } from "../dock/card";
 import { deleteVerb, lockParts, positionFields } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
+import { STYLE_UNSEEN, useScreenFields } from "./screenFields";
 
 // The worker accepts 0, but a screen centre on the floor is never meant.
 const MIN_MOUNT_HEIGHT_M = 0.01;
 const AUTO = "auto";
 const NO_BACKLIGHT = "none";
 
-const STYLE_UNSEEN = {
-  desk: "roomMap:inspector.screenStyleUnseen.desk",
-  raise: "roomMap:inspector.screenStyleUnseen.raise",
-  lower: "roomMap:inspector.screenStyleUnseen.lower",
-} as const satisfies Record<string, TranslationKey>;
-
 /** The screen: how high it hangs, how big it is, and which strip lights the wall behind it. */
 export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
   const { config, actions } = source;
-  const sizeUnit = usePreference("roomMapScreenUnit");
   const locked = !!tv.locked;
   const ceiling = config.dimensions.heightMeters;
   const onDesk = monitorOnDesk(config);
@@ -63,8 +55,6 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
   const aspect = resolveScreenAspect(tv.screenAspect);
   const ratio = screenHeightPerWidth(aspect);
   const update = actions.onUpdateTvAnchor;
-  const unit = SIZE_UNITS[sizeUnit];
-  const otherUnit: SizeUnit = sizeUnit === "inch" ? "cm" : "inch";
   const autoKind = autoScreenKind(config);
   const kind = resolveScreenKind(tv.screenKind);
   const styles = SCREEN_STYLES_OF[kind ?? autoKind];
@@ -86,6 +76,8 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       ? t("roomMap:inspector.backlightAutoMany", { count: several })
       : t("roomMap:inspector.backlightAutoNone");
   const lock = lockParts(t, locked, () => actions.onToggleLock(TV_ANCHOR_OBJECT_ID));
+  const { size, shape } = useScreenFields({ width: tv.width, aspect, locked, testId: "tv-size", update });
+  const oneOfTwo = config.furniture.some((f) => resolveFurnitureVariant(f) === FURNITURE_VARIANTS.MONITOR);
 
   return children({
     id: TV_ANCHOR_OBJECT_ID,
@@ -94,11 +86,15 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         <IconTv />
       </IconMark>
     ),
-    name: t(`roomMap:inspector.screenKind.${kind ?? autoKind}`),
+    name: screenOwnName(tv) ?? t(`roomMap:inspector.screenKind.${kind ?? autoKind}`),
+    // A monitor is one of several; a TV is the TV, unless it was named while it was one.
+    onRename: locked || ((kind ?? autoKind) === SCREEN_KINDS.TV && !screenOwnName(tv)) ? undefined : (label) => actions.onRename(TV_ANCHOR_OBJECT_ID, label),
     status: aboveCeiling
       ? { text: t("roomMap:inspector.tvAboveCeilingShort"), warn: true, title: t("roomMap:inspector.tvMountHeightAboveCeiling") }
       : outside
         ? { text: t("roomMap:inspector.outsideShape"), warn: true, title: t("roomMap:inspector.outsideShapeHint") }
+        : oneOfTwo
+        ? { text: t("roomMap:inspector.screenFollowed"), short: t("roomMap:inspector.screenFollowedShort") }
         : { text: `${formatNumber(tv.width, 2)} × ${formatNumber(tv.width * ratio, 2)} m` },
     note: unseen ? t(STYLE_UNSEEN[unseen]) : undefined,
     main: lock.main,
@@ -120,26 +116,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         disabled: locked,
         onChange: (mountHeightMeters, { held }) => update({ mountHeightMeters }, held),
       },
-      {
-        key: "size",
-        label: t("roomMap:inspector.screenSizeLabel"),
-        kind: "number",
-        span: 2,
-        rank: 1,
-        unit: sizeUnit === "inch" ? "″" : "cm",
-        unitSwitch: {
-          label: t(otherUnit === "inch" ? "roomMap:inspector.screenSizeToInch" : "roomMap:inspector.screenSizeToCm"),
-          onPress: () => void setPreference("roomMapScreenUnit", otherUnit),
-        },
-        decimals: 0,
-        step: 1,
-        min: unit.min,
-        max: unit.max,
-        value: screenDiagonal(tv.width, ratio, sizeUnit),
-        disabled: locked,
-        testId: "tv-size",
-        onCommit: (diagonal, held) => diagonal !== undefined && update({ width: widthForDiagonal(diagonal, ratio, sizeUnit) }, held),
-      },
+      size,
       ...(strips.length > 0
         ? ([
             {
@@ -162,23 +139,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
             },
           ] satisfies Field[])
         : []),
-      {
-        key: "aspect",
-        label: t("roomMap:inspector.screenAspectLabel"),
-        kind: "pick",
-        span: 2,
-        rank: 2,
-        value: aspect,
-        disabled: locked,
-        options: Object.values(SCREEN_ASPECTS).map((value) => ({ value, label: value })),
-        onChange: (next) => {
-          const shape = next as ScreenAspect;
-          update({
-            width: widthForDiagonal(screenDiagonal(tv.width, ratio, sizeUnit), screenHeightPerWidth(shape), sizeUnit),
-            screenAspect: shape === SCREEN_ASPECTS.R16_9 ? undefined : shape,
-          });
-        },
-      },
+      shape,
     ],
     more: [
       {

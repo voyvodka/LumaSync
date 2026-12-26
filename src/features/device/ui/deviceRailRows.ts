@@ -32,7 +32,8 @@ const RAIL_ROWS: { [K in Kind]: RailRowSpec<K> } = {
     light: ({ light }) => light,
   },
   port: {
-    label: ({ port }, t) => t("device:page.rail.addPort", { name: port.product ?? shortPortName(port.portName) }),
+    label: ({ found, sameNameAsAnother }, t) =>
+      t("device:page.rail.addPort", { name: (sameNameAsAnother ? null : found.deviceName) ?? shortPortName(found.address) }),
     group: "device:page.rail.found",
     ghost: () => true,
     plus: () => false,

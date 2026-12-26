@@ -18,14 +18,16 @@ import {
   resolveFurnitureVariant,
   resolveScreenAspect,
   resolveScreenKind,
+  resolveScreenStyle,
   screenHeightPerWidth,
   SCREEN_KINDS,
   type ScreenAspect,
   type ScreenKind,
+  type ScreenStyle,
 } from "@/shared/contracts/roomMap";
 
 import { coveredRects, deskPlan, legsFit, type LocalRect, pieceOf } from "./deskPlan";
-import { deskHangs } from "./deskWall";
+import { deskHangs, wallBehind } from "./deskWall";
 import { tvMountHeight } from "./roomSpace";
 
 /** A desk whose shape, legs or leg colour was picked, as it is drawn: a wall one with no wall behind it stands
@@ -53,7 +55,7 @@ export type FurnitureModel =
   | { kind: "bench" }
   /** `screenX`: where the screen stands along the desk, in its frame; null on a desk's return. Without a `look`
    *  it is the straight one on a steel frame every room had. */
-  | { kind: "desk"; screenX: number | null; look?: DeskLook }
+  | { kind: "desk"; screenX: number | null; keys?: DeskKeys; look?: DeskLook }
   | { kind: "coffeeTable" }
   | { kind: "sideTable"; round: boolean }
   | { kind: "diningTable" }
@@ -74,7 +76,33 @@ export type FurnitureModel =
   /** `base`: the top it stands on, which `on` names by its object id; `under`: the piece it stands beneath. */
   | { kind: "computer"; base: number; on: string | null; under: string | null }
   | { kind: "speaker"; base: number; on: string | null }
+  | MonitorModel
   | { kind: "box" };
+
+/** Where a second monitor stands along a desk the followed screen is not on, for the keyboard before it, and whether
+ *  it faces the desk's back, which is then the side its sitter is on. `screenX` stays the followed screen's: its desk
+ *  is found by that. */
+export interface DeskKeys {
+  x: number;
+  turned: boolean;
+}
+
+/** A monitor the lights do not follow, on what is under it. Heights are over that: `tall` its panel's own and
+ *  `mount` where the panel's middle is drawn. `part` is the desk behind and under it, or that corner desk's run or
+ *  wing, as it lies from the monitor's middle with the monitor facing the plan's foot; `toWall` how far behind it a
+ *  wall runs, for one too far or at another angle Infinity. */
+export interface MonitorModel {
+  kind: "monitor";
+  base: number;
+  on: string | null;
+  width: number;
+  aspect: ScreenAspect;
+  style: ScreenStyle;
+  tall: number;
+  mount: number;
+  part: FurniturePlacement | null;
+  toWall: number;
+}
 
 /** Where a seat stops being a chair and becomes an armchair; also the narrowest piece with arms. */
 const ARMCHAIR_MIN_WIDTH = 0.62;
@@ -208,9 +236,23 @@ function computersBeneath(desk: FurniturePlacement, items: readonly FurniturePla
   });
 }
 
+/** The first second monitor on this table, on a corner desk's run and not its wing. */
+function keysOn(table: FurniturePlacement, items: readonly FurniturePlacement[]): DeskKeys | null {
+  const run = coveredRects(table)[0]!;
+  for (const item of items) {
+    if (resolveFurnitureVariant(item) !== FURNITURE_VARIANTS.MONITOR) continue;
+    const at = toLocal(table, centreOf(item).x, centreOf(item).y);
+    if (Math.abs(at.x - run.x) > run.hw || Math.abs(at.y - run.y) > run.hd) continue;
+    return { x: at.x, turned: Math.cos((((table.rotation ?? 0) - (item.rotation ?? 0)) * Math.PI) / 180) > 1e-6 };
+  }
+  return null;
+}
+
 function deskModel(item: FurniturePlacement, screenX: number | null, screen: ScreenSpot | null, config: RoomMapConfig): FurnitureModel {
   const style = resolveDeskStyle(item);
-  if (!style) return { kind: "desk", screenX };
+  const own = screenX === null ? keysOn(item, config.furniture) : null;
+  const keys = own && { keys: own };
+  if (!style) return { kind: "desk", screenX, ...keys };
   const { shape, runD, wing } = deskPlan(item.width, item.height, style.shape);
   const look: DeskLook = { ...style, shape };
   const edge = deskHangs(item, shape, config);
@@ -218,11 +260,11 @@ function deskModel(item: FurniturePlacement, screenX: number | null, screen: Scr
     const wingOnly = wing !== 0 && deskHangs(item, DESK_SHAPES.CURVED, config) !== null;
     Object.assign(look, { legs: DESK_LEGS.FRAME, loose: wingOnly ? "wing" : true });
   } else if (!legsFit(style.legs, item.width, runD)) Object.assign(look, { legs: DESK_LEGS.FRAME, cramped: style.legs });
-  if (edge === "front" && (look.legs === DESK_LEGS.WALL || screenX === null)) look.flipped = true;
+  if (edge === "front" && (look.legs === DESK_LEGS.WALL || (screenX === null && !own))) look.flipped = true;
   if (look.legs !== DESK_LEGS.WALL) {
     // The screen faces the room however the desk is turned, so that is the side its sitter is on.
     const turned = Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6;
-    if (look.shape === DESK_SHAPES.STRAIGHT && screenX !== null && turned) look.flipped = true;
+    if (look.shape === DESK_SHAPES.STRAIGHT && (own ? own.turned : screenX !== null && turned)) look.flipped = true;
     const beneath = look.legs === DESK_LEGS.LIFT || look.legs === DESK_LEGS.DRAWERS ? computersBeneath(item, config.furniture) : [];
     if (beneath.length > 0) look.beneath = look.flipped ? beneath.map((b) => ({ ...b, x: -b.x, y: -b.y })) : beneath;
   }
@@ -230,7 +272,7 @@ function deskModel(item: FurniturePlacement, screenX: number | null, screen: Scr
     const [run, wing] = coveredRects(item);
     if (wing && toLocal(item, screen.x, screen.y).y > run!.y + run!.hd + 0.3) look.screenOnWing = true;
   }
-  return { kind: "desk", screenX, look };
+  return { kind: "desk", screenX, ...keys, look };
 }
 
 /** Reads every piece's model: the user's pick when there is one, else its size and neighbours. */
@@ -271,7 +313,7 @@ export function classifyFurniture(config: RoomMapConfig): Map<string, FurnitureM
   for (const { item } of tables) {
     if (models.has(item.id)) continue;
     const screenX = screenOver(item, screen, monitor);
-    if (screenX !== null) {
+    if (screenX !== null || keysOn(item, items)) {
       models.set(item.id, deskModel(item, screenX, screen, config));
       desks.push(item);
     }
@@ -347,7 +389,31 @@ export const DESK_TOP_THICK = 0.03;
 const HUNG_THICKNESS = 0.13;
 const computerHeight = (item: FurniturePlacement) => resolveFurnitureTop(item) ?? COMPUTER_HEIGHT;
 
-/** A computer goes on the floor under a desk it fits beneath, else on what is there; a speaker always on it. */
+function monitorModel(item: FurniturePlacement, base: number, on: string | null, desk: FurniturePlacement | null, config: RoomMapConfig): MonitorModel {
+  const aspect = resolveScreenAspect(item.screenAspect);
+  const tall = item.width * screenHeightPerWidth(aspect);
+  const top = Math.max(resolveFurnitureTop(item) ?? MONITOR_STAND + tall, MONITOR_LOWEST + tall);
+  const { x, y } = centreOf(item);
+  const part = desk && deskPartUnder(desk, x, y);
+  // From how it stands in the room to facing the plan's foot.
+  const turn = 180 - (item.rotation ?? 0);
+  const [c, s] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+  const at = part && { x: centreOf(part).x - x, y: centreOf(part).y - y };
+  return {
+    kind: "monitor",
+    base,
+    on,
+    width: item.width,
+    aspect,
+    style: resolveScreenStyle(item.screenStyle, SCREEN_KINDS.MONITOR),
+    tall,
+    mount: top - tall / 2,
+    part: part && at && { ...part, x: at.x * c - at.y * s - part.width / 2, y: at.x * s + at.y * c - part.height / 2, rotation: ((((part.rotation ?? 0) + turn) % 360) + 360) % 360 },
+    toWall: wallBehind(item, config),
+  };
+}
+
+/** A computer goes on the floor under a desk it fits beneath, else on what is there; a speaker and a monitor always on it. */
 function standingModel(item: FurniturePlacement, variant: FurnitureVariant, config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): FurnitureModel {
   const { x, y } = centreOf(item);
   const seat = pieceAt(config.furniture, models, x, y);
@@ -356,13 +422,14 @@ function standingModel(item: FurniturePlacement, variant: FurnitureVariant, conf
   const on = seat ? furnitureObjectId(seat.item.id) : onUnit ? TV_ANCHOR_OBJECT_ID : null;
   const base = seat?.top ?? (onUnit ? TV_UNIT_HEIGHT : 0);
   if (variant === FURNITURE_VARIANTS.SPEAKER) return { kind: "speaker", base, on };
+  if (variant === FURNITURE_VARIANTS.MONITOR) return monitorModel(item, base, on, seat && models.get(seat.item.id)?.kind === "desk" ? seat.item : null, config);
   const over = seat && models.get(seat.item.id)!;
   const hung = over?.kind === "desk" && over.look?.legs === DESK_LEGS.WALL;
   const beneath = seat !== null && over !== null && OPEN_BELOW.has(over.kind) && computerHeight(item) <= seat.top - (hung ? HUNG_THICKNESS : DESK_TOP_THICK);
   return beneath ? { kind: "computer", base: 0, on: null, under: on } : { kind: "computer", base, on, under: null };
 }
 
-/** The top a piece stands on: the floor for all but a computer and a speaker. */
+/** The top a piece stands on: the floor for all but a computer, a speaker and a monitor. */
 export const baseOf = (model: FurnitureModel | undefined): number => (model && "base" in model ? model.base : 0);
 
 /** A rug, a bed's frame edge: too low to stand anything on as a surface of its own. */
@@ -433,10 +500,9 @@ export function onAnyPiece(config: RoomMapConfig, models: ReadonlyMap<string, Fu
     return config.furniture.some((item) => {
       const model = models.get(item.id);
       if (!model || model.kind === "plant" || model.kind === "rug" || !covers(item, x, y, within)) return false;
-      const stored = resolveFurnitureTop(item);
       const low = model.kind === "bed" && toLocal(item, x, y).y < item.height / 2 - HEADBOARD;
       const base = baseOf(model);
-      const top = base + (low ? placedSurfaceTop(model, stored) : (stored ?? modelTop(model)));
+      const top = base + (low ? placedSurfaceTop(model, resolveFurnitureTop(item)) : drawnTop(item, model));
       return z >= base - within && z <= top + within;
     });
   };
@@ -594,6 +660,8 @@ export function autoVariant(model: FurnitureModel): FurnitureVariant | null {
       return FURNITURE_VARIANTS.COMPUTER;
     case "speaker":
       return FURNITURE_VARIANTS.SPEAKER;
+    case "monitor":
+      return FURNITURE_VARIANTS.MONITOR;
     default:
       return null;
   }
@@ -602,7 +670,12 @@ export function autoVariant(model: FurnitureModel): FurnitureVariant | null {
 export const COMPUTER_HEIGHT = 0.46;
 export const SPEAKER_HEIGHT = 0.27;
 
-/** The model's own height: the top of what it is, for `topMeters`' placeholder and scaling. */
+/** How high a piece is drawn, from what it stands on: a monitor set lower than its stand goes is held over the top. */
+export const drawnTop = (item: FurniturePlacement, model: FurnitureModel): number =>
+  model.kind === "monitor" ? modelTop(model) : (resolveFurnitureTop(item) ?? modelTop(model));
+
+/** The model's own height: the top of what it is, for `topMeters`' placeholder and scaling. A monitor's is where
+ *  its panel ends, a height of its own included. */
 export function modelTop(model: FurnitureModel): number {
   switch (model.kind) {
     case "upholstered":
@@ -653,6 +726,8 @@ export function modelTop(model: FurnitureModel): number {
       return COMPUTER_HEIGHT;
     case "speaker":
       return SPEAKER_HEIGHT;
+    case "monitor":
+      return model.mount + model.tall / 2;
     case "box":
       return 0.75;
   }
@@ -679,9 +754,11 @@ export function surfaceTop(model: FurnitureModel): number {
       return 0.4;
     case "plant":
     case "rug":
-    // A lamp beside a speaker keeps the desk's top: its footprint is too small to be sat on by chance.
+    // A lamp beside a speaker keeps the desk's top: its footprint is too small to be sat on by chance. On a
+    // monitor nothing stands, and the stream would read the height a lamp was lifted to as it passed one.
     case "computer":
     case "speaker":
+    case "monitor":
       return 0;
     default:
       return modelTop(model);

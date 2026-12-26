@@ -119,6 +119,17 @@ describe("FurnitureGlyph", () => {
     expect(tile.container.querySelector("svg")?.getAttribute("preserveAspectRatio")).toBe("xMidYMid meet");
   });
 
+  it("draws a second monitor as the followed one, turned to where it faces, on its own stand and with no light before it", () => {
+    const monitor = { kind: "monitor", base: 0.755, on: "furniture-desk", width: 0.6, aspect: "16:9", style: "column", tall: 0.3375, mount: 0.27, part: null, toWall: 0.14 } as const satisfies FurnitureModel;
+    const { container, rerender } = render(<FurnitureGlyph model={monitor} colours={COLOURS} width={0.6} depth={0.2} />);
+    const screen = () => container.querySelector('[data-screen="monitor"]')!;
+    expect(screen().parentElement!.getAttribute("transform")).toBe("rotate(180 0.3 0.1)");
+    expect(screen().querySelector("linearGradient")).toBeNull();
+    expect(screen().querySelector("[data-dark]")).not.toBeNull();
+    rerender(<FurnitureGlyph model={{ ...monitor, style: "disc" }} colours={COLOURS} width={0.6} depth={0.2} />);
+    expect(screen().querySelector('[data-stand="disc"]')).not.toBeNull();
+  });
+
   // Four even doors on the plan stood for two wings round an open bay in the room.
   it("marks a TV unit's bay where the room opens it, and none on a short one", () => {
     const seams = (width: number) => {

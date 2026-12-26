@@ -1,17 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { LocalOutputsSnapshot, SerialCommandStatusCode } from "@/shared/contracts/device";
-
 import type { DevicePort } from "../../types";
-import {
-  connectedSerialPort,
-  localSinkOf,
-  sameDriven,
-  wledOutput,
-} from "../localOutputs";
+import { localSinkOf, sameDriven } from "../localOutputs";
 
 const ports: DevicePort[] = [
-  { portName: "/dev/cu.usbserial-10", product: "USB Serial", isSupported: true, sortKey: "0" },
+  { portName: "/dev/cu.usbserial-10", product: "USB Serial", isSupported: true },
 ];
 
 describe("localSinkOf", () => {
@@ -54,39 +47,5 @@ describe("sameDriven", () => {
     expect(sameDriven({ kind: "wled", ip: "a" }, { kind: "serial", portName: "a" })).toBe(false);
     expect(sameDriven(null, null)).toBe(true);
     expect(sameDriven(null, { kind: "wled", ip: "a" })).toBe(false);
-  });
-});
-
-describe("wledOutput", () => {
-  it("finds the bound device, or nothing", () => {
-    expect(wledOutput(null)).toBeNull();
-    expect(
-      wledOutput({ revision: 1, outputs: [{ kind: "wled", ip: "a", ledCount: 1, connected: true, reachable: true }], driven: null, wledRestore: null })?.ip,
-    ).toBe("a");
-  });
-});
-
-const strip = (portName: string, connected: boolean, code: SerialCommandStatusCode = connected ? "CONNECT_OK" : "DISCONNECTED") =>
-  ({
-    kind: "serial",
-    portName,
-    connected,
-    status: { code, message: code, details: null },
-    firmware: null,
-    updatedAtUnixMs: 0,
-  }) as const;
-const registry = (revision: number, ...outputs: LocalOutputsSnapshot["outputs"]): LocalOutputsSnapshot => ({
-  revision,
-  outputs,
-  driven: null,
-wledRestore: null,
-});
-
-describe("reading the registry", () => {
-  it("finds the connected strip among entries that are not", () => {
-    const snapshot = registry(1, strip("COM3", false, "PORT_NOT_FOUND"), strip("COM4", true));
-    expect(connectedSerialPort(snapshot)).toBe("COM4");
-    expect(connectedSerialPort(registry(1, strip("COM3", false)))).toBeNull();
-    expect(connectedSerialPort(null)).toBeNull();
   });
 });
