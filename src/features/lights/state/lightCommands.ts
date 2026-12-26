@@ -14,6 +14,7 @@ import {
   forgetLight,
   pairLight,
   replaceLight,
+  reportLight,
   retryLight,
   startLightSearch,
   stopLightSearch,
@@ -35,9 +36,10 @@ async function answered<TCode extends string>(command: Promise<LightCommandResul
 export const changeLight = (id: LightId, change: LightChange) => answered(updateLight(id, change));
 export const blinkOneLight = (id: LightId) => answered(blinkLight(id));
 export const retryOneLight = (id: LightId) => answered(retryLight(id));
-export async function forgetOneLight(id: LightId): Promise<ForgetLightStatusCode> {
+/** `name`: what the user knew it by, for the word on one that is still being put back. */
+export async function forgetOneLight(id: LightId, name: string): Promise<ForgetLightStatusCode> {
   const code = await answered(forgetLight(id));
-  if (code === FORGET_LIGHT_STATUS.PARTIAL) lightPuttingBack.emit(true);
+  if (code === FORGET_LIGHT_STATUS.PARTIAL) lightPuttingBack.emit(name);
   return code;
 }
 
@@ -56,6 +58,7 @@ async function taken<T extends { snapshot: LightsSnapshot }>(command: Promise<T>
 export const addFoundLight = (...device: Parameters<typeof addLight>) => taken(addLight(...device));
 export const replaceLightDevice = (...given: Parameters<typeof replaceLight>) => taken(replaceLight(...given));
 export const askAddress = (...asked: Parameters<typeof findLightAt>) => taken(findLightAt(...asked));
+export const reportOnLight = (...asked: Parameters<typeof reportLight>) => taken(reportLight(...asked));
 /** Waits for the button of a light, up to a minute. */
 export const giveKey = async (of: Parameters<typeof pairLight>[0]) => (await taken(pairLight(of))).status;
 export const stopWaitingForKey = async () => void lightsStore.ingest(await stopPairing());

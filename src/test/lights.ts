@@ -23,6 +23,7 @@ const WAYS: Record<LightWay, Pick<LightRow, "state" | "reason">> = {
   repair: { state: "blocked", reason: "needsPairing" },
   noLights: { state: "blocked", reason: "noLights" },
   usedElsewhere: { state: "taken", reason: "otherApp" },
+  needsPermission: { state: "blocked", reason: "allowLocalControl" },
   needsUpdate: { state: "blocked", reason: "newerVersion" },
   notSupported: { state: "blocked", reason: "notOffered" },
   stopped: { state: "blocked", reason: "fault" },

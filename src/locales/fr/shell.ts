@@ -115,7 +115,7 @@ const shell: AddedCatalogue<typeof enShell> = {
         oneWled: "{{name}} est éteint – un seul appareil WLED peut fonctionner pour l’instant",
       },
       switchNotSaved: "Le changement n’a pas été enregistré – rien n’a changé",
-      lightPuttingBack: "La lumière a été oubliée – elle revient encore à son état d’avant",
+      lightPuttingBack: "{{name}} a été oubliée. Si elle ne reprend pas son état d’avant, réglez-la dans son app",
       usbUnsupportedFallback: "Le ruban USB n’a pas pu être ouvert – passage à Hue seul",
       usbUnsupportedNoFallback: "Le ruban USB n’a pas pu être ouvert, et aucune autre lumière n’est configurée",
       hueColorNoLights: "Couleur Hue non appliquée – aucune lampe compatible dans l’espace de loisirs",

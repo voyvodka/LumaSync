@@ -214,7 +214,7 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     // Each is granted with the first screen that calls it.
     ("pair_light", MAIN_ONLY),
     ("stop_pairing", MAIN_ONLY),
-    ("report_light", NO_WINDOW),
+    ("report_light", MAIN_ONLY),
     ("get_light_brands", MAIN_ONLY),
     // The 3D room's own colours: nobody else has a room to draw.
     ("subscribe_room_lights", MAIN_ONLY),

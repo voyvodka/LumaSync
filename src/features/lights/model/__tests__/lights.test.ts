@@ -88,6 +88,9 @@ describe("lights this build does not drive", () => {
     expect(lights.map((light) => lightName(light, t))).toEqual(["lights:light.strip", "Govee 1", "Govee 2", "Lytmi", "lights:light.other"]);
     expect(lights[1]).toMatchObject({ kind: "brand", page: "strips", device: "10.0.0.7", on: false, tone: "fault" });
     expect(savedStripId(lights[1]!)).toBe("bars");
+    // A name of its own is told by its maker, and its maker's name by what it calls itself.
+    const own = { brand: "nanoleaf", deviceName: "Shapes", address: "10.0.0.8" } as const;
+    expect(lightsOf([brandRow("lit", { ...own, name: "Wall" }), brandRow("lit", { ...own, id: "b" })]).map(({ device }) => device)).toEqual(["Nanoleaf", "Shapes"]);
     // Two drivers of one maker.
     const twins = lightsOf([brandRow("notSupported", { brand: "robobloq" }), brandRow("notSupported", { id: "b", brand: "robobloq_serial" })]);
     expect(twins.map((light) => lightName(light, t))).toEqual(["Robobloq 1", "Robobloq 2"]);

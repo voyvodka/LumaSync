@@ -246,6 +246,7 @@ const lights: Catalogue<typeof enLights> = {
     noArea: "Alan yok",
     noAreaChosen: "Alan seçilmedi",
     usedElsewhere: "Başka uygulamada",
+    needsPermission: "İzin gerekiyor",
     needsUpdate: "Güncelleme gerekir",
     notSupported: "Desteklenmiyor",
     stopped: "Durdu",

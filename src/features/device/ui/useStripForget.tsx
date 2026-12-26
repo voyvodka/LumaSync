@@ -14,13 +14,14 @@ export function useStripForget(
   id: LightId,
   name: string,
   failure: TranslationKey = "device:strip.forgetFailed",
+  question: "device:strip.forgetConfirm" | "device:light.forgetConfirm" = "device:strip.forgetConfirm",
 ): { item: MenuItem; note: ReactNode } {
   const { t } = useTranslation();
   const [failed, setFailed] = useState(false);
   const forget = async () => {
     setFailed(false);
     try {
-      setFailed((await forgetOneLight(id)) === FORGET_LIGHT_STATUS.NOT_SAVED);
+      setFailed((await forgetOneLight(id, name)) === FORGET_LIGHT_STATUS.NOT_SAVED);
     } catch (error) {
       console.error("[LumaSync] forgetting the strip failed:", error);
       setFailed(true);
@@ -33,7 +34,7 @@ export function useStripForget(
       danger: true,
       onSelect: () => void forget(),
       confirm: {
-        text: t("device:strip.forgetConfirm", { name }),
+        text: t(question, { name }),
         confirmLabel: t("device:strip.action.forget"),
         cancelLabel: t("device:strip.firmware.cancel"),
         testId: "strip-forget-confirm",

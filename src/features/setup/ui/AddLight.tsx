@@ -17,6 +17,7 @@ import { LIGHT_BRAND, type LightId, type LightRow } from "@/shared/contracts/lig
 import { cx } from "@/shared/lib/cx";
 import { useLateFlag } from "@/shared/lib/useHeldFlag";
 import { useStableCallback } from "@/shared/lib/useStableCallback";
+import { BackButton } from "@/shared/ui/BackButton/BackButton";
 import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
@@ -492,9 +493,7 @@ export function AddLight({
       <div key={step.at} className={styles.step}>
         <div className={styles.head}>
           {step.at === "list" || step.at === "lit" ? null : (
-            <button type="button" className={styles.back} aria-label={t("setup:back")} onClick={goBack} data-testid="add-light-back">
-              ‹
-            </button>
+            <BackButton label={t("setup:back")} onClick={goBack} testId="add-light-back" />
           )}
           <h1 ref={headingRef} id={headingId} tabIndex={-1} className={styles.title}>
             {heading}

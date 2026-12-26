@@ -10,15 +10,12 @@ import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 
 import type { TypedLight } from "../model/addStep";
+import { isCount } from "../model/lightNumber";
 import { infoOf, isTyped } from "../model/brandCatalogue";
 import styles from "./AddLight.module.css";
 import { StepPage } from "./StepPage";
 
 type Field = "address" | "zones" | "universe";
-
-/** Rust keeps each in sixteen bits. */
-const MOST = 65_535;
-const isCount = (text: string) => /^\d{1,5}$/.test(text.trim()) && Number(text) > 0 && Number(text) <= MOST;
 
 interface LightDetailsProps {
   brand: LightBrand;

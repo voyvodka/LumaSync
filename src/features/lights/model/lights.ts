@@ -36,7 +36,7 @@ export interface Light {
   unfinished: LightView | null;
   /** Its page on Devices. */
   page: DeviceCategory;
-  /** What it is connected as, in the device's own words: an address, or the USB product the OS reported. */
+  /** What it is connected as: an address, the USB product the OS reported, or its maker. */
   device: string | null;
   /** How many LEDs are said to be on it, where it has a layout. */
   leds: number | null;
@@ -90,7 +90,7 @@ function viewOf(row: LightFacts, missingArea: MissingHueArea | null): LightView 
 }
 
 /** The parts of a row a `Light` is made of. */
-export type LightFacts = Pick<LightRow, "id" | "brand" | "name" | "deviceName" | "address" | "on" | "state" | "reason" | "layout" | "tape">;
+export type LightFacts = Pick<LightRow, "id" | "brand" | "name" | "deviceName" | "address" | "on" | "state" | "reason" | "layout" | "tape" | "device">;
 
 /**
  * The rows as the pages read them. `missing` are the outputs the session lost through no choice of the
@@ -134,9 +134,18 @@ function lightOf(
     on: row.on && !(view.tone === "rest" && missing.includes(output)),
     unfinished: kind === "hue" && !row.on ? hueLacks : null,
     page: kind === "hue" ? "hue" : "strips",
-    device: kind === "usb" ? row.deviceName : kind === "hue" ? null : row.address,
+    device: deviceOf(row, kind),
     leds: row.layout ? saidLeds(row.layout.totalLeds, readTape(row.tape)) : null,
   };
+}
+
+/** What stands beside its name. A light of another brand that has a name of its own is told by its maker, one that is
+ *  called by its maker by what it calls itself. */
+function deviceOf(row: LightFacts, kind: LightKind): string | null {
+  if (kind === "hue") return null;
+  if (kind === "usb") return row.deviceName;
+  if (kind === "wled" || row.brand === null || isNotDriven(row)) return row.address;
+  return row.name === null ? row.deviceName : lightBrands[row.brand].label;
 }
 
 /** What Devices and LED Setup open this light by; `null` for Hue. */

@@ -21,6 +21,7 @@ import { isStripRow, portOf, primaryStripRow } from "@/features/lights/model/str
 import { categoryOfEntry, deviceRailEntries, entryForCategory, type DeviceRailEntry } from "../model/deviceRail";
 import { railItem, stripName } from "./deviceRailRows";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
+import { BrandLightPage, isBrandLight } from "./BrandLightPage";
 import { StripPage } from "./StripPage";
 import { UnknownStripPage } from "./UnknownStripPage";
 import { WledStripPage } from "./WledStripPage";
@@ -275,7 +276,7 @@ export function DevicesPage({
                   onOpenHue={openHue}
                 onHueDone={openHue}
                 >
-                  {changes ? <RowNote tone="status">{t("device:strip.add.changing")}</RowNote> : null}
+                  {changes ? <RowNote tone="status">{t(isStripRow(light) ? "device:strip.add.changing" : "device:light.changing")}</RowNote> : null}
                 </AddLight>
               );
             }
@@ -309,6 +310,20 @@ export function DevicesPage({
                   onNavigateToLedSetup={onNavigateToLedSetup && (() => onNavigateToLedSetup(light.id))}
                   capturedDisplay={capturedDisplay}
                   onNavigateToRoomMap={onNavigateToRoomMap}
+                  onChangeDevice={() => setChanging(light.id)}
+                />
+              );
+            }
+            if (isBrandLight(light)) {
+              return (
+                <BrandLightPage
+                  key={entry.id}
+                  isActive={isActive}
+                  light={light}
+                  name={name}
+                  adding={adding}
+                  onSwitch={(on) => onSwitchLight(light, on)}
+                  onShowPlace={onNavigateToRoomMap}
                   onChangeDevice={() => setChanging(light.id)}
                 />
               );

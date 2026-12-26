@@ -739,6 +739,20 @@ setup, turn on), with one page for strips and another for the bridge; the first 
 - *A Hue Bridge leads to its rooms* on the same page, and to what was guessed about the one that is lit
   ([`hue.md`](hue.md), "A room lights at once").
 
+**A light of another brand has one page, whatever it is** (`device/ui/BrandLightPage.tsx`): how it is, where it stands,
+and what an Off does to it where it has something to go back to. What only its brand has comes after that, by its entry in
+`lightBrands.json`, and only where the light cannot say it: a count, a universe, a colour order, an address that was typed.
+
+- *Its place is shown there and set in the room.* The row leads there, and holds the page's amber while there is none.
+- *One word and one thing to do.* A trouble has its button in place of "Blink": try again, take it back from another app,
+  connect it anew, or see what its maker's app has to allow. The last two are the steps of the page that adds a light.
+- *"Needs permission"* is said wherever something else has to let us in: the maker's app, or this computer with its firewall,
+  its keychain or a port's rights. The line under the word says which. The tray's menu, which has one line and no such page, keeps to "not connected" and
+  "could not open".
+- *A report is the user's to send.* The page shows the text that Rust made, and copies it or opens it in a new issue.
+- *A forgotten light is spoken of by its name for the half minute in which it is put back.* Nothing says how that ended, so
+  the line says what to do if it did not.
+
 **The room map is not on the first-run path.** It is the advanced surface for people who want
 per-edge placement tuned to their room, and the defaults work without it. First run must reach
 working ambient lighting without ever mentioning it.

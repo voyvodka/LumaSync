@@ -247,6 +247,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     noArea: "Aucun espace",
     noAreaChosen: "Aucun espace choisi",
     usedElsewhere: "Utilisé ailleurs",
+    needsPermission: "Autorisation requise",
     needsUpdate: "Mise à jour requise",
     notSupported: "Non pris en charge",
     stopped: "Arrêté",

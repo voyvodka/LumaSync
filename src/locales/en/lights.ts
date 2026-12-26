@@ -244,6 +244,7 @@ export default {
     noArea: "No area",
     noAreaChosen: "No area chosen",
     usedElsewhere: "Used elsewhere",
+    needsPermission: "Needs permission",
     needsUpdate: "Needs an update",
     notSupported: "Not supported",
     stopped: "Stopped",

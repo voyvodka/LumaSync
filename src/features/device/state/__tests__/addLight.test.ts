@@ -126,7 +126,7 @@ describe("adding what was found", () => {
     ["LIGHT_NOT_SAVED", null, "disk full", "setup:notAdded", "device:strip.add.notSaved", "LIGHT_NOT_SAVED"],
     ["LIGHT_NOT_OPENED", "portInUse", "CONNECT_IO_ERROR", "lights:state.openFailed", "lights:why.portInUse", "CONNECT_IO_ERROR"],
     // Linux alone, where the group is what helps.
-    ["LIGHT_NOT_OPENED", "permissionDenied", null, "lights:state.openFailed", "device:healthCheck.serialHealthCodes.CONNECT_PERMISSION_DENIED.hint", "LIGHT_NOT_OPENED"],
+    ["LIGHT_NOT_OPENED", "permissionDenied", null, "lights:state.needsPermission", "device:healthCheck.serialHealthCodes.CONNECT_PERMISSION_DENIED.hint", "LIGHT_NOT_OPENED"],
     ["LIGHT_NOT_OPENED", "noAnswer", null, "lights:state.unreachable", "lights:why.noAnswer", "LIGHT_NOT_OPENED"],
   ] as const)("says why with %s (%s), and touches nothing", async (code, reason, details, word, message, shown) => {
     mocks.addLight.mockResolvedValue({ ...answer<AddLightStatusCode>(code, lightsNow(desk), { reason }), status: { code, message: "", details } });

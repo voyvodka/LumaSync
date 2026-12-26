@@ -44,7 +44,7 @@ describe("stripViewOf", () => {
 
   it.each<[string, LightRow, string]>([
     ["another app's port", stripRow("openFailed"), "lights:state.openFailed"],
-    ["a port of no permission", stripRow("openFailed", { reason: "permissionDenied" }), "lights:state.openFailed"],
+    ["a port of no permission", stripRow("openFailed", { reason: "permissionDenied" }), "lights:state.needsPermission"],
     ["one that did not start", stripRow("stopped"), "lights:state.stopped"],
     ["one whose sends fail", stripRow("unreachable", { reason: null }), "lights:state.unreachable"],
     ["a WLED device that never answered", stripRow("unreachable", { brand: "wled", state: "blocked" }), "lights:state.unreachable"],
