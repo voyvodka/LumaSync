@@ -175,7 +175,7 @@ impl PersistedShellState {
 
     /// The strip a setting with no strip named applies to.
     pub fn primary_strip(&self) -> Option<LedStrip> {
-        led_strips::primary_strip(self.strips())
+        led_strips::primary_strip(&self.0)
     }
 
     pub fn led_calibration(&self) -> Option<LedCalibrationConfig> {

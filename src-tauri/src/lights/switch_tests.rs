@@ -112,8 +112,19 @@ fn what_was_asked_is_what_the_list_says_for_every_pair_of_strips_and_every_press
                         }
                         let before = map(state);
                         let mut after = before.clone();
-                        let switched = switch_lights(&mut after, &pressed).unwrap();
+                        let switched = switch_lights(&mut after, &pressed);
                         presses += 1;
+                        // Like an id no light has: this build drives neither.
+                        let mut strange =
+                            [("a", a), ("b", b)].into_iter().filter(|(id, device)| {
+                                pressed.contains_key(*id) && kind(device) == Some("matter")
+                            });
+                        if let Some((id, _)) = strange.next() {
+                            assert_eq!(switched, Err(id.to_string()));
+                            assert_eq!(after, before);
+                            continue;
+                        }
+                        let switched = switched.unwrap();
 
                         let case = format!("{} pressed {pressed:?}", Value::Object(before.clone()));
                         let was = |id: &str| on(&before).contains(&id.to_string());
@@ -180,10 +191,13 @@ fn what_was_asked_is_what_the_list_says_for_every_pair_of_strips_and_every_press
 }
 
 #[test]
-fn a_choice_that_names_no_light_changes_nothing() {
-    let before = map(json!({ "ledStrips": [row("a", true, &cable("COM3"))] }));
+fn a_choice_that_names_a_light_without_a_driver_changes_nothing() {
+    let before = map(json!({
+        "ledStrips": [row("a", true, &cable("COM3")), row("matter", true, &newer())],
+        "lights": { "took": [], "rows": [{ "id": "bars", "brand": "govee" }, { "id": "wall", "brand": "hologram" }] },
+    }));
     // Hue is a light once it is paired.
-    for stranger in ["attic", HUE] {
+    for stranger in ["attic", HUE, "matter", "bars", "wall"] {
         let mut state = before.clone();
         let refused = switch_lights(&mut state, &choice(json!({ "a": false, stranger: true })));
         assert_eq!(refused, Err(stranger.to_string()));

@@ -43,8 +43,8 @@ pub(super) fn edit_rows(
     }
 }
 
-/// `Err` with the id no light has; nothing is changed then. A light without a device, or with one of a
-/// newer build, has no switch and stays as it is.
+/// `Err` with the id no light has that this build drives; nothing is changed then. A light without a device has
+/// no switch and stays as it is.
 pub(crate) fn switch_lights(
     state: &mut Map<String, Value>,
     choice: &LightChoice,
@@ -52,7 +52,10 @@ pub(crate) fn switch_lights(
     let before = saved::read(state);
     let is_light = |id: &str| match id {
         HUE_LIGHT_ID => before.hue.is_some(),
-        _ => before.strips.iter().any(|strip| strip.id == id),
+        _ => {
+            let mut strips = before.strips.iter();
+            strips.any(|strip| strip.id == id && !matches!(strip.device, Device::Unknown(_)))
+        }
     };
     if let Some(unknown) = choice.keys().find(|id| !is_light(id)) {
         return Err(unknown.clone());

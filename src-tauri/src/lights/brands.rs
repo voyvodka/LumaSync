@@ -101,6 +101,54 @@ mod tests {
         }
     }
 
+    /// What a brand can be told is what its driver reads of its setup, in the file of that name.
+    #[test]
+    fn a_brand_asks_for_what_its_driver_reads_and_for_nothing_else() {
+        // Read, and not asked for: LED Setup counts these, a device says it, or the speed is the maker's.
+        const NOT_ASKED: &[(&str, &str)] = &[
+            ("lumasync", "zones"),
+            ("lumasync", "serialBaud"),
+            ("adalight", "zones"),
+            ("wled", "zones"),
+            ("wled", "variant"),
+            ("skydimo", "serialBaud"),
+            ("sp616e", "serialBaud"),
+            ("beelight", "serialBaud"),
+            ("robobloq_serial", "serialBaud"),
+        ];
+        let source = |name: &str| {
+            let drivers = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/lights/src/");
+            std::fs::read_to_string(format!("{drivers}{name}.rs")).unwrap()
+        };
+        let kit = source("kit");
+        let table = table();
+        for brand in BRANDS {
+            let name = brand.card.brand;
+            let mut code = source(&format!("drivers/{name}"));
+            let is_a_kit = code.contains("impl Kit for ");
+            let carries_white = !is_a_kit || code.contains("const WHITE: bool = true;");
+            if is_a_kit {
+                code.push_str(&kit);
+            }
+            let white = code.contains("setup.white") && carries_white;
+            let entry = &table[name];
+            for (word, list, reads) in [
+                ("zones", "asks", code.contains("setup.zones_by_hand()")),
+                ("universe", "asks", code.contains("setup.universe")),
+                ("variant", "asks", code.contains("setup.variant")),
+                ("blend", "asks", code.contains("setup.blend")),
+                ("colorOrder", "hardware", code.contains("setup.order")),
+                ("serialBaud", "hardware", code.contains("setup.baud")),
+                ("chipType", "hardware", white),
+                ("whiteTone", "hardware", white),
+            ] {
+                let asks = entry[list].as_array().unwrap().contains(&json!(word));
+                let expected = reads && !NOT_ASKED.contains(&(name, word));
+                assert_eq!(asks, expected, "{name}: {word}");
+            }
+        }
+    }
+
     #[test]
     fn a_brand_crosses_by_its_name_and_the_offered_ones_are_those_switched_on() {
         assert_eq!(json!(LightBrand::named("lg_monitor")), json!("lg_monitor"));

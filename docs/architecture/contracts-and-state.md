@@ -285,7 +285,7 @@ inputs as `shellPreferences.test.ts`, so both sides read a stored value alike.
 **The local output is stored as strips (schema 8).** A strip is one run of LEDs behind one
 controller, with its transport, hardware (firmware profile, chip, colour order), layout and colour
 correction (`contracts/strips.ts`), stored as `ledStrips`. Every reader goes through the primary
-strip (the first enabled one, else the first) or the saved transport of each kind (`stripSelectors.ts`); Rust
+strip (the first enabled one, else the first, of those whose transport this build knows) or the saved transport of each kind (`stripSelectors.ts`); Rust
 through the `PersistedShellState` accessors.
 
 - **Reading.** Stored strips are read leniently on both sides — `readStoredStrips` and
@@ -345,15 +345,16 @@ makes a file safe that a later one wrote.
 - *A brand this build does not know* is `newerVersion`; one it knows and does not offer is `notOffered`. A strip, a
   WLED device or Hue in this list was moved there by a later build, and is `newerVersion` too. Each crosses with
   `on: false` whatever is stored, so it counts in no `lightsOn`; it has no switch, and a choice that names it is
-  refused like one that names no light. It can be renamed and forgotten.
+  refused ("Switching a light"). It can be renamed and forgotten.
 - *A light that is forgotten* may have a key in the keychain. This build has no use for it and does not delete it: the
   key's name (`keyRef`) goes into `lights.oldKeys`, for the build that put it there.
-- *`lights` that is no object, or `rows` that is no array,* reads as no brand lights. The first write puts it under
-  `lightsUnread` and begins a new list.
+- *`lights` that is no object, or `rows` that is no array,* reads as no brand lights. The first write adds it to
+  the list under `lightsUnread` and begins a new one, so a second accident does not cost what the first left.
 - *`took`* is written with every list. It is empty until the strips move into it, and says then that they have.
 
 `lightBrands.json` has every brand by the name it has in the driver crate, and Hue: how it is called, what it looks
-like, how it is reached and what it asks for. Both languages read it, and a Rust test holds its names to the crate's.
+like, how it is reached and what it asks for. Both languages read it. Rust tests hold its names to the crate's, and
+what it asks for to what each driver reads of its setup.
 Whether the app offers a brand stands in the crate alone and crosses as `offered` beside the list. `brandRows` in
 `lights.json` holds the reading and the two writes for Rust and for the dev mock.
 
@@ -424,8 +425,10 @@ the other.
 - *`usb`* is among the outputs exactly while a strip is on. *`hue`* is its own output, and only a choice that names it
   moves it.
 - *One kind at a time* (`device-output.md`): the light that comes on switches the other kind off.
-- *A light without a device,* or with one of a newer build, has no switch and stays as it is. An id no light has
-  refuses the whole choice.
+- *A light without a device* has no switch and stays as it is. An id no light has refuses the whole choice, and so does
+  a light this build does not drive: a strip on a transport a newer build added, or a brand light. No window sends
+  one, since such a row has no switch, so a choice that does was made over an older list. To leave the light out
+  without a word would answer that it was done.
 - *A choice by outputs* (`choose_outputs`) saves its `targets` as they are and leaves the switches alone, so `usb`
   brings back the strips that were on with it. With none left on it is the first strip that has a device.
 

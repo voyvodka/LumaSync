@@ -22,9 +22,9 @@ export function stripsOf(state: StripSource): LedStrip[] {
 }
 
 /** The strip a setting with no strip named applies to: the first one enabled, else the first, as `primary_strip`
- *  picks it in Rust. */
+ *  picks it in Rust. One whose device a later build added is none: this build cannot light it. */
 export function primaryStripOf(state: StripSource): LedStrip | undefined {
-  const strips = stripsOf(state);
+  const strips = stripsOf(state).filter(({ transport }) => transport === null || transport.kind === "serial" || transport.kind === "wled");
   return strips.find((strip) => strip.enabled) ?? strips[0];
 }
 

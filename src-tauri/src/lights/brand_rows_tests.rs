@@ -104,8 +104,17 @@ fn a_list_that_cannot_be_read_is_set_aside_by_the_first_write() {
         let mut state = object(&json!({ "lights": unread, "language": "tr" }));
         assert!(!brand_rows::forget(&mut state, "bars"));
         assert_eq!(rows_of(&state), empty);
-        assert_eq!(state["lightsUnread"], unread);
+        assert_eq!(state["lightsUnread"], json!([unread]));
         assert_eq!(state["language"], "tr");
+    }
+    // An earlier one is not lost to it, whoever put it there.
+    for (earlier, kept) in [
+        (json!([1]), json!([1, "x"])),
+        (json!({ "a": 1 }), json!([{ "a": 1 }, "x"])),
+    ] {
+        let mut state = object(&json!({ "lights": "x", "lightsUnread": earlier }));
+        brand_rows::forget(&mut state, "bars");
+        assert_eq!(state["lightsUnread"], kept);
     }
     for nothing in [json!({}), json!({ "lights": null })] {
         let mut state = object(&nothing);

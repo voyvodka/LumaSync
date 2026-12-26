@@ -388,15 +388,20 @@ pub fn strips_on(state: &Map<String, Value>) -> Vec<LedStrip> {
 }
 
 /// The strip a setting with no strip named applies to: the first one that is on by itself, else the first.
-/// With every strip off the preview still draws its band, and LED Setup still opens on a layout.
-pub fn primary_strip(mut strips: Vec<LedStrip>) -> Option<LedStrip> {
+/// With every strip off the preview still draws its band, and LED Setup still opens on a layout. One whose
+/// device a later build added is none: this build cannot light it. `primaryStripRow` picks the same one.
+pub fn primary_strip(state: &Map<String, Value>) -> Option<LedStrip> {
+    let mut strips = strips_with_unknown_kinds(state);
     let at = primary_place(&strips)?;
-    Some(strips.swap_remove(at))
+    Some(strips.swap_remove(at).strip)
 }
 
-fn primary_place(strips: &[LedStrip]) -> Option<usize> {
-    let on = strips.iter().position(|strip| strip.enabled);
-    on.or((!strips.is_empty()).then_some(0))
+fn primary_place(strips: &[SavedStrip]) -> Option<usize> {
+    let known = || strips.iter().filter(|saved| saved.unknown_kind.is_none());
+    let primary = known()
+        .find(|saved| saved.strip.enabled)
+        .or(known().next())?;
+    strips.iter().position(|saved| std::ptr::eq(saved, primary))
 }
 
 /// Saves the LED count the WLED device at `ip` reports. True when that changed the state.
@@ -476,8 +481,8 @@ pub fn primary_strip_changes(
     before: &Map<String, Value>,
     after: &Map<String, Value>,
 ) -> Vec<&'static str> {
-    let before = primary_strip(strips_of(before));
-    let after = primary_strip(strips_of(after));
+    let before = primary_strip(before);
+    let after = primary_strip(after);
     let fields = |strip: &Option<LedStrip>| {
         strip
             .as_ref()
@@ -530,8 +535,9 @@ pub const OTHER_STRIPS_CHANGED: &str = "ledStrips:others";
 /// as they are for the primary.
 pub fn other_strips_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> bool {
     let others = |state: &Map<String, Value>| -> (bool, Vec<LedStrip>) {
-        let mut strips = strips_of(state);
-        let primary = primary_place(&strips).map(|at| strips.remove(at));
+        let mut strips = strips_with_unknown_kinds(state);
+        let primary = primary_place(&strips).map(|at| strips.remove(at).strip);
+        let mut strips: Vec<LedStrip> = strips.into_iter().map(|saved| saved.strip).collect();
         for strip in &mut strips {
             strip.name = None;
             strip.transport = None;
@@ -699,12 +705,12 @@ mod tests {
             "lastSuccessfulPort": "COM3",
             "lastWledSink": { "ip": "10.0.0.5", "port": 4048, "ledCount": 90, "protocol": "ddp" }
         });
-        let primary = primary_strip(strips_from_legacy(state.as_object().unwrap()));
+        let primary = primary_strip(state.as_object().unwrap());
         assert!(matches!(
             primary.and_then(|strip| strip.transport),
             Some(StripTransport::Serial { port_name }) if port_name == "COM3"
         ));
-        assert!(primary_strip(Vec::new()).is_none());
+        assert!(primary_strip(json!({}).as_object().unwrap()).is_none());
     }
 
     /// Every strip can be switched off, and what is still drawn or set up is one of them. The window picks
@@ -716,7 +722,7 @@ mod tests {
             let state = json!({ "ledStrips": [row("a", false), row("b", on)] });
             state.as_object().unwrap().clone()
         };
-        let primary = |state| primary_strip(super::strips_of(&state)).unwrap().id;
+        let primary = |state| primary_strip(&state).unwrap().id;
         assert_eq!(primary(state(true)), "b");
         assert_eq!(primary(state(false)), "a");
         // The running mode still has to hear of it.

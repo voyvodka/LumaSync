@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 use super::list::rows_of;
 use super::saved;
 use super::standing::{left_out_of_a_run, port_trouble, Answered, HueFacts};
-use super::wire::{LightReason, LightState};
+use super::wire::{LightReason, LightRow, LightState};
 use crate::commands::device_connection::{
     command_status, SerialConnectionStatus, SerialFirmwareInfo, SerialPortDescriptor,
     UsbPortMetadata,
@@ -21,7 +21,7 @@ use crate::commands::local_outputs::{LocalFacts, LocalOutputRegistry, NotStarted
 use crate::commands::runtime_telemetry::{FailingOutput, SendTrouble};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
-use crate::models::led_strips::strips_chosen;
+use crate::models::led_strips::{primary_strip, strips_chosen};
 
 const FIXTURE: &str = include_str!("../../../src/shared/contracts/__tests__/fixtures/lights.json");
 
@@ -271,6 +271,24 @@ fn every_case_of_the_fixture_gives_exactly_its_rows() {
         };
         let rows = rows_of(&saved, &local_facts(given), &sends, Some(&hue));
         assert_eq!(json!(rows), case["snapshot"]["lights"], "{}", case["name"]);
+    }
+}
+
+/// The window picks it from the rows (`primaryStripRow`).
+#[test]
+fn the_strip_a_setting_without_a_name_applies_to_is_as_in_the_fixture() {
+    for case in fixture()["primary"].as_array().unwrap() {
+        let state = case["saved"].as_object().unwrap();
+        let sends = SendTrouble::default();
+        let rows = rows_of(&saved::read(state), &LocalFacts::default(), &sends, None);
+        let row = |row: &LightRow| {
+            let reason = row.reason.filter(|_| row.state == LightState::Blocked);
+            json!({ "id": row.id, "brand": row.brand, "reason": reason, "enabled": row.enabled })
+        };
+        let rows: Vec<Value> = rows.iter().map(row).collect();
+        assert_eq!(json!(rows), case["rows"], "{}", case["name"]);
+        let primary = primary_strip(state).map(|strip| strip.id);
+        assert_eq!(json!(primary), case["primary"], "{}", case["name"]);
     }
 }
 

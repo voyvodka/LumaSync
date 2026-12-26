@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import fixture from "../../src/shared/contracts/__tests__/fixtures/lights.json";
 import { LIGHTS_COMMANDS, type ForgetLightStatusCode, type LightCommandResult, type UpdateLightStatusCode } from "../../src/shared/contracts/lights";
+import { LIGHTING_RUNTIME_COMMANDS, type ApplyOutputsResult } from "../../src/shared/contracts/lightingRuntime";
 import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import { dispatch } from "../dispatch";
@@ -32,6 +33,15 @@ describe("the lights of a later build", () => {
       : await dispatch<LightCommandResult<UpdateLightStatusCode>>(LIGHTS_COMMANDS.UPDATE_LIGHT, { id, change: { name } });
     expect(status.code).toBe(forget ? "LIGHT_FORGOTTEN" : "LIGHT_UPDATED");
     expect((getWorld().shellState as { lights?: unknown }).lights).toEqual(after);
+  });
+
+  // Rust refuses the whole choice (`a_choice_that_names_a_light_without_a_driver_changes_nothing`).
+  it("refuses a choice that names one, with all of it", async () => {
+    setWorld(SCENARIOS["later-lights"].build());
+    const request = { origin: "user", lights: { "7c1f": true, desk: false } };
+    const answer = await dispatch<ApplyOutputsResult>(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request });
+    expect(answer.status).toMatchObject({ code: "OUTPUTS_INVALID_REQUEST", details: 'unknown light "7c1f"' });
+    expect(lightRows().find(({ id }) => id === "desk")).toMatchObject({ on: true });
   });
 
   it("keeps every window from writing the list", async () => {

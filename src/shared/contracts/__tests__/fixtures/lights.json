@@ -114,6 +114,26 @@
     {"name": "a list that is none", "saved": {"lights": [{"id": "7c1f", "brand": "govee"}]}, "listed": []},
     {"name": "rows that are none", "saved": {"lights": {"rows": {"7c1f": {"brand": "govee"}}}}, "listed": []}
   ],
+  "primary": [
+    {
+      "name": "the first that is on by itself, past one whose device a later build knows",
+      "saved": {"ledStrips": [{"id": "later", "enabled": true, "transport": {"kind": "hologram"}}, {"id": "off", "enabled": false, "transport": {"kind": "serial", "portName": "COM3"}}, {"id": "on", "enabled": true, "transport": null}]},
+      "rows": [{"id": "later", "brand": null, "reason": "newerVersion", "enabled": true}, {"id": "off", "brand": "lumasync", "reason": null, "enabled": false}, {"id": "on", "brand": null, "reason": "noDevice", "enabled": true}],
+      "primary": "on"
+    },
+    {
+      "name": "with none on the first this build knows",
+      "saved": {"ledStrips": [{"id": "later", "enabled": false, "transport": {"kind": "hologram"}}, {"id": "a", "enabled": false, "transport": null}, {"id": "b", "enabled": false, "transport": null}]},
+      "rows": [{"id": "later", "brand": null, "reason": "newerVersion", "enabled": false}, {"id": "a", "brand": null, "reason": "noDevice", "enabled": false}, {"id": "b", "brand": null, "reason": "noDevice", "enabled": false}],
+      "primary": "a"
+    },
+    {
+      "name": "none among devices of a later build and other brands",
+      "saved": {"ledStrips": [{"id": "later", "enabled": true, "transport": {"kind": "hologram"}}], "lights": {"rows": [{"id": "bars", "brand": "govee"}]}},
+      "rows": [{"id": "later", "brand": null, "reason": "newerVersion", "enabled": true}, {"id": "bars", "brand": "govee", "reason": "notOffered", "enabled": false}],
+      "primary": null
+    }
+  ],
   "wire": [
     {
       "name": "before the first listing of the ports a strip is still opening",

@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 
+import { primaryStripOf, type StripSource } from "@/features/strips/model/stripSelectors";
+import type { LightRow } from "@/shared/contracts/lights";
+import fixture from "@/shared/contracts/__tests__/fixtures/lights.json";
 import { brandRow, hueRow, stripRow } from "@/test/lights";
 
 import { portOf, primaryStripRow, stripRows } from "../stripRows";
 
 describe("primaryStripRow", () => {
+  /** Rust makes the rows from what is saved, and picks the same strip there (`led_strips::primary_strip`). */
+  it.each(fixture.primary)("is $name", ({ saved, rows, primary }) => {
+    const lights = rows.map((row) => stripRow("ready", row as Partial<LightRow>));
+    expect(primaryStripRow(lights)?.id ?? null).toBe(primary);
+    expect(primaryStripOf(saved as unknown as StripSource)?.id ?? null).toBe(primary);
+  });
+
   it("is the first strip switched on, else the first, and never Hue", () => {
     const [off, on] = [stripRow("off", { id: "a", enabled: false }), stripRow("lit", { id: "b" })];
     expect(primaryStripRow([hueRow(), off, on])?.id).toBe("b");

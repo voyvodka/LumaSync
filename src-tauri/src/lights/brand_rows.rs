@@ -70,7 +70,11 @@ fn to_edit(state: &mut Map<String, Value>) -> Option<&mut Map<String, Value>> {
     if !state.get(LIGHTS_KEY).is_some_and(is_a_list) {
         let unread = state.insert(LIGHTS_KEY.into(), json!({}));
         if let Some(unread) = unread.filter(|unread| !unread.is_null()) {
-            state.insert(LIGHTS_UNREAD_KEY.into(), unread);
+            let kept = state.entry(LIGHTS_UNREAD_KEY).or_insert_with(|| json!([]));
+            match kept.as_array_mut() {
+                Some(kept) => kept.push(unread),
+                None => *kept = json!([kept.take(), unread]),
+            }
         }
     }
     let lights = state.get_mut(LIGHTS_KEY)?.as_object_mut()?;
