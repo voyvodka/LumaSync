@@ -14,6 +14,7 @@ import {
   SCREEN_STYLES_OF,
   type ScreenKind,
   type ScreenStyle,
+  resolveScreenRotation,
   screenHeightPerWidth,
   type TvAnchorPlacement,
   type UsbStripPlacement,
@@ -28,7 +29,7 @@ import { outsideOutline } from "../../model/roomFootprint";
 import { screenOwnName } from "../../model/screenName";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import type { CardRender, Field } from "../dock/card";
-import { deleteVerb, lockParts, positionFields } from "../dock/cardFields";
+import { angleField, deleteVerb, lockParts, nextWallVerb, positionFields, rotateVerb } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
 import { STYLE_UNSEEN, useScreenFields } from "./screenFields";
@@ -61,6 +62,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
   const style = resolveScreenStyle(tv.screenStyle, kind ?? autoKind);
   const hold = screenHold(config);
   const unseen = hold && screenStyleUnseen(hold);
+  const hangs = hold?.kind === SCREEN_KINDS.TV && hold.by === "wall";
 
   const strips = config.usbStrips;
   const stripLabel = (strip: UsbStripPlacement) =>
@@ -136,6 +138,8 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
           ] satisfies Field[])
         : []),
       shape,
+      // One that hangs faces out of its wall, and stands nowhere else.
+      ...(hangs ? [] : [{ ...angleField(t, resolveScreenRotation(tv), locked, (rotation, held) => update({ rotation }, held)), rank: 2 as const }]),
     ],
     more: [
       {
@@ -169,7 +173,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       },
       ...positionFields(t, tv, locked, (to, held) => actions.onMoveObject(TV_ANCHOR_OBJECT_ID, to.x ?? tv.x, to.y ?? tv.y, held)),
     ],
-    verbs: [deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],
+    verbs: [(hangs ? nextWallVerb : rotateVerb)(t, actions.onRotate, locked), deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],
     moreVerbs: lock.verbs,
   });
 }

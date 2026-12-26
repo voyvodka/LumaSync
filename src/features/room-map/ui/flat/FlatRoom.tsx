@@ -336,7 +336,7 @@ export function FlatRoom(props: FlatRoomProps) {
               </svg>
             )}
             {mirror && (
-              <span className={overlay.chip} aria-hidden="true" style={{ left: mirror.position * view.scale + 8, top: mirror.at! * view.scale - 30 }}>
+              <span className={overlay.chip} aria-hidden="true" style={{ left: (mirror.axis === "x" ? mirror.position : mirror.at!) * view.scale + 8, top: (mirror.axis === "x" ? mirror.at! : mirror.position) * view.scale - 30 }}>
                 {t("roomMap:alignGuide.symmetric")}
               </span>
             )}

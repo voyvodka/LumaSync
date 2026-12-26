@@ -32,6 +32,7 @@ import {
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { backlightOf } from "@/features/room-map/model/backlight";
+import { facesAfter } from "@/features/room-map/model/screenTurned";
 import { isOverhead } from "@/features/room-map/model/hueHang";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
 import {
@@ -44,6 +45,7 @@ import {
   resolveHueFixture,
   resolveRoomFootprint,
   resolveRoomSurfaces,
+  resolveScreenRotation,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
@@ -51,7 +53,6 @@ import { coveredRects, deskOutline, deskPlan } from "../model/deskPlan";
 import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
-import { monitorAside } from "../model/monitorAside";
 import { OVER_SCREEN, WALL_OPENINGS_SHARE } from "../model/pictureDrawn";
 import { ridersOf } from "../model/riders";
 import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, type WallGap, wallGeometry } from "./scene/environment";
@@ -225,6 +226,8 @@ export interface RoomScene {
   /** The strips' own colours by object id, three bytes for each LED, `share` of them over what is drawn
    *  without them and as lit as `gain`, both 0 to 1. True when that changes the picture. */
   setLive(colours: LiveStripColours | null, share: number, gain: number): boolean;
+  /** How far the followed screen turns on its spot while that piece under it turns by `radians`. */
+  screenTurns(objectId: string, radians: number): number;
   /** Null for a lamp: its light and glow are built into the scene. Without riders a desk leaves its
    *  monitor, as an inspector edit does; `group` rides whatever it is, on a lamp too. */
   lift(objectId: string, withRiders?: boolean, group?: readonly string[]): LiftedPiece | null;
@@ -431,14 +434,18 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   if (screen) {
     sort(screen.parts, TV_ANCHOR_OBJECT_ID);
     const { centre, width, height } = screen.layout;
-    pickables.push({ id: TV_ANCHOR_OBJECT_ID, kind: "tv", centre, half: [width / 2, height / 2, 0.06], angle: 0, rises: true });
+    const by = screen.turned?.by ?? 0;
+    pickables.push({ id: TV_ANCHOR_OBJECT_ID, kind: "tv", centre, half: [width / 2, height / 2, 0.06], angle: 0 - by, rises: true });
     for (const f of screen.footprints) {
-      shadows.push(contactShadow(f.hw, f.hd, f.shade, new Matrix4().makeTranslation(f.x, 0, f.z)));
+      const place = new Matrix4().makeTranslation(f.x, 0, f.z);
+      shadows.push(contactShadow(f.hw, f.hd, f.shade, screen.turned ? place.premultiply(screen.turned.place) : place));
       shadowOwners.push(TV_ANCHOR_OBJECT_ID);
     }
     const own = [screen.panel, ...(screen.rim ? [screen.rim.group, screen.rim.through] : [])];
     scene.add(...own);
-    liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(...own);
+    const lifts = liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z);
+    if (by !== 0) lifts.turn = by;
+    lifts.extras.push(...own);
   }
   // The USB strips: one behind the screen is its backlight, picked there; any other runs as a lit line
   // a centimetre wide at its height. A strip was listed in the dock and drawn nowhere.
@@ -451,7 +458,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const id = usbStripObjectId(strip.stripId);
     if (screen && strip === backlight) {
       const { centre, width, height } = screen.layout;
-      pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
+      pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0 - (screen.turned?.by ?? 0), around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
       continue;
     }
     yield;
@@ -983,9 +990,13 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
         const rider = liftables.get(id);
         if (rider) riders.set(id, rider);
       }
+      return liftPiece(scene, piece, riders, (id, radians) => (id === TV_ANCHOR_OBJECT_ID ? this.screenTurns(objectId, radians) : radians));
+    },
+    screenTurns(objectId, radians) {
       const desk = config.furniture.find((f) => furnitureObjectId(f.id) === objectId);
       const { tvAnchor } = config;
-      return liftPiece(scene, piece, riders, desk && tvAnchor && riders.has(TV_ANCHOR_OBJECT_ID) ? (radians) => monitorAside(desk, tvAnchor, (radians * 180) / Math.PI) : undefined);
+      if (!desk || !tvAnchor) return radians;
+      return ((facesAfter(tvAnchor, (radians * 180) / Math.PI, desk) - resolveScreenRotation(tvAnchor)) * Math.PI) / 180;
     },
     shiftMark(dx, dz, objectId) {
       if (objectId === undefined || objectId === marked) mark.shift(dx, dz);

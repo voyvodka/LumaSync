@@ -559,6 +559,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     delete: "Supprimer",
     rotate: "Tourner de 15°",
     rotateQuarter: "Tourner de 90°",
+    nextWall: "Accrocher au mur suivant",
   },
   carryHint: {
     turn: "tourner",

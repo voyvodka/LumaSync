@@ -640,7 +640,7 @@ read, by key:
 
 It is Hue's picture alone: strips do not read it, an effect keeps its own virtual screen (`picture-quality.md`), and a solid colour samples nothing. The LED preview draws the lamps by the same geometry (`hue_lamp_screen_points`); under a solid colour they still stand in a row. A test pattern reads the saved room as Ambilight does, with a TV as well: it used to read every room by depth. The assumed screen never goes on the wire (`geometry()` is only ever a placed TV).
 
-**Room-aware sampling goes by the screen, and distance never excludes a light.** When the room map has a TV, the mode payload carries a `roomGeometry` projection — room dimensions, the TV footprint, and the Hue placements again — and the ambilight worker samples each Hue channel by where it stands relative to the screen (`commands/room_affinity.rs`), placed or assumed. The Hue cube maps onto room metres as `x_m = (x+1)/2·W`, `y_m = (1−y)/2·D`, `z_m = (z+1)/2·H`. Horizontal sampling is the light's offset from the TV centre in half-TV-widths, clamped, so a lamp well to the left of the screen samples its left edge rather than a point off the frame. Vertical comes from **height**, piecewise: floor → bottom row, TV mount height → centre, ceiling → top row. Depth does not stand in for vertical, which is wrong for a floor lamp beside the TV; an unknown height (`positionZ` absent) samples at mount height rather than letting depth decide. The mount height defaults to 40% of the room height (`DEFAULT_TV_MOUNT_HEIGHT_FRACTION`), resolved at runtime rather than written so it follows a room-height edit. Distance from the screen centre — 3-D, normalised by the farthest room corner — only sets the ambience blend (`screen_affinity`) and never the sample window's size, and no light is ever dropped. Affinity runs from `1` at the screen centre down to `ROOM_AFFINITY_FLOOR` (0.25) at the farthest corner, linearly in distance, rather than to `0`: the scene stage blends `b = 1 − aff·(1 − lean)`, so at `0` a far light took the frame-wide ambience alone and lost its side of the picture, and every lamp at the back of the room showed the same colour. The floor keeps at least a quarter of the light's own region wherever the frame is structured enough to keep regions at all (`lean < 1`). Geometry that fails validation (non-positive room, TV outside it, a mount above the ceiling, a non-finite placement) is logged as `[room-geometry] rejected — <reason>` and the worker reads by the bridge's `x` and depth, the old rule (`legacy_sample_table`), which has no floor; it is never a refused mode change and has no status code. `RoomAwareIndicator` still shows only where a TV is placed, and does not say that removing it turns anything off. Sampling stays relative to the TV rather than to a viewer: a viewer anchor was considered and dropped, and `RoomGeometry` can take an optional one later without breaking the shape.
+**Room-aware sampling goes by the screen, and distance never excludes a light.** When the room map has a TV, the mode payload carries a `roomGeometry` projection — room dimensions, the TV footprint, and the Hue placements again — and the ambilight worker samples each Hue channel by where it stands relative to the screen (`commands/room_affinity.rs`), placed or assumed. The Hue cube maps onto room metres as `x_m = (x+1)/2·W`, `y_m = (1−y)/2·D`, `z_m = (z+1)/2·H`. Horizontal sampling is the light's offset from the TV centre along the picture's right, in half-TV-widths, clamped, so a lamp well to the left of the screen samples its left edge rather than a point off the frame. Vertical comes from **height**, piecewise: floor → bottom row, TV mount height → centre, ceiling → top row. Depth does not stand in for vertical, which is wrong for a floor lamp beside the TV; an unknown height (`positionZ` absent) samples at mount height rather than letting depth decide. The mount height defaults to 40% of the room height (`DEFAULT_TV_MOUNT_HEIGHT_FRACTION`), resolved at runtime rather than written so it follows a room-height edit. Distance from the screen centre — 3-D, normalised by the farthest room corner — only sets the ambience blend (`screen_affinity`) and never the sample window's size, and no light is ever dropped. Affinity runs from `1` at the screen centre down to `ROOM_AFFINITY_FLOOR` (0.25) at the farthest corner, linearly in distance, rather than to `0`: the scene stage blends `b = 1 − aff·(1 − lean)`, so at `0` a far light took the frame-wide ambience alone and lost its side of the picture, and every lamp at the back of the room showed the same colour. The floor keeps at least a quarter of the light's own region wherever the frame is structured enough to keep regions at all (`lean < 1`). Geometry that fails validation (non-positive room, TV outside it, a mount above the ceiling, a non-finite placement) is logged as `[room-geometry] rejected — <reason>` and the worker reads by the bridge's `x` and depth, the old rule (`legacy_sample_table`), which has no floor; it is never a refused mode change and has no status code. `RoomAwareIndicator` still shows only where a TV is placed, and does not say that removing it turns anything off. Sampling stays relative to the TV rather than to a viewer: a viewer anchor was considered and dropped, and `RoomGeometry` can take an optional one later without breaking the shape.
 
 **A drag reaches the running worker through a cell, not a restart.** `roomGeometry` is deliberately left out of the `apply_mode_change` fast-path equality list. The fast path writes it into `RoomGeometryLive` and bumps a generation counter, with a TV in the room or without one; the worker reads that counter once per frame and rebuilds its per-channel table only when it moved, overlaying `huePlacements` onto the stream's channels by `channel_id` with the same `apply_channel_placements` the stream start uses; an effect redraws its lights from the same cell. Without a TV the placements were once not sent, so a dragged light kept its old place until the stream started again. The placements travel twice because the stream's copy is fixed at stream start — restarting the Hue stream per drag commit is exactly the teardown this avoids. See `capture-and-pipeline.md` for the fast-path rule it is an exception to.
 
@@ -1028,12 +1028,10 @@ picked or not, whichever of the group is taken hold of and with the arrows too (
 the one reader of what stands on a piece): asked of the pressed piece alone, a desk carried by its chair left the
 monitor in the air. A held key reads it once, as it was pressed, or a desk held over a speaker on the floor would take
 that along. The arrows on one desk alone take it along by the same reading, and so do a place typed for the desk, on its card or as a distance from above (`placedAt`), and a turn of it alone, by R, the menu, its
-knob or its angle (`turnedBy`, `furnitureEdited`). One rule moves what rides, in the hand as well (`takenAlong`): the speakers and the computer go
-round the desk's middle, and the monitor, which faces the room whatever its desk does, keeps its place beside it as long as its foot is on
-the top, else the nearest place there (`monitorAside`, for the landing and the room on the way alike): one left of the middle of a long desk
-ended beside it. A strip laid along a desk, round it or by one edge, goes and turns with it too (`deskLaidAlong`): within 5 cm of the edge
+knob or its angle (`turnedBy`, `furnitureEdited`). One rule moves what rides, in the hand as well (`takenAlong`): the speakers, the computer and the monitor go
+round the desk's middle, each turned as far as the desk (the screen's own angle is below, "The screen the lights follow has an angle"). A strip laid along a desk, round it or by one edge, goes and turns with it too (`deskLaidAlong`): within 5 cm of the edge
 all its length and no higher than the top. One that has another place to keep stays there: the screen's light, one round a pole, one along
-a wall of the room, one along two desks, a locked one. From above the marks go with them, and the screen's own strip as the screen does, unturned. Held arrows slide each
+a wall of the room, one along two desks, a locked one. From above the marks go with them, and the screen's own strip as the screen does. Held arrows slide each
 piece in place (`pieceNudges`, `ui/slidPieces.ts`)
 and the room is built once they rest, or a strip among them comes onto a column or off it: built at each step, a held key stood still until it was let go. A lamp's light is
 built into the room, so on both ways its mark goes ahead and the lamp follows as the room is built. A ⇧-click brings
@@ -1048,7 +1046,7 @@ Hue light can all be carried; the selected one is taken wherever the press lands
 something nearer (the TV's backlight strip covers the TV). It is dragged across the level it stands
 at, so a pendant follows the pointer rather than the floor under it, and it lands through
 `landCarried` (`model/carryLanding.ts`), the same per-kind adapters a typed position uses: a light
-stays in its zone and everything stops at the walls. Only furniture turns. The TV takes its
+stays in its zone and everything stops at the walls. Furniture and the screen turn. The TV takes its
 backlight with it (`backlightOf`, below), so moving the screen never leaves its
 backlight drawn as a stray line along the wall.
 
@@ -1250,6 +1248,47 @@ where it does not take part in this. The rule was a
 metre round the screen's middle for every strip, and it swallowed a strip along the desk's front edge,
 which was then drawn nowhere and lit the monitor instead.
 
+**The screen the lights follow has an angle, `tvAnchor.rotation`, and most have none.** In the plan's degrees as a piece's:
+clockwise, 180 into the room from the TV wall, and absent means 180. A desk at a side wall is why. Its monitor faced the room
+whatever the desk did, so every Hue lamp behind the sitter read the picture's left edge and none the right one. Now the lamps
+are sorted left and right as someone before the screen sees them.
+
+- **Absent is today's room, to the bit.** `resolveScreenRotation` reads it and `withScreenRotation` alone writes it, which drops
+  180; `?? 0`, right for every piece, would have the screen face its wall. Rust takes its old lines for any number that is 180
+  (`TvAnchorPlacement::turned`), not `cos 0`, whose sums differ in the last bit. `screenAngle.json` holds rooms with the bits and the
+  hashes the build before gave them, an L, a TV at the 0.40 m it hangs to and a named strip lying askew among them, and both
+  languages are held to it.
+- **It is asked in the screen's own frame** (`room-view/model/screenFrame.ts`): the plan is turned round the screen's middle until it
+  faces the plan's foot, and what was always said there is said again, of the strip behind it, its stand and its wall. The 3D room
+  builds the screen as one that faces the room and turns it at the end.
+- **The sampler** measures from the middle of the back edge, `x` along the picture's right, and needs nothing else: height and
+  distance have no direction (`room_affinity.rs`). A screen flat on a wall has that point on the wall, where a rounded sum falls
+  just past it. The room's test is therefore made of the footprint as stored and the point is then held inside: a refused
+  geometry sends every lamp to the bridge's own positions.
+- **Effects turn the lamps, not the strip** (`Screen::as_seen` in `effects/emitters.rs`). With the strip turned, all of its LEDs share one `x` at a
+  quarter turn and a wave from left to right stands still in a room with only a strip. A lamp is clamped to the cube, turned in metres
+  and not clamped again; done in the cube, whose `y` runs the other way and whose sides differ, left and right change places.
+- **A stored angle that is no finite number is none**, in Rust as it is read and in the editor as a room opens
+  (`withReadableScreenAngle`). Rust drops the whole anchor when one field does not parse; and read raw in the editor, a text made
+  the next edit write the screen's place as `null`, which ends the same way.
+- **It turns with its desk, without asking**, since the real one did (`facesAfter` in `model/screenTurned.ts`), by R, the knob and
+  its card. A desk turned by an older build still has its monitor facing the room and is left so on load; its first turn sets the
+  monitor to who sits there, or a desk put straight again would have left it facing a side wall. A long screen is slid
+  inside at each angle and never cut (`tvEdited`).
+- **A TV that hangs has its wall's angle and no other**: its back would go through the wall. Carried within 0.40 m of a wall it
+  hangs there and faces out of it, further out it stands as it faced, and R takes it to the next wall round (`facesCarriedTo`,
+  `onNextWall`). `wallFacing` says how a picture is turned, whose front is the other side of a piece's: a screen needs half a turn more.
+- **What hangs it, and lights the wall, is the wall behind it at its angle** (`screenToWall`), and none where no wall runs so. With no
+  angle it is the TV wall alone, by the old sum: by the new one a TV stored at the limit came down onto feet, and one before an L's inner
+  wall was hung.
+- **The strip turns by as much as the screen does** (`turnTaken`), from how it lay as the edit began, and not to the screen's
+  angle: a named one may lie askew, and would have been laid straight as the room opened. R without that left a guessed strip
+  lying across the monitor, its light gone. A guessed one is along a screen with an angle to 30° and not 10°: a second monitor
+  is put turned in by 20°, and the strip on the wall behind it is its light once the lights follow it.
+- **A Hue light's mirror** is across the screen's own line at quarter turns, and at other angles there is none: a light is held to the plan's axes.
+
+A lamp behind the screen is sorted as one before it is. A build without the field ignores it and draws the screen facing the room.
+
 **The strip goes where its screen goes.** `seatBacklight` runs on every reducer `apply`. A named strip is
 put behind the screen after any edit, its own drag included: the binding is the user's word for where it
 sits, and a strip dragged off the screen would light the room as a backlight from across it. A guessed one
@@ -1282,8 +1321,8 @@ mid-carry copies the vertices back, and so does a landing the map answers with t
 cabinet carried out past its own corner is clamped to where it stood, no new room comes, and it stayed
 outside the walls. The view finds that out from the render that follows the landing (`landed` in
 `RoomView3D`), not from the caller, so a zone let go takes the same path. A wheel turn before the first move lifts the piece too. A desk
-carries the monitor standing on it: the screen rides along without turning and lands by as far as
-the desk did, or as far aside as keeps it on the top (`landCarriedWith`), in one undo step. Left behind, the screen hung in the air and then
+carries the monitor standing on it: the screen rides along, turns with it and lands where it was held
+(`landCarriedWith`), in one undo step. Left behind, the screen hung in the air and then
 stood on nothing. A lamp on a piece does not ride. A Hue lamp is not lifted at all, because its
 light and glow are built into the scene, so it moves as the amber frame alone.
 
@@ -1851,7 +1890,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   `tv` for the unit the room draws under a TV with none. A stored height is the piece's own, from there
   up. A computer over a desk goes under it where it fits, on the floor (`under`), and on top of anything closed
   below. A lamp never takes one for a surface, so its height stays the desk's. In 3D a desk carries both
-  with its monitor: they turn round its middle with it, the monitor keeps facing the room, and one that
+  with its monitor: they all turn round its middle with it, and one that
   is locked stays. One carried itself is held at the height it would be put down at. A desk's pick box
   takes in the room under it, so a ray that comes in below the top picks the computer and one through
   the top picks the desk. From above a computer under a desk is a broken outline through its top.
@@ -1873,8 +1912,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     know what is on it, and dark tells at a glance which screen the lights follow; it reflects the room by the
     same lines of shader (`DARK_GLASS`). All of them are one draw, so its place on the glass is in the texture
     coordinates, in metres. A test lays the two bodies over each other part by part.
-  - **It is on the desk as a speaker is**: carried, stepped, raised, turned and slid along with it, where the followed one keeps
-    facing the room, and it stops no wing. A size changes about its middle, which `furnitureEdited` keeps; the unturned box
+  - **It is on the desk as a speaker is**: carried, stepped, raised, turned and slid along with it, as the followed one is, and it stops no wing. A size changes about its middle, which `furnitureEdited` keeps; the unturned box
     kept its left edge, and a turned panel went along the desk as it grew.
   - **A table with one on it reads as a desk, its keyboard before that monitor** (`keys`, on the side it faces). `screenX` stays
     the followed screen's alone, since its desk is found by it. The followed screen is read as before: a TV
@@ -1896,8 +1934,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   - **The lights follow `tvAnchor`, always; which monitor that is, is changed by handing the role over** (`model/followedScreen.ts`).
     "Follow this screen" puts the monitor in the anchor and the followed one in the piece, middle to middle and at the height each
     is drawn at, in one step. Size, shape, stand, name and lock go with the body, unknown shapes and stands included; anything else
-    a later build wrote on the anchor stays with the role. The anchor has no angle, so the monitor followed faces the
-    room, and the one it takes over from is left at 180°. A height is stored unless both stand on a desk with none set: off one,
+    a later build wrote on the anchor stays with the role. Each goes on facing where it did: a piece with no angle is
+    at 0 and an anchor with none at 180, so both numbers are written out, and there and back is the first room. A height is stored unless both stand on a desk with none set: off one,
     unsaid is 40% of the room. It never goes over the ceiling, past which the worker takes no geometry at all. The button is not
     there while a TV is followed: a TV has no piece to become.
   - **A strip hangs where it hangs in the real room: following another monitor moves none** (`handedTo` in `model/backlight.ts`),
@@ -1918,7 +1956,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   - **The room does not know which display its screen is**, so the line after the button says that the captured one is chosen in
     LED Setup.
   - **From above it has the panel's frame, a handle at each end and the knob, however near it is seen**, and the followed screen
-    the same without the knob: eight handles round a foot 20 cm deep hid it, and a corner one stored another depth, which moved the panel.
+    the same: eight handles round a foot 20 cm deep hid it, and a corner one stored another depth, which moved the panel.
   - **Walls hold it by its panel** (`wallHeld`), 5 cm deep as the followed one is, wherever a wall stops, snaps or keeps a piece. One
     followed on a wall and then let go of has its foot 7.5 cm into it; held by that, the next step or size threw it off the wall.
   - **No box is made into one on its card**: in a room without a screen it stood there as a monitor the lights did not go by.
@@ -1939,11 +1977,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   in its cut, where a desk stood through both inner walls. Only a piece no part of the room is wide enough for stands
   through one, its middle in the room.
 - **A pressed monitor goes on a desk** (`placeScreen`): on the one nearest the TV wall, at its middle, and in a room
-  with none it brings one, one step to undo. Only the TV wall is asked for that one: the screen faces the room from
-  there whatever wall its desk is at. A plain table at the TV wall counts as the desk, since it reads as one the
+  with none it brings one, one step to undo. Only the TV wall is asked for that one. It is set to who sits at its desk, as a second
+  one is: facing the room from the TV wall over a desk at a side wall, it began a new room with left and right wrong. A plain table at the TV wall counts as the desk, since it reads as one the
   moment a screen stands on it; one in the room is for dining. A TV goes on a TV unit, or hangs as it always did; it
-  is moved off a wall it would go through. It cannot turn as its unit does, so on one along a side wall a third of it stood
-  through that wall, and moved in it was past the unit and brought a second one: such a unit is passed over. A
+  is moved off a wall it would go through. On a unit along another wall it faces as that does; one loose in the room says nothing
+  of its front, so there the TV faces the room. A
   new screen says its kind only where it would read as the other one (`handleAddTv`), so a TV put over a desk is a
   TV. Made the other kind, its size follows only while it is still the one its own kind comes in.
 - **The library places a computer and speakers by the screen** (`model/placeExtras.ts`, in the library's
@@ -1995,7 +2033,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 - **R turns a group as one, about its middle** (`turnGroup` in `model/groupTurn.ts`). The middle is the mean of the
   picked ones' own, not of the box round them: a turn leaves the mean where it is, where the box's middle is another
   after each press and the group wandered off. What rides on one of them goes round too and is no part of that middle.
-  The screen's place goes round and it faces as it did, since it stores no direction; a strip turns by every point, a
+  The screen goes round with the way it faces, one an older build left on a turned desk as it does with that; a strip turns by every point, a
   light keeps its height and takes its stored facing along. The strip that lights the
   screen is the one the key found there, and goes back behind it: a key held for a whole turn has it where it was, and one
   that only lies behind the screen half way round goes on turning. A picture stays on its wall. Turned past a wall, an

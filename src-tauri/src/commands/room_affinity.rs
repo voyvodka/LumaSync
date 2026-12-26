@@ -8,7 +8,7 @@
 //! part of its own screen region.
 
 use crate::commands::hue::frame::HueAreaChannel;
-use crate::models::room_map::RoomGeometry;
+use crate::models::room_map::{RoomGeometry, ScreenTurn};
 
 /// Screen centre above the floor, as a fraction of the room height, when the
 /// TV anchor carries no explicit mount height.
@@ -36,6 +36,7 @@ struct ResolvedRoom {
     height: f64,
     screen_x: f64,
     screen_y: f64,
+    turn: Option<ScreenTurn>,
     half_tv_width: f64,
     mount: f64,
     max_distance: f64,
@@ -59,11 +60,11 @@ fn resolve(geometry: &RoomGeometry) -> Result<ResolvedRoom, &'static str> {
     {
         return Err("TV footprint must be finite with a positive width");
     }
-    let screen_x = tv.x + tv.width / 2.0;
-    let screen_y = tv.y;
-    if !(0.0..=width).contains(&screen_x) || !(0.0..=depth).contains(&screen_y) {
+    // Of the footprint as it is stored, not turned: a screen flat on another wall is in the room.
+    if !(0.0..=width).contains(&(tv.x + tv.width / 2.0)) || !(0.0..=depth).contains(&tv.y) {
         return Err("TV centre lies outside the room");
     }
+    let (screen_x, screen_y) = tv.screen_point(dims);
     let mount = match tv.mount_height_meters {
         Some(m) if m.is_finite() && (0.0..=height).contains(&m) => m,
         Some(_) => return Err("TV mount height lies outside the room"),
@@ -87,6 +88,7 @@ fn resolve(geometry: &RoomGeometry) -> Result<ResolvedRoom, &'static str> {
         height,
         screen_x,
         screen_y,
+        turn: tv.turned(),
         half_tv_width: tv.width / 2.0,
         mount,
         max_distance,
@@ -122,7 +124,12 @@ impl ResolvedRoom {
             .map(|hz| (f64::from(hz.clamp(-1.0, 1.0)) + 1.0) / 2.0 * self.height)
             .unwrap_or(self.mount);
 
-        let sample_x = ((x_m - self.screen_x) / self.half_tv_width).clamp(-1.0, 1.0);
+        // Left and right are those of someone before the screen.
+        let across = match &self.turn {
+            None => x_m - self.screen_x,
+            Some(turn) => turn.seen(x_m - self.screen_x, y_m - self.screen_y).0,
+        };
+        let sample_x = (across / self.half_tv_width).clamp(-1.0, 1.0);
         let sample_y = if z_m < self.mount {
             (z_m - self.mount) / self.mount
         } else if z_m > self.mount {
@@ -167,6 +174,7 @@ mod tests {
                 y: 0.0,
                 width: 1.2,
                 height: 0.1,
+                rotation: None,
                 locked: None,
                 mount_height_meters: mount,
             },

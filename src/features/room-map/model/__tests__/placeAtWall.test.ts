@@ -175,17 +175,26 @@ describe("placeScreen by the walls", () => {
   const unit = (over: Partial<FurniturePlacement>): FurniturePlacement => ({ id: "u", type: "storage", variant: "tvUnit", x: 0, y: 0, width: 1.8, height: 0.42, ...over });
   const inRoom = (config: RoomMapConfig, tv: TvAnchorPlacement) => boxInside({ x0: tv.x, x1: tv.x + tv.width, y0: tv.y, y1: tv.y + tv.height }, resolveRoomFootprint(config));
 
-  // A third of it stood through the wall. It faces the room from the TV wall, so it cannot turn as the unit does.
+  // Facing the room from the TV wall whatever its unit did, a third of it stood through the wall there.
   it.each([
-    ["left", { x: -0.69, y: 1.8, rotation: 90 }],
-    ["right", { x: 3.89, y: 1.8, rotation: 270 }],
-  ])("hangs a TV whose unit stands against the %s wall, too shallow there to hold it", (_, over) => {
-    expect(placeScreen(room({ furniture: [unit(over)] }), "tv")).toBeNull();
+    ["left", { x: -0.69, y: 1.8, rotation: 90 }, 0.1],
+    ["right", { x: 3.89, y: 1.8, rotation: 270 }, 4.9],
+  ])("puts a TV on a unit against the %s wall, turned as that is", (_, over, x) => {
+    const { screen } = placeScreen(room({ furniture: [unit(over)] }), "tv")!;
+    expect(screen.rotation).toBe(over.rotation);
+    expect(screen.x + screen.width / 2).toBeCloseTo(x, 2);
+    expect(screen.y + screen.height / 2).toBeCloseTo(2.01, 2);
+  });
+
+  it("puts one on a unit against the back wall facing the TV wall, and on one loose in the room facing the room", () => {
+    const on = (y: number) => placeScreen(room({ furniture: [unit({ x: 2, y })] }), "tv")!.screen;
+    expect([on(3.58).rotation, on(2).rotation]).toEqual([0, undefined]);
   });
 
   it("takes the next unit where the first cannot hold it", () => {
-    const config = room({ furniture: [unit({ x: -0.69, y: 0.7, rotation: 90 }), unit({ id: "back", x: 2, y: 3.5 })] });
-    expect(placeScreen(config, "tv")!.screen).toMatchObject({ x: 2.4, y: 3.66 });
+    // Half of it stands outside the room.
+    const config = room({ furniture: [unit({ x: -1.2, y: 0.7, rotation: 90 }), unit({ id: "loose", x: 2, y: 2.5 })] });
+    expect(placeScreen(config, "tv")!.screen).toMatchObject({ x: 2.4, y: 2.66 });
   });
 
   it("moves a TV in from the wall over a unit narrower than itself", () => {
@@ -200,7 +209,8 @@ describe("placeScreen by the walls", () => {
   it("moves a monitor in from the wall over a narrow desk", () => {
     const config = room({ furniture: [{ id: "d", type: "table", variant: "desk", x: -0.5, y: 1.5, width: 1.4, height: 0.4, rotation: 90 }] });
     const { screen } = placeScreen(config, "monitor")!;
-    expect(screen.x).toBe(0);
+    expect(screen.rotation).toBe(270);
+    expect(boxInside(boxAround(screen), resolveRoomFootprint(config))).toBe(true);
     expect(screenHold({ ...config, tvAnchor: screen })!.desk?.id).toBe("d");
   });
 

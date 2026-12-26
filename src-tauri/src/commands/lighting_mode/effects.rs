@@ -8,6 +8,8 @@ mod emitters;
 mod noise;
 mod palette;
 mod patterns;
+#[cfg(test)]
+mod screen_angle_tests;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

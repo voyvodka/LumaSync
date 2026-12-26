@@ -68,7 +68,8 @@ describe("following the other monitor", () => {
     const after = followed(before);
     expect(bodies(after.config)).toEqual(near(bodies(before.config)));
     expect(after.past).toHaveLength(1);
-    // It faces the room, having no angle, and the other one takes that.
+    // Each goes on facing where it did: the first had no angle, which is 180 for a piece.
+    expect(after.config.tvAnchor!.rotation).toBe(200);
     expect(after.config.furniture.find((f) => f.id === "m")!.rotation).toBe(180);
   });
 

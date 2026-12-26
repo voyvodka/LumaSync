@@ -10,7 +10,7 @@ use super::noise::seed_of;
 use crate::commands::hue::frame::HueAreaChannel;
 use crate::commands::led_calibration::{led_to_screen_pos, LedSequenceItem, StripShape};
 use crate::commands::room_affinity::DEFAULT_TV_MOUNT_HEIGHT_FRACTION;
-use crate::models::room_map::{RoomGeometry, RoomSampling};
+use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, ScreenTurn};
 
 /// Without a room map the screen sits on the TV wall at mid height, this wide
 /// and this tall in the cube: an effect then crosses the strip as it would a
@@ -39,12 +39,53 @@ pub(crate) struct Screen {
     pub center: [f32; 3],
     pub half_width: f32,
     pub half_height: f32,
+    /// How it is turned from facing the room. The space is the screen's all the same, x its left to
+    /// its right and +y behind it, and the lamps are put there: with the strip turned instead, all
+    /// its LEDs would share one x and a wave along it stand still.
+    turned: Option<TurnedScreen>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TurnedScreen {
+    turn: ScreenTurn,
+    x: f64,
+    y: f64,
+    width: f64,
+    depth: f64,
+}
+
+impl Screen {
+    /// A place in the room's cube as the screen has it, by metres: the cube's sides differ, and its
+    /// y runs against the plan's. It can end past the cube, where `Bounds` goes with it.
+    fn as_seen(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        let Some(TurnedScreen {
+            turn,
+            x: sx,
+            y: sy,
+            width,
+            depth,
+        }) = self.turned
+        else {
+            return [x, y, z];
+        };
+        let (dx, dy) = (
+            (f64::from(x) + 1.0) / 2.0 * width - sx,
+            (1.0 - f64::from(y)) / 2.0 * depth - sy,
+        );
+        let (across, ahead) = turn.seen(dx, dy);
+        [
+            ((sx + across) / width * 2.0 - 1.0) as f32,
+            (1.0 - (sy + ahead) / depth * 2.0) as f32,
+            z,
+        ]
+    }
 }
 
 const VIRTUAL_SCREEN: Screen = Screen {
     center: [0.0, 1.0, 0.0],
     half_width: VIRTUAL_SCREEN_HALF_WIDTH,
     half_height: VIRTUAL_SCREEN_HALF_HEIGHT,
+    turned: None,
 };
 
 /// The screen from the room map's TV anchor, or the virtual one when there is
@@ -69,11 +110,22 @@ pub(crate) fn screen_in_room(geometry: Option<&RoomGeometry>) -> Screen {
     let to_x = |m: f64| (m / w * 2.0 - 1.0) as f32;
     let to_y = |m: f64| (1.0 - m / depth * 2.0) as f32;
     let to_z = |m: f64| (m / h * 2.0 - 1.0) as f32;
-    let centre_x = tv.x + tv.width / 2.0;
+    let (screen_x, screen_y) = tv.screen_point(&RoomDimensions {
+        width_meters: w,
+        depth_meters: depth,
+        height_meters: h,
+    });
     Screen {
-        center: [to_x(centre_x), to_y(tv.y), to_z(mount)],
+        center: [to_x(screen_x), to_y(screen_y), to_z(mount)],
         half_width: (tv.width / w) as f32,
         half_height: (tv.width / SCREEN_ASPECT / h) as f32,
+        turned: tv.turned().map(|turn| TurnedScreen {
+            turn,
+            x: screen_x,
+            y: screen_y,
+            width: w,
+            depth,
+        }),
     }
 }
 
@@ -168,12 +220,12 @@ fn hue_emitters(
     let mut emitters: Vec<Emitter> = placed
         .iter()
         .map(|ch| {
-            let pos = [
+            let pos = screen.as_seen([
                 ch.position_x.clamp(-1.0, 1.0),
                 ch.position_y.clamp(-1.0, 1.0),
                 ch.position_z
                     .map_or(screen.center[2], |z| z.clamp(-1.0, 1.0)),
-            ];
+            ]);
             let angle = (pos[2] - screen.center[2]).atan2(screen.center[0] - pos[0]);
             Emitter {
                 pos,

@@ -3,17 +3,24 @@ import {
   resolveBacklightBinding,
   resolveStripCorners,
   resolveStripMountHeight,
+  resolveScreenRotation,
   resolveStripRises,
   resolveStripWrap,
+  type RoomCorner,
+  screenTurn,
   stripCentre,
   stripRunLength,
   translateStrip,
   type TvAnchorPlacement,
   type UsbStripPlacement,
+  withReadableScreenAngle,
+  withScreenRotation,
 } from "@/shared/contracts/roomMap";
+import { asItStands, facingFoot, turnedAbout } from "@/features/room-view/model/screenFrame";
 
 import { pieceStopped } from "./innerStop";
-import { keepPlacedInside, roomBoxOf } from "./pieceGeometry";
+import { keepPlacedInside, roomBoxOf, slidInside } from "./pieceGeometry";
+import { withPoints } from "./stripPath";
 import { NEAR_WALL_M, nearestWall } from "./stripWall";
 
 /** How far a strip nobody has said anything about since its connect may lie from the screen's middle
@@ -23,6 +30,9 @@ const BEHIND_M = 0.35;
 /** Before the glass, for a strip drawn on the plan a little in front of the screen it is behind. */
 const BEFORE_M = 0.1;
 const MAX_TURN = Math.tan((10 * Math.PI) / 180);
+/** Along a screen turned in toward who sits there, as a second monitor is put: a strip on the wall behind the two of
+ *  them is the light of each. */
+const MAX_TURN_IN = Math.tan((30 * Math.PI) / 180);
 const SAME_MIDDLE_M = 0.01;
 
 type BacklightSource = Pick<RoomMapConfig, "tvAnchor" | "usbStrips" | "dimensions" | "footprint">;
@@ -35,8 +45,18 @@ export function nearScreen(strip: UsbStripPlacement, tv: TvAnchorPlacement): boo
   return Math.hypot(x - screen.x, y - screen.y) <= BACKLIGHT_REACH_M;
 }
 
-function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
-  if (resolveStripWrap(strip)) return false;
+/** The strip as it lies to a screen that faces the plan's foot: what follows is said of that. */
+const toScreen = (strip: UsbStripPlacement, tv: TvAnchorPlacement): UsbStripPlacement => (screenTurn(tv) === 0 ? strip : withPoints(strip, facingFoot(tv)));
+
+/** Along the screen, whichever way that stands. */
+function liesAlong(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
+  const { startX, startY, endX, endY } = toScreen(strip, tv);
+  return Math.abs(endY - startY) < Math.abs(endX - startX) * (screenTurn(tv) === 0 ? MAX_TURN : MAX_TURN_IN);
+}
+
+function liesBehind(stored: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
+  if (resolveStripWrap(stored)) return false;
+  const strip = toScreen(stored, tv);
   const { y } = stripCentre(strip);
   if (y < tv.y - BEHIND_M || y > tv.y + tv.height + BEFORE_M) return false;
   const [from, to] = [Math.min(strip.startX, strip.endX), Math.max(strip.startX, strip.endX)];
@@ -65,7 +85,7 @@ export function backlightCandidates(room: BacklightSource): UsbStripPlacement[] 
       resolveStripMountHeight(strip) === undefined &&
       resolveStripRises(strip) === null &&
       stripRunLength(strip) >= 1e-6 &&
-      Math.abs(strip.endY - strip.startY) < Math.abs(strip.endX - strip.startX) * MAX_TURN,
+      liesAlong(strip, tv),
   );
   const behind = plain.filter((strip) => liesBehind(strip, tv));
   const linked = behind.filter((strip) => strip.portName);
@@ -102,12 +122,16 @@ export function isBacklightStrip(strip: UsbStripPlacement, room: BacklightSource
 }
 
 /** The screen with `edit` on it, kept inside the room; resized, its middle stays, which Hue sampling
- *  reads. The strips are named though they stay: `seatBacklight` moves one after, and a drag that comes
- *  back has to put it back too. */
+ *  reads. One with an angle is cut to the room only by a size of its own: a long one passes angles where it does not
+ *  fit. The strips are named though they stay: `seatBacklight` moves one after, and a drag that comes back has to put
+ *  it back too. */
 export function tvEdited(config: RoomMapConfig, edit: Partial<TvAnchorPlacement>): Partial<RoomMapConfig> {
-  const tv = config.tvAnchor;
+  const { tvAnchor: tv } = withReadableScreenAngle(config);
   if (!tv) return {};
-  const edited = keepPlacedInside({ ...tv, x: tv.x - ((edit.width ?? tv.width) - tv.width) / 2, ...edit }, roomBoxOf(config));
+  const whole = { ...tv, x: tv.x - ((edit.width ?? tv.width) - tv.width) / 2, ...edit };
+  const to = "rotation" in whole ? withScreenRotation(whole, whole.rotation) : whole;
+  const turns = screenTurn(tv) !== 0 || screenTurn(to) !== 0;
+  const edited = (turns && to.width === tv.width && to.height === tv.height ? slidInside : keepPlacedInside)(to, roomBoxOf(config));
   const tvAnchor = pieceStopped(tv, edited, config);
   return { tvAnchor, usbStrips: config.usbStrips };
 }
@@ -115,16 +139,17 @@ export function tvEdited(config: RoomMapConfig, edit: Partial<TvAnchorPlacement>
 const sameSize = (a: BacklightSource, b: BacklightSource) =>
   a.dimensions.widthMeters === b.dimensions.widthMeters && a.dimensions.depthMeters === b.dimensions.depthMeters;
 
-/** Whether the screen, or the room round it, is another size or in another place. */
+/** Whether the screen, or the room round it, is another size, in another place or at another angle. */
 function screenMoved(from: BacklightSource, to: BacklightSource): boolean {
   const [a, b] = [from.tvAnchor, to.tvAnchor];
   if (!a || !b) return false;
   if ((["x", "y", "width", "height"] as const).some((key) => a[key] !== b[key])) return true;
+  if (resolveScreenRotation(a) !== resolveScreenRotation(b)) return true;
   return !sameSize(from, to);
 }
 
 /** A panel's middle as it is drawn, and its own height. */
-type Hung = { y: number; mount: number; height: number };
+type Hung = RoomCorner & { mount: number; height: number };
 /** How far over and under its panel a strip with a height of its own is still the one behind a screen. */
 const BEHIND_REACH = 0.15;
 
@@ -147,11 +172,11 @@ export function handedTo(room: BacklightSource, next: TvAnchorPlacement, panel: 
   tookRole.add(tvAnchor);
   if (none) return { tvAnchor, usbStrips: room.usbStrips };
   const own = backlightOf(room)?.strip;
-  const off = room.tvAnchor && drawn ? drawn.y - middleOf(room.tvAnchor).y : 0;
+  const off = room.tvAnchor && drawn ? { x: drawn.x - middleOf(room.tvAnchor).x, y: drawn.y - middleOf(room.tvAnchor).y } : { x: 0, y: 0 };
   const usbStrips = room.usbStrips.map((strip) => {
     // With no word on it one on a port is a connect's, and the screen near it would draw it behind itself.
     if (strip !== own || !drawn) return leftByConnect(strip, tvAnchor, room) ? heldInPlace(strip, tvAnchor) : strip;
-    const hung = { ...(Math.abs(off) > 1e-6 ? translateStrip(strip, 0, off) : strip), mountHeightMeters: Math.round(drawn.mount * 1000) / 1000 };
+    const hung = { ...(Math.hypot(off.x, off.y) > 1e-6 ? translateStrip(strip, Math.abs(off.x) > 1e-6 ? off.x : 0, off.y) : strip), mountHeightMeters: Math.round(drawn.mount * 1000) / 1000 };
     return strip.portName ? heldInPlace(hung, tvAnchor) : hung;
   });
   const after = { ...room, tvAnchor, usbStrips };
@@ -202,6 +227,20 @@ export function placedByHand(config: BacklightSource, from: BacklightSource): Us
   return changed ? usbStrips : null;
 }
 
+/** How far the screen's own strip turns with it since `from`, from how it lay then: at each step of a gesture it has
+ *  the steps before in it. One lying askew keeps that, and with the screen as it was nothing turns. One named only now
+ *  that lies across a turned screen is laid along it. */
+function turnTaken(own: UsbStripPlacement, { tvAnchor: tv }: BacklightSource, from: BacklightSource | null): number {
+  const was = from?.tvAnchor;
+  if (!from || !tv || !was) return 0;
+  const by = resolveScreenRotation(tv) - resolveScreenRotation(was);
+  if (by === 0) return was.backlightStripId === tv.backlightStripId || screenTurn(tv) === 0 || liesAlong(own, tv) ? 0 : screenTurn(tv);
+  const heading = ({ startX, startY, endX, endY }: UsbStripPlacement) => (Math.atan2(endY - startY, endX - startX) * 180) / Math.PI;
+  const lay = from.usbStrips.find((s) => s.stripId === own.stripId) ?? own;
+  const left = (((heading(lay) + by - heading(own)) % 360) + 540) % 360 - 180;
+  return Math.abs(left) < 0.01 ? 0 : left;
+}
+
 /**
  * The strips with the screen's own put behind it, or null when it needs no move. A named one after
  * every edit; a guessed one when the screen moved from under it since `from`, the room the edit began
@@ -230,11 +269,13 @@ export function seatBacklight(
   const screen = middleOf(tv);
   if (resolveStripWrap(own)) {
     const off = translateStrip({ ...own, corners: null, rises: null, wrap: null, startX: 0, startY: 0, endX: tv.width, endY: 0 }, tv.x, screen.y);
-    return config.usbStrips.map((s) => (s === own ? keepInside(off) : s));
+    return config.usbStrips.map((s) => (s === own ? keepInside(screenTurn(tv) === 0 ? off : withPoints(off, asItStands(tv))) : s));
   }
   const at = stripCentre(own);
-  const seated = keepInside(translateStrip(own, screen.x - at.x, screen.y - at.y));
+  const by = turnTaken(own, config, from);
+  const lies = by === 0 ? own : withPoints(own, turnedAbout(at, by));
+  const seated = keepInside(translateStrip(lies, screen.x - at.x, screen.y - at.y));
   const now = stripCentre(seated);
-  if (Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6) return null;
+  if (by === 0 && Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6) return null;
   return config.usbStrips.map((s) => (s === own ? seated : s));
 }

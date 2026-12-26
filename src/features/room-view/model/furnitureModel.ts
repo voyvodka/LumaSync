@@ -13,6 +13,7 @@ import {
   type FurnitureTone,
   type FurnitureVariant,
   type RoomMapConfig,
+  type TvAnchorPlacement,
   resolveDeskStyle,
   resolveFurnitureTone,
   resolveFurnitureTop,
@@ -21,7 +22,9 @@ import {
   resolveScreenAspect,
   resolveScreenKind,
   resolveScreenStyle,
+  resolveScreenRotation,
   screenHeightPerWidth,
+  screenTurn,
   SCREEN_KINDS,
   type ScreenAspect,
   type ScreenKind,
@@ -31,6 +34,7 @@ import {
 import { coveredRects, deskPlan, legsFit, type LocalRect, pieceOf } from "./deskPlan";
 import { deskHangs, wallBehind } from "./deskWall";
 import { tvMountHeight } from "./roomSpace";
+import { facingOf, pieceTurnedAbout, turnedAbout } from "./screenFrame";
 
 /** A desk whose shape, legs or leg colour was picked, as it is drawn: a wall one with no wall behind it stands
  *  on the steel frame (`loose`: "wing" for a corner with one behind it and none along its wing), as does one too
@@ -55,9 +59,10 @@ export type FurnitureModel =
   | { kind: "diningChair" }
   | { kind: "officeChair" }
   | { kind: "bench" }
-  /** `screenX`: where the screen stands along the desk, in its frame; null on a desk's return. Without a `look`
+  /** `screenX`: where the screen stands along the desk, in its frame; null on a desk's return. `turned`, for a
+   *  screen with an angle alone: whether it faces the desk's back. Without a `look`
    *  it is the straight one on a steel frame every room had. */
-  | { kind: "desk"; screenX: number | null; keys?: DeskKeys; look?: DeskLook }
+  | { kind: "desk"; screenX: number | null; turned?: boolean; keys?: DeskKeys; look?: DeskLook }
   | { kind: "coffeeTable" }
   | { kind: "sideTable"; round: boolean }
   | { kind: "diningTable" }
@@ -201,6 +206,8 @@ interface ScreenSpot {
   x: number;
   y: number;
   bottom: number;
+  /** Degrees off facing the room. */
+  turn: number;
 }
 
 function screenSpot(config: RoomMapConfig): ScreenSpot | null {
@@ -211,6 +218,7 @@ function screenSpot(config: RoomMapConfig): ScreenSpot | null {
     x: tv.x + tv.width / 2,
     y: tv.y + tv.height / 2,
     bottom: tvMountHeight(tv, config.dimensions) - height / 2,
+    turn: screenTurn(tv),
   };
 }
 
@@ -254,7 +262,10 @@ function deskModel(item: FurniturePlacement, screenX: number | null, screen: Scr
   const style = resolveDeskStyle(item);
   const own = screenX === null ? keysOn(item, config.furniture) : null;
   const keys = own && { keys: own };
-  if (!style) return { kind: "desk", screenX, ...keys };
+  // The side its sitter is on is the one the screen faces: the room's, for one with no angle, however the desk is turned.
+  const turned = Math.cos((((item.rotation ?? 0) - (screen?.turn ?? 0)) * Math.PI) / 180) < -1e-6;
+  const facing = screenX !== null && screen?.turn ? { turned } : null;
+  if (!style) return { kind: "desk", screenX, ...facing, ...keys };
   const { shape, runD, wing } = deskPlan(item.width, item.height, style.shape);
   const look: DeskLook = { ...style, shape };
   const edge = deskHangs(item, shape, config);
@@ -264,8 +275,6 @@ function deskModel(item: FurniturePlacement, screenX: number | null, screen: Scr
   } else if (!legsFit(style.legs, item.width, runD)) Object.assign(look, { legs: DESK_LEGS.FRAME, cramped: style.legs });
   if (edge === "front" && (look.legs === DESK_LEGS.WALL || (screenX === null && !own))) look.flipped = true;
   if (look.legs !== DESK_LEGS.WALL) {
-    // The screen faces the room however the desk is turned, so that is the side its sitter is on.
-    const turned = Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6;
     if (look.shape === DESK_SHAPES.STRAIGHT && (own ? own.turned : screenX !== null && turned)) look.flipped = true;
     const beneath = look.legs === DESK_LEGS.LIFT || look.legs === DESK_LEGS.DRAWERS ? computersBeneath(item, config.furniture) : [];
     if (beneath.length > 0) look.beneath = look.flipped ? beneath.map((b) => ({ ...b, x: -b.x, y: -b.y })) : beneath;
@@ -274,7 +283,7 @@ function deskModel(item: FurniturePlacement, screenX: number | null, screen: Scr
     const [run, wing] = coveredRects(item);
     if (wing && toLocal(item, screen.x, screen.y).y > run!.y + run!.hd + 0.3) look.screenOnWing = true;
   }
-  return { kind: "desk", screenX, ...keys, look };
+  return { kind: "desk", screenX, ...facing, ...keys, look };
 }
 
 /** Reads every piece's model: the user's pick when there is one, else its size and neighbours. */
@@ -420,7 +429,7 @@ function standingModel(item: FurniturePlacement, variant: FurnitureVariant, conf
   const { x, y } = centreOf(item);
   const seat = pieceAt(config.furniture, models, x, y);
   const unit = seat ? null : drawnTvUnit(config, models);
-  const onUnit = unit !== null && x >= unit.x && x <= unit.x + unit.width && y >= unit.y && y <= unit.y + unit.depth;
+  const onUnit = unit !== null && onDrawnUnit(unit, x, y, 0);
   const on = seat ? furnitureObjectId(seat.item.id) : onUnit ? TV_ANCHOR_OBJECT_ID : null;
   const base = seat?.top ?? (onUnit ? TV_UNIT_HEIGHT : 0);
   if (variant === FURNITURE_VARIANTS.SPEAKER) return { kind: "speaker", base, on };
@@ -463,6 +472,13 @@ export const WALL_REACH = 0.4;
  *  otherwise, a screen set right on one of the bracket's or the wall's limits was drawn the other way. */
 export const offTvWall = (y: number, roomDepth: number): number => y - roomDepth / 2 - -roomDepth / 2;
 
+/** From the screen's drawn middle to the wall behind it. For one with an angle that is the wall it has its back along,
+ *  and Infinity with none; one without goes by the TV wall alone, an inner wall being none, as rooms were drawn. */
+export const screenToWall = (tv: TvAnchorPlacement, at: { x: number; y: number }, config: Pick<RoomMapConfig, "dimensions" | "footprint">): number =>
+  screenTurn(tv) === 0
+    ? offTvWall(at.y, config.dimensions.depthMeters)
+    : wallBehind({ id: "", type: "other", x: at.x - tv.width / 2, y: at.y - tv.height / 2, width: tv.width, height: tv.height, rotation: resolveScreenRotation(tv) }, config);
+
 /** How far in front of a piece the screen still counts as over it, in steps no piece is shallow enough to fall between. */
 const UNDER_SCREEN_REACH = [0, 0.1, 0.2, 0.3];
 
@@ -471,19 +487,47 @@ export function topUnderScreen(config: RoomMapConfig, models: ReadonlyMap<string
   const tv = config.tvAnchor;
   if (!tv) return 0;
   const [x, y] = [tv.x + tv.width / 2, tv.y + tv.height / 2];
+  const ahead = facingOf(screenTurn(tv));
   return config.furniture.reduce((top, f) => {
     const model = models.get(f.id);
-    if (!model || !UNDER_SCREEN_REACH.some((reach) => covers(f, x, y + reach))) return top;
+    if (!model || !UNDER_SCREEN_REACH.some((reach) => covers(f, x + ahead.x * reach, y + ahead.y * reach))) return top;
     return Math.max(top, placedSurfaceTop(model, resolveFurnitureTop(f)));
   }, 0);
 }
 
+/** `x`, `y` its corner where the screen faces the plan's foot; `about` and `turn` how it is turned from there. */
+export interface DrawnUnit {
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  turn?: { about: { x: number; y: number }; degrees: number };
+}
+
+/** The unit as a piece on the plan. */
+export function unitPlaced({ x, y, width, depth, turn }: DrawnUnit): { x: number; y: number; width: number; height: number; rotation?: number } {
+  const box = { x, y, width, height: depth };
+  return turn ? pieceTurnedAbout(box, turn.about, turn.degrees) : box;
+}
+
+/** Whether the unit reaches a plan point, `beside` it included. */
+function onDrawnUnit({ x: left, y: head, width, depth, turn }: DrawnUnit, px: number, py: number, beside: number): boolean {
+  const { x, y } = turn ? turnedAbout(turn.about, -turn.degrees)({ x: px, y: py }) : { x: px, y: py };
+  return x >= left - beside && x <= left + width + beside && y >= head - beside && y <= head + depth + beside;
+}
+
 /** The unit the room draws under a TV that stands over nothing, on the plan; null for any other screen. */
-export function drawnTvUnit(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): { x: number; y: number; width: number; depth: number } | null {
+export function drawnTvUnit(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): DrawnUnit | null {
   const tv = config.tvAnchor;
   if (!tv || resolveScreenKind(tv.screenKind) === SCREEN_KINDS.MONITOR || monitorOnDesk(config, models) || topUnderScreen(config, models) > 0) return null;
   const spot = screenSpot(config)!;
   if (spot.bottom < TV_UNIT_HEIGHT + 0.02) return null;
+  if (spot.turn !== 0) {
+    const [across, down] = [Math.abs(facingOf(spot.turn).y), Math.abs(facingOf(spot.turn).x)];
+    const width = Math.min(Math.max(tv.width * 1.15, 0.9), config.dimensions.widthMeters * across + config.dimensions.depthMeters * down - 0.1);
+    const back = screenToWall(tv, spot, config);
+    return { x: spot.x - width / 2, y: spot.y - (back <= WALL_REACH ? back - 0.02 : 0.16), width, depth: TV_UNIT_DEPTH, turn: { about: { x: spot.x, y: spot.y }, degrees: spot.turn } };
+  }
   const width = Math.min(Math.max(tv.width * 1.15, 0.9), config.dimensions.widthMeters - 0.1);
   return { x: spot.x - width / 2, y: offTvWall(spot.y, config.dimensions.depthMeters) <= WALL_REACH ? 0.02 : spot.y - 0.16, width, depth: TV_UNIT_DEPTH };
 }
@@ -498,7 +542,7 @@ const HEADBOARD = 0.15;
 export function onAnyPiece(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, within = TAPED_WITHIN): (at: { x: number; y: number; z: number }) => boolean {
   const unit = drawnTvUnit(config, models);
   return ({ x, y, z }) => {
-    if (unit && z <= TV_UNIT_HEIGHT + within && x >= unit.x - within && x <= unit.x + unit.width + within && y >= unit.y - within && y <= unit.y + unit.depth + within) return true;
+    if (unit && z <= TV_UNIT_HEIGHT + within && onDrawnUnit(unit, x, y, within)) return true;
     return config.furniture.some((item) => {
       const model = models.get(item.id);
       if (!model || model.kind === "plant" || model.kind === "rug" || !covers(item, x, y, within)) return false;
