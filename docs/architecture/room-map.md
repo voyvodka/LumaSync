@@ -1909,6 +1909,18 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   "More": a desk, or the screen raised from under the top it is over, or lowered to it. A frame
   stands 3.4 cm past the glass, so the light on the wall is measured from its outer edge, or the brightest
   of it fell behind the wood; the glass keeps its size.
+- **Two monitors that name a two-arm stand over one desk share it, and nothing says with whom** (`twoArms` clamped to the
+  desk, `twoArmsFoot` on a foot; `model/sharedStand.ts`). A stored partner would have had to be kept right through a copy, a
+  delete, another desk and the lights following the other monitor. The nearest two within 1.6 m pair first; the pole is
+  behind their middle and is drawn with the first, the other brings its arm. A third has a pole of its own. A pick of
+  clamp or foot at one is written on both (`model/standEdit.ts`), and one that leaves goes back to a column while the
+  stand stays with one arm. Each keeps its own height, angle and tilt, so one over the other is the same stand. An older
+  build reads either word as the column and keeps it stored; while two were followed in turn there, a bend and a tilt
+  stay with the place and not with the monitor.
+- **A screen's bend is a pick** (`screenCurve`: flat, slight, strong; `screenBend`). Absent it is as it always was, slight for a
+  monitor from 21:9 up and flat for the rest. Slight is a 1.8 m radius and strong 1 m, the two that are sold; a TV has the
+  one bend, 3 m, since at a monitor's it stood out 30 cm. The width stays the straight one across, which is what the
+  stream reads. `screenTilt` leans the panel about its middle on what holds it; the strip and the picture go with it.
 - **What few rooms have is modelled in a chunk of its own** (`scene/accents.ts`). `needsAccents` says
   whether a room holds any — a screen's style, curtains, a picture, a computer or a speaker, a desk with a
   look of its own — and only then is it fetched: a first room waits for it, so nothing pops in, and on an edit the room before stays up until it is there. A room without them is built from the same
@@ -2118,6 +2130,16 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   is locked stays. One carried itself is held at the height it would be put down at. A desk's pick box
   takes in the room under it, so a ray that comes in below the top picks the computer and one through
   the top picks the desk. From above a computer under a desk is a broken outline through its top.
+- **A box, a small plant or a mirror that is all within a cabinet's outline stands on it** (`hostWhole`), and is
+  then 40 % of its usual height until it is given one, or a box on a wardrobe went through the ceiling. In a desk's or a
+  table's outline it stays on the floor, since it may as well be under it. Nothing is stored: it is read from where it is.
+- **A wall shelf's `topMeters` is where its board is**, as a monitor's is its upper edge, and both are raised by hand
+  (`isRaisedPiece`). Nothing but a lamp stands on the board: read as a top, it took up the monitor of the desk below it.
+- **A wall's own colour is kept by its place in the outline** (`surfaces.wallsOwn`, read through `resolveWallColors`), beside
+  the one for all, so an older build paints them all alike. Painting all of them clears it. A door's is its `tone`.
+- **A light bar lies or stands** (`lying` on the light, drawing only): the bridge does not say how one was put down.
+- **A floor lamp of the house's own is a `light` structure** like the ceiling's, 1.45 m high until it is given a height; a build
+  that does not know the fixture leaves it out and stored.
 - **A second monitor is a piece of furniture; the screen the lights follow is `tvAnchor`, always** (`type: "other"`,
   `variant: "monitor"`). The app captures one screen, so a list of screens would have been one more kind of object with a
   row of its own in the snap, the groups, the copies, what rides, the sizes and the view from above, for something no
