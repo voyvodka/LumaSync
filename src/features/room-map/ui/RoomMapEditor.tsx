@@ -231,6 +231,8 @@ export function RoomMapEditor({
   } = doc;
   // A template the drawer rests on is shown in place of the room; nothing of it is saved until applied.
   const [template, setTemplate] = useState<RoomMapConfig | null>(null);
+  /** What was on show before it. */
+  const templateBefore = useRef<RoomMapConfig | null>(null);
   // Each change to or from a template is one the 3D room plays out piece by piece.
   const [morphKey, setMorphKey] = useState(0);
   const [seenRoom, setSeenRoom] = useState(roomSeq);
@@ -390,8 +392,12 @@ export function RoomMapEditor({
     () => ({
       onPreview: (next: RoomMapConfig | null) => {
         if (next === template) return;
+        templateBefore.current = template;
         setTemplate(next);
         setMorphKey((key) => key + 1);
+      },
+      onMoveOn: () => {
+        if (roomDropRef.current?.giveUp()) setTemplate(templateBefore.current);
       },
       onApply: (next: RoomMapConfig) => {
         const done = rooms.onPick(next, { shown: layOut(docConfig, next) });
@@ -1238,7 +1244,7 @@ export function RoomMapEditor({
         <CornerControls
           roomAware={roomAware}
           // From above the room is always in full daylight.
-          daylight={stage === EDIT_STAGES.ROOM}
+          daylight={room3d && (stage === EDIT_STAGES.ROOM || "full")}
           stage={room3d ? { value: stage, onChange: changeStage, flat: contrast } : undefined}
           view={{
             onZoomIn: () => sendCamera("in"),

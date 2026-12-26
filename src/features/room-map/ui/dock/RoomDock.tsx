@@ -41,6 +41,7 @@ const TemplatesPopover = lazy(() => import("./TemplatesPopover").then((m) => ({ 
 export interface DockTemplates {
   /** The template to show in the room behind the drawer, or `null` for the room as it is. */
   onPreview: (template: RoomMapConfig | null) => void;
+  onMoveOn?: () => void;
   onApply: (template: RoomMapConfig) => void;
   /** A pick would open one more room, and there is no space for it. */
   full: boolean;
@@ -436,6 +437,7 @@ export function RoomDock(props: RoomDockProps) {
                   anchorRef={templatesAnchor}
                   id={templatesId}
                   onPreview={props.templates.onPreview}
+                  onMoveOn={props.templates.onMoveOn}
                   full={props.templates.full}
                   onApply={(template) => {
                     setTemplatesOpen(false);
