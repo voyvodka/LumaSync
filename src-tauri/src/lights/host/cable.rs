@@ -260,7 +260,7 @@ fn plug_of(info: &UsbPortInfo) -> Plug {
 }
 
 /// One that tells this device from the next one of its kind.
-fn usable(serial: Option<&String>) -> Option<&str> {
+pub(crate) fn usable(serial: Option<&String>) -> Option<&str> {
     let serial = serial?.trim();
     let first = serial.chars().next()?;
     let says_something = serial.chars().any(|c| c != first);

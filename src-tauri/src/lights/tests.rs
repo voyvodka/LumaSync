@@ -61,6 +61,7 @@ pub(super) fn listed(name: &str, supported: bool, product: Option<&str>) -> Seri
             manufacturer: None,
             product: product.map(str::to_string),
             serial_number: None,
+            location: None,
         }),
     }
 }
@@ -409,6 +410,11 @@ fn whether_the_strips_are_chosen_depends_on_what_the_file_could_light() {
         ),
         // Before it, only one that names a Hue that could run.
         (json!({ "lastOutputTargets": [] }), true),
+        // A brand light beside it does not make it the user's word: the strip is on in the file it came from.
+        (
+            json!({ "lastOutputTargets": [], "lastSuccessfulPort": "COM3", "lights": { "rows": [{ "id": "bars", "brand": "govee" }] } }),
+            true,
+        ),
         (json!({ "lastOutputTargets": [], "ledStrips": null }), true),
         (json!({ "lastOutputTargets": ["hue"] }), true),
         (

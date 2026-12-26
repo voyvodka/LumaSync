@@ -116,6 +116,8 @@ pub struct UsbPort {
     pub vid: u16,
     pub pid: u16,
     pub serial: Option<String>,
+    /// The socket it is in, by its place in the USB tree.
+    pub location: Option<String>,
 }
 
 /// A strip a run asked for that did not start.
@@ -475,6 +477,7 @@ impl LocalOutputRegistry {
                         vid: usb.vid,
                         pid: usb.pid,
                         serial: usb.serial_number.clone(),
+                        location: usb.location.clone(),
                     }),
                 };
                 (port.name.clone(), listed)

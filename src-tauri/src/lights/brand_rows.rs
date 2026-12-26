@@ -5,6 +5,7 @@
 
 use serde_json::{json, Map, Value};
 
+use super::host::usable;
 use super::saved::{address, trimmed};
 use super::wire::{LightBrand, HUE_LIGHT_ID};
 use crate::commands::local_outputs::UsbPort;
@@ -39,15 +40,37 @@ pub(super) struct Seen {
 }
 
 impl BrandRow {
+    /// It could be behind this port, or on the network where there is none, and nothing tells: what says who it
+    /// is would have been known.
+    pub(super) fn could_be_on(&self, there: Option<&UsbPort>) -> bool {
+        let is_its_kind = |own: &UsbPort| {
+            let is_its_chip =
+                there.is_some_and(|there| (own.vid, own.pid) == (there.vid, there.pid));
+            is_its_chip && usable(own.serial.as_ref()).is_none()
+        };
+        self.identity.is_none() && self.usb.as_ref().is_none_or(is_its_kind)
+    }
+
     pub(super) fn is_of(&self, brand: LightBrand) -> bool {
         self.brand == SavedBrand::Known(brand)
     }
 
     /// It is this very device. A name of its own counts before the address it has, which others get after it.
+    /// On a cable it is the device the host would open for it (`host::cable`).
     pub(super) fn is_on(&self, seen: &Seen) -> bool {
-        let serials = (serial_of(&self.usb), serial_of(&seen.usb));
-        if let (Some(own), other) = serials {
-            return Some(own) == other && ids_of(&self.usb) == ids_of(&seen.usb);
+        if let (Some(own), Some(there)) = (&self.usb, &seen.usb) {
+            let serial = usable(own.serial.as_ref());
+            if (own.vid, own.pid) != (there.vid, there.pid)
+                || serial != usable(there.serial.as_ref())
+            {
+                return false;
+            }
+            if serial.is_some() {
+                return true;
+            }
+            if own.location != there.location {
+                return false;
+            }
         }
         if seen.brand.is_some_and(|brand| self.is_of(brand)) {
             if let (Some(own), Some(other)) = (&self.identity, &seen.identity) {
@@ -55,25 +78,12 @@ impl BrandRow {
             }
         }
         let here = self.address.as_deref();
-        let same_ids = self.usb.is_none() || ids_of(&self.usb) == ids_of(&seen.usb);
         let is_named = here == Some(seen.address.as_str());
         let is_reached = here
             .and_then(address)
             .is_some_and(|ip| Some(ip) == address(&seen.address));
-        same_ids && (is_named || is_reached)
+        (self.usb.is_none() || seen.usb.is_some()) && (is_named || is_reached)
     }
-}
-
-fn ids_of(usb: &Option<UsbPort>) -> Option<(u16, u16)> {
-    usb.as_ref().map(|usb| (usb.vid, usb.pid))
-}
-
-/// Many boards carry the serial number their maker's example had, which tells nothing.
-fn serial_of(usb: &Option<UsbPort>) -> Option<&str> {
-    let serial = usb.as_ref()?.serial.as_deref()?.trim();
-    let first = serial.chars().next()?;
-    let tells = serial.chars().count() >= 6 && serial.chars().any(|c| c != first);
-    tells.then_some(serial)
 }
 
 fn usb(value: &Value) -> Option<UsbPort> {
@@ -82,6 +92,7 @@ fn usb(value: &Value) -> Option<UsbPort> {
         vid: id("vid")?,
         pid: id("pid")?,
         serial: trimmed(&value["serial"]).map(str::to_string),
+        location: trimmed(&value["location"]).map(str::to_string),
     })
 }
 

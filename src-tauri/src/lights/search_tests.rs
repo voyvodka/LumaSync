@@ -449,19 +449,16 @@ fn a_typed_address_is_all_that_is_asked_also_by_the_add_that_follows() {
         .all(|(_, to)| *to == To::Only(at(ip))));
     assert_eq!(*home.wled.lock().unwrap(), [ip]);
 
-    // Of two the first of the list has it; a named one is asked alone.
+    // A named one is asked alone. Which of two has the address is the host's to say, and its tests hold the
+    // clock for that.
     home.air.light("twinkly", at(ip), &string("Desk"));
-    assert_eq!(
-        home.finds(ip, None, NOTHING_SAID),
-        "LIGHT_FOUND twinkly:192.168.1.9"
-    );
     let before = home.air.asked().len();
     let named = home.finds(ip, Some("yeelight"), NOTHING_SAID);
     assert_eq!(named, "LIGHT_FOUND yeelight:192.168.1.9");
     assert!(home.air.asked()[before..]
         .iter()
         .all(|(brand, _)| *brand == "yeelight"));
-    assert_eq!(home.wled.lock().unwrap().len(), 2);
+    assert_eq!(home.wled.lock().unwrap().len(), 1);
 
     let nobody = home.finds(other, None, NOTHING_SAID);
     assert_eq!(nobody, "LIGHT_NO_ANSWER WLED_DISCOVERY_TIMEOUT");
@@ -657,6 +654,32 @@ fn a_port_has_every_brand_that_can_be_behind_its_ids_and_the_strips_first() {
     );
 }
 
+/// Under the name it had there can be another of its kind by now.
+#[test]
+fn a_controller_without_a_serial_number_is_known_only_in_the_socket_it_was_in() {
+    let own = Some("5A7B2210");
+    for (serial, was_in, is_in, says) in [
+        (None, Some("1-4"), Some("1-4"), "COM4 a -"),
+        (None, Some("1-4"), Some("1-2"), "COM4 - a"),
+        (None, None, Some("1-2"), "COM4 - a"),
+        (Some("0001"), Some("1-4"), Some("1-2"), "COM4 - a"),
+        (own, Some("1-4"), Some("1-2"), "COM4 a -"),
+    ] {
+        let mut plugged = port("COM4", (0x2E8A, 0x000A), None, serial);
+        if let Some(usb) = &mut plugged.usb {
+            usb.location = is_in.map(str::to_string);
+        }
+        let usb = json!({ "vid": 0x2E8A, "pid": 0x000A, "serial": serial, "location": was_in });
+        let row = json!({ "id": "a", "brand": "awa", "address": "COM4", "usb": usb });
+        let state = json!({ "lights": { "rows": [row] } });
+        let registry = LocalOutputRegistry::default();
+        registry.ports_listed(&[plugged]);
+        let saved = saved::read(state.as_object().unwrap());
+        let found = Search::default().found(&saved, &registry.facts(), &offers(&["awa"]));
+        assert_eq!(self::says(found), [says], "{state}");
+    }
+}
+
 #[test]
 fn a_serial_number_tells_a_controller_whatever_its_port_is_called() {
     let own = Some("5A7B2210");
@@ -666,7 +689,21 @@ fn a_serial_number_tells_a_controller_whatever_its_port_is_called() {
         (row("COM9", own), kit("COM4", own), "COM4 a -"),
         (row("COM4", own), kit("COM4", Some("5A7B9999")), "COM4 - -"),
         (row("COM4", own), kit("COM4", None), "COM4 - -"),
-        (row("COM4", None), kit("COM4", own), "COM4 a -"),
+        (row("COM9", own), kit("COM4", None), "COM4 - -"),
+        // Another chip, and one that no row says its chip of.
+        (
+            row("COM9", None),
+            port("COM4", (0x303A, 0x80C2), None, None),
+            "COM4 - -",
+        ),
+        (
+            json!([{ "id": "a", "brand": "awa", "address": "COM9" }]),
+            kit("COM4", None),
+            "COM4 - a",
+        ),
+        // The one that had none is not one that says its number.
+        (row("COM4", None), kit("COM4", own), "COM4 - a"),
+        (row("COM4", None), kit("COM4", None), "COM4 a -"),
         // Every board of that maker says this.
         (
             row("COM9", Some("0001")),

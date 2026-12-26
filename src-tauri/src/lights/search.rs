@@ -259,7 +259,7 @@ impl Search {
         });
         let mut found: Vec<FoundLight> = cables.chain(devices).chain(others).collect();
         for one in found.iter_mut().filter(|one| one.light_id.is_none()) {
-            one.maybe_light_id = self.perhaps(&one.brands, saved, local, offered);
+            one.maybe_light_id = self.perhaps(one, saved, local, offered);
         }
         found
     }
@@ -268,20 +268,25 @@ impl Search {
     /// question would be a guess.
     fn perhaps(
         &self,
-        brands: &[LightBrand],
+        found: &FoundLight,
         saved: &Saved,
         local: &LocalFacts,
         offered: &[LightBrand],
     ) -> Option<String> {
+        let brands = &found.brands;
+        let port = local
+            .ports
+            .as_ref()
+            .and_then(|ports| ports.get(&found.address));
+        let usb = port.and_then(|port| port.usb.as_ref());
         let is_a_strip = |strip: &&Strip| {
             let on_a_cable = brands.contains(&LightBrand::LUMASYNC) && lacks_its_port(strip, local);
             let is_wled = brands.contains(&LightBrand::WLED);
             on_a_cable || (is_wled && self.lacks_its_device(strip, local))
         };
         let is_a_row = |row: &&BrandRow| {
-            // One that says who it is would have been known.
             let is_of_these = brands.iter().any(|brand| row.is_of(*brand));
-            is_of_these && row.identity.is_none() && self.lacks_its_light(row, local)
+            is_of_these && row.could_be_on(usb) && self.lacks_its_light(row, local)
         };
         let strips = saved.strips.iter().filter(is_a_strip);
         let rows = saved.offered_rows(offered).filter(is_a_row);
@@ -300,7 +305,10 @@ impl Search {
                 let is_here = |(at, brand): &(Ipv4Addr, LightBrand)| *at == ip && row.is_of(*brand);
                 self.state == LightSearchState::Listening && !self.others.keys().any(is_here)
             }
-            None => is_unplugged(place, local),
+            None => {
+                let ports = || local.ports.iter().flatten();
+                local.ports.is_some() && !ports().any(|(port, on)| row.is_on(&seen_on(port, on)))
+            }
         }
     }
 
