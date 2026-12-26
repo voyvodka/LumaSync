@@ -179,7 +179,7 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
           onWall("door", <DoorGlyph />, placeDoor),
           furnitureCard("other"),
           ...(onAddImage
-            ? [{ id: "plan", name: t("roomMap:palette.plan"), label: t("roomMap:palette.add", { name: t("roomMap:palette.plan") }), glyph: <span className={styles.icon}><IconImage /></span>, onClick: onAddImage }]
+            ? [{ id: "plan", name: t("roomMap:palette.plan"), label: t("roomMap:palette.add", { name: t("roomMap:palette.plan") }), glyph: <span className={styles.plan}><IconImage /></span>, onClick: onAddImage }]
             : []),
         ]
       : [
