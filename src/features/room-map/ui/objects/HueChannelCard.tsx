@@ -7,7 +7,7 @@ import { clamp } from "@/shared/lib/math";
 
 import { shownAngle } from "../../model/carryLanding";
 import { furnitureName } from "../../model/furnitureName";
-import { hueChannelDotText, hueChannelIdLabel, hueChannelName } from "../../model/hueChannelLabel";
+import { hueChannelDotText, hueChannelIdLabel } from "../../model/hueChannelLabel";
 import {
   hueToMetres,
   hueToPlanMetres,
@@ -173,7 +173,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         {hueChannelDotText(channelId)}
       </Disc>
     ),
-    name: hueChannelName(channel, t),
+    name: source.names.lamp(channel),
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
     status:
       blinkStatus(blink, t) ??

@@ -126,6 +126,9 @@ const lights: AddedCatalogue<typeof enLights> = {
     colour: "Couleur",
     white: "Blanc",
     temperature: "Température",
+    ownColours_one: "{{count}} lumière dans sa propre couleur",
+    ownColours_other: "{{count}} lumières dans leur propre couleur",
+    previousColours: "Couleurs précédentes",
     kelvinValue: "{{kelvin}} K",
   },
   effect: {

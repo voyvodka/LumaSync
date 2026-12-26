@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { Painted } from "@/shared/contracts/painting";
 import { kelvinToRgb } from "@/shared/lib/color";
 import { SolidStage } from "../SolidStage";
-import type { SolidDraft } from "../useSolidColorDraft";
+import { __forgetPaintingForTests, type SolidDraft } from "../useSolidColorDraft";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -83,10 +84,10 @@ describe("SolidStage — over lights in colours of their own", () => {
     const onCommit = vi.fn<(draft: SolidDraft) => void>();
     render(<SolidStage solid={{ ...solid, painted }} onCommit={onCommit} />);
     dim("40");
-    vi.runAllTimers();
+    act(() => void vi.runAllTimers());
     expect(onCommit).toHaveBeenLastCalledWith({ ...solid, brightness: 0.4 });
     fireEvent.click(screen.getByTestId("solid-tone-white"));
-    vi.runAllTimers();
+    act(() => void vi.runAllTimers());
     expect(onCommit).toHaveBeenLastCalledWith({ ...kelvinToRgb(4000), brightness: 0.4, kelvin: 4000, painted: {} });
     vi.useRealTimers();
   });
@@ -98,9 +99,40 @@ describe("SolidStage — over lights in colours of their own", () => {
     fireEvent.click(screen.getByTestId("solid-tone-white"));
     dim("40");
     dim("30");
-    vi.runAllTimers();
+    act(() => void vi.runAllTimers());
     expect(onCommit).toHaveBeenLastCalledWith({ ...kelvinToRgb(4000), brightness: 0.3, kelvin: 4000, painted: {} });
     vi.useRealTimers();
+  });
+});
+
+describe("SolidStage — the line for lights in colours of their own", () => {
+  const painted = { desk: [{ from: 0, to: 10_000, r: 0, g: 0, b: 255 }] };
+  const solid = { r: 10, g: 20, b: 30, brightness: 0.5 };
+  const countOf = (of: Painted | null | undefined) => Object.keys(of ?? {}).length;
+
+  it("leads to them, and once a colour for all took them back brings them again", () => {
+    vi.useFakeTimers();
+    __forgetPaintingForTests();
+    const onCommit = vi.fn<(draft: SolidDraft) => void>();
+    const onOpen = vi.fn<() => void>();
+    render(<SolidStage solid={{ ...solid, painted }} onCommit={onCommit} own={{ countOf, onOpen }} />);
+    fireEvent.click(screen.getByTestId("solid-own-colours"));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("solid-tone-white"));
+    act(() => void vi.runAllTimers());
+    fireEvent.click(screen.getByTestId("solid-previous-colours"));
+    act(() => void vi.runAllTimers());
+    expect(onCommit).toHaveBeenLastCalledWith({ ...solid, painted });
+    expect(screen.getByTestId("solid-own-colours")).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("is not there with nothing painted, nor in the small stage", () => {
+    __forgetPaintingForTests();
+    render(<SolidStage solid={solid} onCommit={() => {}} own={{ countOf, onOpen: () => {} }} />);
+    render(<SolidStage dense solid={{ ...solid, painted }} onCommit={() => {}} own={{ countOf, onOpen: () => {} }} />);
+    expect(screen.queryByTestId("solid-own-colours")).toBeNull();
+    expect(screen.queryByTestId("solid-previous-colours")).toBeNull();
   });
 });
 

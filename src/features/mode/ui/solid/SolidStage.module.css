@@ -11,6 +11,19 @@
   @keyframes tone-in { from { opacity: 0; transform: translateY(4px); } }
   :global(:root[data-reduced-motion]) .toneBody[data-entering] { animation: none; }
 
+  /* One quiet line under the wheel. */
+  .own {
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--lm-ink-dim);
+    font: 400 12.5px/1 var(--lm-sans);
+    cursor: pointer;
+  }
+  .own:hover { color: var(--lm-ink); text-decoration: underline; }
+  .own:focus-visible { outline: 2px solid transparent; border-radius: 6px; box-shadow: var(--lm-focus-ring); }
+
   /* Compact: the choice and its colour on one line; a language with longer words sends the colour under. */
   /* A slider's hit area leaves 14 px of nothing over and under its track; taken back here, White fits
      the smallest window without scrolling. */
@@ -42,6 +55,7 @@
   :global(:root[data-reduced-motion]) .swatch { transition: none; }
 
   @media (forced-colors: active) {
+    .own:focus-visible,
     .swatch:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   }
 }

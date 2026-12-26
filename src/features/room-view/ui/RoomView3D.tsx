@@ -218,8 +218,10 @@ interface RoomView extends RoomDropTarget {
   /** Called once the room that answers a landing has been handed over: one that changed nothing puts
    *  the piece or zone back. */
   landed(): void;
-  /** Pixels at the foot and the head something floats over; the room is fitted between them. */
-  setInsets(bottom: number, top: number): void;
+  /** Pixels at the foot, the head and the left something floats over; the room is fitted between them. */
+  setInsets(bottom: number, top: number, left: number): void;
+  /** Rings this one as well, as one of a group is: what the pointer is on in a list beside the room. */
+  hint(objectId: string | null): void;
   /** The camera's own controls, beside the drag and the wheel. */
   camera(command: CameraCommand): void;
   setMood(mood: RoomMood): void;
@@ -363,6 +365,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
   const edit = () => (made ??= handlers.tools()?.(EDIT_KIT) ?? null);
   let bottomInset = 0;
   let topInset = 0;
+  /** Where the left one is going, and how far it is. */
+  let leftInset = 0;
+  let leftNow = 0;
+  let stopLeft = () => {};
+  let hinted: string | null = null;
   const listening = new AbortController();
   const closeHooks: (() => void)[] = [];
 
@@ -1677,6 +1684,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (width === 0 || height === 0 || !room) return;
       renderer.setSize(width, height);
       bloom?.setSize(width, height);
+      frameRoom(width, height);
+    };
+    const frameRoom = (width: number, height: number) => {
+      if (!room || width === 0 || height === 0) return;
       const aspect = width / height;
       // The room fits the part the dock and the face switch leave free and is centred in it: the
       // frustum grows by both insets and the view slides by half their difference.
@@ -1685,7 +1696,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const inset = bottom + top;
       // Framed on the room as seen from the opening corner, not on its whole bounding sphere: the
       // sphere left more than half the width empty; turning far from that corner may crop a corner.
-      const extent = (room.radius * 0.92 * height) / (height - inset);
+      const left = Math.min(leftNow, width * 0.6);
+      // Beside a panel the width can be the shorter of the two.
+      const extent = Math.max((room.radius * 0.92 * height) / (height - inset), left > 0 ? (room.radius * height) / (width - left) : 0);
       camera.left = -extent * aspect;
       camera.right = extent * aspect;
       camera.top = extent;
@@ -1697,7 +1710,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         if (above && !turning) camera.zoom = share * wholeRoom;
         holdOrbit();
       }
-      if (inset > 0) camera.setViewOffset(width, height, 0, (bottom - top) / 2, width, height);
+      if (inset + left > 0) camera.setViewOffset(width, height, -left / 2, (bottom - top) / 2, width, height);
       else camera.clearViewOffset();
       camera.updateProjectionMatrix();
       request();
@@ -1719,7 +1732,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       return kind === "furniture" || kind === "tv" ? null : selected;
     };
     const markGroup = () => {
-      const others = [...(group?.keys() ?? [])].filter((id) => id !== selected);
+      const others = [...(group?.keys() ?? []), ...(hinted && !group?.has(hinted) ? [hinted] : [])].filter((id) => id !== selected);
       const changed = room?.selectGroup(others) ?? false;
       for (const id of others) room?.shiftMark(slid.of(id)?.dx ?? 0, slid.of(id)?.dz ?? 0, id);
       return changed;
@@ -2344,11 +2357,26 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         from.phi = clamp(from.phi + (kind === "down" ? TURN : kind === "up" ? -TURN : 0), orbit.minPolarAngle, orbit.maxPolarAngle);
         moveCamera({ zoom: camera.zoom, position: new Vector3().setFromSpherical(from).add(orbit.target) });
       },
-      setInsets(bottom, top) {
-        if (bottom === bottomInset && top === topInset) return;
+      setInsets(bottom, top, left) {
+        if (bottom === bottomInset && top === topInset && left === leftInset) return;
+        const from = leftNow;
+        const slides = left !== leftInset && ready && !prefersReducedMotion();
         bottomInset = bottom;
         topInset = top;
+        leftInset = left;
+        stopLeft();
+        if (!slides) leftNow = left;
         fit();
+        if (!slides) return;
+        stopLeft = play(CAMERA_MOVE_MS, (t) => {
+          leftNow = from + (left - from) * easeOut(t);
+          frameRoom(host.clientWidth, host.clientHeight);
+        });
+      },
+      hint(objectId) {
+        if (objectId === hinted) return;
+        hinted = objectId;
+        if (markGroup()) request();
       },
       select(objectId) {
         const previous = selected;
@@ -2361,7 +2389,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         if (markGroup()) request();
         // Told the same again, as an adopted view is, it goes on coming in.
         if (objectId !== previous) stopThrough();
-        if (objectId !== previous && ready && !prefersReducedMotion() && room?.showThrough(0)) {
+        // Ringed already as it is pointed at, it does not come in again.
+        if (objectId !== previous && objectId !== hinted && ready && !prefersReducedMotion() && room?.showThrough(0)) {
           stopThrough = play(THROUGH_MS, (t) => {
             room?.showThrough(t);
             request();
@@ -2370,9 +2399,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         if (ready) focusOn(objectId, previous);
       },
       group(members) {
+        const letGo = group !== null && members === null;
         group = members;
         const changed = room?.select(carry?.lifted || handled ? null : marked());
         if (markGroup() || changed) request();
+        // One of them picked alone is still what was selected, so its pick moves nothing by itself.
+        if (letGo && selected && ready && !handlers.carries()) focusOn(selected, null);
       },
       shape(strip) {
         // Another strip picked under the pointer: the square held goes back, and the view turns again.
@@ -2418,6 +2450,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       park() {
         away = true;
         stopThrowEase();
+        stopLeft();
+        leftNow = leftInset;
+        hinted = null;
         // The next face finds it where it was going, not half way.
         goal?.reach();
         endTurn();
@@ -2648,6 +2683,10 @@ export interface RoomView3DProps {
   bottomInset?: number;
   /** Pixels at the view's head that something floats over (the View/Edit switch). */
   topInset?: number;
+  /** Pixels at the view's left that a panel stands over; the room moves beside it. */
+  leftInset?: number;
+  /** Ringed as one of a group is, with nothing picked by it. */
+  hintedId?: string | null;
   cameraCommand?: CameraCommand;
   mood?: RoomMood;
   /** The strips that cannot be lit, by object id. */
@@ -2693,7 +2732,7 @@ export interface RoomView3DProps {
 }
 
 export default function RoomView3D(props: RoomView3DProps) {
-  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, group = null, zones = null, shaped = null, bottomInset = 0, topInset = 0, cameraCommand, mood, dropRef, morphKey, above = false, gridStep = 0, floorPlans = NO_PLANS, fadedForPlan = false, unlit = NONE_UNLIT, live } = props;
+  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, group = null, zones = null, shaped = null, bottomInset = 0, topInset = 0, leftInset = 0, hintedId = null, cameraCommand, mood, dropRef, morphKey, above = false, gridStep = 0, floorPlans = NO_PLANS, fadedForPlan = false, unlit = NONE_UNLIT, live } = props;
   const shownMorph = useRef(morphKey);
   // Set in the same batch as the edit a landing makes, so the render that carries its room carries this.
   const [landings, setLandings] = useState(0);
@@ -2769,7 +2808,7 @@ export default function RoomView3D(props: RoomView3DProps) {
     const show = (view: RoomView) => {
       dress(view);
       const next = latest.current;
-      view.setInsets(next.bottomInset ?? 0, next.topInset ?? 0);
+      view.setInsets(next.bottomInset ?? 0, next.topInset ?? 0, next.leftInset ?? 0);
       view.show(next.config, { lampFamilies: next.lampFamilies ?? NO_FAMILIES, strips: next.strips ?? NO_STRIPS });
       if (next.dropRef) next.dropRef.current = view;
     };
@@ -2938,8 +2977,12 @@ export default function RoomView3D(props: RoomView3DProps) {
   }, [landings]);
 
   useEffect(() => {
-    viewRef.current?.setInsets(bottomInset, topInset);
-  }, [bottomInset, topInset]);
+    viewRef.current?.setInsets(bottomInset, topInset, leftInset);
+  }, [bottomInset, topInset, leftInset]);
+
+  useEffect(() => {
+    viewRef.current?.hint(hintedId);
+  }, [hintedId]);
 
   // A command is a press, not a state: the one standing when the view mounts was for the view before.
   const cameraSeq = useRef(cameraCommand?.seq);
