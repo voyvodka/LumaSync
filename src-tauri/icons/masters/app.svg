@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs><linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#13161a"/><stop offset="1" stop-color="#0a0b0e"/></linearGradient></defs>
-  <rect x="64" y="64" width="896" height="896" rx="202" fill="url(#body)"/>
-  <path d="M536.27 237.25L653.86 275.46L487.73 786.75L370.14 748.54Z" fill="#ffb020"/>
-  <defs><linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c828b"/><stop offset="1" stop-color="#565d68"/></linearGradient></defs>
-  <path fill-rule="evenodd" d="M266 64H758A202 202 0 0 1 960 266V758A202 202 0 0 1 758 960H266A202 202 0 0 1 64 758V266A202 202 0 0 1 266 64ZM266 82.82H758A183.18 183.18 0 0 1 941.18 266V758A183.18 183.18 0 0 1 758 941.18H266A183.18 183.18 0 0 1 82.82 758V266A183.18 183.18 0 0 1 266 82.82Z" fill="url(#rim)"/>
+  <rect x="152" y="152" width="720" height="720" rx="162" fill="url(#body)"/>
+  <path d="M539.59 313.83L606.16 335.46L484.41 710.17L417.84 688.54Z" fill="#ffb020"/>
 </svg>

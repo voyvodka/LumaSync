@@ -4,7 +4,7 @@ import { takenOver } from "@/features/room-map/model/followedScreen";
 import { boxInside } from "@/features/room-map/model/insideWalls";
 import { insideRoom, nearestInside } from "@/features/room-map/model/roomFootprint";
 import { ROOM_OBJECT_KINDS } from "@/features/room-map/model/roomObjectKinds";
-import { reshaped, resizeRoom, ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M, ROOM_SIDE_MAX_M, ROOM_SIDE_MIN_M } from "@/features/room-map/model/roomResize";
+import { reshaped, resizeRoom, ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M, ROOM_SIDE_MAX_M, ROOM_SIDE_MIN_M, withLightsInside } from "@/features/room-map/model/roomResize";
 import { editStructure } from "@/features/room-map/model/storedStructures";
 import { FLOOR_FINISHES, resolveRoomFootprint, resolveRoomSurfaces, type RoomCorner, type RoomStructure, STRUCTURE_KINDS, WALL_COLORS } from "@/shared/contracts/roomMap";
 
@@ -45,6 +45,8 @@ export async function setSize(h: Hands, { corners, height }: ChangeOf<"size">, p
 /** Everything that the walls went past, back into the room with what stands on it. The editor leaves it outside and
  *  says so on its card. */
 async function broughtIn(h: Hands, pace: Pace): Promise<void> {
+  // Once the room is as it was asked for: on the way there it has another outline, which no lamp has to stand clear of.
+  h.apply(withLightsInside(h.room, {}));
   const corners = resolveRoomFootprint(h.room);
   const isIn = (piece: Parameters<typeof boxesOf>[0]) => boxesOf(piece).every((box) => boxInside(box, corners));
   for (const { id } of h.room.furniture) {

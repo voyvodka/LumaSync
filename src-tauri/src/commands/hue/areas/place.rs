@@ -323,7 +323,7 @@ mod tests {
             serde_json::from_str(include_str!("../fixtures/lamp_archetypes.json")).unwrap();
         for (look, archetypes) in &looks {
             let height = match look.as_str() {
-                "ceiling" | "pendant" => CEILING,
+                "ceiling" | "ceilingPanel" | "pendant" => CEILING,
                 "floorLamp" | "signe" => FLOOR_LAMP_HEIGHT,
                 _ => SCREEN_HEIGHT,
             };

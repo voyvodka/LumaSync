@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { SetupGuideRestartResult } from "@/features/onboarding/state/setupGuideControl";
 import { openLogDir } from "@/features/platform/platformApi";
 import { zoomBadges } from "@/features/shell/zoomKeybinds";
 import { APP_VERSION } from "@/shared/constants/app";
@@ -16,27 +15,6 @@ import { buildIssueReportUrl, detectOsName, DISCUSSIONS_URL, GUIDES_URL } from "
 import { RowButton, RowLink, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import type { SettingsEnv } from "../settingsEnv";
 import styles from "./HelpRows.module.css";
-
-export function SetupGuideRow({ onRestartSetupGuide }: SettingsEnv) {
-  const { t } = useTranslation();
-  const [result, setResult] = useState<SetupGuideRestartResult | null>(null);
-  if (!onRestartSetupGuide) return null;
-  return (
-    <SettingRow
-      label={t("settings:help.guide.label")}
-      hint={t("settings:help.guide.description")}
-      control={
-        <RowButton onClick={() => setResult(onRestartSetupGuide())} data-testid="setup-guide-restart">
-          {t("settings:help.guide.action")}
-        </RowButton>
-      }
-    >
-      <RowNote tone="status" testId="setup-guide-result">
-        {result === "shown" ? t("settings:help.guide.shown") : result === "alreadyDone" ? t("settings:help.guide.alreadyDone") : ""}
-      </RowNote>
-    </SettingRow>
-  );
-}
 
 export function GuidesRow() {
   const { t } = useTranslation();

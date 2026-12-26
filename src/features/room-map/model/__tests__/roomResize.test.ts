@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ROOM_MAP, type DoorStructure, type NicheStructure, type PictureStructure, type RoomMapConfig, type RoomStructure, type WindowStructure } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type DoorStructure, type HueChannelPlacement, type NicheStructure, type PictureStructure, type RoomMapConfig, type RoomStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 
+import { planMetresToHue } from "../hueChannelPosition";
+import { inLamps, segmentSpots } from "../hueLamps";
 import { buildFootprint } from "../roomFootprint";
 import { BETWEEN_OPENINGS } from "../openings";
-import { reshaped, ROOM_SIDE_MIN_M, resizeRoom, resizeRoomFromSide, shiftedContents } from "../roomResize";
+import { reshaped, ROOM_SIDE_MIN_M, resizeRoom, resizeRoomFromSide, shiftedContents, withLightsInside } from "../roomResize";
 import { anchorWallItem } from "../roomStructures";
 
 const dims = { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 };
@@ -163,5 +165,54 @@ describe("a door beside a window, on a wall that changes", () => {
     const near = roomOf([door(1), win(2.065)]);
     expect(pulled(near, "right", -1).structures).toEqual(near.structures);
     expect(between(pulled(near, "right", -2.6))).toBeCloseTo(between(near), 3);
+  });
+});
+
+describe("withLightsInside", () => {
+  // The cut is x 3 to 5, y 2.5 to 4.
+  const cut = buildFootprint({ kind: "L", corner: "bottomRight", width: 2, depth: 1.5 }, dims);
+  const light = (lightKey: string, x: number, y: number, over: Partial<HueChannelPlacement> = {}): HueChannelPlacement => ({ channelIndex: Number(lightKey.split(":")[1]), lightKey, ...planMetresToHue(x, y, 5, 4), z: 0, zOrigin: "bridge", ...over });
+  const roomOf = (hueChannels: HueChannelPlacement[], over: Partial<RoomMapConfig> = {}): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, tvAnchor: undefined, furniture: [], dimensions: dims, hueChannels, ...over });
+  const after = (room: RoomMapConfig): RoomMapConfig => ({ ...room, ...withLightsInside(room, reshaped(room, cut)) });
+  const spotsOf = (room: RoomMapConfig) => inLamps(room).hueChannels.map((lamp) => segmentSpots(lamp, room).map(({ x, y }) => [x, y]));
+  const near = (spots: number[][]) => spots.map((spot) => spot.map((v) => expect.closeTo(v, 6) as number));
+
+  it("brings a lamp out of the cut the shortest way, with all of its zones", () => {
+    const strip = [2.4, 3.1, 3.8].map((x, i) => light(`strip:${i}`, x, 2.9));
+    const room = after(roomOf([light("bulb:9", 4.8, 3), ...strip]));
+    expect(spotsOf(room)).toEqual([near([[4.8, 2.5]]), near([[2.4, 2.5], [3.1, 2.5], [3.8, 2.5]])]);
+    // And once it is in it stays there.
+    expect(after(room).hueChannels).toEqual(room.hueChannels);
+  });
+
+  it("leaves the very records of those that are inside, on the wall too, and of all where nothing is cut", () => {
+    const inside = [light("bulb:9", 3, 3), light("tube:0", 1, 3), light("tube:1", 2.9, 3), light("other:3", 4.9, 2.5)];
+    after(roomOf(inside)).hueChannels.forEach((one, i) => expect(one).toBe(inside[i]));
+    const room = roomOf([light("bulb:9", 4.8, 3)]);
+    expect(withLightsInside(room, reshaped(room, undefined)).hueChannels).toBe(room.hueChannels);
+  });
+
+  it("leaves a lamp in a zone of the room to that, and one with no place of its own to the bridge", () => {
+    const cube = { id: "c", name: "c", entertainmentAreaId: "a", centerX: 0.6, centerY: -0.6, centerZ: 0, scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4, channelIndices: [9] };
+    const lights = [light("bulb:9", 4, 3.2, { zoneId: "c", zoneRelativePosition: { x: 0, y: 0, z: 0 } }), light("lost:1", 7, 3)];
+    after(roomOf(lights, { zones: [cube] })).hueChannels.forEach((one, i) => expect(one).toBe(lights[i]));
+  });
+
+  it("takes a long one to where the room is as long as it is, and leaves one that fits nowhere", () => {
+    const strip = [0.2, 2, 3.8].map((y, i) => light(`strip:${i}`, 4.5, y));
+    const torn = [[0.1, 0.1], [4.9, 0.1], [4.9, 3.9], [0.1, 3.9]].map(([x, y], i) => light(`torn:${i}`, x!, y!, { channelIndex: 5 + i }));
+    const room = after(roomOf([...strip, ...torn]));
+    expect(spotsOf(room)[0]).toEqual(near([[3, 0.2], [3, 2], [3, 3.8]]));
+    room.hueChannels.slice(3).forEach((one, i) => expect(one).toBe(torn[i]));
+  });
+
+  it("does the same for a lamp that is set aside", () => {
+    const room = after(roomOf([], { hueLightsAside: [light("bulb:9", 4.8, 3)] }));
+    expect(spotsOf({ ...room, hueChannels: room.hueLightsAside! })).toEqual([near([[4.8, 2.5]])]);
+  });
+
+  it("names the lights though it moves none, for the next step of the same drag", () => {
+    const room = roomOf([light("bulb:9", 1, 1)]);
+    expect(Object.keys(withLightsInside(room, { footprint: undefined }))).toEqual(expect.arrayContaining(["footprint", "hueChannels"]));
   });
 });

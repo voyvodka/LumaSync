@@ -13,7 +13,7 @@ const ADDED: LedSetupPromptInput = { ...START, lights: [desk, shelf] };
 
 const mount = (initial: LedSetupPromptInput) =>
   renderHook((props: LedSetupPromptInput) => useLedSetupPrompt(props), { initialProps: initial });
-const userAdds = (id = "shelf") => act(() => lightAdded.emit({ id, before: [] }));
+const userAdds = (id = "shelf") => act(() => lightAdded.emit({ id }));
 
 describe("useLedSetupPrompt", () => {
   // The first strip's layout used to answer for every one after it.

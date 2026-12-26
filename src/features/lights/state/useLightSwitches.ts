@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useRef } from "react";
 
 import type { ApplyOutputsResult } from "@/shared/contracts/lightingRuntime";
 import { LIGHTING_OUTPUTS_STATUS } from "@/shared/contracts/lightingRuntime";
@@ -6,7 +6,6 @@ import type { LightId } from "@/shared/contracts/lights";
 import { useExpiringNotice } from "@/shared/lib/useExpiringNotice";
 
 import { switchedOffBeside } from "../model/switchedOff";
-import { lightAdded } from "./lightAdded";
 import { lightsStore } from "./lightsStore";
 
 /** Same length as the other notices a press of the user's raises. */
@@ -17,7 +16,7 @@ export type LightChoice = Readonly<Record<LightId, boolean>>;
 
 export interface LightSwitches {
   switchLights: (choice: LightChoice) => Promise<void>;
-  /** The WLED device that the last choice, or a light that was added, switched off, since it took its place. */
+  /** The WLED device that the last choice switched off, since another one took its place. A light that is added asks first. */
   switchedOff: { id: LightId } | null;
   /** The last choice could not be saved, so nothing was switched. */
   notSaved: boolean;
@@ -63,18 +62,6 @@ export function useLightSwitches(choose: (lights: LightChoice) => Promise<ApplyO
       }
     },
     [choose, setNotSaved, setSwitchedOff],
-  );
-
-  // A light that is added comes on by itself, by the same rule.
-  useEffect(
-    () =>
-      lightAdded.subscribe(({ id, before }) => {
-        newest.current += 1;
-        setNotSaved(null);
-        const other = switchedOffBeside({ [id]: true }, before, rows());
-        setSwitchedOff(other === null ? null : { id: other });
-      }),
-    [setNotSaved, setSwitchedOff],
   );
 
   return { switchLights, switchedOff, notSaved: notSaved !== null };

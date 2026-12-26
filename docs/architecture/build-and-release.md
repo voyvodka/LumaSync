@@ -94,26 +94,24 @@ there used to leave no trace at all.
 drawings; `bun run icons` makes every other file in `src-tauri/icons/` from them, and `verify:icons`
 fails when a drawing, the script or a made file changed on its own.
 
-- **A small size has its own drawing** (`app-16` to `app-64`, `mac-16` to `mac-64`): the edge on a whole
-  pixel, the grey rim one pixel wide, the slash a little heavier. From 128 px up all come from `app` and
-  `mac`, whose body is 824 of 1024 as Apple's grid asks. `tauri icon` on one picture would replace the
-  small ones with shrunken copies, so the script only lets it draw, one SVG at one size, and packs the
-  `.ico` and `.icns` itself.
+- **A small size has its own drawing** (`app-16` to `app-64`, `mac-16` to `mac-64`), with the edge of the body on a
+  whole pixel. From 128 px up all come from `app` and `mac`. The proportions are one: a body of 720 in 1024 with no
+  rim, and a thin slash. For a day in December 2026 the body was larger, with a grey rim and a heavier slash; the
+  maintainer took that back. `tauri icon` on one picture would replace the small ones with shrunken copies, so the
+  script only lets it draw, one SVG at one size, and packs the `.ico` and `.icns` itself.
 - **30 and 36 px are in the `.ico`** because the taskbar asks for them at 125 and 150 % scaling.
 - **`32x32.png` stays first in `bundle.icon`**: on Linux the first PNG is the window's and the tray's
   icon. The other PNGs there are what a Linux desktop picks from.
-- **The tray has two pictures, one for lights on and one for lights off**, for dark and light bars alike:
-  `tray-on-*` and `tray-off-*` in colour, `tray-icon*` (on) and `tray-icon-off*` in one colour for the
-  Mac's menu bar, where the 16 pt box stands in a 22 pt picture. `tray/sign.rs` picks one: on Windows by the
-  scale of the main display, whose taskbar it stands in, the largest on Linux, the 44 px one on a Mac. Its
-  tests hold the edge to 3:1 against a dark and a light taskbar, and on to a filled shape and off to a
-  hollow one. `tauri::include_image!` reads the PNGs at compile time and Cargo is not told: a build that is
-  there already keeps the old pictures until `sign.rs` is touched.
+- **The tray shows the app's own icon** (`tray-16` to `tray-32`), and on a Mac the slash alone (`tray-icon*`), a template
+  that takes the menu bar's colour. It does not say whether the lights are on; the menu and the tooltip do. `tray/sign.rs`
+  picks one: on Windows by the scale of the main display, whose taskbar it stands in, the largest on Linux, the 44 px
+  one on a Mac. `tauri::include_image!` reads the PNGs at compile time and Cargo is not told: a build that is there
+  already keeps the old pictures until `sign.rs` is touched.
 - **Each is there again with a dot in its corner** (`*-dot*`), for something the user has to do, with a gap
-  around it that shows the bar. In the edge's grey it was seen everywhere and stood out nowhere, so on Windows
+  around it that shows the bar. In grey it was seen everywhere and stood out nowhere, so on Windows
   it is white on a dark taskbar (`*-dot-white-*`) and the body's near black on a light one (`*-dot-black-*`).
   The drawing has it in grey, and the script colours that one circle, so nothing else can differ. The grey is
-  what Linux gets (`tray-on-dot-32`, `tray-off-dot-32`), where no one place says which colour the panel has.
+  what Linux gets (`tray-dot-32`), where no one place says which colour the panel has.
 - **`tray/bar.rs` asks Windows for the taskbar's own theme**, `SystemUsesLightTheme`, which can be the other one
   than the apps'. No such value, or none that can be read, is a dark taskbar. The accent colour on the taskbar
   can only be had with the dark one, and Windows writes on it in white. A contrast theme names no theme for the

@@ -7,7 +7,6 @@ import { outputsResult } from "@/test/lightingRuntime";
 import { lightsNow, stripRow } from "@/test/lights";
 
 import type * as lightsApi from "../../lightsApi";
-import { lightAdded } from "../lightAdded";
 import { lightsStore } from "../lightsStore";
 import { useLightSwitches, type LightChoice } from "../useLightSwitches";
 
@@ -15,7 +14,6 @@ const { getLights } = vi.hoisted(() => ({ getLights: vi.fn<typeof lightsApi.getL
 vi.mock("../../lightsApi", () => ({ getLights }));
 vi.mock("../../lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
-const desk = (on: boolean) => stripRow(on ? "lit" : "off", { id: "desk" });
 const door = (on: boolean) => stripRow(on ? "lit" : "off", { id: "door", brand: "wled", address: "10.0.0.6" });
 const panel = (on: boolean) => stripRow(on ? "lit" : "off", { id: "panel", brand: "wled", address: "10.0.0.5" });
 
@@ -88,16 +86,4 @@ describe("useLightSwitches", () => {
       expect(view.result.current.notSaved).toBe(false);
     },
   );
-
-  // A light that is added comes on.
-  it("says that a WLED device that was added took another one's place, and nothing beside a cable", async () => {
-    const { view } = mount(async () => outputsResult());
-    event(panel(false), door(true));
-    act(() => lightAdded.emit({ id: "door", before: [panel(true)] }));
-    expect(view.result.current.switchedOff).toEqual({ id: "panel" });
-
-    event(desk(true), panel(true));
-    act(() => lightAdded.emit({ id: "desk", before: [panel(true)] }));
-    expect(view.result.current.switchedOff).toBeNull();
-  });
 });

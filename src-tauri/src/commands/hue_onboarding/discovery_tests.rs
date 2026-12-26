@@ -1,8 +1,8 @@
 //! Discovery payload parsing and the manual-IP input check.
 
 use super::discovery::{
-    merge_discovery_sources, parse_bridge_config_payload, parse_discovery_payload,
-    verify_hue_bridge_ip_input,
+    discover_with, merge_discovery_sources, parse_bridge_config_payload, parse_discovery_payload,
+    verify_hue_bridge_ip_input, HueBridgeSummary,
 };
 
 // ── discovery ────────────────────────────────────────────────────────
@@ -49,6 +49,27 @@ fn every_discovered_bridge_is_listed_in_the_order_given() {
         found,
         [("bridge-1", "192.168.1.50"), ("bridge-2", "192.168.1.51")]
     );
+}
+
+/// The list of lights looks for bridges by itself, so nothing of that may leave
+/// the home network.
+#[tokio::test]
+async fn a_local_search_asks_no_server() {
+    let bridge = HueBridgeSummary {
+        id: "001788FFFE123456".into(),
+        ip: "192.168.1.50".into(),
+        name: "Living room".into(),
+        model_id: None,
+        software_version: None,
+    };
+    let cloud = async { panic!("the server was asked") };
+    let found = discover_with(true, cloud, async { vec![bridge] }).await;
+    assert_eq!(found.status.code, "HUE_DISCOVERY_OK");
+    assert_eq!(found.bridges.len(), 1);
+
+    let cloud = async { panic!("the server was asked") };
+    let none = discover_with(true, cloud, async { Vec::new() }).await;
+    assert_eq!(none.status.code, "HUE_DISCOVERY_EMPTY");
 }
 
 #[test]

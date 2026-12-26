@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { lightsOf, type Light } from "@/features/lights/model/lights";
-import { ONBOARDING_STEPS } from "@/features/onboarding/state/onboardingState";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
 import { CAPTURE_DISPLAY_STATE } from "@/shared/contracts/display";
 import { CAPTURE_RECOVERY } from "@/shared/contracts/telemetry";
 import { HUE_SOLID_COLOR_STATUS } from "@/features/mode/model/hueSolidColorStatus";
 import { HUE_LEFT_OUT_REASON } from "@/shared/contracts/lighting";
 import { SECTION_IDS } from "@/shared/contracts/shell";
-import { brandRow, hueLight, hueRow, stripLight, type LightWay } from "@/test/lights";
+import { brandRow, hueLight, stripLight, type LightWay } from "@/test/lights";
 
 import { buildShellNotices, type MissingDisplay, type ShellNoticeInput } from "../buildShellNotices";
 import { NOTICE_SEVERITY, NOTICE_TIER, NOTICE_VIEW, SHELL_NOTICE_IDS, stripNoticeView } from "../noticeModel";
@@ -47,7 +46,6 @@ describe("buildShellNotices", () => {
       hueLeftOut: HUE_LEFT_OUT_REASON.AUTH,
       usbHeldOut: "unplugged",
       hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS,
-      onboardingStep: ONBOARDING_STEPS.TURN_ON,
     };
     // The builder lists notices by source (outputs after Hue and USB); only
     // the tier sort puts "calibration required" above them.
@@ -60,7 +58,6 @@ describe("buildShellNotices", () => {
       SHELL_NOTICE_IDS.USB_DISCONNECTED,
       SHELL_NOTICE_IDS.HUE_COLOR,
       SHELL_NOTICE_IDS.OUTPUT_CHECKING,
-      SHELL_NOTICE_IDS.ONBOARDING,
     ]);
 
     // The permission condition leads its tier, then "no output".
@@ -88,11 +85,6 @@ describe("buildShellNotices", () => {
       ["nothing to light", { availability: "none" }],
     ])("leaves %s to the light's word or the stage", (_what, overrides) => {
       expect(saidOn(overrides)).toEqual(["lights"]);
-    });
-
-    // The full window has the room, and is where the guide can be skipped.
-    it("leaves the setup guide's line out of compact alone", () => {
-      expect(saidOn({ onboardingStep: ONBOARDING_STEPS.TURN_ON })).toEqual(["compact"]);
     });
 
     it.each<[string, Partial<ShellNoticeInput>]>([
@@ -173,7 +165,6 @@ describe("buildShellNotices", () => {
       ["a stopped worker", { workerStopped: true, outputFailing: "WLED_SEND_FAILED", lights: lights("stopped", "streamStopped") }],
       ["a start the output refused", { startFailure: { bucket: CAPTURE_FAILURE_BUCKET.OUTPUT, reason: "" }, lights: lights("notConnected") }],
       ["the next step after a connect", { ledSetupNext: "strip-1", lights: lights("noLeds") }],
-      ["the setup guide's LED step", { onboardingStep: ONBOARDING_STEPS.LED_SETUP, lights: lights("noLeds") }],
       ["LED Setup itself", { ledSetupOpen: true, lights: lights("noLeds") }],
     ])("leaves it to what says more: %s", (_what, overrides) => {
       expect(faults(overrides)).toEqual([]);
@@ -779,130 +770,15 @@ describe("buildShellNotices", () => {
   describe("a paired bridge with no area to light", () => {
     const dark = { availability: "none", missingHueArea: "create" } as const;
 
-    it("has the guide ask for the area, on the Hue page, and not for a light", () => {
-      const handlers = makeHandlers();
-      const notice = byId({ ...dark, onboardingStep: ONBOARDING_STEPS.DEVICES }, SHELL_NOTICE_IDS.ONBOARDING, handlers);
-      expect(notice.message).toBe("shell:notices.messages.onboarding.createArea");
-      expect(notice.shownBy).toBe(NOTICE_VIEW.DEVICES_HUE);
-      expect(notice.step).toBe("1/3");
-      notice.action?.onClick();
-      expect(handlers.openDevices).toHaveBeenCalledWith("hue");
-    });
-
-    // The guide never goes back a step by itself: the last area deleted, it went on asking for Ambilight.
-    it("has the guide ask for it again after its last step was reached", () => {
-      const notice = byId({ ...dark, missingHueArea: "choose", onboardingStep: ONBOARDING_STEPS.TURN_ON }, SHELL_NOTICE_IDS.ONBOARDING);
-      expect(notice.message).toBe("shell:notices.messages.onboarding.chooseArea");
-      expect(notice.step).toBe("1/3");
-    });
-
     it("is said in place of the light that is not connected", () => {
       const notice = byId(dark, SHELL_NOTICE_IDS.OUTPUT_NONE);
       expect(notice.message).toBe("shell:notices.messages.outputNoArea");
     });
 
-    it("is said once: by the guide, or by the notice, never as a light in trouble beside them", () => {
-      const said = (overrides: Partial<ShellNoticeInput>) =>
-        build({ ...dark, lights: lightsOf([hueRow("noLights")], [], "create"), lightFaultsDue: true, ...overrides });
-      expect(said({ onboardingStep: ONBOARDING_STEPS.TURN_ON, uiMode: "full", activeSection: SECTION_IDS.ROOM_MAP }).map(({ id }) => id)).toEqual([SHELL_NOTICE_IDS.ONBOARDING]);
-      expect(said({}).find(({ id }) => id === SHELL_NOTICE_IDS.OUTPUT_NONE)?.message).toBe("shell:notices.messages.outputNoArea");
-    });
-
-    it("is nothing to say beside a strip that can light", () => {
-      const notice = byId({ missingHueArea: "create", onboardingStep: ONBOARDING_STEPS.TURN_ON }, SHELL_NOTICE_IDS.ONBOARDING);
-      expect(notice.message).toBe("shell:notices.messages.onboarding.turnOn");
-    });
-  });
-
-  describe("onboarding", () => {
-    // A fresh install opened on a red "No reachable output" with the welcome
-    // hidden behind "+1"; the guide's first step explains the same thing.
-    it("shows step 1 instead of the no-output error it explains", () => {
-      const step1 = { onboardingStep: ONBOARDING_STEPS.DEVICES, availability: "none" as const };
-      for (const view of [
-        { uiMode: "compact" as const },
-        { uiMode: "full" as const, activeSection: SECTION_IDS.LIGHTS },
-        { uiMode: "full" as const, activeSection: SECTION_IDS.SYSTEM },
-      ]) {
-        expect(build({ ...step1, ...view }).map((n) => n.id)).toEqual([SHELL_NOTICE_IDS.ONBOARDING]);
-      }
-    });
-
-    it("keeps the error out while a guide step is still being decided", () => {
-      expect(build({ onboardingPending: true, availability: "none" })).toEqual([]);
-    });
-
-    // Only the gave-up copy carries something the step does not: a retry.
-    it("gives step 1 way to the no-output notice once the bridge probe gave up", () => {
-      const gaveUp = { onboardingStep: ONBOARDING_STEPS.DEVICES, availability: "none" as const, hueProbeGaveUp: true };
-      expect(build({ ...gaveUp, uiMode: "compact" }).map((n) => n.id)).toEqual([SHELL_NOTICE_IDS.OUTPUT_NONE]);
-    });
-
-    it("leaves the no-output error alone for a user past step 1", () => {
-      const ids = build({ onboardingStep: ONBOARDING_STEPS.TURN_ON, availability: "none", ambilightReady: false }).map(
-        (n) => n.id,
-      );
-      expect(ids).toEqual([SHELL_NOTICE_IDS.OUTPUT_NONE, SHELL_NOTICE_IDS.ONBOARDING]);
-    });
-
-    // Step 2 and "calibration required" said the same thing with the same button.
-    it("hides the LED step while the calibration notice says it", () => {
-      const step2 = { onboardingStep: ONBOARDING_STEPS.LED_SETUP, calibrationRequired: true };
-      expect(build({ ...step2, uiMode: "compact" }).map((n) => n.id)).toEqual([SHELL_NOTICE_IDS.CALIBRATION_REQUIRED]);
-      expect(build({ ...step2, uiMode: "full", activeSection: SECTION_IDS.LIGHTS }).map((n) => n.id)).toEqual([
-        SHELL_NOTICE_IDS.CALIBRATION_REQUIRED,
-      ]);
-      expect(build({ ...step2, uiMode: "full", activeSection: SECTION_IDS.DEVICES }).map((n) => n.id)).toEqual([
-        SHELL_NOTICE_IDS.ONBOARDING,
-      ]);
-    });
-
-    it("asks for the LED layout only when a strip or WLED panel is configured", () => {
-      expect(build({ onboardingStep: ONBOARDING_STEPS.LED_SETUP, localTargetConfigured: false })).toEqual([]);
-      expect(
-        build({ onboardingStep: ONBOARDING_STEPS.LED_SETUP, localTargetConfigured: true }).map((n) => n.id),
-      ).toEqual([SHELL_NOTICE_IDS.ONBOARDING]);
-    });
-
-    it("turns Ambilight on from the last step itself when the mode is available", () => {
+    it("leads to the Hue page, where the area is made", () => {
       const handlers = makeHandlers();
-      const notice = byId({ onboardingStep: ONBOARDING_STEPS.TURN_ON }, SHELL_NOTICE_IDS.ONBOARDING, handlers);
-      expect(notice.message).toBe("shell:notices.messages.onboarding.turnOn");
-      expect(notice.step).toBe("3/3");
-      expect(notice.action?.label).toBe("shell:notices.actions.turnOnAmbilight");
-      expect(notice.action?.navigates).toBeUndefined();
-      notice.action?.onClick();
-      expect(handlers.turnOnAmbilight).toHaveBeenCalledOnce();
-
-      expect(
-        byId({ onboardingStep: ONBOARDING_STEPS.TURN_ON, modeTransitioning: true }, SHELL_NOTICE_IDS.ONBOARDING).action
-          ?.pending,
-      ).toBe(true);
-    });
-
-    // A locked Ambilight button has its own notice on the Lights screen.
-    it("points at Lights instead while Ambilight is locked, except where the user already is", () => {
-      const locked = { onboardingStep: ONBOARDING_STEPS.TURN_ON, ambilightReady: false };
-      expect(byId({ ...locked, uiMode: "compact" }, SHELL_NOTICE_IDS.ONBOARDING).action).toBeUndefined();
-      expect(
-        byId({ ...locked, uiMode: "full", activeSection: SECTION_IDS.LIGHTS }, SHELL_NOTICE_IDS.ONBOARDING).action,
-      ).toBeUndefined();
-
-      const handlers = makeHandlers();
-      byId({ ...locked, uiMode: "full", activeSection: SECTION_IDS.DEVICES }, SHELL_NOTICE_IDS.ONBOARDING, handlers)
-        .action?.onClick();
-      expect(handlers.openLights).toHaveBeenCalledOnce();
-      expect(handlers.turnOnAmbilight).not.toHaveBeenCalled();
-    });
-
-    it("numbers the step and names its dismiss as skipping the guide", () => {
-      const handlers = makeHandlers();
-      const notice = byId({ onboardingStep: ONBOARDING_STEPS.DEVICES }, SHELL_NOTICE_IDS.ONBOARDING, handlers);
-      expect(notice.step).toBe("1/3");
-      expect(notice.dismissible).toBe(true);
-      expect(notice.dismissLabel).toBe("shell:notices.skipSetupGuide");
-      notice.onDismiss?.();
-      expect(handlers.completeOnboarding).toHaveBeenCalledOnce();
+      byId(dark, SHELL_NOTICE_IDS.OUTPUT_NONE, handlers).action?.onClick();
+      expect(handlers.openDevices).toHaveBeenCalledExactlyOnceWith("hue");
     });
   });
 
@@ -930,10 +806,7 @@ describe("buildShellNotices", () => {
       expect(build({ ...next, activeSection: SECTION_IDS.DEVICES, ledSetupOpen: true })).toEqual([]);
     });
 
-    it("gives way to the onboarding step and the calibration notice, which say the same", () => {
-      expect(
-        build({ ...next, activeSection: SECTION_IDS.DEVICES, onboardingStep: ONBOARDING_STEPS.LED_SETUP }).map((n) => n.id),
-      ).toEqual([SHELL_NOTICE_IDS.ONBOARDING]);
+    it("gives way to the calibration notice, which says the same", () => {
       expect(
         build({ ...next, activeSection: SECTION_IDS.LIGHTS, calibrationRequired: true }).map((n) => n.id),
       ).toEqual([SHELL_NOTICE_IDS.CALIBRATION_REQUIRED]);
@@ -984,10 +857,9 @@ describe("buildShellNotices", () => {
       expect(notice.action?.pending).toBe(true);
     });
 
-    it("sits below everything that concerns the lights, onboarding included", () => {
+    it("sits below everything that concerns the lights", () => {
       const ids = build({
         updateCheckFailed: FAILURE,
-        onboardingStep: ONBOARDING_STEPS.TURN_ON,
         availability: "checking",
         usbHeldOut: "unplugged",
       }).map((n) => n.id);

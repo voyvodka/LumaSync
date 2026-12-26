@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 
-import { bridge, hueState, noBridge, renderPage } from "./hueFixture";
+import { hueState, renderPage } from "./hueFixture";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -34,15 +34,15 @@ const choosing = { areaGroups, selectedAreaId: null, selectedArea: null };
 
 describe("manual bridge IP field", () => {
   it("has a name, and its hint behind the row's ⓘ", () => {
-    renderPage(hueState(noBridge));
+    renderPage(hueState({ bridgeUnreachable: true }));
     const field = screen.getByRole("textbox", { name: "hue:manualIp.inputLabel" });
     expect(field).not.toHaveAttribute("aria-invalid");
     expect(field).not.toHaveAttribute("aria-describedby");
-    expect(screen.getByRole("button", { name: "common:hintFor" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "common:hintFor" }).length).toBeGreaterThan(0);
   });
 
   it("is marked invalid and described by the error while one is shown", () => {
-    renderPage(hueState({ ...noBridge, manualIp: "300.1", manualIpError: "hue:manualIp.invalid" }));
+    renderPage(hueState({ bridgeUnreachable: true, manualIp: "300.1", manualIpError: "hue:manualIp.invalid" }));
     const field = screen.getByRole("textbox", { name: "hue:manualIp.inputLabel" });
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(field).toHaveAccessibleDescription("hue:manualIp.invalid");
@@ -82,39 +82,18 @@ describe("entertainment-area list", () => {
   });
 });
 
-// The found bridge used to be a `role="button"` card holding the "+ Pair"
-// button, and the two did different things: the card selected the bridge
-// unpaired, which read as expired credentials.
-describe("found bridges", () => {
-  const found = { ...noBridge, bridges: [bridge, { id: "bridge-2", ip: "192.168.1.11", name: "Office" }] };
-
-  it("are rows with Pair as their only control, named for their bridge", () => {
-    renderPage(hueState(found));
-    const rows = screen.getAllByTestId("hue-found-bridge");
-    expect(rows).toHaveLength(2);
-    for (const row of rows) expect(within(row).getAllByRole("button")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "hue:page.pairNamed:Test Bridge" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "hue:page.pairNamed:Office" })).toBeInTheDocument();
-  });
-
-  it("pair the bridge whose row was pressed", () => {
-    const pair = vi.fn<UseHueOnboardingResult["pair"]>(async () => {});
-    renderPage(hueState({ ...found, pair }));
-    fireEvent.click(screen.getByRole("button", { name: "hue:page.pairNamed:Office" }));
-    expect(pair).toHaveBeenCalledWith("bridge-2");
-  });
-});
+const OFFLINE = "lights:state.unreachable";
 
 describe("state word", () => {
   // The drawn word passes over when the state changes, so it is not the live region: one that is
   // mounted with its text is not read out. A stable one beside it is.
   it("is read out from one live region, and the drawn word and its dot are not read twice", () => {
-    renderPage(hueState({ ...noBridge, isDiscovering: true }));
+    renderPage(hueState({ bridgeUnreachable: true }));
     const live = screen.getByTestId("hue-state");
     expect(live).toHaveAttribute("role", "status");
-    expect(live).toHaveTextContent("hue:state.searching");
+    expect(live).toHaveTextContent(OFFLINE);
     const drawn = document.querySelector("[data-tone]");
     expect(drawn).toHaveAttribute("aria-hidden", "true");
-    expect(drawn).toHaveTextContent("hue:state.searching");
+    expect(drawn).toHaveTextContent(OFFLINE);
   });
 });
