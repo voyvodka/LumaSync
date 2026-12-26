@@ -1,6 +1,8 @@
 import { hueToPlanMetres, resolveHueChannelWorld } from "@/features/room-map/model/hueChannelPosition";
+import { segmentSpots } from "@/features/room-map/model/hueLamps";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { poleOutline } from "@/features/room-map/model/stripWrap";
+import { type WallItem, wallItemObjectId } from "@/features/room-map/model/wallItems";
 import { type FurniturePlacement, type HueChannelPlacement, resolveStripDensity, type RoomMapConfig, type RoomStructure, stripPoints, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { tvMountHeight } from "./roomSpace";
@@ -118,6 +120,9 @@ function lightSlid(built: RoomMapConfig, was: HueChannelPlacement, now: HueChann
   const rel = (c: HueChannelPlacement) => c.zoneRelativePosition?.z;
   if (rel(was) !== rel(now) || !shiftOf({ ...was, zoneRelativePosition: null }, { ...now, zoneRelativePosition: null }, [["x", "y"]])) return null;
   const [from, to] = [was, now].map((c) => hueToPlanMetres(resolveHueChannelWorld(c, built.zones), widthMeters, depthMeters));
+  // Turned on its spot, or one of its zones apart from the rest, a lamp is drawn another way.
+  const [stood, stands] = [segmentSpots(was, built), segmentSpots(now, built)];
+  if (stood.length !== stands.length || !stands.every((p, i) => Math.hypot(p.x - to!.x - stood[i]!.x + from!.x, p.y - to!.y - stood[i]!.y + from!.y) < 1e-3)) return null;
   return { objectId: hueChannelObjectId(now.channelIndex), dx: to!.x - from!.x, dy: to!.y - from!.y };
 }
 
@@ -147,4 +152,17 @@ export function pieceNudges(built: RoomMapConfig, next: RoomMapConfig): PieceNud
   ];
   const nudges = lists.every((list) => list !== null) ? lists.flat() : [];
   return nudges.length > 1 ? nudges : null;
+}
+
+const HUNG = new Set<RoomStructure["kind"]>(["window", "door", "picture"]);
+
+/** The windows, doors and pictures `next` has at another size or place, by object id, when nothing else of the
+ *  room changed; else null. */
+export function hungAnew(built: RoomMapConfig, next: RoomMapConfig): ReadonlySet<string> | null {
+  const keys = new Set([...Object.keys(built), ...Object.keys(next)] as (keyof RoomMapConfig)[]);
+  const [was, now] = [built.structures ?? [], next.structures ?? []];
+  if (![...keys].every((key) => key === "laidOut" || key === "structures" || built[key] === next[key]) || was.length !== now.length) return null;
+  const changed = now.filter((item, i) => item !== was[i]);
+  if (changed.length === 0 || !now.every((item, i) => item === was[i] || (item.id === was[i]!.id && item.kind === was[i]!.kind && HUNG.has(item.kind)))) return null;
+  return new Set(changed.map((item) => wallItemObjectId(item as WallItem)));
 }

@@ -300,7 +300,7 @@ pub fn note_lighting<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeS
     note_changed(app);
 }
 
-fn announce<R: Runtime>(app: &AppHandle<R>) {
+pub(super) fn announce<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LightsState>();
     {
         let mut pace = locked(&state.pace);
@@ -487,6 +487,7 @@ fn strip_row(strip: &Strip, facts: &StripFacts) -> LightRow {
         reason,
         detail,
         layout: strip.layout.clone(),
+        tape: strip.tape,
         hardware: strip.hardware.clone(),
         device_zones,
         after_off: None,
@@ -556,6 +557,7 @@ fn bare_row(row: &BrandRow) -> LightRow {
         reason: None,
         detail: None,
         layout: None,
+        tape: None,
         hardware: LightHardware::default(),
         device_zones: None,
         after_off: None,
@@ -576,6 +578,7 @@ fn hue_row(hue: &Hue, standing: Standing) -> LightRow {
         reason: standing.reason,
         detail: standing.detail,
         layout: None,
+        tape: None,
         hardware: LightHardware::default(),
         device_zones: None,
         after_off: Some(hue.after_off),

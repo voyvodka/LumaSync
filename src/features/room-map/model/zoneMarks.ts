@@ -1,6 +1,6 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { findBoundZone } from "./hueChannelPosition";
+import { cubesOf } from "./hueLamps";
 import { parseObjectId } from "./objectId";
 
 /** Which Hue zones the 3D room outlines while it is edited: one drawn and named, the others faint. */
@@ -20,6 +20,6 @@ export function zoneMarks(
 ): ZoneMarks {
   const ref = selectedId ? parseObjectId(selectedId) : null;
   const channel = ref?.kind === "hue" ? config.hueChannels.find((c) => c.channelIndex === ref.channelIndex) : undefined;
-  const active = activeZoneId ?? (channel ? (findBoundZone(channel, config.zones)?.id ?? null) : null);
+  const active = activeZoneId ?? (channel ? (config.zones.find((zone) => zone.id === cubesOf(channel)[0])?.id ?? null) : null);
   return { active, held: selectedId === null ? activeZoneId : null, others: showAll ? areaZoneIds.filter((id) => id !== active) : [] };
 }

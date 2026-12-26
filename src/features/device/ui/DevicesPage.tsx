@@ -6,9 +6,11 @@ import { useHuePlacements } from "@/features/hue/state/useHuePlacements";
 import { useHueOnboarding } from "@/features/hue/useHueOnboarding";
 import { HuePage, type HuePageProps } from "@/features/hue/ui/HuePage";
 import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
+import { HUE_FORGET_STATUS, type HueForgetStatus } from "@/shared/contracts/hue";
 import { useUnfinishedWork } from "@/shared/lib/unfinishedWork";
 import { useSessionState } from "@/shared/lib/useSessionState";
 import { Rail } from "@/shared/ui/Rail/Rail";
+import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import { lightViewOf } from "@/features/lights/model/lightState";
 import { lightsStore, sameRows, useFoundLights, useLightRows } from "@/features/lights/state/lightsStore";
 import { LIGHT_BRAND, LIGHT_REASON, type LightId, type LightRow } from "@/shared/contracts/lights";
@@ -18,14 +20,14 @@ import type { DeviceCategory, DeviceCategoryRequest } from "../model/deviceCateg
 import { portOf, primaryStripRow } from "@/features/lights/model/stripRows";
 import { categoryOfEntry, deviceRailEntries, entryForCategory, type DeviceRailEntry } from "../model/deviceRail";
 import { railItem, stripName } from "./deviceRailRows";
-import { AddStripPage, FoundPortPage } from "./AddStripPage";
-import type { NamedLight } from "./AddStripRows";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripPage } from "./StripPage";
 import { UnknownStripPage } from "./UnknownStripPage";
 import { WledStripPage } from "./WledStripPage";
 import { useLightAdding } from "../state/useLightAdding";
 import { useSerialPorts } from "../useSerialPorts";
+import { AddLight } from "@/features/setup/ui/AddLight";
+import { HueNoteLine } from "@/features/hue/ui/HueBridgeRow";
 import styles from "./DevicesPage.module.css";
 
 /** The strip LED Setup lays out, as Devices knows it. */
@@ -122,19 +124,14 @@ export function DevicesPage({
   const lights = useLightRows(everyRow, sameRows);
   const found = useFoundLights();
 
-  // A bridge is the Hue row once it is paired; before that it is something found.
-  const pairedBridgeId = hue.credentials !== null ? hue.selectedBridgeId : null;
   const entries: DeviceRailEntry[] | null =
     lights === null
       ? null
       : deviceRailEntries({
           lights,
           found,
-          hue: {
-            bridgeName: pairedBridgeId !== null ? (hue.selectedBridge?.name ?? null) : null,
-            pairedBridgeId,
-            found: hue.bridges,
-          },
+          // A bridge has a row once it is paired; before that it is something found.
+          bridge: hue.credentials !== null && hue.selectedBridgeId !== null ? { name: hue.selectedBridge?.name ?? null } : null,
         });
 
   // A deep link wins once; after that the row the user last chose stays, until a restart.
@@ -144,39 +141,48 @@ export function DevicesPage({
     setHandledRequest(categoryRequest.nonce);
     setStoredEntry(entryForCategory(entries, categoryRequest.category, categoryRequest.stripId));
   }
-  // A row that went away (a port unplugged, a strip forgotten) falls back to the first strip; a
-  // found bridge that was just paired is the Hue row now.
+  // Its page is about the bridge that is shown. Let go of, that is found and connected on the page that adds a light.
+  const [bridgeSeen, setBridgeSeen] = useState(false);
+  if (!bridgeSeen && hue.selectedBridgeId !== null) setBridgeSeen(true);
+  if (bridgeSeen && hue.selectedBridgeId === null && storedEntry === "hue") setStoredEntry("add");
+  // A row that went away (a strip forgotten) falls back to the first strip.
   const activeEntry: DeviceRailEntry | null =
     entries === null
       ? null
       : (entries.find((entry) => entry.id === storedEntry) ??
-        (pairedBridgeId !== null && storedEntry === `bridge:${pairedBridgeId}`
-          ? entries.find((entry) => entry.kind === "hue")
-          : undefined) ??
         entries.find((entry) => entry.id === entryForCategory(entries, "strips")) ??
         null);
   const activeCategory: DeviceCategory = activeEntry ? categoryOfEntry(activeEntry) : "strips";
   const activeId = activeEntry?.id ?? null;
-  // What was just added opens as the strip it became, and asks whether it lit. One that stays off has no port
-  // to blink it through.
-  const [flashFor, setFlashFor] = useState<LightId | null>(null);
-  const clearFlash = useCallback(() => setFlashFor(null), []);
   // The strip that is being given another device, on the page that adds one.
   const [changing, setChanging] = useState<LightId | null>(null);
+  // What was just added is its page, with LED Setup over it where nobody has said how many LEDs it has.
   const openAdded = useCallback(
-    (id: LightId, added: boolean) => {
+    (id: LightId) => {
       setChanging(null);
       setStoredEntry(`strip:${id}`);
-      if (added && lightsStore.store.get().snapshot?.lights.some((light) => light.id === id && light.on)) setFlashFor(id);
+      const light = lightsStore.store.get().snapshot?.lights.find((row) => row.id === id);
+      if (light?.layout === null) onNavigateToLedSetup?.(id);
     },
-    [setStoredEntry],
+    [setStoredEntry, onNavigateToLedSetup],
   );
   const adding = useLightAdding(openAdded);
+  // The page of a forgotten bridge is gone with it, so the page that adds one says what became of it.
+  const [forgotten, setForgotten] = useState<HueForgetStatus | null>(null);
   const selectEntry = (id: string) => {
     setStoredEntry(id);
     setChanging(null);
+    setForgotten(null);
     adding.stayHere();
   };
+  const showForgotten = useCallback(
+    (result: HueForgetStatus) => {
+      setForgotten(result);
+      setStoredEntry("add");
+    },
+    [setStoredEntry],
+  );
+  const openHue = useCallback(() => setStoredEntry("hue"), [setStoredEntry]);
 
   // Layout effects, so a notice this page already shows is gone before paint.
   const activeStripId = activeEntry?.kind === "strip" ? activeEntry.light.id : null;
@@ -195,12 +201,7 @@ export function DevicesPage({
     if (main) main.scrollTop = 0;
   }, [activeId]);
   const primary = lights && primaryStripRow(lights);
-  const lightNamed = (id: LightId | null): NamedLight | null => {
-    const entry = id === null ? undefined : entries?.find((each) => each.id === `strip:${id}`);
-    return entry?.kind === "strip" ? { light: entry.light, name: stripName(entry, t) } : null;
-  };
-  const otherPorts = serial.ports.filter((port) => !port.isSupported);
-  const showsHue = activeEntry?.kind === "hue" || activeEntry?.kind === "bridge";
+  const showsHue = activeEntry?.kind === "hue";
 
   // With no strip named, the strip a layout with no strip named applies to; none before the first.
   const editedStrip =
@@ -263,17 +264,18 @@ export function DevicesPage({
             const changes = changing === light.id;
             if (changes || light.reason === LIGHT_REASON.NO_DEVICE) {
               return (
-                <AddStripPage
+                <AddLight
                   key={entry.id}
-                  isActive={isActive}
+                  isActive={isActive && editor === null}
                   title={name}
-                  found={found}
-                  otherPorts={otherPorts}
+                  hue={hue}
                   adding={adding}
                   into={light.id}
-                  lightNamed={lightNamed}
                   onCancel={changes ? () => setChanging(null) : undefined}
-                />
+                  onBridgePaired={openHue}
+                >
+                  {changes ? <RowNote tone="status">{t("device:strip.add.changing")}</RowNote> : null}
+                </AddLight>
               );
             }
             if (port !== null) {
@@ -290,8 +292,6 @@ export function DevicesPage({
                   capturedDisplay={capturedDisplay}
                   onNavigateToRoomMap={onNavigateToRoomMap}
                   onChangeDevice={() => setChanging(light.id)}
-                  autoFlash={flashFor === light.id}
-                  onAutoFlashDone={clearFlash}
                 />
               );
             }
@@ -309,29 +309,32 @@ export function DevicesPage({
                   capturedDisplay={capturedDisplay}
                   onNavigateToRoomMap={onNavigateToRoomMap}
                   onChangeDevice={() => setChanging(light.id)}
-                  autoFlash={flashFor === light.id}
-                  onAutoFlashDone={clearFlash}
                 />
               );
             }
             return <UnknownStripPage key={entry.id} isActive={isActive} light={light} name={name} />;
           }
-          if (entry.kind === "port") {
-            return (
-              <FoundPortPage key={entry.id} isActive={isActive} found={entry.found} adding={adding} lightNamed={lightNamed} />
-            );
-          }
           if (entry.kind === "add") {
             return (
-              <AddStripPage
+              <AddLight
                 key={entry.id}
-                isActive={isActive}
-                title={t("device:strip.add.title")}
-                found={found}
-                otherPorts={otherPorts}
+                // Out of sight under LED Setup, it looks for nothing.
+                isActive={isActive && editor === null}
+                title={t("lights:stage.addLight")}
+                hue={hue}
                 adding={adding}
-                lightNamed={lightNamed}
-              />
+                onBridgePaired={openHue}
+              >
+                {forgotten === null ? null : (
+                  <HueNoteLine
+                    note={{
+                      lines: [t(forgotten.code === HUE_FORGET_STATUS.OK ? "hue:page.forgetResult.ok" : "hue:page.forgetResult.partial")],
+                      code: forgotten.code === HUE_FORGET_STATUS.OK ? null : forgotten.code,
+                      testId: "hue-forget-result",
+                    }}
+                  />
+                )}
+              </AddLight>
             );
           }
           return null;
@@ -340,7 +343,7 @@ export function DevicesPage({
         <LitHuePage
           isActive={showsHue}
           hue={hue}
-          foundBridge={activeEntry?.kind === "bridge" ? activeEntry.bridge : null}
+          onForgotten={showForgotten}
           {...huePlacements}
           onNavigateToRoomMap={onNavigateToRoomMap}
           onSwitchLight={onSwitchLight}

@@ -95,6 +95,16 @@ describe("useRoomMapObjects — a new screen", () => {
     expect(bare.written(1).tvAnchor).toMatchObject({ x: 1, y: 1, width: 0.598, screenKind: "monitor" });
   });
 
+  it("faces out of what it is dropped at, a desk along a side wall or that wall", () => {
+    const side = { id: "s", type: "table" as const, variant: "desk" as const, x: 3.85, y: 1.65, width: 1.6, height: 0.7, rotation: 90 };
+    const over = renderObjects({ ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 }, furniture: [side] });
+    act(() => over.result.current.handleAddTv({ x: 4.5, y: 1.975 }, "monitor"));
+    expect(over.written(0).tvAnchor).toMatchObject({ rotation: 270, width: 0.598 });
+    const bare = renderObjects({ ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 } });
+    act(() => bare.result.current.handleAddTv({ x: 4.45, y: 1.95 }));
+    expect(bare.written(0).tvAnchor).toMatchObject({ rotation: 270 });
+  });
+
   it("comes with its desk in one step, the screen picked", () => {
     const { result, apply, select, written } = renderObjects(DEFAULT_ROOM_MAP);
     const screen = { x: 2.2, y: 0.1, width: 0.6, height: 0.05, screenKind: "monitor" as const };

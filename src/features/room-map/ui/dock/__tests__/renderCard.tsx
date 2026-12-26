@@ -6,6 +6,7 @@ import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap
 import type { LightNow } from "../../../state/useUsbStripStatus";
 import type { Blink } from "../../view/hueBlink";
 import { CardBar } from "../CardBar";
+import { HeightStick } from "../HeightStick";
 import { type CardActions, type CardSource, type CardTarget, DockCard } from "../DockCard";
 
 /** A 5 × 4 × 2.5 m room with nothing in it. */
@@ -21,6 +22,8 @@ export const cardActions = () => ({
   onMoveObject: vi.fn<CardActions["onMoveObject"]>(),
   onHueChannelHeightChange: vi.fn<CardActions["onHueChannelHeightChange"]>(),
   onUpdateHueChannel: vi.fn<CardActions["onUpdateHueChannel"]>(),
+  onTurnHueLamp: vi.fn<CardActions["onTurnHueLamp"]>(),
+  onBringLampTogether: vi.fn<CardActions["onBringLampTogether"]>(),
   onUpdateDecorLight: vi.fn<CardActions["onUpdateDecorLight"]>(),
   onDecorLightHeightChange: vi.fn<CardActions["onDecorLightHeightChange"]>(),
   onDriveDecorWithHue: vi.fn<CardActions["onDriveDecorWithHue"]>(),
@@ -68,20 +71,38 @@ export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
   ...over,
 });
 
-/** The card for `target` in the bar, over mocked actions. Nothing is laid out here, so every field the
+/** Beside the thing, where nothing is laid out. */
+const follow = () => () => {};
+
+/** The card for `target` in the bar, with its stick beside it, over mocked actions. Nothing is laid out here, so every field the
  *  bar would have room for is in it. */
 export function renderCard(target: CardTarget, over: Partial<CardSource> = {}) {
   const actions = { ...cardActions(), ...over.actions } as ReturnType<typeof cardActions>;
   const onClose = vi.fn<() => void>();
   const card = (shown: CardTarget, changed: Partial<CardSource> = {}) => (
     <DockCard target={shown} group={null} source={cardSource({ ...over, ...changed, actions })}>
-      {(parts) => <CardBar card={parts} onClose={onClose} />}
+      {(parts) => (
+        <>
+          <CardBar card={parts} onClose={onClose} />
+          {parts.stick && <HeightStick id={parts.id} field={parts.stick} ceiling={over.config?.dimensions?.heightMeters ?? ROOM.dimensions.heightMeters} follow={follow} onLeave={() => {}} />}
+        </>
+      )}
     </DockCard>
   );
   const view = render(card(target));
   /** The map answering an edit with a new record, and with what else changed around it. */
   const store = (next: CardTarget, changed?: Partial<CardSource>) => view.rerender(card(next, changed));
   return { ...view, actions, onClose, store };
+}
+
+/** Presses the height stick on its thumb and drags it through `metres` in a room `ceiling` high, still held. */
+export function dragHeight(metres: readonly number[], ceiling = ROOM.dimensions.heightMeters): HTMLElement {
+  const slider = screen.getByRole("slider");
+  slider.getBoundingClientRect = () => new DOMRect(0, 0, 32, 1000);
+  const at = (m: number) => ({ button: 0, pointerId: 1, clientY: (1 - m / ceiling) * 1000 });
+  fireEvent.pointerDown(slider, at(Number(slider.getAttribute("aria-valuenow"))));
+  for (const m of metres) fireEvent.pointerMove(slider, at(m));
+  return slider;
 }
 
 /** Opens what the bar has no place for, by pointer: by keyboard the focus goes in with it. */

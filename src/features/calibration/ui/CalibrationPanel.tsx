@@ -1,7 +1,8 @@
 import { memo } from "react";
 
-import { syncStripLedCount } from "@/features/device/model/usbStripRoster";
+import { syncStripCopy } from "@/features/device/model/usbStripRoster";
 import type { LedSetupTarget } from "@/features/device/ui/DevicesPage";
+import { saidLeds } from "@/features/strips/model/stripTape";
 import { useLeaveGuardRegistrar } from "@/features/shell/navigationStore";
 import { preloadableComponent } from "@/shared/lib/preloadableComponent";
 import { normalizeLedCalibrationConfig } from "../model/contracts";
@@ -41,11 +42,12 @@ export const CalibrationPanel = memo(function CalibrationPanel({ target, onBack 
       initialConfig={normalizeLedCalibrationConfig(target.strip?.layout ?? undefined)}
       registerLeaveGuard={registerLeaveGuard}
       onNavigateBack={onBack}
-      onSaved={(cfg) => {
+      initialTape={target.strip?.tape}
+      onSaved={(cfg, tape) => {
         // With no port to find it by, the room map falls back to its only strip — the primary's.
         if (!target.primary && target.port === null) return;
-        void syncStripLedCount(cfg.totalLeds, target.port).catch((error) => {
-          console.error("[LumaSync] Room map strip LED count could not follow the saved layout:", error);
+        void syncStripCopy({ leds: saidLeds(cfg.totalLeds, tape), ledsPerMeter: tape.ledsPerMeter }, target.port).catch((error) => {
+          console.error("[LumaSync] The strip's place in the room map could not follow the saved layout:", error);
         });
       }}
     />

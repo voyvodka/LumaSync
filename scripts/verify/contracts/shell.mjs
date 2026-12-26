@@ -78,6 +78,8 @@ const REQUIRED_V15_STATE_FIELDS = [
   "hideStripOffNotice",
   // Room layouts; additive, absent ⇒ one implicit room, the stored `roomMap`.
   "roomLayouts",
+  // Rooms as they were before a change from outside the editor; additive, absent ⇒ none.
+  "roomCopies",
   // The tray menu's last words; additive, absent ⇒ English until the page speaks.
   "trayMenu",
   // The chosen display's record; additive, absent ⇒ `selectedDisplayId` alone.
@@ -288,7 +290,7 @@ check(
 // Several writers share these keys; a save replaces the whole key and reverts what another writer
 // stored between its read and its write. `shellStore.update` re-reads under the store's revision.
 // Syntactic: a save handed a variable rather than an object literal is not seen.
-const SHARED_KEYS = /\b(roomMap|roomLayouts|hueBridgeSyncedPositions|ledStrips)\b/;
+const SHARED_KEYS = /\b(roomMap|roomLayouts|roomCopies|hueBridgeSyncedPositions|ledStrips)\b/;
 function saveCallArguments(text) {
   const args = [];
   for (const m of text.matchAll(/\b(?:shellStore\.save|saveShellState)\s*\(/g)) {
@@ -310,8 +312,8 @@ const wholeKeySavers = walkSourceFiles(resolve(ROOT, "src"), /\.tsx?$/)
   .map((file) => relative(ROOT, file));
 check(
   wholeKeySavers.length === 0,
-  "roomMap, roomLayouts, hueBridgeSyncedPositions and ledStrips are written only through shellStore.update",
-  `a whole-key save of roomMap, roomLayouts, hueBridgeSyncedPositions or ledStrips in: ${wholeKeySavers.join(", ")}`
+  "roomMap, roomLayouts, roomCopies, hueBridgeSyncedPositions and ledStrips are written only through shellStore.update",
+  `a whole-key save of roomMap, roomLayouts, roomCopies, hueBridgeSyncedPositions or ledStrips in: ${wholeKeySavers.join(", ")}`
 );
 
 for (const field of REQUIRED_V16_STATE_FIELDS) {

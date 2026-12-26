@@ -10,12 +10,6 @@ import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/
 import type { StripLossReason } from "@/features/mode/state/useLightingModeOrchestrator";
 import type { HueSolidColorStatusCode } from "@/features/mode/model/hueSolidColorStatus";
 import type { OutputAvailability } from "@/features/mode/model/outputAvailability";
-import {
-  ONBOARDING_STEPS,
-  ONBOARDING_TOTAL_STEPS,
-  stepIndex,
-  type OnboardingStep,
-} from "@/features/onboarding/state/onboardingState";
 import type { PreviewOpenFailure } from "@/features/preview/previewOpenFailure";
 import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import type { UpdateCheckFailure } from "@/features/updater/useUpdateCheckFailedNotice";
@@ -123,17 +117,9 @@ export interface ShellNoticeInput {
   lightsOff: boolean;
   /** A Hue Bridge is paired and has no area to light. */
   missingHueArea: MissingHueArea | null;
-  /** The step the onboarding flow would show now, or `null`. */
-  onboardingStep: OnboardingStep | null;
-  /** A guide step exists but is held back until the guards settle. */
-  onboardingPending: boolean;
-  /** The Ambilight button is enabled, so the last guide step can turn it on in place. */
-  ambilightReady: boolean;
   modeTransitioning: boolean;
   /** The strip the user just added, while its LEDs are not set up, or `null`. */
   ledSetupNext: LightId | null;
-  /** A USB strip or WLED panel is bound — the only outputs calibration applies to. */
-  localTargetConfigured: boolean;
   /**
    * The bound local output's transport, so a notice names what is running —
    * "USB" to a WLED user was wrong. `null` reads as USB, the channel's name.
@@ -158,7 +144,6 @@ export interface ShellNoticeHandlers {
   openLights: () => void;
   retryHueProbe?: () => void;
   retryHueStop: () => void;
-  completeOnboarding: () => void;
   turnOnAmbilight: () => void;
   retryUpdateCheck: () => void;
   turnOnLight: (id: LightId) => void;
@@ -208,17 +193,6 @@ const START_FAILED_MESSAGE: Record<Exclude<CaptureFailureBucket, "permission" | 
 const PREVIEW_OPEN_FAILED_MESSAGE: Record<PreviewOpenFailure, TranslationKey> = {
   [PREVIEW_STATUS.DISPLAY_NOT_FOUND]: "shell:notices.messages.previewOpenFailed.noDisplay",
   [PREVIEW_STATUS.OPEN_FAILED]: "shell:notices.messages.previewOpenFailed.failed",
-};
-
-const ONBOARDING_MESSAGE: Record<Exclude<OnboardingStep, "complete">, TranslationKey> = {
-  [ONBOARDING_STEPS.DEVICES]: "shell:notices.messages.onboarding.devices",
-  [ONBOARDING_STEPS.LED_SETUP]: "shell:notices.messages.onboarding.ledSetup",
-  [ONBOARDING_STEPS.TURN_ON]: "shell:notices.messages.onboarding.turnOn",
-};
-
-const AREA_STEP_MESSAGE: Record<MissingHueArea, TranslationKey> = {
-  create: "shell:notices.messages.onboarding.createArea",
-  choose: "shell:notices.messages.onboarding.chooseArea",
 };
 
 /** The `usb` target's name for the user: a WLED device drives that channel too. */
@@ -376,17 +350,7 @@ export function buildShellNotices(
   const onLights = compact || input.activeSection === SECTION_IDS.LIGHTS;
   // Only with nothing else to light: beside a strip it is no more than a light not added yet.
   const missingArea = input.availability === "none" ? input.missingHueArea : null;
-  // Past its first step the guide does not go back, but a last area deleted leaves nothing to turn on.
-  const guideStep =
-    missingArea !== null && input.onboardingStep === ONBOARDING_STEPS.TURN_ON ? ONBOARDING_STEPS.DEVICES : input.onboardingStep;
-  // The guide's first step says what "no reachable output" says, as a welcome
-  // rather than a red error on a fresh install — so it wins, and the error
-  // waits while a step is still being decided. Only the copy for a bridge probe
-  // that gave up adds something the step does not: a retry.
-  const guideExplainsNoOutput =
-    !input.hueProbeGaveUp &&
-    (input.onboardingPending || guideStep === ONBOARDING_STEPS.DEVICES);
-  const outputNoneShown = onLights && input.availability === "none" && !guideExplainsNoOutput;
+  const outputNoneShown = onLights && input.availability === "none";
 
   // ── Capture ──────────────────────────────────────────────────────────
   if (permission) {
@@ -770,11 +734,10 @@ export function buildShellNotices(
   const toldByEvent = (light: Light): boolean => {
     if (input.workerStopped && light.reason === LIGHT_REASON.FAULT) return true;
     if (light.kind === "hue") {
-      if (isWithoutArea(light) && guideStep === ONBOARDING_STEPS.DEVICES) return true;
       return input.hueLeftOut !== null || input.hueNotStarted !== null || input.hueBootRetry === "gaveUp";
     }
     if (needsLeds(light)) {
-      return input.ledSetupOpen || input.ledSetupNext === light.id || input.onboardingStep === ONBOARDING_STEPS.LED_SETUP;
+      return input.ledSetupOpen || input.ledSetupNext === light.id;
     }
     if (outputFailing !== null && unreached.includes(light)) return true;
     return input.usbHeldOut !== null || input.usbLeftOut || startFailure?.bucket === CAPTURE_FAILURE_BUCKET.OUTPUT;
@@ -823,7 +786,7 @@ export function buildShellNotices(
     const offerRetry = input.hueProbeGaveUp && handlers.retryHueProbe !== undefined;
     // A light the user has is put right; only without one is adding the next step.
     const fix = lightToFix(input.lights);
-    const openDevices = fix === null ? devicesAction(missingArea === null ? undefined : "hue") : lightAction(fix);
+    const openDevices = fix === null ? devicesAction(missingArea === null ? "add" : "hue") : lightAction(fix);
     notices.push({
       id: SHELL_NOTICE_IDS.OUTPUT_NONE,
       tier: NOTICE_TIER.ERROR_CONDITION,
@@ -863,24 +826,9 @@ export function buildShellNotices(
       testId: "output-checking",
     });
   }
-  // ── Onboarding ───────────────────────────────────────────────────────
-  const step = guideStep;
-  const onboardingHidden =
-    step === null ||
-    step === ONBOARDING_STEPS.COMPLETE ||
-    // Only after the bridge probe gave up, when the no-output notice carries the retry.
-    (step === ONBOARDING_STEPS.DEVICES && outputNoneShown) ||
-    // Calibration maps LEDs; a Hue-only setup has none to map.
-    (step === ONBOARDING_STEPS.LED_SETUP && !input.localTargetConfigured);
-
   // The user stays on the page of the strip they added, and this says what comes next.
-  // The onboarding step says the same, so it wins.
   const nextLight = input.lights.find(({ id }) => id === input.ledSetupNext);
-  if (
-    nextLight !== undefined &&
-    !input.ledSetupOpen &&
-    !(step === ONBOARDING_STEPS.LED_SETUP && !onboardingHidden)
-  ) {
+  if (nextLight !== undefined && !input.ledSetupOpen) {
     notices.push({
       id: SHELL_NOTICE_IDS.LED_SETUP_NEXT,
       tier: NOTICE_TIER.INFO,
@@ -892,46 +840,6 @@ export function buildShellNotices(
       source: nextLight.id,
       testId: "led-setup-next-notice",
       saidOn: NOTICE_SAID_ON.LIGHTS,
-    });
-  }
-
-  if (!onboardingHidden) {
-    const lackingArea = step === ONBOARDING_STEPS.DEVICES ? missingArea : null;
-    const action =
-      step === ONBOARDING_STEPS.TURN_ON
-        ? input.ambilightReady
-          ? {
-              label: t("shell:notices.actions.turnOnAmbilight"),
-              onClick: handlers.turnOnAmbilight,
-              pending: input.modeTransitioning,
-              testId: "onboarding-turn-on",
-            }
-          : // Whatever locks the button says so on the Lights screen, which
-            // compact and full-on-Lights already are.
-            onLights
-            ? undefined
-            : { label: t("shell:notices.actions.lights"), onClick: handlers.openLights, navigates: true }
-        : step === ONBOARDING_STEPS.DEVICES
-          ? devicesAction(lackingArea === null ? undefined : "hue")
-          : ledSetupAction;
-    notices.push({
-      id: SHELL_NOTICE_IDS.ONBOARDING,
-      tier: NOTICE_TIER.INFO,
-      severity: NOTICE_SEVERITY.INFO,
-      kind: "condition",
-      message: t(lackingArea === null ? ONBOARDING_MESSAGE[step] : AREA_STEP_MESSAGE[lackingArea]),
-      step: `${stepIndex(step)}/${ONBOARDING_TOTAL_STEPS}`,
-      action,
-      dismissible: true,
-      // Skipping ends the guide for good (Settings → Help brings it back), so
-      // it is named for what it does rather than as a generic ×.
-      dismissLabel: t("shell:notices.skipSetupGuide"),
-      onDismiss: handlers.completeOnboarding,
-      source: lackingArea === null ? step : `${step}:${lackingArea}`,
-      testId: "onboarding-notice",
-      // The page is that step.
-      shownBy: lackingArea === null ? undefined : NOTICE_VIEW.DEVICES_HUE,
-      saidOn: NOTICE_SAID_ON.COMPACT,
     });
   }
 
@@ -952,8 +860,7 @@ export function buildShellNotices(
   }
 
   // ── Updates ──────────────────────────────────────────────────────────
-  // Listed last: nothing about the lights depends on it, so it is never the
-  // notice that pushes a first-run step out of view.
+  // Listed last: nothing about the lights depends on it.
   if (input.updateCheckFailed) {
     notices.push({
       id: SHELL_NOTICE_IDS.UPDATE_CHECK_FAILED,

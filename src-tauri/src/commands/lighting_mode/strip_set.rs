@@ -86,6 +86,7 @@ impl SavedSetup {
             hardware: SavedHardware {
                 serial_baud: decoded.serial_baud,
                 white_tone: decoded.white_tone.unwrap_or_default(),
+                tape: decoded.tape.light_part(),
             },
         }
     }
@@ -93,6 +94,7 @@ impl SavedSetup {
     pub fn wire(&self) -> StripWire {
         StripWire::of(self.profile, self.chip)
             .with_saved(self.hardware.serial_baud, self.hardware.white_tone)
+            .on_tape(self.hardware.tape)
     }
 
     /// `None` too for one that reads and cannot drive LEDs: one or none, or one `validate` refuses.

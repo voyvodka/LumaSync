@@ -145,7 +145,7 @@ export function OutputsRail({
             </span>
           ) : null}
         </h2>
-        {/* Only opens Devices: it used to write an empty Hue zone at the room's origin. */}
+        {/* The list of what can be added, on Devices. */}
         <IconButton
           label={t("lights:stage.addLight")}
           icon={<IconPlus />}

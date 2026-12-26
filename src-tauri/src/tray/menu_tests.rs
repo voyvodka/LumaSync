@@ -254,30 +254,6 @@ fn the_tooltip_says_that_an_apps_light_is_for_that_app() {
     assert_eq!(facts.view().tooltip, "LumaSync · Solid Colour, 35%");
 }
 
-/// What runs says nothing of it: a mode can run with its last light gone, and a test picture lights the
-/// strip over Off.
-#[test]
-fn the_icon_goes_by_the_lights_and_not_by_the_mode() {
-    let mut facts = facts();
-    for (kind, lit) in [
-        (LightingModeKind::Off, false),
-        (LightingModeKind::Off, true),
-        (LightingModeKind::Ambilight, false),
-        (LightingModeKind::Ambilight, true),
-    ] {
-        facts.running.kind = kind;
-        facts.lit = lit;
-        assert_eq!(facts.view().sign, Sign { lit, dot: false }, "{kind:?}");
-    }
-
-    let before = facts.view();
-    facts.lit = false;
-    assert_eq!(
-        changes(&before, &facts.view(), false),
-        [Change::Sign(Sign::default(), None)]
-    );
-}
-
 fn said(what: What, fault: bool) -> Option<Said> {
     Some(Said { what, fault })
 }
@@ -504,7 +480,7 @@ fn the_tooltip_says_what_is_wrong_and_the_dot_goes_with_a_fault_alone() {
         facts.trouble = trouble;
         let view = facts.view();
         assert_eq!(view.tooltip, tooltip);
-        assert_eq!(view.sign, Sign { lit, dot }, "{tooltip}");
+        assert_eq!(view.sign, Sign { dot }, "{tooltip}");
     }
 }
 

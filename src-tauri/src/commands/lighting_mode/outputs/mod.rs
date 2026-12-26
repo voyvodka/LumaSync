@@ -65,6 +65,7 @@ mod gone_output;
 #[cfg(test)]
 mod launch_tests;
 mod lease;
+mod outside;
 #[cfg(test)]
 pub(crate) mod park_tests;
 mod switch;
@@ -75,6 +76,7 @@ mod wled_off;
 pub(crate) use app_light::*;
 pub(crate) use area_change::change_area_with_hue_let_go;
 pub use away_tray::*;
+use away_tray::{goes_on_in, picture_takes_lights, save_smoothing};
 pub use boot::*;
 use bridge_wait::*;
 pub(crate) use gone_output::*;
@@ -83,6 +85,9 @@ pub(crate) use lease::{
     borrow_hue_for_picture, hue_known_unreachable, latest_choice, return_hue_from_pictures,
     wake_bridge_waits, PictureHue,
 };
+pub(crate) use outside::set_from_outside;
+use outside::HeldBy;
+pub use outside::OutsideRequest;
 #[cfg(test)]
 pub(crate) use switch::has_something_to_light;
 use switch::*;
@@ -194,6 +199,8 @@ struct Request {
     lights: Option<NamedLights>,
     origin: LightingOrigin,
     scene: Option<ScenePlay>,
+    /// Not asked for by a program outside the app.
+    by_hand: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -270,6 +277,14 @@ fn no_lights_status() -> CommandStatus {
         "OUTPUTS_NO_LIGHTS",
         "No light is switched on, so there is nothing to run the mode on.",
         None,
+    )
+}
+
+fn held_status(by: HeldBy) -> CommandStatus {
+    outputs_status(
+        "OUTPUTS_HELD",
+        "Somebody else has the lights; nothing was touched.",
+        Some(by.as_str().to_string()),
     )
 }
 
@@ -658,6 +673,8 @@ pub(crate) struct OutputsState {
     lights_changed: tokio::sync::Notify,
     /// Locked after the intent, never before it.
     app_light: Mutex<AppLightState>,
+    /// The newest ticket of a choice by hand, one that only switches lights included.
+    pressed: AtomicU64,
     /// Presses on the tray that say what should run; the newest one counts.
     tray_presses: AtomicU64,
     /// The page has sent its launch restore. Written with the intent locked.
@@ -963,10 +980,33 @@ impl OutputsState {
         saved_now: impl Fn() -> Option<PersistedShellState>,
     ) -> Arrival {
         let mut intent = locked(&self.intent);
+        self.arrive(
+            &mut intent,
+            request,
+            running_kind,
+            persisted,
+            save,
+            saved_now,
+        )
+    }
+
+    /// `record_arrival`, for a caller that asked something of the intent under the same lock.
+    fn arrive(
+        &self,
+        intent: &mut LightingIntent,
+        request: &Request,
+        running_kind: LightingModeKind,
+        persisted: Option<&PersistedShellState>,
+        save: SaveTargets,
+        saved_now: impl Fn() -> Option<PersistedShellState>,
+    ) -> Arrival {
         let ticket = self.issue_ticket();
+        if request.by_hand && request.origin.is_choice() {
+            self.pressed.fetch_max(ticket, Ordering::SeqCst);
+        }
         let chooses = request.origin.is_choice() && request.mode.is_some();
         let taken = chooses
-            .then(|| self.choose_over_app_light(&mut intent))
+            .then(|| self.choose_over_app_light(intent))
             .flatten();
         // The user's own light is asked for again, though an app's has the lights.
         let running_kind = match &taken {
@@ -984,24 +1024,25 @@ impl OutputsState {
         let goes_on = is_launch
             && (carries_choice
                 || self.holds_app_light()
-                || self.light_of_the_session(&intent, running_kind).is_some());
-        let to_save = self.write_intent(&mut intent, request, running_kind, persisted, save);
+                || self.light_of_the_session(intent, running_kind).is_some());
+        let to_save = self.write_intent(intent, request, running_kind, persisted, save);
         if let Some(lights) = request.lights {
             intent.follow_lights(lights, saved_now().as_ref());
         }
-        if chooses && self.has_no_light(&intent) && intent.kind != LightingModeKind::Off {
+        if chooses && self.has_no_light(intent) && intent.kind != LightingModeKind::Off {
             // Its lights are those the session went on without: they light, or say what keeps them.
             for target in intent.went_without(saved_now().as_ref()) {
                 intent.bring(target);
             }
         }
         let carries_on = (request.lights.is_some() && request.mode.is_none())
-            .then(|| self.carry_on(&mut intent))
+            .then(|| self.carry_on(intent))
             .flatten();
         if request.mode.is_some() || is_launch {
             intent.mode_ticket = ticket;
         }
-        if request.mode.is_some() && !is_launch {
+        // Nobody chose what is asked for from outside, and it drops no scene the tray is about to play.
+        if request.by_hand && request.mode.is_some() && !is_launch {
             intent.chosen_ticket = ticket;
         }
         Arrival {
@@ -1943,6 +1984,16 @@ pub async fn apply_outputs<R: Runtime>(
     request: ApplyOutputsRequest,
 ) -> Result<ApplyOutputsResult, String> {
     apply_outputs_with(&app, request).await
+}
+
+/// What a program outside the app asks of the lights. It is answered `OUTPUTS_HELD`, and nothing is touched,
+/// while somebody else has them; a request that names nothing asks whether a light may blink.
+#[tauri::command]
+pub async fn set_lights_from_outside<R: Runtime>(
+    app: AppHandle<R>,
+    request: OutsideRequest,
+) -> Result<ApplyOutputsResult, String> {
+    set_from_outside(&app, request).await
 }
 
 /// The last published snapshot. Sync and lock-free: it answers at once, even

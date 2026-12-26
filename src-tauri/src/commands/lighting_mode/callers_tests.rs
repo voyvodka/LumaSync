@@ -424,6 +424,8 @@ fn a_save_the_mode_does_not_read_refreshes_nothing() {
 
     let asked_for = rig.state().outputs.refreshes_asked_for();
     note_settings_saved(&rig.handle(), ["lastSection", "ledPreviewPopupCenterX"]);
+    // The rooms the lights do not follow, and the copies of any.
+    note_settings_saved(&rig.handle(), ["roomLayouts", "roomCopies"]);
     assert_eq!(rig.state().outputs.refreshes_asked_for(), asked_for);
 
     note_settings_saved(&rig.handle(), ["roomMap"]);
@@ -707,6 +709,7 @@ fn start_test(rig: &Rig) {
             speed: TestPatternSpeed::default(),
             display_aspect: 16.0 / 9.0,
         }),
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -892,6 +895,7 @@ fn the_twin_draws_the_layout_the_running_mode_uses_not_the_saved_one() {
             speed: TestPatternSpeed::default(),
             display_aspect: 16.0 / 9.0,
         }),
+        None,
     )
     .unwrap();
 
@@ -968,7 +972,11 @@ fn a_saved_calibration_that_does_not_add_up_counts_as_none() {
     // The strip is current: a save that leaves the layout as wrong as it was starts nothing.
     let applies = mode_applies(&rig);
     note_settings_saved(&rig.handle(), ["ledCalibration"]);
-    rig.wait_for_the_settings();
+    let state = rig.state();
+    wait_until("nobody read what was saved", || {
+        !state.outputs.has_settings_to_read()
+    });
+    rig.wait_for_rest();
     assert_eq!(mode_applies(&rig), applies);
 }
 

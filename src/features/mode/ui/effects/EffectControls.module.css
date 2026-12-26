@@ -25,7 +25,6 @@
      small and a whole one can end at the edge. The padding keeps the chosen ring and the focus ring
      inside the scroll box; the margin takes it back. */
   .palettes {
-    display: flex;
     gap: 6px;
     min-width: 0;
     margin: -3px;
@@ -39,33 +38,6 @@
     mask-image: linear-gradient(to right, transparent, black 44px, black calc(100% - 44px), transparent);
   }
   .palettes::-webkit-scrollbar { display: none; }
-  /* A 32px target around a 20px swatch; the ring is drawn on the swatch, set off from it by a
-     gap of panel, so the pick reads by shape as well as by colour. */
-  .palette {
-    flex-shrink: 0;
-    width: 32px;
-    height: 32px;
-    padding: 6px;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-  }
-  .palette:focus-visible { outline: none; }
-  .palette:focus-visible .paletteDot { box-shadow: var(--lm-focus-ring); }
-  .palette:disabled { opacity: 0.4; }
-  .paletteDot {
-    display: block;
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px var(--lm-line-2);
-    transition: box-shadow var(--lm-dur-quick);
-  }
-  .palette:hover .paletteDot { box-shadow: 0 0 0 1px var(--lm-ink-faint); }
-  .palette[aria-checked="true"] .paletteDot {
-    box-shadow: 0 0 0 2px var(--lm-bg), 0 0 0 3.5px var(--lm-amber);
-  }
-
   /* Keeps its place when hidden, so the strip never shifts when "Your colours" is picked. */
   .edit {
     flex-shrink: 0;
@@ -95,6 +67,7 @@
     border: 0;
     border-radius: 50%;
     box-shadow: 0 0 0 1px var(--lm-line-2);
+    transition: box-shadow var(--lm-dur-quick);
   }
   .chip[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--lm-panel), 0 0 0 3.5px var(--lm-amber); }
   .chip:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
@@ -241,7 +214,7 @@
 
 
   :global(:root[data-reduced-motion]) .tileSwatchOut { display: none; }
-  :global(:root[data-reduced-motion]) .paletteDot,
+  :global(:root[data-reduced-motion]) .chip,
   :global(:root[data-reduced-motion]) .edit,
   :global(:root[data-reduced-motion]) .tile,
   :global(:root[data-reduced-motion]) .picker,
@@ -249,10 +222,8 @@
 
   /* Forced colours drop box-shadow: the pick and the focus both become outlines. */
   @media (forced-colors: active) {
-    .palette[aria-checked="true"],
     .tile[aria-checked="true"],
     .chip[aria-pressed="true"] { outline: 2px solid Highlight; }
-    .palette:focus-visible,
     .edit:focus-visible,
     .chip:focus-visible,
     .chipAdd:focus-visible,

@@ -92,14 +92,16 @@ export interface UseHueOnboardingResult {
    *  positions are the bridge's rather than our own placements. */
   channelsFromBridge: boolean;
   refreshChannels: () => Promise<HueAreaChannelsRead | null>;
-  discover: () => Promise<void>;
+  /** `localOnly`: a search nobody pressed for. It asks no server and says nothing of how it went. */
+  discover: (options?: { localOnly?: boolean }) => Promise<void>;
   selectBridge: (bridgeId: string | null) => void;
   /** Forgets the selected bridge: Hue leaves the lighting and the saved
    *  outputs, the saved pairing and its key pair are removed. `null` when no
    *  bridge is selected. */
   forgetBridge: () => Promise<HueForgetStatus | null>;
   setManualIp: (value: string) => void;
-  submitManualIp: () => Promise<void>;
+  /** Asks `address`, or what was typed into the address row. The bridge that answers there, or `null`. */
+  submitManualIp: (address?: string) => Promise<HueBridgeSummary | null>;
   /** Asks the selected bridge again whether the saved key works — the way
    *  back from the offline card once the bridge is reachable. */
   recheckBridge: () => Promise<void>;

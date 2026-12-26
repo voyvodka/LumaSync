@@ -14,15 +14,15 @@
   }
 
   /* Both faces draw the same room, handed across the switch, so the room holds still and only the
-     chrome arrives: the dock's box stays where it was and its content rises into it, the corner's
-     drops into place. The one it replaced is already gone, so nothing draws twice. The flat picture is a
+     chrome arrives: the dock's box stays where it was and its content rises into it, and of the corner
+     only what the other face had not fades in. The one it replaced is already gone, so nothing draws twice. The flat picture is a
      new surface and fades in; so does the whole face back from the templates, whose pick may have
      changed the room. Distances are in the keyframes: WebKit drops a var() read there. */
   .arriving :global([data-room-dock] > *) {
     animation: dock-in var(--lm-dur-base) var(--lm-ease-out) backwards;
   }
-  .arriving :global([data-room-corner]) {
-    animation: corner-in var(--lm-dur-base) var(--lm-ease-out) backwards;
+  .arriving :global([data-room-corner] [data-own]) {
+    animation: face-in var(--lm-dur-base) var(--lm-ease-out) backwards;
   }
   .arriving :global([data-stage="flat"]:not([data-switched]) > :not([data-room-dock], [data-room-corner])),
   .arriving :global([data-room-page]),
@@ -34,12 +34,6 @@
     from {
       opacity: 0;
       translate: 0 4px;
-    }
-  }
-  @keyframes corner-in {
-    from {
-      opacity: 0;
-      translate: 0 -4px;
     }
   }
   @keyframes face-in {
@@ -120,7 +114,7 @@
   }
 
   :global(:root[data-reduced-motion]) .arriving :global([data-room-dock] > *),
-  :global(:root[data-reduced-motion]) .arriving :global([data-room-corner]),
+  :global(:root[data-reduced-motion]) .arriving :global([data-room-corner] [data-own]),
   :global(:root[data-reduced-motion]) .arriving :global([data-stage="flat"]:not([data-switched]) > :not([data-room-dock], [data-room-corner])),
   :global(:root[data-reduced-motion]) .arriving :global([data-room-page]),
   :global(:root[data-reduced-motion]) .whole { animation: none; }

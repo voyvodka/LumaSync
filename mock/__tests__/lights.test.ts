@@ -142,6 +142,9 @@ describe("the lights of a world", () => {
     const cleared = await update("shelf", { name: null, layout: null, hardware: { colorOrder: null } });
     expect(cleared.snapshot.lights[1]).toMatchObject({ name: null, layout: null, brand: "adalight", hardware: { chipType: "sk6812-rgbw" } });
     expect(cleared.snapshot.lights[0]).toMatchObject({ name: "Desk" });
+    await update("shelf", { tape: { leds: 180, laps: 2 } });
+    expect((await update("shelf", { tape: { laps: null } })).snapshot.lights[1]!.tape).toEqual({ leds: 180 });
+    expect((await update("shelf", { tape: { leds: null } })).snapshot.lights[1]!.tape).toBeNull();
     expect((await update("shelf", { afterOff: "restore" })).status).toMatchObject({ code: "LIGHT_INVALID", details: "afterOff" });
     expect((await update("attic", {})).status.code).toBe("LIGHT_NOT_FOUND");
   });

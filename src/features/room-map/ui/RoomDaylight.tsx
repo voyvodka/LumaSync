@@ -20,6 +20,17 @@ function daylightBand(percent: number): keyof typeof DAYLIGHT_BANDS {
   return percent < (ROOM_AMBIENT_DEFAULT + 100) / 2 ? "dusk" : "day";
 }
 
+/** Where the room is in full daylight and there is none to set: as wide as the button, or the row it stands in moved. */
+export function NoDaylight({ className }: { className?: string }) {
+  const { t } = useTranslation();
+  return (
+    <span className={className} aria-hidden="true">
+      <IconDaylight />
+      <span className={styles.readout}>{t("roomMap:settings.daylightReadout", { percent: 100 })}</span>
+    </span>
+  );
+}
+
 /** How lit the 3D room is with no lamp on, as a value in the corner that opens its slider. */
 export function RoomDaylight({ buttonClassName }: { buttonClassName?: string }) {
   const { t } = useTranslation();

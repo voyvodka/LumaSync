@@ -9,8 +9,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
 
-import type { HeightField } from "../../dock/card";
-import { cardActions, cardSource, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
+import { inLamps } from "../../../model/hueLamps";
+import type { StickField } from "../../dock/card";
+import { cardActions, cardSource, field, renderCard, ROOM } from "../../dock/__tests__/renderCard";
 import { DockCard, fetchHueCards } from "../../dock/DockCard";
 
 vi.mock("react-i18next", () => ({
@@ -70,12 +71,11 @@ function renderZone({
     stored = { ...stored, ...patch };
     store({ kind: "hueZone", zone: stored });
   });
-  openMore();
   return {
     ...actions,
     onClose,
     size: screen.getByTestId("hue-zone-size-input") as HTMLInputElement,
-    height: screen.getByTestId("hue-zone-height-input") as HTMLInputElement,
+    height: field("roomMap:inspector.zoneHeightLabel"),
   };
 }
 
@@ -281,7 +281,7 @@ describe("HueZoneCard — name and actions", () => {
 describe("HueZoneCard — its base on the stick", () => {
   const stickOf = (zone: HueZone, onPreviewHueZone = vi.fn<(id: string, zone: HueZone | null) => boolean>(() => true)) => {
     const actions = { ...cardActions(), onPreviewHueZone };
-    let field: HeightField | undefined;
+    let field: StickField | undefined;
     render(
       <DockCard target={{ kind: "hueZone", zone }} group={null} source={cardSource({ zones: [zone], actions })}>
         {(card) => {
@@ -307,5 +307,20 @@ describe("HueZoneCard — its base on the stick", () => {
   it("reads zero for one on the floor, not a hair under it", () => {
     const { stick } = stickOf({ ...BASE_ZONE, scaleZ: 0.6296296, centerZ: -0.37037041 });
     expect(Object.is(Math.max(0, stick().value), stick().value)).toBe(true);
+  });
+});
+
+describe("HueZoneCard — a lamp with part of it in the zone", () => {
+  const lamp = (i: number, over: Partial<HueChannelPlacement> = {}): HueChannelPlacement => ({ channelIndex: i, channelId: i, lightKey: `lamp:${i}`, x: 0, y: 0, z: 0, ...over });
+  const partly = inLamps({ ...ROOM, zones: [BASE_ZONE], hueChannels: [lamp(0), lamp(1, { zoneId: "zone-1", zoneRelativePosition: { x: 0, y: 0, z: 0 } })] }).hueChannels;
+
+  it("counts it, says it is there in part, and lets it out with one press", () => {
+    const { onAssignChannelToZone } = renderZone({ channels: partly });
+    expect(screen.getByText('roomMap:view.lightCount {"count":1}')).toBeInTheDocument();
+    const chip = screen.getByTestId("hue-zone-chip-0");
+    expect(chip).toHaveAttribute("aria-pressed", "mixed");
+    expect(chip.title).toContain('roomMap:inspector.zonePartly {"zone":"Sofa back-light"}');
+    fireEvent.click(chip);
+    expect(onAssignChannelToZone).toHaveBeenLastCalledWith(0, null);
   });
 });

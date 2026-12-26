@@ -29,6 +29,8 @@ mod named_test_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
+mod strip_length_tests;
+#[cfg(test)]
 mod tests;
 
 pub use adding::{add_light, find_light_at, replace_light, start_light_search, stop_light_search};

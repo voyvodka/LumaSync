@@ -12,13 +12,6 @@ const settings: AddedCatalogue<typeof enSettings> = {
     about: "Info",
   },
   help: {
-    guide: {
-      label: "Einrichtungshilfe",
-      description: "Die ersten Schritte: ein Licht verbinden, die LEDs einrichten, Ambilight einschalten.",
-      action: "Wieder zeigen",
-      shown: "Die Hilfe steht wieder oben im Fenster",
-      alreadyDone: "Alle Schritte sind schon erledigt, es gibt nichts mehr zu zeigen",
-    },
     guides: {
       label: "Anleitungen",
       description: "LumaSync installieren, jede Art von Licht einrichten und häufige Probleme lösen, auf GitHub (Englisch).",
@@ -73,7 +66,6 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   nav: {
     switchToCompact: "Kompaktes Fenster",
-    compact: "Kompakt",
     backToCompact: "Zurück zum kompakten Fenster",
     switchToFull: "Großes Fenster",
     sections: {

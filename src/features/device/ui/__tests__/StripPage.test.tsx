@@ -116,8 +116,6 @@ async function renderPage(
     serial?: SerialPorts;
     onChangeDevice?: () => void;
     onNavigateToLedSetup?: () => void;
-    autoFlash?: boolean;
-    onAutoFlashDone?: () => void;
   } = {},
 ) {
   const view = render(
@@ -131,8 +129,6 @@ async function renderPage(
       onNavigateToLedSetup={props.onNavigateToLedSetup ?? (() => {})}
       onNavigateToRoomMap={() => {}}
       onChangeDevice={props.onChangeDevice ?? (() => {})}
-      autoFlash={props.autoFlash}
-      onAutoFlashDone={props.onAutoFlashDone}
     />,
   );
   // The page reads the store on mount; settling it here keeps that update inside act.
@@ -644,24 +640,6 @@ describe("StripPage — opening", () => {
     expect(screen.getByTestId("strip-color-order-value")).toHaveTextContent("GRB");
     await act(async () => {});
     expect(screen.getByTestId("strip-chip-sk6812-rgbw")).toHaveAttribute("aria-checked", "true");
-  });
-});
-
-describe("StripPage — after adding", () => {
-  it("a strip just added flashes and asks on its own, once connected", async () => {
-    const onAutoFlashDone = vi.fn<() => void>();
-    await renderPage({ autoFlash: true, onAutoFlashDone });
-    expect(await screen.findByTestId("strip-flash-question")).toBeInTheDocument();
-    expect(onAutoFlashDone).toHaveBeenCalledTimes(1);
-  });
-
-  it("waits while the strip is still connecting", async () => {
-    port(false);
-    const onAutoFlashDone = vi.fn<() => void>();
-    await renderPage({ autoFlash: true, onAutoFlashDone, light: strip("connecting") });
-    await act(async () => {});
-    expect(onAutoFlashDone).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("strip-flash-question")).toBeNull();
   });
 });
 

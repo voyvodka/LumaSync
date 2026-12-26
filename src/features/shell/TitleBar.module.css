@@ -87,8 +87,6 @@
   .toggle:hover { color: var(--lm-ink); background: color-mix(in srgb, var(--lm-ink) 6%, transparent); }
   .toggle:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
   .toggle svg { width: 13px; height: 13px; }
-  /* In words, and in ink: from compact it is the one way on once the errand is done. */
-  .toggle.back { grid-auto-flow: column; gap: 5px; width: auto; padding: 0 10px; font-size: 12.5px; font-weight: 500; white-space: nowrap; color: var(--lm-ink); }
 
   /* Windows and Linux: the window controls the system would draw. */
   .ctrl {

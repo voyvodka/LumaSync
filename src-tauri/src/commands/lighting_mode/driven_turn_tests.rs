@@ -17,7 +17,8 @@ use super::gone_output_tests::away_changes;
 use super::led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
 use super::outputs::{
     apply_outputs_with, drop_local_output, note_settings_saved, refresh_running_with,
-    restart_hue_with, ApplyOutputsRequest, ApplyOutputsResult, Gone, LightingOrigin,
+    restart_hue_with, set_from_outside, ApplyOutputsRequest, ApplyOutputsResult, Gone,
+    LightingOrigin, OutsideRequest,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::test_support::{Rig, RigSetup};
@@ -312,6 +313,14 @@ fn only_a_choice_of_a_mode_takes_the_lamp_back() {
 
     choose(&rig, Ambilight, None);
     assert_eq!(pressed(&rig), 2, "the mode that runs, chosen again");
+
+    let from_a_program = OutsideRequest {
+        mode: Some(solid(40, 1.0)),
+        ..OutsideRequest::default()
+    };
+    block_on(set_from_outside(&rig.handle(), from_a_program)).unwrap();
+    assert_eq!((runs(&rig), told(&rig, LAMP)), (Solid, Want::Lit));
+    assert_eq!(pressed(&rig), 2, "it takes nothing from anybody");
 }
 
 /// The rows are written by somebody else than a turn, and with the lights off no turn follows.

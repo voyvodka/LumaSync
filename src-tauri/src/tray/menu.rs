@@ -474,7 +474,7 @@ impl TrayFacts {
             power,
             place: self.trouble.as_ref().map(place_of),
             tooltip: self.tooltip_with_trouble(percent),
-            sign: Sign { lit: self.lit, dot },
+            sign: Sign { dot },
             bar: self.bar.filter(|_| dot),
             preview: self.preview.on,
             scenes: self.scenes.iter().map(|scene| scene.id.clone()).collect(),

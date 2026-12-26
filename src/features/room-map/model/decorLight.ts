@@ -12,7 +12,6 @@ import {
 import { resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import {
-  detachHueChannel,
   moveHueChannelToWorld,
   metresToHue,
   planMetresToHue,
@@ -21,6 +20,8 @@ import {
   setHueChannelWorldZ,
 } from "./hueChannelPosition";
 import { hangHeight } from "./hueHang";
+import { freedLight, segmentsOf } from "./hueLamps";
+import { lightInside } from "./innerStop";
 import { numberedNames } from "./numberedNames";
 import { editStructure, type StructuresPatch } from "./storedStructures";
 
@@ -107,13 +108,14 @@ export function driveDecorWithHue(
   const { widthMeters, depthMeters, heightMeters } = config.dimensions;
   const at = planMetresToHue(light.x, light.y, widthMeters, depthMeters);
   const z = metresToHue(decorLightHeight(light, heightMeters), heightMeters);
-  const place = (from: HueChannelPlacement) =>
-    setHueChannelWorldZ({ ...moveHueChannelToWorld(from, config.zones, at.x, at.y), fixture: light.fixture }, config.zones, z);
-  let placed = place(channel);
-  const world = resolveHueChannelWorld(placed, config.zones);
+  const place = (from: HueChannelPlacement, { x, y } = at) =>
+    setHueChannelWorldZ({ ...moveHueChannelToWorld(from, config.zones, x, y), fixture: light.fixture }, config.zones, z);
+  // Its middle where the house lamp hung, and the whole of a long one inside the room, whose inner walls it could cross.
+  const inside = lightInside(place(freedLight(channel, config)), config);
+  const spot = inside ? resolveHueChannelWorld(inside, config.zones) : at;
+  const [held, free] = [place(channel, spot), place(freedLight(channel, config), spot)];
+  const [there, wanted] = [held, free].map((one) => segmentsOf(one, config).map((own) => ({ ...resolveHueChannelWorld(own, config.zones), z: resolveHueChannelWorldZ(own, config.zones) })));
   // A zone holds its lights inside it; a lamp outside it takes the light out rather than stopping it at the edge.
-  if (Math.abs(world.x - at.x) > CLOSE || Math.abs(world.y - at.y) > CLOSE || Math.abs(resolveHueChannelWorldZ(placed, config.zones) - z) > CLOSE) {
-    placed = place(detachHueChannel(channel, config.zones));
-  }
-  return { hueChannels: replaceHueChannel(config.hueChannels, placed), ...removed };
+  const reaches = there!.every((spot, i) => (["x", "y", "z"] as const).every((axis) => Math.abs(spot[axis] - wanted![i]![axis]) <= CLOSE));
+  return { hueChannels: replaceHueChannel(config.hueChannels, reaches ? held : free), ...removed };
 }

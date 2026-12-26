@@ -143,6 +143,7 @@ fn press_test(rig: &Rig) -> JoinHandle<Result<LedTestPatternResult, String>> {
             targets: Some(vec!["usb".to_string()]),
             lights: None,
             led_calibration: None,
+            tape: None,
         },
     ));
     // Behind the picture, which has the turn while it asks the bridge.

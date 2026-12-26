@@ -47,9 +47,9 @@ Do these with the window closed unless the line says otherwise.
 - [ ] With a mode on the strip and Hue, unplug the strip. After ten seconds, not before, the menu's second line says
       "Strip: not connected · Go to Device", the icon has a dot, and resting on it says the same under the mode. Plugged
       in again all three go.
-- [ ] Pressed in compact, that line opens the full window on the strip's page with "‹ Compact" in the title bar. Quit
+- [ ] Pressed in compact, that line opens the full window on the strip's page with the window button leading back to compact. Quit
       there and start again: compact opens.
-- [ ] With the mode on the strip alone, unplug it and wait: the line and the dot come, the icon is hollow, and its text
+- [ ] With the mode on the strip alone, unplug it and wait: the line and the dot come, and the icon's text
       says the strip and not "Lights off". "Turn Lights Off" from the window, or opening the strip's page, takes them away.
 - [ ] The same with the window hidden: after ten seconds one system notification says that the lights went out and which
       light it was. None comes with the window open, with "Notifications" off, after "Turn Lights Off", after locking the
@@ -60,13 +60,13 @@ Do these with the window closed unless the line says otherwise.
 - [ ] The same with "Off when locked or asleep" off: the notification comes ten seconds after the unlock.
 - [ ] With Hue lit and a strip connected that has no LED setup: the strip is lit in one colour, with no line and no dot.
 - [ ] With the lights off, unplug the strip: no line, no dot.
-- [ ] With a mode on the strip and Hue, switch Hue off in Lights: no line, no dot. Switch the strip off too: the icon is
-      hollow and its text says "Lights off", with no line, no dot and no notification.
+- [ ] With a mode on the strip and Hue, switch Hue off in Lights: no line, no dot. Switch the strip off too: the
+      icon's text says "Lights off", with no line, no dot and no notification.
 - [ ] With Hue alone and the bridge without power, choose Ambilight: the line is there as soon as the choice has failed.
       Ten minutes later it is gone.
 - [ ] With both gone the line says "2 problems · Go to Lights".
 - [ ] With Ambilight on a TV, switch the TV off for good: the line says "Waiting for the screen · Choose Screen", the
-      icon is hollow and has no dot.
+      icon has no dot.
 - [ ] On a first start the line says "No light connected · Add a Light" and leads to Devices, without a dot.
 - [ ] The dot is easy to see at 100 % scale on a dark and on a light taskbar, and in the Mac's menu bar.
 - [ ] Windows, with the dot there: Settings → Personalisation → Colours → "Custom", and "Choose your default Windows mode"
@@ -103,10 +103,8 @@ Do these with the window closed unless the line says otherwise.
 - [ ] "Close Stuck Windows" closes an open LED preview or LED Setup overlay.
 - [ ] Windows and macOS: resting on the icon says the mode and the brightness, and "for the open app" while the light of
       an app runs.
-- [ ] The icon is filled while the lights are on and hollow while they are off, also over a test picture with the mode
-      off. Both are easy to see on a dark and on a light taskbar or menu bar, and in the list behind ^.
 - [ ] Windows: after Settings → Display → Scale is changed the icon is sharp again. End "Windows Explorer" in the Task
-      Manager and start it again with a mode running: the icon comes back filled.
+      Manager and start it again with a mode running: the icon comes back.
 - [ ] With a newer version published the first line says "Open LumaSync (Update Available)" after the check at the start,
       and the window has its arrow. (Release build, or a check from Settings → About.)
 - [ ] The menu follows the app's language when it is changed, names of ready-made scenes included.
@@ -131,7 +129,7 @@ Only a real taskbar can show these. Do them once with the icon in the taskbar an
       pairing a bridge: a left click brings that window.
 - [ ] With the window open, also under another one or minimised, a left click brings it forward where it is.
 - [ ] Moved by its title bar it stays after a click elsewhere, and opens there the next time from the menu.
-- [ ] A light's line and the window button lead to the full window at its own place; "‹ Compact" leads back to compact at
+- [ ] A light's line and the window button lead to the full window at its own place; the same button leads back to compact at
       its own place and not beside the icon.
 - [ ] "Show LEDs on Screen" on, then a left click and a click elsewhere: compact stays. Turned off from the menu or the
       bar, compact closes with them.

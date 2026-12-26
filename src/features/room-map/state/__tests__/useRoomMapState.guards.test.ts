@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type HueZone, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { ROOM_LAYOUTS_MAX, type StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import type { ShellState } from "@/shared/contracts/shell";
+import { asRustReads } from "@/test/illFormedText";
 
 import type { HueAreaRead } from "../../model/hueLightNumbers";
 import { addRoom, switchRoom } from "../../model/roomLayouts";
@@ -37,7 +38,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
       if (partial === null) return file.state;
       if (file.full) throw new Error("disk full");
       file.writes += 1;
-      file.state = { ...file.state, ...(JSON.parse(JSON.stringify(partial)) as Record<string, unknown>) };
+      file.state = { ...file.state, ...asRustReads(partial) };
       return file.state;
     },
     onSaved: (listener: () => void) => {

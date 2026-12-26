@@ -113,6 +113,7 @@ fn black_frame() -> Vec<u8> {
         1.0,
         &[[0, 0, 0]; 59],
         &EncoderPlan::new(&ColorCorrectionConfig::default()),
+        0,
     )
 }
 

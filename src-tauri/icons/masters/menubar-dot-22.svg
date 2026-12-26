@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 44 44">
+  <mask id="corner">
+    <rect x="0" y="0" width="32" height="32" fill="#fff"/>
+    <circle cx="25.5" cy="25.5" r="8.5" fill="#000"/>
+  </mask>
+  <g mask="url(#corner)">
+    <path d="M17.28 6.8L20.37 7.8L14.72 25.2L11.63 24.2Z" fill="#000"/>
+  </g>
+  <circle cx="25.5" cy="25.5" r="6.5" fill="#000"/>
+</svg>

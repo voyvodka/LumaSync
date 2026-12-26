@@ -14,7 +14,7 @@ export const keyT = ((key: string, options?: Record<string, unknown>) => {
   return values.length > 0 ? `${key}[${values.join(",")}]` : key;
 }) as unknown as TFunction;
 
-/** Nothing to say: every source quiet, outputs ready, onboarding done. */
+/** Nothing to say: every source quiet, outputs ready. */
 export const QUIET_INPUT: ShellNoticeInput = {
   uiMode: "compact",
   activeSection: SECTION_IDS.LIGHTS,
@@ -48,12 +48,8 @@ export const QUIET_INPUT: ShellNoticeInput = {
   lightFaultsDue: false,
   lightsOff: true,
   missingHueArea: null,
-  onboardingStep: null,
-  onboardingPending: false,
-  ambilightReady: true,
   modeTransitioning: false,
   ledSetupNext: null,
-  localTargetConfigured: true,
   localTransport: "serial",
   settingsWriteFailing: false,
   updateCheckFailed: null,
@@ -71,7 +67,6 @@ export function makeHandlers(): { [K in keyof Required<ShellNoticeHandlers>]: Mo
     openLights: vi.fn(),
     retryHueProbe: vi.fn(),
     retryHueStop: vi.fn(),
-    completeOnboarding: vi.fn(),
     turnOnAmbilight: vi.fn<ShellNoticeHandlers["turnOnAmbilight"]>(),
     retryUpdateCheck: vi.fn(),
     turnOnLight: vi.fn<ShellNoticeHandlers["turnOnLight"]>(),

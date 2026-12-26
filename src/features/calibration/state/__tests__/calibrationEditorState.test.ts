@@ -7,7 +7,10 @@ import {
   isSameCalibrationLayout,
   rebaseOnSaved,
   saveEditorCalibration,
+  tapeLightKey,
   updateEditorConfig,
+  updateEditorTape,
+  discardEditorChanges,
 } from "../calibrationEditorState";
 
 const BASELINE: LedCalibrationConfig = {
@@ -178,5 +181,36 @@ describe("startLocalIndex in the editor", () => {
     expect(updateEditorConfig(midTop(), { startAnchor: "top-start", startLocalIndex: undefined }).current).not.toHaveProperty(
       "startLocalIndex",
     );
+  });
+});
+
+describe("the strip's own length beside its layout", () => {
+  const opened = createCalibrationEditorState(BASELINE, { leds: 180, ledsPerMeter: 60 });
+
+  it("makes the draft unsaved by itself, and is put back with the layout", () => {
+    const edited = updateEditorTape(opened, { leds: 200, ledsPerMeter: 60 });
+    expect([opened.isDirty, edited.isDirty]).toEqual([false, true]);
+    expect(updateEditorTape(edited, { leds: 180, ledsPerMeter: 60 }).isDirty).toBe(false);
+    expect(updateEditorTape(opened, { leds: 180, ledsPerMeter: 30 }).isDirty).toBe(true);
+    expect(discardEditorChanges(edited)).toMatchObject({ isDirty: false, tape: { leds: 180, ledsPerMeter: 60 } });
+    const saved = saveEditorCalibration(edited);
+    expect(saved).toMatchObject({ isDirty: false, baselineTape: { leds: 200 } });
+    // An edit made while the save was in flight stays unsaved.
+    expect(rebaseOnSaved(updateEditorTape(edited, { leds: 190 }), saved.current, saved.tape)).toMatchObject({ isDirty: true, tape: { leds: 190 }, baselineTape: { leds: 200 } });
+  });
+
+  it("goes as the edges take the last of what was left over, and comes to nothing where nobody said one", () => {
+    expect(updateEditorConfig(opened, { counts: { top: 60 } }).tape).toEqual({ leds: 180, ledsPerMeter: 60 });
+    expect(updateEditorConfig(opened, { counts: { top: 102 } }).tape).toEqual({ ledsPerMeter: 60 });
+    // Another build gave it a longer layout: no reason to call the page unsaved.
+    expect(createCalibrationEditorState(BASELINE, { leds: 90 })).toMatchObject({ isDirty: false, tape: {}, baselineTape: {} });
+    const plain = createCalibrationEditorState(BASELINE);
+    expect(updateEditorConfig(plain, { counts: { top: 34 } })).toMatchObject({ tape: {}, current: { totalLeds: 112 } });
+  });
+
+  it("is another light with another length, and none with another density alone", () => {
+    expect(tapeLightKey({ leds: 180, ledsPerMeter: 60 })).toBe(tapeLightKey({ leds: 180, ledsPerMeter: 30 }));
+    expect(tapeLightKey({ leds: 180 })).not.toBe(tapeLightKey({ leds: 150 }));
+    expect(tapeLightKey({ leds: 180, laps: 2, ledsPerMeter: 60 })).not.toBe(tapeLightKey({ leds: 180, laps: 2, ledsPerMeter: 30 }));
   });
 });

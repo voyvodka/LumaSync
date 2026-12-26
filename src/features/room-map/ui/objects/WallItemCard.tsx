@@ -2,12 +2,13 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
+import { OWN_CURTAINS, OWN_FRAMES } from "@/features/room-view/model/furnitureModel";
 import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, type DoorStructure, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
 import { widestMakingWay } from "../../model/makeWay";
 import { LEAST_OPENING_M, type Opening, widenedOpening } from "../../model/openings";
-import { pictureBottom, picturesUpTo, type WallItem, type WallItemPatch, wallItemNames, wallItemObjectId } from "../../model/wallItems";
+import { PICTURE_SIDE_M, pictureBottom, picturesUpTo, type WallItem, type WallItemPatch, wallItemNames, wallItemObjectId } from "../../model/wallItems";
 import { useDragStart } from "../../state/useDragStart";
 import type { Card, CardRender, Field } from "../dock/card";
 import { deleteVerb, duplicateVerb, lockParts } from "../dock/cardFields";
@@ -30,8 +31,6 @@ export function WallItemCard({ item, source, children }: { item: WallItem; sourc
   return <PictureCard item={item} source={source}>{children}</PictureCard>;
 }
 
-const LEAST_M = 0.2;
-const WIDEST_M = 3;
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 /** To the centimetre below: a limit rounded up was a limit passed. */
 const cmUnder = (v: number) => Math.floor(v * 100 + 1e-6) / 100;
@@ -162,7 +161,7 @@ function WindowCard({ item, source, children }: { item: WindowStructure; source:
               kind: "node" as const,
               span: 1 as const,
               rank: 2 as const,
-              node: <TonePicker value={item.curtainTone} tones={CURTAIN_TONES} disabled={disabled} onChange={(curtainTone) => actions.onUpdateWallItem(item, { curtainTone })} />,
+              node: <TonePicker value={item.curtainTone} tones={CURTAIN_TONES} own={OWN_CURTAINS} disabled={disabled} onChange={(curtainTone) => actions.onUpdateWallItem(item, { curtainTone })} />,
             },
           ]
         : []),
@@ -188,7 +187,7 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
     rank: 2,
     pair: "size",
     unit: "m",
-    min: LEAST_M,
+    min: PICTURE_SIDE_M[0],
     max,
     value: item[key],
     disabled: locked,
@@ -198,31 +197,27 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
   return children({
     ...card,
     mark: <PictureGlyph tone={item.tone} height={18} />,
+    stick: {
+      key: "height",
+      label: t("roomMap:inspector.heightLabel"),
+      hint: t("roomMap:wallItem.pictureHeightHint"),
+      kind: "height",
+      value: item.bottomMeters + half,
+      min: half,
+      max: Math.max(top - half, half),
+      disabled: locked,
+      onChange: (next, { held }) => actions.onUpdateWallItem(item, { bottomMeters: pictureBottom(item, next, roomHeight) }, held),
+    },
     quick: [
-      {
-        key: "height",
-        label: t("roomMap:inspector.heightLabel"),
-        hint: t("roomMap:wallItem.pictureHeightHint"),
-        kind: "height",
-        span: 4,
-        narrow: 3,
-        wide: 5,
-        rank: 1,
-        value: item.bottomMeters + half,
-        min: half,
-        max: Math.max(top - half, half),
-        disabled: locked,
-        onChange: (next, { held }) => actions.onUpdateWallItem(item, { bottomMeters: pictureBottom(item, next, roomHeight) }, held),
-      },
       {
         key: "tone",
         label: t("roomMap:inspector.toneLabel"),
         kind: "node",
         span: 1,
         rank: 1,
-        node: <TonePicker value={item.tone} tones={PICTURE_TONES} disabled={locked} onChange={(tone) => actions.onUpdateWallItem(item, { tone })} />,
+        node: <TonePicker value={item.tone} tones={PICTURE_TONES} own={OWN_FRAMES} disabled={locked} onChange={(tone) => actions.onUpdateWallItem(item, { tone })} />,
       },
-      size("width", t("roomMap:inspector.widthLabel"), WIDEST_M, (width, held) => actions.onUpdateWallItem(item, { width }, held)),
+      size("width", t("roomMap:inspector.widthLabel"), PICTURE_SIDE_M[1], (width, held) => actions.onUpdateWallItem(item, { width }, held)),
       // About its middle, where the height is read.
       size("heightMeters", t("roomMap:wallItem.pictureTall"), top, (heightMeters, held) => {
         const from = drag.from(held);

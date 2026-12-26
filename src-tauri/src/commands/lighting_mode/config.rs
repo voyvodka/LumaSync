@@ -14,6 +14,7 @@ use crate::commands::led_output::{
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_sink::WledSinkConfig;
 use crate::models::room_map::RoomSampling;
+use crate::models::strip_tape::{StripRun, StripTape};
 
 /// A kind this build does not know reads as `Off` (`lenient_enum!` below), so
 /// a mode saved by a newer build starts the lights off instead of failing the
@@ -412,12 +413,14 @@ impl LightingModeConfig {
         let SavedHardware {
             serial_baud,
             white_tone,
+            tape,
         } = self.saved_hardware;
         StripWire::of(
             self.firmware_profile.unwrap_or_default(),
             self.chip_type.unwrap_or_default(),
         )
         .with_saved(serial_baud, white_tone)
+        .on_tape(tape)
     }
 
     /// The brightness a request chose: its own kind's payload, when it carries
@@ -598,12 +601,13 @@ pub struct LightingModeConfig {
     pub with_lights: bool,
 }
 
-/// A saved strip's speed and white tone, as saved.
+/// A saved strip's speed and white tone, as saved, and what of its tape the light is made from.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SavedHardware {
     /// Not the speed to send at: `LightingModeConfig::serial_baud` is.
     pub serial_baud: Option<u32>,
     pub white_tone: LedWhiteTone,
+    pub tape: StripTape,
 }
 
 impl LightingModeConfig {
@@ -658,8 +662,8 @@ pub struct LightingModeCommandResult {
 
 /// Non-fatal notice that the frame length and the bound WLED sink disagree.
 ///
-/// Deliberately not a failure: WLED updates the first N LEDs of a short frame
-/// and truncates a long one, so half a lit strip beats none. It exists because
+/// Deliberately not a failure: a layout that is too short leaves the rest dark
+/// and one that is too long is cut, so half a lit strip beats none. It exists because
 /// "half my strip is dead" reads as a wiring fault, and the user goes looking
 /// at solder joints long before suspecting a count mismatch.
 #[derive(Clone, Debug, Serialize)]
@@ -671,7 +675,7 @@ pub struct WledLiveFrameAdvisory {
     pub sink_led_count: u16,
 }
 
-/// Frame LEDs the mode will emit. Mirrors the worker's own derivation — the
+/// The LEDs the mode lights. Mirrors the worker's own derivation — the
 /// 1-LED fallback when calibration is absent is the legacy behaviour, not a
 /// mismatch worth reporting, so it is filtered out by the caller.
 pub(super) fn frame_led_count_for(mode: &LightingModeConfig) -> u16 {
@@ -681,7 +685,8 @@ pub(super) fn frame_led_count_for(mode: &LightingModeConfig) -> u16 {
         .unwrap_or(1)
 }
 
-/// Compare the frame the mode will emit against the bound WLED sink.
+/// Compare the LEDs the user has said are on the strip against the bound WLED sink. Not the frame, which
+/// goes to the device's end whatever the layout is.
 pub(super) fn wled_frame_advisory(
     mode: &LightingModeConfig,
     wled_sink: Option<&WledSinkConfig>,
@@ -690,8 +695,10 @@ pub(super) fn wled_frame_advisory(
     if mode.kind == LightingModeKind::Off {
         return None;
     }
-    let frame_led_count = frame_led_count_for(mode);
-    if frame_led_count <= 1 || frame_led_count == sink.led_count {
+    let lit = frame_led_count_for(mode);
+    let said = StripRun::of(usize::from(lit), mode.wire().tape, 0).said;
+    let frame_led_count = u16::try_from(said).unwrap_or(u16::MAX);
+    if lit <= 1 || frame_led_count == sink.led_count {
         return None;
     }
     Some(WledLiveFrameAdvisory {

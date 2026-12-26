@@ -19,8 +19,8 @@ export interface AboveHeld {
   /** Degrees more than it stands turned, about `pivot`. */
   turn: number;
   pivot: PlanPoint;
-  /** Metres further the screen goes, which turns with nothing: what keeps a monitor on its turned desk. */
-  aside?: PlanPoint;
+  /** Degrees the screen turns on its own spot, where that is more than its desk does. */
+  screenTurn?: number;
   /** Where the pictures it goes over would hang, by their own ids. */
   pictures?: Aside;
 }

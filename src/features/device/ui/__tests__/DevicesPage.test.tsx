@@ -12,7 +12,7 @@ import type * as lightsApi from "@/features/lights/lightsApi";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { FoundLight, LightRow } from "@/shared/contracts/lights";
 import type { ShellState } from "@/shared/contracts/shell";
-import { brandRow, foundUsb, foundWled, hueRow, lightsFound, lightsNow, stripRow } from "@/test/lights";
+import { LAYOUT, brandRow, foundUsb, hueRow, lightsFound, lightsNow, stripRow } from "@/test/lights";
 import { shellStore } from "@/features/persistence/shellStore";
 import type { DevicePort } from "../../types";
 import { DevicesPage, type DevicesPageProps } from "../DevicesPage";
@@ -298,25 +298,6 @@ describe("DevicesPage — Hue page states", () => {
     expect(selectBridge).toHaveBeenCalledWith(null);
   });
 
-  it("starts pairing straight from Pair on a discovered bridge", async () => {
-    const pair = vi.fn();
-    const selectBridge = vi.fn();
-    const user = userEvent.setup();
-    await renderHueTab(createHueHookState({
-      selectedBridgeId: null,
-      selectedBridge: null,
-      credentialState: "needs_repair",
-      selectedAreaId: null,
-      selectedArea: null,
-      canStartHue: false,
-      pair,
-      selectBridge,
-    }));
-
-    await user.click(await screen.findByRole("button", { name: "hue:page.pairNamed" }));
-    expect(pair).toHaveBeenCalledWith("test-bridge");
-  });
-
   it("still shows auth error when credentials genuinely expired", async () => {
     await renderHueTab(createHueHookState({
       credentialState: "needs_repair",
@@ -461,70 +442,64 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
     useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
 
-  it("Add makes a second strip beside the first, opens its page and asks whether it lit", async () => {
+  const openAdd = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByTestId("device-entry-add"));
+    return screen.getAllByTestId("add-light").find((each) => !each.hidden)!;
+  };
+
+  it("a second strip gets a row beside the first, and its LEDs are asked for next", async () => {
     listedWith([foundUsb("COM4")], SERIAL_STRIP);
     addLight.mockImplementation(async () => answers("LIGHT_ADDED", SECOND, SERIAL_STRIP) as Awaited<ReturnType<typeof lightsApi.addLight>>);
+    const onNavigateToLedSetup = vi.fn<(stripId: string) => void>();
     const user = userEvent.setup();
-    await renderSettled();
+    await renderSettled({ onNavigateToLedSetup });
 
-    await user.click(screen.getByTestId("device-entry-port"));
-    const page = screen.getByTestId("found-port-page");
-    expect(page).toBeVisible();
-    // Nothing that is there changes for it, so nothing is said of it.
-    expect(within(page).queryByRole("status")).toBeNull();
-    await user.click(within(page).getByTestId("found-port-add"));
+    expect(screen.getByTestId("device-entry-add")).toHaveTextContent("device:page.rail.plugged");
+    await user.click(within(await openAdd(user)).getByTestId("found-press"));
 
     expect(addLight).toHaveBeenCalledExactlyOnceWith("usb:COM4");
     // The place in the room goes through a guarded update, never a blind save.
     expect(vi.mocked(shellStore.update)).toHaveBeenCalled();
-    expect(await screen.findByTestId("strip-flash-question")).toBeInTheDocument();
+    await waitFor(() => expect(onNavigateToLedSetup).toHaveBeenCalledExactlyOnceWith("strip-2"));
     expect(screen.getAllByTestId("device-entry-strip")).toHaveLength(2);
     expect(screen.getAllByTestId("strip-page")[1]).toBeVisible();
   });
 
   it("does not pull the user back who went on while it was added", async () => {
-    listedWith([foundUsb("COM4")], SERIAL_STRIP);
+    listedWith([foundUsb("COM4")], SERIAL_STRIP, PAIRED);
     let answer!: () => void;
     addLight.mockImplementation(
       () =>
         new Promise((resolve) => {
-          answer = () => resolve(answers("LIGHT_ADDED", SECOND, SERIAL_STRIP) as Awaited<ReturnType<typeof lightsApi.addLight>>);
+          answer = () => resolve(answers("LIGHT_ADDED", SECOND, SERIAL_STRIP, PAIRED) as Awaited<ReturnType<typeof lightsApi.addLight>>);
         }),
     );
+    const onNavigateToLedSetup = vi.fn<(stripId: string) => void>();
     const user = userEvent.setup();
-    await renderSettled();
-    await user.click(screen.getByTestId("device-entry-port"));
-    await user.click(within(screen.getByTestId("found-port-page")).getByTestId("found-port-add"));
+    await renderSettled({ onNavigateToLedSetup });
+    await user.click(within(await openAdd(user)).getByTestId("found-press"));
     await user.click(screen.getByTestId("device-entry-hue"));
     await act(async () => answer());
     expect(screen.getAllByTestId("device-entry-strip")).toHaveLength(2);
     expect(screen.getByTestId("device-entry-hue")).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByTestId("strip-flash-question")).toBeNull();
+    expect(onNavigateToLedSetup).not.toHaveBeenCalled();
   });
 
-  it("asks whether it is the strip that is missing, by its name, and gives it the port", async () => {
-    const shelf = stripRow("notConnected", { id: "shelf", name: "Shelf", address: "COM8" });
+  it("gives the missing strip the port, and leaves its LEDs as they are", async () => {
+    const shelf = { ...stripRow("notConnected", { id: "shelf", name: "Shelf", address: "COM8" }), layout: LAYOUT };
     listedWith([foundUsb("COM4", { maybeLightId: "shelf" })], SERIAL_STRIP, shelf);
     replaceLight.mockImplementation(
       async () =>
         answers("LIGHT_REPLACED", { ...shelf, address: "COM4", state: "ready" }, SERIAL_STRIP) as Awaited<ReturnType<typeof lightsApi.replaceLight>>,
     );
+    const onNavigateToLedSetup = vi.fn<(stripId: string) => void>();
     const user = userEvent.setup();
-    await renderSettled();
-    await user.click(screen.getByTestId("device-entry-port"));
-    await user.click(within(screen.getByTestId("found-port-page")).getByTestId("found-same"));
+    await renderSettled({ onNavigateToLedSetup });
+    await user.click(within(await openAdd(user)).getByTestId("found-press"));
+    await user.click(await screen.findByTestId("found-same"));
     expect(replaceLight).toHaveBeenCalledExactlyOnceWith("shelf", "usb:COM4");
-    expect(await screen.findByTestId("strip-flash-question")).toBeInTheDocument();
-    expect(screen.getAllByTestId("device-entry-strip")[1]).toHaveAttribute("aria-current", "page");
-  });
-
-  // A cable plugged in is a light of its own; what the search finds comes and goes with the page.
-  it("keeps what is on the network off the rail", async () => {
-    listedWith([foundWled("10.0.0.7")], SERIAL_STRIP);
-    await renderSettled();
-    expect(screen.queryByTestId("device-entry-port")).toBeNull();
-    await userEvent.setup().click(screen.getByTestId("device-entry-add"));
-    expect(screen.getByTestId("found-wled")).toBeVisible();
+    await waitFor(() => expect(screen.getAllByTestId("device-entry-strip")[1]).toHaveAttribute("aria-current", "page"));
+    expect(onNavigateToLedSetup).not.toHaveBeenCalled();
   });
 
   it("changes a strip's controller from its menu, on the page that adds one, and has a way back", async () => {
@@ -536,16 +511,16 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
       await user.click(await screen.findByRole("button", { name: "device:strip.action.changeController" }));
     };
     await openChange();
-    const page = () => screen.getAllByTestId("add-strip-page").find((each) => !each.hidden)!;
+    const page = () => screen.getAllByTestId("add-light").find((each) => !each.hidden)!;
     expect(within(page()).getByRole("heading", { name: "Desk" })).toBeInTheDocument();
-    await user.click(within(page()).getByTestId("add-strip-cancel"));
+    await user.click(within(page()).getByTestId("add-light-cancel"));
     expect(screen.getByTestId("strip-page")).toBeVisible();
 
     replaceLight.mockImplementation(
       async () => answers("LIGHT_REPLACED", { ...SERIAL_STRIP, name: "Desk", address: "COM4" }) as Awaited<ReturnType<typeof lightsApi.replaceLight>>,
     );
     await openChange();
-    await user.click(within(page()).getByTestId("found-port-add"));
+    await user.click(within(page()).getByTestId("found-press"));
     expect(replaceLight).toHaveBeenCalledExactlyOnceWith("strip-1", "usb:COM4");
     await waitFor(() => expect(screen.getByTestId("strip-page")).toBeVisible());
   });
@@ -554,11 +529,50 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
     listedWith([foundUsb("COM4", { maybeLightId: "wall" })], stripRow("noController", { id: "wall", name: "Wall", brand: null, address: null, on: false }));
     replaceLight.mockImplementation(async () => answers("LIGHT_REPLACED", SECOND) as Awaited<ReturnType<typeof lightsApi.replaceLight>>);
     await renderSettled();
-    const page = screen.getAllByTestId("add-strip-page").find((each) => !each.hidden)!;
+    const page = screen.getAllByTestId("add-light").find((each) => !each.hidden)!;
     expect(within(page).getByRole("heading", { name: "Wall" })).toBeInTheDocument();
-    expect(within(page).queryByTestId("add-strip-cancel")).toBeNull();
-    await userEvent.setup().click(within(page).getByTestId("found-port-add"));
+    expect(within(page).queryByTestId("add-light-cancel")).toBeNull();
+    await userEvent.setup().click(within(page).getByTestId("found-press"));
     expect(replaceLight).toHaveBeenCalledExactlyOnceWith("wall", "usb:COM4");
+  });
+
+  // A saved bridge without its key, after Cancel: the page was a heading and nothing under it.
+  it("goes to the page that adds a light once no bridge is shown", async () => {
+    listed(SERIAL_STRIP, PAIRED);
+    useHueOnboardingMock.mockReturnValue(createHueHookState({ credentials: null }));
+    const user = userEvent.setup();
+    const view = await renderSettled();
+    await user.click(screen.getByTestId("device-entry-hue"));
+    expect(screen.getByTestId("hue-page")).toBeVisible();
+    useHueOnboardingMock.mockReturnValue(createHueHookState({ credentials: null, selectedBridgeId: null, selectedBridge: null }));
+    view.rerender(<DevicesPage {...switches} />);
+    expect(screen.getByTestId("device-entry-add")).toHaveAttribute("aria-current", "page");
+    await act(async () => {});
+  });
+
+  it("looks for nothing under LED Setup", async () => {
+    listed();
+    const view = await renderSettled();
+    const page = () => screen.getByTestId("add-light");
+    expect(page().hidden).toBe(false);
+    // No layout yet, so it is laid out over the page that adds one.
+    view.rerender(<DevicesPage {...switches} ledSetup={{ stripId: null }} renderLedSetup={() => <p>LED Setup</p>} />);
+    expect(page().hidden).toBe(true);
+    await act(async () => {});
+  });
+
+  // Its page goes with the bridge, and what is left to do on the bridge's side has to be read.
+  it("says what became of a forgotten bridge on the page that adds a light", async () => {
+    const forgetBridge = async () => ({ code: "HUE_FORGET_PARTIAL" as const, message: "", details: null });
+    useHueOnboardingMock.mockReturnValue(createHueHookState({ forgetBridge }));
+    const user = userEvent.setup();
+    await renderSettled();
+    await user.click(screen.getByTestId("device-entry-hue"));
+    await user.click(screen.getByRole("button", { name: "hue:page.more" }));
+    await user.click(screen.getByRole("button", { name: "hue:page.forgotBridge" }));
+    await user.click(await screen.findByTestId("hue-forget-confirm-yes"));
+    expect(await screen.findByTestId("hue-forget-result")).toHaveTextContent("hue:page.forgetResult.partial");
+    expect(screen.getByTestId("device-entry-add")).toHaveAttribute("aria-current", "page");
   });
 });
 
@@ -706,14 +720,14 @@ describe("DevicesPage — the rail lists the devices", () => {
     listed(PAIRED);
   });
 
-  it("with nothing added, offers a bridge and a strip to add", async () => {
+  it("with nothing added, has the one way to a light", async () => {
     listed();
     useHueOnboardingMock.mockReturnValue(
       createHueHookState({ bridges: [], selectedBridge: null, selectedBridgeId: null, credentials: null }),
     );
     await renderSettled();
 
-    expect(rowLabels()).toEqual(["device:page.rail.addStrip", "device:page.rail.addBridge"]);
+    expect(rowLabels()).toEqual(["lights:stage.addLight"]);
     expect(screen.getByTestId("device-entry-add")).toHaveAttribute("aria-current", "page");
   });
 
@@ -729,8 +743,8 @@ describe("DevicesPage — the rail lists the devices", () => {
     expect(rowLabels()).toEqual([
       "device:page.rail.usbStrip, lights:state.ready",
       "device:page.rail.wledStrip, lights:state.unreachable",
-      "device:page.rail.addStrip",
       "Hue Bridge, lights:state.ready",
+      "lights:stage.addLight",
     ]);
     // The first strip is where the page opens.
     expect(screen.getAllByTestId("device-entry-strip")[0]).toHaveAttribute("aria-current", "page");
@@ -810,70 +824,6 @@ describe("DevicesPage — the rail lists the devices", () => {
     expect(renderLedSetup).toHaveBeenLastCalledWith(
       expect.objectContaining({ strip: expect.objectContaining({ id: SERIAL_STRIP.id }), primary: true }),
     );
-  });
-
-  // Plugged in but not added: a faint row to add it, not a device.
-  it("offers a supported port no strip is bound to, and never an unsupported one", async () => {
-    serialPorts.current = [
-      { portName: "/dev/cu.usbserial-1420", isSupported: true, product: "USB Serial" },
-      { portName: "/dev/cu.debug-console", isSupported: false },
-    ];
-    listedWith([foundUsb("/dev/cu.usbserial-1420")], PAIRED);
-    await renderSettled();
-
-    // Last, in its own group: a cable plugged in never moves a row above it.
-    expect(rowLabels()).toEqual(["device:page.rail.addStrip", "Test Bridge, lights:state.ready", "device:page.rail.addPort"]);
-    expect(screen.getByRole("group", { name: "device:page.rail.found" })).toContainElement(
-      screen.getByTestId("device-entry-port"),
-    );
-    await userEvent.setup().click(screen.getByTestId("device-entry-port"));
-    expect(screen.getByTestId("found-port-page")).toBeVisible();
-  });
-
-  // Found and not paired, with the paired bridge already on the Hue row: offered, not taken over.
-  it("offers found bridges last, by address when two share a name", async () => {
-    useHueOnboardingMock.mockReturnValue(
-      createHueHookState({
-        bridges: [
-          { id: "test-bridge", name: "Test Bridge", ip: "192.168.1.100" },
-          { id: "b2", name: "Hue Bridge (192.168.1.181)", ip: "192.168.1.181" },
-          { id: "b3", name: "Hue Bridge (192.168.1.182)", ip: "192.168.1.182" },
-        ],
-      }),
-    );
-    const onVisibleCategoryChange = vi.fn<(category: string | null) => void>();
-    await renderSettled({ onVisibleCategoryChange });
-
-    const found = screen.getByRole("group", { name: "device:page.rail.found" });
-    expect(within(found).getAllByRole("button")).toHaveLength(2);
-    expect(rowLabels()).toContain("Test Bridge, lights:state.ready");
-    await userEvent.setup().click(within(found).getAllByRole("button")[0]!);
-    expect(onVisibleCategoryChange).toHaveBeenLastCalledWith("hue");
-  });
-
-  // Its row goes once it is paired; the page stays on the bridge, now as the Hue row.
-  it("opens a found bridge's own page, and lands on the Hue row once it is paired", async () => {
-    const office = { id: "b2", name: "Office", ip: "192.168.1.181" };
-    const bridges = [{ id: "test-bridge", name: "Test Bridge", ip: "192.168.1.100" }, office];
-    useHueOnboardingMock.mockReturnValue(createHueHookState({ bridges }));
-    const view = await renderSettled();
-
-    const found = screen.getByRole("group", { name: "device:page.rail.found" });
-    await userEvent.setup().click(within(found).getByRole("button"));
-    expect(screen.getByRole("heading", { name: "Office" })).toBeInTheDocument();
-
-    useHueOnboardingMock.mockReturnValue(
-      createHueHookState({ bridges, selectedBridgeId: office.id, selectedBridge: office, credentials: { username: "u", clientKey: "k" } }),
-    );
-    view.rerender(<DevicesPage {...switches} />);
-
-    // One found bridge still: the one it replaced. The paired one closes out of the found group
-    // (hidden from assistive tech while it goes), then leaves.
-    const closing = screen.getAllByTestId("device-entry-bridge").filter((row) => row.getAttribute("aria-hidden") === "true");
-    expect(closing).toHaveLength(1);
-    await waitFor(() => expect(screen.getAllByTestId("device-entry-bridge")).toHaveLength(1));
-    expect(screen.getByTestId("device-entry-hue")).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("heading", { name: "Office" })).toBeInTheDocument();
   });
 
   it("dots the bridge while it streams", async () => {
@@ -1020,7 +970,7 @@ describe("DevicesPage — the rail lists the devices", () => {
     const user = userEvent.setup();
     const onVisibleCategoryChange = vi.fn<(category: string | null) => void>();
     const { unmount } = await renderSettled({ onVisibleCategoryChange });
-    expect(onVisibleCategoryChange).toHaveBeenLastCalledWith("strips");
+    expect(onVisibleCategoryChange).toHaveBeenLastCalledWith("add");
 
     await user.click(screen.getByTestId("device-entry-hue"));
     expect(onVisibleCategoryChange).toHaveBeenLastCalledWith("hue");

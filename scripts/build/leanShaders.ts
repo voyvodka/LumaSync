@@ -11,6 +11,8 @@ export const LEFT_OUT = {
     "points_vert", "points_frag", "map_particle_fragment", "map_particle_pars_fragment",
     "shadow_vert", "shadow_frag", "shadowmask_pars_fragment",
     "sprite_vert", "sprite_frag",
+    "background_vert", "background_frag", "backgroundCube_vert", "backgroundCube_frag",
+    "cube_vert", "cube_frag", "equirect_vert", "equirect_frag",
   ],
   /** Parts every program includes, each inside an `#if` that only the feature named below turns on. */
   features: [
@@ -25,12 +27,17 @@ export const LEFT_OUT = {
     "alphahash_fragment", "alphahash_pars_fragment",
     "bumpmap_pars_fragment",
     "displacementmap_vertex", "displacementmap_pars_vertex",
+    "envmap_fragment", "envmap_vertex", "envmap_pars_fragment", "envmap_pars_vertex", "envmap_common_pars_fragment", "envmap_physical_pars_fragment",
+    "aomap_fragment", "normalmap_pars_fragment", "emissivemap_fragment",
+    "fog_fragment", "fog_pars_fragment",
+    "logdepthbuf_fragment", "logdepthbuf_pars_fragment", "logdepthbuf_vertex", "logdepthbuf_pars_vertex",
+    "dithering_pars_fragment",
   ],
 } as const;
 
 /** What would need one of them. Named in `src/`, it fails the build, since dev and the tests still have the shader. */
 export const NEEDS_LEFT_OUT =
-  /\b(?:Mesh(?:Phong|Toon|Matcap|Normal|Physical)Material|PointsMaterial|new Points|ShadowMaterial|Sprite(?:Material)?|LightProbeGrid|BatchedMesh|SkinnedMesh|morphAttributes|setMorphAt|clippingPlanes|alphaHash|bumpMap|displacementMap)\b/;
+  /\b(?:Mesh(?:Phong|Toon|Matcap|Normal|Physical)Material|PointsMaterial|new Points|ShadowMaterial|Sprite(?:Material)?|LightProbeGrid|BatchedMesh|SkinnedMesh|morphAttributes|setMorphAt|clippingPlanes|alphaHash|bumpMap|displacementMap|scene\.(?:background|environment|fog)|(?:env|ao|normal|emissive)Map|logarithmicDepthBuffer|dithering)\b/;
 
 /** `glsl` without what the compiler skips: comments, indentation and the spaces around punctuation. A
  *  directive keeps its spaces, since `#define A (b)` and `#define A(b)` differ. */

@@ -65,9 +65,6 @@ export interface StripPageProps {
   onNavigateToRoomMap?: () => void;
   /** Opens the page that gives the strip another device. */
   onChangeDevice: () => void;
-  /** The strip was just added: flash it and ask as soon as it is connected. */
-  autoFlash?: boolean;
-  onAutoFlashDone?: () => void;
 }
 
 /** A mode writes to the strips that are on, and holds their ports open to do it. */
@@ -89,8 +86,6 @@ export function StripPage({
   capturedDisplay = null,
   onNavigateToRoomMap,
   onChangeDevice,
-  autoFlash = false,
-  onAutoFlashDone,
 }: StripPageProps) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -183,8 +178,6 @@ export function StripPage({
         primary={isUnlit}
         onProblem={setFlashProblem}
         onAnswer={(lit) => lit && markFirmwareAssumed(port, false)}
-        auto={autoFlash}
-        onAutoDone={onAutoFlashDone}
       />
     ) : view.action === "connect" || view.action === "retry" ? (
       <RowButton primary={actionPrimary} onClick={retry} data-testid="strip-connect">
@@ -303,7 +296,7 @@ export function StripPage({
         </Reveal>
 
         <Reveal open>
-          <StripLayoutRow layout={light.layout} primary={!actionPrimary} display={capturedDisplay} onOpen={onNavigateToLedSetup} />
+          <StripLayoutRow layout={light.layout} tape={light.tape} primary={!actionPrimary} display={capturedDisplay} onOpen={onNavigateToLedSetup} />
         </Reveal>
 
         <Reveal open>

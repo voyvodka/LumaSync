@@ -1,34 +1,21 @@
 import {
   FIRST_ROOM_ID,
   ROOM_LAYOUTS_MAX,
-  ROOM_NAME_MAX,
   type StoredRoomLayout,
   type StoredRoomLayouts,
-  type StoredRoomNumber,
 } from "@/shared/contracts/roomLayouts";
 import { DEFAULT_ROOM_MAP, lightsSetAside, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
-import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
+import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
 
 import { heldInPlace } from "./backlight";
 import { detachHueChannel } from "./hueChannelPosition";
 import { NO_LIGHTS_KEY, onlySharing } from "./hueLightKey";
 import { newStripPlace } from "./newStripPlace";
+import { isRecord, roomName, roomNumber } from "./roomLabel";
 import { isUntouched } from "./roomTemplate";
 import { cubeZones } from "./zoneCube";
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-
-export function roomName(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim().slice(0, ROOM_NAME_MAX);
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function roomNumber(raw: unknown): StoredRoomNumber | undefined {
-  if (!isRecord(raw) || typeof raw.of !== "string" || !Number.isSafeInteger(raw.n) || (raw.n as number) < 1) return undefined;
-  return { of: raw.of, n: raw.n as number };
-}
 
 /**
  * The layouts as this build reads them, the active room first known by id. Absent or unreadable ⇒
@@ -180,8 +167,8 @@ function reconcileStrips(
       const { portName: _port, ...drawn } = strip;
       return { was: strip.stripId, strip: drawn, device: false };
     }
-    const layout = placementLayout(strip, own, saved);
-    return { was: strip.stripId, strip: layout ? { ...strip, ledCount: layout.totalLeds } : strip, device: false };
+    const tape = placementTape(strip, own, saved);
+    return { was: strip.stripId, strip: tape ? { ...strip, ledCount: tape.leds } : strip, device: false };
   });
 
   const missing = linked.filter((strip) => onPort(own, strip.portName!).length === 0);

@@ -9,13 +9,6 @@ export default {
     about: "About",
   },
   help: {
-    guide: {
-      label: "Setup guide",
-      description: "The first-run steps: connect a light, set up the LEDs, turn on Ambilight.",
-      action: "Show again",
-      shown: "The guide is back at the top of the window",
-      alreadyDone: "Every step is already done — there's nothing left to show",
-    },
     guides: {
       label: "Guides",
       description: "How to install LumaSync, set up each kind of light and fix common problems, on GitHub.",
@@ -70,7 +63,6 @@ export default {
   },
   nav: {
     switchToCompact: "Compact window",
-    compact: "Compact",
     backToCompact: "Back to the Compact window",
     switchToFull: "Full window",
     sections: {

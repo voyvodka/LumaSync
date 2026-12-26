@@ -11,7 +11,7 @@ import type { RoomAwareStatus } from "../model/roomAware";
 import styles from "./CornerControls.module.css";
 import { IS_MAC } from "./keyCaps";
 import { RoomAwareIndicator } from "./RoomAwareIndicator";
-import { RoomDaylight } from "./RoomDaylight";
+import { NoDaylight, RoomDaylight } from "./RoomDaylight";
 import { ShortcutsHelp } from "./ShortcutsHelp";
 import { RoomLights } from "./view/RoomLights";
 
@@ -42,9 +42,8 @@ export interface CornerViewControls {
   from?: EditStage;
 }
 
-/** The top-right corner over either face: in Edit, the stage, then history, zoom and the keys in
- *  one capsule; in View, the camera's; the room-aware pill at the end in both, so it stays put
- *  across a switch. */
+/** The top-right corner over either face. What both have stands at its right end in one order, the camera, the
+ *  daylight and the room-aware pill, so a switch moves none of it; what is a face's own stands before them. */
 export function CornerControls({
   roomAware,
   history,
@@ -58,8 +57,8 @@ export function CornerControls({
   view?: CornerViewControls;
   stage?: CornerStageControls;
   lights?: boolean;
-  /** Where the 3D room is drawn; first in the row, so the stage switch stays put when it goes. */
-  daylight?: boolean;
+  /** `full` where the room is drawn in all of it: nothing to set, and it keeps its place, or the rest would move. */
+  daylight?: boolean | "full";
 }) {
   const { t } = useTranslation();
   const pressed = useRef(false);
@@ -68,9 +67,8 @@ export function CornerControls({
   if (!history && !view && !stage && !lights && !daylight && !roomAware) return null;
   return (
     <div className={styles.corner} data-room-corner="">
-      {daylight && <RoomDaylight buttonClassName={cx(styles.capsule, styles.button, styles.solo)} />}
       {stage && (
-        <div className={cx(styles.capsule, styles.stages)} style={{ "--i": STAGE_ORDER.indexOf(stage.value) } as CSSProperties}
+        <div className={cx(styles.capsule, styles.stages)} data-own="" style={{ "--i": STAGE_ORDER.indexOf(stage.value) } as CSSProperties}
           onPointerDownCapture={() => {
             pressed.current = true;
           }}
@@ -93,42 +91,45 @@ export function CornerControls({
           />
         </div>
       )}
-      {lights && <RoomLights buttonClassName={cx(styles.capsule, styles.button, styles.solo)} />}
-      {view && !history && (
-        <div className={styles.capsule}>
-          <CameraButtons view={view} />
-        </div>
+      {lights && (
+        <span className={styles.group} data-own="">
+          <RoomLights buttonClassName={cx(styles.capsule, styles.button, styles.solo)} />
+        </span>
       )}
-      {history && (
+      {(history || view) && (
         <div className={styles.capsule}>
-          <IconButton
-            className={styles.button}
-            aria-disabled={!history.canUndo}
-            onClick={history.canUndo ? history.onUndo : undefined}
-            label={t("roomMap:toolbar.undo")}
-            title={`${t("roomMap:toolbar.undo")} (${mod}Z)`}
-            icon={<IconUndo />}
-          />
-          <IconButton
-            className={styles.button}
-            aria-disabled={!history.canRedo}
-            onClick={history.canRedo ? history.onRedo : undefined}
-            label={t("roomMap:toolbar.redo")}
-            title={`${t("roomMap:toolbar.redo")} (${mod}${shift}Z)`}
-            icon={<IconRedo />}
-          />
-          <span className={styles.rule} aria-hidden="true" />
-          {view && (
+          {history && (
             <>
-              <div className={styles.group}>
-                <CameraButtons view={view} />
-              </div>
-              <span className={styles.rule} aria-hidden="true" />
+              <IconButton
+                className={styles.button}
+                aria-disabled={!history.canUndo}
+                onClick={history.canUndo ? history.onUndo : undefined}
+                label={t("roomMap:toolbar.undo")}
+                title={`${t("roomMap:toolbar.undo")} (${mod}Z)`}
+                icon={<IconUndo />}
+                data-own=""
+              />
+              <IconButton
+                className={styles.button}
+                aria-disabled={!history.canRedo}
+                onClick={history.canRedo ? history.onRedo : undefined}
+                label={t("roomMap:toolbar.redo")}
+                title={`${t("roomMap:toolbar.redo")} (${mod}${shift}Z)`}
+                icon={<IconRedo />}
+                data-own=""
+              />
+              <span className={styles.rule} data-own="" aria-hidden="true" />
+              <span className={styles.group} data-own="">
+                <ShortcutsHelp buttonClassName={styles.button} from={view?.from} />
+              </span>
+              {view && <span className={styles.rule} data-own="" aria-hidden="true" />}
             </>
           )}
-          <ShortcutsHelp buttonClassName={styles.button} from={view?.from} />
+          {view && <CameraButtons view={view} />}
         </div>
       )}
+      {daylight === "full" && <NoDaylight className={cx(styles.capsule, styles.solo, styles.still)} />}
+      {daylight === true && <RoomDaylight buttonClassName={cx(styles.capsule, styles.button, styles.solo)} />}
       {roomAware && <RoomAwareIndicator variant="popover" status={roomAware} />}
     </div>
   );

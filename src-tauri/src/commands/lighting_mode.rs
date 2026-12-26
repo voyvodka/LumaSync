@@ -108,6 +108,8 @@ mod outputs_tests;
 #[cfg(test)]
 mod launch_picture_tests;
 #[cfg(test)]
+mod outside_tests;
+#[cfg(test)]
 mod scene_level_tests;
 #[cfg(test)]
 mod tray_launch_tests;

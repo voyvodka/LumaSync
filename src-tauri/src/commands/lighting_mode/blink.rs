@@ -202,6 +202,7 @@ fn start<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<u64, BlinkRefusal> 
                 UsbOutputPlan::Serial(_) => UNCOUNTED_LEDS,
             })
         }),
+        tape: None,
     };
     let refusal = match start_led_test_pattern_blocking(app, payload) {
         Ok(started) => match started.run_id {

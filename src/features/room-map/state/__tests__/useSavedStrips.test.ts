@@ -28,8 +28,19 @@ describe("useSavedStrips", () => {
     const first = result.current;
     listed(stripRow("stopped", { layout: LAYOUT, name: "Desk" }), stripRow("lit", { id: "w", brand: "wled", address: "10.0.0.9" }));
     expect(result.current).toBe(first);
+    listed(stripRow("lit", { layout: LAYOUT, tape: { leds: 90 } }));
+    expect(result.current?.[0]?.tape).toEqual({ leds: 90 });
     listed(stripRow("lit"));
     expect(result.current).toEqual([{ id: "strip-1", transport: { kind: "serial", portName: "COM3" } }]);
+  });
+
+  it("is the same array for a map opened again", () => {
+    const first = renderHook(useSavedStrips);
+    listed(stripRow("lit", { layout: LAYOUT }));
+    const strips = first.result.current;
+    first.unmount();
+    listed(stripRow("stopped", { layout: LAYOUT }));
+    expect(renderHook(useSavedStrips).result.current).toBe(strips);
   });
 
   it("draws the room without them when the lights cannot be read", () => {

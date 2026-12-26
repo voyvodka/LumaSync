@@ -20,6 +20,7 @@ use crate::commands::led_output::{
     FirmwareProfile, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
 };
 use crate::models::led_strips::{LedStrip, StripHardware, StripTransport};
+use crate::models::strip_tape::StripTape;
 
 #[derive(Default)]
 struct Recorder {
@@ -140,6 +141,7 @@ fn saved_strip(id: &str, port: &str, total: u16, order: Option<&str>) -> LedStri
             ..StripHardware::default()
         },
         layout: Some(serde_json::to_value(calibration(total)).unwrap()),
+        tape: None,
         color_correction: None,
     }
 }
@@ -676,6 +678,35 @@ fn a_test_pattern_on_the_mode_s_strip_keeps_the_strip_beside_it_warm() {
         owner.strips.held_ports(),
         vec!["COM-A".to_string(), "COM-B".to_string()]
     );
+    stop(&mut owner);
+}
+
+/// The draft moves while its test runs: the worker stays for a new colour, and is built anew for another tape.
+#[test]
+fn a_running_test_keeps_its_worker_only_on_the_same_tape() {
+    let _guard = worker_test_guard();
+    let (mut owner, recorder, _) = two_strips();
+    let mut test = |leds| {
+        let test = ApplyRequest {
+            test_pattern: Some(red_test_pattern()),
+            test_tape: Some(StripTape {
+                leds: Some(leds),
+                ..StripTape::default()
+            }),
+            ..on_two_strips(ambilight(30))
+        };
+        apply_mode_change(&mut owner, test).status.code
+    };
+    assert_eq!(test(80), "AMBILIGHT_MODE_STARTED");
+    assert_eq!(test(80), "AMBILIGHT_MODE_UPDATED");
+    recorder.clear();
+    assert_eq!(test(70), "AMBILIGHT_MODE_STARTED");
+    let last = recorder.to("COM-A").pop().expect("A written");
+    assert_eq!(last.len(), frame_len(70));
+    // The mode after it has the saved tape again, which is none.
+    assert_eq!(apply(&mut owner, ambilight(30)), "AMBILIGHT_MODE_STARTED");
+    let last = recorder.to("COM-A").pop().expect("A written");
+    assert_eq!(last.len(), frame_len(30));
     stop(&mut owner);
 }
 

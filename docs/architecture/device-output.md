@@ -69,7 +69,7 @@ link would lose more bytes to it. After a drained packet, as every Solid write i
 the end of the drain (`WriterPacing::after_drain`). At 115,200 frames always went back to back, and still do.
 
 **How a strip's frames go out is one value.** `StripWire` (`led_output/strip_wire.rs`) carries the
-firmware profile, the chip, the speed and the white tone from the saved strip, or from the mode, to the
+firmware profile, the chip, the speed, the white tone and the tape from the saved strip, or from the mode, to the
 encoder, the send budget and the port, so none of them can be asked with another strip's. Its speed is
 the effective one (`contracts-and-state.md`, "A strip's saved speed"). `LedOutputBridge::set_speed` tells
 the port before the first frame of every run, as its ports are opened, and before a Solid write. The serial writer keeps a speed for
@@ -167,10 +167,11 @@ its drag, a black frame and a release go to all strips of the run at once. One a
 took three settles under the runtime lock, and one that hung held the rest.
 
 - Every port that is open has its packet first, which waits for nobody. The others are opened beside each other,
-  each on a thread that only opens; the packet is queued once the port is there, so one that opens too late never
+  each on a thread that only opens (a port whose writer has failed since is closed first and counts among them); the packet is queued once the port is there, so one that opens too late never
   shows an old colour. Then there is one wait for all: until the last settle, the longest packet and
   `CONFIRM_SLACK`.
-- A write that fails at once is tried again over a port opened anew, as a dead session after a replug needs. One
+- A write that fails at once is tried again over a port opened anew, as a dead session after a replug needs. Its
+  packet is made anew too: one that went on to a strip's old end can have failed for its length alone. One
   that is only late is not: its packet may still go out, and to open the port would reset the board under it. A
   strip that was late is not waited for again until a write of its own is through (`Late::Still`). It still gets
   the newest packet, so it shows the right colour if it wakes up.
@@ -245,8 +246,8 @@ In a choice that names both kinds the cables stay, and of two devices the first.
 The window lets go of nothing by itself. It used to: after each connect every other local output was disconnected
 and a write put the new device on the strip that was on, so a second strip took the first one's row, layout and
 name, and a WLED device deleted the strips. A light is now added or given another device by its command alone
-(`contracts-and-state.md`, "A light is added from what was found"), every row stays, and the window says what was
-switched off beside it by comparing the list before and after (`useLightSwitches`).
+(`contracts-and-state.md`, "A light is added from what was found"), every row stays, and the window
+asks before a light that is added switches others off (`givesWay` in `features/setup/`).
 Letting go of a port (`disconnect_serial_with`) marks the entry first (so no mode applied meanwhile plans the port again),
 takes `usb` out of a running mode the way an unplug does (session only), paints the strip black if
 the mode was lighting it — stopping only stops writing, and a Solid colour would stay lit on a strip
@@ -409,9 +410,9 @@ advertise and naming a public address would have the app fetch from it unasked. 
 shared registry in `network/mdns.rs`, as the Hue browse does — a second mDNS daemon in the process
 makes one responder silently miss replies on macOS. `find_light_at` asks the one address
 typed, for a network that drops multicast. The search runs while the
-add page is open (`useLightSearch` asks for it every 20 s, and Rust ends it 30 s after the last time), so what
-turns up later joins the list and there is nothing to press. The page says in a word how it stands: nothing
-found, not possible here, or that it did not run, and only then Search again. A strip whose device does not
+list that adds a light is open (`useLightSearch` asks for it every 20 s, and Rust ends it 30 s after the last time), so what
+turns up later joins the list and there is nothing to press. The page says what to do when nothing is found,
+that no search is possible here, or that it did not run, and only then Search again. A strip whose device does not
 answer offers the address row on its own page, since a router can give it another one: after a try that failed,
 and while its probes stay unanswered, since a send over UDP never unbinds a device that moved.
 
@@ -440,16 +441,84 @@ stop after a start reported itself active. A stop with no test running used to r
 turn the lights off; it now answers and leaves the lights alone (`lighting-transaction.md`, "A test
 pattern is not the mode").
 
-**Nothing makes the frame length and the panel's length agree, so the sink says so once.** The
-frame is sized by the LED calibration and the panel by its own configuration, and the two are
-authored independently — newly easy to get wrong now that a WLED-only setup is reachable without a
-strip. Both failure directions are silent: DDP writes what it is given and the panel ignores
-anything past its end, so a too-long frame leaves the tail of the strip dark, while a short one
-leaves the remainder holding its last colour. `WledUdpSink` compares the two on the first frame of
-each session and logs `WLED_LENGTH_MISMATCH`. Once per `start()`, not per frame — at 20 Hz the
-per-frame version is 1 200 identical lines a minute, which is the same as not reporting it — and
-re-armed on `stop()`, because either side may change between sessions. A panel reporting `0` is
-reporting "unknown" and is not treated as a mismatch.
+**Every frame has the length of the strip.** A strip keeps what it was sent last, LED by LED, so with a layout
+shorter than the strip the LEDs past its end went on showing whatever had lit them: an older layout, the effect
+of a WLED device, a test. So the LEDs no light falls on are in every frame, black, the first one included. There
+is no frame of its own that paints them: the writer keeps only the newest packet, and one sent once can be
+replaced before it goes out.
+
+How long that is, `StripRun::of` (`models/strip_tape.rs`) decides for everything that is sent:
+
+| Count | Is | Used for |
+|---|---|---|
+| lit | what the layout uses, 1 without a layout | sampling, a Solid colour, the preview, the room |
+| said | the larger of lit and the `leds` of the strip's saved `tape` | the notice that a WLED device has another count |
+| length | the larger of said and what a WLED device counts | the frame (for WLED see below), its time on the wire, the beat and the rate of the capture |
+
+- *The black is added behind the last colour stage*, in the packet encoder and in `CorrectedWledSink`, so the
+  lit LEDs keep every byte they had and no stage before it knows of the rest. The buffers are the ones that are
+  kept from frame to frame.
+- *`StripWire` carries the tape*, as it does the speed and the white tone, so Ambilight, an effect, Solid and
+  its retune and resend, a test, Off, a release and a strip held dark all have it, on the mode's strip and on
+  those beside it, with no count of their own.
+- *A frame costs what it is long.* A strip of 180 LEDs with 104 in its layout runs at the pace of 180. Short
+  frames with a full one now and then would be faster, but many Adalight sketches read a fixed number of LEDs,
+  and a short frame could garble them.
+- *Without a tape* a strip on a port is as long as its layout, and what is sent to it is what always was. A WLED
+  device counts its own LEDs, so its frames go on to its end with nothing saved, while that costs no datagram.
+
+**What a WLED device keeps is less, so its end is not sent for ever.** WLED turns the whole device black as it
+goes over to realtime (`realtimeLock`), so an older layout or its own effect leaves nothing behind there. Old light
+past the layout can only come from within one session, when a mode, a test or a shorter layout follows another
+before the two seconds are over that WLED waits for the next frame. `CorrectedWledSink` therefore sends:
+
+- to the end of the *said* strip, always: one length for a strip the user has measured.
+- on to the device's end while the datagrams of that have room, 480 LEDs in each for DDP and 490 in the one DRGB
+  has. A longer frame would be two DNRGB datagrams in place of one DRGB, and a DDP device of 8,192 LEDs behind a
+  layout of 104 would take 18 in place of one, for every frame.
+- to the device's end whatever it costs with the first three frames of a run, or after the count of lit LEDs
+  changed, and with the frame that turns the strip dark. Three, since a datagram that is lost is not sent again.
+  A Solid that is held has had them, so a step of a colour drag, which is a sink of its own, goes no further than
+  one datagram.
+
+The DDP datagrams with nothing but black go first, so the push flag, which shows the frame, is on one that carries
+light: a lost tail costs the tail and not the picture.
+
+**A total that is lowered leaves no old light either: each port remembers how far it was lit** (`PortReach`,
+`led_output/serial.rs`). Nobody says that a strip got a shorter layout, so there is no tape that would cover the
+rest.
+
+- Every packet given to a port's writer raises its reach to the length of the strip it is for. A run whose strip
+  is shorter pads each frame up to the reach until the writer has *written* three such frames; then the reach is
+  the new length and the frames are short again. Three, since a frame can be garbled on the wire and the link says
+  nothing of it. It is no more than that, so a total that was typed as 1000 by mistake does not slow the strip
+  down for the session.
+- *A padded frame that fails to be written takes the reach down to the strip's length at once.* A port whose
+  write takes no 4096 LEDs in time took none of the frames after that number was corrected either, since they
+  were as long, and the strip stayed dark until the app was started again. The price is old light that may stay
+  past the end where the failure had another cause.
+- *Given, not written*, raises it: an Off can come while the long frame before it is still on its way. And a
+  frame that is written lowers it no further than what the one waiting behind it needs.
+- *Nothing waits for it,* and a write that fails is the failure it always was. The start queues its first frame
+  and goes on, also on a port that settles; the frame that replaces it is as long. A write that is waited for,
+  a Solid colour or a black frame, is one of the three like any other.
+- It is kept beside the port's speed and not with its writer, so a port that is closed and opened again keeps
+  it. The frame path reads it with one atomic load.
+- It is not kept across a start of the app. A quit after an Off leaves nothing lit. A quit while a mode runs, like
+  a crash, leaves the strip as it was and forgets the reach: where the layout is shortened before anything is
+  shown again, the old light can stay past its end until the strip loses power.
+
+**Nothing makes the layout and the panel's length agree, so the sink says so once.** The layout comes from LED
+Setup and the panel has its own configuration, and the two are authored independently — newly easy to get wrong
+now that a WLED-only setup is reachable without a strip. Both failure directions are silent: DDP writes what it
+is given and the panel ignores anything past its end, so a layout that is too long never lights its tail, while
+one that is too short leaves the rest of the strip dark. What is compared is the count *said* above and not the
+frame, which can go on past it in black: a user who has said that the strip is longer than its layout is
+told nothing, and one whose layout is simply too short is. The same comparison gives the window its notice
+(`wled_frame_advisory`). `WledUdpSink` compares the two on the first frame of each session and logs
+`WLED_LENGTH_MISMATCH`. Once per `start()`, not per frame — at 20 Hz the per-frame version is 1 200 identical
+lines a minute, which is the same as not reporting it — and re-armed on `stop()`, because either side may change
+between sessions. A panel reporting `0` is reporting "unknown" and is not treated as a mismatch.
 
 **Opening a port needs a 2 s settle delay before the handshake.** `BOOTLOADER_SETTLE_DELAY_MS` in
 `commands/device_connection.rs`. Opening the port asserts DTR, which triggers the AVR auto-reset on

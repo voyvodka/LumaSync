@@ -206,7 +206,7 @@ function RoomRow({
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  const { editing, open, buttonRef, field } = useNameDraft(room.typed ?? "", onRename);
+  const { editing, open, buttonRef, field } = useNameDraft(room.typed ?? "", ROOM_NAME_MAX, onRename);
   const [armed, setArmed] = useState(false);
   const hintId = useId();
 
@@ -226,7 +226,6 @@ function RoomRow({
           {...field}
           className={styles.input}
           placeholder={room.name}
-          maxLength={ROOM_NAME_MAX * 2}
           aria-label={t("roomMap:rooms.rename", { name: room.name })}
           aria-describedby={hintId}
           data-testid={`room-name-input-${room.id}`}

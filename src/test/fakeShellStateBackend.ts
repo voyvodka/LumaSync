@@ -13,6 +13,8 @@ import {
   type ShellStateWriteResult,
 } from "@/shared/contracts/shell";
 
+import { asRustReads } from "./illFormedText";
+
 /** `KEYS_OF_RUST` in `commands/shell_state.rs`. */
 const KEYS_OF_RUST = ["lights", "lightsUnread"];
 
@@ -117,9 +119,9 @@ export function createFakeShellStateBackend(initial: StateObject | null = null):
           }));
         case SHELL_COMMANDS.PATCH_SHELL_STATE:
           // JSON, as `invoke` sends it: an `undefined` value never arrives.
-          return settle().then(() => patch(JSON.parse(JSON.stringify(payload.patch))));
+          return settle().then(() => patch(asRustReads(payload.patch!)));
         case SHELL_COMMANDS.REPLACE_SHELL_STATE:
-          return settle().then(() => replace(JSON.parse(JSON.stringify(payload.request))));
+          return settle().then(() => replace(asRustReads(payload.request!)));
         default:
           return undefined;
       }

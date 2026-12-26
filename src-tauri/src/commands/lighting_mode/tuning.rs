@@ -356,6 +356,13 @@ pub(crate) struct RunLook<'a> {
     pub(crate) begins: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct LentBrightness {
+    before: Option<f32>,
+    /// The ticket of the request that asked for the other one.
+    ticket: u64,
+}
+
 #[derive(Default)]
 struct TuningInner {
     stored: StoredTuning,
@@ -370,6 +377,8 @@ struct TuningInner {
     owed_solid: Option<SolidColorPayload>,
     /// How many corrections were retuned, so a save knows whether one came after it began.
     corrections: u64,
+    /// The user's brightness under the one a program outside asked for, until its mode runs.
+    lent: Option<LentBrightness>,
 }
 
 /// `turn` orders retunes against each other and against a transaction's
@@ -412,6 +421,27 @@ impl TuningCell {
         }
         let brightness = saved().unwrap_or(1.0);
         self.lock().stored.brightness.get_or_insert(brightness);
+    }
+
+    /// The request that holds `ticket` brings a brightness of its own, for a mode that can still be refused.
+    pub(crate) fn lend_brightness(&self, ticket: u64) {
+        let mut inner = self.lock();
+        let before = inner.stored.brightness;
+        inner.lent = Some(LentBrightness { before, ticket });
+    }
+
+    /// The turn that holds `ticket` ran the mode: its brightness is the user's from here on.
+    pub(crate) fn keep_lent_brightness(&self, ticket: u64) {
+        self.lock().lent.take_if(|lent| lent.ticket <= ticket);
+    }
+
+    /// The mode did not run in the turn that holds `ticket`. Nothing to do where the brightness was moved since.
+    pub(crate) fn return_lent_brightness(&self, ticket: u64) {
+        let mut inner = self.lock();
+        if let Some(lent) = inner.lent.take_if(|lent| lent.ticket <= ticket) {
+            inner.stored.brightness = lent.before;
+            inner.stored.generation += 1;
+        }
     }
 
     /// A refused choice leaves the mode before it running, at the level that one had.
@@ -790,9 +820,11 @@ impl TuningCell {
                     (None, Some(brightness)) if inner.stored.level.is_some() => {
                         inner.stored.level = Some(brightness);
                     }
-                    (None, brightness) => {
-                        inner.stored.brightness = brightness.or(inner.stored.brightness);
+                    (None, Some(brightness)) => {
+                        inner.stored.brightness = Some(brightness);
+                        inner.lent = None;
                     }
+                    (None, None) => {}
                 }
                 tuning.stamp_brightness(inner.stored.run_brightness());
             }

@@ -43,14 +43,13 @@ describe("turnGroup", () => {
     });
   });
 
-  // It has no stored direction.
-  it("takes the screen round and leaves it facing as it does", () => {
+  it("takes the screen round with the way it faces", () => {
     const tv = { x: 2.4, y: 2.05, width: 0.6, height: 0.06 };
     const next = turn(room({ furniture: [desk], tvAnchor: tv }), ids("desk"), 90, [TV_ANCHOR_OBJECT_ID]);
     // 27 cm behind the desk's middle, so beside it once turned; what rides along does not move the middle.
     expect(middle(next.tvAnchor!)).toEqual({ x: expect.closeTo(2.97, 3), y: expect.closeTo(2.35, 3) });
     expect(next.tvAnchor).toMatchObject({ width: 0.6, height: 0.06 });
-    expect(next.tvAnchor).not.toHaveProperty("rotation");
+    expect(next.tvAnchor!.rotation).toBe(270);
     expect(middle(next.furniture[0]!)).toEqual({ x: expect.closeTo(2.7, 3), y: expect.closeTo(2.35, 3) });
   });
 

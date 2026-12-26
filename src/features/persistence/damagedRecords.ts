@@ -15,13 +15,14 @@ export function dropDamagedRecords(state: ShellState): ShellState {
   const damaged: string[] = [];
   const next: Json = { ...state };
 
-  for (const key of ["roomMap", "lightingMode", "roomLayouts"]) {
+  for (const key of ["roomMap", "lightingMode", "roomLayouts", "roomCopies"]) {
     if (next[key] == null || isRecord(next[key])) continue;
     damaged.push(key);
     delete next[key];
   }
   if (isRecord(next.roomMap)) next.roomMap = repairRoom(next.roomMap, "roomMap", damaged);
   if (isRecord(next.roomLayouts)) next.roomLayouts = repairLayouts(next.roomLayouts, damaged);
+  if (isRecord(next.roomCopies)) next.roomCopies = repairCopies(next.roomCopies, damaged);
 
   if (damaged.length === 0) return state;
   console.warn(`[LumaSync] migration: dropped or repaired damaged records in ${damaged.join(", ")}; the rest is kept`);
@@ -36,7 +37,8 @@ function records(value: unknown, at: string, damaged: string[]): Json[] {
   return kept;
 }
 
-function repairRoom(room: Json, at: string, damaged: string[]): Json {
+/** The room with its damaged records out, each named under `at` in `damaged`. */
+export function repairRoom(room: Json, at: string, damaged: string[]): Json {
   const next = { ...room };
   for (const key of ROOM_LISTS) {
     if (next[key] != null) next[key] = records(next[key], `${at}.${key}`, damaged);
@@ -64,4 +66,19 @@ function repairLayouts(layouts: Json, damaged: string[]): Json {
     return rest;
   });
   return { ...layouts, rooms };
+}
+
+/** A copy whose room is no room says nothing, and one that holds another keeps its own. */
+function repairCopies(copies: Json, damaged: string[]): Json {
+  const repair = (value: unknown, at: string) =>
+    (value == null ? [] : records(value, at, damaged)).flatMap((copy) => {
+      if (isRecord(copy.config)) return [{ ...copy, config: repairRoom(copy.config, `${at}.config`, damaged) }];
+      damaged.push(`${at}.config`);
+      return [];
+    });
+  const removed = repair(copies.removed, "roomCopies.removed").map(({ before, ...room }: Json) => {
+    const [own] = before == null ? [] : repair([before], "roomCopies.removed.before");
+    return own ? { ...room, before: own } : room;
+  });
+  return { ...copies, changed: repair(copies.changed, "roomCopies.changed"), removed };
 }

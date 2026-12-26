@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { carryGroup } from "@/features/room-map/model/groupMove";
 import { landCarried } from "@/features/room-map/model/carryLanding";
+import { inLamps } from "@/features/room-map/model/hueLamps";
 import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
 import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
@@ -50,7 +51,12 @@ vi.mock("three", async (importOriginal) => {
     setSize = vi.fn<() => void>();
     getContext = vi.fn<() => unknown>(() => gl.context);
     // Resolved by a timer, as a real compile is, so an unmount can land before it.
-    compileAsync = vi.fn<() => Promise<void>>(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    /** The programs of the first room; a later one is drawn with the same and waits for none. */
+    made = false;
+    compileAsync = vi.fn<() => Promise<void>>(async () => {
+      if (!this.made) await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      this.made = true;
+    });
     constructor() {
       if (gl.throwOnCreate) throw new Error("no WebGL context");
       gl.renderers.push(this);
@@ -86,16 +92,14 @@ const builds = vi.hoisted(() => ({
 }));
 vi.mock("../roomScene", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../roomScene")>();
-  return {
-    ...actual,
-    buildRoomScene: (...args: Parameters<typeof actual.buildRoomScene>) => {
-      builds.count++;
-      builds.last = args[0];
-      if (builds.throwNext) {
-        builds.throwNext = false;
-        throw new Error("build failed");
-      }
-      const built = actual.buildRoomScene(...args);
+  const asked = (config: unknown) => {
+    builds.count++;
+    builds.last = config;
+    if (!builds.throwNext) return;
+    builds.throwNext = false;
+    throw new Error("build failed");
+  };
+  const watched = (built: ReturnType<typeof actual.buildRoomScene>) => {
       builds.scene = built.scene;
       const setMood = built.setMood.bind(built);
       built.setMood = (...mood: Parameters<typeof built.setMood>) => {
@@ -108,6 +112,16 @@ vi.mock("../roomScene", async (importOriginal) => {
         return setLive(colours, share, gain);
       };
       return built;
+  };
+  return {
+    ...actual,
+    buildRoomScene: (...args: Parameters<typeof actual.buildRoomScene>) => {
+      asked(args[0]);
+      return watched(actual.buildRoomScene(...args));
+    },
+    roomSteps: function* (...args: Parameters<typeof actual.roomSteps>) {
+      asked(args[0]);
+      return watched(yield* actual.roomSteps(...args));
     },
   };
 });
@@ -125,6 +139,11 @@ vi.mock("../scene/bloom", () => ({
   }),
 }));
 
+const looks = vi.hoisted(() => ({ read: 0 }));
+vi.mock("../scene/lookRoom", async (importOriginal) => {
+  looks.read++;
+  return importOriginal<typeof import("../scene/lookRoom")>();
+});
 const accents = vi.hoisted(() => ({ read: 0 }));
 vi.mock("../scene/accents", async (importOriginal) => {
   accents.read++;
@@ -266,6 +285,34 @@ describe("RoomView3D", () => {
     expect(renderer?.forceContextLoss).toHaveBeenCalledTimes(1);
   });
 
+  // Built in one go, a large room held the whole page: a press on another one waited for it.
+  it("builds a room in slices, and lets go of it when the page is left meanwhile", async () => {
+    // Between two slices the page's turn comes by this test's clock.
+    vi.stubGlobal("scheduler", { postTask: async (run: () => void) => void setTimeout(run) });
+    const clock = performance.now.bind(performance);
+    let late = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock() + (late += 5));
+    builds.scene = null;
+    const onFail = vi.fn<(error: unknown) => void>();
+    const { unmount } = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} />);
+    expect(builds.scene).toBeNull();
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(builds.scene).toBeNull();
+    expect(gl.renderers[0]!.forceContextLoss).toHaveBeenCalledOnce();
+
+    const again = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(builds.scene).not.toBeNull();
+    expect(onFail).not.toHaveBeenCalled();
+    again.unmount();
+    vi.unstubAllGlobals();
+  });
+
   it("keeps its renderer when the room map changes", () => {
     const onFail = vi.fn<(error: unknown) => void>();
     const { rerender, unmount } = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} />);
@@ -317,6 +364,88 @@ describe("RoomView3D", () => {
       rerender(view(room(1.4, 2.4)));
       expect(builds.count).toBe(2);
       unmount();
+    });
+
+    // Each step built the room again: a few pictures a second, and the wall item stood still between them.
+    it("draws a window resized step by step in place, and builds the latest room once the steps rest", async () => {
+      const pane = { id: "w", kind: "window" as const, x: 0, y: 2, width: 1, sillMeters: 0.9, heightMeters: 0.8 };
+      const { rerender, unmount, view } = await open();
+      const base = room(1);
+      const at = (width: number, over: Partial<RoomMapConfig> = {}): RoomMapConfig => ({ ...base, structures: [{ ...pane, width }], ...over });
+      rerender(view(at(1)));
+      await rest();
+      builds.count = 0;
+      const scene = builds.scene!;
+      const drawn = scene.children.length;
+      for (let i = 1; i <= 8; i++) rerender(view(at(1 + i * 0.05)));
+      expect(builds.count).toBe(0);
+      expect(scene.children).toHaveLength(drawn + 1);
+      await rest();
+      expect(builds.count).toBe(1);
+      expect((builds.last as RoomMapConfig).structures).toEqual([{ ...pane, width: expect.closeTo(1.4) }]);
+      // A piece slid while one is drawn anew is no nudge of the room as it was built.
+      await rest();
+      rerender(view(at(1.5)));
+      rerender(view(at(1.5, { furniture: [{ ...sofa, x: 1.2 }] })));
+      expect(builds.count).toBe(2);
+      expect(builds.last).toMatchObject({ furniture: [{ x: 1.2 }], structures: [{ width: 1.5 }] });
+      unmount();
+    });
+
+    it("builds nothing for the same room read again, nor for a template given up before it was on show", async () => {
+      const dropRef: { current: RoomDropTarget | null } = { current: null };
+      const { rerender, unmount, view } = await open({ dropRef });
+      rerender(view({ ...(JSON.parse(JSON.stringify(room(1))) as RoomMapConfig), footprint: undefined }));
+      expect(builds.count).toBe(0);
+      const scene = builds.scene!;
+      expect(dropRef.current!.giveUp()).toBe(false);
+      const clock = performance.now.bind(performance);
+      let late = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => clock() + (late += 5));
+      rerender(view({ ...room(1), furniture: [] }, { morphKey: 1 }));
+      expect(builds.scene).toBe(scene);
+      expect(dropRef.current!.giveUp()).toBe(true);
+      rerender(view(room(1), { morphKey: 1 }));
+      await rest();
+      expect(builds.scene).toBe(scene);
+      expect(builds.count).toBe(1);
+      unmount();
+    });
+
+    // Its middle stays, and that is all the room shows of it to a reader.
+    it("builds again for a lamp turned on its spot", async () => {
+      const { rerender, unmount, view } = await open();
+      const lamp = (along: readonly (readonly [number, number])[]) =>
+        inLamps({ ...room(1), hueChannels: along.map(([x, y], i) => ({ channelIndex: i, channelId: i, lightKey: `tube:${i}`, x, y, z: 0, fixture: "tube" as const })) });
+      rerender(view(lamp([[0, 0.2], [0, -0.2]])));
+      await rest();
+      builds.count = 0;
+      rerender(view(lamp([[0, 0.2], [0, -0.2]])));
+      await rest();
+      expect(builds.count).toBe(0);
+      rerender(view(lamp([[-0.2, 0], [0.2, 0]])));
+      await rest();
+      expect(builds.count).toBe(1);
+      unmount();
+    });
+
+    it("keeps the picture as it is until the programs a changed room needs are made", async () => {
+      const rect = sized();
+      const { rerender, unmount, view } = await open();
+      const renderer = gl.renderers[0]! as (typeof gl.renderers)[number] & { made: boolean };
+      renderer.made = false;
+      renderer.render.mockClear();
+      rerender(view(room(1, 2.4)));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(40);
+      });
+      expect(renderer.render).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(40);
+      });
+      expect(renderer.render).toHaveBeenCalled();
+      unmount();
+      rect.mockRestore();
     });
 
     it("frees the room it replaced only once the new one is drawn", async () => {
@@ -582,6 +711,48 @@ describe("RoomView3D", () => {
       expect(builds.last).toBe(plain);
       await settle();
       expect(builds.last).toBe(framed);
+    });
+
+    it("are read for a lamp that is drawn apart, picked or said by the bridge, before the room is built with it", async () => {
+      const lit = { ...plain, hueChannels: [{ channelIndex: 0, x: 0, y: 0, z: 0 }] };
+      const [bulb, panel] = [new Map(), new Map([[0, "ceilingPanel" as const]])];
+      builds.count = 0;
+      const { rerender, unmount } = render(<RoomView3D config={lit} lampFamilies={bulb} label="Room" onFail={() => {}} />);
+      await settle();
+      expect([looks.read, builds.count]).toEqual([0, 1]);
+      rerender(<RoomView3D config={lit} lampFamilies={panel} label="Room" onFail={() => {}} />);
+      expect(builds.count).toBe(1);
+      await settle();
+      expect([looks.read, builds.count]).toEqual([1, 2]);
+      unmount();
+      __closeParkedRoomViewForTests();
+
+      builds.count = 0;
+      const picked = { ...lit, hueChannels: [{ ...lit.hueChannels[0]!, fixture: "hexPanels" as const }] };
+      render(<RoomView3D config={picked} label="Room" onFail={() => {}} />);
+      expect(builds.count).toBe(0);
+      await settle();
+      expect([builds.count, builds.last]).toEqual([1, picked]);
+    });
+
+    // Drawn anew in place it had its new colour at once, and the room built after it nothing to bring it over from.
+    it("leave a picture its colour until the room is built that brings the new one in", async () => {
+      const frame = { id: "p", kind: "picture" as const, x: 2, y: 0, width: 1, heightMeters: 0.6, bottomMeters: 1.2 };
+      const families = new Map();
+      const view = (over: { tone?: "white"; width?: number }) => (
+        <RoomView3D config={{ ...plain, structures: [{ ...frame, ...over }] }} lampFamilies={families} label="Room" onFail={() => {}} />
+      );
+      const { rerender, unmount } = render(view({}));
+      await settle();
+      const scene = builds.scene!;
+      const drawn = scene.children.length;
+      rerender(view({ tone: "white" }));
+      expect(scene.children).toHaveLength(drawn);
+      await settle();
+      expect(builds.scene).not.toBe(scene);
+      rerender(view({ tone: "white", width: 1.1 }));
+      expect(builds.scene!.children).toHaveLength(drawn + 1);
+      unmount();
     });
   });
 
@@ -1015,7 +1186,10 @@ describe("RoomView3D", () => {
   describe("what stands beside the selection", () => {
     const config = {
       ...DEFAULT_ROOM_MAP,
-      furniture: [{ id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 }],
+      furniture: [
+        { id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 },
+        { id: "second", type: "other" as const, variant: "monitor" as const, x: 3, y: 1, width: 0.6, height: 0.2 },
+      ],
       hueChannels: [{ channelIndex: 0, x: 0.8, y: 0.8, z: 0, zOrigin: "bridge" as const }],
     };
     const settle = () =>
@@ -1037,6 +1211,10 @@ describe("RoomView3D", () => {
       await settle();
       expect(onSpot).toHaveBeenCalledTimes(told);
       expect(gl.renderers[0]!.render).toHaveBeenCalledTimes(drawn);
+
+      rerender(view("furniture-second"));
+      await settle();
+      expect(onSpot.mock.lastCall?.[0]).toMatchObject({ id: "furniture-second" });
 
       rerender(view("furniture-sofa"));
       await settle();

@@ -8,6 +8,7 @@ import { useSideScroll } from "@/shared/lib/useSideScroll";
 
 import { hueChannelDotText, hueChannelName } from "../../model/hueChannelLabel";
 import { metresToHue } from "../../model/hueChannelPosition";
+import { cubesOf, isPartlyIn } from "../../model/hueLamps";
 import { getZoneColor } from "../../model/zoneColor";
 import { bottomKeptCenterZ, maxZoneEdgeAt, withCubeEdge, zoneBase, zoneEdge } from "../../model/zoneCube";
 import { zoneEdgeBounds } from "../../model/zoneRect";
@@ -70,7 +71,7 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
     mark: <Disc fill={colour} />,
     name: zone.name || t("roomMap:hueZones.defaultName", { N: String(zoneIndex + 1) }),
     onRename: (name) => actions.onRenameHueZone(zone.id, name),
-    status: { text: t("roomMap:view.lightCount", { count: channels.filter((ch) => ch.zoneId === zone.id).length }) },
+    status: { text: t("roomMap:view.lightCount", { count: channels.filter((ch) => cubesOf(ch).includes(zone.id)).length }) },
     quick: [
       {
         key: "lights",
@@ -114,40 +115,19 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
         },
       },
     ],
-    // In 3D the cube itself is raised; seen from straight above it has only this.
     stick: {
       key: "base",
       label: t("roomMap:inspector.zoneHeightLabel"),
       kind: "height",
-      span: 2,
-      rank: 3,
       value: base,
       min: 0,
       max: highest,
       disabled: !sized || highest <= 0,
-      onChange: (metres) => step(raisedTo(metres), true),
+      onChange: (metres, { typed }) => step(raisedTo(metres), !typed),
       onRelease: drag.release,
       onCancel: drag.cancel,
     },
-    more: [
-      {
-        key: "base",
-        label: t("roomMap:inspector.zoneHeightLabel"),
-        kind: "number",
-        span: 2,
-        rank: 3,
-        unit: "m",
-        min: 0,
-        max: highest,
-        value: base,
-        disabled: !sized,
-        testId: "hue-zone-height-input",
-        onScrubEnd: drag.release,
-        onCommit: (metres, held) => {
-          if (metres !== undefined) step(raisedTo(metres), held);
-        },
-      },
-    ],
+    more: [],
     verbs: [deleteVerb(t, () => actions.onDeleteHueZone(zone.id))],
     moreVerbs: [],
   });
@@ -175,19 +155,21 @@ function ZoneLights({
   return (
     <div ref={listRef} className={styles.chips} data-more={more} role="group" aria-label={t("roomMap:inspector.hueLightCountLabel")}>
       {channels.map((ch) => {
-        const member = ch.zoneId === zone.id;
-        const elsewhereIndex = !member && ch.zoneId ? zones.findIndex((z) => z.id === ch.zoneId) : -1;
+        const cubes = cubesOf(ch);
+        const member = cubes.includes(zone.id);
+        const partly = isPartlyIn(ch, zone.id);
+        const elsewhereIndex = member ? -1 : zones.findIndex((z) => cubes.includes(z.id));
         const elsewhere = elsewhereIndex >= 0 ? zones[elsewhereIndex] : undefined;
         const name = hueChannelName(ch, t);
         return (
           <button
             key={ch.channelIndex}
             type="button"
-            className={cx(styles.chip, member && styles.member)}
+            className={cx(styles.chip, member && styles.member, partly && styles.partly)}
             style={member ? ({ "--ring": colour } as CSSProperties) : undefined}
             aria-label={name}
-            aria-pressed={member}
-            title={elsewhere ? `${name} · ${t("roomMap:inspector.zoneChipElsewhere", { zone: elsewhere.name })}` : name}
+            aria-pressed={partly ? "mixed" : member}
+            title={elsewhere ? `${name} · ${t("roomMap:inspector.zoneChipElsewhere", { zone: elsewhere.name })}` : partly ? `${name} · ${t("roomMap:inspector.zonePartly", { zone: zone.name })}` : name}
             // A locked light keeps its place; a light joining a zone keeps it too, held to the zone.
             disabled={!!ch.locked}
             data-testid={`hue-zone-chip-${ch.channelIndex}`}

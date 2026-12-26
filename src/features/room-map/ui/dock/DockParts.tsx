@@ -1,9 +1,12 @@
 import { type ReactNode, type Ref, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
+import { withoutHalves } from "@/shared/lib/wholeText";
 import { Callout, type CalloutAction, type CalloutTone } from "@/shared/ui/Callout/Callout";
 
 import { leaveField } from "../leaveField";
+import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import styles from "./DockParts.module.css";
 
 /** A name that reads as text at rest and edits in place: Enter or leaving keeps it, Esc puts it
@@ -56,7 +59,7 @@ export function NameField({
       }}
       onChange={(e) => {
         setEditing(true);
-        setDraft(e.target.value);
+        setDraft(withoutHalves(e.target.value));
       }}
       onBlur={commit}
       onKeyDown={(e) => {
@@ -109,5 +112,20 @@ export function Note({
         {children}
       </Callout>
     </span>
+  );
+}
+
+/** What a field does, behind an ⓘ beside its name; `id` is where the field finds it to be described by. */
+export function Tip({ about, id, children }: { about: string; id?: string; children: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <InfoTip label={t("common:hintFor", { label: about })}>{children}</InfoTip>
+      {id && (
+        <span id={id} hidden>
+          {children}
+        </span>
+      )}
+    </>
   );
 }

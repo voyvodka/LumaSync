@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { DESK_MIN, LEGS_LEAST } from "@/features/room-view/model/deskPlan";
-import { autoVariant, classifyFurniture, furnitureColours, modelTop } from "@/features/room-view/model/furnitureModel";
+import { autoVariant, classifyFurniture, furnitureColours, modelTop, ownLegs, ownLook } from "@/features/room-view/model/furnitureModel";
 import {
   DESK_LEG_TONES,
   DESK_LEGS,
@@ -12,6 +12,7 @@ import {
   type FurniturePlacement,
   type FurnitureType,
   type FurnitureVariant,
+  MAX_FURNITURE_TOP_METRES,
   resolveDeskStyle,
   resolveFurnitureTone,
   resolveFurnitureTop,
@@ -25,20 +26,16 @@ import { isExtra, remodelFurniture, retypeFurniture } from "../../model/furnitur
 import { furnitureName, furnitureOwnName } from "../../model/furnitureName";
 import { furnitureObjectId } from "../../model/objectId";
 import { furnitureTile } from "../../model/paletteTiles";
+import { LEAST_TYPED_M, LIFT_TOP_M } from "../../model/pieceSizing";
 import { outsideOutline } from "../../model/roomFootprint";
 import type { CardRender, Field } from "../dock/card";
-import { deleteVerb, duplicateVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
+import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
 import type { CardSource } from "../dock/DockCard";
 import { TonePicker } from "../dock/DockSwatches";
 import { FurnitureGlyph } from "./FurnitureGlyph";
 import { useDeskFields } from "./useDeskFields";
 
 const AUTO = "auto";
-const MAX_TOP_METRES = 3;
-/** What a frame that lifts reaches. */
-const LIFT_METRES = [0.6, 1.3] as const;
-const MIN_SIDE_METRES = 0.1;
-const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
 const TYPES = Object.values(FURNITURE_TYPES);
 
 function TypeMark({ type }: { type: FurnitureType }) {
@@ -84,7 +81,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       ? { text: t("roomMap:inspector.deskTooSmall"), note: t("roomMap:inspector.deskNeedsSize", { width: formatNumber(least[0], 2), depth: formatNumber(least[1], 2) }) }
       : null;
   // One an older build made too small for its shape is a straight one, and is typed as that.
-  const [leastWidth, leastDepth] = desk?.look ? DESK_MIN[desk.look.shape] : [MIN_SIDE_METRES, MIN_SIDE_METRES];
+  const [leastWidth, leastDepth] = desk?.look ? DESK_MIN[desk.look.shape] : [LEAST_TYPED_M, LEAST_TYPED_M];
   const side = (key: "width" | "height", label: string): Field => ({
     key,
     label,
@@ -133,8 +130,8 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             span: 2,
             rank: lifts ? 1 : 3,
             unit: "m",
-            min: lifts ? LIFT_METRES[0] : MIN_SIDE_METRES,
-            max: lifts ? LIFT_METRES[1] : MAX_TOP_METRES,
+            min: lifts ? LIFT_TOP_M[0] : LEAST_TYPED_M,
+            max: lifts ? LIFT_TOP_M[1] : MAX_FURNITURE_TOP_METRES,
             optional: true,
             value: resolveFurnitureTop(item),
             placeholder: formatNumber(modelTop(model), 2),
@@ -143,22 +140,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
           },
         ];
   const depthField = side("height", t("roomMap:inspector.depthLabel"));
-  const angleField: Field = {
-    key: "angle",
-    label: t("roomMap:inspector.furnitureRotationLabel"),
-    kind: "number",
-    span: 2,
-    rank: 1,
-    unit: "°",
-    decimals: 0,
-    step: 1,
-    min: 0,
-    max: 359,
-    normalize: wrapDegrees,
-    value: item.rotation ?? 0,
-    disabled: locked,
-    onCommit: (rotation, held) => update({ rotation }, held),
-  };
+  const angle = angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held));
 
   return children({
     id,
@@ -191,6 +173,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
           <TonePicker
             value={resolveFurnitureTone(item)}
             tones={spec.tones}
+            own={ownLook(item, drawn)}
             disabled={locked}
             onChange={(tone) => update({ tone })}
             name={desk ? t("roomMap:inspector.deskTopTone") : undefined}
@@ -200,6 +183,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
                     name: t("roomMap:inspector.deskLegsLabel"),
                     value: style?.legTone,
                     tones: DESK_LEG_TONES,
+                    own: ownLegs(desk.look?.legs ?? DESK_LEGS.FRAME, furnitureColours(item, desk).wood),
                     onChange: (tone) => update({ variant: FURNITURE_VARIANTS.DESK, deskLegTone: tone as DeskLegTone | undefined }),
                   }
                 : undefined
@@ -209,12 +193,12 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       },
       side("width", t("roomMap:inspector.widthLabel")),
       ...(lifts ? [] : [depthField]),
-      ...(desk ? [] : [angleField]),
+      ...(desk ? [] : [angle]),
     ],
     more: [
       // First, so that it follows the width where that is here too.
       ...(lifts ? [depthField] : []),
-      ...(desk ? [angleField, ...modelFields] : []),
+      ...(desk ? [angle, ...modelFields] : []),
       ...(lifts ? [] : topFields),
       {
         key: "type",

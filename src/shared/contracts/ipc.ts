@@ -79,6 +79,7 @@ import type {
   LIGHTING_RUNTIME_COMMANDS,
   LightingRuntimeSnapshot,
   LightingTuning,
+  OutsideRequest,
   RetuneLightingResult,
 } from "./lightingRuntime";
 import type {
@@ -183,7 +184,7 @@ export interface CommandMap {
   update_display_overlay_preview: Command<{ preview: OverlayPreviewPayload }, DisplayOverlayCommandResult>;
 
   // --- hue: onboarding ----------------------------------------------------
-  discover_hue_bridges: NoArgs<HueDiscoveryResponse>;
+  discover_hue_bridges: Command<{ localOnly?: boolean }, HueDiscoveryResponse>;
   verify_hue_bridge_ip: Command<{ bridgeIp: string }, HueVerifyBridgeIpResponse>;
   pair_hue_bridge: Command<{ bridgeIp: string }, HuePairBridgeResponse>;
   validate_hue_credentials: Command<
@@ -246,6 +247,7 @@ export interface CommandMap {
 
   // --- lighting transaction -----------------------------------------------
   apply_outputs: Command<{ request: ApplyOutputsRequest }, ApplyOutputsResult>;
+  set_lights_from_outside: Command<{ request: OutsideRequest }, ApplyOutputsResult>;
   retune_lighting: Command<{ tuning: LightingTuning }, RetuneLightingResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 

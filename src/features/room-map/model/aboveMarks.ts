@@ -1,6 +1,7 @@
 // What is drawn over the room seen from straight above, and what a press on it is on. A light is a dot from
 // up there, a strip a centimetre wide, a picture its frame's edge: each is marked, and picked by its mark.
 import type { FurnitureModel } from "@/features/room-view/model/furnitureModel";
+import { facingOf } from "@/features/room-view/model/screenFrame";
 import type { Aimed } from "@/features/room-view/ui/aboveView";
 import { type RoomCorner, type RoomMapConfig, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
 
@@ -8,6 +9,7 @@ import { backlightOf } from "./backlight";
 import { listDecorLights } from "./decorLight";
 import { hueChannelDotText } from "./hueChannelLabel";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { cubesOf, runOf, segmentSpots } from "./hueLamps";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 import { anchorWallItem, type WallAnchor } from "./roomStructures";
 import { fanOutStacked } from "./stackFan";
@@ -24,7 +26,10 @@ export interface LightMark {
   number: string | null;
   /** Hangs over the room: a ring round it, by which it is picked where it has no number. */
   overhead: boolean;
-  zoneId: string | null;
+  /** The cubes some or all of it is in. */
+  zoneIds: readonly string[];
+  /** Where the zones of its lamp stand, first to last; absent for one that stands on a spot. */
+  run?: RoomCorner[];
 }
 
 export interface StripMark {
@@ -66,8 +71,15 @@ export interface AboveMarks {
   windows: WallMark[];
   doors: WallMark[];
   under: UnderMark[];
-  /** The screen's middle where the room draws it, and how wide it is. */
-  screen: { x: number; y: number; width: number } | null;
+  /** The screen's middle where the room draws it, how wide it is and how far it is turned from facing the room. */
+  screen: { x: number; y: number; width: number; turn?: number } | null;
+}
+
+/** The screen's two ends, its left one first, or as far behind it as `behind`. */
+export function screenEnds({ x, y, width, turn = 0 }: NonNullable<AboveMarks["screen"]>, behind = 0): [RoomCorner, RoomCorner] {
+  const { x: ax, y: ay } = facingOf(turn);
+  const end = (side: 1 | -1): RoomCorner => ({ x: x + (ay * side * width) / 2 - ax * behind, y: y - (ax * side * width) / 2 - ay * behind });
+  return [end(-1), end(1)];
 }
 
 /** How far across a light's ring is, when that is more than its least on screen. */
@@ -112,9 +124,11 @@ export function aboveMarks(
     lights: [
       ...config.hueChannels.map((channel): LightMark => {
         const at = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
-        return { id: hueChannelObjectId(channel.channelIndex), ...at, number: hueChannelDotText(channel.channelId), overhead: overhead.has(channel.channelIndex), zoneId: channel.zoneId ?? null };
+        const spots = segmentSpots(channel, config);
+        const id = hueChannelObjectId(channel.channelIndex);
+        return { id, ...at, number: hueChannelDotText(channel.channelId), overhead: overhead.has(channel.channelIndex), zoneIds: cubesOf(channel), ...(runOf(spots) && { run: spots }) };
       }),
-      ...listDecorLights(config).map((light): LightMark => ({ id: decorLightObjectId(light.id), x: light.x, y: light.y, number: null, overhead: true, zoneId: null })),
+      ...listDecorLights(config).map((light): LightMark => ({ id: decorLightObjectId(light.id), x: light.x, y: light.y, number: null, overhead: true, zoneIds: [] })),
     ],
     strips: config.usbStrips.map((strip) => stripMark(config, strip, strip === backlight)),
     pictures: walls.filter(({ item }) => item.kind === STRUCTURE_KINDS.PICTURE),
@@ -125,7 +139,7 @@ export function aboveMarks(
       if (model?.kind !== "computer" || !model.under) return [];
       return [{ id: furnitureObjectId(f.id), x: f.x + f.width / 2, y: f.y + f.height / 2, width: f.width, depth: f.height, rotation: f.rotation ?? 0, desk: model.under }];
     }),
-    screen: screen && { x: screen.x, y: screen.y, width: screen.width },
+    screen: screen && { x: screen.x, y: screen.y, width: screen.width, ...(screen.turn && { turn: screen.turn }) },
   };
 }
 
@@ -205,12 +219,13 @@ export function aimAt(marks: AboveMarks, p: RoomCorner, pxPerMetre: number): Aim
 
   // The strip behind the screen lies along it, so of the two the nearer is meant.
   const { screen } = marks;
-  const toScreen = (off: number) =>
-    screen ? toSegment(p, { x: screen.x - screen.width / 2, y: screen.y - off }, { x: screen.x + screen.width / 2, y: screen.y - off }) : Number.POSITIVE_INFINITY;
+  const toScreen = (off: number) => (screen ? toSegment(p, ...screenEnds(screen, off)) : Number.POSITIVE_INFINITY);
   const strip = marks.strips.map((mark) => ({ id: mark.id, behind: mark.behind, d: mark.behind && screen ? toScreen(BEHIND_PX * px) : toStrip(p, mark) })).sort((a, b) => a.d - b.d)[0];
   if (strip && strip.d <= STRIP_PX * px && strip.d < toScreen(0)) return inWall && !strip.behind ? inWall : { id: strip.id };
   if (toScreen(0) <= SCREEN_PX * px) return { id: TV_ANCHOR_OBJECT_ID };
   if (inWall) return inWall;
+  const lamp = marks.lights.find(({ run }) => run?.slice(1).some((b, i) => toSegment(p, run[i]!, b) <= STRIP_PX * px));
+  if (lamp) return { id: lamp.id };
 
   const picture = marks.pictures.find((mark) => onWall(p, mark, PICTURE_PX * px) !== null);
   if (picture) return { id: picture.id };

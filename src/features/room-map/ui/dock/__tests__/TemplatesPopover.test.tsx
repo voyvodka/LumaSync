@@ -12,14 +12,14 @@ vi.mock("react-i18next", () => ({
 
 type Apply = (template: RoomMapConfig) => void;
 
-function Harness(props: { onPreview: (template: RoomMapConfig | null) => void; onApply: Apply; onClose?: () => void; open?: boolean; full?: boolean }) {
+function Harness(props: { onPreview: (template: RoomMapConfig | null) => void; onMoveOn?: () => void; onApply: Apply; onClose?: () => void; open?: boolean; full?: boolean }) {
   const anchor = useRef<HTMLButtonElement | null>(null);
   return (
     <>
       <button ref={anchor} type="button">
         anchor
       </button>
-      <TemplatesPopover open={props.open ?? true} onClose={props.onClose ?? (() => {})} anchorRef={anchor} id="t" onPreview={props.onPreview} onApply={props.onApply} full={props.full} />
+      <TemplatesPopover open={props.open ?? true} onClose={props.onClose ?? (() => {})} anchorRef={anchor} id="t" onPreview={props.onPreview} onMoveOn={props.onMoveOn} onApply={props.onApply} full={props.full} />
     </>
   );
 }
@@ -48,6 +48,27 @@ describe("TemplatesPopover", () => {
     fireEvent.pointerLeave(screen.getByTestId("templates-cards"));
     wait(PREVIEW_INTENT_MS);
     expect(onPreview).toHaveBeenLastCalledWith(null);
+  });
+
+  it("waits for the pointer to rest on a card, and says at once that it went on", () => {
+    const onPreview = vi.fn<(template: RoomMapConfig | null) => void>();
+    const onMoveOn = vi.fn<() => void>();
+    render(<Harness onPreview={onPreview} onMoveOn={onMoveOn} onApply={vi.fn<Apply>()} />);
+    for (let x = 0; x < 100; x += 10) {
+      fireEvent.pointerMove(card("tv55"), { clientX: x, clientY: 5 });
+      wait(PREVIEW_INTENT_MS / 4);
+    }
+    expect(onPreview).not.toHaveBeenCalled();
+    // A hand at rest is not quite still.
+    fireEvent.pointerMove(card("tv55"), { clientX: 91, clientY: 6 });
+    wait((PREVIEW_INTENT_MS * 3) / 4);
+    expect(onPreview).toHaveBeenCalledOnce();
+    onMoveOn.mockClear();
+    fireEvent.pointerMove(card("tv55"), { clientX: 60, clientY: 6 });
+    expect(onMoveOn).not.toHaveBeenCalled();
+    fireEvent.pointerMove(card("studio"), { clientX: 200, clientY: 6 });
+    expect(onMoveOn).toHaveBeenCalledOnce();
+    expect(onPreview).toHaveBeenCalledOnce();
   });
 
   it("shows nothing for a card that opened under a still pointer", () => {

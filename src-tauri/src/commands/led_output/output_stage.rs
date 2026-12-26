@@ -61,6 +61,11 @@ impl OutputStage {
         self.uncounted.is_some()
     }
 
+    /// How many LEDs a frame of so many colours lights.
+    pub(crate) fn lights(&self, colours: usize) -> usize {
+        self.uncounted.unwrap_or(colours)
+    }
+
     /// The limit is on the light and not on what brightness leaves of it: the slider would do nothing above
     /// a few per cent.
     fn render_uncounted(&mut self, light: [f32; 3], leds: usize, brightness: f32) -> &[[u8; 4]] {
@@ -202,7 +207,9 @@ mod tests {
                     let brightest = colour.into_iter().max().unwrap();
                     assert!(brightest < 24 || steps > 0, "{what}");
                     assert!(brightest > 0 || steps == 0, "{what}");
-                    if brightest == 255 && brightness == 1.0 && leds >= 60 {
+                    // A white LED makes the light of three with the current of one.
+                    let is_plain = !white_led && (60..=300).contains(&leds);
+                    if is_plain && brightest == 255 && brightness == 1.0 {
                         assert!(ma > 0.8 * UNCOUNTED_MA, "{what}");
                     }
                 }

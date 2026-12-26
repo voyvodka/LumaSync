@@ -14,8 +14,10 @@ import {
   resolveFurnitureType,
   resolveFurnitureVariant,
   resolveRoomFootprint,
+  resolveScreenRotation,
   ROOM_FOOTPRINT_MIN_WALL_M,
   type RoomMapConfig,
+  screenTurn,
   STRUCTURE_KINDS,
 } from "@/shared/contracts/roomMap";
 import { clamp, roundTo } from "@/shared/lib/math";
@@ -25,6 +27,7 @@ import { takenAlong } from "./carryLanding";
 import { fromBack, standsOnTop, withoutWing } from "./furnitureKinds";
 import { pieceStopped } from "./innerStop";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { lightHeightMetres, SITTING_METRES } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { coveredHalf, keepEditedInside, roomBoxOf } from "./pieceGeometry";
@@ -66,12 +69,13 @@ function boxIn(desk: FurniturePlacement, f: FurniturePlacement): Box {
   return { x0: x - hx, x1: x + hx, y0: y - hy, y1: y + hy };
 }
 
-/** A desk turned about under the screen, put as its sitter has it: the screen faces the room whichever way the
- *  desk is turned, and a wing or a curve at the wall was on nobody's side. */
+/** A desk turned about under the screen, put as its sitter has it, who is where the screen faces: a wing or a curve
+ *  behind the screen was on nobody's side. */
 function facingSitter(config: RoomMapConfig, desk: FurniturePlacement): FurniturePlacement {
-  const turned = Math.cos(((desk.rotation ?? 0) * Math.PI) / 180) < -0.99;
+  const faces = config.tvAnchor ? screenTurn(config.tvAnchor) : 0;
+  const turned = Math.cos((((desk.rotation ?? 0) - faces) * Math.PI) / 180) < -0.99;
   const model = turned ? classifyFurniture(config).get(desk.id) : undefined;
-  return model?.kind === "desk" && model.screenX !== null ? { ...desk, rotation: undefined } : desk;
+  return model?.kind === "desk" && model.screenX !== null ? { ...desk, rotation: faces === 0 ? undefined : (faces + 360) % 360 } : desk;
 }
 
 /** The desk pushed against this one where its wing would go, which the wing takes in: a corner built from two
@@ -249,7 +253,7 @@ function slidOnto(config: RoomMapConfig, desk: FurniturePlacement, tops: readonl
     return model && "on" in model && model.on !== null && on.has(model.on);
   });
   const tv = config.tvAnchor;
-  const glass = tv && { id: "", type: "other" as const, x: tv.x, y: tv.y, width: tv.width, height: tv.height, locked: tv.locked };
+  const glass = tv && { id: "", type: "other" as const, x: tv.x, y: tv.y, width: tv.width, height: tv.height, locked: tv.locked, ...(screenTurn(tv) !== 0 && { rotation: resolveScreenRotation(tv) }) };
   const held = glass && tops.some((top) => {
     const model = models.get(top.id);
     return model?.kind === "desk" && model.screenX !== null && pointOn(top, glass.x + glass.width / 2, glass.y + glass.height / 2);
@@ -277,7 +281,7 @@ function slidOnto(config: RoomMapConfig, desk: FurniturePlacement, tops: readonl
 /** Whether a Hue light stands on `top` where `desk` has nothing. A light is put where the real one is, so it is
  *  not slid along as a speaker is. */
 function strandsLight(config: RoomMapConfig, top: FurniturePlacement, desk: FurniturePlacement): boolean {
-  return config.hueChannels.some((channel) => {
+  return everySegment(config).some((channel) => {
     const { widthMeters, depthMeters } = config.dimensions;
     const { x, y } = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
     const above = lightHeightMetres(channel, config) - topOf(top);
@@ -303,7 +307,7 @@ export function reshapeDesk(config: RoomMapConfig, item: FurniturePlacement, sha
   const said: Partial<FurniturePlacement> = {
     variant: FURNITURE_VARIANTS.DESK,
     deskShape: straight ? undefined : shape,
-    ...(desk === item ? {} : { rotation: undefined }),
+    ...(desk === item ? {} : { rotation: desk.rotation }),
   };
   const run = { ...desk, ...withoutWing(desk) };
   const made = (box: ReturnType<typeof fromBack>, joined: FurniturePlacement | null): Reshaped => {

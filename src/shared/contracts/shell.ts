@@ -15,6 +15,7 @@ import type {
 import type { LightingSmoothingPreset } from "./lighting";
 import type { LightId } from "./lights";
 import type { RoomMapConfig } from "./roomMap";
+import type { StoredRoomCopies } from "./roomCopies";
 import type { StoredRoomLayouts } from "./roomLayouts";
 import type { ColourName, StoredScene } from "./scenes";
 import type { LedStrip } from "./strips";
@@ -409,6 +410,11 @@ export interface ShellState {
    */
   roomLayouts?: StoredRoomLayouts;
   /**
+   * What takes a change from outside the editor back. Rust reads it only for image paths and to follow a
+   * Hue area's id. Kept out of `DEFAULT_SHELL_STATE`: absent reads as none. Additive, no schema bump.
+   */
+  roomCopies?: StoredRoomCopies;
+  /**
    * The last mode that lit something, which Lights' power button turns back on. Written by Rust
    * (`persist_mode`) with every lit choice, from any window or the tray; an Off leaves it. Absent
    * or unknown reads as Ambilight — so an install upgraded while off offers Ambilight until its
@@ -538,16 +544,8 @@ export interface ShellState {
    */
   captureDisplay?: SavedDisplay;
   /**
-   * First-run onboarding completion flag. When `true`,
-   * `useOnboardingStep` shows nothing; when `undefined` / `false`,
-   * the 3-step progressive hint in the notice slot walks the user through
-   * picking a mode → connecting devices → calibrating LEDs. Set to
-   * `true` once the user finishes (or explicitly skips) the final step.
-   *
-   * Additive — no schemaVersion bump because the absence of the field
-   * naturally degrades to "show onboarding for first-launch users",
-   * which is exactly the legacy default for everyone upgrading from
-   * v1.4 (they will see the banner once and dismiss it).
+   * The first start is behind: it opened the full window on the list of lights (`shell/firstStart.ts`).
+   * Older builds wrote it at the end of their setup guide, and read it to skip that. Additive, no schema bump.
    */
   hasCompletedOnboarding?: boolean;
   /**

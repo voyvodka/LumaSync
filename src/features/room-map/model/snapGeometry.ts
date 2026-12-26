@@ -1,5 +1,5 @@
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
-import { type RoomMapConfig, resolveRoomFootprint, resolveStripWrap } from "@/shared/contracts/roomMap";
+import { type RoomMapConfig, resolveRoomFootprint, resolveScreenRotation, resolveStripWrap, screenTurn } from "@/shared/contracts/roomMap";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { furnitureObjectId, hueChannelObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 
@@ -13,8 +13,9 @@ export interface ObjectRect {
   r?: number;
   /** A wall offers the one axis it runs across, not its ends or middle. */
   axis?: "x" | "y";
-  /** The mirror of another light across the screen's middle, at this x: met on both axes at once. */
+  /** The mirror of another light across the screen's middle, at this x, or `over` y: met on both axes at once. */
   mirror?: number;
+  over?: "x" | "y";
 }
 
 export type SnapGuideKind = "edge" | "centre" | "line" | "wall" | "mirror";
@@ -90,7 +91,7 @@ export function getObjectRects(config: RoomMapConfig, excludeId: string): Object
 
   if (config.tvAnchor && excludeId !== TV_ANCHOR_OBJECT_ID) {
     const tv = config.tvAnchor;
-    rects.push({ id: TV_ANCHOR_OBJECT_ID, x: tv.x, y: tv.y, w: tv.width, h: tv.height });
+    rects.push({ id: TV_ANCHOR_OBJECT_ID, x: tv.x, y: tv.y, w: tv.width, h: tv.height, ...(screenTurn(tv) !== 0 && { r: resolveScreenRotation(tv) }) });
   }
 
   for (const f of config.furniture) {
@@ -106,14 +107,18 @@ export function getObjectRects(config: RoomMapConfig, excludeId: string): Object
   // Lights line up with lights; a sofa caught on every bulb would never sit where it was put.
   if (dragged === "hue") {
     const { widthMeters, depthMeters } = config.dimensions;
-    // The screen faces into the room from the plan's top, so its middle is a line down the plan.
-    const middle = config.tvAnchor ? config.tvAnchor.x + config.tvAnchor.width / 2 : null;
+    // The line out of the screen's middle: down the plan from the TV wall, across it at a side wall, and at any other
+    // angle none, since a light is held to the plan's own axes.
+    const tv = config.tvAnchor;
+    const over = tv && quarterTurned(screenTurn(tv)) ? (sideways(screenTurn(tv)) ? "y" : "x") : null;
+    const middle = !tv || !over ? null : over === "x" ? tv.x + tv.width / 2 : tv.y + tv.height / 2;
     for (const ch of config.hueChannels) {
       const id = hueChannelObjectId(ch.channelIndex);
       if (id === excludeId) continue;
       const at = hueToPlanMetres(resolveHueChannelWorld(ch, config.zones), widthMeters, depthMeters);
       rects.push({ id, x: at.x, y: at.y, w: 0, h: 0 });
-      if (middle !== null && Math.abs(at.x - middle) > 1e-6) rects.push({ id: `${id}~mirror`, x: 2 * middle - at.x, y: at.y, w: 0, h: 0, mirror: middle });
+      if (middle === null || !over || Math.abs(at[over] - middle) <= 1e-6) continue;
+      rects.push({ id: `${id}~mirror`, x: at.x, y: at.y, w: 0, h: 0, [over]: 2 * middle - at[over], mirror: middle, ...(over === "y" && { over }) });
     }
   }
 
@@ -188,6 +193,16 @@ function pickAxis(axis: "x" | "y", dragging: ObjectRect, others: readonly Object
   return kept ?? best;
 }
 
+/** The screen's line, and the one level across it from the light to its mirror. */
+function mirrorGuides({ x, y, mirror = 0, over = "x" }: ObjectRect): SnapGuide[] {
+  const [on, along] = over === "x" ? [x, y] : [y, x];
+  const other = 2 * mirror - on;
+  return [
+    { axis: over, position: mirror, kind: "mirror", at: along, span: [along, along] },
+    { axis: over === "x" ? "y" : "x", position: along, kind: "line", span: [Math.min(on, other), Math.max(on, other)] },
+  ];
+}
+
 export function computeSnap(
   dragging: ObjectRect,
   others: ObjectRect[],
@@ -219,10 +234,7 @@ export function computeSnap(
     return {
       snapX: dragging.x + dx,
       snapY: dragging.y + dy,
-      guides: [
-        { axis: "x", position: mirror.mirror!, kind: "mirror", at: mirror.y, span: [mirror.y, mirror.y] },
-        { axis: "y", position: mirror.y, kind: "line", span: [Math.min(mirror.x, 2 * mirror.mirror! - mirror.x), Math.max(mirror.x, 2 * mirror.mirror! - mirror.x)] },
-      ],
+      guides: mirrorGuides(mirror),
       hold: { mirror: mirror.id },
     };
   }

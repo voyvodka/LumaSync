@@ -37,6 +37,7 @@ fn saved(id: &str, transport: Option<StripTransport>, enabled: bool) -> LedStrip
         transport,
         hardware: StripHardware::default(),
         layout: None,
+        tape: None,
         color_correction: None,
     }
 }
@@ -589,6 +590,7 @@ fn a_saved_strip_carries_its_own_decoded_setup() {
     let hardware = SavedHardware {
         serial_baud: Some(500_000),
         white_tone: LedWhiteTone::Warm,
+        ..SavedHardware::default()
     };
     assert_eq!(setup.hardware, hardware);
     assert_eq!(set.payload_hardware(), hardware);

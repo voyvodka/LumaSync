@@ -9,7 +9,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 const number = (key: string, pair?: string): Field => ({ key, label: key, kind: "number", span: 2, rank: 3, pair, value: 1, onCommit: () => {} });
 const verb = (key: string, more: Partial<MenuVerb> = {}): MenuVerb => ({ key, label: key, icon: <svg />, onPress: () => {}, ...more });
 const show = (card: Partial<Card>) =>
-  render(<MoreMenu card={{ id: "c", mark: null, name: "c", status: null, quick: [], more: [], verbs: [], moreVerbs: [], ...card }} extra={[]} stopToo={false} />);
+  render(<MoreMenu card={{ id: "c", mark: null, name: "c", status: null, quick: [], more: [], verbs: [], moreVerbs: [], ...card }} extra={[]} />);
 const more = () => screen.getByTestId("dock-more");
 const row = (name: string) => screen.getByRole("button", { name });
 const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });

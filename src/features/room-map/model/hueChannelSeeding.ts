@@ -4,7 +4,7 @@
 
 import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
-import { HUE_CHANNEL_HEIGHT_ORIGIN, findHueChannel } from "@/shared/contracts/roomMap";
+import { HUE_CHANNEL_HEIGHT_ORIGIN, findHueChannel, isSameHueChannel } from "@/shared/contracts/roomMap";
 
 import { NO_LIGHTS_KEY, onlySharing } from "./hueLightKey";
 import {
@@ -86,12 +86,26 @@ export function adoptBridgePlacement(
  *  See docs/architecture/room-map.md. */
 function legacyHeight(
   saved: HueChannelPlacement,
-  ch: HueAreaChannelInfo,
+  ch: Pick<HueAreaChannelInfo, "positionZ">,
 ): Pick<HueChannelPlacement, "z" | "zOrigin"> | null {
   if (saved.zOrigin || saved.zoneId) return null;
   if (saved.z !== 0) return { z: saved.z, zOrigin: HUE_CHANNEL_HEIGHT_ORIGIN.USER };
   if (ch.positionZ === null) return null;
   return { z: ch.positionZ, zOrigin: HUE_CHANNEL_HEIGHT_ORIGIN.BRIDGE };
+}
+
+/** `after` with the height settled of each light that an edit of `before` let go of its zone at one nobody knew. Left
+ *  open, the next read of the bridge settles it by the same rule, and the room is another one though nobody touched it.
+ *  `bridgeHeight` is null where the bridge has none, or was never heard. */
+export function withFreedHeights(before: readonly HueChannelPlacement[], after: HueChannelPlacement[], bridgeHeight: (light: HueChannelPlacement) => number | null): HueChannelPlacement[] {
+  let isSettled = false;
+  const lights = after.map((light) => {
+    if (light.zoneId || light.zOrigin || !before.some((was) => was.zoneId && isSameHueChannel(was, light))) return light;
+    const height = legacyHeight(light, { positionZ: bridgeHeight(light) });
+    isSettled ||= height !== null;
+    return height ? { ...light, ...height } : light;
+  });
+  return isSettled ? lights : after;
 }
 
 export interface ChannelSeedResult {

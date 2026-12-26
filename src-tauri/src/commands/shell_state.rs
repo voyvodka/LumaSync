@@ -25,8 +25,9 @@ use super::led_output::{
 };
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppRules;
-use crate::models::led_strips::{self, LedStrip, SavedStrip, StripTransport};
+use crate::models::led_strips::{self, tape_of, LedStrip, SavedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
+use crate::models::strip_tape::StripTape;
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
 /// `SavedLightingMode.sceneLevel` in `src/shared/contracts/shell.ts`.
@@ -234,10 +235,10 @@ impl PersistedShellState {
     }
 
     /// Every image path a room references: `imageLayers[].path` plus the legacy
-    /// `backgroundImagePath`, of `roomMap` and of each room kept in
-    /// `roomLayouts`. `None` when `roomMap.imageLayers` is not an array, or
-    /// `roomLayouts` is there but unreadable, so a store this build cannot read
-    /// whole never reads as "no image is used".
+    /// `backgroundImagePath`, of `roomMap` and of each of the `kept_rooms`.
+    /// `None` when `roomMap.imageLayers` is not an array, or a list of rooms
+    /// is there but unreadable, so a store this build cannot read whole never
+    /// reads as "no image is used".
     pub fn room_map_image_paths(&self) -> Option<Vec<String>> {
         fn paths_of(room: &Value, layers: &[Value], out: &mut Vec<String>) {
             out.extend(
@@ -255,17 +256,12 @@ impl PersistedShellState {
             room_map.get("imageLayers")?.as_array()?,
             &mut paths,
         );
-        if let Some(layouts) = self.0.get("roomLayouts") {
-            for room in layouts.get("rooms")?.as_array()? {
-                let Some(config) = room.get("config") else {
-                    continue;
-                };
-                let layers = match config.get("imageLayers") {
-                    None => &[][..],
-                    Some(layers) => layers.as_array()?.as_slice(),
-                };
-                paths_of(config, layers, &mut paths);
-            }
+        for config in kept_rooms(&self.0)? {
+            let layers = match config.get("imageLayers") {
+                None => &[][..],
+                Some(layers) => layers.as_array()?.as_slice(),
+            };
+            paths_of(config, layers, &mut paths);
         }
         Some(paths)
     }
@@ -488,6 +484,7 @@ pub struct DecodedStrip {
     /// One of `SERIAL_BAUD_RATES`, as saved. Not the speed to send at: `effective_serial_baud` is.
     pub serial_baud: Option<u32>,
     pub white_tone: Option<LedWhiteTone>,
+    pub tape: StripTape,
 }
 
 /// A speed this build does not offer reads as none; it stays in the file.
@@ -530,6 +527,50 @@ pub fn decode_strip(strip: &LedStrip) -> DecodedStrip {
             .white_tone
             .as_ref()
             .and_then(|v| read_value(v, "whiteTone")),
+        tape: tape_of(strip),
+    }
+}
+
+/// The lists of rooms beside `roomMap`, each under its key: `src/shared/contracts/roomLayouts.ts` and
+/// `roomCopies.ts`. The lights follow none of them.
+const ROOM_LISTS: [(&str, &str); 3] = [
+    ("roomLayouts", "rooms"),
+    ("roomCopies", "changed"),
+    ("roomCopies", "removed"),
+];
+
+/// Every room the file keeps beside the open one, the copy inside a removed one included. `None` when a
+/// key is there and its list is not.
+fn kept_rooms(state: &StateMap) -> Option<Vec<&Value>> {
+    let mut rooms = Vec::new();
+    for (key, list) in ROOM_LISTS {
+        let Some(kept) = state.get(key) else {
+            continue;
+        };
+        for entry in kept.get(list)?.as_array()? {
+            rooms.extend(entry.get("config"));
+            rooms.extend(entry.get("before").and_then(|copy| copy.get("config")));
+        }
+    }
+    Some(rooms)
+}
+
+/// The same rooms to change, as far as they can be read.
+pub(crate) fn for_each_kept_room(state: &mut StateMap, mut edit: impl FnMut(&mut Value)) {
+    for (key, list) in ROOM_LISTS {
+        let entries = state
+            .get_mut(key)
+            .and_then(|kept| kept.get_mut(list))
+            .and_then(Value::as_array_mut);
+        for entry in entries.into_iter().flatten() {
+            if let Some(config) = entry.get_mut("config") {
+                edit(config);
+            }
+            let copy = entry.get_mut("before");
+            if let Some(config) = copy.and_then(|copy| copy.get_mut("config")) {
+                edit(config);
+            }
+        }
     }
 }
 

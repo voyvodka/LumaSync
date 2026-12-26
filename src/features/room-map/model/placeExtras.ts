@@ -2,11 +2,13 @@
 // room, and a picture, which belongs on a wall. In the library's own chunk: nothing else asks.
 import { coveredPieces, deskPlan, deskStand } from "@/features/room-view/model/deskPlan";
 import { baseOf, classifyFurniture, drawnTop, modelTop, SPEAKER_HEIGHT } from "@/features/room-view/model/furnitureModel";
+import { turnedAbout } from "@/features/room-view/model/screenFrame";
 import { type ScreenHold, screenHold } from "@/features/room-view/model/screenHold";
 import { DESK_LEGS, type FurniturePlacement, type RoomCorner, resolveDeskStyle, resolveFurnitureType, resolveRoomFootprint, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { type Extra, EXTRA_SIZE, extraAt, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { floorSpot } from "./floorSpot";
@@ -72,7 +74,7 @@ function standing(config: RoomMapConfig, piece: NewPiece): { base: number; on: s
 function clearOfLamps(config: RoomMapConfig, x: number, y: number, base: number): boolean {
   const { widthMeters, depthMeters } = config.dimensions;
   const { width, depth } = EXTRA_SIZE.speaker;
-  return config.hueChannels.every((channel) => {
+  return everySegment(config).every((channel) => {
     const at = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
     const height = lightHeightMetres(channel, config);
     const beside = Math.abs(at.x - x) >= width / 2 + LAMP_REACH || Math.abs(at.y - y) >= depth / 2 + LAMP_REACH;
@@ -93,15 +95,15 @@ function onFloor(config: RoomMapConfig, variant: Extra): NewPiece {
   return extraAt(variant, floorSpot(config, width, depth, around));
 }
 
-/** How far the screens on the followed one's top reach, past a second monitor beside it. */
+/** How far the screens on the followed one's top reach, past a second monitor beside it, as the screen has it. */
 function screensReach(config: RoomMapConfig, hold: ScreenHold): { left: number; right: number; more: boolean } {
   const reach = { left: hold.x - hold.width / 2, right: hold.x + hold.width / 2, more: false };
   const models = classifyFurniture(config);
   for (const f of config.furniture) {
     const model = models.get(f.id);
     if (model?.kind !== "monitor" || Math.abs(model.base - hold.support) > 0.05 || (hold.desk && model.on !== furnitureObjectId(hold.desk.id))) continue;
-    const half = Math.abs(Math.cos(((f.rotation ?? 0) * Math.PI) / 180) * f.width) / 2;
-    const x = f.x + f.width / 2;
+    const half = Math.abs(Math.cos((((f.rotation ?? 0) - (hold.turn ?? 0)) * Math.PI) / 180) * f.width) / 2;
+    const { x } = turnedAbout({ x: hold.x, y: hold.y }, -(hold.turn ?? 0))({ x: f.x + f.width / 2, y: f.y + f.height / 2 });
     Object.assign(reach, { left: Math.min(reach.left, x - half), right: Math.max(reach.right, x + half), more: true });
   }
   return reach;
@@ -116,17 +118,23 @@ export function placeSpeakers(config: RoomMapConfig): NewPiece[] {
     const { width, depth } = EXTRA_SIZE.speaker;
     const { left: first, right: last, more } = screensReach(config, hold);
     const from = BESIDE + width / 2;
-    const back = Math.max(hold.y, OFF_WALL);
+    // Left and right are the screen's own, and before it is where it faces.
+    const { turn = 0 } = hold;
+    const onPlan = turnedAbout({ x: hold.x, y: hold.y }, turn);
+    const back = turn === 0 ? Math.max(hold.y, OFF_WALL) : hold.y + Math.max(OFF_WALL - hold.toWall, 0);
     // Beside the screen, or before a light that leaves no room there.
     const rows = [back, back + depth / 2 + LAMP_REACH + STEP, back + depth + STEP];
     const outs = Array.from({ length: Math.round(FURTHEST / STEP) + 1 }, (_, i) => from + i * STEP);
     const stand = (side: number, out: number, y: number, onItsTop: boolean): NewPiece | null => {
-      const x = (side < 0 ? first : last) + side * out;
-      const piece = middled("speaker", x, y);
+      const at = onPlan({ x: (side < 0 ? first : last) + side * out, y });
+      const piece = turn === 0 ? middled("speaker", at.x, at.y) : { ...middled("speaker", at.x, at.y), rotation: (180 + turn + 360) % 360 };
       const stands = standing(config, piece);
-      if (!stands || (onItsTop && Math.abs(stands.base - hold.support) > 0.05) || !clearOfLamps(config, x, y, stands.base)) return null;
+      if (!stands || (onItsTop && Math.abs(stands.base - hold.support) > 0.05) || !clearOfLamps(config, at.x, at.y, stands.base)) return null;
       // All of it on that top, not over its edge.
-      const whole = [-1, 1].every((sx) => [-1, 1].every((sy) => seatAt(config, x + (sx * width) / 2, y + (sy * depth) / 2) === stands.on));
+      const whole = [-1, 1].every((sx) => [-1, 1].every((sy) => {
+        const corner = turnedAbout(at, turn)({ x: at.x + (sx * width) / 2, y: at.y + (sy * depth) / 2 });
+        return seatAt(config, corner.x, corner.y) === stands.on;
+      }));
       return whole ? piece : null;
     };
     const alone = (side: number, onItsTop: boolean) => {
@@ -185,7 +193,7 @@ export function placeComputer(config: RoomMapConfig): NewPiece {
   return onFloor(config, "computer");
 }
 
-const PICTURE = { kind: "picture", width: 0.8, heightMeters: 0.6, bottomMeters: 1.2 } as const;
+export const PICTURE = { kind: "picture", width: 0.8, heightMeters: 0.6, bottomMeters: 1.2 } as const;
 
 /** In the free wall beside the screen, or on the longest wall in a room with none; on the next wall round where that
  *  one is full, and in the middle of the longest where they all are. */
@@ -202,8 +210,8 @@ export function placePicture(config: RoomMapConfig): NewPicture {
 }
 
 type NewOpening = Unplaced<Opening>;
-const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 } satisfies NewOpening;
-const DOOR = { kind: "door", width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in" } satisfies NewOpening;
+export const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 } satisfies NewOpening;
+export const DOOR = { kind: "door", width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in" } satisfies NewOpening;
 
 /** Where a new one goes: the free stretch nearest `from`, or on the next walls round. With none free of furniture it goes
  *  in the middle of the longest there is, as wide as that lets it be, the pictures it covers sent aside or, with nowhere

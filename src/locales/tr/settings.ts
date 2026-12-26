@@ -12,13 +12,6 @@ const settings: Catalogue<typeof enSettings> = {
     about: "Hakkında",
   },
   help: {
-    guide: {
-      label: "Kurulum rehberi",
-      description: "İlk çalıştırma adımları: bir ışık bağla, LED'leri ayarla, Ambilight'ı aç.",
-      action: "Yeniden göster",
-      shown: "Rehber pencerenin üstünde yeniden açıldı",
-      alreadyDone: "Tüm adımlar zaten tamam — gösterilecek bir şey kalmadı",
-    },
     guides: {
       label: "Rehberler",
       description: "LumaSync'i yükleme, her ışık türünü kurma ve sık görülen sorunları çözme; GitHub'da, İngilizce.",
@@ -73,7 +66,6 @@ const settings: Catalogue<typeof enSettings> = {
   },
   nav: {
     switchToCompact: "Kompakt pencere",
-    compact: "Kompakt",
     backToCompact: "Kompakt pencereye dön",
     switchToFull: "Tam pencere",
     sections: {

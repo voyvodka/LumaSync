@@ -77,6 +77,10 @@ export const EXTRA_SIZE = {
  *  the room has a screen. Its footprint is its panel's width over the depth of its foot. */
 export const MONITOR_SIZE: FootprintSize = { width: Math.round(widthForDiagonal(27, screenHeightPerWidth(SCREEN_ASPECTS.R16_9), "inch") * 1000) / 1000, depth: 0.2 };
 
+/** How a piece is turned with its back to the TV wall. A desk is sat at from its front, which its own turn has away from
+ *  that wall; everything else is built the other way round. */
+export const backTurn = (type: FurnitureType) => (type === FURNITURE_TYPES.TABLE ? 0 : 180);
+
 /** What stands on another piece and is in no one's way on the floor round it. */
 export const standsOnTop = (variant: FurnitureVariant | undefined): variant is Extra | "monitor" => isExtra(variant) || variant === FURNITURE_VARIANTS.MONITOR;
 

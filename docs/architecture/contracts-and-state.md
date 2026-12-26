@@ -166,6 +166,13 @@ The key names Rust reads are spelled once, in that module.
   write landed since the caller's `get_shell_state`; otherwise it answers `applied: false` and
   writes nothing.
 
+**No half of a character reaches the file.** An emoji is two units to the window, and `slice` or `maxLength` can cut
+between them; serde_json refuses a message with such a half in it, whole. The writer keeps what it could not save, so
+from one name on nothing of the rooms could be saved until a restart. Names are cut by `cutText` (`shared/lib/wholeText.ts`), which counts as
+Rust does. The last gate is `wellFormed` in `saveShellState` and `updateShellState`, the only two ways a window writes the
+file: it takes out what is left of a half, wherever it came from. The file doubles of the tests refuse one as Rust does
+(`src/test/illFormedText.ts`).
+
 **Two keys are Rust's alone: `lights` and `lightsUnread`** ("Brand lights have a key of their own"). A patch that
 names one is refused whole with `SHELL_STATE_KEY_REFUSED`, and a replace puts both back as they are stored before it
 looks for what changed. `ShellState` names neither, so no window writes them by intent. But a window that saves back
@@ -191,6 +198,13 @@ of its name a room is: absent or unreadable, the list says it. So are a placemen
 `hueLightsAside`: without a key a light is matched by its `channelId` until the next read of its area, and an empty
 one says that read found no light for it (`room-map.md`, "A place follows its light").
 
+**A third key holds rooms nobody sees: `roomCopies`,** what takes a change from outside the editor back
+(`room-map.md`, "What was done from outside can be taken back"). Optional and additive, gone with its last record.
+Each reader takes it through `normalizeRoomCopies`: a copy without a readable room is left out, other damage costs
+itself, an unknown field stays and the list is never cut. A schema step that changes the shape of a room changes it
+in there too, or `migration.roomCopies.test.ts` fails. The file holds at most 36 rooms so, under a megabyte with the
+fullest ones, and is written whole as before.
+
 **`shellStore.update` is the read-modify-write for a nested key.** A patch replaces a top-level
 key whole, so load-then-save of `roomMap` reverts any field another window or Rust wrote into it
 between the read and the save. `update(fn)` reads with `get_shell_state`, applies the partial `fn`
@@ -198,7 +212,7 @@ derives from that state, and writes with `replace_shell_state` guarded by the re
 conflict it re-reads and re-runs `fn`, up to five attempts, then rejects. It runs in the window's
 write queue, and its listeners hear the partial once, as for a save. Main window only, like the
 migration write-back. The Devices → USB roster writes and the Devices channel map's placement writes use it.
-`verify:shell-contracts` refuses a `save` naming `roomMap`, `roomLayouts`, `hueBridgeSyncedPositions`
+`verify:shell-contracts` refuses a `save` naming `roomMap`, `roomLayouts`, `roomCopies`, `hueBridgeSyncedPositions`
 or `ledStrips`.
 
 **`shell://state-changed` carries `{ set, remove, revision, writerId }` to every window.** The
@@ -251,7 +265,10 @@ are in the clear so the normal move to the keychain takes the new pair. It skips
 would reset every zone's height, and leaves the strips as this version stored them. An open room laid
 out from a template is marked `edited`: that build can furnish it and knows nothing of the mark, and
 without it the next template would take the room's place. The template's id stays, since it names the room.
-A visit there touches the open room alone; the rooms in `roomLayouts` ride along unread. A build that has
+A visit there touches the open room alone; the rooms in `roomLayouts` and `roomCopies` ride along unread. No
+released build prunes images, so a floor plan only a copy names is there on return; a build between the prune and
+`roomCopies` would delete it, which is why the key has to be in the first public build with the prune. An area
+made again over there keeps its old id in all of these, and its places are not found again. A build that has
 schema 12 but not `laidOut` would edit a room without the mark and without a sign of its visit, so the
 field has to be in the first public build with that version.
 
@@ -324,11 +341,20 @@ through the `PersistedShellState` accessors.
   `saved_hardware`, stamped by `stamp_stand_in`: it is never on the wire, never saved with the mode,
   and part of `worker_identity` only for a mode that drives `usb`. A speed or tone this build does not
   know stays in the file and reads as the default.
+- **A strip's `tape` says what the strip itself is**: `leds` on the whole of it, `ledsPerMeter`, and `laps: 2`
+  where the leftover is to go round again (kept and compared; one lap is all that is lit yet). `layout` goes on
+  saying which LEDs get light. It lies beside the layout and not in it, since an older build checks a layout's
+  counts against its total and a strip that fails there gets no light. What is left over is worked out from the
+  two and never stored. No schema step: absent is the old meaning, and a build that does not know the field
+  carries it along. A part that is no whole number in its range is ignored alone and stays in the file
+  (`StripTape::from_stored`); `update_light` refuses it. What the light is made from is its `light_part`: the
+  LEDs, the laps, and the density with a second lap alone, which it makes shorter. That part goes with the mode
+  in `saved_hardware`, as the speed does, so typing a density relights nothing.
 - **A `ledStrips` save is named by what it changed.** The settings refresh reads key names, and one
   key for every strip field would restart the mode on each LED Setup step. `window_wrote` compares
   the primary strip before and after the write and passes `ledCalibration`, `firmwareProfile`,
   `selectedChipType` or `ledColorOrder` for the fields that moved (`primary_strip_changes`), and
-  `ledStrips:hardware` for the speed and the white tone, which never had a key of their own, so
+  `ledStrips:hardware` for the speed, the white tone and the tape, which never had a key of their own, so
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
 
 **Brand lights have a key of their own.** A light of any brand but the strips', WLED's and Hue's is a row of

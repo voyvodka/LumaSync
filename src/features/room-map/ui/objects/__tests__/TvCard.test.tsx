@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPreference } from "@/features/persistence/preferences";
 import type { FurniturePlacement, TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { field, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
+import { dragHeight, field, openMore, renderCard, ROOM } from "../../dock/__tests__/renderCard";
 
 vi.mock("@/features/persistence/preferences", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/features/persistence/preferences")>();
@@ -66,14 +66,10 @@ describe("TvCard — mount height", () => {
 
   it("follows the slider as one change while it is dragged", () => {
     const { onUpdate } = show();
-    const slider = screen.getByRole("slider");
-    fireEvent.pointerDown(slider);
-    fireEvent.change(slider, { target: { value: "1.21" } });
-    fireEvent.change(slider, { target: { value: "1.31" } });
+    const slider = dragHeight([1.21, 1.31]);
     expect(onUpdate.mock.calls.map(([, held]) => held)).toEqual([false, true]);
-    fireEvent.pointerUp(slider);
-    fireEvent.pointerDown(slider);
-    fireEvent.change(slider, { target: { value: "1.41" } });
+    fireEvent.pointerUp(slider, { pointerId: 1 });
+    dragHeight([1.41]);
     expect(onUpdate.mock.lastCall?.[1]).toBe(false);
   });
 
@@ -162,7 +158,7 @@ describe("TvCard — a monitor on its desk", () => {
 
   it("goes no lower than the desk lets it be drawn", () => {
     expect(open({ ...monitor, mountHeightMeters: 0.3 }).value).toBe("0.94");
-    expect(Number((screen.getByRole("slider") as HTMLInputElement).min)).toBeCloseTo(0.94375, 5);
+    expect(screen.getByRole("slider")).toHaveAttribute("aria-valuemin", "0.94");
   });
 
   it("is a TV like any other once it is picked as one", () => {

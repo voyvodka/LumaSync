@@ -1,13 +1,14 @@
 // The height is stored in Hue's [-1, 1] and shown in metres; both the slider and the typed number
 // are metres, and `aria-valuetext` names where in the room that is.
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { inLamps } from "../../../model/hueLamps";
 import type { Blink } from "../../view/hueBlink";
 import { type CardSource, fetchHueCards } from "../../dock/DockCard";
-import { cardActions, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
+import { cardActions, dragHeight, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -42,7 +43,7 @@ function show(over: Partial<HueChannelPlacement> = {}, { config, ...source }: Pa
   const channel = { ...CHANNEL, ...over };
   return renderCard({ kind: "hueChannel", channel }, { config: { ...ROOM, hueChannels: [channel], zones: [...(source.zones ?? [])], ...config }, channels: [channel], ...source });
 }
-const slider = () => screen.getByRole("slider") as HTMLInputElement;
+const slider = () => screen.getByRole("slider");
 const pick = (label: string, option: string) => {
   fireEvent.click(screen.getByRole("button", { name: (name) => name.startsWith(`${label}: `) }));
   fireEvent.click(screen.getByRole("option", { name: option }));
@@ -79,20 +80,18 @@ describe("HueChannelCard — height", () => {
     const tvAnchor = { x: 1.5, y: 0, width: 1.2, height: 0.1, mountHeightMeters: 0.8 };
     const actions = held();
     show({ zOrigin: null }, { config: { tvAnchor }, actions });
-    expect(slider().value).toBe("0.8");
+    expect(slider()).toHaveAttribute("aria-valuenow", "0.8");
     openMore();
     drag(field("roomMap:inspector.xLabel"), 40);
     expect(actions.onPreviewHueChannel.mock.calls[0]![1]).toMatchObject({ z: 0, zOrigin: null });
     expect(actions.onHueChannelHeightChange).not.toHaveBeenCalled();
-    fireEvent.pointerDown(slider());
-    fireEvent.change(slider(), { target: { value: "1.25" } });
-    fireEvent.pointerUp(slider());
+    fireEvent.pointerUp(dragHeight([1.25]), { pointerId: 1 });
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledExactlyOnceWith(0, expect.closeTo(0, 6));
   });
 
   it("is saved in the cube, from the slider and from the typed number", () => {
     const { actions } = show();
-    fireEvent.change(slider(), { target: { value: "2" } });
+    dragHeight([2]);
     expect(actions.onHueChannelHeightChange.mock.lastCall).toEqual([0, expect.closeTo(0.6, 6), false]);
     type(field("roomMap:inspector.heightLabel"), "0.5");
     expect(actions.onHueChannelHeightChange.mock.lastCall).toEqual([0, expect.closeTo(-0.6, 6), false]);
@@ -111,17 +110,17 @@ describe("HueChannelCard — height", () => {
 
   it("is off on a locked light", () => {
     show({ locked: true });
-    expect(slider()).toBeDisabled();
+    expect(slider()).toHaveAttribute("aria-disabled", "true");
     expect(field("roomMap:inspector.heightLabel")).toBeDisabled();
   });
 
   it("is limited to what the light's zone lets it reach, and says why", () => {
     show({ zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } }, { zones: [ZONE] });
-    expect(slider().min).toBe("0.625");
-    expect(slider().max).toBe("1.875");
+    expect(slider()).toHaveAttribute("aria-valuemin", "0.63");
+    expect(slider()).toHaveAttribute("aria-valuemax", "1.88");
     const limit = 'roomMap:inspector.hueHeightZoneLimit {"name":"Sofa","min":"0.63","max":"1.88"}';
     expect(slider()).toHaveAccessibleDescription(limit);
-    expect(slider().closest(`[title='${limit}']`)).not.toBeNull();
+    expect(field("roomMap:inspector.heightLabel").closest(`[title='${limit}']`)).not.toBeNull();
     cleanup();
     show({ zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } }, { zones: [{ ...ZONE, scaleZ: 1 }] });
     expect(slider()).not.toHaveAccessibleDescription();
@@ -300,7 +299,8 @@ describe("HueChannelCard — model and facing", () => {
 describe("HueChannelCard — hanging from the ceiling", () => {
   const pickModel = (option: string) => {
     openMore();
-    pick("roomMap:inspector.modelLabel", option);
+    fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.modelLabel: / }));
+    fireEvent.click(within(screen.getByTestId("lamp-grid")).getByRole("button", { name: option }));
   };
   const hang = () => screen.queryByRole("button", { name: "roomMap:inspector.hueHang" });
 
@@ -334,7 +334,7 @@ describe("HueChannelCard — hanging from the ceiling", () => {
     cleanup();
     show({ z: 1 });
     expect(hang()).toBeNull();
-    expect(screen.getByRole("button", { name: "roomMap:inspector.hueHung" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("· roomMap:inspector.hueHung")).toBeInTheDocument();
   });
 
   it("offers nothing for a floor lamp, or where the light's zone stops below the ceiling", () => {
@@ -357,13 +357,13 @@ describe("HueChannelCard — standing on a piece", () => {
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledWith(0, cube(0.75));
     cleanup();
     seated(cube(0.8));
-    expect(stand()).toHaveAttribute("aria-pressed", "true");
+    expect(stand()).toBeNull();
+    expect(screen.getByText("· Bar")).toBeInTheDocument();
   });
 
   it("puts a drag that ends near the piece's top on it", () => {
     const { actions } = seated(-1);
-    fireEvent.pointerDown(slider());
-    fireEvent.change(slider(), { target: { value: "0.78" } });
+    dragHeight([0.78]);
     expect(actions.onHueChannelHeightChange).toHaveBeenLastCalledWith(0, cube(0.75), false);
   });
 
@@ -410,12 +410,10 @@ describe("HueChannelCard — a drag across its values", () => {
   it("holds the height slider the same way and writes it where it is let go", () => {
     const actions = held();
     show({}, { actions });
-    fireEvent.pointerDown(slider());
-    fireEvent.change(slider(), { target: { value: "1.6" } });
-    fireEvent.change(slider(), { target: { value: "2" } });
+    dragHeight([1.6, 2]);
     expect(actions.onPreviewHueChannel).toHaveBeenLastCalledWith(0, expect.objectContaining({ z: expect.closeTo(0.6, 6), zOrigin: "user" }));
     expect(actions.onHueChannelHeightChange).not.toHaveBeenCalled();
-    fireEvent.pointerUp(slider());
+    fireEvent.pointerUp(slider(), { pointerId: 1 });
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledTimes(1);
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledWith(0, expect.closeTo(0.6, 6));
   });
@@ -454,7 +452,70 @@ describe("HueChannelCard — a drag across its values", () => {
 
   it("writes each step where no room view can show it", () => {
     const { actions } = show();
-    fireEvent.change(slider(), { target: { value: "2" } });
+    dragHeight([2]);
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("HueChannelCard — a lamp of several zones", () => {
+  const lamp = (places: ReadonlyArray<readonly [number, number, number]>, over: Partial<HueChannelPlacement> = {}) => {
+    const hueChannels = places.map(([x, y, z], i): HueChannelPlacement => ({ ...CHANNEL, ...over, channelIndex: i, channelId: i, lightKey: `lamp:${i}`, x, y, z }));
+    const config = inLamps({ ...ROOM, hueChannels, zones: [] });
+    return renderCard({ kind: "hueChannel", channel: config.hueChannels[0]! }, { config, channels: config.hueChannels });
+  };
+
+  it("is raised as far as its lowest and its highest zone can go", () => {
+    lamp([[0.5, 0.5, -0.8], [0.5, 0.5, 0], [0.5, 0.5, 0.8]], { fixture: "signe" });
+    expect(Number(slider().getAttribute("aria-valuemin"))).toBeCloseTo(1);
+    expect(Number(slider().getAttribute("aria-valuemax"))).toBeCloseTo(1.5);
+    expect(Number(slider().getAttribute("aria-valuenow"))).toBeCloseTo(1.25);
+  });
+
+  it("is turned by a number or a press where it lies along its zones, and faces a way where it stands on a spot", () => {
+    const { actions } = lamp([[0, 0.2, 0], [0, 0, 0], [0, -0.2, 0]], { fixture: "tube" });
+    openMore();
+    const angle = field("roomMap:inspector.furnitureRotationLabel");
+    expect(angle.value).toBe("90");
+    type(angle, "120");
+    expect(actions.onTurnHueLamp.mock.lastCall?.slice(0, 2)).toEqual([0, 120]);
+    fireEvent.click(screen.getByRole("button", { name: /contextMenu\.rotate/ }));
+    expect(actions.onRotate).toHaveBeenCalledOnce();
+    cleanup();
+    lamp([[0.5, 0.5, -0.8], [0.5, 0.5, 0.8]], { fixture: "signe" });
+    openMore();
+    expect(field("roomMap:inspector.hueFacingLabel")).toBeInTheDocument();
+  });
+});
+
+describe("HueChannelCard — a lamp with part of it in a zone", () => {
+  it("names the zone, and takes it out or wholly in", () => {
+    const hueChannels = [0, 1].map((i): HueChannelPlacement => ({ ...CHANNEL, channelIndex: i, channelId: i, lightKey: `lamp:${i}`, ...(i ? { zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } } : {}) }));
+    const config = inLamps({ ...ROOM, hueChannels, zones: [ZONE] });
+    const { actions } = renderCard({ kind: "hueChannel", channel: config.hueChannels[0]! }, { config, zones: [ZONE], channels: config.hueChannels });
+    expect(screen.getByRole("button", { name: /hueZoneLabel: .*zonePartly \{"zone":"Sofa"\}/ })).toBeInTheDocument();
+    pick("roomMap:inspector.hueZoneLabel", "roomMap:hueZones.unassignedTitle");
+    expect(actions.onAssignChannelToZone).toHaveBeenLastCalledWith(0, null);
+    pick("roomMap:inspector.hueZoneLabel", "Sofa");
+    expect(actions.onAssignChannelToZone).toHaveBeenLastCalledWith(0, "a");
+  });
+});
+
+describe("HueChannelCard — a lamp whose zones were carried apart", () => {
+  const show = (x: number, over: Partial<HueChannelPlacement> = {}) => {
+    const hueChannels = [-0.5, -0.3, x].map((at, i): HueChannelPlacement => ({ ...CHANNEL, ...over, fixture: "tube", channelIndex: i, channelId: i, lightKey: `lamp:${i}`, x: at }));
+    const config = inLamps({ ...ROOM, hueChannels, zones: [] });
+    const { actions } = renderCard({ kind: "hueChannel", channel: config.hueChannels[0]! }, { config, channels: config.hueChannels });
+    openMore();
+    return { actions, verb: screen.queryByRole("button", { name: "roomMap:inspector.hueTogether" }) };
+  };
+
+  it("offers to bring them together, and only for such a one", () => {
+    expect(show(-0.1).verb).toBeNull();
+    cleanup();
+    const { actions, verb } = show(0.9);
+    fireEvent.click(verb!);
+    expect(actions.onBringLampTogether).toHaveBeenCalledExactlyOnceWith(0, "tube");
+    cleanup();
+    expect(show(0.9, { locked: true }).verb).toBeDisabled();
   });
 });

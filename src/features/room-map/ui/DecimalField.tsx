@@ -4,6 +4,7 @@ import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp, roundTo } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
+import { parseDecimal } from "@/shared/lib/parseDecimal";
 
 import styles from "./DecimalField.module.css";
 import { leaveField } from "./leaveField";
@@ -52,20 +53,12 @@ interface OptionalValue extends CommonProps {
 
 export type DecimalFieldProps = RequiredValue | OptionalValue;
 
-const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)$/;
-
 /** A number's width in the interface face, whose mark takes about half a digit; the mono one's is whole. */
 const sansCh = (text: string) => text.length - 0.5 * (text.match(/[.,]/g)?.length ?? 0);
 
 /** A drag across a field: a step per this many pixels, after this much travel says it is a drag. */
 const SCRUB_PX_PER_STEP = 4;
 const SCRUB_SLOP_PX = 3;
-
-/** A typed number, with a comma read as the decimal mark the way Turkish writes it. */
-export function parseDecimal(text: string): number | null {
-  const normalised = text.trim().replace(",", ".");
-  return NUMBER.test(normalised) ? Number(normalised) : null;
-}
 
 /**
  * One number. At rest it reads as a value — no frame, the number in ink — and the
@@ -300,14 +293,5 @@ export function DecimalField(props: DecimalFieldProps) {
           </span>
         ))}
     </Box>
-  );
-}
-
-/** A line under the fields it explains, aligned with their values. */
-export function FieldHint({ id, children }: { id?: string; children: ReactNode }) {
-  return (
-    <p id={id} className={styles.hint}>
-      {children}
-    </p>
   );
 }

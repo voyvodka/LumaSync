@@ -7,6 +7,7 @@ import type { AboveFrame } from "@/features/room-view/ui/aboveView";
 import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueZone, type RoomMapConfig, type RoomStructure } from "@/shared/contracts/roomMap";
 
 import { aboveMarks, stripMark } from "../../../model/aboveMarks";
+import { inLamps } from "../../../model/hueLamps";
 import { resolveRoomFootprint } from "@/shared/contracts/roomMap";
 import type { AboveFeed } from "../../../state/useAboveFrame";
 import { AboveOverlay, type AboveOverlayProps } from "../AboveOverlay";
@@ -305,15 +306,16 @@ describe("AboveOverlay", () => {
     }
   });
 
-  it("takes what a turned desk carries round with it, and the screen's own strip as the screen goes: not round", () => {
+  it("takes what a turned desk carries round with it, and the screen's own strip as the screen goes, its word level", () => {
     const tv = { x: 1, y: 1.5, width: 1.2, height: 0.1, backlightStripId: "own" };
     const own = { ...STRIP, stripId: "own", startX: 1, startY: 1.55, endX: 2.2, endY: 1.55, mountHeightMeters: undefined };
     draw({ usbStrips: [STRIP, own], tvAnchor: tv }, { away: new Map([["usb-own", "Not connected"]]) });
     const chip = (id: string) => document.querySelector<HTMLElement>(`[data-above-height="${id}"]`)!;
-    show({ ...FRAME, held: { ids: ["furniture-d", "tv", "usb-s"], dx: 0.5, dy: 0, turn: 90, pivot: { x: 2, y: 2 }, aside: { x: 0.2, y: -0.1 } } });
+    show({ ...FRAME, held: { ids: ["furniture-d", "tv", "usb-s"], dx: 0.5, dy: 0, turn: 90, pivot: { x: 2, y: 2 }, screenTurn: 180 } });
     expect(mark("usb-s").style.transform).toContain("rotate(90deg)");
-    expect(mark("usb-own").style.transform).toBe("translate(70px, -10px)");
-    expect(chip("usb-own").style.transform).toBe("translate(70px, -10px)");
+    // Round the desk's middle with it, and the rest of the way on its own spot.
+    expect(mark("usb-own").style.transform).toBe(`${mark("usb-s").style.transform} translate(160px, 155px) rotate(90deg) translate(-160px, -155px)`);
+    expect(chip("usb-own").style.transform).toMatch(/^translate\(135px, 5(\.0+\d*)?px\)$/);
     // It runs down now, 1 m left of the desk's middle and from 1 m to 3 m: its height stands to the right of that.
     expect([chip("usb-s").style.transform, chip("usb-s").style.left, chip("usb-s").style.top]).toEqual(["translate(50px, 0px)", "109px", "190px"]);
   });
@@ -516,11 +518,11 @@ describe("AbovePicked", () => {
     expect(screen.queryByTestId("frame-handle-e")).toBeNull();
   });
 
-  it("keeps the screen's frame facing the room on a desk that is turned", () => {
+  it("turns the screen's frame as the hand does", () => {
     pick({ tvAnchor: { x: 1, y: 1.5, width: 1.2, height: 0.1 } }, "tv");
-    show({ ...FRAME, held: { ids: ["furniture-d", "tv"], dx: 0.5, dy: 0, turn: 90, pivot: { x: 2, y: 2 }, aside: { x: 0.2, y: 0 } } });
+    show({ ...FRAME, held: { ids: ["tv"], dx: 0.5, dy: 0, turn: 90, pivot: { x: 1.6, y: 1.55 } } });
     const frame = screen.getByTestId("selection-frame").style;
-    expect([frame.left, frame.top, frame.transform]).toEqual(["170px", "150px", "rotate(0deg)"]);
+    expect([frame.left, frame.top, frame.transform]).toEqual(["150px", "150px", "rotate(270deg)"]);
   });
 
   it("names a strip with its port, and leaves the words to its square while one is dragged", () => {
@@ -528,5 +530,19 @@ describe("AbovePicked", () => {
     expect(screen.getByTestId("above-name")).toHaveTextContent("usb-s · COM3");
     show({ ...FRAME, strip: STRIP });
     expect(screen.queryByTestId("above-name")).toBeNull();
+  });
+});
+
+describe("AboveOverlay — a lamp of several zones", () => {
+  it("has one number, with a line through where its zones are that goes with it in the hand", () => {
+    const { hueChannels } = inLamps(room({ hueChannels: [lamp(4, -0.4, 0), lamp(5, 0, 0), lamp(6, 0.4, 0)].map((one, i) => ({ ...one, lightKey: `strip:${i}` })) }));
+    const { container } = draw({ hueChannels });
+    const run = container.querySelector<SVGGElement>("[data-run]")!;
+    expect(container.querySelectorAll("[data-run]")).toHaveLength(1);
+    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(screen.queryByText("5")).toBeNull();
+    expect([...run.querySelectorAll("circle")].map((zone) => Math.round(Number(zone.getAttribute("cx"))))).toEqual([150, 250, 350]);
+    show({ ...FRAME, held: { ids: ["hue-4"], dx: 0.5, dy: 0, turn: 0, pivot: { x: 2.5, y: 2 } } });
+    expect(run.style.transform).toContain("translate(50px, 0px)");
   });
 });

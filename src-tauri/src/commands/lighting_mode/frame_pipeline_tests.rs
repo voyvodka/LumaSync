@@ -185,6 +185,7 @@ fn room_geometry(placements: Vec<HueChannelPlacementOverride>) -> RoomSampling {
             y: 0.0,
             width: 1.2,
             height: 0.1,
+            rotation: None,
             locked: None,
             mount_height_meters: None,
         },
@@ -1954,6 +1955,60 @@ fn steady_frame_allocations_and_lut_builds_stay_within_budget() {
         LedChipType::Ws2812bGrb,
         RoomSampling::without_tv(None, placements),
     );
+}
+
+/// Nor does a frame that goes on in black past the layout, to the end of the strip and then to where an
+/// older, longer one may have left light.
+#[test]
+fn a_frame_to_the_end_of_a_longer_strip_allocates_nothing() {
+    use crate::commands::wled_sink::{CorrectedWledSink, WledProtocol, WledUdpSink};
+    use crate::models::strip_tape::StripTape;
+
+    let strip = in_oklab(&[[0.2, 0.4, 0.1]; 104]);
+    let tape = |leds| StripTape {
+        leds: Some(leds),
+        ..StripTape::default()
+    };
+    for (profile, chip) in [
+        (FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw),
+        (FirmwareProfile::Adalight, LedChipType::Ws2812bGrb),
+    ] {
+        let bridge =
+            LedOutputBridge::with_serial_writer_for_tests(|_| Ok(Box::new(std::io::sink())));
+        let sink = |leds| {
+            let wire = StripWire::of(profile, chip).on_tape(tape(leds));
+            let port = Some(PORT.to_string());
+            SerialSink::on_wire(bridge.clone(), port, 0.8, wire, &color_correction())
+        };
+        sink(300).send_light(&strip, 1.2).expect("the longer strip");
+        let mut sink = sink(180);
+        for _ in 0..4 {
+            sink.send_light(&strip, 1.2).expect("warm-up send");
+            bridge.wait_idle_for_tests(PORT);
+        }
+        for n in 0..16 {
+            let (allocs, _) = alloc_count::measure(|| {
+                sink.send_light(&strip, 1.2).expect("send");
+            });
+            assert_eq!(allocs, 0, "{profile:?}/{chip:?} frame {n}");
+            bridge.wait_idle_for_tests(PORT);
+        }
+    }
+
+    let receiver = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind receiver");
+    let port = receiver.local_addr().expect("receiver addr").port();
+    let device = WledUdpSink::new(std::net::Ipv4Addr::LOCALHOST, port, 180, WledProtocol::Ddp);
+    let mut sink = CorrectedWledSink::new(device, color_correction()).on_tape(tape(200));
+    crate::commands::led_sink::LedSink::start(&mut sink).expect("bind");
+    for _ in 0..4 {
+        sink.send_light(&strip, 1.2).expect("warm-up send");
+    }
+    let (allocs, _) = alloc_count::measure(|| {
+        for _ in 0..16 {
+            sink.send_light(&strip, 1.2).expect("send");
+        }
+    });
+    assert_eq!(allocs, 0);
 }
 
 /// A WLED frame's allocations: none. The corrected strip and the datagram are

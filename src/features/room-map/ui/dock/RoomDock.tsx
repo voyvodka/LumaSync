@@ -19,7 +19,7 @@ import { pieceNames } from "../../model/objectList";
 import { screenName } from "../../model/screenName";
 import { type NewWallItem, wallItemNames } from "../../model/wallItems";
 import type { FollowSpot } from "../../state/useStandingSpot";
-import type { Card, HeightField } from "./card";
+import type { Card } from "./card";
 import { CardBar } from "./CardBar";
 import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard, fetchHouseCards, fetchHueCards } from "./DockCard";
 import { DockFrame } from "./DockFrame";
@@ -35,13 +35,14 @@ const loadObjects = () => import("./ObjectsPopover");
 const ObjectsPopover = lazy(() => loadObjects().then((m) => ({ default: m.ObjectsPopover })));
 const loadRoomPanel = () => import("./RoomPanel");
 const RoomPanel = lazy(() => loadRoomPanel().then((m) => ({ default: m.RoomPanel })));
-// Only a light or the screen picked in 3D has one.
+// Only what hangs or stands at a height of its own has one.
 const HeightStick = lazy(() => import("./HeightStick").then((m) => ({ default: m.HeightStick })));
 const TemplatesPopover = lazy(() => import("./TemplatesPopover").then((m) => ({ default: m.TemplatesPopover })));
 
 export interface DockTemplates {
   /** The template to show in the room behind the drawer, or `null` for the room as it is. */
   onPreview: (template: RoomMapConfig | null) => void;
+  onMoveOn?: () => void;
   onApply: (template: RoomMapConfig) => void;
   /** A pick would open one more room, and there is no space for it. */
   full: boolean;
@@ -69,7 +70,7 @@ export interface RoomDockProps extends CardSource {
   activeHueZoneId: string | null;
   /** Everything selected, when more than one object is. */
   group?: GroupSelection | null;
-  /** In the 3D room: where the selected light stands, for the height stick beside it. */
+  /** Where what is selected stands on screen, for the height stick beside it; null while a template is on show. */
   followSpot?: FollowSpot | null;
   add: DockAdd;
   /** The Hue side of the room, or `null` for a room with no bridge, area, light or zone. */
@@ -439,6 +440,7 @@ export function RoomDock(props: RoomDockProps) {
                   anchorRef={templatesAnchor}
                   id={templatesId}
                   onPreview={props.templates.onPreview}
+                  onMoveOn={props.templates.onMoveOn}
                   full={props.templates.full}
                   onApply={(template) => {
                     setTemplatesOpen(false);
@@ -547,8 +549,8 @@ const BesideContext = createContext<{ id: string | null; slot: HTMLElement | nul
  *  keeps the props it had: its stick would stand in the room beside the next light's. */
 function Beside({ card }: { card: Card }) {
   const { id, slot, ceiling, follow, below, onLeave } = useContext(BesideContext);
-  const field = card.stick ?? card.quick.find((f): f is HeightField => f.kind === "height");
-  if (!slot || !follow || !field || field.disabled || card.id !== id) return null;
+  const field = card.stick;
+  if (!slot || !follow || !field || card.id !== id) return null;
   // The stop beside it may be that very piece.
   const under = below && field.stop && Math.abs(field.stop.at - below.at) < 0.02 ? null : below;
   return createPortal(

@@ -3,7 +3,7 @@
 // the one bulb mesh, so a live colour later recolours an instance instead of rebuilding the room.
 import { Matrix4, Quaternion, Vector3 } from "three";
 
-import { FIXTURE_LIGHT } from "../../model/fixtureLight";
+import { FIXTURE_LIGHT, ON_FLOOR_M, SIGNE_TABLE } from "../../model/fixtureLight";
 import { CEILING_MOUNT_M, type LampFamily, ONE_SIDED } from "../../model/lampFamily";
 import type { ScenePoint } from "../../model/roomSpace";
 import { PALETTE } from "./palette";
@@ -42,17 +42,21 @@ const BULB_DROP = 0.32;
 
 /** The fixture for one light at `at`, standing on a surface at `surface` (the floor or the top of
  *  the piece under it), in a room `ceiling` high. The light's own point stays where the bridge or
- *  the map put it; the body is drawn around it. */
+ *  the map put it; the body is drawn around it. `facing` is the way a strip or a tube lies. */
 export function lampFixture(family: LampFamily, at: ScenePoint, surface: number, ceiling: number, facing = 0): LampFixture {
   const recessed = family === "spot" && at.y >= ceiling - CEILING_MOUNT_M;
   if (ONE_SIDED.has(family) && !recessed) return oneSided(family, at, surface, ceiling, facing);
   const { x, z } = at;
   const y = Math.max(at.y, surface + 0.05);
+  const lying = facing === 0 ? {} : { rotation: new Quaternion().setFromAxisAngle(UP, -facing) };
   switch (family) {
     case "lightstrip":
-      return { body: [], glow: { at: { x, y, z }, radii: [half("lightstrip"), 0.012, 0.012], shape: "bar" } };
-    case "tube":
-      return { body: shadeless(SIDES.map((side) => ({ ...block(0.03, 0.05, 0.05, x + side * (half("tube") + 0.014), y - 0.025, z, BAR, 0.012), finish: "matte" }))), glow: { at: { x, y, z }, radii: [half("tube"), 0.02, 0.02], shape: "bar" } };
+      return { body: [], glow: { at: { x, y, z }, radii: [half("lightstrip"), 0.012, 0.012], shape: "bar", ...lying } };
+    case "tube": {
+      const ends = shadeless(SIDES.map((side) => ({ ...block(0.03, 0.05, 0.05, side * (half("tube") + 0.014), y - 0.025, 0, BAR, 0.012), finish: "matte" })));
+      transformParts(ends, new Matrix4().makeTranslation(x, 0, z).multiply(new Matrix4().makeRotationY(-facing)));
+      return { body: ends, glow: { at: { x, y, z }, radii: [half("tube"), 0.02, 0.02], shape: "bar", ...lying } };
+    }
     case "floorLamp": {
       const shadeY = Math.max(y, 0.6);
       return {
@@ -71,8 +75,8 @@ export function lampFixture(family: LampFamily, at: ScenePoint, surface: number,
       const h = Math.max(shadeY - surface - 0.08, 0.05);
       return {
         // A turned foot, round below and drawn in to a neck.
-        body: [turned([[0, 0], [0.045, 0], [0.054, h * 0.06], [0.064, h * 0.18], [0.069, h * 0.32], [0.067, h * 0.46], [0.055, h * 0.62], [0.036, h * 0.76], [0.022, h * 0.88], [0.018, h]], x, surface, z, CANOPY, 28)],
-        glow: { at: { x, y: shadeY, z }, radii: [0.12, 0.09, 0.12], shape: "drum" },
+        body: [turned([[0, 0], [0.036, 0], [0.042, h * 0.06], [0.049, h * 0.18], [0.052, h * 0.32], [0.05, h * 0.46], [0.041, h * 0.62], [0.028, h * 0.76], [0.019, h * 0.88], [0.016, h]], x, surface, z, CANOPY, 28)],
+        glow: { at: { x, y: shadeY, z }, radii: [0.085, 0.08, 0.085], shape: "drum" },
       };
     }
     case "pendant": {
@@ -163,9 +167,10 @@ function oneSided(family: LampFamily, at: ScenePoint, surface: number, ceiling: 
     }
     case "signe": {
       // Signe's light is its back: a lit spine up a dark pole, washing the wall it leans to.
-      const height = 1.45;
-      body.push(turned([[0, 0], [0.125, 0], [0.13, 0.006], [0.12, 0.015], [0, 0.017]], 0, surface, 0, PALETTE.metal, 32), block(0.03, height, 0.03, 0, surface + 0.015, 0, BAR, 0.006));
-      glow = { at: local(0, surface + 0.015 + height / 2, -0.017), radii: [0.012, half("signe"), 0.004], shape: "bar", rotation: turn };
+      // On a table or a shelf it is the short one.
+      const [height, lit] = surface > ON_FLOOR_M ? [SIGNE_TABLE.height, SIGNE_TABLE.lit / 2] : [1.45, half("signe")];
+      body.push(turned([[0, 0], [0.056, 0], [0.06, 0.004], [0.06, 0.03], [0.055, 0.035], [0, 0.036]], 0, surface, 0, BAR, 32), block(0.03, height, 0.03, 0, surface + 0.015, 0, BAR, 0.006));
+      glow = { at: local(0, surface + 0.015 + height / 2, -0.017), radii: [0.012, lit, 0.004], shape: "bar", rotation: turn };
       beam = throwOf("signe", throwAt);
       break;
     }

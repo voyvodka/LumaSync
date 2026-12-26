@@ -35,7 +35,12 @@ export interface Lamp {
   /** The lit part's centre. */
   at: ScenePoint;
   radii: [number, number, number];
-  shape?: LampShape;
+  /** "own": its lit part is drawn elsewhere (`lookGlow.ts`). */
+  shape?: LampShape | "own";
+  /** Leaves this share of a wash on the wall and nothing else. */
+  spill?: number;
+  /** How strong its real light and its pool are beside a lamp's; absent ⇒ as strong. */
+  strength?: number;
   /** The lit part's turn; absent ⇒ upright. */
   rotation?: Quaternion;
   castFrom?: number;
@@ -43,6 +48,11 @@ export interface Lamp {
   beam?: { aim: Vector3; spread: number };
   back?: { aim: Vector3; spread: number };
   color: number;
+  /** The channels it shines by, each by its place in the room's list: it is their colours' mean. Absent ⇒ the one
+   *  with its own index. */
+  stops?: readonly number[];
+  /** Its part of the light its lamp throws on the floor; absent ⇒ all of it. */
+  share?: number;
   /** One of the house's own lights: its own white at its own level, whatever mode runs. */
   own?: boolean;
 }
@@ -73,6 +83,8 @@ const LINE_SOURCE_M = 0.2;
 const LINE_ACROSS = 0.45;
 const LINE_SPREAD = 1.6;
 const LINE_MIN_M = 0.35;
+/** The pieces of a lamp wash the wall between them as one: each of them this long is a whole wash. */
+const WASH_PIECE_M = 0.5;
 /** A line source under a real light keeps its stripe this bright: the light alone leaves a round spot. */
 const LIT_WASH_SHARE = 1.35;
 
@@ -116,7 +128,7 @@ function additive(texture: Texture, opacity: number): MeshBasicMaterial {
 }
 
 const WHITE = new Color(0xffffff);
-const FROST = 0xded8cc;
+export const FROST = 0xded8cc;
 /** Past 1 on purpose: the bulb burns out to white and feeds the glow pass. */
 const BULB_BRIGHTNESS = 1.6;
 /** A shade is cloth or glass round its bulb: brighter than this it lost its shape to a white patch. */
@@ -184,6 +196,16 @@ export interface Glow {
   paint(lampColour: number | null, level: number, palette?: readonly number[]): void;
 }
 
+const one = new Color();
+/** A lamp's colour under a mode's one, or its palette's stops. */
+export function lampHue(into: Color, lamp: Lamp, index: number, lampColour: number | null, palette?: readonly number[]): Color {
+  if (lamp.own) return into.set(lamp.color);
+  const stops = lamp.stops ?? [index];
+  into.setRGB(0, 0, 0);
+  for (const stop of stops) into.add(one.set(paletteColour(palette, stop) ?? lampColour ?? lamp.color));
+  return into.multiplyScalar(1 / stops.length);
+}
+
 const POOL_STOPS: ReadonlyArray<readonly [number, number]> = [
   [0, 0.75],
   [0.25, 0.5],
@@ -205,6 +227,25 @@ export function poolTexture(size: number): CanvasTexture {
     return 0;
   });
 }
+/** Added to the frosted shade behind each while dim, which the room lights: a dim lamp is then its shade
+ *  and a little more, never a darker thing than the same lamp off. Bright, it covers the shade instead:
+ *  added on, it clipped to white where no glow pass tones it, whatever its colour. */
+export function litMaterial(): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    toneMapped: false,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", COVER_FRAGMENT);
+  };
+  return material;
+}
+
 export function buildGlow(
   lamps: readonly Lamp[],
   walls: readonly WallPlane[],
@@ -218,21 +259,7 @@ export function buildGlow(
   const colour = new Color();
 
   // Every shape's mesh holds every lamp, the others scaled to nothing: four draws whatever the lamps.
-  // Added to the frosted shade behind each while dim, which the room lights: a dim lamp is then its shade
-  // and a little more, never a darker thing than the same lamp off. Bright, it covers the shade instead:
-  // added on, it clipped to white where no glow pass tones it, whatever its colour.
-  const material = new MeshBasicMaterial({
-    toneMapped: false,
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    blending: CustomBlending,
-    blendSrc: OneFactor,
-    blendDst: OneMinusSrcAlphaFactor,
-  });
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", COVER_FRAGMENT);
-  };
+  const material = litMaterial();
   const shapes = (Object.keys(SHAPES) as LampShape[]).map((shape) => {
     const mesh = new InstancedMesh(shaded(SHAPES[shape](), shape), material, lamps.length);
     mesh.layers.enable(BLOOM_LAYER);
@@ -260,7 +287,7 @@ export function buildGlow(
     // Thrown straight down, the pool is the cone's footprint rather than a wide wash.
     const down = lamp.beam && lamp.beam.aim.y < -0.9 ? Math.min(Math.max(1.4 * height * Math.tan(lamp.beam.spread), 0.7), 2.6) : null;
     // By a wall a pool moves in, then narrows: it lit the backdrop, and narrowed alone a wall light lost it.
-    let size = lamp.outside ? 0 : (down ?? 1.6 + height * 0.9);
+    let size = lamp.outside || lamp.spill ? 0 : (down ?? 1.6 + height * 0.9);
     const at = new Vector3(lamp.at.x, 0.006, lamp.at.z);
     for (const wall of lamp.outside ? [] : walls) {
       if (Math.abs((wall.normal.z !== 0 ? at.x : at.z) - wall.centre) > wall.halfLength) continue;
@@ -283,7 +310,7 @@ export function buildGlow(
     const [thick = 0, long = 0] = [...lamp.radii].sort((a, b) => a - b).slice(1);
     const line = long * 2 >= LINE_SOURCE_M && long >= thick * 2;
     // A light thrown straight down lights the floor, not the wall beside it: washed, a downlight read as a sconce.
-    if (lamp.outside || (lamp.litByLight && !line) || (lamp.beam && lamp.beam.aim.y < -0.9)) return;
+    if (lamp.outside || (lamp.shape === "own" && !lamp.spill) || (lamp.litByLight && !line) || (lamp.beam && lamp.beam.aim.y < -0.9)) return;
     p.set(lamp.at.x, lamp.at.y, lamp.at.z);
     walls.forEach((wall, wallIndex) => {
       const distance = wall.offset + p.dot(wall.normal);
@@ -310,7 +337,7 @@ export function buildGlow(
       else onWall.z = Math.min(Math.max(onWall.z, wall.centre - reach), wall.centre + reach);
       const facing = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), wall.normal);
       washes.push({ wall: wallIndex, matrix: new Matrix4().compose(onWall, facing, new Vector3(wide, tall, 1)) });
-      washLamps.push({ lamp: lampIndex, fade: fade * (lamp.litByLight ? LIT_WASH_SHARE : 1) });
+      washLamps.push({ lamp: lampIndex, fade: fade * (lamp.spill ?? (lamp.litByLight ? LIT_WASH_SHARE : 1)) * (lamp.share === undefined ? 1 : Math.min(1, (2 * long) / WASH_PIECE_M)) });
     });
   });
   const washMesh = washes.length > 0 ? new InstancedMesh(new PlaneGeometry(1, 1), additive(surface, 0.55), washes.length) : null;
@@ -319,20 +346,19 @@ export function buildGlow(
   }
 
   const paint = (lampColour: number | null, level: number, palette?: readonly number[]) => {
-    const hue = (lamp: Lamp | undefined, i: number) => (lamp?.own ? lamp.color : (paletteColour(palette, i) ?? lampColour ?? lamp?.color ?? 0));
     const levelOf = (lamp: Lamp | undefined) => (lamp?.own ? OWN_LEVEL : level);
     lamps.forEach((lamp, i) => {
       const at = levelOf(lamp);
       light(lamp, i, at > LIT_FROM);
       const gain = lamp.shape === "drum" || lamp.shape === "flare" ? SHADE_BRIGHTNESS : BULB_BRIGHTNESS;
       // Steeper than the level: a dimmed bulb still blew out at a third and bloomed like a full one.
-      const burning = colour.set(hue(lamp, i)).lerp(WHITE, 0.2).multiplyScalar(gain * at ** 1.5);
+      const burning = lampHue(colour, lamp, i, lampColour, palette).lerp(WHITE, 0.2).multiplyScalar(gain * at ** 1.5);
       for (const { mesh } of shapes) mesh.setColorAt(i, burning);
       const sideways = lamp.beam !== undefined && lamp.beam.aim.y > -0.9;
-      pools.setColorAt(i, colour.set(hue(lamp, i)).multiplyScalar(at * (lamp.litByLight ? LIT_POOL_SHARE : 1) * (sideways ? SIDEWAYS_POOL_SHARE : 1)));
+      pools.setColorAt(i, lampHue(colour, lamp, i, lampColour, palette).multiplyScalar(at * (lamp.share ?? 1) * (lamp.strength ?? 1) * (lamp.litByLight ? LIT_POOL_SHARE : 1) * (sideways ? SIDEWAYS_POOL_SHARE : 1)));
     });
     washLamps.forEach(({ lamp, fade }, i) => {
-      washMesh?.setColorAt(i, colour.set(hue(lamps[lamp], lamp)).multiplyScalar(fade * levelOf(lamps[lamp])));
+      washMesh?.setColorAt(i, lampHue(colour, lamps[lamp]!, lamp, lampColour, palette).multiplyScalar(fade * levelOf(lamps[lamp])));
     });
     for (const mesh of [...shapes.map((entry) => entry.mesh), pools, washMesh]) if (mesh?.instanceColor) mesh.instanceColor.needsUpdate = true;
   };

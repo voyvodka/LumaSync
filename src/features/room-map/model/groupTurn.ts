@@ -9,16 +9,19 @@ import {
   type RoomMapConfig,
   stripPoints,
   type UsbStripPlacement,
+  withScreenRotation,
 } from "@/shared/contracts/roomMap";
 
 import { backlightOf } from "./backlight";
 import { moveDecorLight } from "./decorLight";
 import { groupedBox } from "./groupedPole";
 import { type GroupMoved, type Members, moversIn, polesMoved } from "./groupMove";
-import { hueChannelZRange, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
+import { hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
+import { looseSpots, turnedLamp } from "./hueLamps";
 import { shiftAllInside } from "./insideWalls";
 import { stripExtent, wallHeld } from "./pieceGeometry";
 import { boxAround, type Box, legBoxes, pointBox } from "./roomGroups";
+import { deskUnderScreen, facesAfter } from "./screenTurned";
 import { withPoints } from "./stripPath";
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
@@ -34,8 +37,7 @@ const middleOfBox = ({ x0, x1, y0, y1 }: Box): RoomCorner => ({ x: (x0 + x1) / 2
  * that middle. It is the mean of theirs, which a turn leaves where it is, so key after key goes round one spot; the
  * middle of the box round them would wander. Past a wall, an inner one too, they come in as one by the shortest way;
  * null where the room has no place for them turned so. What `groupStep` leaves or lets go by its own rule keeps it: a
- * locked one stays and a light in a zone stops at its edge. A picture stays on its wall, and the screen's place goes
- * round while it faces as it did, since it has no direction to store. `base` is the map the gesture began on, which says
+ * locked one stays and a light in a zone stops at its edge. A picture stays on its wall. `base` is the map the gesture began on, which says
  * which strip is the screen's light: half way round, another may lie behind it.
  */
 export function turnGroup(cfg: RoomMapConfig, picked: Members, members: Members, hueAreaId: string | null, degrees: number, base: RoomMapConfig = cfg): GroupMoved | null {
@@ -67,7 +69,7 @@ export function turnGroup(cfg: RoomMapConfig, picked: Members, members: Members,
   };
 
   const pieces = new Map(furniture.map((f) => [f, { ...put(f), rotation: ((((f.rotation ?? 0) + degrees) % 360) + 360) % 360 }]));
-  const screen = tv && put(tv);
+  const screen = tv && withScreenRotation(put(tv), facesAfter(tv, degrees, deskUnderScreen(cfg, members)));
   const runs = new Map(strips.filter((strip) => strip.stripId !== behind && !poles.includes(strip)).map((strip) => [strip, withPoints(strip, round)]));
   const boxes = [
     ...[...pieces.values()].flatMap((piece) => coveredPieces(wallHeld(piece))).map(boxAround),
@@ -77,7 +79,7 @@ export function turnGroup(cfg: RoomMapConfig, picked: Members, members: Members,
       const [at, out] = [round(poleAt(strip)), stripExtent(strip)];
       return { x0: at.x - out, x1: at.x + out, y0: at.y - out, y1: at.y + out };
     }),
-    ...lights.filter((channel) => !hueChannelZRange(channel, cfg.zones).zone).map((channel) => pointBox(round(lightAt(channel)))),
+    ...lights.flatMap((channel) => looseSpots(channel, cfg).map((spot) => pointBox(round(spot)))),
     ...decor.map((light) => pointBox(round(light))),
   ];
   const by = boxes.length === 0 ? { x: 0, y: 0 } : shiftAllInside(boxes, resolveRoomFootprint(cfg));
@@ -100,7 +102,7 @@ export function turnGroup(cfg: RoomMapConfig, picked: Members, members: Members,
     const to = planMetresToHue(at.x, at.y, widthMeters, depthMeters);
     const facing = resolveHueFacing(channel);
     // No re-seating: a lamp on a table that turns with it keeps its height.
-    hueChannels = replaceHueChannel(hueChannels, { ...moveHueChannelToWorld(channel, cfg.zones, to.x, to.y), ...(facing !== undefined && { facing: (((facing + degrees) % 360) + 360) % 360 }) });
+    hueChannels = replaceHueChannel(hueChannels, { ...moveHueChannelToWorld(turnedLamp(channel, degrees, cfg), cfg.zones, to.x, to.y), ...(facing !== undefined && { facing: (((facing + degrees) % 360) + 360) % 360 }) });
   }
   let structures = cfg.structures;
   for (const light of decor) {

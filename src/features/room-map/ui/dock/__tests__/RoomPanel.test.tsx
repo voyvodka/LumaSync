@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetPreferencesForTests, __setPreferenceForTests } from "@/features/persistence/preferences";
 import { DEFAULT_ROOM_DIMENSIONS, type RoomDimensions } from "@/shared/contracts/roomMap";
 
-import { RoomPanel, ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M, type RoomSettings } from "../RoomPanel";
+import { ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M } from "../../../model/roomResize";
+import { RoomPanel, type RoomSettings } from "../RoomPanel";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -125,8 +126,11 @@ describe("RoomPanel — room height", () => {
     expect(screen.queryByLabelText("roomMap:settings.roomDepth")).toBeNull();
   });
 
-  it("says what the height is for", () => {
+  it("says what the height is for behind its ⓘ, and to a reader on the field", () => {
     renderPanel();
+    expect(screen.queryByText("roomMap:settings.roomHeightHint", { ignore: "[hidden]" })).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "common:hintFor" })[0]!);
+    expect(screen.getByText("roomMap:settings.roomHeightHint", { ignore: "[hidden]" })).toBeVisible();
     expect(screen.getByLabelText("roomMap:settings.roomHeight")).toHaveAccessibleDescription("roomMap:settings.roomHeightHint");
   });
 });
@@ -179,6 +183,20 @@ describe("RoomPanel — the room's floor and walls", () => {
   });
 });
 
+describe("RoomPanel — its words", () => {
+  it("shows names and actions alone, whatever the room is like", () => {
+    render(<Harness values={settings({ copyFull: true })} onTemplates={() => {}} />);
+    const shown = [...screen.getByRole("dialog").querySelectorAll("p")].filter((p) => !p.closest("[hidden]"));
+    expect(shown).toEqual([]);
+  });
+
+  it("switches by a press on the name as well, not only on the switch", () => {
+    const { values } = renderPanel(settings({ showHueZones: true }));
+    fireEvent.click(screen.getByText("roomMap:settings.showHueZones"));
+    expect(values.onShowHueZonesChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+});
+
 describe("RoomPanel — where the room draws no grid", () => {
   // The zones' switch was hidden with the grid's while it still changed what the 3D room drew.
   it("hides the grid's switch, and keeps the zones' one, which works everywhere", () => {
@@ -198,7 +216,11 @@ describe("RoomPanel — where the room draws no grid", () => {
 describe("RoomPanel — how the walls are moved", () => {
   it("names the walls and the cut's marks where there are any to pull, and the fields where there are none", () => {
     const L = { kind: "L", corner: "topLeft", width: 1, depth: 1 } as const;
-    const said = () => ["planHintRect", "planHintShaped", "flatHint"].filter((key) => screen.queryByText(`roomMap:shape.${key}`));
+    const tip = () => screen.getAllByRole("button", { name: "common:hintFor" })[1]!;
+    const said = () => {
+      fireEvent.click(tip());
+      return ["planHintRect", "planHintShaped", "flatHint"].filter((key) => screen.queryByText(`roomMap:shape.${key}`));
+    };
     for (const [over, hint] of [[{}, "planHintRect"], [{ shape: L }, "planHintShaped"], [{ wallsPulled: false }, "flatHint"], [{ wallsPulled: false, shape: L }, "flatHint"]] as const) {
       renderPanel(settings(over));
       expect(said()).toEqual([hint]);

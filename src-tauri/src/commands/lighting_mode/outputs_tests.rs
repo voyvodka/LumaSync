@@ -606,6 +606,7 @@ fn black_frame() -> Vec<u8> {
         1.0,
         &[[0, 0, 0]; 59],
         &EncoderPlan::new(&ColorCorrectionConfig::default()),
+        0,
     )
 }
 
@@ -3702,6 +3703,7 @@ fn start_test_on_hue(rig: &Rig) {
             speed: TestPatternSpeed::default(),
             display_aspect: 16.0 / 9.0,
         }),
+        None,
     )
     .unwrap();
     rig.state().runtime.lock().unwrap().preview.test_prior = Some(prior);
@@ -3737,6 +3739,7 @@ fn a_test_pattern_on_hue_is_read_by_the_saved_room() {
             targets: Some(vec!["hue".to_string()]),
             lights: None,
             led_calibration: None,
+            tape: None,
         },
     ))
     .unwrap();

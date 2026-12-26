@@ -56,7 +56,10 @@ rebuilding LED Setup; apply it to every new screen:
   on the edge) rather than in a form of labelled rows beside it.
 - **Few words.** No uppercase or monospace captions, no explanatory
   sentences on screen: values, short names and buttons. An explanation goes in one ⓘ, in plain
-  sentence case, a line or two.
+  sentence case, a line or two. In a panel the names stand on the left with their ⓘ, the controls on the right edge, and
+  what does something is a filled button with its mark, whose word says what comes of it ("New room from a template…").
+  The room's panel had five small sentences between grey words to press, and nobody could say which was which.
+  Why a menu's items are off stands under them in the menu (`Menu`'s `note`), not on the page.
 - **A value whose name the eye cannot supply carries it, small, over it.** There were to be no labels
   above controls, and on LED Setup, where the number stands on the edge it counts, there are none. In
   the room map's dock the numbers stand away from what they measure, and a letter or a glyph for each
@@ -141,7 +144,7 @@ controls), not for the room itself.
 sweet micro-animations, never big ones and never a loop on a button. Each one shows what just
 changed and is gone in about a quarter of a second. The patterns are components — reach for them
 before writing a transition by hand: `StateSwap`, `PageSwap`, `SpinSwap`, `StageSwap`, `TickWord`,
-`Popover`, `PickerList`, `Menu` and `Reveal` in `src/shared/ui/`, and LED Setup's dock parts (`NumberField`, `CommitCapsule`,
+`Popover`, `PickerList`, `Menu`, `SwatchRow` and `Reveal` in `src/shared/ui/`, and LED Setup's dock parts (`NumberField`, `CommitCapsule`,
 `AsyncToggle` in `features/calibration/ui/dock/`, feature-agnostic, promoted on a second use — all but
 `NumberField`, as the room's number field behaves differently):
 

@@ -2,6 +2,7 @@ import { type ReactNode, useId, useRef, useState } from "react";
 
 import { cx } from "@/shared/lib/cx";
 import { PickerList } from "@/shared/ui/PickerList/PickerList";
+import { Popover } from "@/shared/ui/Popover/Popover";
 
 import { IconChevronUp } from "./dockIcons";
 import styles from "./DockPicker.module.css";
@@ -28,6 +29,7 @@ export function DockPicker<T extends string>({
   shown,
   describedBy,
   testId,
+  panel,
 }: {
   /** The picker's name, read out before its value. */
   label: string;
@@ -39,11 +41,18 @@ export function DockPicker<T extends string>({
   shown?: string;
   describedBy?: string;
   testId?: string;
+  /** Drawn in place of the list, for a choice that a list of names does not tell apart. */
+  panel?: (pick: (value: T) => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const listId = useId();
   const current = options.find((option) => option.value === value);
+  const pick = (picked: T | undefined) => {
+    setOpen(false);
+    if (picked !== undefined && picked !== value) onChange(picked);
+    anchorRef.current?.focus();
+  };
 
   return (
     <>
@@ -52,7 +61,7 @@ export function DockPicker<T extends string>({
         type="button"
         className={cx(styles.button, open && styles.open)}
         aria-label={`${label}: ${current?.label ?? value}`}
-        aria-haspopup="listbox"
+        aria-haspopup={panel ? "dialog" : "listbox"}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-describedby={describedBy}
@@ -67,31 +76,32 @@ export function DockPicker<T extends string>({
           <IconChevronUp />
         </span>
       </button>
-      <PickerList
-        open={open}
-        onClose={() => setOpen(false)}
-        anchorRef={anchorRef}
-        side="above"
-        id={listId}
-        label={label}
-        width="fit"
-        items={options}
-        itemKey={(option) => option.value}
-        isDisabled={(option) => option.disabled ?? false}
-        selectedIndex={options.findIndex((option) => option.value === value)}
-        renderItem={(option) => (
-          <>
-            {option.mark && <span className={styles.mark}>{option.mark}</span>}
-            <span className={styles.option}>{option.label}</span>
-          </>
-        )}
-        onPick={(index) => {
-          const picked = options[index];
-          setOpen(false);
-          if (picked && picked.value !== value) onChange(picked.value);
-          anchorRef.current?.focus();
-        }}
-      />
+      {panel ? (
+        <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="above" width={400} id={listId} label={label} role="dialog">
+          {panel(pick)}
+        </Popover>
+      ) : (
+        <PickerList
+          open={open}
+          onClose={() => setOpen(false)}
+          anchorRef={anchorRef}
+          side="above"
+          id={listId}
+          label={label}
+          width="fit"
+          items={options}
+          itemKey={(option) => option.value}
+          isDisabled={(option) => option.disabled ?? false}
+          selectedIndex={options.findIndex((option) => option.value === value)}
+          renderItem={(option) => (
+            <>
+              {option.mark && <span className={styles.mark}>{option.mark}</span>}
+              <span className={styles.option}>{option.label}</span>
+            </>
+          )}
+          onPick={(index) => pick(options[index]?.value)}
+        />
+      )}
     </>
   );
 }

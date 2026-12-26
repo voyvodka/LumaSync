@@ -1,5 +1,8 @@
-import { type RoomCorner, type RoomDimensions, type RoomMapConfig, resolveRoomFootprint, translateStrip } from "@/shared/contracts/roomMap";
+import { type HueChannelPlacement, type RoomCorner, type RoomDimensions, type RoomMapConfig, resolveRoomFootprint, translateStrip } from "@/shared/contracts/roomMap";
 
+import { isOutsideRoom } from "./hueChannelPosition";
+import { inLamps, segmentsOf, segmentSpots, withSegments } from "./hueLamps";
+import { lightInside } from "./innerStop";
 import { clearedWalls } from "./makeWay";
 import { moveStructures } from "./movedStructures";
 import { keepPlacedInside, keepStripInside, roomBoxOf } from "./pieceGeometry";
@@ -11,6 +14,9 @@ import { cubeZones } from "./zoneCube";
 /** The smallest and largest a room's side can be: a cupboard and a hall. */
 export const ROOM_SIDE_MIN_M = 1;
 export const ROOM_SIDE_MAX_M = 30;
+/** A low basement to a double-height room. */
+export const ROOM_HEIGHT_MIN_M = 1.5;
+export const ROOM_HEIGHT_MAX_M = 8;
 
 export interface RoomSideResize {
   dimensions: RoomDimensions;
@@ -113,4 +119,27 @@ export function resizeRoom(config: RoomMapConfig, d: RoomDimensions, pxPerMeter:
   if (footprint !== config.footprint) patch.footprint = footprint;
   if (patch.structures) patch.structures = clearedWalls(config, { ...config, ...patch });
   return patch;
+}
+
+/** Shorter than this a way in is the rounding of a place on the wall. */
+const ON_WALL_M = 2e-3;
+
+/** `patch` for another size or outline, with every Hue lamp that it leaves in a cut corner brought inside whole. One that
+ *  is inside keeps its very record, and so do one in a zone of the room, one that fits nowhere and one with no place of
+ *  its own. The lights are named though none went: the next step of a drag is merged over what this one left. */
+export function withLightsInside(from: RoomMapConfig, patch: Partial<RoomMapConfig>): Partial<RoomMapConfig> {
+  const room = { ...from, ...patch };
+  const inside = (lights: HueChannelPlacement[]): HueChannelPlacement[] => {
+    if (resolveRoomFootprint(room).length <= 4) return lights;
+    const all = { ...room, hueChannels: lights };
+    const hueChannels = inLamps(all).hueChannels.map((lamp) => {
+      if (segmentsOf(lamp, room).some((one) => isOutsideRoom(one, room.zones))) return lamp;
+      const next = lightInside(lamp, room);
+      if (!next || next === lamp) return lamp;
+      const [was, is] = [segmentSpots(lamp, room)[0]!, segmentSpots(next, room)[0]!];
+      return Math.hypot(is.x - was.x, is.y - was.y) < ON_WALL_M ? lamp : next;
+    });
+    return withSegments(all, { hueChannels }).hueChannels!;
+  };
+  return { ...patch, hueChannels: inside(room.hueChannels), ...(room.hueLightsAside && { hueLightsAside: inside(room.hueLightsAside) }) };
 }

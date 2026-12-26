@@ -2,11 +2,11 @@ import { Fragment, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { toneCss } from "@/features/room-view/model/furnitureModel";
+import { type OwnLook, ownCss, toneCss } from "@/features/room-view/model/furnitureModel";
 import type { FurnitureTone } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { Popover } from "@/shared/ui/Popover/Popover";
-import { Segmented } from "@/shared/ui/Segmented/Segmented";
+import { SwatchRow } from "@/shared/ui/SwatchRow/SwatchRow";
 
 import { ZONE_SWATCH_NAMES, ZONE_TOKENS, type ZoneSwatchName, zoneSwatchIndex } from "../../model/zoneColor";
 import { IconChevronUp } from "./dockIcons";
@@ -19,6 +19,9 @@ export interface TonePart {
   name: string;
   value: FurnitureTone | undefined;
   tones: readonly FurnitureTone[];
+  /** What it is with no tone picked. Its colours are the first disc, and a tone that is the same is not offered
+   *  beside it: the bookcase had "Default" and "Oak", and nobody could tell which was which. */
+  own: OwnLook;
   onChange: (tone: FurnitureTone | undefined) => void;
 }
 
@@ -26,16 +29,11 @@ export interface TonePart {
  *  them — each pick lands at once — and closes on Esc or a press elsewhere. With `other`, a second row in it
  *  colours another part, and `name` says what the first one colours. */
 export function TonePicker({
-  value,
-  tones,
-  onChange,
-  disabled = false,
   name: partName,
   other,
-}: {
-  value: FurnitureTone | undefined;
-  tones: readonly FurnitureTone[];
-  onChange: (tone: FurnitureTone | undefined) => void;
+  disabled = false,
+  ...first
+}: Omit<TonePart, "name"> & {
   disabled?: boolean;
   name?: string;
   other?: TonePart;
@@ -45,28 +43,28 @@ export function TonePicker({
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const popoverId = useId();
   const label = t("roomMap:inspector.toneLabel");
-  const toneName = (tone: FurnitureTone | undefined) => (tone ? t(`roomMap:furniture.tone.${tone}`) : t("roomMap:inspector.toneDefault"));
-  const name = other ? `${partName} ${toneName(value)}, ${other.name} ${toneName(other.value)}` : toneName(value);
+  const toneName = (tone: FurnitureTone) => t(`roomMap:furniture.tone.${tone}`);
+  const ownName = ({ tone }: OwnLook) => (tone ? `${t("roomMap:inspector.toneDefault")} · ${toneName(tone)}` : t("roomMap:inspector.toneDefault"));
+  /** The tone that is told apart from its own; one stored that is the same reads as that. */
+  const picked = ({ value, own }: Pick<TonePart, "value" | "own">) => (value === own.tone ? undefined : value);
+  const nameOf = (part: Pick<TonePart, "value" | "own">) => {
+    const tone = picked(part);
+    return tone ? toneName(tone) : ownName(part.own);
+  };
+  const fillOf = ({ value, own }: Pick<TonePart, "value" | "own">) => {
+    const tone = picked({ value, own });
+    return tone ? toneCss(tone, own) : ownCss(own);
+  };
+  const name = other ? `${partName} ${nameOf(first)}, ${other.name} ${nameOf(other)}` : nameOf(first);
   const row = (part: TonePart) => (
-    <Segmented
+    <SwatchRow
       className={styles.row}
-      ariaLabel={part.name}
-      value={part.value ?? DEFAULT_TONE}
-      options={[
-        {
-          value: DEFAULT_TONE,
-          label: <span className={cx(styles.disc, styles.discDefault)} aria-hidden="true" />,
-          ariaLabel: t("roomMap:inspector.toneDefault"),
-          title: t("roomMap:inspector.toneDefault"),
-          className: styles.swatch,
-        },
-        ...part.tones.map((tone) => ({
-          value: tone,
-          label: <span className={styles.disc} style={{ background: toneCss(tone) }} aria-hidden="true" />,
-          ariaLabel: toneName(tone),
-          title: toneName(tone),
-          className: styles.swatch,
-        })),
+      label={part.name}
+      check
+      value={picked(part) ?? DEFAULT_TONE}
+      swatches={[
+        { value: DEFAULT_TONE, name: ownName(part.own), fill: ownCss(part.own) },
+        ...part.tones.filter((tone) => tone !== part.own.tone).map((tone) => ({ value: tone, name: toneName(tone), fill: toneCss(tone, part.own) })),
       ]}
       onChange={(next) => part.onChange(next === DEFAULT_TONE ? undefined : (next as FurnitureTone))}
     />
@@ -85,7 +83,7 @@ export function TonePicker({
         disabled={disabled}
         onClick={() => setOpen((was) => !was)}
       >
-        <span className={cx(styles.disc, !value && styles.discDefault)} style={value ? { background: toneCss(value) } : undefined} />
+        <span className={styles.disc} style={{ background: fillOf(first) }} />
         <span className={styles.chevron}>
           <IconChevronUp />
         </span>
@@ -93,7 +91,7 @@ export function TonePicker({
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="above" width="fit" id={popoverId} label={label} role="dialog">
         {other ? (
           <div className={styles.parts}>
-            {[{ name: partName ?? label, value, tones, onChange }, other].map((part) => (
+            {[{ name: partName ?? label, ...first }, other].map((part) => (
               <Fragment key={part.name}>
                 <span className={styles.part}>{part.name}</span>
                 {row(part)}
@@ -101,7 +99,7 @@ export function TonePicker({
             ))}
           </div>
         ) : (
-          row({ name: label, value, tones, onChange })
+          row({ name: label, ...first })
         )}
       </Popover>
     </>
@@ -145,17 +143,12 @@ export function ZoneColourPicker({ value, colour, onChange }: { value: string | 
         </span>
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="above" width="fit" id={popoverId} label={label} role="dialog">
-        <Segmented
+        <SwatchRow
           className={styles.row}
-          ariaLabel={label}
+          label={label}
+          check
           value={index >= 0 ? ZONE_TOKENS[index]! : null}
-          options={ZONE_SWATCH_NAMES.map((swatch, i) => ({
-            value: ZONE_TOKENS[i]!,
-            label: <span className={styles.disc} style={{ background: ZONE_TOKENS[i] }} aria-hidden="true" />,
-            ariaLabel: t(SWATCH_LABEL[swatch]),
-            title: t(SWATCH_LABEL[swatch]),
-            className: styles.swatch,
-          }))}
+          swatches={ZONE_SWATCH_NAMES.map((swatch, i) => ({ value: ZONE_TOKENS[i]!, name: t(SWATCH_LABEL[swatch]), fill: ZONE_TOKENS[i]! }))}
           onChange={onChange}
         />
       </Popover>

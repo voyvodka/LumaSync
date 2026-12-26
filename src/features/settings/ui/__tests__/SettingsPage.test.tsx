@@ -416,34 +416,6 @@ describe("SettingsPage", () => {
   });
 
   describe("help", () => {
-    it("brings the setup guide back and says where it went", async () => {
-      const restart = vi.fn(() => "shown" as const);
-      await renderPage("help", { onRestartSetupGuide: restart });
-
-      await act(async () => {
-        screen.getByTestId("setup-guide-restart").click();
-      });
-
-      expect(restart).toHaveBeenCalledOnce();
-      expect(screen.getByTestId("setup-guide-result")).toHaveTextContent("settings:help.guide.shown");
-    });
-
-    // A set-up user's restart completes again at once; a silent button reads as dead.
-    it("says so when every step of the guide is already done", async () => {
-      await renderPage("help", { onRestartSetupGuide: () => "alreadyDone" });
-
-      await act(async () => {
-        screen.getByTestId("setup-guide-restart").click();
-      });
-
-      expect(screen.getByTestId("setup-guide-result")).toHaveTextContent("settings:help.guide.alreadyDone");
-    });
-
-    it("has no guide row where there is no guide to bring back", async () => {
-      await renderPage("help");
-      expect(screen.queryByTestId("setup-guide-restart")).not.toBeInTheDocument();
-    });
-
     it("opens the log folder, and reports a failure instead of swallowing it", async () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       await renderPage("help");

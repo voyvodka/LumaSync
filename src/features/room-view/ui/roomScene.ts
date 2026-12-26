@@ -5,13 +5,15 @@ import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { lampColour } from "../model/lampColours";
 import {
+  Box3,
   BoxGeometry,
   BufferAttribute,
-  type BufferGeometry,
+  BufferGeometry,
   type Camera,
   Color,
   DoubleSide,
   EdgesGeometry,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Light,
@@ -24,7 +26,7 @@ import {
   MeshLambertMaterial,
   MeshStandardMaterial,
   type Object3D,
-  type Quaternion,
+  Quaternion,
   Scene,
   type Texture,
   Vector3,
@@ -32,16 +34,21 @@ import {
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { backlightOf } from "@/features/room-map/model/backlight";
+import { channelStops, segmentsOf } from "@/features/room-map/model/hueLamps";
+import { facesAfter } from "@/features/room-map/model/screenTurned";
 import { isOverhead } from "@/features/room-map/model/hueHang";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
 import {
+  FURNITURE_VARIANTS,
   type RoomMapConfig,
   resolveDeskStyle,
   resolveFurnitureTop,
+  resolveFurnitureVariant,
   resolveHueFacing,
   resolveHueFixture,
   resolveRoomFootprint,
   resolveRoomSurfaces,
+  resolveScreenRotation,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
@@ -49,23 +56,28 @@ import { coveredRects, deskOutline, deskPlan } from "../model/deskPlan";
 import type { PickLeg, Pickable } from "../model/picking";
 import { nearestWallFacing, type OutlineEdge, roomEdges } from "../model/roomOutline";
 import { hueChannelScenePoint, roomToScene, type ScenePoint, tvMountHeight } from "../model/roomSpace";
-import { monitorAside } from "../model/monitorAside";
 import { OVER_SCREEN, WALL_OPENINGS_SHARE } from "../model/pictureDrawn";
 import { ridersOf } from "../model/riders";
 import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, type WallGap, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, drawnTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
+import { isLook, NEAREST } from "../model/lampLooks";
 import { DUSK_AT, filmShare, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
 import { furnitureParts, groundShade } from "./scene/furniture";
-import { buildGlow, frostedShade, type Lamp, poolTexture, type WallPlane } from "./scene/glow";
+import { buildGlow, FROST, frostedShade, type Lamp, lampHue, litMaterial, poolTexture, type WallPlane } from "./scene/glow";
 import { PALETTE } from "./scene/palette";
 import { type FinishKind, finishMaterial } from "./scene/finishes";
+import { noteRun, type Painted, recolour } from "./scene/recolour";
 import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
 import { type LampFixture, lampFixture, type LampGlow } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
+import type * as Looks from "./scene/lookRoom";
+import { astray, cutAlong, liesAt, stripThrough } from "./scene/lampZones";
+import { BLOOM_LAYER, OVERLAY } from "./scene/bloom";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
-import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
+import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
+import { KIT } from "./scene/accentKit";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
 import { buildSelectionMark, type SelectionMark } from "./scene/selection";
@@ -79,6 +91,7 @@ import { type DrawnStrip, drawStrip, STRIP_GLOW, stripPaint, stripsTop, woundCol
 const GROUP_MARK = 0.6;
 /** The carried light's amber, so a dock drag reads as the same gesture. */
 const HELD_LIGHT = 0xffb020;
+const STRAY = 0xffe6cc;
 const SKY_OUTSIDE = { night: new Color(0x1a2342), dusk: new Color(0x3a4568), day: new Color(0xbcd4ee) };
 const LAMP_BOUNCE = 0.35;
 const PALETTE_BOUNCE_SATURATION = 0.5;
@@ -140,6 +153,8 @@ export interface RoomSceneOptions {
   calm?: boolean;
   /** The models `needsAccents` asks for; without them the room is drawn as if it held none. */
   accents?: typeof Accents;
+  /** The lamps `needsLooks` asks for; without them each is drawn as the nearest there is. */
+  looks?: typeof Looks;
   /** The saved strips, whose layouts give the one behind the screen its shape. */
   strips?: readonly SavedStrip[];
 }
@@ -207,6 +222,9 @@ export interface RoomScene {
   /** Draws a strip as `strip` has it, its box and its mark with it, over the room as it was built; null
    *  puts back the one it was built with. Whole, the runs on a wall cut away too: it is being shaped. */
   holdStrip(objectId: string, strip: UsbStripPlacement | null): void;
+  /** Draws the windows, doors and pictures of `changed`, by object id, as `next` has them, over the room as it was
+   *  built, its walls as high as they then stand. False, and nothing drawn, where the room has to be built. */
+  rehang(next: RoomMapConfig, changed: ReadonlySet<string>): boolean;
   /** Draws which way each one-sided Hue light throws (`scene/beams.ts`), at View's strength for 0
    *  and Edit's for 1; none until asked. */
   setThrows(editing: number): void;
@@ -219,9 +237,15 @@ export interface RoomScene {
   /** The strips' own colours by object id, three bytes for each LED, `share` of them over what is drawn
    *  without them and as lit as `gain`, both 0 to 1. True when that changes the picture. */
   setLive(colours: LiveStripColours | null, share: number, gain: number): boolean;
+  /** How far the followed screen turns on its spot while that piece under it turns by `radians`. */
+  screenTurns(objectId: string, radians: number): number;
   /** Null for a lamp: its light and glow are built into the scene. Without riders a desk leaves its
    *  monitor, as an inspector edit does; `group` rides whatever it is, on a lamp too. */
   lift(objectId: string, withRiders?: boolean, group?: readonly string[]): LiftedPiece | null;
+  paint(): Painted;
+  /** Shows it in the colours `before` has now, and hands back what brings its own in, 0 to 1; null where they are
+   *  the same. A lift brings them in at once: it copies them. */
+  repaintFrom(before: RoomScene): ((share: number) => void) | null;
   /** Shifts the mark by this much in the scene, as a piece slid in place moves: the selection's, or that object's. */
   shiftMark(dx: number, dz: number, objectId?: string): void;
   /** Where to aim and how far the room reaches from it. */
@@ -230,6 +254,16 @@ export interface RoomScene {
 }
 
 export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions): RoomScene {
+  const steps = roomSteps(config, options);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** The same build in pieces of a few milliseconds, so the page can answer a press between two of them. One
+ *  given up half way holds nothing of the graphics card's. */
+export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Generator<undefined, RoomScene> {
   const dims = config.dimensions;
   const W = dims.widthMeters;
   const D = dims.depthMeters;
@@ -262,8 +296,11 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     scene.add(floor);
   }
 
+  yield;
+
   const models = classifyFurniture(config);
-  const byFinish = new Map<string, { kind: FinishKind; castShadow: boolean; parts: Part[]; owners: (string | null)[] }>();
+  const byFinish = new Map<string, { kind: FinishKind; castShadow: boolean; parts: Part[]; owners: (string | null)[]; at: number[] }>();
+  const runs: Painted["parts"] = new Map();
   const shadows: BufferGeometry[] = [wallFootShade(edges, gaps)];
   const shadowOwners: (string | null)[] = [null];
   const liftables = new Map<string, Liftable>();
@@ -274,21 +311,27 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   };
   const surfaces: Surface[] = [];
   const pickables: Pickable[] = [];
+  const kindOf = (part: Part): FinishKind => part.finish ?? (SATIN.has(part.color) ? "satin" : "matte");
+  const made = new Map<string | null, number>();
   const sort = (parts: readonly Part[], owner: string | null = null) => {
     for (const part of parts) {
-      const kind = part.finish ?? (SATIN.has(part.color) ? "satin" : "matte");
+      const at = made.get(owner) ?? 0;
+      made.set(owner, at + 1);
+      const kind = kindOf(part);
       const castShadow = part.castShadow !== false;
       const key = castShadow ? kind : `${kind}:overhead`;
       const list = byFinish.get(key);
       if (list) {
         list.parts.push(part);
         list.owners.push(owner);
-      } else byFinish.set(key, { kind, castShadow, parts: [part], owners: [owner] });
+        list.at.push(at);
+      } else byFinish.set(key, { kind, castShadow, parts: [part], owners: [owner], at: [at] });
     }
   };
   for (const item of config.furniture) {
     const model = models.get(item.id);
     if (!model) continue;
+    yield;
     const base = baseOf(model);
     const centre = roomToScene(item.x + item.width / 2, item.y + item.height / 2, 0, dims);
     const place = new Matrix4()
@@ -317,6 +360,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       half: [item.width / 2, height / 2, item.height / 2],
       angle,
       ...(model.kind === "computer" && model.under ? { under: model.under } : {}),
+      ...(resolveFurnitureVariant(item) === FURNITURE_VARIANTS.MONITOR && { raised: true }),
       // An L's open corner is the floor's: the chair standing in it was behind the desk's own box.
       ...(covered.length > 1 && {
         legs: covered.map((r): PickLeg => ({ centre: r.centre, half: [r.hw, height / 2, r.hd], angle })),
@@ -336,36 +380,78 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     return build(point, facing);
   };
   const overhead = (family: LampFamily, height: number) => options.calm === true && isOverhead(family, height, H);
-  const lamps: Lamp[] = config.hueChannels.map((channel, i) => {
+  /** The lamps' lit parts, a piece for each zone: `hues` has them whole, one for each light of the room. */
+  const lamps: Lamp[] = [];
+  const strays: number[] = [];
+  const channels = channelStops(config.hueChannels);
+  const looks = options.looks?.lookRoom({ kit: KIT, Box3, Color, Matrix4, Quaternion, Vector3, BLOOM_LAYER, FROST, lampHue, litMaterial, mergeParts });
+  const piecesOf = new Map<Lamp, Lamp[]>();
+  const hues: Lamp[] = config.hueChannels.map((channel, index) => {
     const point = hueChannelScenePoint(channel, config.zones, dims, mount);
-    const family = resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb";
+    const spots = segmentsOf(channel, config).map((one) => hueChannelScenePoint(one, config.zones, dims, mount));
+    const stops = channels[index]!;
+    const drawnAs = resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb";
     const stored = resolveHueFacing(channel);
-    const facing = !ONE_SIDED.has(family) ? 0 : stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
+    const aims = ONE_SIDED.has(drawnAs);
+    const toWall = aims && stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
     const id = hueChannelObjectId(channel.channelIndex);
+    if (!options.calm) strays.push(...astray(spots, drawnAs));
+    const drawnApart =
+      looks &&
+      isLook(drawnAs) &&
+      looks.stand(drawnAs, point, {
+        spots,
+        stops,
+        surface: surfaceUnder(point.x, point.z, point.y, surfaces),
+        ceiling: H,
+        wall: Math.min(...edges.map((e) => distanceToEdge(point.x, point.z, e))),
+        facing: toWall,
+        colourOf: lampColour,
+        outside: corners !== null && outsideOutline(point.x + W / 2, point.z + D / 2, corners),
+      });
+    if (drawnApart) {
+      const { parts, pick, held, lamp } = drawnApart;
+      if (!overhead(drawnAs, point.y)) sort(parts);
+      fixtures.set(id, held);
+      pickables.push({ id, kind: "light", ...pick, aims, rises: true, stored: point });
+      lamps.push(lamp);
+      return lamp;
+    }
+    const family = isLook(drawnAs) ? NEAREST[drawnAs] : drawnAs;
+    const facing = ONE_SIDED.has(family) ? toWall : liesAt(spots);
     const fixture = stand(id, family, point, facing);
-    if (!overhead(family, point.y)) sort([...fixture.body, frostedShade(fixture.glow)]);
+    const run = family === "lightstrip" && spots.length > 1 ? stripThrough(spots.map((at) => ({ ...at, y: Math.max(at.y, surfaceUnder(at.x, at.z, at.y, surfaces) + 0.05) })), fixture.glow) : null;
+    const pieces = run?.pieces ?? (spots.length > 1 ? cutAlong(fixture.glow, spots) : [fixture.glow]);
+    if (!overhead(family, point.y)) sort([...fixture.body, ...(run?.pieces ?? [fixture.glow]).map(frostedShade)]);
+    if (run) {
+      const { centre, half } = run.whole;
+      fixtures.set(id, (at) => ({ body: [], glow: { at: { x: at.x + centre.x - point.x, y: at.y + centre.y - point.y, z: at.z + centre.z - point.z }, radii: half, shape: "bar" } }));
+    }
     pickables.push({
       id,
       kind: "light",
-      centre: fixture.glow.at,
-      half: glowHalf(fixture.glow),
-      angle: facing,
+      centre: run?.whole.centre ?? fixture.glow.at,
+      half: run?.whole.half ?? glowHalf(fixture.glow),
+      angle: run ? 0 : facing,
+      ...(run && { legs: run.legs }),
       aims: ONE_SIDED.has(family),
       rises: true,
       stored: point,
     });
     const outside = corners !== null && outsideOutline(fixture.glow.at.x + W / 2, fixture.glow.at.z + D / 2, corners);
-    return {
-      ...fixture.glow,
-      beam: fixture.beam,
-      back: fixture.back,
-      color: lampColour(i),
-      outside,
-    };
+    const whole: Lamp = { ...fixture.glow, beam: fixture.beam, back: fixture.back, color: lampColour(stops[0]!), stops, outside };
+    const own = pieces.length === 1 ? [whole] : pieces.map((piece, i): Lamp => ({ ...whole, ...piece, stops: [stops[i]!], share: 1 / pieces.length }));
+    piecesOf.set(whole, own);
+    lamps.push(...own);
+    return whole;
   });
+  if (strays.length > 0) {
+    const lines = new LineSegments(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(strays, 3)), new LineBasicMaterial({ color: STRAY, transparent: true, opacity: 0.7, toneMapped: false }));
+    lines.userData[OVERLAY] = true;
+    scene.add(lines);
+  }
 
-  // The house's own lights after the Hue ones, so a palette's stops still fall on the Hue lights by index.
-  const hueLamps = lamps.length;
+  // The house's own lights after the Hue ones.
   for (const light of decorLights(config, H)) {
     const point = roomToScene(light.x, light.y, light.height, dims);
     const id = decorLightObjectId(light.id);
@@ -391,22 +477,29 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     });
   }
 
+  yield;
+
   const live = createLiveColours(config.usbStrips.map((strip) => usbStripObjectId(strip.stripId)));
   const backlight = backlightOf(config)?.strip;
   const behind = backlight && usbStripObjectId(backlight.stripId);
-  const screen = buildScreen(config, models, options.accents, (strip) => placementLayout(strip, config.usbStrips, options.strips ?? []), live.row(behind ?? ""));
+  const tapeOf = (strip: UsbStripPlacement) => placementTape(strip, config.usbStrips, options.strips ?? []);
+  const screen = buildScreen(config, models, options.accents, tapeOf, live.row(behind ?? ""));
   scene.userData.textures = [live.texture, ...(screen ? [screen.soft] : [])] satisfies Texture[];
   if (screen) {
     sort(screen.parts, TV_ANCHOR_OBJECT_ID);
     const { centre, width, height } = screen.layout;
-    pickables.push({ id: TV_ANCHOR_OBJECT_ID, kind: "tv", centre, half: [width / 2, height / 2, 0.06], angle: 0, rises: true });
+    const by = screen.turned?.by ?? 0;
+    pickables.push({ id: TV_ANCHOR_OBJECT_ID, kind: "tv", centre, half: [width / 2, height / 2, 0.06], angle: 0 - by, rises: true });
     for (const f of screen.footprints) {
-      shadows.push(contactShadow(f.hw, f.hd, f.shade, new Matrix4().makeTranslation(f.x, 0, f.z)));
+      const place = new Matrix4().makeTranslation(f.x, 0, f.z);
+      shadows.push(contactShadow(f.hw, f.hd, f.shade, screen.turned ? place.premultiply(screen.turned.place) : place));
       shadowOwners.push(TV_ANCHOR_OBJECT_ID);
     }
     const own = [screen.panel, ...(screen.rim ? [screen.rim.group, screen.rim.through] : [])];
     scene.add(...own);
-    liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z).extras.push(...own);
+    const lifts = liftable(TV_ANCHOR_OBJECT_ID, centre.x, centre.z);
+    if (by !== 0) lifts.turn = by;
+    lifts.extras.push(...own);
   }
   // The USB strips: one behind the screen is its backlight, picked there; any other runs as a lit line
   // a centimetre wide at its height. A strip was listed in the dock and drawn nowhere.
@@ -419,10 +512,11 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const id = usbStripObjectId(strip.stripId);
     if (screen && strip === backlight) {
       const { centre, width, height } = screen.layout;
-      pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0, around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
+      pickables.push({ id, kind: "light", centre, half: [width / 2 + 0.05, height / 2 + 0.05, 0.08], angle: 0 - (screen.turned?.by ?? 0), around: TV_ANCHOR_OBJECT_ID, through: screen.rim !== null });
       continue;
     }
-    const drawn = drawStrip(strip, config, models, undefined, options.lambert);
+    yield;
+    const drawn = drawStrip(strip, config, models, undefined, options.lambert, tapeOf(strip)?.spare);
     if (!drawn) continue;
     stripMaterials.push(readsLive(drawn.lit, live.row(id)));
     tapes.push(...drawn.tapes);
@@ -445,9 +539,13 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     }
   }
 
+  yield;
+
   // Never below a mounted screen's top edge, nor so low a window's top would notch it.
   const screenTop = screen ? screen.layout.centre.y + screen.layout.height / 2 + OVER_SCREEN : 0;
-  const standing = Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(Math.max(openingsTop(config), stripsTop(config, backlight)), H * WALL_OPENINGS_SHARE)));
+  const standingIn = (room: RoomMapConfig) => Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(Math.max(openingsTop(room), stripsTop(room, backlight), looks?.top() ?? 0), H * WALL_OPENINGS_SHARE)));
+  const builtStanding = standingIn(config);
+  let standing = builtStanding;
   const build = planStructures(config, edges, finish.walls, standing, options.accents);
   const doors = new Map<string, { edge: number; along: number; shut: () => Part[] }>();
   for (const [edge, list] of build.hangings) {
@@ -475,18 +573,24 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // One mesh per material: a room is still a handful of draws.
   const into = (owner: string) => liftables.get(owner);
   const materials = new Map<FinishKind, Material>();
-  for (const { kind, castShadow, parts, owners } of byFinish.values()) {
+  const materialOf = (kind: FinishKind) => {
+    const material = materials.get(kind) ?? finishMaterial(kind, { lambert: options.lambert });
+    materials.set(kind, material);
+    return material;
+  };
+  for (const { kind, castShadow, parts, owners, at } of byFinish.values()) {
+    yield;
     const counts = parts.map(({ geometry }) => geometry.getAttribute("position").count);
-    let material = materials.get(kind);
-    if (!material) {
-      material = finishMaterial(kind, { lambert: options.lambert });
-      materials.set(kind, material);
-    }
-    const mesh = mergeParts(parts, material);
+    const mesh = mergeParts(parts, materialOf(kind));
     if (!mesh) continue;
     mesh.castShadow = castShadow;
     scene.add(mesh);
     spansOf(mesh, counts, owners, into);
+    let start = 0;
+    counts.forEach((count, i) => {
+      if (owners[i]) noteRun(runs, owners[i], at[i]!, mesh.geometry, start, count);
+      start += count;
+    });
   }
   {
     const counts = shadows.map((g) => g.getAttribute("position").count);
@@ -504,6 +608,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     scene.add(mesh);
     spansOf(mesh, counts, shadowOwners, into);
   }
+
+  yield;
 
   // Walls: one mesh per edge of the outline, so a cut is a scale change rather than a rebuild.
   // `outward` points away from the room; a wall whose outward side faces the camera is the one to
@@ -535,7 +641,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       outward: new Vector3(e.outwardX, 0, e.outwardZ),
       items: spans.length > 0 ? spanHider(spans) : null,
       picks: [...hangings, ...(onWall.get(i)?.picks ?? [])],
-      strips: onWall.get(i)?.objects ?? [],
+      strips: [...(onWall.get(i)?.objects ?? [])],
       lowered: false,
     };
   });
@@ -565,6 +671,12 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const restsOn = edges.flatMap((e, i) => (ends.some((end) => distanceToEdge(end.x, end.z, e) <= BEAM_REST) ? [i] : []));
     return { mesh, restsOn };
   });
+  // The room's own surfaces: a mesh each, and as many for the same outline.
+  [floor, ...[...walls, ...columns, ...beams].map(({ mesh }) => mesh)].forEach((mesh, i) => {
+    if (mesh) noteRun(runs, "surfaces", i, mesh.geometry, 0, mesh.geometry.getAttribute("position").count);
+  });
+  const paint = (): Painted => ({ parts: runs, tints: zoneBoxes.tints });
+  let bringIn: ((share: number) => void) | null = null;
   let settling = false;
   const planes: WallPlane[] = edges.map((e) => ({
     normal: new Vector3(-e.outwardX, 0, -e.outwardZ),
@@ -574,12 +686,18 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   }));
 
   // Only the Hue lights get the few real lights and set the rig; the house's own are a glow.
-  const lampLit = !options.calm && lamps.slice(0, hueLamps).some((lamp) => !lamp.outside);
-  const real = lampLit ? lampLights(lamps.slice(0, hueLamps), Math.max(W, D) * 1.1, options.shadows, planes) : null;
+  const lampLit = !options.calm && hues.some((lamp) => !lamp.outside);
+  const real = lampLit ? lampLights(hues, Math.max(W, D) * 1.1, options.shadows, planes) : null;
+  // One real light for a lamp, whatever its zones are: there are few of them.
+  for (const [whole, pieces] of piecesOf) for (const piece of pieces) piece.litByLight = whole.litByLight;
   if (real) scene.add(...real.objects);
 
+  yield;
+
   const surface = poolTexture(128);
-  const glow = options.calm ? null : buildGlow(lamps, planes, H, surface, standing);
+  const glow = options.calm ? null : buildGlow([...lamps, ...(looks?.spills ?? [])], planes, H, surface, standing);
+  const lookGlow = options.calm ? null : looks?.glow();
+  if (lookGlow) scene.add(lookGlow.mesh);
   let throws: Beams | null = null;
   let painted: Parameters<Beams["paint"]> = [null, 1, undefined, 0];
   if (glow) scene.add(...glow.objects);
@@ -590,6 +708,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     scene.add(spill);
     liftables.get(TV_ANCHOR_OBJECT_ID)?.extras.push(spill);
   }
+
+  yield;
 
   const mark = buildSelectionMark(pickables);
   scene.add(mark.group);
@@ -655,6 +775,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     lights.fill.intensity = unlit.fill;
     real?.paint(lampColour, level, palette);
     glow?.paint(lampColour, level, palette);
+    lookGlow?.paint(lampColour, level, palette);
     painted = [lampColour, level, palette, painted[3]];
     throws?.paint(...painted);
     // The sky outside follows the room's own hour, not its lamps.
@@ -719,6 +840,54 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         hide(false);
       },
     };
+  };
+  /** What is drawn anew on each wall, by edge index, and which of the wall's things it stands for. */
+  const rehung = new Map<number, { group: Group; ids: Set<string> }>();
+  const rehang: RoomScene["rehang"] = (next, changed) => {
+    const high = standingIn(next);
+    const ids = new Set([...changed, ...[...rehung.values()].flatMap((wall) => [...wall.ids]), ...(high === builtStanding ? [] : doors.keys())]);
+    const plan = planStructures(next, edges, finish.walls, high, options.accents, ids);
+    const there = new Map([...plan.hangings].flatMap(([edge, list]) => list.map((item) => [item.pick.id, { edge, ...item }] as const)));
+    const edgeOf = (id: string) => [...build.hangings].find(([, list]) => list.some(({ pick }) => pick.id === id))?.[0];
+    if ([...ids].some((id) => edgeOf(id) === undefined || there.get(id)?.edge !== edgeOf(id))) return false;
+    standing = high;
+    for (const { mesh } of beams) mesh.position.y = high - builtStanding;
+    for (const edge of new Set([...there.values()].map((item) => item.edge))) {
+      const wall = walls[edge]!;
+      const mine = [...there.values()].filter((item) => item.edge === edge);
+      const at = rehung.get(edge) ?? { group: new Group(), ids: new Set<string>() };
+      if (!rehung.has(edge)) {
+        rehung.set(edge, at);
+        scene.add(at.group);
+        at.group.visible = !wall.lowered;
+        wall.strips.push(at.group);
+      }
+      const fresh = mine.filter(({ pick }) => !at.ids.has(pick.id));
+      if (fresh.length > 0) {
+        // Put back whole before they are taken out of it, or the wall coming up again would bring them with it.
+        wall.items?.(false);
+        for (const { pick } of fresh) {
+          at.ids.add(pick.id);
+          spanHider(liftables.get(pick.id)!.spans)(true);
+        }
+        const rest = [wallItemsId(edge), ...build.hangings.get(edge)!.map(({ pick }) => pick.id).filter((id) => !at.ids.has(id))];
+        wall.items = spanHider(rest.flatMap((id) => liftables.get(id)?.spans ?? []));
+        wall.items(wall.lowered);
+      }
+      freeObjects(at.group, [...materials.values()]);
+      const parts = mine.flatMap((item) => item.parts);
+      for (const kind of new Set(parts.map(kindOf))) {
+        const mesh = mergeParts(parts.filter((part) => kindOf(part) === kind), materialOf(kind));
+        if (mesh) at.group.add(mesh);
+      }
+      for (const { pick } of mine) Object.assign(pickables.find((p) => p.id === pick.id)!, { stored: undefined }, pick, { hidden: wall.lowered });
+      if (!plan.gaps.has(edge)) continue;
+      wall.mesh.geometry.dispose();
+      wall.mesh.geometry = wall.shaped(plan.gaps.get(edge));
+    }
+    mark.refresh();
+    for (const other of groupMarks.values()) other.refresh();
+    return true;
   };
   const held = new Map<string, { strip: UsbStripPlacement; group: Group; tapes: LedTape[]; was: Pickable | null; lit: MeshBasicMaterial }>();
   const measureHeld = () => {
@@ -829,7 +998,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         scene.add(at.group);
       }
       freeObjects(at.group, stripMaterials);
-      const drawn = drawStrip(strip, config, models, at.lit, options.lambert);
+      const drawn = drawStrip(strip, config, models, at.lit, options.lambert, tapeOf(strip)?.spare);
       at.strip = strip;
       at.tapes = drawn?.tapes ?? [];
       measureHeld();
@@ -841,10 +1010,11 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       else pickables.push({ id: objectId, kind: "light", ...box, line: true, rises: true });
       remark();
     },
+    rehang,
     setThrows(editing) {
       if (options.calm) return;
       if (!throws) {
-        throws = buildBeams(lamps.slice(0, hueLamps), { w: W, d: D, h: H });
+        throws = buildBeams(hues, { w: W, d: D, h: H });
         if (throws) scene.add(throws.group);
       }
       painted[3] = editing;
@@ -854,7 +1024,21 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       for (const each of [mark, ...groupMarks.values()]) each.orient(q);
       zoneBoxes.orient(q, camera);
     },
+    paint,
+    repaintFrom(before) {
+      const step = recolour(before.paint(), paint());
+      bringIn = step;
+      return (
+        step &&
+        ((share) => {
+          if (bringIn) step(share);
+          if (share === 1) bringIn = null;
+        })
+      );
+    },
     lift(objectId: string, withRiders = true, group: readonly string[] = []) {
+      bringIn?.(1);
+      bringIn = null;
       if (doors.has(objectId)) return liftDoor(objectId);
       const riders = new Map(group.flatMap((id) => (id !== objectId && liftables.has(id) ? [[id, liftables.get(id)!] as const] : [])));
       const { x, z } = pickables.find((p) => p.id === objectId)?.centre ?? { x: 0, z: 0 };
@@ -865,9 +1049,13 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
         const rider = liftables.get(id);
         if (rider) riders.set(id, rider);
       }
+      return liftPiece(scene, piece, riders, (id, radians) => (id === TV_ANCHOR_OBJECT_ID ? this.screenTurns(objectId, radians) : radians));
+    },
+    screenTurns(objectId, radians) {
       const desk = config.furniture.find((f) => furnitureObjectId(f.id) === objectId);
       const { tvAnchor } = config;
-      return liftPiece(scene, piece, riders, desk && tvAnchor && riders.has(TV_ANCHOR_OBJECT_ID) ? (radians) => monitorAside(desk, tvAnchor, (radians * 180) / Math.PI) : undefined);
+      if (!desk || !tvAnchor) return radians;
+      return ((facesAfter(tvAnchor, (radians * 180) / Math.PI, desk) - resolveScreenRotation(tvAnchor)) * Math.PI) / 180;
     },
     shiftMark(dx, dz, objectId) {
       if (objectId === undefined || objectId === marked) mark.shift(dx, dz);
@@ -893,7 +1081,9 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     target: new Vector3(0, H * 0.3, 0),
     radius: Math.hypot(W, D, H) / 2,
     settling: () => settling,
-    standing,
+    get standing() {
+      return standing;
+    },
     standFrom(height) {
       for (const { mesh } of [...walls, ...columns]) if (mesh.scale.y === standing) mesh.scale.y = height;
     },

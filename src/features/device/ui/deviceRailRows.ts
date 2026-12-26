@@ -1,24 +1,21 @@
 import type { TFunction } from "i18next";
 
-import type { TranslationKey } from "@/features/i18n/catalogue";
 import { isThere, lightViewOf } from "@/features/lights/model/lightState";
 import { brandName, kindOf } from "@/features/lights/model/lights";
 import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
 import type { RailItem } from "@/shared/ui/Rail/Rail";
 import { bridgeDisplayName } from "@/features/hue/model/bridgeIdentity";
-import { shortPortName, type DeviceRailEntry } from "../model/deviceRail";
+import type { DeviceRailEntry } from "../model/deviceRail";
 
 type Kind = DeviceRailEntry["kind"];
 type EntryOf<K extends Kind> = Extract<DeviceRailEntry, { kind: K }>;
 
 interface RailRowSpec<K extends Kind> {
   label: (entry: EntryOf<K>, t: TFunction) => string;
-  /** The heading the row sits under. */
-  group: TranslationKey;
-  /** Something there to add rather than something already here. */
-  ghost: (entry: EntryOf<K>) => boolean;
-  /** Whether the row is the act of adding, marked by a plus. */
-  plus: (entry: EntryOf<K>) => boolean;
+  /** The row is the act of adding, marked by a plus. */
+  adds: boolean;
+  /** How many it has to add, drawn at its end. */
+  waiting: (entry: EntryOf<K>) => number;
   /** The light it is, for the dot; `null` draws no dot. */
   light: (entry: EntryOf<K>) => LightRow | null;
 }
@@ -27,39 +24,20 @@ interface RailRowSpec<K extends Kind> {
 const RAIL_ROWS: { [K in Kind]: RailRowSpec<K> } = {
   strip: {
     label: (entry, t) => stripName(entry, t),
-    group: "device:page.rail.strips",
-    ghost: () => false,
-    plus: () => false,
+    adds: false,
+    waiting: () => 0,
     light: ({ light }) => light,
   },
-  port: {
-    label: ({ found, sameNameAsAnother }, t) =>
-      t("device:page.rail.addPort", { name: (sameNameAsAnother ? null : found.deviceName) ?? shortPortName(found.address) }),
-    group: "device:page.rail.found",
-    ghost: () => true,
-    plus: () => false,
-    light: () => null,
-  },
-  bridge: {
-    label: ({ bridge, sameNameAsAnother }, t) =>
-      t("device:page.rail.pairBridge", { name: sameNameAsAnother ? bridge.ip : bridgeDisplayName(bridge.name) }),
-    group: "device:page.rail.found",
-    ghost: () => true,
-    plus: () => false,
-    light: () => null,
-  },
   hue: {
-    label: ({ bridgeName }, t) => (bridgeName === null ? t("device:page.rail.addBridge") : bridgeDisplayName(bridgeName)),
-    group: "device:page.rail.hue",
-    ghost: ({ bridgeName }) => bridgeName === null,
-    plus: ({ bridgeName }) => bridgeName === null,
-    light: ({ bridgeName, light }) => (bridgeName === null ? null : light),
+    label: ({ bridgeName }, t) => (bridgeName === null ? t("hue:page.title") : bridgeDisplayName(bridgeName)),
+    adds: false,
+    waiting: () => 0,
+    light: ({ light }) => light,
   },
   add: {
-    label: (_entry, t) => t("device:page.rail.addStrip"),
-    group: "device:page.rail.strips",
-    ghost: () => true,
-    plus: () => true,
+    label: (_entry, t) => t("lights:stage.addLight"),
+    adds: true,
+    waiting: ({ plugged }) => plugged,
     light: () => null,
   },
 };
@@ -94,12 +72,14 @@ export function railItem(entry: DeviceRailEntry, t: TFunction): RailItem<DeviceR
   const view = light && lightViewOf(light);
   // Hue's is filled while it streams; a strip's while it is there to be lit.
   const there = light !== null && light.brand !== LIGHT_BRAND.HUE && isThere(light);
+  const waiting = spec.waiting(narrow);
   return {
     id: entry.id,
     label: spec.label(narrow, t),
-    group: t(spec.group),
-    ghost: spec.ghost(narrow),
-    plus: spec.plus(narrow),
+    group: t("lights:dock.title"),
+    ghost: spec.adds,
+    plus: spec.adds,
+    badge: waiting === 0 ? undefined : { text: String(waiting), label: t("device:page.rail.plugged", { count: waiting }) },
     dot: view ? { tone: there || view.tone === "lit" ? "on" : "off", label: t(view.word) } : undefined,
     testId: `device-entry-${entry.kind}`,
   };

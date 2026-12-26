@@ -43,6 +43,12 @@ describe("SceneEditBar", () => {
     expect(props.onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it("takes whole characters of a name that is too long", () => {
+    const props = setup();
+    fireEvent.change(field(), { target: { value: `a${"😀".repeat(60)}` } });
+    expect(props.onName).toHaveBeenCalledWith(`a${"😀".repeat(39)}`);
+  });
+
   // Off is not a scene.
   it("with nothing to save, Save is off and Enter does nothing", () => {
     const props = setup({ canSave: false });

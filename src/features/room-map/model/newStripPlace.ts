@@ -5,11 +5,13 @@ import {
   resolveStripMountHeight,
   resolveStripRises,
   resolveStripWrap,
+  type RoomCorner,
   type RoomMapConfig,
   translateStrip,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
+import { asItStands } from "@/features/room-view/model/screenFrame";
 import { backlightCandidates } from "./backlight";
 import { keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { outsideOutline } from "./roomFootprint";
@@ -74,7 +76,8 @@ export function newStripPlace(room: Room): StripRun {
   const bare = tv !== undefined && tv.backlightStripId !== null && backlightCandidates(room).every((s) => !s.portName) && !strips.some((s) => s.stripId === tv.backlightStripId);
   if (bare) {
     const middle = tv.y + tv.height / 2;
-    return inBox({ startX: tv.x, startY: middle, endX: tv.x + tv.width, endY: middle });
+    const [start, end] = [tv.x, tv.x + tv.width].map((x) => asItStands(tv)({ x, y: middle })) as [RoomCorner, RoomCorner];
+    return inBox({ startX: start.x, startY: start.y, endX: end.x, endY: end.y });
   }
 
   const free = (y: number) => !strips.some((s) => Math.abs(s.startY - y) < BESIDE_M / 2 && Math.abs(s.endY - y) < BESIDE_M / 2);

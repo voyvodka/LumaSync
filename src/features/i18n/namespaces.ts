@@ -8,6 +8,7 @@ export const I18N_NAMESPACES = [
   "preview",
   "roomMap",
   "settings",
+  "setup",
   "shell",
   "telemetry",
   "tray",

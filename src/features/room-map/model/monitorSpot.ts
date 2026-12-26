@@ -2,10 +2,11 @@
 import { coveredPieces, coveredRects } from "@/features/room-view/model/deskPlan";
 import { baseOf, classifyFurniture, drawnTop, type FurnitureModel, type MonitorModel } from "@/features/room-view/model/furnitureModel";
 import { MONITOR_SETBACK, screenHold } from "@/features/room-view/model/screenHold";
-import { type FurniturePlacement, resolveFurnitureType, resolveRoomFootprint, type RoomCorner, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, resolveFurnitureType, resolveRoomFootprint, resolveScreenRotation, type RoomCorner, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { MONITOR_SIZE, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { outsideOutline } from "./roomFootprint";
@@ -18,7 +19,7 @@ const IN_FROM_EDGE = 0.1;
 const CLEAR = 0.02;
 const LAMP = 0.08;
 /** Half of what a foot takes up, along the panel and out of it. */
-const FOOT = [0.125, 0.09] as const;
+export const FOOT = [0.125, 0.09] as const;
 const STEP = 0.1;
 const TRIAL = "trial-monitor";
 
@@ -84,8 +85,8 @@ function takenIn(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureMod
       if (model.kind === "monitor") return monitorTaken(stoodAs(f), base, base + model.mount, model.tall);
       return coveredPieces(f).map((part) => ({ ...middleOf(part), hw: part.width / 2, hd: part.height / 2, rotation: part.rotation ?? 0, low: base, high: base + drawnTop(f, model) }));
     }),
-    ...(screen ? monitorTaken({ x: screen.x, y: screen.y, width: screen.width, rotation: 180 }, screen.support, screen.mount, screen.height) : []),
-    ...config.hueChannels.map((channel): Taken => {
+    ...(screen ? monitorTaken({ x: screen.x, y: screen.y, width: screen.width, rotation: resolveScreenRotation(config.tvAnchor!) }, screen.support, screen.mount, screen.height) : []),
+    ...everySegment(config).map((channel): Taken => {
       const height = lightHeightMetres(channel, config);
       return { ...hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters), hw: LAMP, hd: LAMP, rotation: 0, low: height - LAMP, high: height + LAMP };
     }),
@@ -123,7 +124,7 @@ const SIDES = [1, -1] as const;
 /** The followed monitor where it is on that desk, as drawn; a wall's TV or one on another desk is none. */
 function followedOn(config: RoomMapConfig, desk: FurniturePlacement): (Stood & { mount: number }) | null {
   const hold = screenHold(config);
-  return hold?.desk?.id === desk.id ? { x: hold.x, y: hold.y, width: hold.width, rotation: 180, mount: hold.mount } : null;
+  return hold?.desk?.id === desk.id ? { x: hold.x, y: hold.y, width: hold.width, rotation: resolveScreenRotation(config.tvAnchor!), mount: hold.mount } : null;
 }
 
 const othersOn = (config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, desk: FurniturePlacement) =>

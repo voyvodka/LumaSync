@@ -11,14 +11,15 @@
  */
 
 import type { LedCalibrationConfig } from "../src/shared/contracts/calibration";
+import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "../src/shared/contracts/roomMap";
 import { SHELL_STATE_SCHEMA_VERSION } from "../src/shared/contracts/shell";
 import type { LedStrip } from "../src/shared/contracts/strips";
 import { readStoredScenes } from "../src/features/scenes/model/sceneLibrary";
 import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
 import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
-import { areaOf, HOUSEHOLD } from "./hueAreas";
-import { ROOM_MAP_PRESETS } from "./roomMaps";
+import { areaOf, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
+import { furnishedOnly, ROOM_MAP_PRESETS } from "./roomMaps";
 import type { MockDisplay, MockHueArea, MockLightStanding, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
@@ -30,6 +31,7 @@ export const SCENARIO_IDS = [
   "hue-no-area",
   "hue-one-area",
   "hue-areas",
+  "hue-gradient-lamps",
   "hue-area-empty",
   "hue-unreachable",
   "hue-key-expired",
@@ -50,6 +52,7 @@ export const SCENARIO_IDS = [
   "later-lights",
   "later-lights-alone",
   "room-strips",
+  "long-strip",
   "twelve-lights",
   "three-strips",
   "second-strip-found",
@@ -140,6 +143,9 @@ export const FURNISHED_LAYOUT: LedCalibrationConfig = {
   totalLeds: 164,
 };
 
+/** 180 LEDs shared out over a 16:9 screen. */
+const LONG_LAYOUT: LedCalibrationConfig = { ...FURNISHED_LAYOUT, counts: { top: 58, right: 32, bottom: 58, left: 32 }, startAnchor: "bottom-start", totalLeds: 180 };
+
 const PORTS: MockWorld["serial"]["ports"] = [
   {
     name: "/dev/cu.usbserial-1420",
@@ -178,7 +184,20 @@ const PORTS: MockWorld["serial"]["ports"] = [
   },
 ];
 
-const UNSUPPORTED_PORTS = PORTS.filter((port) => !port.supported);
+/** A board with USB of its own, which is on no list of adapters. */
+const UNKNOWN_BOARD: MockWorld["serial"]["ports"][number] = {
+  name: "/dev/cu.usbmodem1101",
+  supported: false,
+  vid: 0x303a,
+  pid: 0x4001,
+  manufacturer: "Espressif",
+  product: "ESP32-S3",
+  connectOutcome: "FAILED",
+  firmwareProfile: "adalight",
+  chipType: "ws2812b-grb",
+};
+
+const UNSUPPORTED_PORTS = [...PORTS.filter((port) => !port.supported), UNKNOWN_BOARD];
 
 const BRIDGE = { id: "bridge-c8a76249", ip: "192.168.1.180", name: "Hue Bridge" };
 
@@ -584,6 +603,23 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       return { ...w, shellState: { ...w.shellState, roomMap: ROOM_MAP_PRESETS.strips.build() }, scenario: "room-strips" };
     },
   },
+  "long-strip": {
+    id: "long-strip",
+    label: "Strip: longer than its screen",
+    summary: "Three metres of strip, 60 LEDs a metre, behind a 27-inch monitor of the display's shape.",
+    build: () => {
+      const strip = { ...usbStrip("strip-1", "COM10"), layout: LONG_LAYOUT, tape: { ledsPerMeter: 60 } };
+      const w = strips([strip]);
+      const place = { stripId: "strip-1", portName: "COM10", startX: 1.4, startY: 0.12, endX: 2, endY: 0.12, ledCount: 180 };
+      const roomMap: RoomMapConfig = {
+        ...DEFAULT_ROOM_MAP,
+        dimensions: { widthMeters: 3.4, depthMeters: 3, heightMeters: 2.5 },
+        tvAnchor: { x: 1.4, y: 0.1, width: 0.5977, height: 0.05, screenKind: "monitor" },
+        usbStrips: [place],
+      };
+      return { ...w, displays: [DISPLAYS[1]!], shellState: { ...w.shellState, roomMap }, scenario: "long-strip" };
+    },
+  },
   "twelve-lights": {
     id: "twelve-lights",
     label: "Lights: twelve, in every state",
@@ -632,9 +668,11 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   "first-launch": {
     id: "first-launch",
     label: "Very first launch",
-    summary: "No settings file yet: the compact window, in the browser's language, with a silent controller plugged in.",
+    summary: "No settings file yet: the full window, in the browser's language, with a silent controller, a Hue Bridge and a WLED device to find.",
     build: () => ({
       ...base(),
+      wled: { ...furnished().wled, connectedHost: null },
+      hue: { ...base().hue, bridges: [BRIDGE], lamps: HOUSEHOLD, linkButtonPressesRemaining: 3 },
       serial: {
         ports: PORTS.map((port) => ({ ...port, firmwareProfile: null })),
         connectedPort: null,
@@ -647,7 +685,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   empty: {
     id: "empty",
     label: "Nothing configured",
-    summary: "First run. No strip, no bridge, no WLED — the onboarding path.",
+    summary: "No strip, no bridge, no WLED: Lights says what has to be done for one to turn up.",
     build: () => ({ ...base(), scenario: "empty" }),
   },
   furnished: {
@@ -722,6 +760,16 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       ),
       scenario: "hue-areas",
     }),
+  },
+  "hue-gradient-lamps": {
+    id: "hue-gradient-lamps",
+    label: "Hue: lamps of several colours",
+    summary: "A gradient strip, a Signe and a tube beside two plain lamps, all in a furnished room.",
+    build: () => {
+      const area = areaOf("area-tv", "Oturma odası", ["gradient-tv", "gradient-signe", "gradient-tube", "reading", "corner"]);
+      const w = hueAreas([area], { mine: ["area-tv"], chosen: "area-tv", isLit: true });
+      return { ...w, hue: { ...w.hue, lamps: GRADIENT_LAMPS }, shellState: { ...w.shellState, roomMap: furnishedOnly() }, scenario: "hue-gradient-lamps" };
+    },
   },
   "hue-area-empty": {
     id: "hue-area-empty",
@@ -836,7 +884,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   "usb-unsupported-only": {
     id: "usb-unsupported-only",
     label: "Only unsupported serial ports",
-    summary: "Bluetooth and a debug console enumerate, no LED controller. The page must not offer to connect either.",
+    summary: "Bluetooth, a debug console and a board nobody lists enumerate, no LED controller. None may be offered; the board alone is named.",
     build: () => {
       const w = base();
       w.serial = { ports: UNSUPPORTED_PORTS, connectedPort: null, healthFailsAt: null };
