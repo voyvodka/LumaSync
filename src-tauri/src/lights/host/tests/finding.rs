@@ -6,7 +6,7 @@ use lights::driver::{secs, Card, Outcome, SIGHT};
 
 use super::super::time::HostTime;
 use super::super::way::Seeks;
-use super::super::{Air, Asked, Finder, Place, Searching, Sighting, Slot};
+use super::super::{Air, Asked, Finder, Place, Plug, Plugged, Searching, Sighting, Slot};
 use super::clock::Clock;
 use super::fakes::at;
 use crate::test_wait::wait_until;
@@ -84,7 +84,7 @@ fn looks_at(air: &Arc<Air>, brands: &'static [&'static str]) -> (Option<Sighting
     let clock = Clock::new();
     let finder = Finder {
         time: Arc::clone(&clock) as Arc<dyn HostTime>,
-        seeks: Arc::clone(air) as Arc<dyn Seeks>,
+        ..Finder::over(air)
     };
     let found = Arc::<Mutex<Option<Sighting>>>::default();
     let tells = Arc::clone(&found);
@@ -159,6 +159,7 @@ fn an_address_is_answered_for_by_nobody_else() {
     let finder = Finder {
         time: Clock::new(),
         seeks: Arc::new(Crossed),
+        ..Finder::over(&Arc::default())
     };
     let (heard, tells) = keeps();
     let _searching = finder.asks(&["twinkly"], Asked::Only(at(9)), tells);
@@ -166,4 +167,34 @@ fn an_address_is_answered_for_by_nobody_else() {
         heard.lock().unwrap().iter().any(|on| on.place == at(9))
     });
     assert_eq!(heard.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_device_on_usb_is_found_in_the_systems_list_with_its_name_and_its_number() {
+    let air = Arc::<Air>::default();
+    let plug = Plug {
+        vid: 0x37FA,
+        pid: 0x8202,
+        serial: Some("N23101".to_string()),
+        location: None,
+    };
+    air.plugs("strip", plug.clone(), (0xFF00, 1), Some("Screen Mirror"));
+    let keyboard = Plug {
+        vid: 0x046D,
+        ..plug.clone()
+    };
+    air.plugs("keyboard", keyboard, (1, 6), None);
+    let finder = Finder::over(&air);
+    let plugged = || finder.plugged(&["nanoleaf_usb", "asus", "twinkly"]);
+    let strip = Plugged {
+        brand: "nanoleaf_usb",
+        place: Place::Hid("strip".to_string()),
+        plug,
+        name: Some("Screen Mirror".to_string()),
+    };
+    assert_eq!(plugged(), [strip]);
+    assert_eq!(finder.plugged(&["asus"]), [], "a brand nobody asked for");
+    air.unplugs("strip");
+    assert_eq!(plugged(), []);
+    assert!(air.asked().is_empty(), "nothing went out");
 }

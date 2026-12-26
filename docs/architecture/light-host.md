@@ -10,7 +10,7 @@ beside them, and nothing makes one outside the tests: no command, no setting, no
 
 ```
 worker ──► StripOutput (serial, WLED) ........ the sinks and the writer there have always been
-       └─► HostedOutput: beat + slot ──► thread of that light: Life, Lane, driver ──► net / cable
+       └─► HostedOutput: beat + slot ──► thread of that light: Life, Lane, driver ──► net / cable / hid
 ```
 
 | File | Holds |
@@ -20,7 +20,8 @@ worker ──► StripOutput (serial, WLED) ........ the sinks and the writer th
 | `light.rs` | The thread: does what `Life` and `Lane` say |
 | `script.rs` | `Link`, what a driver's script talks through |
 | `way.rs` | The way to a light behind one trait, and what several lights of one connection share |
-| `net.rs`, `cable.rs` | The ways there are: UDP, TCP, HTTP and lines of JSON; a serial port |
+| `net.rs`, `cable.rs`, `hid.rs` | The ways there are: UDP, TCP, HTTP and lines of JSON; a serial port; a HID device |
+| `shared.rs` | One connection or device for everybody who wants it at once |
 | `sockets.rs` | The UDP sockets, whom a question goes to, and where anything may be sent at all |
 | `asked.rs` | A light that is only asked something: how it is, its parts, a login |
 | `finder.rs` | Looking for lights that are in no list, with no `Host` around it |
@@ -246,6 +247,38 @@ its own on any system. So a port is drained and closed on a thread that is left 
 hold when it takes too long, and not drained at all after a write that failed. A write that ran out of time is
 not a pulled plug: Windows calls it a success with nothing written (`WriteZero`).
 
+### A HID device
+
+**One thread owns an open device and does everything that is done to it**, the closing too. No system lets a call
+into a device that hangs be ended from outside: on Windows a feature report and the close wait without an end, on
+macOS and Linux a write does as well. So a light's thread hands its report over and waits a second.
+
+| After that second | The light |
+|---|---|
+| the system still lists the device | `NeedsUser(Replug)`, blocked until its plug or a press |
+| it does not | `Gone`, unplugged |
+
+- **Nothing more is written to a device that hangs**, by any light on it, and it is not opened again while a thread
+  is still inside: a press a second would leave a thread each. The plug ends the call, that thread closes the device
+  and goes, and the next opening is as the first.
+- A write the system gave up by itself, as Windows does after a second, counts the same: half a picture is out.
+- **The thread is the device's and not a light's.** The headers of a board share it, and with it whose turn it is and
+  which of them are held, under the device's path.
+- **It is heard by a second handle on a thread of its own**, because who writes cannot read meanwhile. That one runs
+  for as long as the device is open and not only while something is asked: an answer nobody reads hangs Nanoleaf's
+  dock. A brand that writes feature reports is answered in them, so it has none.
+- **Any other failure is told by the list**: a device that is not in it is unplugged. One that is may be on its way
+  out, so it is `Silent` and tried again.
+- The list is read on a thread of its own too, one for each brand: the system asks each device for its name, and one
+  that hangs there must not hold the others.
+
+**Which device it is** follows the rule for a kit's port with the path in place of the port's name, and the card's
+usage chooses the collection first. A path is no name to keep: Linux numbers them as they come, and macOS has new
+ones after each start. So a device without a number is known by its socket, and on macOS, which does not say one, by
+being the only one of its kind. A serial chip's id is on printers; these are on nothing but the brand's own devices.
+
+`Finder::plugged` reads the list for whoever adds a light, and opens nothing.
+
 ### The journal
 
 `lights-before.json`, beside the settings, has an entry for each light that still shows something of ours: what
@@ -292,8 +325,8 @@ A hosted light is a stage of the pipeline behind the strips, with a beat of its 
   tests' clock and would not end with a wish.
 - **Read `rings` before what a ring stands for.** A change that comes between the look and the wait ends the wait
   only then.
-- A HID device has no way yet: `net.rs` answers `Unsupported`. `Way::feature`, `Way::descriptor` and `Turns` are
-  there for it.
+- **A light that is unplugged or hangs opens again only when it is told `Found::Again`**, or by a press. Who tells it
+  has to see the device come into the list: one that hangs stays in it.
 - On Windows a brand that asks for a port's own product name (`Usb::product`) opens nothing. The listing has the
   driver's name for the port in its place.
 - **A light that never answered in a session is not called silent**, because some are mute while they stream. Whose

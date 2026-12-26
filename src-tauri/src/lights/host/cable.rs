@@ -19,11 +19,8 @@ use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::local_reconnect;
 use crate::commands::port_gate::PortHold;
 
-/// In [`Trouble::Refused`], on a cable: a strip has the port, or another program.
+/// In [`Trouble::Refused`], on a cable: a strip has it, or another program.
 pub(crate) const TAKEN: i64 = -1;
-/// A shorter serial number tells nothing: many boards say `0001`, and Windows makes up a digit for one that
-/// has none.
-const SHORTEST_SERIAL: usize = 6;
 /// A board that stopped reading holds its own light's thread this long.
 const WRITE: Duration = Duration::from_secs(2);
 /// And this long when what it has taken is to leave before the port is closed.
@@ -259,14 +256,6 @@ fn plug_of(info: &UsbPortInfo) -> Plug {
     }
 }
 
-/// One that tells this device from the next one of its kind.
-fn usable(serial: Option<&String>) -> Option<&str> {
-    let serial = serial?.trim();
-    let first = serial.chars().next()?;
-    let says_something = serial.chars().any(|c| c != first);
-    (serial.chars().count() >= SHORTEST_SERIAL && says_something).then_some(serial)
-}
-
 /// The port `plug` is at. By its serial number it is known under any name. Without one it is known only where
 /// it was: the same name, the same chip and the same socket, and a stranger put in there passes for it.
 fn found_again<'a>(
@@ -274,7 +263,7 @@ fn found_again<'a>(
     port: &str,
     plug: &Plug,
 ) -> Option<&'a SerialPortInfo> {
-    let own = usable(plug.serial.as_ref());
+    let own = plug.own_serial();
     let of_its_kind = listed.iter().filter_map(|on| {
         let SerialPortType::UsbPort(info) = &on.port_type else {
             return None;
@@ -282,7 +271,7 @@ fn found_again<'a>(
         let there = plug_of(info);
         let is_it = (there.vid, there.pid) == (plug.vid, plug.pid)
             // One that says its number is not the one that had none.
-            && usable(there.serial.as_ref()) == own
+            && there.own_serial() == own
             // macOS lists each port twice.
             && !is_macos_tty_path(&on.port_name);
         is_it.then_some((on, there.location))

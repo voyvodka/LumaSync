@@ -1,6 +1,6 @@
-//! The way to a light, whatever it is made of: a UDP socket, a TCP connection, a serial port. Everything
-//! that comes from the light is told to its slot. What several lights share is here too: whose turn it
-//! is to write, and which parts of one device the app holds.
+//! The way to a light, whatever it is made of: a UDP socket, a TCP connection, a serial port, a HID
+//! device. Everything that comes from the light is told to its slot. What several lights share is here too:
+//! whose turn it is to write, and which parts of one device the app holds.
 //! docs/architecture/light-host.md, "A connection that several lights share".
 
 use std::net::Ipv4Addr;
@@ -17,6 +17,8 @@ pub(crate) enum Place {
     Net(Ipv4Addr),
     /// A serial port, by its name.
     Port(String),
+    /// A HID device, by the system's path to it.
+    Hid(String),
     /// A program on this computer.
     Here,
 }
@@ -26,7 +28,7 @@ impl Place {
         match self {
             Self::Net(ip) => Some(*ip),
             Self::Here => Some(Ipv4Addr::LOCALHOST),
-            Self::Port(_) => None,
+            Self::Port(_) | Self::Hid(_) => None,
         }
     }
 }
@@ -88,6 +90,10 @@ impl std::fmt::Debug for Key {
 /// device says this number.
 pub(crate) const KEYS_LOCKED: i64 = i64::MIN;
 
+/// A shorter serial number tells nothing: many boards say `0001`, and Windows makes up a digit for one that
+/// has none.
+const SHORTEST_SERIAL: usize = 6;
+
 /// A USB device, as far as the system tells one from another.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Plug {
@@ -99,6 +105,14 @@ pub(crate) struct Plug {
 }
 
 impl Plug {
+    /// The serial number, where it tells this device from the next one of its kind.
+    pub(super) fn own_serial(&self) -> Option<&str> {
+        let serial = self.serial.as_ref()?.trim();
+        let first = serial.chars().next()?;
+        let says_something = serial.chars().any(|c| c != first);
+        (serial.chars().count() >= SHORTEST_SERIAL && says_something).then_some(serial)
+    }
+
     pub(super) fn device(&self) -> UsbDevice {
         UsbDevice {
             vid: self.vid,

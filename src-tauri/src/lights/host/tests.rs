@@ -19,6 +19,7 @@ mod fakes;
 mod finding;
 mod killed;
 mod moving;
+mod plugged;
 mod told;
 
 use fakes::{at, picture, Board, Home, Kit, Lamp, Sought, Toy};

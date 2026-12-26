@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use lights::driver::{
@@ -16,7 +16,9 @@ use lights::framing::Messages;
 use serde_json::Value;
 
 use super::cable::Cables;
+use super::hid::HidDevices;
 use super::journal::Journal;
+use super::shared::Shared;
 use super::slot::{Answer, Slot};
 use super::sockets::{Ear, Ears, Sockets, Udp};
 use super::way::{Asked, Parts, Place, Plug, Secret, Seeks, Turns, Way, Ways};
@@ -33,70 +35,27 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 
 pub(super) struct Net {
     sockets: Sockets,
-    lines: Mutex<HashMap<SocketAddrV4, Arc<Mutex<LineAt>>>>,
+    lines: Shared<SocketAddrV4, TcpLine>,
     /// By brand, which is what a UDP protocol's limit counts for.
     turns: Mutex<HashMap<&'static str, Arc<Turns>>>,
     client: Arc<OnceLock<Option<reqwest::blocking::Client>>>,
     cables: Cables,
+    pub(super) hids: HidDevices,
     journal: Arc<Journal>,
     /// Each new connection is held up here.
     #[cfg(test)]
     connects: crate::test_wait::Gate,
 }
 
-/// The connection to one address, or the one being made.
-#[derive(Default)]
-struct LineAt {
-    line: Weak<TcpLine>,
-    making: Option<Arc<Making>>,
-}
-
-/// A connection being made on a thread of its own, for every light that wants one meanwhile.
-#[derive(Default)]
-struct Making(Mutex<Made>);
-
-#[derive(Default)]
-struct Made {
-    line: Option<Outcome<Arc<TcpLine>>>,
-    /// Rung when it is there, or failed.
-    waiting: Vec<Arc<Slot>>,
-}
-
-impl Making {
-    fn is_over(&self, line: Outcome<Arc<TcpLine>>) {
-        let mut made = lock(&self.0);
-        made.line = Some(line);
-        let waiting = std::mem::take(&mut made.waiting);
-        drop(made);
-        waiting.iter().for_each(|slot| slot.ring());
-    }
-
-    /// `Cancelled` when the light is wanted differently before that.
-    fn waits(&self, slot: &Arc<Slot>) -> Outcome<Arc<TcpLine>> {
-        let told = || (slot.wants(), slot.closing());
-        let was = told();
-        lock(&self.0).waiting.push(Arc::clone(slot));
-        loop {
-            let rings = slot.rings();
-            if let Some(line) = &lock(&self.0).line {
-                return line.clone();
-            }
-            if told() != was {
-                return Err(Trouble::Cancelled);
-            }
-            slot.wait(rings, None);
-        }
-    }
-}
-
 impl Net {
     pub(super) fn new(cables: Cables, journal: Arc<Journal>, sockets: Sockets) -> Self {
         Self {
             sockets,
-            lines: Mutex::default(),
+            lines: Shared::default(),
             turns: Mutex::default(),
             client: Arc::default(),
             cables,
+            hids: HidDevices::system(),
             journal,
             #[cfg(test)]
             connects: {
@@ -128,58 +87,20 @@ impl Net {
         framing: Framing,
         slot: &Arc<Slot>,
     ) -> Outcome<Arc<TcpLine>> {
-        let place = Arc::clone(lock(&self.lines).entry(at).or_default());
-        let making = {
-            let mut line_at = lock(&place);
-            if let Some(line) = line_at.line.upgrade().filter(|line| !line.is_over()) {
-                return Ok(line);
-            }
-            match &line_at.making {
-                Some(making) => Arc::clone(making),
-                None => {
-                    let making = self.makes(at, card, framing, &place)?;
-                    line_at.making = Some(Arc::clone(&making));
-                    making
-                }
-            }
-        };
-        making.waits(slot)
-    }
-
-    /// Called with `place` locked, so that its thread finds itself there when it is done.
-    fn makes(
-        &self,
-        at: SocketAddrV4,
-        card: &Card,
-        framing: Framing,
-        place: &Arc<Mutex<LineAt>>,
-    ) -> Outcome<Arc<Making>> {
-        let device = format!("tcp:{at}");
-        let held = self.journal.held(&device);
-        let parts = Parts::of(Some(device), held);
-        let turns = Turns::new(card.apart, false);
-        let making = Arc::<Making>::default();
-        let (makes, place) = (Arc::clone(&making), Arc::clone(place));
+        let apart = card.apart;
+        let journal = Arc::clone(&self.journal);
         #[cfg(test)]
         let gate = self.connects.clone();
-        std::thread::Builder::new()
-            .name("lumasync-lights-connect".into())
-            .spawn(move || {
-                #[cfg(test)]
-                gate.pass();
-                let line = TcpLine::connect(at, framing, turns, parts);
-                {
-                    let mut line_at = lock(&place);
-                    line_at.making = None;
-                    line_at.line = line.as_ref().map_or_else(|_| Weak::new(), Arc::downgrade);
-                }
-                makes.is_over(line);
-            })
-            .map_err(|error| {
-                log::warn!("[lights] no thread for a connection: {error}");
-                Trouble::Silent
-            })?;
-        Ok(making)
+        let makes = move || {
+            #[cfg(test)]
+            gate.pass();
+            let device = format!("tcp:{at}");
+            let held = journal.held(&device);
+            let (parts, turns) = (Parts::of(Some(device), held), Turns::new(apart, false));
+            TcpLine::connect(at, framing, turns, parts)
+        };
+        self.lines
+            .get(at, |line| !line.is_over(), slot, None, makes)
     }
 }
 
@@ -232,8 +153,12 @@ impl Ways for Net {
                 let baud = setup.baud.unwrap_or(baud);
                 self.cables.open(card, port, plug, baud, slot)
             }
-            // The app has no way to one yet.
-            Wire::Hid { .. } => Err(Trouble::Unsupported),
+            Wire::Hid { feature } => {
+                let Place::Hid(path) = place else {
+                    return Err(Trouble::Unsupported);
+                };
+                (self.hids).open(card, path, plug, feature, &self.journal, slot)
+            }
         }
     }
 }
