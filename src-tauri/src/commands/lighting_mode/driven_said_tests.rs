@@ -571,6 +571,36 @@ fn a_light_that_is_lit_over_an_off_or_a_pause_is_dark_when_the_app_quits() {
     assert_eq!(want(&driven), Want::Lit, "the host puts it back");
 }
 
+/// By its row's id, for as many zones as it turns out to have. A light nobody painted is given what it always was.
+#[test]
+fn a_painted_light_is_given_its_own_colours() {
+    let payload = |painted: serde_json::Value| -> SolidColorPayload {
+        serde_json::from_value(serde_json::json!({
+            "r": 0, "g": 255, "b": 0, "brightness": 0.5, "painted": painted }))
+        .unwrap()
+    };
+    let given = |painted| {
+        let driven = driven();
+        let still = Still::new(payload(painted), &ColorCorrectionConfig::default());
+        driven.runs(Some(Run {
+            still: Some(still),
+            ..run(1)
+        }));
+        light(&driven).light.given().unwrap()
+    };
+    let half =
+        serde_json::json!([{ "from": 0, "to": 5000, "r": 255, "g": 0, "b": 0, "share": 40 }]);
+    let own = given(serde_json::json!({ "lamp": half }));
+    let parts = own.parts.unwrap().0;
+    let (red, green) = ([0.4, 0.0, 0.0], own.light[0]);
+    assert_eq!(parts(4), [red, red, green, green]);
+    assert_eq!(parts(1), [green]);
+    assert!(own.fills && own.level == 0.5);
+    for others in [serde_json::json!({}), serde_json::json!({ "shelf": half })] {
+        assert!(given(others).parts.is_none());
+    }
+}
+
 /// Solid has no worker, so what a light shows is given with the word that lights it, and only then.
 #[test]
 fn a_run_without_a_worker_gives_its_colour_to_whoever_is_lit() {

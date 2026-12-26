@@ -3,7 +3,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    max-width: 168px;
+    max-width: var(--room-name-w, 168px);
     height: 32px;
     padding: 0 8px 0 10px;
     border: 0;

@@ -44,6 +44,24 @@ pub(crate) struct PartColour {
     pub(crate) share: u8,
 }
 
+/// The light of `parts`, each at its share, by a `correct` that is asked once for each colour in a row. The share
+/// is of the light and not of the code before its gamma, where 30 % would come to 7.
+pub(crate) fn lights_of(
+    parts: &[PartColour],
+    correct: impl Fn([u8; 3]) -> [f32; 3],
+) -> Vec<[f32; 3]> {
+    let mut last: Option<(PartColour, [f32; 3])> = None;
+    let light = |part: &PartColour| match last {
+        Some((of, light)) if of == *part => light,
+        _ => {
+            let light = correct(part.rgb).map(|v| v * f32::from(part.share) / 100.0);
+            last = Some((*part, light));
+            light
+        }
+    };
+    parts.iter().map(light).collect()
+}
+
 impl Stretch {
     fn read(value: &Value) -> Option<Self> {
         let place = |key: &str| {
@@ -202,13 +220,20 @@ impl SolidColorPayload {
         own.is_alike(other.painted.as_ref().unwrap_or(&nothing))
     }
 
+    pub(crate) fn is_painted(&self) -> bool {
+        !Painted::says_nothing(&self.painted)
+    }
+
+    pub(crate) fn paints(&self, key: &str) -> bool {
+        self.stretches(key).is_some()
+    }
+
     fn stretches(&self, key: &str) -> Option<&[Stretch]> {
         self.painted.as_ref()?.0.get(key).map(Vec::as_slice)
     }
 
     /// The colours of a light of `parts` LEDs, zones or panels, in their order on it. A part belongs to the
     /// stretch its middle is in. `None` for a light nobody painted: it is sent the one colour, as it always was.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn colours(&self, key: &str, parts: usize) -> Option<Vec<PartColour>> {
         let stretches = self.stretches(key)?;
         let length = u64::from(PAINT_LENGTH);
@@ -226,7 +251,6 @@ impl SolidColorPayload {
 
     /// The colour of a light with no parts to tell apart, a strip nobody laid out: only one that is painted from
     /// end to end has its own.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn whole(&self, key: &str) -> Option<PartColour> {
         match self.stretches(key)? {
             [one] if (one.from, one.to) == (0, PAINT_LENGTH) => Some(one.colour()),
@@ -234,7 +258,7 @@ impl SolidColorPayload {
         }
     }
 
-    fn of_all(&self) -> PartColour {
+    pub(crate) fn of_all(&self) -> PartColour {
         PartColour {
             rgb: [self.r, self.g, self.b],
             share: 100,
@@ -242,16 +266,43 @@ impl SolidColorPayload {
     }
 }
 
-/// `huePaintKey` in `painting.ts`: the lamp itself, not its channel or its area, so both may be made anew. A
+/// `huePaintKey` in `src/shared/lib/painting.ts`, with the zone it is of the lamp: the lamp itself, not its channel or its area, so both may be made anew. A
 /// channel of two lamps is neither's.
-#[cfg_attr(not(test), expect(dead_code))]
-pub(crate) fn hue_paint_key(light_key: Option<&str>) -> Option<String> {
+fn hue_paint_key(light_key: Option<&str>) -> Option<(String, u64)> {
     let (service, segment) = light_key?.split_once(':')?;
     let is_a_zone = !service.is_empty()
         && !service.contains('+')
         && !segment.is_empty()
         && segment.bytes().all(|byte| byte.is_ascii_digit());
-    is_a_zone.then(|| format!("hue:{service}"))
+    let at = segment.parse().unwrap_or(u64::MAX);
+    is_a_zone.then(|| (format!("hue:{service}"), at))
+}
+
+/// Each channel's colour, by the `light_key` of each. The channels of one lamp are its zones in the order of their
+/// segments, wherever they stand in the area. `None` where no lamp of the area is painted.
+pub(crate) fn hue_colours(
+    solid: &SolidColorPayload,
+    light_keys: &[Option<&str>],
+) -> Option<Vec<PartColour>> {
+    let mut lamps: BTreeMap<String, Vec<(u64, usize)>> = BTreeMap::new();
+    for (channel, key) in light_keys.iter().enumerate() {
+        if let Some((lamp, segment)) = hue_paint_key(*key) {
+            lamps.entry(lamp).or_default().push((segment, channel));
+        }
+    }
+    let mut colours = vec![solid.of_all(); light_keys.len()];
+    let mut is_painted = false;
+    for (lamp, mut zones) in lamps {
+        zones.sort_unstable();
+        let Some(own) = solid.colours(&lamp, zones.len()) else {
+            continue;
+        };
+        is_painted = true;
+        for ((_, channel), colour) in zones.into_iter().zip(own) {
+            colours[channel] = colour;
+        }
+    }
+    is_painted.then_some(colours)
 }
 
 #[cfg(test)]

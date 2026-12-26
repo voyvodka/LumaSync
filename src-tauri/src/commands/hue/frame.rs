@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::pulse::PulseRequest;
 use super::sender::HueLightMetadata;
 use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
+use crate::commands::lighting_mode::{hue_colours, lights_of, SolidColorPayload};
 use crate::models::room_map::HueFixture;
 
 // ---------------------------------------------------------------------------
@@ -140,6 +141,9 @@ pub(crate) enum HueMotion {
 pub(crate) struct HueColorUpdate {
     /// Per-channel colours in channel order (one entry per `HueAreaChannel`).
     pub(crate) channel_colors: Vec<HueRgb>,
+    /// Lights in colours of their own: how much of the brightness each channel has, which `channel_colors` holds
+    /// already. Empty for every other frame. See `LightState::of_zones`.
+    pub(crate) shares: Vec<f32>,
     pub(crate) brightness: f32,
     pub(crate) motion: HueMotion,
 }
@@ -355,17 +359,21 @@ pub struct HueColorSender {
 pub(crate) struct HueSolidColor {
     rgb: HueRgb,
     brightness: f32,
+    /// Lamps in colours of their own, laid over the channels that are there when it is sent: a reconnect, another
+    /// area or one numbered anew is right by itself.
+    painted: Option<(SolidColorPayload, ColorCorrectionConfig)>,
 }
 
 impl HueSolidColor {
-    pub(crate) fn corrected(
-        rgb: [u8; 3],
-        brightness: f32,
-        correction: &ColorCorrectionConfig,
-    ) -> Self {
+    pub(crate) fn of(payload: &SolidColorPayload, correction: &ColorCorrectionConfig) -> Self {
+        let plan = EncoderPlan::new(correction);
+        let rgb = [payload.r, payload.g, payload.b];
         Self {
-            rgb: EncoderPlan::new(correction).correct_precise(rgb.map(f32::from)),
-            brightness,
+            rgb: plan.correct_precise(rgb.map(f32::from)),
+            brightness: payload.brightness,
+            painted: payload
+                .is_painted()
+                .then(|| (payload.clone(), correction.clone())),
         }
     }
 
@@ -374,11 +382,25 @@ impl HueSolidColor {
         Self {
             rgb: rgb.map(|v| f32::from(v) / 255.0),
             brightness,
+            painted: None,
         }
     }
 
-    pub(super) fn send_to(&self, sender: &HueColorSender) {
-        sender.try_send_solid(self.rgb, self.brightness);
+    pub(super) fn send_to(&self, sender: &HueColorSender, channels: &[HueAreaChannel]) {
+        let painted = self.painted.as_ref().and_then(|(solid, correction)| {
+            let keys: Vec<_> = channels
+                .iter()
+                .map(|one| one.light_key.as_deref())
+                .collect();
+            Some((hue_colours(solid, &keys)?, EncoderPlan::new(correction)))
+        });
+        let Some((parts, plan)) = painted else {
+            sender.try_send_solid(self.rgb, self.brightness);
+            return;
+        };
+        let colours = lights_of(&parts, |rgb| plan.correct_precise(rgb.map(f32::from)));
+        let shares = parts.iter().map(|part| f32::from(part.share) / 100.0);
+        sender.try_send_painted(colours, shares.collect(), self.brightness);
     }
 }
 
@@ -425,6 +447,22 @@ impl HueColorSender {
         let channel_colors = vec![rgb; self.channel_count.max(1)];
         self.tx.put(HueColorUpdate {
             channel_colors,
+            shares: Vec::new(),
+            brightness,
+            motion: HueMotion::Snap,
+        });
+    }
+
+    /// `try_send_solid` where lamps have colours of their own.
+    pub(super) fn try_send_painted(
+        &self,
+        channel_colors: Vec<HueRgb>,
+        shares: Vec<f32>,
+        brightness: f32,
+    ) {
+        self.tx.put(HueColorUpdate {
+            channel_colors,
+            shares,
             brightness,
             motion: HueMotion::Snap,
         });
@@ -449,6 +487,7 @@ impl HueColorSender {
         }
         self.tx.put(HueColorUpdate {
             channel_colors: colors,
+            shares: Vec::new(),
             brightness,
             motion,
         });

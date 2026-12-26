@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { __resetPreferencesForTests } from "@/features/persistence/preferences";
 
 import { EDIT_STAGES, type EditStage } from "../../model/editStage";
 import { CornerControls, type CornerHistoryControls } from "../CornerControls";
@@ -7,6 +9,22 @@ import { CornerControls, type CornerHistoryControls } from "../CornerControls";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+
+const saves = vi.hoisted(() => [] as object[]);
+vi.mock("@/features/persistence/shellStore", () => ({
+  shellStore: {
+    load: () => Promise.resolve({}),
+    save: (partial: object) => {
+      saves.push(partial);
+      return Promise.resolve();
+    },
+    onSaved: () => () => {},
+  },
+}));
+beforeEach(() => {
+  saves.length = 0;
+  __resetPreferencesForTests();
+});
 
 const past = (overrides: Partial<CornerHistoryControls> = {}): CornerHistoryControls => ({ canUndo: false, canRedo: false, onUndo: vi.fn<() => void>(), onRedo: vi.fn<() => void>(), ...overrides });
 
@@ -29,6 +47,15 @@ describe("CornerControls", () => {
     fireEvent.click(screen.getByRole("button", { name: "roomMap:toolbar.redo" }));
     expect(controls.onUndo).toHaveBeenCalledTimes(1);
     expect(controls.onRedo).toHaveBeenCalledTimes(1);
+  });
+
+  it("switches snapping by the magnet over an edited room, on as it comes, and saves it", async () => {
+    render(<CornerControls roomAware={null} history={past()} />);
+    const magnet = screen.getByRole("button", { name: "roomMap:settings.snapToObjects" });
+    expect(magnet).toHaveAttribute("aria-pressed", "true");
+    await act(async () => fireEvent.click(magnet));
+    expect(magnet).toHaveAttribute("aria-pressed", "false");
+    expect(saves).toEqual([{ roomMapSnapToObjects: false }]);
   });
 
   it("shows only the room-aware pill over the 3D room, and nothing when room-aware is off", () => {
@@ -84,9 +111,11 @@ describe("CornerControls", () => {
     expect(Array.from(dialog.querySelectorAll("kbd"), (key) => key.textContent)).not.toContain("F");
   });
 
-  it("names no carrying in View's camera hint, since View moves nothing", () => {
+  it("says what the camera's button does, and in View no key, since none works there", () => {
     render(<CornerControls roomAware={null} view={{ onZoomIn: vi.fn<() => void>(), onZoomOut: vi.fn<() => void>(), onReset: vi.fn<() => void>() }} />);
-    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.cameraHint");
+    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.resetCamera")
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:shortcuts.title" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("roomMap:shortcuts.zoomOrCloser");
   });
 
   it("offers the stage, the camera and the history in one capsule while the room is edited", () => {
@@ -112,7 +141,7 @@ describe("CornerControls", () => {
     expect(onChange.mock.calls[onChange.mock.calls.length - 1]![1]).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:toolbar.undo" }));
     expect(onUndo).toHaveBeenCalledOnce();
-    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.cameraCarryHint");
+    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.resetCamera (common:keys.ctrl+0)");
     expect(screen.getByRole("button", { name: "roomMap:toolbar.undo" }).parentElement).toContainElement(
       screen.getByRole("button", { name: "roomMap:view.resetCamera" }),
     );

@@ -39,8 +39,8 @@ export function positionFields(
   ];
 }
 
-/** Where it faces, in the plan's degrees. */
-export function angleField(t: TFunction, value: number, disabled: boolean, onCommit: NumberField["onCommit"]): NumberField {
+/** Where it faces, in the plan's degrees. With `onRotate` the button that turns it a step sits in the same box. */
+export function angleField(t: TFunction, value: number, disabled: boolean, onCommit: NumberField["onCommit"], onRotate?: () => void): NumberField {
   return {
     key: "angle",
     label: t("roomMap:inspector.furnitureRotationLabel"),
@@ -56,6 +56,7 @@ export function angleField(t: TFunction, value: number, disabled: boolean, onCom
     value,
     disabled,
     onCommit,
+    action: onRotate && { label: t("roomMap:contextMenu.rotate"), title: `${t("roomMap:contextMenu.rotate")} (R)`, icon: <IconRotate />, onPress: onRotate },
   };
 }
 

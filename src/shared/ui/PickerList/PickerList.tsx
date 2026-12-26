@@ -97,48 +97,50 @@ export function PickerList<T>({
   };
 
   return (
-    <Popover open={open} onClose={onClose} anchorRef={anchorRef} side={side} id={id} role="listbox" label={label} width={width}>
-      <div className={cx(styles.list, maxHeight !== undefined && styles.scrolls)} style={{ maxHeight }} ref={listRef}>
-        <span
-          aria-hidden
-          className={cx(styles.mark, mark < 0 && styles.none)}
-          style={{ transform: `translateY(${Math.max(0, mark) * 100}%)` }}
-        />
-        {items.map((item, i) => {
-          const selected = i === mark;
-          const disabled = isDisabled?.(item) ?? false;
-          return (
+    <Popover open={open} onClose={onClose} anchorRef={anchorRef} side={side} id={id} role="listbox" label={label} width={width} childScrolls={maxHeight !== undefined}>
+      <div className={cx(maxHeight !== undefined && styles.scrolls)} style={{ maxHeight }}>
+        <div className={styles.list} ref={listRef}>
+          <span
+            aria-hidden
+            className={cx(styles.mark, mark < 0 && styles.none)}
+            style={{ transform: `translateY(${Math.max(0, mark) * 100}%)` }}
+          />
+          {items.map((item, i) => {
+            const selected = i === mark;
+            const disabled = isDisabled?.(item) ?? false;
+            return (
+              <button
+                key={itemKey(item)}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                aria-disabled={disabled || undefined}
+                // Rows nearest the anchor come in first.
+                style={{ animationDelay: `${30 + (side === "above" ? items.length - 1 - i : i) * 18}ms` } as CSSProperties}
+                onClick={() => {
+                  if (!disabled) pick(i);
+                }}
+                onKeyDown={stepOnArrow}
+                className={styles.option}
+              >
+                {renderItem(item, selected)}
+              </button>
+            );
+          })}
+          {last && (
             <button
-              key={itemKey(item)}
               type="button"
               role="option"
-              aria-selected={selected}
-              aria-disabled={disabled || undefined}
-              // Rows nearest the anchor come in first.
-              style={{ animationDelay: `${30 + (side === "above" ? items.length - 1 - i : i) * 18}ms` } as CSSProperties}
-              onClick={() => {
-                if (!disabled) pick(i);
-              }}
+              aria-selected={false}
+              onClick={last.onPick}
               onKeyDown={stepOnArrow}
-              className={styles.option}
+              className={cx(styles.option, styles.last)}
+              data-testid={last.testId}
             >
-              {renderItem(item, selected)}
+              {last.label}
             </button>
-          );
-        })}
-        {last && (
-          <button
-            type="button"
-            role="option"
-            aria-selected={false}
-            onClick={last.onPick}
-            onKeyDown={stepOnArrow}
-            className={cx(styles.option, styles.last)}
-            data-testid={last.testId}
-          >
-            {last.label}
-          </button>
-        )}
+          )}
+        </div>
       </div>
     </Popover>
   );

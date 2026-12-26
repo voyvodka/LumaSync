@@ -2,9 +2,8 @@
 // channel, and the TV's "above the ceiling" check — and had no field at all.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { __resetPreferencesForTests, __setPreferenceForTests } from "@/features/persistence/preferences";
 import { DEFAULT_ROOM_DIMENSIONS, type RoomDimensions } from "@/shared/contracts/roomMap";
 
 import { ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M } from "../../../model/roomResize";
@@ -15,30 +14,6 @@ vi.mock("react-i18next", () => ({
     t: (key: string, values?: { percent?: number; band?: string }) => (values?.band ? `${key}:${values.percent}:${values.band}` : key),
   }),
 }));
-
-const saves = vi.hoisted(() => [] as Array<Record<string, unknown>>);
-vi.mock("@/features/persistence/shellStore", () => ({
-  shellStore: {
-    load: () => Promise.resolve({}),
-    save: (partial: Record<string, unknown>) => {
-      saves.push(partial);
-      return Promise.resolve();
-    },
-    onSaved: () => () => {},
-  },
-}));
-
-// Seeded, so the Ambient row never starts a load that lands outside act().
-beforeEach(() => {
-  __setPreferenceForTests("roomMapAmbient", 35);
-});
-
-afterEach(() => {
-  saves.length = 0;
-  // Unmounted first: a reset under a mounted row is an update outside act().
-  cleanup();
-  __resetPreferencesForTests();
-});
 
 function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
   return {
@@ -54,23 +29,19 @@ function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
     onShowGridChange: vi.fn<(show: boolean) => void>(),
     gridStrokeWidth: 1,
     onGridStrokeWidthChange: vi.fn<(width: number) => void>(),
-    showHueZones: true,
-    onShowHueZonesChange: vi.fn<(show: boolean) => void>(),
     surfaces: { value: undefined, onChange: vi.fn<RoomSettings["surfaces"]["onChange"]>() },
-    onCopy: vi.fn<() => void>(),
-    copyFull: false,
     ...overrides,
   };
 }
 
-function Harness({ values, onClose = () => {}, onTemplates }: { values: RoomSettings; onClose?: () => void; onTemplates?: () => void }) {
+function Harness({ values, onClose = () => {} }: { values: RoomSettings; onClose?: () => void }) {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   return (
     <>
       <button ref={anchorRef} type="button">
         anchor
       </button>
-      <RoomPanel open onClose={onClose} anchorRef={anchorRef} id="room" settings={values} onTemplates={onTemplates} />
+      <RoomPanel open onClose={onClose} anchorRef={anchorRef} id="room" settings={values} />
     </>
   );
 }
@@ -141,34 +112,18 @@ describe("RoomPanel — what is drawn over the room", () => {
     expect(screen.getByRole("slider", { name: "roomMap:settings.gridStrokeWidth" })).toBeDisabled();
   });
 
-  it("switches the grid and the zone bounds as switches", () => {
-    const { values } = renderPanel(settings({ showGrid: false, showHueZones: true }));
+  it("switches the grid by its switch and by a press on its name", () => {
+    const { values } = renderPanel();
     fireEvent.click(screen.getByRole("switch", { name: "roomMap:settings.showGrid" }));
-    fireEvent.click(screen.getByRole("switch", { name: "roomMap:settings.showHueZones" }));
-    expect(values.onShowGridChange).toHaveBeenCalledWith(true);
-    expect(values.onShowHueZonesChange).toHaveBeenCalledWith(false);
+    fireEvent.click(screen.getByText("roomMap:settings.showGrid"));
+    expect(vi.mocked(values.onShowGridChange).mock.calls).toEqual([[true], [true]]);
   });
 
-  it("opens the templates from the panel where the editor offers them", () => {
-    renderPanel();
-    expect(screen.queryByRole("button", { name: "roomMap:settings.templates" })).toBeNull();
-    cleanup();
-    const onTemplates = vi.fn<() => void>();
-    render(<Harness values={settings()} onTemplates={onTemplates} />);
-    fireEvent.click(screen.getByRole("button", { name: "roomMap:settings.templates" }));
-    expect(onTemplates).toHaveBeenCalledTimes(1);
-  });
-
-  it("copies the room and closes, and offers no copy when there is no space for one", () => {
-    const { values, onClose } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "roomMap:rooms.copy" }));
-    expect(values.onCopy).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledTimes(1);
-    cleanup();
-    renderPanel(settings({ copyFull: true }));
-    const copy = screen.getByRole("button", { name: "roomMap:rooms.copy" });
-    expect(copy).toBeDisabled();
-    expect(copy).toHaveAccessibleDescription("roomMap:rooms.full");
+  it("has no grid to switch where the room draws none, and no way to another room", () => {
+    renderPanel(settings({ gridDrawn: false }));
+    expect(screen.queryAllByRole("switch")).toEqual([]);
+    expect(screen.getByLabelText("roomMap:settings.roomHeight")).toBeInTheDocument();
+    for (const button of screen.getByRole("dialog").querySelectorAll("button:not([role])")) expect(button).toHaveAccessibleName("common:hintFor");
   });
 });
 
@@ -180,36 +135,6 @@ describe("RoomPanel — the room's floor and walls", () => {
     expect(floor.querySelector('[aria-checked="true"]')?.getAttribute("aria-label")).toBe("roomMap:surfaces.floor.walnut");
     fireEvent.click(screen.getByRole("radio", { name: "roomMap:surfaces.walls.clay" }));
     expect(onChange).toHaveBeenLastCalledWith({ walls: "clay" });
-  });
-});
-
-describe("RoomPanel — its words", () => {
-  it("shows names and actions alone, whatever the room is like", () => {
-    render(<Harness values={settings({ copyFull: true })} onTemplates={() => {}} />);
-    const shown = [...screen.getByRole("dialog").querySelectorAll("p")].filter((p) => !p.closest("[hidden]"));
-    expect(shown).toEqual([]);
-  });
-
-  it("switches by a press on the name as well, not only on the switch", () => {
-    const { values } = renderPanel(settings({ showHueZones: true }));
-    fireEvent.click(screen.getByText("roomMap:settings.showHueZones"));
-    expect(values.onShowHueZonesChange).toHaveBeenCalledExactlyOnceWith(false);
-  });
-});
-
-describe("RoomPanel — where the room draws no grid", () => {
-  // The zones' switch was hidden with the grid's while it still changed what the 3D room drew.
-  it("hides the grid's switch, and keeps the zones' one, which works everywhere", () => {
-    const onShowHueZonesChange = vi.fn<(show: boolean) => void>();
-    renderPanel(settings({ gridDrawn: false, onShowHueZonesChange }));
-    expect(screen.queryByLabelText("roomMap:settings.showGrid")).toBeNull();
-    const zones = screen.getByLabelText("roomMap:settings.showHueZones");
-    fireEvent.click(zones);
-    expect(onShowHueZonesChange).toHaveBeenCalledWith(zones.getAttribute("aria-checked") !== "true");
-    expect(screen.getByLabelText("roomMap:settings.roomHeight")).toBeInTheDocument();
-    cleanup();
-    renderPanel();
-    expect(screen.getByLabelText("roomMap:settings.showGrid")).toBeInTheDocument();
   });
 });
 
@@ -226,17 +151,5 @@ describe("RoomPanel — how the walls are moved", () => {
       expect(said()).toEqual([hint]);
       cleanup();
     }
-  });
-});
-
-describe("RoomPanel — snapping to objects", () => {
-  it("offers it wherever the room is seen from, on by default, and saves a change", async () => {
-    renderPanel(settings({ gridDrawn: false }));
-    const toggle = screen.getByRole("switch", { name: "roomMap:settings.snapToObjects" });
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    saves.length = 0;
-    fireEvent.click(toggle);
-    await Promise.resolve();
-    expect(saves).toContainEqual({ roomMapSnapToObjects: false });
   });
 });

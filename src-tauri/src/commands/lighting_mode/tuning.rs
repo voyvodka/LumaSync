@@ -117,7 +117,9 @@ impl LightingTuning {
     /// The payload of `mode`'s own kind, in place of the one it was published with.
     pub(super) fn show_in(&self, mode: &mut LightingModeConfig) {
         match mode.kind {
-            LightingModeKind::Solid if self.solid.is_some() => mode.solid = self.solid.clone(),
+            LightingModeKind::Solid if self.solid.is_some() => {
+                mode.solid = self.solid.clone().map(SolidColorPayload::resolved);
+            }
             LightingModeKind::Ambilight if self.ambilight.is_some() => {
                 mode.ambilight = self.ambilight.clone();
             }
@@ -233,7 +235,8 @@ impl Accepting {
                 } else if tuning.solid.is_none() {
                     return false;
                 }
-                let payload = tuning.solid.as_ref().unwrap_or(running);
+                // A painting that was only kept comes from the store, where a white is as it was asked for.
+                let payload = &tuning.solid.as_ref().unwrap_or(running).clone().resolved();
                 let (_, correction) = live.snapshot();
                 // First: a strip is written to here, and one that hangs takes its time.
                 lights.fill(*source, Still::new(payload.clone(), &correction));
@@ -247,11 +250,7 @@ impl Accepting {
                     }
                 }
                 if let Some(live) = hue {
-                    let sent = live.hold_solid(HueSolidColor::corrected(
-                        [payload.r, payload.g, payload.b],
-                        payload.brightness,
-                        &correction,
-                    ));
+                    let sent = live.hold_solid(HueSolidColor::of(payload, &correction));
                     match sent {
                         // Between streams: the next one is sent this colour.
                         Ok(()) | Err(HUE_OUTPUT_CONTEXT_MISSING) => {}

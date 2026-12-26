@@ -13,6 +13,7 @@ import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { DEFAULT_ROOM_MAP, withReadableScreenAngle } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
 import { parseCommandError } from "@/shared/contracts/status";
+import { watchHand } from "@/shared/lib/watchHand";
 import {
   copiesAfterList,
   copiesWrite,
@@ -774,7 +775,8 @@ export function createRoomMap(): RoomMap {
     pending = { roomId: map.roomId, config: map.config };
     if (!map.saveDeferred) return flush();
     clearTimeout(timer);
-    timer = setTimeout(flush, GESTURE_COALESCE_MS);
+    // A hand that rests on its way through a drag has not let go: one drag is one save.
+    timer = setTimeout(() => onceLetGo(flush), GESTURE_COALESCE_MS);
   };
   const self: OnScreen = {
     roomId: () => view.map.roomId,
@@ -925,9 +927,7 @@ export function createRoomMap(): RoomMap {
 
   const open = (next: (view: RoomMapView) => void) => {
     show = next;
-    window.addEventListener("pointerdown", press, true);
-    window.addEventListener("pointerup", letGo, true);
-    window.addEventListener("pointercancel", letGo, true);
+    const stopHand = watchHand({ down: press, up: letGo });
     // Rust has moved the file already; the next save from here would write the old id back.
     const stopMoves = hueAreaMoves.subscribe(({ from, to }) =>
       enqueue(async () => {
@@ -951,9 +951,7 @@ export function createRoomMap(): RoomMap {
         await writeEdit(editOf(last.roomId, last.base, view.map.config));
       });
       show = null;
-      window.removeEventListener("pointerdown", press, true);
-      window.removeEventListener("pointerup", letGo, true);
-      window.removeEventListener("pointercancel", letGo, true);
+      stopHand();
       stopMoves();
     };
   };

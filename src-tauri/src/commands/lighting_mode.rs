@@ -61,6 +61,7 @@ pub use transition::stop_lighting_blocking;
 
 pub(crate) use blink::{blink_strip, BlinkRefusal};
 pub(crate) use hydrate::layout_to_draw;
+pub(crate) use painting::{hue_colours, lights_of, PartColour};
 pub(crate) use preview_scene::revive_borrowed_queued;
 pub(crate) use strip_set::strip_to_drive;
 pub(crate) use worker::{Area, PlaceSide};

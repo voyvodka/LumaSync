@@ -39,7 +39,8 @@
   }
   .button svg { width: 14px; height: 14px; }
   .button:hover:not(:disabled, [aria-disabled="true"]) { color: var(--lm-ink); background: rgb(255 255 255 / 4%); }
-  .button[aria-expanded="true"] { color: var(--lm-amber); }
+  .button:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(--lm-amber); }
+  .button[aria-pressed="true"]:hover { color: var(--lm-amber); }
   .button:disabled,
   .button[aria-disabled="true"] { color: var(--lm-ink-faint); cursor: default; }
   .button:focus-visible {
@@ -103,6 +104,7 @@
   :global(:root[data-reduced-motion]) .stageMark { transition: none; }
 
   @media (forced-colors: active) {
+    .button[aria-pressed="true"] { outline: 1px solid Highlight; outline-offset: -3px; }
     .capsule {
       box-shadow: none;
       outline: 1px solid CanvasText;

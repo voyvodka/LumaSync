@@ -176,8 +176,10 @@ history, the selection reads as none (it may name a piece the template lacks), a
 under the drawer takes no press. A pick leaves the editor where it is; whether the template takes the
 room's place, as one undo step, or opens beside it is the next note's. One that opens beside it stays on
 show until its write settles, or the room being left flashed up in between, and the room that opens is the
-very object previewed, so the 3D room builds nothing twice and its morph plays on. Each
-view keeps where it was looked at from for each room size, so leaving a preview finds the room as it was being seen. The
+very object previewed, so the 3D room builds nothing twice and its morph plays on. A template is always
+seen whole (`previewing`), in what the cards leave free of the stage, over them or beside them, where that is larger
+(`insetsBeside`); how the room was being seen is put aside meanwhile and comes back with it. Kept by the room's size
+alone, the view of a template was the zoom some earlier one had been left at. A room picked stays as it was tried. The
 full-page picker is only the first run's.
 
 **The first screen shows every room without scrolling.** Six cards in three columns and the blank room in a row
@@ -220,8 +222,7 @@ has their old places; with nothing else to say, its press opens Devices. A heigh
 whole in `ShellState.roomLayouts` (`shared/contracts/roomLayouts.ts`), at most twelve. A file without
 that key is one room; it gets the key with its second one or with a name. `useRooms` holds the operations
 over `model/roomLayouts.ts`, and `RoomPicker` shows them: the open room's name beside View | Edit, in both
-faces, from the second room on. With one room nothing of this is on screen but "Copy this room" in the
-room's panel.
+faces and with one room too, since its list is where that one is copied and a new one is laid out from a template.
 
 - **A template never takes the place of a room worked on.** It opens as a new room beside it, and the line
   over the dock says which one is kept, with the way back. `isRoomWorkedOn` decides: a typed name says so
@@ -430,9 +431,8 @@ for every other mesh writes depth, and a zone's box drawn that way put out the b
 light let go inside a drawn zone's cube joins it at the spot it was put
 down (`model/zoneDrop.ts`); the smallest zone wins where they overlap. One over a zone's floor but
 above or below its cube stays loose, since joining would cut its height to the cube's. Only a drawn zone takes it — the
-one being edited, or every zone of the area with the zones toggle — since one hidden took the light
-unseen. The light card's zone picker still assigns, at the zone's middle. From its corner the room has no grid, so the switch for it is hidden (the zones' one is
-not), and the keys list drops the pointer's panning and
+one being edited, or every zone of the area with the eye in "Objects" on — since one hidden took the light
+unseen. The light card's zone picker still assigns, at the zone's middle. From its corner the room has no grid, so the room panel hides the switch for it, and the keys list drops the pointer's panning and
 box selection. Edit opens on the 3D room; the stage picked
 is remembered for the session, like the face, and not stored. The corner's capsule is the same on every stage, and the
 daylight, of which there is none to set from above, only shows there that it is full, so the stage
@@ -536,7 +536,8 @@ are `apply` (a user edit: one undo entry, one save), `readLights` (what the brid
 `takeLights` has put on file by then and which stays out of history), `undo`/`redo`, and the two selections. An `apply`
 may carry a gesture key: consecutive applies under the same key within `GESTURE_COALESCE_MS`, or
 flagged as a key auto-repeat or a drag still held, fold into one undo step, and their save waits until the gesture goes
-quiet (leaving the room map flushes it; a face switch need not, as the map outlives the face). Arrow nudges, the Hue zone size slider and colour picker, the channel
+quiet and no pointer is down (leaving the room map flushes it; a face switch need not, as the map outlives the face), so
+a drag that rests on its way is saved once, as it is let go. One let go where the page never saw it is noticed by the next move with no button down, or by the window losing the focus (`watchHand.ts`): waiting for a release that never came, a quit lost the edit. A number field dragged across says one step a frame. Arrow nudges, the Hue zone size slider and colour picker, the channel
 height slider, the image opacity slider, and the dock's number fields use it.
 A size or a place dragged across is worked out from what the drag began on, never from the last step, which the
 walls or the ceiling had already cut or moved: a room taken in and let out again kept its cut sofa. That start
@@ -581,8 +582,8 @@ ratio). What each drag meets:
   met on both axes at once, by distance, and outranks the per-axis targets — it is the pair being set
   up; its guide is tagged "symmetric".
 
-⌥ held moves free for that drag (Figma and Blender suspend snapping with a held key the same way); "Snap to objects" in the room
-panel turns it off for good (`roomMapSnapToObjects`, absent ⇒ on). The grid's snap is separate: it
+⌥ held moves free for that drag (Figma and Blender suspend snapping with a held key the same way); the magnet beside undo and redo
+turns it off for good (`roomMapSnapToObjects`, absent ⇒ on). The grid's snap is separate: it
 follows "Show grid", and the nearer of a piece's two sides takes a line (`sideToGrid`). In the 3D room the TV meets only side-to-side targets, because its scene box is the glass,
 not the footprint the map stores, and the carry hint names ⌥ while snapping is on.
 
@@ -816,6 +817,20 @@ every edge. Now each kind says its card once as data (`ui/dock/card.ts`, built b
 `ui/objects/`) and one bar lays them all out (`CardBar`), so a new kind cannot bring a layout of its
 own:
 
+- *The models are picked by their pictures* (`objects/ModelGrid.tsx`): a row of three, or four to a row where there are
+  more, under the one that goes by the piece's size and place. The pictures are drawn from the 3D models by
+  `node scripts/build/model-pictures.mjs` and committed as WebP (`objects/modelPictures/`), since drawing them in the
+  app would open a second WebGL context for a list, and starting one there takes longer than reading the list. Beside
+  them `made.json` keeps what each model was made of: its points, its box and its mean colour.
+  `mock/__tests__/modelPictures.test.ts` fails for a model without a picture, one that went, and one whose points,
+  size or colour changed since; run the script again and look at the pictures. A change that leaves all three as they
+  were is not noticed. They are files of their own, not inlined, so the card's chunk does not grow with them.
+- *The 15° step sits in the box of the angle* (`angleField`'s `action`): a button apart from the number it steps
+  read as another thing. A desk's and a Hue lamp's angle is under "More", so their buttons stay in the row, and a group and a
+  TV that hangs have no angle to sit in.
+- *The room's panel holds the room*: height, shape, floor and walls, and the grid where one is drawn. What is done in it
+  stands where it is used: the magnet over the room, the eye that draws every zone's bounds over the Hue lights in
+  "Objects", a floor plan among the furniture in "Add", and a copy or a template under the room's name.
 - *Three looks for three things.* A box is a value to change, a filled button does something, plain
   text only tells. Amber is at most one button, and only where it is what to do next: a house light's
   "Use a Hue light", a strip off its wall.
@@ -1301,7 +1316,8 @@ its LEDs, then the lamps' channels, and carries a number that only grows. The wo
 before that mode's layout is made, so each frame also carries what it was cut for (`Cut`: the outputs, their
 LEDs, the Hue stream). One that does not match goes nowhere and asks for the layout, once. The page drops a
 frame of another number, or holds it for the layout on its way: a mode without a worker (Solid) sends its one
-frame before the answer that brings the layout. A light the layout leaves out is drawn dark. An Off makes no
+frame before the answer that brings the layout. In that frame each painted light has its own colours (`painted_frame`;
+`device-output.md`), laid out by the same functions as what is sent to it. A light the layout leaves out is drawn dark. An Off makes no
 layout: one that names no strip would reach the page before the mode does, and the strips would be dark at once
 instead of going out. A strip that is added, moved to another port or forgotten restarts the run, which makes the
 layout anew. Where the run goes on as it is, the saved strips alone can still make one of its strips another
@@ -1480,11 +1496,15 @@ carries the monitor standing on it: the screen rides along, turns with it and la
 stood on nothing. A lamp on a piece does not ride. A Hue lamp is not lifted at all, because its
 light and glow are built into the scene, so it moves as the amber frame alone.
 
-The card's X and Y take the same path. Stepped or dragged, each step rebuilt the room —
+The card's place, angle and sizes take the same path. Stepped or dragged, each step rebuilt the room —
 about 90 ms a step in the furnished Showroom, so dragging the field stuttered. A config that differs
 from the one the scene was built from only by one piece, the TV or a strip slid across the floor
 (`pieceNudge`) lifts that piece without its riders, which the card does not move, and slides it
-and the selection's mark; the room is built once the edits rest for 250 ms (`SETTLE_MS`). A window,
+and the selection's mark. One at another angle, a piece or the TV, is turned in place with what stands on it, as a carry
+turns them, and one at another size is stretched, between a quarter and four times what it was built at; what stands
+on a piece made taller goes up with its top. The angle of a plant took a room built five times a second before that, 60 to
+110 ms each, and 12 ms for a whole second of the drag since. The room is built once the edits rest for 250 ms
+(`SETTLE_MS`) and no pointer is down. A window,
 a door or a picture resized or put higher (`hungAnew`) is drawn anew alone, with its wall's gaps and every wall as high
 as it asks for (`rehang`): built whole for each, the room showed some four steps a second of a hand's sixty. Any other
 edit within 200 ms of a build waits for that rest too, rather than building on every step. A press

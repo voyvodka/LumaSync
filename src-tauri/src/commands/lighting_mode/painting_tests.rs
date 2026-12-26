@@ -11,6 +11,9 @@ use super::super::tuning::{retune_lighting, LightingTuning, ScenePlay};
 use super::super::{LightingModeConfig, LightingModeKind};
 use super::*;
 use crate::app_light::saved::AppLight;
+use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueScreenRegion, HueSolidColor};
+use crate::commands::hue::state_store::{HueActiveOutputContext, HueOutputLive};
+use crate::commands::led_output::ColorCorrectionConfig;
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
@@ -90,7 +93,7 @@ fn each_part_of_a_light_has_the_stretch_its_middle_is_in() {
 #[test]
 fn a_hue_lamp_is_painted_under_its_own_name() {
     for case in cases("hueKeys") {
-        let key = hue_paint_key(case["lightKey"].as_str());
+        let key = hue_paint_key(case["lightKey"].as_str()).map(|(lamp, _)| lamp);
         assert_eq!(json!(key), case["key"], "{case}");
     }
 }
@@ -145,6 +148,91 @@ fn a_random_painting_never_overlaps() {
             .collect();
         assert_eq!(own, by_place, "{list:?}");
     }
+}
+
+/// Laid over the channels that are there when it is sent, by the lamp and by the order of its zones: whichever
+/// numbers they have, after a reconnect and in an area made anew.
+#[test]
+fn each_hue_lamp_has_its_own_colours_in_whichever_area_it_is() {
+    let live = HueOutputLive::new();
+    let stream = |keys: &[Option<&str>]| {
+        let channels = keys.iter().enumerate().map(|(at, key)| HueAreaChannel {
+            channel_id: at as u8,
+            light_key: key.map(str::to_string),
+            bridge_position: None,
+            light_ids: Vec::new(),
+            screen_region: HueScreenRegion::Center,
+            position_x: 0.0,
+            position_y: 0.0,
+            position_z: None,
+            fixture: None,
+        });
+        let (color_sender, frames) = HueColorSender::recording(keys.len());
+        live.publish(Some(HueActiveOutputContext {
+            channels: channels.collect(),
+            color_sender,
+        }));
+        frames
+    };
+    let painted = painted_with(&json!({
+        "hue:signe": [
+            { "from": 0, "to": 2000, "r": 255, "g": 0, "b": 0 },
+            { "from": 8000, "to": 10000, "r": 0, "g": 0, "b": 255, "share": 50 },
+        ],
+        "hue:bulb": [{ "from": 0, "to": 10000, "r": 0, "g": 255, "b": 0, "share": 20 }],
+        "hue:gone": [{ "from": 0, "to": 10000, "r": 9, "g": 9, "b": 9 }],
+    }));
+    let plain = SolidColorPayload {
+        painted: None,
+        ..painted.clone()
+    };
+    let linear = ColorCorrectionConfig::default();
+    let big = {
+        let frames = stream(&[None]);
+        live.hold_solid(HueSolidColor::of(&plain, &linear)).unwrap();
+        frames.try_recv().unwrap().channel_colors[0]
+    };
+    let (red, blue, green) = ([1.0, 0.0, 0.0], [0.0, 0.0, 0.5], [0.0, 0.2, 0.0]);
+    live.hold_solid(HueSolidColor::of(&painted, &linear))
+        .unwrap();
+    let first = [
+        Some("signe:0"),
+        Some("signe:1"),
+        Some("signe:2"),
+        Some("signe:3"),
+        Some("signe:4"),
+        Some("bulb:0"),
+        Some("other:0"),
+        None,
+        Some("bulb:0+signe:9"),
+    ];
+    let sent = stream(&first).try_recv().unwrap();
+    let wanted = [red, big, big, big, blue, green, big, big, big];
+    let is_near = |a: &[[f32; 3]], b: &[[f32; 3]]| {
+        let pairs = a.iter().flatten().zip(b.iter().flatten());
+        a.len() == b.len() && pairs.into_iter().all(|(a, b)| (a - b).abs() < 1e-3)
+    };
+    assert!(is_near(&sent.channel_colors, &wanted), "{sent:?}");
+    assert_eq!(sent.shares, [1.0, 1.0, 1.0, 1.0, 0.5, 0.2, 1.0, 1.0, 1.0]);
+    assert_eq!(sent.brightness, 0.5);
+
+    // Numbered anew, and the tenth zone after the second.
+    let anew = [
+        Some("bulb:0"),
+        Some("signe:10"),
+        Some("signe:2"),
+        Some("signe:0"),
+    ];
+    let sent = stream(&anew).try_recv().unwrap();
+    assert!(
+        is_near(&sent.channel_colors, &[green, blue, big, red]),
+        "{sent:?}"
+    );
+
+    // Where no lamp of the area is painted, it is the frame it always was.
+    let others = stream(&[Some("other:0"), None]);
+    let sent = others.try_recv().unwrap();
+    assert!(sent.shares.is_empty() && sent.channel_colors == [big, big]);
 }
 
 // ---------------------------------------------------------------------------

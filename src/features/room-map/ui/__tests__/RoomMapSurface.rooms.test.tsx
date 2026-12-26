@@ -114,7 +114,7 @@ afterEach(() => {
 describe("a template over a room worked on", () => {
   it("opens beside it, says which one is kept, and names the open one in both faces", async () => {
     await open({ roomMap: WORKED });
-    expect(screen.queryByTestId("room-picker")).toBeNull();
+    expect(screen.getByTestId("room-picker")).toHaveTextContent("roomMap:rooms.defaultName 1");
     await drawer();
     await click(card("bedroom"));
     expect(file.writes).toBe(1);
@@ -189,7 +189,7 @@ describe("a template over a room worked on", () => {
     expect(names()).toEqual(["room-1"]);
     expect(pieces()).toEqual(["mine"]);
     expect(said()).toBe("");
-    expect(screen.queryByTestId("room-picker")).toBeNull();
+    expect(screen.getByTestId("room-picker")).toHaveTextContent("roomMap:rooms.defaultName 1");
     expect(screen.getByRole("button", { name: "roomMap:toolbar.undo" })).toHaveAttribute("aria-disabled", "true");
   });
 
@@ -205,13 +205,13 @@ describe("a template over a room worked on", () => {
 });
 
 describe("a template over a room nothing was done to", () => {
-  it("takes its place with one line and one undo step, and no name appears", async () => {
+  it("takes its place with one line and one undo step, under the name it is said by", async () => {
     await open({ roomMap: template("bedroom") });
     await drawer();
     await click(card("ldesk"));
     expect(said()).toBe("roomMap:rooms.replaced roomMap:templates.ldesk.name");
     expect(onDisk().roomLayouts).toBeUndefined();
-    expect(screen.queryByTestId("room-picker")).toBeNull();
+    expect(screen.getByTestId("room-picker")).toHaveTextContent("roomMap:templates.ldesk.name");
     await click(screen.getByRole("button", { name: "roomMap:rooms.undo" }));
     expect(onDisk().roomMap?.laidOut).toEqual({ template: "bedroom" });
     expect(said()).toBe("");
@@ -231,11 +231,10 @@ describe("a blank room", () => {
     await click(screen.getByTestId("room-remove-room-1"));
     expect(names()).toHaveLength(1);
     expect(firstScreen()).toBeNull();
-    // The name stays while its list is up, and goes with it.
     expect(screen.getByTestId("room-picker-list")).toBeInTheDocument();
     await act(async () => void fireEvent.keyDown(document.body, { key: "Escape" }));
-    expect(screen.queryByTestId("room-picker")).toBeNull();
-    expect(face("edit")).toHaveFocus();
+    expect(screen.getByTestId("room-picker")).toHaveTextContent("roomMap:rooms.defaultName 2");
+    expect(screen.getByTestId("room-picker")).toHaveFocus();
 
     view.unmount();
     await open(onDisk(), false);
@@ -249,7 +248,7 @@ describe("a blank room", () => {
     await click(screen.getByRole("button", { name: "roomMap:templates.empty.name" }));
     expect(firstScreen()).toBeNull();
     expect(face("edit")).toHaveAttribute("aria-checked", "true");
-    expect(said()).toBe("roomMap:rooms.replaced roomMap:templates.empty.name");
+    expect(said()).toBe("roomMap:rooms.replaced roomMap:rooms.defaultName 1");
     view.unmount();
     await open(onDisk(), false);
     expect(firstScreen()).toBeNull();
@@ -373,14 +372,14 @@ describe("while the line says how to go back", () => {
     expect(face("edit")).toHaveAttribute("aria-checked", "true");
   });
 
-  it("says which room is open again, though no name is left on show", async () => {
+  it("says which room is open again", async () => {
     await open({ roomMap: WORKED });
     await drawer();
     await click(card("bedroom"));
     const region = screen.getByTestId("room-opened");
     expect(region).toBeEmptyDOMElement();
     await click(screen.getByRole("button", { name: "roomMap:rooms.back" }));
-    expect(screen.queryByTestId("room-picker")).toBeNull();
+    expect(screen.getByTestId("room-picker")).toHaveTextContent("roomMap:rooms.defaultName 1");
     expect(screen.getByTestId("room-opened")).toBe(region);
     expect(region).toHaveTextContent("roomMap:rooms.trigger roomMap:rooms.defaultName 1");
   });
@@ -484,11 +483,11 @@ describe("a name typed in the list and left by the next press", () => {
   });
 });
 
-describe("a copy from the room's panel", () => {
+describe("a copy of the only room", () => {
   it("is open and named, and Undo takes it away again", async () => {
     await open({ roomMap: WORKED });
-    await click(screen.getByTestId("dock-room"));
-    await click(screen.getByTestId("room-panel-copy"));
+    await click(screen.getByTestId("room-picker"));
+    await click(screen.getByTestId("room-copy"));
     expect(names()).toHaveLength(2);
     expect(screen.getByTestId("room-picker")).toHaveTextContent("roomMap:rooms.defaultName 2");
     await keys(document.querySelector(".lm-room-editor")!, "z", { ctrlKey: true });

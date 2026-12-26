@@ -5,7 +5,7 @@ import { type FurnitureModel, furnitureColours } from "@/features/room-view/mode
 import { type FurnitureType, type FurnitureVariant, type RoomMapConfig, SCREEN_ASPECTS, SCREEN_KINDS, type ScreenKind } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
-import { IconCheck } from "@/shared/ui/icons";
+import { IconCheck, IconImage } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
 
@@ -58,6 +58,8 @@ export interface LibraryPopoverProps {
   onSelectTv: Press;
   onAddStrip: Press;
   onAddZone: Press;
+  /** A picture of the floor plan to lay under the room; absent where nothing would show it. */
+  onAddImage?: Press;
   hue: PaletteHueArea | null;
   /** Where a card dragged out of the drawer lands; without it the cards only click. */
   drop?: LibraryDrop;
@@ -75,7 +77,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onAddImage, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -176,6 +178,9 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
           onWall("window", <WindowGlyph />, placeWindow),
           onWall("door", <DoorGlyph />, placeDoor),
           furnitureCard("other"),
+          ...(onAddImage
+            ? [{ id: "plan", name: t("roomMap:palette.plan"), label: t("roomMap:palette.add", { name: t("roomMap:palette.plan") }), glyph: <span className={styles.plan}><IconImage /></span>, onClick: onAddImage }]
+            : []),
         ]
       : [
           {

@@ -20,8 +20,11 @@ const NOT_FROM: Record<EditStage, ReadonlySet<string>> = {
 /** Wide enough that no line wraps: fifteen then fit the smallest window without a scroll. */
 const LIST_WIDTH = 428;
 
-/** The editor's keys, behind one button: those that work as the room is drawn now. */
-export function ShortcutsHelp({ buttonClassName, from = EDIT_STAGES.ROOM }: { buttonClassName?: string; from?: EditStage }) {
+/** The room only looked at: its camera by the pointer, and Esc. */
+export const LOOKING = "looking";
+
+/** The keys and drags, behind one button: those that work as the room is shown now. */
+export function ShortcutsHelp({ buttonClassName, from = EDIT_STAGES.ROOM }: { buttonClassName?: string; from?: EditStage | typeof LOOKING }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement | null>(null);
@@ -32,7 +35,13 @@ export function ShortcutsHelp({ buttonClassName, from = EDIT_STAGES.ROOM }: { bu
   const alt = IS_MAC ? "⌥" : "Alt";
   const arrows = t("roomMap:shortcuts.keys.arrows");
   const drag = t("roomMap:shortcuts.keys.drag");
-  const shortcuts: ShortcutItem[] = [
+  const zoom: ShortcutItem = { id: "zoom", keys: [t("roomMap:shortcuts.scrollWheel")], label: t(from === EDIT_STAGES.ROOM || from === LOOKING ? "roomMap:shortcuts.zoomOrCloser" : "roomMap:shortcuts.zoom") };
+  const looking: ShortcutItem[] = [
+    { id: "turn", keys: [drag], label: t("roomMap:shortcuts.turn") },
+    zoom,
+    { id: "letGo", keys: [t("roomMap:shortcuts.keys.escape")], label: t("roomMap:shortcuts.letGo") },
+  ];
+  const editing: ShortcutItem[] = [
     // One row for both, as for `rotate`: a sixteenth made the list scroll in the smallest window.
     { id: "undo", keys: [mod, "Z"], label: t("roomMap:shortcuts.undo", { shift }) },
     { id: "duplicate", keys: [mod, "D"], label: t("roomMap:shortcuts.duplicate") },
@@ -44,14 +53,15 @@ export function ShortcutsHelp({ buttonClassName, from = EDIT_STAGES.ROOM }: { bu
     { id: "nextPoint", keys: [t("roomMap:shortcuts.keys.enter")], label: t("roomMap:shortcuts.nextPoint") },
     { id: "nudge", keys: [arrows], label: t("roomMap:shortcuts.nudge", { shift }) },
     { id: "raisePoint", keys: [t("roomMap:shortcuts.keys.pageUp"), t("roomMap:shortcuts.keys.pageDown")], label: t("roomMap:shortcuts.raisePoint", { shift }) },
-    { id: "turn", keys: [arrows], label: t("roomMap:shortcuts.turnKeyboard") },
+    { id: "turn", keys: [t("roomMap:shortcuts.keys.dragOrArrows")], label: t("roomMap:shortcuts.turn") },
     { id: "pan", keys: [t("roomMap:shortcuts.keys.space"), drag], label: t("roomMap:shortcuts.pan") },
-    { id: "zoom", keys: [t("roomMap:shortcuts.scrollWheel")], label: t("roomMap:shortcuts.zoom") },
+    zoom,
     { id: "addToSelection", keys: [shift, t("roomMap:shortcuts.keys.click")], label: t("roomMap:shortcuts.addToSelection", { keys: `${shift}${IS_MAC ? "" : "+"}${t("roomMap:shortcuts.keys.enter")}` }) },
     { id: "boxSelect", keys: [t("roomMap:shortcuts.keys.floorDrag")], label: t("roomMap:shortcuts.boxSelect") },
     { id: "freeDrag", keys: [alt, drag], label: t("roomMap:shortcuts.freeDrag") },
     { id: "raise", keys: [shift, drag], label: t("roomMap:shortcuts.raise") },
-  ].filter((s) => !NOT_FROM[from].has(s.id));
+  ];
+  const shortcuts = from === LOOKING ? looking : editing.filter((s) => !NOT_FROM[from].has(s.id));
 
   return (
     <>

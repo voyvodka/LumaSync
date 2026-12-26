@@ -373,6 +373,19 @@ impl CorrectedWledSink {
         self.stage.plan_mut().follow(corrected);
     }
 
+    /// One frame of light that `light` works out with this sink's correction, for a device in colours of its own.
+    pub(crate) fn send_lights(
+        &mut self,
+        light: impl FnOnce(&EncoderPlan) -> Vec<[f32; 3]>,
+    ) -> Result<(), String> {
+        let lights = light(self.stage.plan());
+        self.pixels.clear();
+        let bytes = self.stage.render_lights(&lights, self.brightness);
+        self.pixels
+            .extend(bytes.iter().map(|&[r, g, b, _]| [r, g, b]));
+        self.send_pixels()
+    }
+
     /// One frame of a picture in strip order; `saturation` is the mode's.
     pub(crate) fn send_light(&mut self, colours: &[Oklab], saturation: f32) -> Result<(), String> {
         self.pixels.clear();
