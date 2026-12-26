@@ -166,6 +166,11 @@ The key names Rust reads are spelled once, in that module.
   write landed since the caller's `get_shell_state`; otherwise it answers `applied: false` and
   writes nothing.
 
+**Two keys are Rust's alone: `lights` and `lightsUnread`** ("Brand lights have a key of their own"). A patch that
+names one is refused whole with `SHELL_STATE_KEY_REFUSED`, and a replace puts both back as they are stored before it
+looks for what changed. `ShellState` names neither, so no window writes them by intent. But a window that saves back
+the whole object it read would otherwise undo whatever Rust wrote into them since.
+
 **Migration write-back uses `replace_shell_state`, not a patch.** `loadShellState` still migrates in
 TypeScript. When the stored `schemaVersion` is behind, it replaces the object, guarded by the
 revision it read. On a conflict it reads again and re-migrates the fresh state, up to three
@@ -326,9 +331,40 @@ through the `PersistedShellState` accessors.
   `ledStrips:hardware` for the speed and the white tone, which never had a key of their own, so
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
 
+**Brand lights have a key of their own.** A light of any brand but the strips', WLED's and Hue's is a row of
+`lights.rows`, which Rust alone writes (`lights/brand_rows.rs`). The app drives none of them yet: this build only
+makes a file safe that a later one wrote.
+
+- *A list Rust alone writes has no step.* No key of today changes its meaning, and builds that do not know `lights`
+  carry it: 1.5.4 and the 1.5.5 candidates save the whole object back, later ones write key by key, and the migration
+  passes on what it does not name. An older build lights the strips and Hue as it finds them. So there is no schema
+  step and no copy, which an older build could not read anyway.
+- *What this build does not know in the list stays.* A rename and a forget touch their row alone. A row without an
+  `id` of its own (none, blank, `hue`, a strip's, or that of a row before it) is kept and not listed, since no command
+  could name it.
+- *A brand this build does not know* is `newerVersion`; one it knows and does not offer is `notOffered`. A strip, a
+  WLED device or Hue in this list was moved there by a later build, and is `newerVersion` too. Each crosses with
+  `on: false` whatever is stored, so it counts in no `lightsOn`; it has no switch, and a choice that names it is
+  refused like one that names no light. It can be renamed and forgotten.
+- *A light that is forgotten* may have a key in the keychain. This build has no use for it and does not delete it: the
+  key's name (`keyRef`) goes into `lights.oldKeys`, for the build that put it there.
+- *`lights` that is no object, or `rows` that is no array,* reads as no brand lights. The first write puts it under
+  `lightsUnread` and begins a new list.
+- *`took`* is written with every list. It is empty until the strips move into it, and says then that they have.
+
+`lightBrands.json` has every brand by the name it has in the driver crate, and Hue: how it is called, what it looks
+like, how it is reached and what it asks for. Both languages read it, and a Rust test holds its names to the crate's.
+Whether the app offers a brand stands in the crate alone and crosses as `offered` beside the list. `brandRows` in
+`lights.json` holds the reading and the two writes for Rust and for the dev mock.
+
+**In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
+never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user
+names it. It counts neither as a light that is switched off, which would leave "switch one on" with nothing to press,
+nor as one the app could light: with no other light the way on is to add one.
+
 **The list of lights.** `get_lights` (`src-tauri/src/lights/`, contract `lights.ts`) answers every light
 the app has as one row with an id, whatever drives it and whatever key it is saved under: the strips and
-WLED devices of `ledStrips`, and Hue as `"hue"`. Each row says how the light is, in one of a few states
+WLED devices of `ledStrips`, the brand lights of `lights`, and Hue as `"hue"`. Each row says how the light is, in one of a few states
 and, where it is not lit, one reason free of brands. The windows had each worked that out for themselves,
 from the registry, the lighting snapshot, the Hue health and the file, and a second strip would have meant
 one more rule in each.
@@ -351,7 +387,7 @@ The first line that fits counts:
 
 | What is known | State and reason |
 |---|---|
-| no device; a transport a newer build saved | `blocked`: `noDevice`; `newerVersion` |
+| no device; a transport or a brand a newer build saved; a brand this build does not offer | `blocked`: `noDevice`; `newerVersion`; `notOffered` |
 | switched off, or not among the outputs, and nothing writes to it | `off` |
 | a connect is running; no port was listed yet; a listed port that nobody has tried | `opening` |
 | off the port listing, or `PORT_NOT_FOUND` | `unplugged` |

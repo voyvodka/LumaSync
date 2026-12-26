@@ -145,6 +145,7 @@ const device: AddedCatalogue<typeof enDevice> = {
     codeLabel: "Code",
     forgetConfirm: "{{name}} entfernen? Anordnung und Einstellungen gehen verloren, und LumaSync verbindet sich beim Start nicht mehr damit.",
     forgetFailed: "Der Streifen wurde nicht entfernt. Es wurde nichts geändert.",
+    forgetLightFailed: "Das Licht wurde nicht entfernt. Es wurde nichts geändert.",
     hardwareFailed: "Die Änderung wurde nicht gespeichert; die bisherige Einstellung bleibt.",
   },
   healthCheck: {

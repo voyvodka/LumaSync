@@ -12,7 +12,7 @@ import { trayScene } from "@/features/tray/trayScenes";
 import { trayTexts } from "@/features/tray/trayTexts";
 
 /** What a light's name is made of. */
-type LightNaming = Pick<Light, "id" | "name" | "kind" | "ordinal">;
+type LightNaming = Pick<Light, "id" | "name" | "kind" | "brand" | "ordinal">;
 
 export interface TrayIntegrationInput {
   /** The modes the main window's own mode buttons have disabled; the tray greys the same. */
@@ -60,7 +60,7 @@ function pushTrayScenes(scenes: readonly StoredScene[]) {
 export function useTrayIntegration({ lockedModes, previewAvailable, lights, openLight }: TrayIntegrationInput): void {
   const locked = lockedModes?.join(",") ?? null;
   // Their names alone: how a light is changes many times a minute, and Rust knows that itself.
-  const naming = lights === undefined ? null : JSON.stringify(lights.map(({ id, name, kind, ordinal }) => ({ id, name, kind, ordinal })));
+  const naming = lights === undefined ? null : JSON.stringify(lights.map(({ id, name, kind, brand, ordinal }): LightNaming => ({ id, name, kind, brand, ordinal })));
   useEffect(() => {
     if (locked === null && previewAvailable === undefined && naming === null && openLight === undefined) return;
     if (locked !== null) {

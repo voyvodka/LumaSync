@@ -11,7 +11,7 @@ import { Popover } from "@/shared/ui/Popover/Popover";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
-import { needsLeds, type LightTone } from "../model/lightState";
+import { isNotDriven, needsLeds, type LightTone } from "../model/lightState";
 import { lightName, lightSwitch, type Light } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 import styles from "./LightsBar.module.css";
@@ -105,7 +105,8 @@ interface Summary {
 
 /**
  * What one line says of many: the first in trouble, else the first chosen one still on its way, else
- * how many are lit, else how they stand.
+ * how many are lit, else how they stand. One this build does not drive says so in its own row: it would hold
+ * the line for good.
  */
 function summaryOf(lights: readonly Light[]): Summary {
   const about = (some: readonly Light[]): Summary => ({
@@ -116,7 +117,7 @@ function summaryOf(lights: readonly Light[]): Summary {
         ? t("lights:bar.saysMore", { word: t(some[0]!.word), more: some.length - 1 })
         : t("lights:bar.says", { word: t(some[0]!.word) }),
   });
-  const faults = lights.filter((light) => light.tone === "fault");
+  const faults = lights.filter((light) => light.tone === "fault" && !isNotDriven(light));
   if (faults.length > 0) return about(faults);
   const waits = lights.filter((light) => light.tone === "wait");
   const awaited = waits.filter((light) => light.on);

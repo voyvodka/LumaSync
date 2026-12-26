@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 use log::warn;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+use super::brand_rows::{BrandRow, SavedBrand};
 use super::saved::{self, address, Device, Hue, Saved, Strip};
 use super::search::Search;
-use super::standing::{of_hue, of_strip, Answered, HueFacts, Standing, StripFacts};
+use super::standing::{of_brand_row, of_hue, of_strip, Answered, HueFacts, Standing, StripFacts};
 use super::wire::{LightBrand, LightHardware, LightRow, LightState, LightsSnapshot, HUE_LIGHT_ID};
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
 use crate::commands::hue::state_store::{
@@ -22,7 +23,7 @@ use crate::commands::lighting_mode::snapshot::{
 use crate::commands::lighting_mode::{later, LightingRuntimeState};
 use crate::commands::local_outputs::{LocalFacts, LocalOutputRegistry};
 use crate::commands::runtime_telemetry::{send_trouble, RuntimeTelemetryState, SendTrouble};
-use crate::commands::shell_state::ShellStateStore;
+use crate::commands::shell_state::{ShellStateStore, LIGHTS_KEY};
 
 /// At most four events a second.
 const ANNOUNCE_EVERY: Duration = Duration::from_millis(250);
@@ -42,6 +43,7 @@ const SAVED_KEYS: &[&str] = &[
     "hueAppKey",
     "credentialStorageBackend",
     "hueOffBehavior",
+    LIGHTS_KEY,
 ];
 
 /// The saved keys that say which area Hue plays on and with what key. A pairing writes them again,
@@ -335,6 +337,7 @@ fn look<R: Runtime>(app: &AppHandle<R>, held: &mut Held) {
         lights,
         found,
         search,
+        offered: LightBrand::offered(),
     };
     if held.snapshot != now {
         held.snapshot = now;
@@ -387,7 +390,8 @@ fn rows<R: Runtime>(app: &AppHandle<R>, saved: &Saved, local: &LocalFacts) -> Ve
     rows_of(saved, local, &sends, hue.as_ref())
 }
 
-/// The rows, in the order the strips are saved and Hue last: a light never moves for its state.
+/// The rows, in the order the strips are saved, then the brand lights, and Hue last: a light never moves for
+/// its state.
 pub(super) fn rows_of(
     saved: &Saved,
     local: &LocalFacts,
@@ -406,6 +410,7 @@ pub(super) fn rows_of(
     });
     let hue = saved.hue.as_ref().zip(hue_facts);
     strips
+        .chain(saved.brands.iter().map(brand_row))
         .chain(hue.map(|(hue, facts)| hue_row(hue, of_hue(hue, facts))))
         .collect()
 }
@@ -421,8 +426,8 @@ fn strip_row(strip: &Strip, facts: &StripFacts) -> LightRow {
         Device::None | Device::Unknown(_) => (None, None, None, None, None),
         Device::Serial(port) => {
             let brand = match strip.profile {
-                FirmwareProfile::Adalight => LightBrand::Adalight,
-                FirmwareProfile::LumaSyncV1 => LightBrand::LumaSync,
+                FirmwareProfile::Adalight => LightBrand::ADALIGHT,
+                FirmwareProfile::LumaSyncV1 => LightBrand::LUMASYNC,
             };
             let listed = facts.ports.as_ref().and_then(|ports| ports.get(port));
             let entry = facts.serial.get(port).filter(|entry| entry.connected);
@@ -437,7 +442,7 @@ fn strip_row(strip: &Strip, facts: &StripFacts) -> LightRow {
         Device::Wled { ip, zones } => {
             let bound = facts.wled.filter(|config| Some(config.ip) == address(ip));
             let zones = bound.map(|config| u32::from(config.led_count)).or(*zones);
-            (Some(LightBrand::Wled), Some(ip.clone()), None, zones, None)
+            (Some(LightBrand::WLED), Some(ip.clone()), None, zones, None)
         }
     };
     LightRow {
@@ -459,10 +464,39 @@ fn strip_row(strip: &Strip, facts: &StripFacts) -> LightRow {
     }
 }
 
+/// `on` is not what is saved: nothing lights it here, so it counts among no lights that are on.
+fn brand_row(row: &BrandRow) -> LightRow {
+    let Standing {
+        state,
+        reason,
+        detail,
+    } = of_brand_row(row);
+    LightRow {
+        id: row.id.clone(),
+        brand: match row.brand {
+            SavedBrand::Known(brand) => Some(brand),
+            SavedBrand::Unknown(_) => None,
+        },
+        name: row.name.clone(),
+        device_name: None,
+        address: row.address.clone(),
+        on: false,
+        enabled: false,
+        state,
+        reason,
+        detail,
+        layout: None,
+        hardware: LightHardware::default(),
+        device_zones: None,
+        after_off: None,
+        firmware: None,
+    }
+}
+
 fn hue_row(hue: &Hue, standing: Standing) -> LightRow {
     LightRow {
         id: HUE_LIGHT_ID.to_string(),
-        brand: Some(LightBrand::Hue),
+        brand: Some(LightBrand::HUE),
         name: None,
         device_name: hue.bridge_name.clone(),
         address: Some(hue.ip.clone()),

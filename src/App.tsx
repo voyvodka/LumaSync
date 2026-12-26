@@ -42,7 +42,7 @@ import {
 import { LightsProvider, openLight } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { isThere } from "./features/lights/model/lightState";
-import { isHueOn, isStripOnItsWay, noneIsOn, type Light } from "./features/lights/model/lights";
+import { hasOwnLight, isHueOn, isStripOnItsWay, noneIsOn, type Light } from "./features/lights/model/lights";
 import { portOf, primaryStripRow, stripRows } from "./features/lights/model/stripRows";
 import { useLightSwitches } from "./features/lights/state/useLightSwitches";
 import { useShellLights } from "./features/lights/state/useShellLights";
@@ -549,7 +549,7 @@ function Shell() {
     mode.stripOffNotice && !stripOffHidden
       ? (offStrips.find(({ port }) => ports.some(({ portName }) => portName === port))?.id ?? null)
       : null;
-  const hasLight = lights.length > 0;
+  const hasLight = hasOwnLight(lights);
   const hueReadyNotice = useHueReadyNotice({
     lights,
     leftOut: lightsOff ? null : mode.hueHeldOutReason,

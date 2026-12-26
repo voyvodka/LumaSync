@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { hueRow, stripRow } from "@/test/lights";
+import { brandRow, hueRow, stripRow } from "@/test/lights";
 
-import { portOf, primaryStripRow } from "../stripRows";
+import { portOf, primaryStripRow, stripRows } from "../stripRows";
 
 describe("primaryStripRow", () => {
   it("is the first strip switched on, else the first, and never Hue", () => {
@@ -18,6 +18,17 @@ describe("primaryStripRow", () => {
     expect(primaryStripRow([other, chosen])?.id).toBe("b");
     // One with a layout and no device is on by itself, and never by its switch.
     expect(primaryStripRow([stripRow("noController", { id: "c", on: false }), stripRow("lit", { id: "b" })])?.id).toBe("c");
+  });
+});
+
+// Taken for a strip it would get a layout, a place in the room and the settings that name no light.
+describe("stripRows", () => {
+  it("has the strips, one without a device too, and no light of another brand", () => {
+    const later = brandRow("needsUpdate", { id: "later", brand: null });
+    const waits = stripRow("noController", { id: "waits", brand: null, address: null });
+    expect(stripRows([stripRow(), waits, brandRow(), later, hueRow()]).map(({ id }) => id)).toEqual(["strip-1", "waits"]);
+    expect(primaryStripRow([brandRow(), later])).toBeNull();
+    expect([brandRow(), later].map(portOf)).toEqual([null, null]);
   });
 });
 

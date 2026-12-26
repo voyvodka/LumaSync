@@ -138,7 +138,7 @@ impl Search {
         let cables = ports.filter(|(_, listed)| listed.supported);
         let cables = cables.map(|(port, listed)| FoundLight {
             found_id: id_of_port(port),
-            brands: vec![LightBrand::LumaSync, LightBrand::Adalight],
+            brands: vec![LightBrand::LUMASYNC, LightBrand::ADALIGHT],
             device_name: listed.product.clone(),
             address: port.clone(),
             device_zones: None,
@@ -147,7 +147,7 @@ impl Search {
         });
         let devices = self.devices.iter().map(|(ip, device)| FoundLight {
             found_id: id_of_wled(*ip),
-            brands: vec![LightBrand::Wled],
+            brands: vec![LightBrand::WLED],
             device_name: device.name.clone(),
             address: ip.to_string(),
             device_zones: (device.led_count > 0).then_some(u32::from(device.led_count)),
@@ -161,7 +161,7 @@ impl Search {
         let missing_device = only_one(saved, |strip| self.lacks_its_device(strip, local));
         let mut found: Vec<FoundLight> = cables.chain(devices).collect();
         for one in found.iter_mut().filter(|one| one.light_id.is_none()) {
-            let is_wled = one.brands.contains(&LightBrand::Wled);
+            let is_wled = one.brands.contains(&LightBrand::WLED);
             let missing = if is_wled {
                 &missing_device
             } else {

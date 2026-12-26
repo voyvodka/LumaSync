@@ -5,6 +5,8 @@
 //! The drivers are the crate `lights`, which paths here name as `::lights`.
 
 pub(crate) mod adding;
+mod brand_rows;
+mod brands;
 mod change;
 pub(crate) mod commands;
 // No light of the list is driven by it yet. The attribute goes with the first one.
@@ -17,6 +19,8 @@ mod standing;
 pub(crate) mod switch;
 pub mod wire;
 
+#[cfg(test)]
+mod brand_rows_tests;
 #[cfg(test)]
 mod command_tests;
 #[cfg(test)]

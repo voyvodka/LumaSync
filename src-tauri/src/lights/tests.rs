@@ -239,7 +239,7 @@ const STATES: [LightState; 8] = [
     LightState::Blocked,
 ];
 
-const REASONS: [LightReason; 13] = [
+const REASONS: [LightReason; 14] = [
     LightReason::NoAnswer,
     LightReason::PortInUse,
     LightReason::PortRefused,
@@ -252,6 +252,7 @@ const REASONS: [LightReason; 13] = [
     LightReason::Held,
     LightReason::OtherApp,
     LightReason::NewerVersion,
+    LightReason::NotOffered,
     LightReason::Fault,
 ];
 
@@ -402,18 +403,5 @@ fn whether_the_strips_are_chosen_depends_on_what_the_file_could_light() {
         ),
     ] {
         assert_eq!(strips_chosen(&state_of(state.clone())), chosen, "{state}");
-    }
-}
-
-/// All but Hue are brands the driver crate has under the same name, and offers.
-#[test]
-fn every_brand_but_hue_is_one_of_the_driver_crate() {
-    use super::wire::LightBrand;
-    for brand in [LightBrand::LumaSync, LightBrand::Adalight, LightBrand::Wled] {
-        let name = json!(brand);
-        let known = ::lights::drivers::BRANDS
-            .iter()
-            .find(|known| json!(known.card.brand) == name);
-        assert!(known.is_some_and(|known| known.enabled), "{name}");
     }
 }

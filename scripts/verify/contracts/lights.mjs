@@ -17,7 +17,6 @@ const rustRestore = stripComments(
 );
 
 for (const [rustSource, rustEnum, tsSource, tsConst] of [
-  [rustWire, "LightBrand", lightsSource, "LIGHT_BRAND"],
   [rustWire, "LightState", lightsSource, "LIGHT_STATE"],
   [rustWire, "LightReason", lightsSource, "LIGHT_REASON"],
   [rustWire, "LightSearchState", lightsSource, "LIGHT_SEARCH_STATE"],

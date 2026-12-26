@@ -226,6 +226,7 @@ export default {
     strip: "Strip",
     wled: "WLED",
     hue: "Hue",
+    other: "Light",
   },
   // How a light is, in a word that fits beside a switch at 320 px. A closed set: `LIGHT_VIEW`.
   state: {
@@ -245,6 +246,7 @@ export default {
     noAreaChosen: "No area chosen",
     usedElsewhere: "Used elsewhere",
     needsUpdate: "Needs an update",
+    notSupported: "Not supported",
     stopped: "Stopped",
     streamStopped: "Stream stopped",
     notSetUp: "Not set up",
@@ -259,6 +261,7 @@ export default {
     replug: "Unplug the USB cable, wait a few seconds and plug it back in.",
     noDevice: "Its layout is kept until you add one.",
     newerVersion: "Added by a newer LumaSync. Update to use it.",
+    notOffered: "This version of LumaSync cannot drive it. A newer one may.",
     fault: "LumaSync could not drive it. Try again.",
   },
   dock: {

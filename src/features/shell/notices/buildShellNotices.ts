@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import { LIGHT_VIEW, needsLeds } from "@/features/lights/model/lightState";
+import { LIGHT_VIEW, isNotDriven, needsLeds } from "@/features/lights/model/lightState";
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
 import { isWithoutArea, lightName, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
 import type { SwitchedOff } from "@/features/lights/model/switchedOff";
@@ -358,7 +358,7 @@ export function buildShellNotices(
   const permission =
     input.startFailure?.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION ? input.startFailure : null;
   const startFailure = permission === null ? input.startFailure : null;
-  const strips = input.lights.filter(({ kind }) => kind !== "hue");
+  const strips = input.lights.filter(({ kind }) => kind === "usb" || kind === "wled");
   const unreached = strips.filter(({ state }) => state === LIGHT_STATE.SILENT);
   // A stopped worker sends nothing, so it also explains any failing output. The code names no light: of
   // several strips the one that is not reached has a line of its own, with its name.
@@ -785,7 +785,8 @@ export function buildShellNotices(
   };
   if (input.lightFaultsDue) {
     for (const light of input.lights) {
-      if (light.tone !== "fault" || toldByEvent(light)) continue;
+      // Nobody waits for one this build does not drive.
+      if (light.tone !== "fault" || isNotDriven(light) || toldByEvent(light)) continue;
       const strip = savedStripId(light);
       notices.push({
         id: lightFaultNoticeId(light.id),

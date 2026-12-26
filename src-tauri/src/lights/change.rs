@@ -4,6 +4,7 @@
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use super::brand_rows;
 use super::saved::{self, Device};
 use super::wire::HUE_LIGHT_ID;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
@@ -38,6 +39,9 @@ pub(super) fn update_in(
     if id == HUE_LIGHT_ID {
         lights.hue.ok_or(Refusal::NotFound)?;
         return update_hue(state, fields);
+    }
+    if lights.brands.iter().any(|row| row.id == id) {
+        return update_brand_row(state, id, fields);
     }
     let strip = lights.strips.into_iter().find(|strip| strip.id == id);
     let device = strip.ok_or(Refusal::NotFound)?.device;
@@ -84,6 +88,25 @@ pub(super) fn update_in(
             merge(kept, hardware);
         }
     });
+    Ok(())
+}
+
+/// Its name is all this build can set on it.
+fn update_brand_row(
+    state: &mut Map<String, Value>,
+    id: &str,
+    fields: &Map<String, Value>,
+) -> Result<(), Refusal> {
+    let mut set = Map::new();
+    for (field, value) in fields {
+        if field != "name" {
+            return Err(invalid(field));
+        }
+        set.insert(field.clone(), name(value)?);
+    }
+    if !set.is_empty() {
+        brand_rows::edit(state, id, |stored| merge(stored, set));
+    }
     Ok(())
 }
 

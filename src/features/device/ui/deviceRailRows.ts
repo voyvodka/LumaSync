@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { isThere, lightViewOf } from "@/features/lights/model/lightState";
+import { brandName, kindOf } from "@/features/lights/model/lights";
 import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
 import type { RailItem } from "@/shared/ui/Rail/Rail";
 import { bridgeDisplayName } from "@/features/hue/model/bridgeIdentity";
@@ -63,16 +64,22 @@ const RAIL_ROWS: { [K in Kind]: RailRowSpec<K> } = {
   },
 };
 
-/** A strip's name: the user's, else its device's, numbered among strips of the same kind. */
+/** A strip's name: the user's, else its device's or its brand's, numbered among those of the same kind. */
 export function stripName({ light, ordinal }: EntryOf<"strip">, t: TFunction): string {
   if (light.name !== null) return light.name;
-  const name =
-    light.brand === LIGHT_BRAND.WLED
-      ? t("device:page.rail.wledStrip", { ip: light.address })
-      : light.brand === null
-        ? t("device:page.rail.unboundStrip")
-        : t("device:page.rail.usbStrip");
+  const name = ownName(light, t);
   return ordinal === null ? name : `${name} ${ordinal}`;
+}
+
+function ownName(light: LightRow, t: TFunction): string {
+  switch (kindOf(light)) {
+    case "brand":
+      return brandName(light.brand, t);
+    case "wled":
+      return t("device:page.rail.wledStrip", { ip: light.address });
+    default:
+      return light.brand === null ? t("device:page.rail.unboundStrip") : t("device:page.rail.usbStrip");
+  }
 }
 
 function rowSpec<K extends Kind>(entry: EntryOf<K>): RailRowSpec<K> {

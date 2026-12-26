@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use super::brands::LightBrand;
 use crate::commands::device_connection::SerialFirmwareInfo;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_output::{LedChipType, LedColorOrder, LedWhiteTone};
@@ -10,16 +11,6 @@ use crate::commands::status::CommandStatus;
 
 /// The one light that is no strip. A saved strip with this id is not listed.
 pub const HUE_LIGHT_ID: &str = "hue";
-
-/// `LIGHT_BRAND`. All but Hue are brands of the driver crate, by the names they have there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LightBrand {
-    LumaSync,
-    Adalight,
-    Wled,
-    Hue,
-}
 
 /// The brands of a USB strip, as a window names one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -66,6 +57,7 @@ pub enum LightReason {
     Held,
     OtherApp,
     NewerVersion,
+    NotOffered,
     Fault,
 }
 
@@ -137,6 +129,7 @@ pub struct LightsSnapshot {
     pub lights: Vec<LightRow>,
     pub found: Vec<FoundLight>,
     pub search: LightSearchState,
+    pub offered: Vec<LightBrand>,
 }
 
 /// What every command of one light answers. None of them rejects.

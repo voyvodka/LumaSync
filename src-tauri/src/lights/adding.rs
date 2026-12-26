@@ -31,7 +31,7 @@ use crate::models::led_strips::{
     add_strip, edit_strip, new_strip_id, LedStrip, StripHardware, StripTransport,
 };
 
-/// The most lights there can be, Hue among them.
+/// The most lights there can be, Hue and every brand light in the list among them.
 const MOST_LIGHTS: usize = 32;
 
 // One constructor for each command: the contract check reads its codes there.
@@ -184,7 +184,7 @@ impl Replace {
             Self::NotFound => replace_status("LIGHT_NOT_FOUND", "There is no such light.", None),
             Self::Unsupported => replace_status(
                 "LIGHT_UNSUPPORTED",
-                "The Hue Bridge is paired on its own page.",
+                "What this light is on is not changed here.",
                 None,
             ),
             Self::NotSaved(error) => {
@@ -373,7 +373,8 @@ fn light_on(lights: &Saved, device: &Device) -> Option<String> {
 }
 
 fn is_full(lights: &Saved) -> bool {
-    lights.strips.len() + usize::from(lights.hue.is_some()) >= MOST_LIGHTS
+    let strips_and_hue = lights.strips.len() + usize::from(lights.hue.is_some());
+    strips_and_hue + lights.brands.len() >= MOST_LIGHTS
 }
 
 /// The write that saves the light and switches it. `edit` says what it was refused for, and nothing is
@@ -524,6 +525,9 @@ async fn replace_with<R: Runtime>(
             Some(_) => Replace::Unsupported,
             None => Replace::NotFound,
         };
+    }
+    if saved.brands.iter().any(|row| row.id == id) {
+        return Replace::Unsupported;
     }
     match saved.strips.iter().find(|strip| strip.id == id) {
         None => return Replace::NotFound,
@@ -754,7 +758,7 @@ mod tests {
         .unwrap();
         let usb = FoundLight {
             found_id: "usb:COM11".into(),
-            brands: vec![LightBrand::LumaSync, LightBrand::Adalight],
+            brands: vec![LightBrand::LUMASYNC, LightBrand::ADALIGHT],
             device_name: Some("USB2.0-Serial".into()),
             address: "COM11".into(),
             device_zones: None,
@@ -763,7 +767,7 @@ mod tests {
         };
         let wled = FoundLight {
             found_id: "wled:192.168.1.42".into(),
-            brands: vec![LightBrand::Wled],
+            brands: vec![LightBrand::WLED],
             device_name: Some("Desk Lamp".into()),
             address: "192.168.1.42".into(),
             device_zones: Some(120),

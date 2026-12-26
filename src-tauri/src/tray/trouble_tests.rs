@@ -24,11 +24,11 @@ pub(in crate::tray) fn light(id: &str, brand: LightBrand, state: LightState) -> 
 }
 
 fn strip(state: LightState) -> LightRow {
-    light("strip", LightBrand::LumaSync, state)
+    light("strip", LightBrand::LUMASYNC, state)
 }
 
 fn hue(state: LightState) -> LightRow {
-    light("hue", LightBrand::Hue, state)
+    light("hue", LightBrand::HUE, state)
 }
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -201,11 +201,7 @@ fn a_light_has_the_word_the_windows_give_it_but_for_one_that_is_not_reached() {
     ))
     .unwrap();
     for case in fixture["cases"].as_array().unwrap() {
-        let brand = match case["brand"].as_str().unwrap() {
-            "hue" => LightBrand::Hue,
-            "wled" => LightBrand::Wled,
-            _ => LightBrand::LumaSync,
-        };
+        let brand = LightBrand::named(case["brand"].as_str().unwrap()).unwrap();
         let mut states = [
             LightState::Off,
             LightState::Ready,
@@ -233,6 +229,7 @@ fn a_light_has_the_word_the_windows_give_it_but_for_one_that_is_not_reached() {
             LightReason::Held,
             LightReason::OtherApp,
             LightReason::NewerVersion,
+            LightReason::NotOffered,
             LightReason::Fault,
         ]
         .into_iter()
@@ -331,7 +328,7 @@ fn with_nothing_running_the_line_goes_once_it_may_be_old() {
         assert!(tray.after(SECOND).line().is_some() && tray.dot());
         tray
     };
-    let wled = |state| light("wled", LightBrand::Wled, state);
+    let wled = |state| light("wled", LightBrand::WLED, state);
 
     for gone in [hue(LightState::Silent), wled(LightState::Silent)] {
         let mut tray = over(gone);
@@ -516,11 +513,18 @@ fn a_new_strip_leads_to_its_leds_and_not_to_adding_a_light() {
     let mut layout_alone = strip(LightState::Blocked);
     layout_alone.reason = Some(LightReason::NoDevice);
     layout_alone.layout = Some(serde_json::json!({}));
+    let mut not_driven = light(
+        "bars",
+        LightBrand::named("govee").unwrap(),
+        LightState::Blocked,
+    );
+    (not_driven.on, not_driven.reason) = (false, Some(LightReason::NotOffered));
     for (lights, has_a_light, line) in [
         (vec![], false, Some(What::NoLight)),
         (vec![], true, Some(What::Leds(None))),
         (vec![layout_alone.clone()], true, None),
         (vec![layout_alone], false, Some(What::NoLight)),
+        (vec![not_driven], false, Some(What::NoLight)),
     ] {
         let around = Around {
             lights: Some(&lights),

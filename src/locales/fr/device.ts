@@ -145,6 +145,7 @@ const device: AddedCatalogue<typeof enDevice> = {
     codeLabel: "Code",
     forgetConfirm: "Oublier {{name}} ? Sa disposition et ses réglages seront perdus, et LumaSync ne s’y connectera plus au démarrage.",
     forgetFailed: "Le ruban n’a pas été oublié. Rien n’a été modifié.",
+    forgetLightFailed: "La lumière n’a pas été oubliée. Rien n’a été modifié.",
     hardwareFailed: "Le changement n’a pas été enregistré ; le ruban garde son réglage précédent.",
   },
   healthCheck: {

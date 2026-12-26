@@ -1,12 +1,13 @@
 //! The lights as they are saved: strips and WLED devices in `ledStrips` or the keys before it, the
-//! switch of each in `lastOutputTargets`, Hue in keys of its own. Nothing here is logged, since the
-//! list is read often; the readers that drive a light do that.
+//! switch of each in `lastOutputTargets`, Hue in keys of its own, other brands in `lights` (`brand_rows.rs`).
+//! Nothing here is logged, since the list is read often; the readers that drive a light do that.
 
 use std::net::Ipv4Addr;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use super::brand_rows::{self, BrandRow};
 use super::wire::{LightHardware, HUE_LIGHT_ID};
 use crate::commands::hue::hue_config::has_pairing;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
@@ -68,6 +69,7 @@ pub(super) struct Hue {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Saved {
     pub strips: Vec<Strip>,
+    pub brands: Vec<BrandRow>,
     pub hue: Option<Hue>,
 }
 
@@ -79,7 +81,7 @@ fn text<'a>(state: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     trimmed(state.get(key)?)
 }
 
-fn trimmed(value: &Value) -> Option<&str> {
+pub(super) fn trimmed(value: &Value) -> Option<&str> {
     Some(value.as_str()?.trim()).filter(|text| !text.is_empty())
 }
 
@@ -102,8 +104,10 @@ pub(super) fn read(state: &Map<String, Value>) -> Saved {
             strips.push(strip(saved, chosen));
         }
     }
+    let brands = brand_rows::read(state, |id| strips.iter().any(|strip| strip.id == id));
     Saved {
         strips,
+        brands,
         hue: hue(state),
     }
 }

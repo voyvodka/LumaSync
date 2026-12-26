@@ -43,6 +43,77 @@
     }
   ],
   "search": ["idle", "searching", "listening", "unsupported", "failed"],
+  "brandRows": [
+    {
+      "name": "a rename touches the name alone, and what this build does not know stays",
+      "saved": {
+        "lights": {
+          "took": [], "me": "00ff", "oldKeys": ["k0"], "later": {"kept": true},
+          "rows": [
+            {"id": "7c1f", "brand": "govee", "address": "192.168.1.60", "identity": "aa:bb", "name": "Bars", "on": true, "sides": [{"side": "left", "later": 1}], "settings": {"zones": 12, "later": 2}, "known": {"zones": 12}, "later": [3]},
+            {"id": "9d2a", "brand": "nanoleaf", "address": "192.168.1.61", "keyRef": "k1", "on": false}
+          ]
+        }
+      },
+      "listed": ["7c1f: govee notOffered", "9d2a: nanoleaf notOffered"],
+      "change": {"id": "7c1f", "name": "  Shelf "},
+      "after": {
+        "took": [], "me": "00ff", "oldKeys": ["k0"], "later": {"kept": true},
+        "rows": [
+          {"id": "7c1f", "brand": "govee", "address": "192.168.1.60", "identity": "aa:bb", "name": "Shelf", "on": true, "sides": [{"side": "left", "later": 1}], "settings": {"zones": 12, "later": 2}, "known": {"zones": 12}, "later": [3]},
+          {"id": "9d2a", "brand": "nanoleaf", "address": "192.168.1.61", "keyRef": "k1", "on": false}
+        ]
+      }
+    },
+    {
+      "name": "a blank name is none",
+      "saved": {"lights": {"took": [], "rows": [{"id": "7c1f", "brand": "wiz", "name": "Lamp"}]}},
+      "listed": ["7c1f: wiz notOffered"],
+      "change": {"id": "7c1f", "name": " "},
+      "after": {"took": [], "rows": [{"id": "7c1f", "brand": "wiz"}]}
+    },
+    {
+      "name": "a light that is forgotten leaves the name of its key to the build that has the key",
+      "saved": {
+        "lights": {"took": [], "oldKeys": ["k0"], "rows": [{"id": "7c1f", "brand": "nanoleaf", "keyRef": "k1"}, {"id": "9d2a", "brand": "hologram"}]}
+      },
+      "listed": ["7c1f: nanoleaf notOffered", "9d2a: null newerVersion"],
+      "change": {"id": "7c1f", "forget": true},
+      "after": {"took": [], "oldKeys": ["k0", "k1"], "rows": [{"id": "9d2a", "brand": "hologram"}]}
+    },
+    {
+      "name": "a row nothing could name is not listed, and stays in the file",
+      "saved": {
+        "ledStrips": [{"id": "strip-1", "enabled": true, "transport": null, "hardware": {}}],
+        "lights": {
+          "took": [],
+          "rows": [
+            3, {"brand": "govee"}, {"id": 7, "brand": "govee"}, {"id": " ", "brand": "govee"}, {"id": "hue", "brand": "govee"}, {"id": "strip-1", "brand": "govee"},
+            {"id": "7c1f", "brand": "yeelight"}, {"id": "7c1f", "brand": "wiz"}, {"id": "9d2a", "brand": 4, "name": 5, "address": []}
+          ]
+        }
+      },
+      "listed": ["strip-1: null noDevice", "7c1f: yeelight notOffered", "9d2a: null newerVersion"],
+      "change": {"id": "9d2a", "name": "Shelf"},
+      "after": {
+        "took": [],
+        "rows": [
+          3, {"brand": "govee"}, {"id": 7, "brand": "govee"}, {"id": " ", "brand": "govee"}, {"id": "hue", "brand": "govee"}, {"id": "strip-1", "brand": "govee"},
+          {"id": "7c1f", "brand": "yeelight"}, {"id": "7c1f", "brand": "wiz"}, {"id": "9d2a", "brand": 4, "name": "Shelf", "address": []}
+        ]
+      }
+    },
+    {
+      "name": "a strip that a later build moved into the list is nobody's here",
+      "saved": {"lights": {"took": ["ledStrips"], "rows": [{"id": "desk", "brand": "adalight"}, {"id": "panel", "brand": "wled"}, {"id": "area", "brand": "hue"}]}},
+      "listed": ["desk: null newerVersion", "panel: null newerVersion", "area: null newerVersion"],
+      "change": {"id": "panel", "forget": true},
+      "after": {"took": ["ledStrips"], "rows": [{"id": "desk", "brand": "adalight"}, {"id": "area", "brand": "hue"}]}
+    },
+    {"name": "no list", "saved": {"lights": null}, "listed": []},
+    {"name": "a list that is none", "saved": {"lights": [{"id": "7c1f", "brand": "govee"}]}, "listed": []},
+    {"name": "rows that are none", "saved": {"lights": {"rows": {"7c1f": {"brand": "govee"}}}}, "listed": []}
+  ],
   "wire": [
     {
       "name": "before the first listing of the ports a strip is still opening",
@@ -2308,6 +2379,59 @@
             "reason": "noDevice",
             "detail": null,
             "layout": "usual",
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": null,
+            "firmware": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "two lights a later build saved: a brand this one does not offer, and one it does not know",
+      "given": {
+        "saved": {
+          "lights": {
+            "took": [],
+            "rows": [
+              {"id": "7c1f", "brand": "govee", "address": "192.168.1.60", "on": true, "sides": [{"side": "left"}], "known": {"zones": 12}},
+              {"id": "9d2a", "brand": "hologram", "name": "Shelf", "on": true}
+            ]
+          }
+        }
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {
+            "id": "7c1f",
+            "brand": "govee",
+            "name": null,
+            "deviceName": null,
+            "address": "192.168.1.60",
+            "on": false,
+            "enabled": false,
+            "state": "blocked",
+            "reason": "notOffered",
+            "detail": null,
+            "layout": null,
+            "hardware": {},
+            "deviceZones": null,
+            "afterOff": null,
+            "firmware": null
+          },
+          {
+            "id": "9d2a",
+            "brand": null,
+            "name": "Shelf",
+            "deviceName": null,
+            "address": null,
+            "on": false,
+            "enabled": false,
+            "state": "blocked",
+            "reason": "newerVersion",
+            "detail": "hologram",
+            "layout": null,
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,

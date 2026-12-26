@@ -1,7 +1,6 @@
 import { bridgeDisplayName } from "@/features/hue/model/bridgeIdentity";
 import type { HueBridgeSummary } from "@/shared/contracts/hue";
 import { ordinalsOf } from "@/features/lights/model/lights";
-import { stripRows } from "@/features/lights/model/stripRows";
 import { LIGHT_BRAND, type FoundLight, type LightRow } from "@/shared/contracts/lights";
 import type { DeviceCategory } from "./deviceCategories";
 
@@ -38,7 +37,8 @@ export interface DeviceRailInput {
  *  added — ports plugged in, bridges on the network. Those come and go with a cable or a scan, so they
  *  sit last: a row arriving never moves one above it. */
 export function deviceRailEntries(input: DeviceRailInput): DeviceRailEntry[] {
-  const rows = stripRows(input.lights);
+  // Other brands stand among the strips, whose page they share.
+  const rows = input.lights.filter(({ brand }) => brand !== LIGHT_BRAND.HUE);
   const ordinals = ordinalsOf(rows);
   const strips: DeviceRailEntry[] = rows.map((light, index) => ({
     kind: "strip",

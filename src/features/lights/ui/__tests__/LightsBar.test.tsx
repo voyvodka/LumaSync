@@ -1,12 +1,12 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetPreferencesForTests, __setPreferenceForTests } from "@/features/persistence/preferences";
 import type * as telemetry from "@/features/telemetry/hooks/useRuntimeTelemetry";
-import { hueLight, stripLight, type LightWay } from "@/test/lights";
+import { brandRow, hueLight, stripLight, type LightWay } from "@/test/lights";
 import { renderWithShellStores } from "@/test/shellProviders";
 
-import type { Light } from "../../model/lights";
+import { lightsOf, type Light } from "../../model/lights";
 import { LightsBar, lightsBarHeightPx } from "../LightsBar";
 
 const { useRuntimeTelemetryMock } = vi.hoisted(() => ({
@@ -94,6 +94,21 @@ describe("LightsBar", () => {
   it("counts the others in trouble beside the first", () => {
     bar([strip("notConnected", true, "tv", "TV"), strip("lit", true, "desk"), hue("unreachable")]);
     expect(screen.getByTestId("lights-bar-all")).toHaveTextContent("TVlights:bar.saysMore(lights:state.notConnected|1)");
+  });
+
+  // It has no way out of that state, so the line would never say anything else.
+  it("keeps the line for the lights this build drives, and lists the rest as they are", async () => {
+    const others = lightsOf([brandRow(), brandRow("needsUpdate", { id: "later", brand: null })]);
+    bar([strip("lit"), ...others]);
+    expect(screen.getByTestId("lights-bar-all")).toHaveTextContent("lights:bar.lit(1)");
+    await act(async () => fireEvent.click(screen.getByTestId("lights-bar-all")));
+    const row = within(screen.getByRole("dialog")).getByTestId("light-bars");
+    expect(row).toHaveTextContent("Goveelights:state.notSupported");
+    expect(within(row).queryByRole("switch")).toBeNull();
+
+    cleanup();
+    bar([...others, { ...others[0]!, id: "more" }]);
+    expect(screen.getByTestId("lights-bar-all")).toHaveTextContent("lights:state.notSupported");
   });
 
   // "2 lit" in green, while a light the user chose had gone dark.

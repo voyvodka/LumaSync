@@ -1,13 +1,15 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
-import { hueLight, hueRow, stripLight, stripRow } from "@/test/lights";
+import { brandRow, hueLight, hueRow, stripLight, stripRow } from "@/test/lights";
 
-import { lightName, lightSwitch, lightToFix, lightsOf, noneIsOn } from "../lights";
+import { hasOwnLight, lightName, lightSwitch, lightToFix, lightsOf, noneIsOn, savedStripId, type Light } from "../lights";
 
 const strip = stripLight("lit");
 const hue = hueLight("lit");
 const t = ((key: string) => key) as unknown as TFunction;
+
+const [bars, later] = lightsOf([brandRow(), brandRow("needsUpdate", { id: "later", brand: null })]) as [Light, Light];
 
 describe("lightSwitch", () => {
   it("is each light's own, whatever the others are", () => {
@@ -41,6 +43,10 @@ describe("lightSwitch", () => {
     expect(lightSwitch(bare, [bare, hue])).toBe(true);
     expect(lightSwitch(bare, [bare])).toBeNull();
   });
+
+  it("is not there for a light this build does not drive", () => {
+    expect([bars, later].map((light) => lightSwitch(light, [strip, bars, later]))).toEqual([null, null]);
+  });
 });
 
 describe("noneIsOn", () => {
@@ -59,6 +65,31 @@ describe("noneIsOn", () => {
     expect(noneIsOn([bridge!, stripLight("off")])).toBe(true);
     // Switched on, its own word says what is missing.
     expect(lightsOf([hueRow("noLights")], [], null, false)[0]).toMatchObject({ unfinished: null, tone: "fault" });
+  });
+});
+
+// "Every light is off" over lights that have no switch left nothing to press.
+describe("lights this build does not drive", () => {
+  it("are none that are switched off, and none it could light", () => {
+    expect(noneIsOn([bars, later])).toBe(false);
+    expect(noneIsOn([bars, stripLight("off")])).toBe(true);
+    expect(hasOwnLight([bars, later])).toBe(false);
+    expect(hasOwnLight([bars, stripLight("notConnected")])).toBe(true);
+  });
+
+  it("are put right last, by an update, and not at all where that may not help", () => {
+    const [bridge] = lightsOf([hueRow("off")], [], null, false);
+    expect(lightToFix([bars, later, bridge!])).toMatchObject({ id: "hue" });
+    expect(lightToFix([bars, later])).toBe(later);
+    expect(lightToFix([bars])).toBeNull();
+  });
+
+  it("go by their brand, numbered by it, and open their own page", () => {
+    const rows = [stripRow(), brandRow(), brandRow("notSupported", { id: "b" }), brandRow("notSupported", { id: "c", brand: "beelight" }), brandRow("needsUpdate", { id: "d", brand: null })];
+    const lights = lightsOf(rows);
+    expect(lights.map((light) => lightName(light, t))).toEqual(["lights:light.strip", "Govee 1", "Govee 2", "Lytmi", "lights:light.other"]);
+    expect(lights[1]).toMatchObject({ kind: "brand", page: "strips", device: "10.0.0.7", on: false, tone: "fault" });
+    expect(savedStripId(lights[1]!)).toBe("bars");
   });
 });
 

@@ -316,12 +316,13 @@ impl TrayFacts {
         let lights = self.lights.as_deref().unwrap_or_default();
         let row = lights.iter().find(|light| light.id == id);
         let kind = match row.and_then(|row| row.brand) {
-            Some(LightBrand::Hue) => &self.texts.hue,
-            Some(LightBrand::Wled) => &self.texts.wled,
-            Some(LightBrand::LumaSync | LightBrand::Adalight) | None => &self.texts.strip,
+            Some(LightBrand::HUE) => self.texts.hue.as_str(),
+            Some(LightBrand::WLED) => &self.texts.wled,
+            Some(LightBrand::LUMASYNC | LightBrand::ADALIGHT) | None => &self.texts.strip,
+            Some(brand) => brand.label(),
         };
         let named = self.names.get(id).or(row.and_then(|row| row.name.as_ref()));
-        short_name(named.unwrap_or(kind))
+        short_name(named.map_or(kind, String::as_str))
     }
 
     fn trouble_text(&self, what: &What) -> String {

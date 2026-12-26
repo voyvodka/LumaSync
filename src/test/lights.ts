@@ -22,6 +22,7 @@ const WAYS: Record<LightWay, Pick<LightRow, "state" | "reason">> = {
   noLights: { state: "blocked", reason: "noLights" },
   usedElsewhere: { state: "taken", reason: "otherApp" },
   needsUpdate: { state: "blocked", reason: "newerVersion" },
+  notSupported: { state: "blocked", reason: "notOffered" },
   stopped: { state: "blocked", reason: "fault" },
   streamStopped: { state: "blocked", reason: "fault" },
 };
@@ -46,6 +47,11 @@ export function stripRow(way: LightWay = "lit", patch: Partial<LightRow> = {}): 
 
 export function hueRow(way: LightWay = "lit", patch: Partial<LightRow> = {}): LightRow {
   return { ...EMPTY, id: "hue", brand: "hue", address: "10.0.0.2", afterOff: "turnOff", on: way !== "off", ...WAYS[way], ...patch };
+}
+
+/** A Govee on the network, as this build has it: seen, and not driven. */
+export function brandRow(way: LightWay = "notSupported", patch: Partial<LightRow> = {}): LightRow {
+  return { ...EMPTY, id: "bars", brand: "govee", address: "10.0.0.7", on: false, enabled: false, ...WAYS[way], ...patch };
 }
 
 export function stripLight(way?: LightWay, patch?: Partial<LightRow>): Light {
@@ -79,7 +85,7 @@ export function foundWled(ip: string, patch: Partial<FoundLight> = {}): FoundLig
 /** The list with a revision newer than any before it: the store keeps the newest it has seen, across tests. */
 export function lightsNow(...lights: LightRow[]): LightsSnapshot {
   revision += 1;
-  return { revision, lights, found: [], search: "idle" };
+  return { revision, lights, found: [], search: "idle", offered: ["lumasync", "adalight", "wled", "hue"] };
 }
 
 /** The same with what was found beside it, as Rust sends it while the add page is open. */

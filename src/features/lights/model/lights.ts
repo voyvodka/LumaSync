@@ -4,17 +4,21 @@ import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
-import { LIGHT_BRAND, LIGHT_REASON, type LightReason, type LightRow, type LightState } from "@/shared/contracts/lights";
+import lightBrands from "@/shared/contracts/lightBrands.json";
+import { LIGHT_BRAND, LIGHT_REASON, type LightBrand, type LightReason, type LightRow, type LightState } from "@/shared/contracts/lights";
 
-import { NOT_SET_UP, lightViewOf, needsLeds, type LightTone, type LightView } from "./lightState";
+import { NOT_SET_UP, isNotDriven, lightViewOf, needsLeds, type LightTone, type LightView } from "./lightState";
 
-export type LightKind = "usb" | "wled" | "hue";
+/** `brand`: any other, and one this build does not know. */
+export type LightKind = "usb" | "wled" | "hue" | "brand";
 
-/** One light the user has: a strip, a WLED device, a Hue area. Every reader takes a list of any length. */
+/** One light the user has: a strip, a WLED device, a Hue area, a light of another brand. Every reader takes a list of any length. */
 export interface Light {
   /** A strip's is its saved strip's; see `savedStripId`. */
   id: string;
   kind: LightKind;
+  /** `null` where it has no device, or one this build does not know. */
+  brand: LightBrand | null;
   /** The user's own name for it; without one it is named after its kind. */
   name: string | null;
   /** 1, 2… among several of its kind; `null` for the only one. */
@@ -30,14 +34,27 @@ export interface Light {
   unfinished: LightView | null;
   /** Its page on Devices. */
   page: DeviceCategory;
-  /** What it is connected as, in the device's own words: a WLED address, or the USB product the OS reported. */
+  /** What it is connected as, in the device's own words: an address, or the USB product the OS reported. */
   device: string | null;
   /** How many LEDs its layout has, where it has one. */
   leds: number | null;
 }
 
-function kindOf(brand: LightRow["brand"]): LightKind {
-  return brand === LIGHT_BRAND.HUE ? "hue" : brand === LIGHT_BRAND.WLED ? "wled" : "usb";
+export function kindOf({ brand, reason }: Pick<LightRow, "brand" | "reason">): LightKind {
+  switch (brand) {
+    case LIGHT_BRAND.HUE:
+      return "hue";
+    case LIGHT_BRAND.WLED:
+      return "wled";
+    case LIGHT_BRAND.LUMASYNC:
+    case LIGHT_BRAND.ADALIGHT:
+      return "usb";
+    // A layout that waits for its strip has none either.
+    case null:
+      return reason === LIGHT_REASON.NEWER_VERSION ? "brand" : "usb";
+    default:
+      return "brand";
+  }
 }
 
 /** A strip with no device is a layout that waits for one: nothing to light, and nothing that is wrong. */
@@ -45,10 +62,14 @@ export function hasDevice({ reason }: Pick<LightRow, "reason">): boolean {
   return reason !== LIGHT_REASON.NO_DEVICE;
 }
 
-/** Which one of its kind each light is, in the order of the list, for a name without the user's. One with
- *  no device counts apart, since Lights leaves it out and Devices does not. */
+/** Which one of its kind each light is, in the order of the list, for a name without the user's; other brands
+ *  count by themselves. One with no device counts apart, since Lights leaves it out and Devices does not. */
 export function ordinalsOf(rows: readonly Pick<LightRow, "brand" | "reason">[]): (number | null)[] {
-  const kinds = rows.map((row) => (hasDevice(row) ? kindOf(row.brand) : null));
+  const kinds = rows.map((row) => {
+    if (!hasDevice(row)) return null;
+    const kind = kindOf(row);
+    return kind === "brand" ? (row.brand ?? kind) : kind;
+  });
   return kinds.map((kind, at) => {
     const several = kinds.filter((other) => other === kind).length > 1;
     return several ? kinds.slice(0, at + 1).filter((other) => other === kind).length : null;
@@ -96,11 +117,12 @@ function lightOf(
   missing: readonly HueRuntimeTarget[],
   hueLacks: LightView | null,
 ): Light {
-  const kind = kindOf(row.brand);
+  const kind = kindOf(row);
   const output = kind === "hue" ? "hue" : "usb";
   return {
     id: row.id,
     kind,
+    brand: row.brand,
     name: row.name,
     ordinal,
     state: row.state,
@@ -110,12 +132,12 @@ function lightOf(
     on: row.on && !(view.tone === "rest" && missing.includes(output)),
     unfinished: kind === "hue" && !row.on ? hueLacks : null,
     page: kind === "hue" ? "hue" : "strips",
-    device: kind === "wled" ? row.address : kind === "usb" ? row.deviceName : null,
+    device: kind === "usb" ? row.deviceName : kind === "hue" ? null : row.address,
     leds: row.layout?.totalLeds ?? null,
   };
 }
 
-/** The strip this light is, which Devices and LED Setup open it by; `null` for Hue. */
+/** What Devices and LED Setup open this light by; `null` for Hue. */
 export function savedStripId(light: Pick<Light, "id" | "kind">): string | null {
   return light.kind === "hue" ? null : light.id;
 }
@@ -124,11 +146,17 @@ const KIND_NAME = {
   usb: "lights:light.strip",
   wled: "lights:light.wled",
   hue: "lights:light.hue",
-} as const satisfies Record<LightKind, string>;
+} as const satisfies Record<Exclude<LightKind, "brand">, string>;
 
-export function lightName({ name, kind, ordinal }: Pick<Light, "name" | "kind" | "ordinal">, t: TFunction): string {
+/** What a light of another brand is called before the user names it. */
+export function brandName(brand: LightBrand | null, t: TFunction): string {
+  return brand === null ? t("lights:light.other") : lightBrands[brand].label;
+}
+
+export function lightName({ name, kind, brand, ordinal }: Pick<Light, "name" | "kind" | "brand" | "ordinal">, t: TFunction): string {
   if (name !== null) return name;
-  return ordinal === null ? t(KIND_NAME[kind]) : `${t(KIND_NAME[kind])} ${ordinal}`;
+  const own = kind === "brand" ? brandName(brand, t) : t(KIND_NAME[kind]);
+  return ordinal === null ? own : `${own} ${ordinal}`;
 }
 
 /** It gets light now, or would if it were switched on. */
@@ -147,9 +175,15 @@ export function lightSwitch(light: Light, lights: readonly Light[]): boolean | n
 }
 
 /** The user has lights and every one of them is switched off: there is nothing to light, and nothing wrong. One
- *  whose setup is not finished is none yet. */
-export function noneIsOn(lights: readonly Pick<Light, "on" | "unfinished">[]): boolean {
-  return lights.some(({ unfinished }) => unfinished === null) && !lights.some(({ on }) => on);
+ *  whose setup is not finished is none yet, and one that is in trouble without being on is not driven here: it has
+ *  no switch. */
+export function noneIsOn(lights: readonly Pick<Light, "on" | "tone" | "unfinished">[]): boolean {
+  return lights.some(({ tone, unfinished }) => unfinished === null && tone !== "fault") && !lights.some(({ on }) => on);
+}
+
+/** There is a light this build could light, whatever is wrong with it now. */
+export function hasOwnLight(lights: readonly Pick<Light, "reason">[]): boolean {
+  return lights.some((light) => !isNotDriven(light));
 }
 
 /** A strip or a WLED device that is on and still on its way. Hue is not asked here: its probe answers for it. */
@@ -167,11 +201,12 @@ export function isWithoutArea({ word }: Pick<Light, "word">): boolean {
 }
 
 /** With nothing to light, the one of the user's own lights to put right. A Hue whose setup is not finished says
- *  what it lacks here, in place of "Off". */
+ *  what it lacks here, in place of "Off". A brand this build does not drive cannot be put right, and an update for
+ *  one a later build added comes last. */
 export function lightToFix(lights: readonly Light[]): Light | null {
-  const broken = lights.filter(({ tone }) => tone === "fault");
-  const fix = broken.find(({ on }) => on) ?? broken[0];
+  const broken = lights.filter(({ tone, reason }) => tone === "fault" && reason !== LIGHT_REASON.NOT_OFFERED);
+  const fix = broken.find(({ on }) => on);
   if (fix) return fix;
   const hue = lights.find(({ unfinished }) => unfinished !== null);
-  return hue ? { ...hue, ...hue.unfinished } : null;
+  return hue ? { ...hue, ...hue.unfinished } : (broken[0] ?? null);
 }
