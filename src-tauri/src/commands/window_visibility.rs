@@ -204,6 +204,9 @@ mod native {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use tauri::{Runtime, WebviewWindow};
     use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
+    };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
     };
@@ -255,6 +258,28 @@ mod native {
         }
     }
 
+    /// `ShowWindow` waits for the window's own thread, so the fade is off for just this hide.
+    pub(super) fn hide_without_fade<R: Runtime>(window: &WebviewWindow<R>) {
+        let Some(hwnd) = handle(window) else {
+            return;
+        };
+        let fades = |on: bool| {
+            let off = i32::from(!on);
+            // SAFETY: reads four bytes of ours, for a call on a window of ours.
+            unsafe {
+                DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+                    (&raw const off).cast(),
+                    size_of::<i32>() as u32,
+                )
+            };
+        };
+        fades(false);
+        hide(window);
+        fades(true);
+    }
+
     pub(super) fn is_foreground<R: Runtime>(window: &WebviewWindow<R>) -> bool {
         // SAFETY: no arguments; null while the focus changes hands.
         let front = unsafe { GetForegroundWindow() };
@@ -292,6 +317,14 @@ mod native {
             }
         }
     }
+}
+
+/// For a window that is moved right after: Windows fades one out for a tenth of a second and draws that where
+/// the window stands by then.
+pub(crate) fn hide_page_before_a_move<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    #[cfg(windows)]
+    native::hide_without_fade(window);
+    hide_page(window)
 }
 
 /// The page keeps running: the update check and some notices live in it.
