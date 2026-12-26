@@ -134,6 +134,14 @@ export const HUE_FIXTURES = {
   WALL: "wall",
   TUBE: "tube",
   BULB: "bulb",
+  HEX_PANELS: "hexPanels",
+  SQUARE_PANELS: "squarePanels",
+  TRIANGLE_PANELS: "trianglePanels",
+  LIGHT_LINES: "lightLines",
+  NEON_ROPE: "neonRope",
+  GLOW_COLUMN: "glowColumn",
+  CEILING_PANEL: "ceilingPanel",
+  WALL_WASHER: "wallWasher",
 } as const;
 
 export type HueFixture = (typeof HUE_FIXTURES)[keyof typeof HUE_FIXTURES];

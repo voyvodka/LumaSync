@@ -11,9 +11,10 @@
   "tableLamp": ["table_shade", "table_wash", "flexible_lamp", "twilight", "twilight_front", "twilight_back"],
   "pendant": ["pendant_round", "pendant_long", "pendant_spot", "pendant_tube"],
   "ceiling": [
-    "ceiling_round", "ceiling_square", "ceiling_horizontal", "ceiling_tube",
+    "ceiling_round", "ceiling_horizontal", "ceiling_tube",
     "recessed_ceiling", "recessed_ceiling_tube", "hue_centris"
   ],
+  "ceilingPanel": ["ceiling_square"],
   "go": ["hue_go", "hue_go_xxl"],
   "iris": ["hue_iris"],
   "bloom": ["hue_bloom"],

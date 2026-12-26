@@ -20,6 +20,11 @@ export interface FixtureLight {
   height?: number;
 }
 
+/** The Signe and the Play lamp for a table, 55 to 61 cm high. */
+export const SIGNE_TABLE = { height: 0.58, lit: 0.53 };
+/** A thing under a lamp that is higher than this is no floor. */
+export const ON_FLOOR_M = 0.1;
+
 const DOWN = -Math.PI / 2;
 
 /** `downlight` is a spot set in the ceiling, which throws down instead of up its wall; `hungSpot` one
@@ -45,4 +50,13 @@ export const FIXTURE_LIGHT: Readonly<Record<LampFamily | "downlight" | "hungSpot
   floorLamp: {},
   tableLamp: {},
   bulb: {},
+  // As wide as each is laid here (`ui/scene/looks.ts`): the bridge does not say how somebody laid theirs.
+  hexPanels: { length: 1.27 },
+  squarePanels: { length: 0.76 },
+  trianglePanels: { length: 0.92 },
+  lightLines: { length: 1.55 },
+  neonRope: { length: 0.9 },
+  glowColumn: { height: 0.232, diameter: 0.13 },
+  ceilingPanel: { throw: { spread: 1.15, tilt: DOWN }, diameter: 0.4 },
+  wallWasher: { throw: { spread: 1, tilt: 0.35 }, height: 0.157 },
 };

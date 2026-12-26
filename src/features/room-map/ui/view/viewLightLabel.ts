@@ -21,6 +21,14 @@ export const FAMILY_KEY = {
   wall: "roomMap:view.family.wall",
   tube: "roomMap:view.family.tube",
   bulb: "roomMap:view.family.bulb",
+  hexPanels: "roomMap:view.family.hexPanels",
+  squarePanels: "roomMap:view.family.squarePanels",
+  trianglePanels: "roomMap:view.family.trianglePanels",
+  lightLines: "roomMap:view.family.lightLines",
+  neonRope: "roomMap:view.family.neonRope",
+  glowColumn: "roomMap:view.family.glowColumn",
+  ceilingPanel: "roomMap:view.family.ceilingPanel",
+  wallWasher: "roomMap:view.family.wallWasher",
 } as const satisfies Record<LampFamily, string>;
 
 /** A light's facts in reading order — zone, fixture, how many lights — each left out when it is not
