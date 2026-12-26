@@ -359,7 +359,7 @@ impl SecretStore for DevFileStore {
 ///
 /// Three rules make the cache safe to hold that long:
 ///
-/// - **Writes evict, they never populate.** `migrate_hue_credentials_to_keychain`
+/// - **Writes evict their own entry, they never populate.** `migrate_hue_credentials_to_keychain`
 ///   proves its own write by reading back, and a cache primed from the value
 ///   we just wrote would make that verification vacuous.
 /// - **Errors are never cached**, so one flaky D-Bus call cannot pin the rest
@@ -369,8 +369,8 @@ impl SecretStore for DevFileStore {
 ///   this cache removes.
 ///
 /// The cost is that a credential edited outside the app (Keychain Access,
-/// `secret-tool`) is not observed until restart. Nothing in LumaSync writes
-/// these entries except the migration path, which goes through this store.
+/// `secret-tool`) is not observed until restart. Everything in LumaSync that
+/// writes one goes through this store.
 pub struct CachedStore {
     inner: Box<dyn SecretStore>,
     cache: Mutex<CacheState>,
@@ -402,10 +402,12 @@ impl CachedStore {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn invalidate(&self) {
+    /// The others stay: one that cannot be written says nothing of them, and the keychain may be locked by the time
+    /// they are read again.
+    fn evict(&self, slot: &str) {
         let mut state = self.lock();
         state.generation = state.generation.wrapping_add(1);
-        state.entries.clear();
+        state.entries.remove(slot);
     }
 }
 
@@ -413,7 +415,7 @@ impl SecretStore for CachedStore {
     fn set(&self, slot: &str, value: &str) -> Result<(), String> {
         // Evict on failure too: a rejected write may still have landed.
         let result = self.inner.set(slot, value);
-        self.invalidate();
+        self.evict(slot);
         result
     }
 
@@ -437,7 +439,7 @@ impl SecretStore for CachedStore {
 
     fn delete(&self, slot: &str) -> Result<(), String> {
         let result = self.inner.delete(slot);
-        self.invalidate();
+        self.evict(slot);
         result
     }
 

@@ -1520,6 +1520,23 @@ pub(crate) mod tests {
         assert!(resolve_hue_app_key(&store, "").is_none());
     }
 
+    /// The keychain is locked: a key that a light could not leave there must not cost Hue its own for the session.
+    #[test]
+    fn a_write_of_one_account_leaves_what_was_read_of_the_others() {
+        let backing = Arc::new(InMemoryStore::default());
+        backing.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
+        backing.set(KEY_HUE_CLIENT_KEY, "kc-key").unwrap();
+        let store = cached_over(&backing);
+        resolve_hue_credentials(&store, "", "", "").expect("it is paired");
+        backing.fail_next_set();
+        assert!(store.set("light:new", "key").is_err());
+        store.delete("light:old").unwrap();
+        backing.fail_next_get();
+        let read = resolve_hue_credentials(&store, "", "", "").expect("nobody has to pair again");
+        assert_eq!((&*read.username, &*read.client_key), ("kc-user", "kc-key"));
+        assert!(store.get("light:new").is_err(), "that one is asked for");
+    }
+
     #[test]
     fn cached_store_sees_the_first_pairing_after_caching_an_empty_read() {
         // First run: nothing is stored yet, so the resolvers cache a miss.
