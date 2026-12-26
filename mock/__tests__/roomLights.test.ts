@@ -6,6 +6,7 @@ import { DEFAULT_EFFECT } from "../../src/shared/contracts/mode";
 import { ROOM_LIGHTS_EVENTS, type RoomLightsLayout } from "../../src/shared/contracts/roomLights";
 import * as events from "../events";
 import { closeRoomLights, holdRoomPicture, isRoomWatched, openRoomLights, ROOM_FRAME_MS, SLOW_ROOM_FRAME_MS } from "../roomLights";
+import { ROOM_MAP_PRESETS } from "../roomMaps";
 import { SCENARIOS } from "../scenarios";
 import { type MockWorld, mutate, setWorld } from "../state";
 
@@ -35,8 +36,30 @@ describe("the strips' own colours", () => {
     vi.advanceTimersByTime(ROOM_FRAME_MS * 15);
     expect(frames).toHaveLength(15);
     const [first, last] = [frames[0]!, frames[frames.length - 1]!].map((frame) => readRoomLights(frame, layout)!);
-    expect([...first!.keys()]).toEqual(["tv", "desk"]);
-    expect(first!.get("tv")).not.toEqual(last!.get("tv"));
+    expect([...first!.strips.keys()]).toEqual(["tv", "desk"]);
+    expect(first!.strips.get("tv")).not.toEqual(last!.strips.get("tv"));
+  });
+
+  it("plays each channel of the room's lamps by where it is, while the bridge is lit", () => {
+    setWorld(SCENARIOS.furnished.build());
+    const zone = { y: 0, z: 0, zOrigin: "user" as const };
+    mutate((world) => {
+      world.shellState.roomMap = { ...ROOM_MAP_PRESETS.strips.build()!, hueChannels: [{ channelIndex: 0, channelId: 5, x: -1, ...zone }, { channelIndex: 1, channelId: 2, x: 1, ...zone }] };
+    });
+    expect(open().layout.lamps).toEqual([]);
+    run({ kind: "ambilight", targets: ["usb", "hue"] });
+    const { layout } = open();
+    expect(layout.lamps).toEqual([5, 2]);
+    vi.advanceTimersByTime(ROOM_FRAME_MS);
+    const { lamps } = readRoomLights(frames[0]!, layout)!;
+    expect(lamps.get(5)).not.toEqual(lamps.get(2));
+
+    // With no strip in the run the lamps play on by themselves.
+    run({ kind: "ambilight", targets: ["hue"] });
+    const alone = open().layout;
+    expect(alone).toMatchObject({ strips: [], lamps: [5, 2] });
+    vi.advanceTimersByTime(ROOM_FRAME_MS);
+    expect(readRoomLights(frames[frames.length - 1]!, alone)!.lamps.size).toBe(2);
   });
 
   it("plays 5 a second for a slow computer", () => {
@@ -94,6 +117,23 @@ describe("the strips' own colours", () => {
     vi.advanceTimersByTime(1000);
     expect(told).toHaveLength(1);
     expect(frames).toHaveLength(sent);
+  });
+
+  it("tells of a run that has neither strip nor lamp, and sends it no frame", () => {
+    const told: RoomLightsLayout[] = [];
+    vi.spyOn(events, "emitMockEvent").mockImplementation((name, payload) => {
+      if (name === ROOM_LIGHTS_EVENTS.LAYOUT) told.push(payload as RoomLightsLayout);
+      return Promise.resolve();
+    });
+    open();
+    vi.advanceTimersByTime(ROOM_FRAME_MS);
+    mutate((world) => {
+      world.lightsSay = {};
+      world.lighting = { ...world.lighting, mode: { kind: "ambilight", targets: ["hue"] } };
+    });
+    vi.advanceTimersByTime(1000);
+    expect(told).toMatchObject([{ strips: [], lamps: [] }]);
+    expect(frames).toHaveLength(1);
   });
 
   it("ends with the feed it names, and leaves a newer one alone", () => {

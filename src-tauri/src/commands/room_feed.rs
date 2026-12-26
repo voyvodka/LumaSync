@@ -165,7 +165,8 @@ impl RoomFeed {
     }
 
     /// Takes over what the lights are now. The layout, and whether it is another one; `None` with
-    /// nobody there. The room draws the strips alone so far, so a run without one makes no frame.
+    /// nobody there. A run on Hue feeds the room before its stream has a lamp: a stream that comes up
+    /// is another cut, and the worker's next frame is what asks for the layout with its lamps.
     pub(super) fn set_layout(
         &self,
         cut: Cut,
@@ -180,7 +181,7 @@ impl RoomFeed {
             .zip(&cut.strips)
             .map(|(id, (_, leds))| RoomLightsStrip { id, leds: *leds })
             .collect();
-        let feeds = drawn_by_a_worker && !strips.is_empty();
+        let feeds = drawn_by_a_worker && (!strips.is_empty() || cut.hue.is_some());
         let held = inner.layout.take().filter(|(was, layout)| {
             *was == cut && layout.strips == strips && layout.lamps == lamps
         });
@@ -294,9 +295,9 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
             log::warn!("[room-lights] the page was not told of a layout: {error}");
         }
     }
-    if let Some(still) = view.still.filter(|_| !layout.strips.is_empty()) {
+    let leds: usize = layout.strips.iter().map(|strip| strip.leds).sum();
+    if let Some(still) = view.still.filter(|_| leds + lamp_count > 0) {
         let colour = static_frame(&still);
-        let leds = layout.strips.iter().map(|strip| strip.leds).sum();
         room.send(&cut, &vec![colour; leds], &vec![colour; lamp_count]);
     }
 }

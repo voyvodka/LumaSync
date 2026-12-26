@@ -1,6 +1,6 @@
 // The 3D room's scene, built from the room map. Everything here runs only while the view is on
-// screen and is torn down with it (`disposeScene`). The strips can show their own colours (`setLive`);
-// the lamps' are placeholders until they do too.
+// screen and is torn down with it (`disposeScene`). The strips and the lamps can show their own
+// colours (`setLive`).
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
 import { lampColour } from "../model/lampColours";
@@ -28,6 +28,7 @@ import {
   type Object3D,
   Quaternion,
   Scene,
+  SRGBColorSpace,
   type Texture,
   Vector3,
 } from "three";
@@ -64,7 +65,7 @@ import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
 import { isLook, NEAREST } from "../model/lampLooks";
 import { DUSK_AT, filmShare, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
 import { furnitureParts, groundShade } from "./scene/furniture";
-import { buildGlow, FROST, frostedShade, type Lamp, lampHue, litMaterial, poolTexture, type WallPlane } from "./scene/glow";
+import { buildGlow, FROST, frostedShade, type Lamp, lampHue, lampLevel, litMaterial, poolTexture, type SentLight, type WallPlane } from "./scene/glow";
 import { PALETTE } from "./scene/palette";
 import { type FinishKind, finishMaterial } from "./scene/finishes";
 import { noteRun, type Painted, recolour } from "./scene/recolour";
@@ -132,6 +133,7 @@ const COLUMN_SIGHT = 0.3;
 const BEAM_REST = 0.3;
 
 const wallItemsId = (edge: number) => `wall-items:${edge}`;
+const wallLooksId = (edge: number) => `wall-looks:${edge}`;
 
 function distanceToEdge(x: number, z: number, e: OutlineEdge): number {
   const t = Math.min(Math.max(((x - e.ax) * (e.bx - e.ax) + (z - e.az) * (e.bz - e.az)) / (e.length * e.length), 0), 1);
@@ -188,8 +190,9 @@ function surfaceUnder(x: number, z: number, y: number, surfaces: readonly Surfac
  *  hard to click. */
 const glowHalf = ({ radii: [x, y, z] }: LampGlow): [number, number, number] => [x, Math.max(y, 0.04), z];
 
-/** A strip's colours as a screen shows them, by its object id. */
-export type LiveStripColours = ReadonlyMap<string, Uint8Array>;
+/** A light's colours as a screen shows them, by its object id: a strip's LED by LED, and each zone of a lamp's under its
+ *  own channel's. */
+export type LiveLightColours = ReadonlyMap<string, Uint8Array>;
 
 export interface RoomScene {
   scene: Scene;
@@ -236,7 +239,7 @@ export interface RoomScene {
   setUnlit(ids: ReadonlySet<string>): void;
   /** The strips' own colours by object id, three bytes for each LED, `share` of them over what is drawn
    *  without them and as lit as `gain`, both 0 to 1. True when that changes the picture. */
-  setLive(colours: LiveStripColours | null, share: number, gain: number): boolean;
+  setLive(colours: LiveLightColours | null, share: number, gain: number): boolean;
   /** How far the followed screen turns on its spot while that piece under it turns by `radians`. */
   screenTurns(objectId: string, radians: number): number;
   /** Null for a lamp: its light and glow are built into the scene. Without riders a desk leaves its
@@ -384,8 +387,10 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const lamps: Lamp[] = [];
   const strays: number[] = [];
   const channels = channelStops(config.hueChannels);
-  const looks = options.looks?.lookRoom({ kit: KIT, Box3, Color, Matrix4, Quaternion, Vector3, BLOOM_LAYER, FROST, lampHue, litMaterial, mergeParts });
+  const looks = options.looks?.lookRoom({ kit: KIT, Box3, Color, Matrix4, Quaternion, Vector3, BLOOM_LAYER, FROST, lampHue, lampLevel, litMaterial, mergeParts });
   const piecesOf = new Map<Lamp, Lamp[]>();
+  /** The boxes of the looks on each wall, by edge index. */
+  const looksOn = new Map<number, Pickable[]>();
   const hues: Lamp[] = config.hueChannels.map((channel, index) => {
     const point = hueChannelScenePoint(channel, config.zones, dims, mount);
     const spots = segmentsOf(channel, config).map((one) => hueChannelScenePoint(one, config.zones, dims, mount));
@@ -396,6 +401,9 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const toWall = aims && stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
     const id = hueChannelObjectId(channel.channelIndex);
     if (!options.calm) strays.push(...astray(spots, drawnAs));
+    const away = edges.map((e) => distanceToEdge(point.x, point.z, e));
+    const wall = Math.min(...away);
+    const edge = away.indexOf(wall);
     const drawnApart =
       looks &&
       isLook(drawnAs) &&
@@ -404,16 +412,20 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
         stops,
         surface: surfaceUnder(point.x, point.z, point.y, surfaces),
         ceiling: H,
-        wall: Math.min(...edges.map((e) => distanceToEdge(point.x, point.z, e))),
+        wall,
+        edge,
         facing: toWall,
         colourOf: lampColour,
         outside: corners !== null && outsideOutline(point.x + W / 2, point.z + D / 2, corners),
       });
     if (drawnApart) {
-      const { parts, pick, held, lamp } = drawnApart;
-      if (!overhead(drawnAs, point.y)) sort(parts);
+      const { parts, pick, held, lamp, onWall } = drawnApart;
+      if (onWall && !liftables.has(wallLooksId(edge))) liftable(wallLooksId(edge), 0, 0);
+      if (!overhead(drawnAs, point.y)) sort(parts, onWall ? wallLooksId(edge) : null);
       fixtures.set(id, held);
-      pickables.push({ id, kind: "light", ...pick, aims, rises: true, stored: point });
+      const pickable: Pickable = { id, kind: "light", ...pick, aims, rises: true, stored: point };
+      pickables.push(pickable);
+      if (onWall) looksOn.set(edge, [...(looksOn.get(edge) ?? []), pickable]);
       lamps.push(lamp);
       return lamp;
     }
@@ -616,6 +628,8 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   // cut. A wall along x wraps each corner the room bulges out at, so the walls meet there; at a
   // corner it turns in at, the next wall already covers the joint from outside, and a wrap would
   // poke into the room.
+  const lookGlow = options.calm ? null : looks?.glow();
+  if (lookGlow) scene.add(lookGlow.mesh);
   const wallMaterial = solid(0.95);
   const walls = edges.map((e, i) => {
     const alongX = e.outwardZ !== 0;
@@ -634,13 +648,13 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     mesh.receiveShadow = true;
     scene.add(mesh);
     const hangings = build.hangings.get(i)?.map(({ pick }) => pick) ?? [];
-    const spans = [wallItemsId(i), ...hangings.map(({ id }) => id)].flatMap((id) => liftables.get(id)?.spans ?? []);
+    const spans = [...[wallItemsId(i), wallLooksId(i), ...hangings.map(({ id }) => id)].flatMap((id) => liftables.get(id)?.spans ?? []), ...(lookGlow?.onWall(i) ?? [])];
     return {
       mesh,
       shaped,
       outward: new Vector3(e.outwardX, 0, e.outwardZ),
       items: spans.length > 0 ? spanHider(spans) : null,
-      picks: [...hangings, ...(onWall.get(i)?.picks ?? [])],
+      picks: [...hangings, ...(onWall.get(i)?.picks ?? []), ...(looksOn.get(i) ?? [])],
       strips: [...(onWall.get(i)?.objects ?? [])],
       lowered: false,
     };
@@ -696,10 +710,17 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
 
   const surface = poolTexture(128);
   const glow = options.calm ? null : buildGlow([...lamps, ...(looks?.spills ?? [])], planes, H, surface, standing);
-  const lookGlow = options.calm ? null : looks?.glow();
-  if (lookGlow) scene.add(lookGlow.mesh);
   let throws: Beams | null = null;
-  let painted: Parameters<Beams["paint"]> = [null, 1, undefined, 0];
+  /** The object each channel is sent under, by its place in the room's list. */
+  const sentAs: string[] = [];
+  config.hueChannels.forEach((lamp, i) => segmentsOf(lamp, config).forEach((zone, k) => (sentAs[channels[i]![k]!] = hueChannelObjectId(zone.channelIndex))));
+  const sent: SentLight = { light: new Float32Array(sentAs.length * 3), has: new Uint8Array(sentAs.length), share: 0, gain: 1 };
+  let painted: Parameters<Beams["paint"]> = [null, 1, undefined, 0, sent];
+  const paintLamps = () => {
+    const [lampColour, level, palette] = painted;
+    for (const each of [real, glow, lookGlow]) each?.paint(lampColour, level, palette, sent);
+    throws?.paint(...painted);
+  };
   if (glow) scene.add(...glow.objects);
   else surface.dispose();
 
@@ -773,11 +794,8 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     lights.key.color.copy(unlit.keyColour);
     lights.key.intensity = unlit.key;
     lights.fill.intensity = unlit.fill;
-    real?.paint(lampColour, level, palette);
-    glow?.paint(lampColour, level, palette);
-    lookGlow?.paint(lampColour, level, palette);
-    painted = [lampColour, level, palette, painted[3]];
-    throws?.paint(...painted);
+    painted = [lampColour, level, palette, painted[3], sent];
+    paintLamps();
     // The sky outside follows the room's own hour, not its lamps.
     if (daylight <= DUSK_AT) outside.lerpColors(SKY_OUTSIDE.night, SKY_OUTSIDE.dusk, daylight / DUSK_AT);
     else outside.lerpColors(SKY_OUTSIDE.dusk, SKY_OUTSIDE.day, pastDusk(daylight));
@@ -791,7 +809,27 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   };
   setMood(null, { level: 1, ambient: 1, strip: 1, daylight: DUSK_AT });
 
-  let own: { of: LiveStripColours | null; share: number; gain: number } = { of: null, share: 0, gain: 1 };
+  const zoneLight = new Color();
+  const one = [0, 0, 0];
+  /** What the lamps are sent, a zone each; true when they have to be drawn again. */
+  const showSent = (of: LiveLightColours | null, share: number, gain: number): boolean => {
+    let changed = false;
+    sentAs.forEach((id, i) => {
+      const bytes = of?.get(id);
+      changed ||= sent.has[i] !== Number(bytes !== undefined);
+      sent.has[i] = Number(bytes !== undefined);
+      if (!bytes) return;
+      const [r, g, b] = asSeen(bytes);
+      zoneLight.setRGB(r! / 255, g! / 255, b! / 255, SRGBColorSpace).toArray(one);
+      changed ||= one.some((part, c) => Math.fround(part) !== sent.light[i * 3 + c]);
+      sent.light.set(one, i * 3);
+    });
+    changed ||= sent.has.includes(1) && (sent.share !== share || sent.gain !== gain);
+    [sent.share, sent.gain] = [share, gain];
+    if (changed) paintLamps();
+    return changed;
+  };
+  let own: { of: LiveLightColours | null; share: number; gain: number } = { of: null, share: 0, gain: 1 };
   /** A strip nobody sent colours for keeps the mode's, and one that cannot be lit stays dark. */
   const showOwn = (next: typeof own) => {
     own = next;
@@ -870,8 +908,8 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
           at.ids.add(pick.id);
           spanHider(liftables.get(pick.id)!.spans)(true);
         }
-        const rest = [wallItemsId(edge), ...build.hangings.get(edge)!.map(({ pick }) => pick.id).filter((id) => !at.ids.has(id))];
-        wall.items = spanHider(rest.flatMap((id) => liftables.get(id)?.spans ?? []));
+        const rest = [wallItemsId(edge), wallLooksId(edge), ...build.hangings.get(edge)!.map(({ pick }) => pick.id).filter((id) => !at.ids.has(id))];
+        wall.items = spanHider([...rest.flatMap((id) => liftables.get(id)?.spans ?? []), ...(lookGlow?.onWall(edge) ?? [])]);
         wall.items(wall.lowered);
       }
       freeObjects(at.group, [...materials.values()]);
@@ -1070,6 +1108,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
         changed = true;
         if (id === behind) screen?.live(leds);
       }
+      changed = showSent(colours, share, gain) || changed;
       if (own.share !== share || own.gain !== gain || own.of !== colours) changed = showOwn({ of: colours, share, gain }) || changed;
       return changed;
     },

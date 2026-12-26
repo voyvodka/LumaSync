@@ -13,6 +13,7 @@ import { hueOverhead } from "../model/hueHang";
 import { inLamps, storedRoom, turnAngle } from "../model/hueLamps";
 import { broughtTogether } from "../model/lampTogether";
 import type { AboveHeld } from "@/features/room-view/ui/aboveView";
+import { editTools } from "@/features/room-view/ui/editTools";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import type { CardTarget, GroupMembers, RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
 import type {
@@ -1171,6 +1172,7 @@ export function RoomMapEditor({
             unlit={unlit}
             onPick={handleRoomPick}
             onHover={hover.onHover}
+            tools={editTools}
             onMovePiece={landCarriedPiece}
             onMoveGroup={handleRoomGroupMove}
             selectedLocked={selectedLocked}

@@ -8,7 +8,11 @@ import { turnedBy } from "@/features/room-map/model/carryLanding";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import type { AboveFrame, AboveGrab, AboveGround } from "../aboveView";
-import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, type RoomDropTarget, type RoomView3DProps } from "../RoomView3D";
+import { editTools } from "../editTools";
+import View, { __closeParkedRoomViewForTests, type CameraCommand, type RoomDropTarget, type RoomView3DProps } from "../RoomView3D";
+
+/** As the editor has it. */
+const RoomView3D = (props: Parameters<typeof View>[0]) => <View tools={editTools} {...props} />;
 
 const gl = vi.hoisted(() => ({
   orbits: [] as Array<{ object: { zoom: number }; target: { x: number; y: number; z: number }; enableRotate: boolean; enabled: boolean }>,

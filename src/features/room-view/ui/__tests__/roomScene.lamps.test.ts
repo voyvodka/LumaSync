@@ -124,6 +124,57 @@ describe("buildRoomScene — a lamp of several zones", () => {
   });
 });
 
+describe("a lamp in the colours it is sent", () => {
+  const LIT = { level: 1, ambient: 1, strip: 1, daylight: 0.5 };
+  const [RED, BLUE, DARK] = [[255, 0, 0], [0, 0, 255], [0, 0, 0]].map((rgb) => Uint8Array.from(rgb)) as [Uint8Array, Uint8Array, Uint8Array];
+  const bars = (room: RoomScene) => {
+    const mesh = all<InstancedMesh>(room, (o) => (o as InstancedMesh).isInstancedMesh === true && (o as InstancedMesh).geometry.type === "BoxGeometry")[0]!;
+    const m = new Matrix4();
+    return Array.from({ length: mesh.count }, (_, i) => {
+      mesh.getMatrixAt(i, m);
+      return { isOut: new Vector3().setFromMatrixScale(m).x === 0, rgb: Array.from(mesh.instanceColor!.array.slice(i * 3, i * 3 + 3)) };
+    });
+  };
+  const strongest = ([r, g, b]: number[]) => (r! > g! && r! > b! ? "red" : g! > b! ? "green" : "blue");
+
+  it("shows each zone in its own, a dark one out, and one that is sent nothing in the mode's", () => {
+    const room = build(roomOf(lamp("tube", "tube", TUBE), lamp("play", "playBar", [[0, 0, 0]])));
+    room.setMood(0x00ff00, LIT);
+    expect(room.setLive(new Map([["hue-0", RED], ["hue-1", DARK], ["hue-2", BLUE]]), 1, 1)).toBe(true);
+    const seen = bars(room);
+    expect(seen.map(({ isOut }) => isOut)).toEqual([false, true, false, false]);
+    expect([seen[0]!, seen[2]!, seen[3]!].map(({ rgb }) => strongest(rgb))).toEqual(["red", "blue", "green"]);
+    // The one real light the lamp has is the mean of what its zones are sent.
+    const tube = real(room).find(({ color }) => color.g < 0.01)!;
+    expect(tube.color.r).toBeCloseTo(tube.color.b);
+    expect(tube.intensity).toBeLessThan(real(room).find(({ color }) => color.g > 0.5)!.intensity);
+  });
+
+  it("is brighter the more light it is sent, and draws nothing anew for the same again", () => {
+    const room = build(roomOf(lamp("bar", "playBar", [[0, 0, 0]])));
+    const at = (byte: number) => {
+      room.setLive(new Map([["hue-0", Uint8Array.from([byte, byte, byte])]]), 1, 1);
+      return bars(room)[0]!.rgb[0]!;
+    };
+    const [dim, half, full] = [at(20), at(120), at(255)];
+    expect(dim).toBeLessThan(half);
+    expect(half).toBeLessThan(full);
+    expect(room.setLive(new Map([["hue-0", Uint8Array.from([255, 255, 255])]]), 1, 1)).toBe(false);
+  });
+
+  it("goes out with an Off in its own colour, and is the mode's again once none follow", () => {
+    const room = build(roomOf(lamp("bar", "playBar", [[0, 0, 0]])));
+    room.setMood(0x00ff00, LIT);
+    const sent = new Map([["hue-0", RED]]);
+    room.setLive(sent, 1, 0.4);
+    expect(strongest(bars(room)[0]!.rgb)).toBe("red");
+    room.setLive(sent, 1, 0);
+    expect(bars(room)[0]!.isOut).toBe(true);
+    room.setLive(null, 0, 1);
+    expect(strongest(bars(room)[0]!.rgb)).toBe("green");
+  });
+});
+
 describe("pieceNudges — a lamp of several zones", () => {
   it("slides one carried with another as it stood, and builds one that was turned", () => {
     const pair = (tube: readonly Place[], x: number) => roomOf(lamp("tube", "tube", tube), lamp("bulb", "bulb", [[x, -0.5, 0]]));

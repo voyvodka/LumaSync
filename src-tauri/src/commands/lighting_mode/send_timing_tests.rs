@@ -1037,6 +1037,7 @@ fn a_room_nobody_looks_at_costs_the_worker_nothing() {
         (Strip::Usb(164), Picture::Every(33.3), false),
         (Strip::Wled, Picture::Every(33.3), false),
         (Strip::Usb(60), Picture::Still, true),
+        (Strip::None, Picture::Every(33.3), false),
     ] {
         let case = Case {
             rests,
@@ -1061,7 +1062,7 @@ fn sent_at(ran: &Ran) -> Vec<Duration> {
 /// It is served by the steps the lights have anyway.
 #[test]
 fn a_room_that_is_looked_at_gets_its_frames_and_wakes_nobody_for_them() {
-    for strip in [Strip::Usb(164), Strip::Usb(300), Strip::Wled] {
+    for strip in [Strip::Usb(164), Strip::Usb(300), Strip::Wled, Strip::None] {
         let case = Case::new(strip, Picture::Every(33.3), 1.0).with_hue();
         let alone = run(case);
         for (room, most) in [(Room::Watched, 15.2), (Room::WatchedSlowly, 5.05)] {
@@ -1076,6 +1077,7 @@ fn a_room_that_is_looked_at_gets_its_frames_and_wakes_nobody_for_them() {
             );
             assert_eq!(ran.wakes, alone.wakes, "{room:?} beside {strip:?}");
             assert_eq!(sent_at(&ran), sent_at(&alone), "{room:?} beside {strip:?}");
+            assert_eq!(ran.hue, alone.hue, "{room:?} beside {strip:?}");
         }
     }
 }
