@@ -58,7 +58,7 @@ function modeFor(show: Show, runs: LightingRuntimeSnapshot, stored: ShellState):
       return { mode: { kind: show.kind } };
     case "colour": {
       const rgb = parseHex(show.colour) ?? refuse("not_understood", { about: "set.show.colour" });
-      return { mode: { kind: LIGHTING_MODE_KIND.SOLID, solid: { ...rgb, brightness: 1 } } };
+      return { mode: { kind: LIGHTING_MODE_KIND.SOLID, solid: { ...rgb, brightness: 1, painted: {} } } };
     }
     case "effect": {
       const effect = EFFECT_ORDER.find((one) => one === show.effect) ?? refuse("not_found", { about: show.effect });

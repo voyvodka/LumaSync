@@ -384,6 +384,7 @@ const BLACK: SolidColorPayload = SolidColorPayload {
     b: 0,
     brightness: 1.0,
     kelvin: None,
+    painted: None,
 };
 
 /// Every LED of every strip black, encoded the way each reads a frame.

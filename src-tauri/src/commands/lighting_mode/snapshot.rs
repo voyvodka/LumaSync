@@ -477,6 +477,7 @@ mod tests {
                     b: 0,
                     brightness: 1.0,
                     kelvin: None,
+                    painted: None,
                 })
             });
             std::thread::sleep(Duration::from_millis(5));

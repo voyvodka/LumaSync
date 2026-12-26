@@ -319,6 +319,7 @@ fn red(total: u16) -> LightingModeConfig {
             b: 0,
             brightness: 1.0,
             kelvin: None,
+            painted: None,
         }),
         ..ambilight(total)
     }

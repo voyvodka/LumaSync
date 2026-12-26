@@ -581,6 +581,7 @@ fn a_run_without_a_worker_gives_its_colour_to_whoever_is_lit() {
             b: level,
             brightness: 1.0,
             kelvin: None,
+            painted: None,
         };
         Still::new(payload, &ColorCorrectionConfig::default())
     };

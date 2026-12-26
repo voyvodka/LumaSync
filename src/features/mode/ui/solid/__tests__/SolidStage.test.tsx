@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { kelvinToRgb } from "@/shared/lib/color";
 import { SolidStage } from "../SolidStage";
+import type { SolidDraft } from "../useSolidColorDraft";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -45,7 +46,7 @@ describe("SolidStage — Colour and White", () => {
     const { onCommit } = renderWith({ r: 10, g: 20, b: 30, brightness: 0.5 });
     fireEvent.click(screen.getByTestId("solid-tone-white"));
     vi.runAllTimers();
-    expect(onCommit).toHaveBeenLastCalledWith({ ...kelvinToRgb(4000), brightness: 0.5, kelvin: 4000 });
+    expect(onCommit).toHaveBeenLastCalledWith({ ...kelvinToRgb(4000), brightness: 0.5, kelvin: 4000, painted: {} });
     vi.useRealTimers();
   });
 
@@ -58,7 +59,7 @@ describe("SolidStage — Colour and White", () => {
     );
     fireEvent.click(screen.getByTestId("solid-tone-colour"));
     vi.runAllTimers();
-    expect(onCommit).toHaveBeenLastCalledWith({ r: 250, g: 20, b: 140, brightness: 1 });
+    expect(onCommit).toHaveBeenLastCalledWith({ r: 250, g: 20, b: 140, brightness: 1, painted: {} });
     vi.useRealTimers();
   });
 
@@ -66,7 +67,39 @@ describe("SolidStage — Colour and White", () => {
     const { onCommit } = renderWith({ r: 255, g: 177, b: 110, brightness: 1, kelvin: 3000 });
     fireEvent.click(screen.getByTestId("solid-tone-colour"));
     vi.runAllTimers();
-    expect(onCommit).toHaveBeenLastCalledWith({ r: 255, g: 177, b: 110, brightness: 1 });
+    expect(onCommit).toHaveBeenLastCalledWith({ r: 255, g: 177, b: 110, brightness: 1, painted: {} });
+    vi.useRealTimers();
+  });
+});
+
+describe("SolidStage — over lights in colours of their own", () => {
+  const painted = { desk: [{ from: 0, to: 10_000, r: 0, g: 0, b: 255 }] };
+  const solid = { r: 10, g: 20, b: 30, brightness: 0.5 };
+  const dim = (value: string) => fireEvent.change(screen.getByTestId("solid-brightness"), { target: { value } });
+
+  // A brightness that named the painting would bring one back that another window has changed since.
+  it("leaves them at a turn of the brightness, and takes them back with a colour", () => {
+    vi.useFakeTimers();
+    const onCommit = vi.fn<(draft: SolidDraft) => void>();
+    render(<SolidStage solid={{ ...solid, painted }} onCommit={onCommit} />);
+    dim("40");
+    vi.runAllTimers();
+    expect(onCommit).toHaveBeenLastCalledWith({ ...solid, brightness: 0.4 });
+    fireEvent.click(screen.getByTestId("solid-tone-white"));
+    vi.runAllTimers();
+    expect(onCommit).toHaveBeenLastCalledWith({ ...kelvinToRgb(4000), brightness: 0.4, kelvin: 4000, painted: {} });
+    vi.useRealTimers();
+  });
+
+  it("still takes them back where a brightness follows before the colour is sent", () => {
+    vi.useFakeTimers();
+    const onCommit = vi.fn<(draft: SolidDraft) => void>();
+    render(<SolidStage solid={{ ...solid, painted }} onCommit={onCommit} />);
+    fireEvent.click(screen.getByTestId("solid-tone-white"));
+    dim("40");
+    dim("30");
+    vi.runAllTimers();
+    expect(onCommit).toHaveBeenLastCalledWith({ ...kelvinToRgb(4000), brightness: 0.3, kelvin: 4000, painted: {} });
     vi.useRealTimers();
   });
 });

@@ -82,8 +82,8 @@ afterEach(() => {
 describe("what is asked of the lights reaches the app as one change", () => {
   it.each<[string, object, OutsideRequest]>([
     ["off", { show: { kind: "off" } }, { mode: { kind: "off" } }],
-    ["a colour", { show: { kind: "colour", colour: "#ff7a1a" } }, { mode: { kind: "solid", solid: { r: 255, g: 122, b: 26, brightness: 1 } } }],
-    ["a colour, a brightness and a switch", { show: { kind: "colour", colour: "#000000" }, brightness: 40, switch: { light: "hue", on: false } }, { mode: { kind: "solid", solid: { r: 0, g: 0, b: 0, brightness: 1 } }, brightness: 0.4, lights: { hue: false } }],
+    ["a colour", { show: { kind: "colour", colour: "#ff7a1a" } }, { mode: { kind: "solid", solid: { r: 255, g: 122, b: 26, brightness: 1, painted: {} } } }],
+    ["a colour, a brightness and a switch", { show: { kind: "colour", colour: "#000000" }, brightness: 40, switch: { light: "hue", on: false } }, { mode: { kind: "solid", solid: { r: 0, g: 0, b: 0, brightness: 1, painted: {} } }, brightness: 0.4, lights: { hue: false } }],
     ["a scene at the user's brightness", { show: { kind: "scene", scene: "movie" } }, { mode: expect.objectContaining({ kind: "ambilight", ambilight: expect.objectContaining({ lightingSmoothingPreset: "subtle" }) as unknown }) as never, scene: { level: null } }],
     ["a scene at a level of its own", { show: { kind: "scene", scene: "night" } }, { mode: expect.objectContaining({ kind: "solid" }) as never, scene: { level: 0.12 } }],
     ["a brightness alone", { brightness: 0 }, { brightness: 0 }],

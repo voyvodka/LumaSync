@@ -129,6 +129,7 @@ fn solid_mode() -> LightingModeConfig {
             b: 128,
             brightness: 0.6,
             kelvin: None,
+            painted: None,
         }),
         ambilight: None,
         targets: None,
@@ -291,6 +292,7 @@ fn a_solid_retune_on_wled_moves_the_running_hold_to_the_new_colour() {
         b: 255,
         brightness: 1.0,
         kelvin: None,
+        painted: None,
     };
     solid_output_for(&owner, owner.strips.running().next().unwrap())
         .send(&blue, &Default::default())
@@ -379,6 +381,7 @@ fn a_solid_colour_on_a_serial_strip_is_repeated_over_the_open_port() {
         b: 255,
         brightness: 1.0,
         kelvin: None,
+        painted: None,
     };
     solid_output_for(&owner, owner.strips.running().next().unwrap())
         .send(&blue, &Default::default())
@@ -989,6 +992,7 @@ fn solid_writes_in_the_requested_color_order() {
             b: 0,
             brightness: 1.0,
             kelvin: None,
+            painted: None,
         }),
         targets: Some(vec!["usb".to_string()]),
         led_calibration: Some(ambilight_calibration_with_total_leds(4)),

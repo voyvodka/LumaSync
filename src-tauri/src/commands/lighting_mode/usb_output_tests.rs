@@ -45,6 +45,7 @@ fn colour(r: u8, g: u8, b: u8) -> SolidColorPayload {
         b,
         brightness: 1.0,
         kelvin: None,
+        painted: None,
     }
 }
 

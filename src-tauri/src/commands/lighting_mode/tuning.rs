@@ -490,7 +490,7 @@ impl TuningCell {
         stored.level = look.level;
         stored.smoothing = look.smoothing;
         if let Some(solid) = &look.mode.solid {
-            stored.solid = Some(solid.clone());
+            stored.solid = Some(solid.clone().said_in_full());
         }
         if let Some(ambilight) = &look.mode.ambilight {
             let mut next = ambilight.clone();
@@ -560,7 +560,9 @@ impl TuningCell {
             LightingModeKind::Effect => effect.is_some(),
         });
         if let Some(solid) = solid {
-            inner.stored.solid = Some(solid.clone());
+            let mut next = solid.clone();
+            next.inherit_painted(inner.stored.solid.as_ref());
+            inner.stored.solid = Some(next);
         }
         if let Some(ambilight) = ambilight {
             let mut next = ambilight.clone();
@@ -631,6 +633,17 @@ impl TuningCell {
     ) {
         if ambilight.output_delay_ms.is_none() && self.lock().stored.ambilight.is_none() {
             ambilight.inherit_delay(saved().as_ref());
+        }
+    }
+
+    /// The same for the painting of the first Solid payload of a session.
+    pub(crate) fn recall_painted(
+        &self,
+        solid: &mut SolidColorPayload,
+        saved: impl FnOnce() -> Option<SolidColorPayload>,
+    ) {
+        if solid.painted.is_none() && self.lock().stored.solid.is_none() {
+            solid.inherit_painted(saved().as_ref());
         }
     }
 
@@ -786,7 +799,12 @@ impl TuningCell {
             let mut inner = self.lock();
             match kind {
                 None => {}
-                Some(LightingModeKind::Solid) => inner.stored.solid = tuning.solid.clone(),
+                Some(LightingModeKind::Solid) => {
+                    if let Some(solid) = tuning.solid.as_mut() {
+                        solid.inherit_painted(inner.stored.solid.as_ref());
+                    }
+                    inner.stored.solid = tuning.solid.clone();
+                }
                 Some(LightingModeKind::Effect) => inner.stored.effect = tuning.effect.clone(),
                 Some(_) => {
                     if let Some(ambilight) = tuning.ambilight.as_mut() {
@@ -922,6 +940,10 @@ pub(super) fn solid_output_for(
     SolidUsbOutput::for_strip(&owner.output_bridge, strip).with_hold(hold.map(SolidHold::handle))
 }
 
+pub(super) fn saved_solid<R: Runtime>(app: &AppHandle<R>) -> Option<SolidColorPayload> {
+    shell_state::persisted(app)?.lighting_mode()?.solid
+}
+
 /// Apply a brightness or colour change to the running mode without a
 /// transition. Waits for nothing but earlier retunes.
 #[tauri::command]
@@ -954,6 +976,9 @@ pub async fn retune_lighting<R: Runtime>(
             shell_state::persisted(&app).and_then(|saved| saved.ambilight())
         });
     }
+    if let Some(solid) = tuning.solid.as_mut() {
+        state.tuning.recall_painted(solid, || saved_solid(&app));
+    }
     if tuning.scene.is_some() {
         state.tuning.recall_brightness(|| {
             shell_state::persisted(&app).map(|saved| saved.lighting_brightness())
@@ -968,6 +993,9 @@ pub async fn retune_lighting<R: Runtime>(
             let stored = state.tuning.stored();
             if let Some(ambilight) = tuning.ambilight.as_mut() {
                 ambilight.inherit_delay(stored.ambilight.as_ref());
+            }
+            if let Some(solid) = tuning.solid.as_mut() {
+                solid.inherit_painted(stored.solid.as_ref());
             }
             tuning.stamp_brightness(stored.run_brightness());
             let sink: Arc<dyn SnapshotSink> = Arc::new(app.clone());
