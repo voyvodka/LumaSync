@@ -42,7 +42,7 @@ mod twin;
 use hosted::HostedOutput;
 // Nothing hands the worker one yet; the attribute goes with the first light that does.
 #[cfg_attr(not(test), allow(unused_imports))]
-pub(crate) use hosted::{Area, HostedSpec};
+pub(crate) use hosted::{Area, HostedSpec, PlaceSide};
 pub(super) use hue_push::HueOutputFollower;
 use source_watch::{SourceWatch, FAILED_CAPTURE_INTERVAL};
 pub(super) use start::start_ambilight_worker;

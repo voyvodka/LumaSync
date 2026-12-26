@@ -11,7 +11,7 @@ use crate::commands::local_outputs;
 use crate::commands::local_reconnect::{retry_wled, wled_asker};
 use crate::commands::shell_state::ShellStateStore;
 use crate::lights::switch::{choose_outputs, is_on, switch_lights, LightChoice, Switched};
-use crate::lights::{address, Device};
+use crate::lights::{address, offers, Device};
 
 /// How long a mode with nothing else to run on waits for the strips it was given: the two seconds a board
 /// settles for, the question for its firmware, and some. A driver that hangs in the open holds it no longer.
@@ -51,9 +51,10 @@ pub(super) async fn switch_saved<R: Runtime>(
     choice: LightChoice,
 ) -> Result<Switched, NotSwitched> {
     let written = blocking(app, move |app| {
+        let offered = offers(app);
         let mut switched = Ok(Switched::default());
         let saved = shell_state::update_from_rust(app, |state| {
-            switched = switch_lights(state, &choice);
+            switched = switch_lights(state, &choice, &offered);
             switched.is_ok()
         });
         Ok(match (switched, saved) {

@@ -667,7 +667,7 @@ struct PutOut {
 #[derive(Default)]
 pub(crate) struct OutputsState {
     /// The lights that no target names.
-    pub(super) driven: Driven,
+    pub(crate) driven: Arc<Driven>,
     /// The user is away and the lights go out for it, whether or not something was put out then.
     is_away: AtomicBool,
     /// A save since the last refresh changed a light that no target names.

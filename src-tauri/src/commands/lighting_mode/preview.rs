@@ -7,6 +7,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Runtime};
 
 use super::config::LightingModeConfig;
+use super::led_test_pattern::StartLedTestPatternPayload;
 use super::runtime::LightingRuntimeState;
 use super::sampling::strip_for_worker;
 use super::strip_set::resolve_strips;
@@ -39,6 +40,9 @@ pub(super) struct PreviewRuntime {
     /// Pattern + speed of the running synthetic source. Writing it retunes the
     /// test in place; `None` means no synthetic worker is up.
     pub(super) pattern_live: Option<TestPatternLiveSlot>,
+    /// The start under way is the running test once more, for other lights: it goes on with what is painted by
+    /// then, which a blink changes under it.
+    pub(super) test_goes_on: bool,
     /// The preview scene Ambilight runs for. Set and cleared with
     /// `session_prior` under the runtime lock, like `test_prior`: a user's mode
     /// change clears both in the critical section that replaces the scene.
@@ -54,8 +58,8 @@ pub(super) struct PreviewRuntime {
     /// The running worker measures for the latency scene, so a switch to or
     /// from it rebuilds the worker rather than retuning it.
     pub(super) latency_worker: bool,
-    /// The lights the newest test names, where it names any. Read only while one runs.
-    pub(super) test_lights: Option<Vec<String>>,
+    /// What the newest test was started with, its lights among it. Read only while one runs.
+    pub(super) test_payload: Option<StartLedTestPatternPayload>,
 }
 
 impl PreviewRuntime {

@@ -112,7 +112,7 @@ fn what_was_asked_is_what_the_list_says_for_every_pair_of_strips_and_every_press
                         }
                         let before = map(state);
                         let mut after = before.clone();
-                        let switched = switch_lights(&mut after, &pressed);
+                        let switched = switch_lights(&mut after, &pressed, &[]);
                         presses += 1;
                         // Like an id no light has: this build drives neither.
                         let mut strange =
@@ -180,7 +180,7 @@ fn what_was_asked_is_what_the_list_says_for_every_pair_of_strips_and_every_press
 
                         // The same press once more changes nothing.
                         let mut again = after.clone();
-                        switch_lights(&mut again, &pressed).unwrap();
+                        switch_lights(&mut again, &pressed, &[]).unwrap();
                         assert_eq!(again, after, "{case}");
                     }
                 }
@@ -199,7 +199,11 @@ fn a_choice_that_names_a_light_without_a_driver_changes_nothing() {
     // Hue is a light once it is paired.
     for stranger in ["attic", HUE, "matter", "bars", "wall"] {
         let mut state = before.clone();
-        let refused = switch_lights(&mut state, &choice(json!({ "a": false, stranger: true })));
+        let refused = switch_lights(
+            &mut state,
+            &choice(json!({ "a": false, stranger: true })),
+            &[],
+        );
         assert_eq!(refused, Err(stranger.to_string()));
         assert_eq!(state, before);
     }
@@ -223,7 +227,7 @@ fn three_cables_and_a_wled_device_take_turns_and_nothing_is_lost() {
     };
     let before = kept(&state);
 
-    let to_the_device = switch_lights(&mut state, &choice(json!({ "panel": true }))).unwrap();
+    let to_the_device = switch_lights(&mut state, &choice(json!({ "panel": true })), &[]).unwrap();
     assert_eq!(on(&state), ["panel"]);
     assert_eq!(
         to_the_device.off,
@@ -231,7 +235,7 @@ fn three_cables_and_a_wled_device_take_turns_and_nothing_is_lost() {
     );
 
     // One press brings one strip back, and not the two that were on with it.
-    switch_lights(&mut state, &choice(json!({ "COM4": true }))).unwrap();
+    switch_lights(&mut state, &choice(json!({ "COM4": true })), &[]).unwrap();
     assert_eq!(on(&state), ["COM4"]);
     assert_eq!(kept(&state), before);
 }
@@ -244,9 +248,9 @@ fn a_port_another_light_is_on_too_is_not_let_go_of() {
         row("b", true, &cable("COM3"))
     ]);
     let mut state = map(json!({ "ledStrips": twins }));
-    let one = switch_lights(&mut state, &choice(json!({ "a": false }))).unwrap();
+    let one = switch_lights(&mut state, &choice(json!({ "a": false })), &[]).unwrap();
     assert_eq!(one, Switched::default());
-    let both = switch_lights(&mut state, &choice(json!({ "b": false }))).unwrap();
+    let both = switch_lights(&mut state, &choice(json!({ "b": false })), &[]).unwrap();
     assert_eq!(both.off, [Device::Serial("COM3".into())]);
 }
 
@@ -362,7 +366,7 @@ fn a_file_of_an_older_build_opens_with_the_lights_it_had_and_takes_a_press() {
         for id in ids {
             let was = on(&state).contains(&id);
             let mut pressed = state.clone();
-            switch_lights(&mut pressed, &choice(json!({ &id: !was }))).unwrap();
+            switch_lights(&mut pressed, &choice(json!({ &id: !was })), &[]).unwrap();
             assert_eq!(on(&pressed).contains(&id), !was, "{id}: {case}");
             let others = |state: &Map<String, Value>| -> Vec<String> {
                 on(state).into_iter().filter(|other| *other != id).collect()
@@ -393,7 +397,7 @@ fn a_strip_turned_off_by_its_output_stays_off_in_a_file_that_had_no_strips_yet()
 #[test]
 fn a_hue_only_file_gets_no_strips_from_a_press() {
     let mut state = map(paired(json!({ "lastOutputTargets": ["hue"] })));
-    switch_lights(&mut state, &choice(json!({ "hue": false }))).unwrap();
+    switch_lights(&mut state, &choice(json!({ "hue": false })), &[]).unwrap();
     assert!(on(&state).is_empty() && state.get("ledStrips").is_none());
 }
 
