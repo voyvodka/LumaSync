@@ -1,10 +1,12 @@
 import { act, fireEvent, screen } from "@testing-library/react";
+import { useMemo } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { hueState, noBridge } from "@/features/hue/ui/__tests__/hueFixture";
 import type * as lightsApi from "@/features/lights/lightsApi";
 import { lightsOf } from "@/features/lights/model/lights";
-import { lightsStore } from "@/features/lights/state/lightsStore";
+import { LightsProvider } from "@/features/lights/state/lights";
+import { lightsStore, sameRows, useLightRows } from "@/features/lights/state/lightsStore";
 import type { FoundLight, LightRow } from "@/shared/contracts/lights";
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import { brandRow, foundWled, lightsFound } from "@/test/lights";
@@ -41,6 +43,18 @@ const DARK = brandRow("ready", {
   device: { model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: false },
 });
 
+const everyRow = (rows: readonly LightRow[] | null) => rows;
+/** The lights as the list has them, which the app hands to its layout. */
+function Shell() {
+  const rows = useLightRows(everyRow, sameRows);
+  const lights = useMemo(() => lightsOf(rows ?? []), [rows]);
+  return (
+    <LightsProvider lights={lights}>
+      <SettingsLayout />
+    </LightsProvider>
+  );
+}
+
 afterEach(() => vi.useRealTimers());
 
 it("the first light that stayed dark leaves the list before its page asks again, with what was typed", async () => {
@@ -71,13 +85,14 @@ it("the first light that stayed dark leaves the list before its page asks again,
   );
 
   lightsStore.ingest(now());
-  const shell = renderWithShellStores(<SettingsLayout />, { navigation: { uiMode: "full", activeSection: SECTION_IDS.LIGHTS }, lights: [] });
-  lightsStore.store.subscribe(() => shell.setLights(lightsOf(lightsStore.store.get().snapshot!.lights)));
+  renderWithShellStores(<Shell />, { navigation: { uiMode: "full", activeSection: SECTION_IDS.LIGHTS } });
   const click = async (testId: string) => {
     fireEvent.click(screen.getByTestId(testId));
     await act(async () => {});
   };
   await screen.findByTestId("not-in-list");
+  // Which brands there are is asked as the page opens.
+  await act(async () => {});
   vi.useFakeTimers();
   await click("not-in-list");
   await click("brand-ddp");
