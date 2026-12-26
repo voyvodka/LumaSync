@@ -1,4 +1,4 @@
-import { useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { LIGHTING_MODE_KIND, type LightingModeKind, type LitModeKind } from "@/shared/contracts/mode";
@@ -55,8 +55,7 @@ interface ModeStripProps {
 /**
  * The modes. Lights and the compact window share one strip: a power button, then the modes that
  * light something as one radio group, shedding their second line and shortcut as it narrows; one
- * amber mark slides to the chosen mode. While the lights are off the mark stays on the mode the
- * power button would bring back, grey.
+ * amber mark slides to the chosen mode. While the lights are off nothing is marked, since nothing runs.
  */
 export function ModeStrip({
   variant,
@@ -89,6 +88,10 @@ export function ModeStrip({
   };
 
   const off = value === LIGHTING_MODE_KIND.OFF;
+  // Fading out it stays where it was. Coming on it is a new mark, already on the mode chosen: the old one slid
+  // there from a mode nobody had just left.
+  const [mark, setMark] = useState({ off, lit: 0 });
+  if (mark.off !== off) setMark({ off, lit: mark.lit + (off ? 0 : 1) });
   const shownKind = off ? lastLit : value;
   const index = shownKind === null ? -1 : LIT_MODE_ORDER.indexOf(shownKind);
   const options = LIT_MODE_ORDER.map((kind): SegmentedOption<LightingModeKind> => {
@@ -120,7 +123,7 @@ export function ModeStrip({
     };
   });
 
-  // Off turns the lights off; pressed while off, it brings back the mode the grey mark sits on.
+  // Off turns the lights off; pressed while off, it brings back the last lit mode.
   const powerTarget = off ? lastLit : LIGHTING_MODE_KIND.OFF;
   const powerLabel = off
     ? t("lights:power.turnOn", { mode: t(modeKind(lastLit).labelKey) })
@@ -153,7 +156,7 @@ export function ModeStrip({
         className={styles.track}
         style={{ "--n": LIT_MODE_ORDER.length, "--i": Math.max(index, 0) } as CSSProperties}
       >
-        <span className={styles.mark} aria-hidden data-none={index < 0 || undefined} />
+        <span key={mark.lit} className={styles.mark} aria-hidden data-none={off || index < 0 || undefined} data-lands={mark.lit > 0 || undefined} />
         <Segmented
           options={options}
           value={off ? null : value}

@@ -157,7 +157,7 @@ export function LightsPage({
               linkNote={linkNote}
               onModeChange={changeStage}
               lastLit={lastLit}
-              // Kind only: Rust brings back that mode's saved settings, the ones the dimmed stage shows.
+              // Kind only: Rust brings back that mode's saved settings.
               onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
               onAddLight={availability === "none" ? (missingArea === null ? onAddOutput : onOpenHue) : undefined}
               missingArea={missingArea}

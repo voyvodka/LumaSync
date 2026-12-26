@@ -25,11 +25,25 @@ describe("ModeStrip", () => {
     view.rerender(<ModeStrip variant="full" value={LIGHTING_MODE_KIND.OFF} lastLit="effect" onSelect={onSelect} />);
     const power = screen.getByRole("switch");
     expect(power).toHaveAttribute("aria-checked", "false");
-    // Off checks no mode; the grey mark rests on the one the button brings back.
+    // Nothing runs, so nothing is marked: a frame round the mode to come read as one that ran.
+    expect(view.container.querySelector("[data-none]")).not.toBeNull();
     expect(screen.getAllByRole("radio").every((r) => r.getAttribute("aria-checked") === "false")).toBe(true);
     expect(view.container.querySelector("[data-off]")).not.toBeNull();
     await userEvent.click(power);
     expect(onSelect).toHaveBeenLastCalledWith(LIGHTING_MODE_KIND.EFFECT);
+  });
+
+  // Kept, the mark slid to the mode chosen from the one before the lights went off.
+  it("marks the mode chosen with a new mark when the lights come on", () => {
+    const strip = (value: "off" | "solid" | "effect") => <ModeStrip variant="full" value={value} lastLit="effect" onSelect={() => {}} />;
+    const view = render(strip("effect"));
+    const mark = () => view.container.querySelector("[aria-hidden]:empty");
+    const first = mark();
+    view.rerender(strip("off"));
+    expect(mark()).toBe(first);
+    view.rerender(strip("solid"));
+    expect(mark()).not.toBe(first);
+    expect(mark()).not.toHaveAttribute("data-none");
   });
 
   it("locks the power button only when what it would do is locked", () => {

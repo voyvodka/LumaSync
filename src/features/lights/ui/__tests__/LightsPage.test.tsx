@@ -647,15 +647,14 @@ describe("LightsPage — output availability gate", () => {
 
   // What is missing, and the way to fix it, is said by the shell notice queue
   // (buildShellNotices); a second copy here said it twice in full mode.
-  it("keeps the last lit stage while off, out of reach, and turns that mode back on by kind", async () => {
+  it("shows no settings and marks no mode while off, and turns the last lit mode back on by kind", async () => {
     const onModeChange = vi.fn<(next: LightingModeConfig) => void>();
     await renderWithOutputs({ onModeChange, localOutputConnected: true });
 
-    const dormant = screen.getByTestId("off-stage");
-    expect(dormant.querySelector("[inert]")).not.toBeNull();
-    expect(screen.getByTestId("ambilight-stage")).toBeInTheDocument();
+    expect(screen.queryByTestId("ambilight-stage")).toBeNull();
+    expect(document.querySelector("[data-off] [data-none]")).not.toBeNull();
     await userEvent.click(screen.getByTestId("stage-turn-on"));
-    // Kind alone: Rust brings back the settings the dimmed stage shows.
+    // Kind alone: Rust brings back the settings it had.
     expect(onModeChange).toHaveBeenCalledWith({ kind: "ambilight" });
   });
 
