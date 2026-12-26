@@ -42,7 +42,11 @@ export function LampGrid({ picked, said, onPick }: { picked: LampFamily | null; 
           if (event.key === "ArrowDown") {
             event.preventDefault();
             gridRef.current?.querySelector<HTMLElement>('button[tabindex="0"]')?.focus();
-          } else if (event.key === "Enter" && !hasAuto && looks[0]) onPick(looks[0]);
+          } else if (event.key === "Enter" && !hasAuto && looks[0]) {
+            // Picking hands focus to the button that opened this, which the same press would open again.
+            event.preventDefault();
+            onPick(looks[0]);
+          }
         }}
       />
       <div ref={gridRef} className={styles.grid} data-testid="lamp-grid">

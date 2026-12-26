@@ -77,16 +77,22 @@ const plain = (text: string) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/ı/g, "i");
+    .replace(/ı/g, "i")
+    .replace(/’/g, "'");
 
 /** The looks that `query` finds among `looks`, by the look's own name or by a model drawn as it, each with the models
- *  it was found by. Every one where nothing is asked. */
+ *  it was found by. The nearest first: "go" is a Hue Go, and begins every Govee. Every one where nothing is asked. */
 export function findLooks(query: string, looks: readonly LampFamily[], nameOf: (look: LampFamily) => string): { look: LampFamily; models: LampModel[] }[] {
   const words = plain(query).split(/\s+/).filter(Boolean);
   const has = (text: string) => words.every((word) => plain(text).includes(word));
   if (words.length === 0) return looks.map((look) => ({ look, models: [] }));
-  return looks.flatMap((look) => {
+  const names = (text: string) => words.every((word) => plain(text).split(/\s+/).includes(word));
+  const found = looks.flatMap((look) => {
     const models = LAMP_MODELS.filter((model) => model.look === look && has(`${model.brand} ${model.name}`));
-    return models.length > 0 || has(nameOf(look)) ? [{ look, models }] : [];
+    if (models.length === 0 && !has(nameOf(look))) return [];
+    const isWhole = plain(nameOf(look)) === words.join(" ");
+    const far = isWhole ? 0 : names(nameOf(look)) ? 1 : models.some(({ brand, name }) => names(`${brand} ${name}`)) ? 2 : 3;
+    return [{ look, models, far }];
   });
+  return found.sort((a, b) => a.far - b.far).map(({ look, models }) => ({ look, models }));
 }

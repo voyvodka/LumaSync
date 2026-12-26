@@ -100,6 +100,15 @@ describe("the looks in a room", () => {
   it("leave a rope to its zones where those say how it runs", () => {
     expect(litOf(build(roomOf(...lamp("neonRope", [[-0.3, 0.98, 0], [0, 0.98, 0], [0.3, 0.98, 0]]))))).toEqual([]);
     expect(litOf(build(roomOf(...lamp("neonRope", [[0, 0.98, 0], [0, 0.98, 0]]))))).toHaveLength(1);
+    expect(litOf(build(roomOf(...lamp("neonRope", [[0, 0.98, -0.6], [0, 0.98, 0], [0, 0.98, 0.5]])))), "straight up").toEqual([]);
+    expect(litOf(build(roomOf(...lamp("neonRope", [[0, 0.98, 0], [0.3, 0.98, 0], [0, 0.98, 0]])))), "a ring").toEqual([]);
+  });
+
+  it("shine by all their channels where they have more of them than parts", () => {
+    const room = build(roomOf(...lamp("ceilingPanel", [[-0.1, 0, 1], [0, 0, 1], [0.1, 0, 1]])));
+    room.setMood(null, { level: 1, ambient: 1, strip: 1, daylight: 0.5 }, [0xff0000, 0x00ff00, 0x0000ff]);
+    const tone = litOf(room)[0]!.geometry.getAttribute("color");
+    expect(Math.min(tone.getX(0), tone.getY(0), tone.getZ(0))).toBeGreaterThan(0.05);
   });
 
   it("are the nearest fixture there is while their chunk is not to be had, and nothing without light from above", () => {

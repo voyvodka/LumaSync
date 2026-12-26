@@ -75,6 +75,7 @@ const DONE: Row[] = [
   ["a Hue lamp", LIVING, [{ do: "lamp", light: LAMP, looks: "table_lamp", at: [1, 1], height: 0.8 }], { [LAMP]: { looks: "table_lamp", at: [1, 1], height: 0.8, turn: undefined } }],
   ["a Hue lamp that shines one way", LIVING, [{ do: "lamp", light: LAMP, looks: "play_bar", at: [1, 1], height: 0.8, turn: 90 }], { [LAMP]: { looks: "play_bar", turn: 90 } }],
   ["a Hue lamp by the id it has in the room", LIVING, [{ do: "lamp", id: LAMP, looks: "ceiling", at: [2, 2], height: 1 }], { [LAMP]: { looks: "ceiling", height: 2.6 } }],
+  ["a square panel, which hangs under the ceiling too", LIVING, [{ do: "lamp", id: LAMP, looks: "ceiling_panel", at: [2, 2], height: 1 }], { [LAMP]: { looks: "ceiling_panel", height: 2.6 } }],
   ["a lamp of a room that was never open", STUDY, [{ do: "lamp", light: LAMP, looks: "go", at: [1, 3], height: 0.7 }], { [LAMP]: { looks: "go", at: [1, 3], height: 0.7 } }],
   ["a light of the house", STUDY, [{ do: "lamp", looks: "pendant", at: [1.5, 2.2], height: 1.9 }], { $0: { looks: "pendant", at: [1.5, 2.2], height: 1.9, light: undefined } }],
   ["a light of the house that is there", LIVING, [{ do: "lamp", id: "l-ceiling", looks: "pendant", at: [1, 1], height: 1.8 }], { "l-ceiling": { looks: "pendant", at: [1, 1], height: 1.8 } }],

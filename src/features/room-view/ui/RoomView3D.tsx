@@ -1774,22 +1774,23 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     const layPlans = () => (above && calm ? floorPlans.show(plansNow.plans, plansNow.faded) : floorPlans.show([], false));
     // Out of the scene before it is disposed: a held card's buffers outlive the room it floats in.
     let detachDrop = () => {};
-    const settleLater = (ms = SETTLE_MS) => {
+    const unsettle = () => {
       if (settle !== null) clearTimeout(settle);
+      settle = null;
+    };
+    const settleLater = (ms = SETTLE_MS) => {
+      unsettle();
       settle = setTimeout(() => {
         settle = null;
         buildShown(true);
       }, ms);
     };
-    closeHooks.push(() => {
-      if (settle !== null) clearTimeout(settle);
-    });
+    closeHooks.push(unsettle);
     // Before a carry lifts from the scene: lifting a slid piece again would copy its emptied spans.
     const settleNow = () => {
       if (room) makeOn(() => true);
       if (settle === null) return;
-      clearTimeout(settle);
-      settle = null;
+      unsettle();
       buildShown();
     };
     // Off `show`'s own guard, so a failed deferred build is reported as an immediate one is.
@@ -1829,7 +1830,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (morphing) morphNext = true;
       const missing = [...(accents === undefined && needsAccents(config) ? [accentChunk] : []), ...(looks === undefined && needsLooks(config, by.lampFamilies) ? [lookChunk] : [])];
       if (missing.length > 0) {
-        // The room before stays up meanwhile, and a first one waits, so nothing pops into it.
+        // The room before stays up meanwhile, and a first one waits, so nothing pops into it. A build that waited
+        // would put the room up without them, and what comes then would find nothing to change.
+        unsettle();
         void Promise.all(missing.map((chunk) => chunk.fetch())).then(() => {
           if (!closed && (shownConfig !== builtConfig || !builtBy || !shownBy || !sameDrawn(shownBy, builtBy))) buildShown();
         });
@@ -1885,8 +1888,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       put(config, by, buildRoomScene(config, optionsOf(by)));
     };
     const put = (config: RoomMapConfig, by: DrawnBy, next: RoomScene) => {
-      if (settle !== null) clearTimeout(settle);
-      settle = null;
+      unsettle();
       const waiting = slid.take();
       endMorph();
       const was = builtConfig;

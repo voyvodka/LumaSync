@@ -42,7 +42,7 @@ describe("LampGrid", () => {
     type("glide wall");
     expect(tiles()).toHaveLength(1);
     expect(tiles()[0]).toHaveTextContent("Govee Glide Wall Light H6062");
-    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(fireEvent.keyDown(search(), { key: "Enter" }), "the press reaches nothing else").toBe(false);
     expect(onPick).toHaveBeenLastCalledWith("lightLines");
   });
 

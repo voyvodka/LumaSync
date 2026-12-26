@@ -79,7 +79,7 @@ export function lookRoom(tools: LookTools): LookRoom {
     stand(kind, point, { spots, stops: said, surface, ceiling, wall, facing, colourOf, outside }) {
       const [first, last] = [spots[0]!, spots[spots.length - 1]!];
       const [dx, dy, dz] = [last.x - first.x, last.y - first.y, last.z - first.z];
-      if (kind === "neonRope" && Math.hypot(dx, dz) > LAID_M) return null;
+      if (kind === "neonRope" && spots.some((spot) => Math.hypot(spot.x - first.x, spot.y - first.y, spot.z - first.z) > LAID_M)) return null;
       // Drawn from left to right as one faces its wall, or up.
       const isTurned = kind === "glowColumn" || kind === "wallWasher" ? dy < 0 : dx * Math.cos(facing) + dz * Math.sin(facing) < -1e-6;
       const stops = isTurned ? [...said].reverse() : said;
@@ -96,9 +96,10 @@ export function lookRoom(tools: LookTools): LookRoom {
       }
       if (drawn.onWall && wall <= ON_WALL_M) top = Math.max(top, box.max.y + CLEAR);
       const n = drawn.zones.length;
-      const stopOf = (zone: number) => stops[Math.floor((zone * stops.length) / n)]!;
+      // More channels than zones: each zone shines by all of its share, not by the first of them.
       const by = (from: number, to: number) => {
-        const own = [...new Set(Array.from({ length: Math.ceil(to) - Math.floor(from) }, (_, i) => stopOf(Math.floor(from) + i)))];
+        const [a, b] = [Math.floor(from), Math.ceil(to)].map((zone) => Math.floor((zone * stops.length) / n)) as [number, number];
+        const own = stops.slice(a, Math.max(b, a + 1));
         return { color: colourOf(own[0]!), stops: own };
       };
       const own = { at: point, radii: [0.04, 0.04, 0.04] as Lamp["radii"], shape: "own" as const, outside };

@@ -23,6 +23,15 @@ describe("findLooks", () => {
     expect(find("hortum")).toEqual(["neonRope"]);
   });
 
+  it("puts the lamp that is called so before the many whose maker's name begins like it", () => {
+    const named = (query: string) => findLooks(query, FIXTURE_ORDER, (look) => (look === "go" ? "Hue Go" : look))[0]!.look;
+    expect([named("go"), named("hue go")]).toEqual(["go", "go"]);
+  });
+
+  it("takes a straight apostrophe for the curly one of a name", () => {
+    expect(findLooks("lampe d'angle", ["signe"], () => "Lampe d’angle")).toHaveLength(1);
+  });
+
   it("finds nothing for a lamp it does not know", () => {
     expect(find("zzz")).toEqual([]);
   });
