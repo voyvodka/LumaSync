@@ -20,7 +20,7 @@ use super::live::{retune_ambilight_live, AmbilightLiveSettings, ColorCorrectionL
 use super::runtime::LightingRuntimeOwner;
 use super::snapshot::SnapshotSink;
 use super::strip_set::strip_to_drive;
-use super::usb_output::{SolidHold, SolidUsbOutput, UsbOutputPlan};
+use super::usb_output::{send_all, ActiveStrip, SolidHold, SolidUsbOutput};
 use super::{
     AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, LightingRuntimeState,
     SolidColorPayload,
@@ -28,7 +28,7 @@ use super::{
 use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::hue_intensity::LightingSmoothingPreset;
-use crate::commands::led_output::ColorCorrectionConfig;
+use crate::commands::led_output::{ColorCorrectionConfig, Late};
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 
@@ -175,7 +175,8 @@ pub(crate) enum Accepting {
         live: Arc<AmbilightLiveSettings>,
     },
     Solid {
-        usb: Option<SolidUsbOutput>,
+        /// Every strip the mode writes, its own first.
+        usb: Vec<SolidUsbOutput>,
         hue: Option<Arc<HueOutputLive>>,
         correction: Arc<ColorCorrectionLive>,
         /// The colour it was started with, for a correction that comes before any was stored.
@@ -230,9 +231,13 @@ impl Accepting {
                 }
                 let payload = tuning.solid.as_ref().unwrap_or(running);
                 let (_, correction) = live.snapshot();
-                if let Some(usb) = usb {
-                    if let Err(reason) = usb.send(payload, &correction) {
-                        warn!("[retune] solid USB send failed — {reason}");
+                for failure in send_all(usb, payload, &correction)
+                    .into_iter()
+                    .filter_map(Result::err)
+                {
+                    // Said once of a strip that hangs, not on every step of a drag.
+                    if failure.late != Late::Still {
+                        warn!("[retune] solid USB send failed — {}", failure.reason);
                     }
                 }
                 if let Some(live) = hue {
@@ -850,10 +855,13 @@ pub(crate) fn accepting_for_running<R: Runtime>(
             // The strip the running Solid wrote, which is the mode's strip of its set rather than
             // the earliest connected; the registry's answer only when it recorded none.
             let plan = owner.strips.mode_plan().cloned().or(driven);
+            let own = plan.map(|plan| ActiveStrip::of_mode(plan, &owner.active_mode));
+            let strips = own.iter().chain(owner.strips.running_beside());
             Some(Accepting::Solid {
-                usb: plan
+                usb: strips
                     .filter(|_| needs_usb)
-                    .map(|plan| solid_output_for(&owner, plan)),
+                    .map(|strip| solid_output_for(&owner, strip))
+                    .collect(),
                 hue: targets.iter().any(|t| t == "hue").then_some(hue_output),
                 correction: Arc::clone(&owner.correction),
                 running: owner.active_mode.solid.clone().unwrap_or(DEFAULT_SOLID),
@@ -862,14 +870,17 @@ pub(crate) fn accepting_for_running<R: Runtime>(
     }
 }
 
-/// The running Solid mode's strip output, carrying the hold its colour is resent by, so a retune
+/// The output of a strip the running Solid writes, carrying the hold its colour is resent by, so a retune
 /// repaints the strip and the hold's next resend is the new colour rather than the old one.
 pub(super) fn solid_output_for(
     owner: &LightingRuntimeOwner,
-    plan: UsbOutputPlan,
+    strip: &ActiveStrip,
 ) -> SolidUsbOutput {
-    SolidUsbOutput::for_mode(&owner.output_bridge, plan, &owner.active_mode)
-        .with_hold(owner.solid_hold.as_ref().map(SolidHold::handle))
+    let hold = owner
+        .solid_holds
+        .iter()
+        .find(|hold| hold.is_on(&strip.plan));
+    SolidUsbOutput::for_strip(&owner.output_bridge, strip).with_hold(hold.map(SolidHold::handle))
 }
 
 /// Apply a brightness or colour change to the running mode without a

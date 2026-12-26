@@ -87,7 +87,8 @@ function Harness({
         setSelectedId("furniture-sofa");
       },
       onAddPieces: vi.fn<RoomDockProps["add"]["onAddPieces"]>(),
-      onAddWallItem: vi.fn<RoomDockProps["add"]["onAddWallItem"]>(),
+      onAddMonitor: vi.fn<RoomDockProps["add"]["onAddMonitor"]>(),
+    onAddWallItem: vi.fn<RoomDockProps["add"]["onAddWallItem"]>(),
       onAddTv: vi.fn<() => void>(),
       onAddScreen: vi.fn<RoomDockProps["add"]["onAddScreen"]>(),
       onSelectTv: vi.fn<() => void>(),

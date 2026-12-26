@@ -20,6 +20,7 @@ import { scopeHueChannels } from "./hueChannelScope";
 import { cutsOf, overlaps } from "./insideWalls";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId, parseObjectId, pictureObjectId, usbStripObjectId } from "./objectId";
+import { wallHeld } from "./pieceGeometry";
 import { boxAround, type Box, legBoxes, moved, type Shift } from "./roomGroups";
 import { woundAt } from "./stripWrap";
 import { findWallItem } from "./wallItems";
@@ -35,7 +36,7 @@ const LAMP_M = 0.1;
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 const isRug = (item: FurniturePlacement) => resolveFurnitureType(item.type) === "rug";
-const piecesOf = (items: readonly FurniturePlacement[]) => items.flatMap(coveredPieces).map(boxAround);
+const piecesOf = (items: readonly FurniturePlacement[]) => items.flatMap((item) => coveredPieces(wallHeld(item))).map(boxAround);
 const grown = ({ x0, x1, y0, y1 }: Box, by: number): Box => ({ x0: x0 - by, x1: x1 + by, y0: y0 - by, y1: y1 + by });
 
 /** The steps to look at, nearest first: those that put the copies beside the originals, then those that put them in

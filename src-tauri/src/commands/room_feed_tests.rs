@@ -1,7 +1,6 @@
 //! What the room is told of a run, over the real transaction, and every way its feed ends.
 
 use std::sync::atomic::AtomicUsize;
-use std::time::Instant;
 
 use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
@@ -19,6 +18,7 @@ use crate::commands::lighting_mode::{
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::window_visibility;
+use crate::test_wait::wait_until;
 
 const SECOND: &str = "COM-B";
 /// Of `calibration_for_tests`.
@@ -49,14 +49,6 @@ impl Page {
 
 fn revision(frame: &[u8]) -> u32 {
     u32::from_le_bytes(frame[4..8].try_into().unwrap())
-}
-
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
 }
 
 fn strip(id: &str, port: &str) -> Value {
@@ -113,25 +105,12 @@ fn red(r: u8) -> SolidColorPayload {
     }
 }
 
-/// What the command does, without a window.
 fn look(rig: &Rig, page: &Page) -> u32 {
-    let app = rig.handle();
-    let relayout = {
-        let app = app.clone();
-        Arc::new(move || {
-            let app = app.clone();
-            tauri::async_runtime::spawn_blocking(move || refresh(&app));
-        })
-    };
-    let subscription = rig.state().room.subscribe(page.channel(), false, relayout);
-    refresh(&app);
-    subscription
+    look_for_tests(&rig.handle(), page.channel())
 }
 
 fn layout(rig: &Rig) -> RoomLightsLayout {
-    let state = rig.state();
-    let inner = state.room.lock();
-    inner.layout.as_ref().expect("somebody looks").1.clone()
+    layout_for_tests(&rig.handle()).expect("somebody looks")
 }
 
 fn named(rig: &Rig) -> Vec<(Option<String>, usize)> {
@@ -143,8 +122,8 @@ fn light(id: &str) -> (Option<String>, usize) {
     (Some(id.to_string()), LEDS)
 }
 
-/// Every strip by its id in the order its colours come; a mode that lights the first alone names it
-/// alone. An Off tells of none: that came ahead of the mode, and the strips were dark at once.
+/// Every strip by its id in the order its colours come, whatever the mode. An Off tells of none: that
+/// came ahead of the mode, and the strips were dark at once.
 #[test]
 fn the_layout_names_the_strips_the_run_drives() {
     let rig = two_strips();
@@ -161,7 +140,7 @@ fn the_layout_names_the_strips_the_run_drives() {
     });
 
     choose(&rig, mode(LightingModeKind::Effect));
-    assert_eq!(named(&rig), [light("desk")]);
+    assert_eq!(named(&rig), [light("desk"), light("shelf")]);
 
     choose(
         &rig,
@@ -170,7 +149,7 @@ fn the_layout_names_the_strips_the_run_drives() {
             ..mode(LightingModeKind::Solid)
         },
     );
-    assert_eq!(named(&rig), [light("desk")]);
+    assert_eq!(named(&rig), [light("desk"), light("shelf")]);
 
     let told = layout(&rig);
     choose(&rig, mode(LightingModeKind::Off));
@@ -196,7 +175,7 @@ fn a_solid_colour_and_its_drag_reach_the_room() {
             solid: Some(red(r)),
             ..mode(LightingModeKind::Solid)
         })
-        .repeat(LEDS)
+        .repeat(2 * LEDS)
     };
     let last = || page.last().expect("a frame")[16..].to_vec();
     assert_eq!(last(), shown(200));

@@ -5,7 +5,7 @@ import { type FurniturePlacement, type HueChannelPlacement, resolveRoomFootprint
 
 import { hueChannelZRange, hueToPlanMetres, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
 import { boxInside, INTO_WALL_M, runInside, shiftAllInside, stepInside, wallsOf } from "./insideWalls";
-import type { PieceBox } from "./pieceGeometry";
+import { type PieceBox, wallHeld } from "./pieceGeometry";
 import { boxAround, legBoxes, moved, pointBox, shared, type Box, type Shift } from "./roomGroups";
 
 export type Walls = Pick<RoomMapConfig, "dimensions" | "footprint">;
@@ -17,7 +17,7 @@ function stopped(boxes: readonly Box[], by: Shift, corners: readonly RoomCorner[
   return corners.length <= 4 ? by : stepInside(by, boxes, corners);
 }
 
-const boxesOf = (piece: FurniturePlacement | TvAnchorPlacement): Box[] => ("type" in piece ? coveredPieces(piece) : [piece]).map(boxAround);
+const boxesOf = (piece: FurniturePlacement | TvAnchorPlacement): Box[] => ("type" in piece ? coveredPieces(wallHeld(piece)) : [piece]).map(boxAround);
 
 /** `to`, or where the piece going there from `from` meets an inner wall. The room's outer walls are the caller's. */
 export function pieceStopped<T extends FurniturePlacement | TvAnchorPlacement>(from: T, to: T, room: Walls): T {

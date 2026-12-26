@@ -83,23 +83,7 @@ vi.mock("../features/shell/windowLifecycle", () => ({
   resizeToMode: (...args: unknown[]) => resizeToModeMock(...args),
 }));
 
-vi.mock("../features/device/useDeviceConnection", () => ({
-  useDeviceConnection: () => ({
-    isConnected: false,
-    connectedPort: null,
-    ports: [],
-  }),
-}));
-
-vi.mock("../features/device/useWledSink", () => ({
-  useActiveWledSink: () => ({
-    activeWledIp: null,
-    savedSink: null,
-    restore: null,
-    ready: true,
-    markConnected: async () => undefined,
-  }),
-}));
+vi.mock("../features/device/useSerialPorts", () => ({ useSerialPorts: () => ({ ports: [] }) }));
 
 const AREA_ID = "c8a76249-6d93-4408-aba4-ec8df20d0d28";
 const BRIDGE = { id: "bridge-1", ip: "192.168.1.180", name: "Hue Bridge" };

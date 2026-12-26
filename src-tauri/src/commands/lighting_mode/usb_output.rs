@@ -11,8 +11,8 @@ use super::strip_set::StripSpec;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{
-    encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, LedColorOrder, LedOutputBridge,
-    LedOutputError, SerialSink, StripWire,
+    encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, Late, LedColorOrder,
+    LedOutputBridge, LedOutputError, NotSent, PortPacket, SerialSink, StripWire,
 };
 use crate::commands::led_sink::LedSink;
 pub(super) use crate::commands::local_outputs::UsbOutputPlan;
@@ -159,14 +159,6 @@ impl SolidUsbOutput {
         self
     }
 
-    pub(super) fn for_mode(
-        bridge: &LedOutputBridge,
-        plan: UsbOutputPlan,
-        mode: &LightingModeConfig,
-    ) -> Self {
-        Self::for_strip(bridge, &ActiveStrip::of_mode(plan, mode))
-    }
-
     /// The output for a strip a run drove, from its own record rather than the mode's.
     pub(super) fn for_strip(bridge: &LedOutputBridge, strip: &ActiveStrip) -> Self {
         Self {
@@ -179,19 +171,11 @@ impl SolidUsbOutput {
         }
     }
 
-    /// Every LED black, encoded the way this strip reads a frame. Black at full
-    /// brightness rather than a zero brightness byte: a firmware may treat
-    /// brightness 0 as "unchanged", never a black pixel as anything but off.
+    /// `send_all` of black on this strip alone.
+    #[cfg(test)]
     pub(super) fn blank(&self) -> Result<(), String> {
-        let black = SolidColorPayload {
-            r: 0,
-            g: 0,
-            b: 0,
-            brightness: 1.0,
-            kelvin: None,
-        };
-        // Black stays black whatever the correction.
-        self.send(&black, &ColorCorrectionConfig::default())
+        let sent = blank_all(std::slice::from_ref(self)).pop();
+        sent.unwrap_or(Ok(())).map_err(|failure| failure.reason)
     }
 
     fn frame(&self, payload: &SolidColorPayload) -> Vec<[u8; 3]> {
@@ -211,50 +195,148 @@ impl SolidUsbOutput {
         )
     }
 
+    #[cfg(test)]
     pub(super) fn send(
         &self,
         payload: &SolidColorPayload,
         correction: &ColorCorrectionConfig,
     ) -> Result<(), String> {
-        // Published before this write: the hold sends under the same lock, so a
-        // resend can never land after it carrying the old colour.
-        if let Some(hold) = &self.hold {
-            hold.publish(payload, correction);
-        }
-        // WLED has no on-wire brightness field, so `CorrectedWledSink`
-        // scales it into the RGB values host-side; the serial path
-        // keeps encoding brightness into the packet header as before.
-        match &self.plan {
-            UsbOutputPlan::Serial(port_name) => {
-                self.bridge.set_speed(port_name, self.wire.baud);
-                let packet = self.packet(payload, correction);
-                // A cached session can be dead after an unplug and replug: its write fails and the
-                // sender drops it, so one more try opens the port afresh. Once, and only for this
-                // one-shot write — retrying the worker's per-frame sends would turn an unplug
-                // into a loop of DTR resets.
-                match self.bridge.send_packet_to_port_and_wait(port_name, &packet) {
-                    Err(error) if is_dead_session(&error) => {
-                        log::warn!(
-                            "[solid] write on {port_name} failed ({}); reopening once",
-                            error.as_reason()
-                        );
-                        self.bridge.send_packet_to_port_and_wait(port_name, &packet)
-                    }
-                    other => other,
-                }
-                .map_err(|error| error.as_reason())
-            }
-            UsbOutputPlan::Wled(cfg) => {
-                let mut sink = CorrectedWledSink::new(cfg.build(), correction.clone());
-                sink.set_brightness(payload.brightness);
-                let result = sink
-                    .start()
-                    .and_then(|_| sink.send_frame(&self.frame(payload)));
-                let _ = sink.stop();
-                result
-            }
+        let sent = send_all(std::slice::from_ref(self), payload, correction).pop();
+        sent.unwrap_or(Ok(())).map_err(|failure| failure.reason)
+    }
+
+    /// One datagram, which waits for nobody. WLED has no on-wire brightness field, so `CorrectedWledSink`
+    /// scales it into the RGB values host-side.
+    fn send_to_wled(
+        &self,
+        config: &WledSinkConfig,
+        payload: &SolidColorPayload,
+        correction: &ColorCorrectionConfig,
+    ) -> Result<(), StripNotSent> {
+        let mut sink = CorrectedWledSink::new(config.build(), correction.clone());
+        sink.set_brightness(payload.brightness);
+        let result = sink
+            .start()
+            .and_then(|_| sink.send_frame(&self.frame(payload)));
+        let _ = sink.stop();
+        result.map_err(|reason| StripNotSent {
+            reason,
+            late: Late::No,
+        })
+    }
+}
+
+/// Why a strip did not take a picture.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct StripNotSent {
+    pub(super) reason: String,
+    pub(super) late: Late,
+}
+
+impl From<NotSent> for StripNotSent {
+    fn from(failure: NotSent) -> Self {
+        Self {
+            reason: failure.error.as_reason(),
+            late: failure.late,
         }
     }
+}
+
+/// One colour on every strip at once, for a start, a retune and an Off alike: a strip that is slow or hangs
+/// holds back no other. Waits until each has it, and answers for each in the order given.
+/// docs/architecture/device-output.md, "One send to several strips".
+pub(super) fn send_all(
+    outputs: &[SolidUsbOutput],
+    payload: &SolidColorPayload,
+    correction: &ColorCorrectionConfig,
+) -> Vec<Result<(), StripNotSent>> {
+    let mut sent: Vec<Result<(), StripNotSent>> = Vec::with_capacity(outputs.len());
+    let mut cables = Vec::new();
+    for (at, output) in outputs.iter().enumerate() {
+        // Published before the write: the hold sends under the same lock, so a resend can never land after
+        // it carrying the old colour.
+        if let Some(hold) = &output.hold {
+            hold.publish(payload, correction);
+        }
+        sent.push(match &output.plan {
+            UsbOutputPlan::Wled(config) => output.send_to_wled(config, payload, correction),
+            UsbOutputPlan::Serial(port) => {
+                output.bridge.set_speed(port, output.wire.baud);
+                let packet = output.packet(payload, correction);
+                let port = port.clone();
+                cables.push((at, PortPacket { port, packet }));
+                Ok(())
+            }
+        });
+    }
+    let Some(bridge) = cables.first().map(|(at, _)| &outputs[*at].bridge) else {
+        return sent;
+    };
+    let answers = |cables: &[(usize, PortPacket)]| {
+        let packets: Vec<PortPacket> = cables.iter().map(|(_, packet)| packet.clone()).collect();
+        bridge.send_all_and_wait(&packets)
+    };
+    let mut again = Vec::new();
+    for (cable, answer) in cables.iter().zip(answers(&cables)) {
+        // A cached session can be dead after an unplug and replug: its write fails and the sender drops it,
+        // so one more try opens the port afresh. Once, and only for this one-shot write: retrying the
+        // worker's per-frame sends would turn an unplug into a loop of DTR resets. One that is only late
+        // may still go out, and is not sent twice.
+        if let Err(failure) = &answer {
+            if !failure.is_late() && is_dead_session(&failure.error) {
+                log::warn!(
+                    "[solid] write on {} failed ({}); reopening once",
+                    cable.1.port,
+                    failure.error.as_reason()
+                );
+                again.push(cable.clone());
+            }
+        }
+        sent[cable.0] = answer.map_err(StripNotSent::from);
+    }
+    if !again.is_empty() {
+        for (cable, answer) in again.iter().zip(answers(&again)) {
+            sent[cable.0] = answer.map_err(StripNotSent::from);
+        }
+    }
+    sent
+}
+
+/// Opens the ports of a run that are not open, beside each other and with one wait for all. For a worker,
+/// whose first frame is written under the runtime lock: a driver that hangs there would keep every other
+/// mode, and an Off, out. An answer for each strip, in the order given.
+pub(super) fn open_all(
+    bridge: &LedOutputBridge,
+    strips: &[ActiveStrip],
+) -> Vec<Result<(), StripNotSent>> {
+    let (mut places, mut ports) = (Vec::new(), Vec::new());
+    for (at, strip) in strips.iter().enumerate() {
+        if let UsbOutputPlan::Serial(port) = &strip.plan {
+            bridge.set_speed(port, strip.wire.baud);
+            places.push(at);
+            ports.push(port.as_str());
+        }
+    }
+    let mut opened = vec![Ok(()); strips.len()];
+    for (at, answer) in places.into_iter().zip(bridge.open_all(&ports)) {
+        opened[at] = answer.map_err(StripNotSent::from);
+    }
+    opened
+}
+
+/// Every LED of every strip black, encoded the way each reads a frame. Black at full brightness rather than
+/// a zero brightness byte: a firmware may treat brightness 0 as "unchanged", never a black pixel as
+/// anything but off.
+pub(super) fn blank_all(outputs: &[SolidUsbOutput]) -> Vec<Result<(), StripNotSent>> {
+    let black = SolidColorPayload {
+        r: 0,
+        g: 0,
+        b: 0,
+        brightness: 1.0,
+        kelvin: None,
+    };
+    // Black stays black whatever the correction.
+    send_all(outputs, &black, &ColorCorrectionConfig::default())
 }
 
 /// The port was open and what was written to it failed.
@@ -286,6 +368,9 @@ struct HoldState {
     payload: SolidColorPayload,
     correction: ColorCorrectionConfig,
     stopped: bool,
+    /// The thread is in an open, which can take as long as the driver likes. It sends nothing before it
+    /// has looked at `stopped` again.
+    opening: bool,
     #[cfg(test)]
     repeats: std::cell::Cell<usize>,
 }
@@ -305,11 +390,21 @@ impl SolidHoldHandle {
     }
 }
 
+/// What came of a turn to send again.
+enum Resent {
+    Sent,
+    /// No port is open for it, and none is opened.
+    NotOpen,
+    /// The port is to be opened, and it is sent then.
+    AfterOpening,
+}
+
 /// Keeps a Solid colour lit by resending it before the strip gives up on it.
 /// Dropping it stops and joins the thread, so no resend lands
 /// after what the next mode writes — Off's black frame above all, which a late
 /// resend would light again (an off WLED device still shows realtime frames).
 pub(crate) struct SolidHold {
+    plan: UsbOutputPlan,
     cell: HoldCell,
     thread: Option<JoinHandle<()>>,
 }
@@ -330,32 +425,55 @@ impl SolidHold {
         payload: &SolidColorPayload,
         interval: Duration,
     ) -> Result<Self, String> {
-        match &output.plan {
+        let output_plan = &output.plan;
+        match output_plan {
             UsbOutputPlan::Wled(cfg) => {
                 Self::start_every(cfg, corrections, output.led_count, payload, interval)
             }
             UsbOutputPlan::Serial(port_name) => {
                 let (output, port_name) = (output.clone(), port_name.clone());
+                let (bridge, port) = (output.bridge.clone(), port_name.clone());
                 let mut opened_at = None;
-                Self::repeating(corrections, payload, interval, move |held| {
+                let mut opened = false;
+                let resend = move |held: &HoldState| {
                     let packet = output.packet(&held.payload, &held.correction);
+                    if std::mem::take(&mut opened) {
+                        let sent = output.bridge.send_packet_to_port(&port_name, &packet);
+                        return sent
+                            .map(|()| Resent::Sent)
+                            .map_err(|error| error.as_reason());
+                    }
                     match output.bridge.repeat_packet(&port_name, &packet) {
+                        Ok(true) => Ok(Resent::Sent),
+                        Ok(false) => Ok(Resent::NotOpen),
                         // An unplugged port is refused by the sender.
                         Err(error)
                             if is_dead_session(&error)
                                 && may_open_again(opened_at, Instant::now()) =>
                         {
                             opened_at = Some(Instant::now());
+                            opened = true;
                             log::warn!(
                                 "[solid-hold] write on {port_name} failed ({}); reopening once",
                                 error.as_reason()
                             );
-                            let sent = output.bridge.send_packet_to_port(&port_name, &packet);
-                            sent.map(|()| true).map_err(|error| error.as_reason())
+                            Ok(Resent::AfterOpening)
                         }
-                        other => other.map_err(|error| error.as_reason()),
+                        Err(error) => Err(error.as_reason()),
                     }
-                })
+                };
+                let open = move || {
+                    // The send after it says why it is not open.
+                    let _ = bridge.open(&port);
+                };
+                Self::repeating(
+                    output_plan.clone(),
+                    corrections,
+                    payload,
+                    interval,
+                    resend,
+                    open,
+                )
             }
         }
     }
@@ -371,7 +489,7 @@ impl SolidHold {
         sink.start()?;
         let mut frame = vec![[0u8; 3]; led_count];
         let mut corrected = corrections.clone();
-        Self::repeating(corrections, payload, interval, move |held| {
+        let resend = move |held: &HoldState| {
             let colour = &held.payload;
             frame.fill([colour.r, colour.g, colour.b]);
             sink.set_brightness(colour.brightness);
@@ -379,23 +497,32 @@ impl SolidHold {
                 corrected.clone_from(&held.correction);
                 sink.follow(&EncoderPlan::new(&corrected));
             }
-            sink.send_frame(&frame).map(|()| true)
-        })
+            sink.send_frame(&frame).map(|()| Resent::Sent)
+        };
+        let plan = UsbOutputPlan::Wled(*cfg);
+        Self::repeating(plan, corrections, payload, interval, resend, || {})
     }
 
-    /// `resend` says whether anything was sent. It runs under the lock a retune publishes under, so it
-    /// must not wait for the strip; only an open after a failure does, which the retune would wait for too.
+    pub(super) fn is_on(&self, plan: &UsbOutputPlan) -> bool {
+        self.plan.is_same_output(plan)
+    }
+
+    /// `resend` runs under the lock a retune publishes under, so it must not wait for the strip. `open` may,
+    /// and runs without it.
     fn repeating(
+        plan: UsbOutputPlan,
         correction: ColorCorrectionConfig,
         payload: &SolidColorPayload,
         interval: Duration,
-        mut resend: impl FnMut(&HoldState) -> Result<bool, String> + Send + 'static,
+        mut resend: impl FnMut(&HoldState) -> Result<Resent, String> + Send + 'static,
+        open: impl Fn() + Send + 'static,
     ) -> Result<Self, String> {
         let cell: HoldCell = Arc::new((
             Mutex::new(HoldState {
                 payload: payload.clone(),
                 correction,
                 stopped: false,
+                opening: false,
                 #[cfg(test)]
                 repeats: Default::default(),
             }),
@@ -409,7 +536,7 @@ impl SolidHold {
                 let mut failing = false;
                 loop {
                     let guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    let (guard, _) = wake
+                    let (mut guard, _) = wake
                         .wait_timeout_while(guard, interval, |state| !state.stopped)
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     if guard.stopped {
@@ -417,8 +544,20 @@ impl SolidHold {
                     }
                     #[cfg(test)]
                     guard.repeats.set(guard.repeats.get() + 1);
-                    match resend(&guard) {
-                        Ok(true) if failing => {
+                    let mut resent = resend(&guard);
+                    if matches!(resent, Ok(Resent::AfterOpening)) {
+                        guard.opening = true;
+                        drop(guard);
+                        open();
+                        guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                        guard.opening = false;
+                        if guard.stopped {
+                            break;
+                        }
+                        resent = resend(&guard);
+                    }
+                    match resent {
+                        Ok(Resent::Sent) if failing => {
                             failing = false;
                             log::info!("[solid-hold] resending again");
                         }
@@ -432,6 +571,7 @@ impl SolidHold {
             })
             .map_err(|error| format!("solid hold thread did not start: {error}"))?;
         Ok(Self {
+            plan,
             cell,
             thread: Some(thread),
         })
@@ -451,11 +591,14 @@ impl SolidHold {
 impl Drop for SolidHold {
     fn drop(&mut self) {
         let (lock, wake) = &*self.cell;
-        lock.lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .stopped = true;
+        let opening = {
+            let mut held = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            held.stopped = true;
+            held.opening
+        };
         wake.notify_all();
-        if let Some(thread) = self.thread.take() {
+        // An open that hangs would hold the next mode, and nothing is sent after it.
+        if let Some(thread) = self.thread.take().filter(|_| !opening) {
             let _ = thread.join();
         }
     }

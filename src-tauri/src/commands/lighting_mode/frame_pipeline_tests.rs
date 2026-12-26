@@ -1592,7 +1592,7 @@ fn live_saturation_reaches_hue() {
 // for, and LUT tabulations. All three are deterministic.
 // ---------------------------------------------------------------------------
 
-mod alloc_count {
+pub(crate) mod alloc_count {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
 

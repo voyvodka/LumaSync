@@ -12,6 +12,7 @@ import { useSelectionLayer, WordsFloorContext } from "./selectionLayer";
 /** A side or corner of the frame: which way its handle grows the piece, in the piece's own axes. */
 export type FrameHandle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const FRAME_HANDLES: readonly FrameHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+const ENDS: readonly FrameHandle[] = ["w", "e"];
 
 /** −1, 0 or +1 along the piece's width (x) and depth (y) for a handle. */
 export function handleSigns(handle: FrameHandle): { sx: -1 | 0 | 1; sy: -1 | 0 | 1 } {
@@ -48,7 +49,7 @@ const APART_PX = 24;
 /** The handles a frame this size on screen has room for: a thin one keeps one at each end, for its length. */
 export function frameHandles(width: number, height: number): readonly FrameHandle[] {
   if (Math.min(width, height) >= APART_PX) return FRAME_HANDLES;
-  return width >= height ? ["w", "e"] : ["n", "s"];
+  return width >= height ? ENDS : ["n", "s"];
 }
 
 /**
@@ -81,6 +82,8 @@ interface SelectionFrameProps {
   locked?: boolean;
   /** The layer's own scale: the handles keep their size on screen. */
   zoom: number;
+  /** Taken by its two ends alone, however large it is seen: a screen's depth is not the user's to say. */
+  ends?: boolean;
   onResizeStart: (handle: FrameHandle) => void;
   /** The pointer's travel since the press, in screen pixels. */
   onResizeMove: (handle: FrameHandle, dx: number, dy: number, keepRatio: boolean) => void;
@@ -108,6 +111,7 @@ export function SelectionFrame({
   editable,
   locked = !editable,
   zoom,
+  ends = false,
   onResizeStart,
   onResizeMove,
   onResizeEnd,
@@ -136,7 +140,7 @@ export function SelectionFrame({
   useEffect(() => () => cancel(), []);
   if (!layer) return null;
 
-  const handles = held ?? frameHandles(width * zoom, height * zoom);
+  const handles = held ?? (ends ? ENDS : frameHandles(width * zoom, height * zoom));
   const begin = (event: ReactPointerEvent<HTMLElement>, kind: "resize" | "rotate", handle?: FrameHandle) => {
     if (event.button !== 0) return;
     event.stopPropagation();

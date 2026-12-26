@@ -78,7 +78,7 @@ pub fn smoothing_preset(value: Option<&Value>) -> Option<LightingSmoothingPreset
 }
 
 /// `WledUdpSinkConfig` in `src/shared/contracts/device.ts`, as far as a file from any version holds
-/// it. `protocol` is what `connect_wled_sink` takes, a retired name included.
+/// it. `protocol` is what `sink_config` takes, a retired name included.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedWledSink {
@@ -1037,7 +1037,7 @@ fn write_state_file(path: &Path, root: &StateMap, rotate_backup: bool) -> std::i
 }
 
 /// Temp file, fsync, rename: a crash leaves the old file or the new one, never half of either.
-fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let temp = sibling(path, &format!(".{}.tmp", std::process::id()));
     let written = (|| {
         let mut file = fs::File::create(&temp)?;

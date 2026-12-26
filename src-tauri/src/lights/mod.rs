@@ -4,10 +4,15 @@
 //!
 //! The drivers are the crate `lights`, which paths here name as `::lights`.
 
+pub(crate) mod adding;
 mod change;
 pub(crate) mod commands;
+// No light of the list is driven by it yet. The attribute goes with the first one.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
+pub(crate) mod host;
 pub(crate) mod list;
 mod saved;
+pub(crate) mod search;
 mod standing;
 pub(crate) mod switch;
 pub mod wire;
@@ -21,6 +26,7 @@ mod run_tests;
 #[cfg(test)]
 mod tests;
 
+pub use adding::{add_light, find_light_at, replace_light, start_light_search, stop_light_search};
 pub use commands::{blink_light, forget_light, retry_light, update_light};
 pub use list::{
     count_lights, get_lights, note_changed, note_hue_health, note_lighting, note_saved,

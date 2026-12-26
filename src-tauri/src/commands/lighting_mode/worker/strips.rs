@@ -109,7 +109,7 @@ pub(super) struct OpenedStrips {
 pub(in super::super) type LeftOut = (usize, String);
 
 /// A test pattern and the latency scene: they reach the strip byte for byte as painted.
-fn is_painted(pacing: &WorkerPacing) -> bool {
+pub(super) fn is_painted(pacing: &WorkerPacing) -> bool {
     pacing.synthetic && pacing.effect.is_none() || pacing.latency.is_some()
 }
 
@@ -119,7 +119,7 @@ fn is_drawn(pacing: &WorkerPacing) -> bool {
 }
 
 /// A picture, and an effect, are light that neighbours share.
-fn rounding_for(pacing: &WorkerPacing, neighbours: bool) -> Rounding {
+pub(super) fn rounding_for(pacing: &WorkerPacing, neighbours: bool) -> Rounding {
     if is_painted(pacing) {
         Rounding::Drawn
     } else if neighbours {

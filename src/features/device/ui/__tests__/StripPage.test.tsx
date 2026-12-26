@@ -18,7 +18,7 @@ import {
   type LightingControlActions,
   type LightingControlState,
 } from "@/features/mode/state/lightingControl";
-import type { UseDeviceConnectionResult } from "../../useDeviceConnection";
+import type { SerialPorts } from "../../useSerialPorts";
 import type { FlashOutcome } from "../../state/stripFlash";
 
 vi.mock("react-i18next", () => ({
@@ -64,13 +64,11 @@ vi.mock("@/features/persistence/shellStore", () => ({
 
 import { checkSetupOf } from "@/features/strips/model/stripSelectors";
 import { markFirmwareAssumed } from "../../state/assumedFirmware";
-import type { PortHealthCheck } from "../../state/connectionTypes";
+import type { PortHealthCheck } from "../../useSerialPorts";
 import { markStripLit } from "../../state/stripFlash";
 import { StripPage } from "../StripPage";
 
 const PORT = "/dev/cu.usbserial-1420";
-
-type Nav = () => Promise<void>;
 
 const strip = (way: LightWay = "ready", patch: Partial<LightRow> = {}): LightRow => stripRow(way, { address: PORT, ...patch });
 /** The row of a strip whose hardware is `hardware`, as Rust splits it. */
@@ -100,23 +98,12 @@ function port(connected: boolean, osError: string | null = null) {
   };
 }
 
-function device(overrides: Partial<UseDeviceConnectionResult> = {}): UseDeviceConnectionResult {
+function serial(overrides: Partial<SerialPorts> = {}): SerialPorts {
   return {
-    status: "idle",
-    ports: [{ portName: PORT, product: "CH340 USB Serial", isSupported: true } as UseDeviceConnectionResult["ports"][number]],
-    selectedPort: null,
-    connectedPort: null,
-    statusCard: null,
-    isScanning: false,
-    isConnecting: false,
-    isHealthChecking: false,
-    activeOperation: "idle" as UseDeviceConnectionResult["activeOperation"],
-    healthCheckingPort: null,
+    ports: [{ portName: PORT, product: "CH340 USB Serial", isSupported: true }],
+    checkingPort: null,
     healthChecks: {},
-    isConnected: false,
-    selectPort: vi.fn<UseDeviceConnectionResult["selectPort"]>(),
-    connectSelectedPort: vi.fn<UseDeviceConnectionResult["connectSelectedPort"]>(async () => true),
-    runHealthCheck: vi.fn<Nav>(async () => {}),
+    runHealthCheck: vi.fn<SerialPorts["runHealthCheck"]>(async () => {}),
     ...overrides,
   };
 }
@@ -126,7 +113,8 @@ const onSwitch = vi.fn<(on: boolean) => Promise<void>>(async () => {});
 async function renderPage(
   props: {
     light?: LightRow;
-    device?: UseDeviceConnectionResult;
+    serial?: SerialPorts;
+    onChangeDevice?: () => void;
     onNavigateToLedSetup?: () => void;
     autoFlash?: boolean;
     onAutoFlashDone?: () => void;
@@ -138,10 +126,11 @@ async function renderPage(
       light={props.light ?? strip()}
       port={PORT}
       name="USB strip"
-      device={props.device ?? device()}
+      serial={props.serial ?? serial()}
       onSwitch={onSwitch}
       onNavigateToLedSetup={props.onNavigateToLedSetup ?? (() => {})}
       onNavigateToRoomMap={() => {}}
+      onChangeDevice={props.onChangeDevice ?? (() => {})}
       autoFlash={props.autoFlash}
       onAutoFlashDone={props.onAutoFlashDone}
     />,
@@ -261,7 +250,7 @@ describe("StripPage — the strip's state and its one action", () => {
     const view = await renderPage({ light: refused });
     const rerender = (light: LightRow) =>
       view.rerender(
-        <StripPage isActive light={light} port={PORT} name="USB strip" device={device()} onSwitch={onSwitch} onNavigateToLedSetup={() => {}} onNavigateToRoomMap={() => {}} />,
+        <StripPage isActive light={light} port={PORT} name="USB strip" serial={serial()} onChangeDevice={() => {}} onSwitch={onSwitch} onNavigateToLedSetup={() => {}} onNavigateToRoomMap={() => {}} />,
       );
 
     await act(async () => void fireEvent.click(screen.getByTestId("strip-connect")));
@@ -285,7 +274,7 @@ describe("StripPage — the strip's state and its one action", () => {
     expect(onSwitch).toHaveBeenLastCalledWith(false);
 
     port(false);
-    view.rerender(<StripPage isActive light={strip("off")} port={PORT} name="USB strip" device={device()} onSwitch={onSwitch} />);
+    view.rerender(<StripPage isActive light={strip("off")} port={PORT} name="USB strip" serial={serial()} onChangeDevice={() => {}} onSwitch={onSwitch} />);
     expect(power()).not.toBeChecked();
     expect(power()).toHaveFocus();
     fireEvent.click(power());
@@ -439,27 +428,26 @@ describe("StripPage — health", () => {
   });
 
   it("never run reads so, and Check runs it on this port", async () => {
-    const dev = device();
-    await renderPage({ device: dev });
+    const dev = serial();
+    await renderPage({ serial: dev });
 
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.never");
     fireEvent.click(screen.getByTestId("strip-health-run"));
-    expect(dev.selectPort).toHaveBeenCalledWith(PORT);
-    expect(dev.runHealthCheck).toHaveBeenCalledTimes(1);
+    expect(dev.runHealthCheck).toHaveBeenCalledExactlyOnceWith(PORT, checkSetupOf({}), undefined);
   });
 
   it.each([
     ["at its own speed when one is saved for its firmware", { firmwareProfile: "adalight", serialBaud: 500_000 }, 500_000],
     ["with a handshake when the saved speed is not in use", { serialBaud: 500_000 }, undefined],
   ] as const)("checks a strip %s", async (_name, hardware, baudRate) => {
-    const dev = device();
-    await renderPage({ device: dev, light: built(hardware) });
+    const dev = serial();
+    await renderPage({ serial: dev, light: built(hardware) });
     fireEvent.click(screen.getByTestId("strip-health-run"));
-    expect(dev.runHealthCheck).toHaveBeenCalledExactlyOnceWith(checkSetupOf(hardware), baudRate);
+    expect(dev.runHealthCheck).toHaveBeenCalledExactlyOnceWith(PORT, checkSetupOf(hardware), baudRate);
   });
 
   it("a failed check names the failing step and says what to do", async () => {
-    await renderPage({ device: device({ healthChecks: { [PORT]: kept(failed) } }) });
+    await renderPage({ serial: serial({ healthChecks: { [PORT]: kept(failed) } }) });
     fireEvent.click(screen.getByTestId("strip-health-run"));
 
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent(
@@ -483,7 +471,7 @@ describe("StripPage — health", () => {
       } as unknown as HealthCheckView;
       await renderPage({
         light: built({ firmwareProfile: "adalight" }),
-        device: device({ healthChecks: { [PORT]: kept(silent, { firmwareProfile: "adalight" }) } }),
+        serial: serial({ healthChecks: { [PORT]: kept(silent, { firmwareProfile: "adalight" }) } }),
       });
 
       expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.portWorks");
@@ -499,7 +487,7 @@ describe("StripPage — health", () => {
         { step: "CONNECT_AND_VERIFY", pass: false, code: "SERIAL_HEALTH_IO_ERROR", message: "", details: "could not read the reply: device not configured" },
       ],
     } as unknown as HealthCheckView;
-    await renderPage({ device: device({ healthChecks: { [PORT]: kept(lost) } }) });
+    await renderPage({ serial: serial({ healthChecks: { [PORT]: kept(lost) } }) });
     fireEvent.click(screen.getByTestId("strip-health-run"));
 
     const note = screen.getByTestId("strip-health-failed");
@@ -517,7 +505,7 @@ describe("StripPage — health", () => {
         { step: "SPEED", pass: true, code: "SERIAL_SPEED_UNCONFIRMED", message: "", details: null },
       ],
     } as unknown as HealthCheckView;
-    await renderPage({ device: device({ healthChecks: { [PORT]: kept(silent) } }) });
+    await renderPage({ serial: serial({ healthChecks: { [PORT]: kept(silent) } }) });
 
     const value = screen.getByTestId("strip-health-value");
     expect(value).toHaveTextContent("device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.label");
@@ -544,7 +532,8 @@ describe("StripPage — health", () => {
         port={PORT}
         name="Desk strip"
         onSwitch={onSwitch}
-        device={device({ healthChecks: { [PORT]: kept(heard, checked) } })}
+        onChangeDevice={() => {}}
+        serial={serial({ healthChecks: { [PORT]: kept(heard, checked) } })}
       />
     );
     const value = () => screen.getByTestId("strip-health-value");
@@ -568,24 +557,24 @@ describe("StripPage — health", () => {
       checkedAtUnixMs: 0,
       steps: [{ step: "SPEED", pass: true, code: "SERIAL_SPEED_CONFIRMED", message: "", details: null }],
     } as unknown as HealthCheckView;
-    await renderPage({ device: device({ healthChecks: { [PORT]: kept(heard) } }) });
+    await renderPage({ serial: serial({ healthChecks: { [PORT]: kept(heard) } }) });
 
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.passed");
   });
 
   /** The page beside the lights, with `kind` running on `targets`. */
-  const lit = (dev: UseDeviceConnectionResult, kind: string, light = strip()) => (
+  const lit = (dev: SerialPorts, kind: string, light = strip()) => (
     <LightingControlProvider
       state={{ lightingMode: { kind } } as unknown as LightingControlState}
       actions={{} as LightingControlActions}
     >
-      <StripPage isActive light={light} port={PORT} name="USB strip" device={dev} onSwitch={onSwitch} />
+      <StripPage isActive light={light} port={PORT} name="USB strip" serial={dev} onChangeDevice={() => {}} onSwitch={onSwitch} />
     </LightingControlProvider>
   );
 
   // The running mode holds the port, so the check could only fail on a strip that is fine.
   it("a strip the lights are using is not checked; the row says why until they are off", async () => {
-    const dev = device();
+    const dev = serial();
     const view = render(lit(dev, "ambilight"));
     await act(async () => {});
 
@@ -605,7 +594,7 @@ describe("StripPage — health", () => {
   });
 
   it("lights running without the strip do not hold it", async () => {
-    const dev = device();
+    const dev = serial();
     render(lit(dev, "ambilight", strip("off")));
     await act(async () => {});
 
@@ -621,24 +610,23 @@ describe("StripPage — health", () => {
   });
 
   it("the check's busy label holds the button's place", async () => {
-    await renderPage({ device: device({ isHealthChecking: true, healthCheckingPort: PORT }) });
+    await renderPage({ serial: serial({ checkingPort: PORT }) });
     expect(screen.getByTestId("strip-health-run")).toHaveAttribute("aria-busy", "true");
   });
 
   // Every strip's page is mounted at once; the strip keeps its page when it moves to another port.
   it("shows the result and the progress of its own port only", async () => {
     const passed = { ...failed, pass: true, steps: [] } as unknown as HealthCheckView;
-    const dev = device({
+    const dev = serial({
       healthChecks: { [PORT]: kept(passed), "/dev/cu.other": kept(failed) },
-      isHealthChecking: true,
-      healthCheckingPort: "/dev/cu.other",
+      checkingPort: "/dev/cu.other",
     });
-    const view = await renderPage({ device: dev });
+    const view = await renderPage({ serial: dev });
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent("device:strip.health.passed");
     expect(screen.getByTestId("strip-health-run")).not.toHaveAttribute("aria-busy");
 
     const moved = (port: string) => (
-      <StripPage isActive light={strip("ready", { address: port })} port={port} name="USB strip" device={dev} onSwitch={onSwitch} />
+      <StripPage isActive light={strip("ready", { address: port })} port={port} name="USB strip" serial={dev} onChangeDevice={() => {}} onSwitch={onSwitch} />
     );
     view.rerender(moved("/dev/cu.other"));
     expect(screen.getByTestId("strip-health-value")).toHaveTextContent(
@@ -684,7 +672,7 @@ describe("StripPage — the room map", () => {
 
     fireEvent.click(screen.getByTestId("strip-more"));
     fireEvent.click(await screen.findByRole("button", { name: "device:strip.action.addToMap" }));
-    await waitFor(() => expect(ensure).toHaveBeenCalledWith(PORT, PORT));
+    await waitFor(() => expect(ensure).toHaveBeenCalledWith(PORT, true));
   });
 
   it("offers nothing when a placement already names the port", async () => {
@@ -696,6 +684,14 @@ describe("StripPage — the room map", () => {
     await screen.findByRole("button", { name: "device:strip.action.openInMap" });
     expect(screen.queryByRole("button", { name: "device:strip.action.addToMap" })).toBeNull();
   });
+});
+
+it("StripPage opens the page that gives the strip another controller, behind its menu", async () => {
+  const onChangeDevice = vi.fn<() => void>();
+  await renderPage({ onChangeDevice });
+  fireEvent.click(screen.getByTestId("strip-more"));
+  fireEvent.click(await screen.findByRole("button", { name: "device:strip.action.changeController" }));
+  expect(onChangeDevice).toHaveBeenCalledTimes(1);
 });
 
 describe("StripPage — forget", () => {

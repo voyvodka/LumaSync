@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-light"
+description = "Enables the add_light command without any pre-configured scope."
+commands.allow = ["add_light"]
+
+[[permission]]
+identifier = "deny-add-light"
+description = "Denies the add_light command without any pre-configured scope."
+commands.deny = ["add_light"]

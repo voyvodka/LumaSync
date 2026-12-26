@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_COLOR_CORRECTION, type DrivenOutputRef, type LocalOutputsSnapshot } from "@/shared/contracts/device";
+import { DEFAULT_COLOR_CORRECTION, type LocalOutputsSnapshot } from "@/shared/contracts/device";
 import { HUE_RUNTIME_TRIGGER_SOURCE } from "@/shared/contracts/hue";
 import type {
   LightingTuning,
@@ -10,12 +10,12 @@ import type {
 } from "@/shared/contracts/lightingRuntime";
 import type * as lightsApi from "@/features/lights/lightsApi";
 import { lightsStore } from "@/features/lights/state/lightsStore";
-import type { LightRow } from "@/shared/contracts/lights";
+import type { FoundLight, LightRow } from "@/shared/contracts/lights";
 import type { ShellState } from "@/shared/contracts/shell";
-import { hueRow, lightsNow, stripRow } from "@/test/lights";
+import { foundUsb, foundWled, hueRow, lightsFound, lightsNow, stripRow } from "@/test/lights";
 import { shellStore } from "@/features/persistence/shellStore";
+import type { DevicePort } from "../../types";
 import { DevicesPage, type DevicesPageProps } from "../DevicesPage";
-import type * as wledApiModule from "@/features/device/wledApi";
 
 const stopHueMock = vi.fn();
 const switchHueOffMock = vi.fn(async () => {});
@@ -25,9 +25,6 @@ const switches = {
   onSwitchLight: switchLightMock,
 };
 const useHueOnboardingMock = vi.fn();
-// Mutable so individual tests can override port list without re-declaring the mock.
-const useDeviceConnectionMock = vi.fn();
-let activeWledIpMock: string | null = null;
 const retuneLightingMock = vi.fn(
   async (_tuning: LightingTuning): Promise<RetuneLightingResult> => ({
     status: { code: "RETUNE_APPLIED", message: "", details: null },
@@ -45,61 +42,35 @@ vi.mock("@/features/mode/modeApi", () => ({
   retuneLighting: (tuning: LightingTuning) => retuneLightingMock(tuning),
 }));
 
-vi.mock("@/features/device/useDeviceConnection", () => ({
-  useDeviceConnection: () => useDeviceConnectionMock(),
+const { serialPorts } = vi.hoisted(() => ({ serialPorts: { current: [] as DevicePort[] } }));
+vi.mock("@/features/device/useSerialPorts", () => ({
+  useSerialPorts: () => ({ ports: serialPorts.current, checkingPort: null, healthChecks: {}, runHealthCheck: async () => {} }),
 }));
 
-// What the registry says the "usb" channel drives: the colour-order control reads it.
-let drivenMock: DrivenOutputRef | null = null;
 vi.mock("@/features/device/state/localOutputsStore", () => ({
-  useLocalOutputs: <S,>(selector: (state: { snapshot: LocalOutputsSnapshot | null }) => S) =>
-    selector({
-      snapshot:
-        drivenMock === null
-          ? null
-          : {
-              revision: 1,
-              outputs:
-                drivenMock.kind === "serial"
-                  ? [
-                      {
-                        kind: "serial",
-                        portName: drivenMock.portName,
-                        connected: true,
-                        status: { code: "CONNECT_OK", message: "", details: null },
-                        firmware: null,
-                        updatedAtUnixMs: 0,
-                      },
-                    ]
-                  : [],
-              driven: drivenMock,
-            wledRestore: null,
-            },
-    }),
-}));
-
-// Stubbed rather than left real: `useActiveWledSink` reads shell state through
-// the same mocked `shellStore.load`, so a live one races the scenario's own
-// `mockResolvedValueOnce` and the loser silently gets the default.
-vi.mock("@/features/device/useWledSink", () => ({
-  useActiveWledSink: () => {
-    return {
-      activeWledIp: activeWledIpMock,
-      savedSink: null,
-      markConnected: async () => undefined,
-    };
-  },
+  useLocalOutputs: <S,>(selector: (state: { snapshot: LocalOutputsSnapshot | null }) => S) => selector({ snapshot: null }),
 }));
 
 vi.mock("@/features/hue/useHueOnboarding", () => ({
   useHueOnboarding: () => useHueOnboardingMock(),
 }));
 
-const { updateLight, retryLight } = vi.hoisted(() => ({
+const { updateLight, retryLight, addLight, replaceLight } = vi.hoisted(() => ({
+  addLight: vi.fn<typeof lightsApi.addLight>(),
+  replaceLight: vi.fn<typeof lightsApi.replaceLight>(),
   updateLight: vi.fn<typeof lightsApi.updateLight>(),
   retryLight: vi.fn<typeof lightsApi.retryLight>(),
 }));
-vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}), updateLight, retryLight }));
+const search = async () => lightsStore.store.get().snapshot!;
+vi.mock("@/features/lights/lightsApi", () => ({
+  getLights: () => new Promise(() => {}),
+  startLightSearch: () => search(),
+  stopLightSearch: () => search(),
+  updateLight,
+  retryLight,
+  addLight,
+  replaceLight,
+}));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
 // The flash's own timing and IPC are covered in stripFlash.test.ts; here it only has to light.
@@ -115,19 +86,6 @@ vi.mock("@/features/persistence/shellStore", () => ({
     save: vi.fn().mockResolvedValue(undefined),
     update: vi.fn(async (update: (current: object) => object | null) => update({ roomMap: null })),
   },
-}));
-
-// The page mounts useActiveWledSink, which reaches the Tauri boundary on
-// mount. Unmocked it throws into the hook's own catch, so the section still
-// rendered but every test measured the failure branch.
-vi.mock("@/features/device/wledApi", () => ({
-  discoverWledDevices: vi.fn<typeof wledApiModule.discoverWledDevices>(),
-  connectWledSink: vi.fn<typeof wledApiModule.connectWledSink>(),
-  testWledBridge: vi.fn<typeof wledApiModule.testWledBridge>(),
-  browseWledDevices: vi.fn<typeof wledApiModule.browseWledDevices>(async () => ({
-    status: { code: "WLED_BROWSE_OK", message: "", details: null },
-    devices: [],
-  })),
 }));
 
 // Stand-in for the real panel: surfaces the two props the persist-banner tests
@@ -155,26 +113,12 @@ const PAIRED = hueRow("ready");
 
 /** What Rust lists; the page is told of it as an event would. */
 const listed = (...lights: LightRow[]) => act(() => void lightsStore.ingest(lightsNow(...lights)));
-beforeEach(() => listed(PAIRED));
-
-function defaultDeviceConnectionState() {
-  return {
-    status: "idle",
-    ports: [],
-    selectedPort: null,
-    connectedPort: null,
-    isScanning: false,
-    isConnecting: false,
-    isHealthChecking: false,
-    statusCard: null,
-    healthCheckingPort: null,
-    healthChecks: {},
-    isConnected: false,
-    selectPort: vi.fn(),
-    connectSelectedPort: vi.fn(),
-    runHealthCheck: vi.fn(),
-  };
-}
+/** The same with what is plugged in or answers beside it. */
+const listedWith = (found: FoundLight[], ...lights: LightRow[]) => act(() => void lightsStore.ingest(lightsFound(found, lights)));
+beforeEach(() => {
+  serialPorts.current = [];
+  listed(PAIRED);
+});
 
 function createHueHookState(overrides: Record<string, unknown> = {}) {
   return {
@@ -228,8 +172,6 @@ async function renderHueTab(state: ReturnType<typeof createHueHookState>) {
 describe("DevicesPage — Hue page states", () => {
   beforeEach(() => {
     stopHueMock.mockReset();
-    activeWledIpMock = null;
-    useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
 
@@ -403,7 +345,6 @@ describe("DevicesPage hue runtime controls", () => {
       status: { code: "LIGHT_RETRYING", message: "", details: null },
       snapshot: lightsNow(hueRow("connecting")),
     }));
-    useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
 
@@ -506,94 +447,124 @@ describe("DevicesPage hue runtime controls", () => {
 // Adding a strip
 // ---------------------------------------------------------------------------
 
-const SUPPORTED_PORT = { portName: "COM3", product: "CH340", manufacturer: "WCH", isSupported: true };
-
 describe("DevicesPage — adding a controller that is plugged in", () => {
+  const SECOND = stripRow("noLeds", { id: "strip-2", address: "COM4" });
+  const answers = (code: "LIGHT_ADDED" | "LIGHT_REPLACED", light: LightRow, ...others: LightRow[]) => ({
+    status: { code, message: "", details: null },
+    lightId: light.id,
+    reason: null,
+    snapshot: lightsNow(...others, light),
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
 
-  it("Add connects it, puts it in the room map, then opens its page and asks whether it lit", async () => {
-    listed();
-    const selectPort = vi.fn<(portName: string | null) => void>();
-    const connectSelectedPort = vi.fn<() => Promise<boolean>>().mockImplementation(async () => {
-      // The connect saves the strip on its port, as the lifecycle does.
-      listed({ ...SERIAL_STRIP, address: "COM3" });
-      drivenMock = { kind: "serial", portName: "COM3" };
-      return true;
-    });
-    useDeviceConnectionMock.mockReturnValue({
-      ...defaultDeviceConnectionState(),
-      ports: [SUPPORTED_PORT],
-      selectPort,
-      connectSelectedPort,
-    });
+  it("Add makes a second strip beside the first, opens its page and asks whether it lit", async () => {
+    listedWith([foundUsb("COM4")], SERIAL_STRIP);
+    addLight.mockImplementation(async () => answers("LIGHT_ADDED", SECOND, SERIAL_STRIP) as Awaited<ReturnType<typeof lightsApi.addLight>>);
     const user = userEvent.setup();
     await renderSettled();
 
     await user.click(screen.getByTestId("device-entry-port"));
-    expect(screen.getByTestId("found-port-page")).toBeVisible();
-    await user.click(within(screen.getByTestId("found-port-page")).getByTestId("found-port-add"));
+    const page = screen.getByTestId("found-port-page");
+    expect(page).toBeVisible();
+    // Nothing that is there changes for it, so nothing is said of it.
+    expect(within(page).queryByRole("status")).toBeNull();
+    await user.click(within(page).getByTestId("found-port-add"));
 
-    expect(selectPort).toHaveBeenLastCalledWith("COM3");
-    expect(connectSelectedPort).toHaveBeenCalledTimes(1);
-    // The roster write is the room map's; it goes through a guarded update, never a blind save.
+    expect(addLight).toHaveBeenCalledExactlyOnceWith("usb:COM4");
+    // The place in the room goes through a guarded update, never a blind save.
     expect(vi.mocked(shellStore.update)).toHaveBeenCalled();
     expect(await screen.findByTestId("strip-flash-question")).toBeInTheDocument();
-    expect(screen.getByTestId("strip-page")).toBeVisible();
-    drivenMock = null;
+    expect(screen.getAllByTestId("device-entry-strip")).toHaveLength(2);
+    expect(screen.getAllByTestId("strip-page")[1]).toBeVisible();
   });
 
-  // A save that never lands must not leave the page waiting: a later connect of the same port
-  // would otherwise jump the page to it and flash the strip unasked.
-  it("stops waiting for a strip whose save never landed", async () => {
-    listed();
-    const connectSelectedPort = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
-    useDeviceConnectionMock.mockReturnValue({
-      ...defaultDeviceConnectionState(),
-      ports: [SUPPORTED_PORT],
-      connectSelectedPort,
-    });
-    await renderSettled();
-    vi.useFakeTimers();
-    try {
-      fireEvent.click(screen.getByTestId("device-entry-port"));
-      fireEvent.click(within(screen.getByTestId("found-port-page")).getByTestId("found-port-add"));
-      await act(async () => {});
-      expect(connectSelectedPort).toHaveBeenCalledTimes(1);
-
-      await act(async () => {
-        vi.advanceTimersByTime(5000);
-      });
-      // Long after, the same port lands through some other connect.
-      listed({ ...SERIAL_STRIP, address: "COM3" });
-      drivenMock = { kind: "serial", portName: "COM3" };
-      await act(async () => {});
-      expect(screen.queryByTestId("strip-flash-question")).toBeNull();
-    } finally {
-      vi.useRealTimers();
-      drivenMock = null;
-    }
-  });
-
-  it("says which strip moves when one is already driven", async () => {
-    listed(SERIAL_STRIP);
-    useDeviceConnectionMock.mockReturnValue({
-      ...defaultDeviceConnectionState(),
-      ports: [SUPPORTED_PORT, { portName: "/dev/cu.usbserial-1420", isSupported: true, product: "USB Serial" }],
-    });
+  it("does not pull the user back who went on while it was added", async () => {
+    listedWith([foundUsb("COM4")], SERIAL_STRIP);
+    let answer!: () => void;
+    addLight.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve(answers("LIGHT_ADDED", SECOND, SERIAL_STRIP) as Awaited<ReturnType<typeof lightsApi.addLight>>);
+        }),
+    );
     const user = userEvent.setup();
     await renderSettled();
-
     await user.click(screen.getByTestId("device-entry-port"));
-    expect(within(screen.getByTestId("found-port-page")).getByText("device:strip.add.replaces")).toBeInTheDocument();
+    await user.click(within(screen.getByTestId("found-port-page")).getByTestId("found-port-add"));
+    await user.click(screen.getByTestId("device-entry-hue"));
+    await act(async () => answer());
+    expect(screen.getAllByTestId("device-entry-strip")).toHaveLength(2);
+    expect(screen.getByTestId("device-entry-hue")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByTestId("strip-flash-question")).toBeNull();
+  });
+
+  it("asks whether it is the strip that is missing, by its name, and gives it the port", async () => {
+    const shelf = stripRow("notConnected", { id: "shelf", name: "Shelf", address: "COM8" });
+    listedWith([foundUsb("COM4", { maybeLightId: "shelf" })], SERIAL_STRIP, shelf);
+    replaceLight.mockImplementation(
+      async () =>
+        answers("LIGHT_REPLACED", { ...shelf, address: "COM4", state: "ready" }, SERIAL_STRIP) as Awaited<ReturnType<typeof lightsApi.replaceLight>>,
+    );
+    const user = userEvent.setup();
+    await renderSettled();
+    await user.click(screen.getByTestId("device-entry-port"));
+    await user.click(within(screen.getByTestId("found-port-page")).getByTestId("found-same"));
+    expect(replaceLight).toHaveBeenCalledExactlyOnceWith("shelf", "usb:COM4");
+    expect(await screen.findByTestId("strip-flash-question")).toBeInTheDocument();
+    expect(screen.getAllByTestId("device-entry-strip")[1]).toHaveAttribute("aria-current", "page");
+  });
+
+  // A cable plugged in is a light of its own; what the search finds comes and goes with the page.
+  it("keeps what is on the network off the rail", async () => {
+    listedWith([foundWled("10.0.0.7")], SERIAL_STRIP);
+    await renderSettled();
+    expect(screen.queryByTestId("device-entry-port")).toBeNull();
+    await userEvent.setup().click(screen.getByTestId("device-entry-add"));
+    expect(screen.getByTestId("found-wled")).toBeVisible();
+  });
+
+  it("changes a strip's controller from its menu, on the page that adds one, and has a way back", async () => {
+    listedWith([foundUsb("COM4")], { ...SERIAL_STRIP, name: "Desk" });
+    const user = userEvent.setup();
+    await renderSettled();
+    const openChange = async () => {
+      await user.click(screen.getByTestId("strip-more"));
+      await user.click(await screen.findByRole("button", { name: "device:strip.action.changeController" }));
+    };
+    await openChange();
+    const page = () => screen.getAllByTestId("add-strip-page").find((each) => !each.hidden)!;
+    expect(within(page()).getByRole("heading", { name: "Desk" })).toBeInTheDocument();
+    await user.click(within(page()).getByTestId("add-strip-cancel"));
+    expect(screen.getByTestId("strip-page")).toBeVisible();
+
+    replaceLight.mockImplementation(
+      async () => answers("LIGHT_REPLACED", { ...SERIAL_STRIP, name: "Desk", address: "COM4" }) as Awaited<ReturnType<typeof lightsApi.replaceLight>>,
+    );
+    await openChange();
+    await user.click(within(page()).getByTestId("found-port-add"));
+    expect(replaceLight).toHaveBeenCalledExactlyOnceWith("strip-1", "usb:COM4");
+    await waitFor(() => expect(screen.getByTestId("strip-page")).toBeVisible());
+  });
+
+  it("gives a strip without a controller one, on its own page", async () => {
+    listedWith([foundUsb("COM4", { maybeLightId: "wall" })], stripRow("noController", { id: "wall", name: "Wall", brand: null, address: null, on: false }));
+    replaceLight.mockImplementation(async () => answers("LIGHT_REPLACED", SECOND) as Awaited<ReturnType<typeof lightsApi.replaceLight>>);
+    await renderSettled();
+    const page = screen.getAllByTestId("add-strip-page").find((each) => !each.hidden)!;
+    expect(within(page).getByRole("heading", { name: "Wall" })).toBeInTheDocument();
+    expect(within(page).queryByTestId("add-strip-cancel")).toBeNull();
+    await userEvent.setup().click(within(page).getByTestId("found-port-add"));
+    expect(replaceLight).toHaveBeenCalledExactlyOnceWith("wall", "usb:COM4");
   });
 });
 
 describe("DevicesPage — a Hue channel save that fails", () => {
   beforeEach(async () => {
     vi.mocked(shellStore.save).mockReset().mockResolvedValue(undefined);
-    useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
 
@@ -617,7 +588,6 @@ describe("DevicesPage — a Hue channel save beside another room-map writer", ()
 
   beforeEach(async () => {
     vi.mocked(shellStore.save).mockReset().mockResolvedValue(undefined);
-    useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
 
@@ -655,8 +625,6 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.mocked(shellStore.save).mockReset().mockResolvedValue(undefined);
-    activeWledIpMock = null;
-    useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
   });
 
   // Existing installs never saved a choice; they get "turn off".
@@ -734,8 +702,6 @@ const rowLabels = () => within(screen.getByRole("navigation", { name: "device:pa
 describe("DevicesPage — the rail lists the devices", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    activeWledIpMock = null;
-    useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
     listed(PAIRED);
   });
@@ -758,10 +724,6 @@ describe("DevicesPage — the rail lists the devices", () => {
     useHueOnboardingMock.mockReturnValue(
       createHueHookState({ selectedBridge: { id: "test-bridge", name: "Hue Bridge (192.168.1.100)", ip: "192.168.1.100" } }),
     );
-    useDeviceConnectionMock.mockReturnValue({
-      ...defaultDeviceConnectionState(),
-      ports: [{ portName: "/dev/cu.usbserial-1420", isSupported: true, product: "USB Serial" }],
-    });
     await renderSettled();
 
     expect(rowLabels()).toEqual([
@@ -852,15 +814,11 @@ describe("DevicesPage — the rail lists the devices", () => {
 
   // Plugged in but not added: a faint row to add it, not a device.
   it("offers a supported port no strip is bound to, and never an unsupported one", async () => {
-    const selectPort = vi.fn<(portName: string | null) => void>();
-    useDeviceConnectionMock.mockReturnValue({
-      ...defaultDeviceConnectionState(),
-      selectPort,
-      ports: [
-        { portName: "/dev/cu.usbserial-1420", isSupported: true, product: "USB Serial" },
-        { portName: "/dev/cu.debug-console", isSupported: false },
-      ],
-    });
+    serialPorts.current = [
+      { portName: "/dev/cu.usbserial-1420", isSupported: true, product: "USB Serial" },
+      { portName: "/dev/cu.debug-console", isSupported: false },
+    ];
+    listedWith([foundUsb("/dev/cu.usbserial-1420")], PAIRED);
     await renderSettled();
 
     // Last, in its own group: a cable plugged in never moves a row above it.
@@ -869,7 +827,7 @@ describe("DevicesPage — the rail lists the devices", () => {
       screen.getByTestId("device-entry-port"),
     );
     await userEvent.setup().click(screen.getByTestId("device-entry-port"));
-    expect(selectPort).toHaveBeenCalledWith("/dev/cu.usbserial-1420");
+    expect(screen.getByTestId("found-port-page")).toBeVisible();
   });
 
   // Found and not paired, with the paired bridge already on the Hue row: offered, not taken over.
@@ -1050,7 +1008,6 @@ describe("DevicesPage — the rail lists the devices", () => {
 
 describe("DevicesPage — a failed store read is logged", () => {
   beforeEach(() => {
-    useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
 

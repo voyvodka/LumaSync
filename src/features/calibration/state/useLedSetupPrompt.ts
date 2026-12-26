@@ -1,70 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { connectionEvents as defaultConnectionEvents, type ConnectionEventBus } from "@/features/device/connectionEvents";
-
-import { shouldPromptLedSetupOnConnection } from "./entryFlow";
-
-/** Session-scoped, so a WebView reload does not prompt again for the same connect. */
-export const LED_SETUP_PROMPTED_KEY = "lumasync_led_setup_prompted";
+import { needsLeds } from "@/features/lights/model/lightState";
+import type { Light } from "@/features/lights/model/lights";
+import { lightAdded } from "@/features/lights/state/lightAdded";
+import type { LightId } from "@/shared/contracts/lights";
 
 export interface LedSetupPromptInput {
-  /** The persisted calibration has been read; before that, "none saved" is a guess. */
-  ready: boolean;
-  connected: boolean;
-  hasCalibration: boolean;
+  lights: readonly Pick<Light, "id" | "reason">[];
   /** LED Setup is on view: the step is being taken. */
   onLedSetup: boolean;
-  /** Where a user-initiated connect is announced; tests pass their own. */
-  connectionEvents?: ConnectionEventBus;
 }
 
 /**
- * The port of the connect the user made this session with no saved LED layout,
- * while that is still the next step — or `null`. It feeds a notice and never
- * moves the user: the first connect used to jump straight to LED Setup, past
- * the chip type and colour order the user had not set yet.
+ * The strip the user added this session, while setting up its LEDs is still the next step, or `null`. It feeds a
+ * notice and never moves the user: the first connect used to jump straight to LED Setup, past the chip type and
+ * colour order the user had not set yet.
  *
- * Only a connect the user asked for counts. Watching `connected` flip also
- * caught the strip coming back at launch, so a user without a layout was
- * nudged on every one.
+ * Only what the user adds counts: a strip that comes back at a launch would point there on every one.
  */
-export function useLedSetupPrompt({
-  ready,
-  connected,
-  hasCalibration,
-  onLedSetup,
-  connectionEvents = defaultConnectionEvents,
-}: LedSetupPromptInput): string | null {
-  const [promptedPort, setPromptedPort] = useState<string | null>(null);
-  const promptedRef = useRef(sessionStorage.getItem(LED_SETUP_PROMPTED_KEY) === "1");
-  // Read by the bus listener, which is subscribed once.
-  const latest = useRef({ ready, hasCalibration });
-  useEffect(() => {
-    latest.current = { ready, hasCalibration };
-  }, [ready, hasCalibration]);
-
-  useEffect(
-    () =>
-      connectionEvents.subscribe((event) => {
-        const prompt =
-          latest.current.ready &&
-          shouldPromptLedSetupOnConnection({
-            hasCalibration: latest.current.hasCalibration,
-            alreadyPrompted: promptedRef.current,
-          });
-        if (!prompt) return;
-        promptedRef.current = true;
-        sessionStorage.setItem(LED_SETUP_PROMPTED_KEY, "1");
-        setPromptedPort(event.portName);
-      }),
-    [connectionEvents],
-  );
+export function useLedSetupPrompt({ lights, onLedSetup }: LedSetupPromptInput): LightId | null {
+  const [prompted, setPrompted] = useState<LightId | null>(null);
+  useEffect(() => lightAdded.subscribe(({ id }) => setPrompted(id)), []);
 
   // Opening LED Setup is the step taken; the prompt does not come back after it.
   useEffect(() => {
-    if (onLedSetup) setPromptedPort(null);
+    if (onLedSetup) setPrompted(null);
   }, [onLedSetup]);
 
-  if (!connected || hasCalibration || onLedSetup) return null;
-  return promptedPort;
+  if (onLedSetup || !lights.some((light) => light.id === prompted && needsLeds(light))) return null;
+  return prompted;
 }

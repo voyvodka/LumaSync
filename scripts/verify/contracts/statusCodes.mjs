@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { ROOT, VERIFY_DIR, fail, note, check, readOrEmpty, walkRustSourceFiles, stripComments, harvestCodes, constMembers, checkWireUnion, stripRustTestModules } from "./lib.mjs";
-import { hueSource, deviceSource, rustHealthSource, rustLocalOutputsSource, wledRustSource, captureContractSource, tsSourceFiles } from "./sources.mjs";
+import { hueSource, deviceSource, rustHealthSource, rustLocalOutputsSource, wledRustSource, localReconnectSource, captureContractSource, tsSourceFiles } from "./sources.mjs";
 
 // ---------------------------------------------------------------------------
 // Wire unions — emitted set must EQUAL the declared union, not merely be
@@ -10,7 +10,7 @@ import { hueSource, deviceSource, rustHealthSource, rustLocalOutputsSource, wled
 // ---------------------------------------------------------------------------
 console.log("\n[ Wire status unions — emitted set === declared union ]");
 
-// The registry (`local_outputs.rs`) writes the same `SerialConnectionStatus` / entry statuses.
+// The registry (`local_outputs.rs`) writes the same statuses into its entries.
 const rustSerialProduction = stripComments(rustHealthSource + "\n" + rustLocalOutputsSource);
 checkWireUnion(
   "SerialCommandStatusCode",
@@ -40,28 +40,18 @@ checkWireUnion(
 );
 
 checkWireUnion(
-  "SerialDisconnectStatusCode",
-  [...stripComments(rustLocalOutputsSource).matchAll(/disconnect_result\(\s*\w+,\s*"([A-Z][A-Z0-9_]*)"/g)]
-    .map((m) => m[1]),
-  constMembers(deviceSource, "SERIAL_DISCONNECT_STATUS"),
-  3
-);
-
-checkWireUnion(
   "WledWireStatusCode",
-  [...stripComments(wledRustSource).matchAll(/CommandStatus::(?:ok|new)\(\s*"([A-Z][A-Z0-9_]*)"/g)]
+  [...stripComments(wledRustSource + localReconnectSource).matchAll(/CommandStatus::(?:ok|new)\(\s*"([A-Z][A-Z0-9_]*)"/g)]
     .map((m) => m[1]),
   // Mirrors the `Exclude<...>` in device.ts, which this harvest cannot read:
   // SINK_NOT_STARTED is an Err(String) prefix and LIVE_LED_COUNT_MISMATCH rides
-  // the mode-apply result, so neither ever lands on a WLED command status.
+  // the mode-apply result, so neither is ever what a restore was refused with.
   constMembers(deviceSource, "WLED_STATUS").filter(
     (c) => c !== "WLED_SINK_NOT_STARTED" && c !== "WLED_LIVE_LED_COUNT_MISMATCH"
   ),
-  // 14 → 16: the two `spawn_blocking` worker-death codes, added when discovery
-  // and test moved off the main thread. 16 → 17: connect followed them.
-  // 17 → 19: `disconnect_wled_device`'s OK and FAILED. 19 → 23: `browse_wled_devices`'s OK,
-  // UNSUPPORTED, FAILED and worker death.
-  23
+  // 23 → 9: the codes of the five WLED commands that left with `add_light`; what a device can be refused
+  // with stays, on `WledRestoreStatus` and as a light's detail.
+  9
 );
 
 const rustHueRuntimeSource = walkRustSourceFiles(resolve(ROOT, "src-tauri/src/commands/hue"))

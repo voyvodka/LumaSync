@@ -18,5 +18,5 @@ export function createFirmwareProfileEventBus(): FirmwareProfileEventBus {
   return createEventBus("firmwareProfileEvents");
 }
 
-/** Default process-wide bus — same lifetime contract as `connectionEvents`. */
+/** The app's one bus; each subscriber leaves it on unmount. */
 export const firmwareProfileEvents: FirmwareProfileEventBus = createFirmwareProfileEventBus();

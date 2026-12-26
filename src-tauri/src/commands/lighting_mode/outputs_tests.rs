@@ -844,8 +844,8 @@ fn off_on_a_wled_strip_paints_it_black_and_switches_it_off() {
     };
     assert_eq!(datagram[0], 2, "DRGB");
     assert_eq!(len, 2 + 59 * 3);
-    let held = rig.state().lock_owner_recovered().solid_hold.is_some();
-    assert!(!held, "the Solid frame is still held");
+    let lets_go = rig.state().lock_owner_recovered().solid_holds.is_empty();
+    assert!(lets_go, "the Solid frame is still held");
     receiver
         .set_read_timeout(Some(SOLID_HOLD_INTERVAL + SOLID_HOLD_INTERVAL / 5))
         .unwrap();

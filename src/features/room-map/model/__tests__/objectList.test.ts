@@ -52,6 +52,20 @@ describe("buildObjectList", () => {
     expect(rows.find((r) => r.type === "door")).toMatchObject({ id: "door-d1", label: "roomMap:wallItem.door" });
   });
 
+  it("tells two monitors apart by number, the followed one first, or by the names they were given", () => {
+    const monitor = { id: "m", type: "other" as const, variant: "monitor" as const, x: 2, y: 0.1, width: 0.6, height: 0.2 };
+    const tvAnchor = { x: 1.3, y: 0.1, width: 0.6, height: 0.05, screenKind: "monitor" as const };
+    const names = (over: Partial<RoomMapConfig>) => buildObjectList(configWith(over), t).map((row) => row.label);
+    const word = "roomMap:inspector.screenKind.monitor";
+    // The two words are one in every language.
+    const same = ((key: string) => (key === "roomMap:furniture.variant.monitor" ? word : key)) as unknown as TFunction;
+    const both = buildObjectList(configWith({ tvAnchor, furniture: [monitor, { ...monitor, id: "n" }] }), same).map((row) => row.label);
+    expect(both).toEqual([word, `${word} 2`, `${word} 3`]);
+    expect(names({ tvAnchor: { ...tvAnchor, label: "Film" }, furniture: [{ ...monitor, label: "Chat" }] })).toEqual(["Film", "Chat"]);
+    expect(names({ tvAnchor: { ...tvAnchor, screenKind: "tv" }, furniture: [monitor] })).toEqual(["roomMap:objectPanel.tvLabel", "roomMap:furniture.variant.monitor"]);
+    expect(names({ tvAnchor: { ...tvAnchor, label: "  " } })).toEqual([word]);
+  });
+
   it("calls the screen a monitor where it is drawn as one, picked or standing on a desk", () => {
     const named = (over: Partial<RoomMapConfig>) => buildObjectList(configWith(over), t).find((r) => r.type === "tv")?.label;
     const tvAnchor = { x: 1.3, y: 0.1, width: 0.7, height: 0.05 };

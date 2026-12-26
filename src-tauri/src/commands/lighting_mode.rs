@@ -94,6 +94,8 @@ static WORKERS_UNDER_THE_GUARD: std::sync::Mutex<
 
 #[cfg(test)]
 mod frame_pipeline_tests;
+#[cfg(test)]
+pub(crate) use frame_pipeline_tests::alloc_count;
 
 #[cfg(test)]
 mod callers_tests;

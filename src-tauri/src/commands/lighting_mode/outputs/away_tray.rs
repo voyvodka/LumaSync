@@ -202,6 +202,7 @@ pub fn note_settings_saved<'k, R: Runtime>(
             && calibration_is_current(&app)
             && (!others || blocking(&app, strips_are_current).await.unwrap_or(false))
         {
+            crate::commands::room_feed::refresh_later(&app);
             return;
         }
         match refresh_running_with(&app).await {

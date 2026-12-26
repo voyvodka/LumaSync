@@ -43,28 +43,12 @@ export type InjectableCode<C extends CommandName> = StatusCodeOf<CommandResult<C
  */
 export const OFFERED_CODES = {
   list_serial_ports: ["LIST_PORTS_OK", "LIST_PORTS_FAILED"],
-  connect_serial_port: [
-    "CONNECT_OK",
-    "CONNECT_FAILED",
-    "CONNECT_PERMISSION_DENIED",
-    "CONNECT_TIMEOUT",
-    "CONNECT_REPLUG_REQUIRED",
-    "PORT_UNSUPPORTED",
-  ],
+  find_light_at: ["LIGHT_FOUND", "LIGHT_NO_ANSWER", "LIGHT_OTHER_DEVICE"],
+  add_light: ["LIGHT_ADDED", "LIGHT_GONE", "LIGHT_LIMIT_REACHED", "LIGHT_NOT_SAVED"],
+  replace_light: ["LIGHT_REPLACED", "LIGHT_GONE", "LIGHT_NOT_SAVED"],
   update_light: ["LIGHT_UPDATED", "LIGHT_NOT_SAVED"],
   blink_light: ["LIGHT_BLINKED", "LIGHT_NOT_REACHED", "LIGHT_BUSY"],
   forget_light: ["LIGHT_FORGOTTEN", "LIGHT_NOT_SAVED"],
-  discover_wled_devices: ["WLED_DISCOVERY_OK", "WLED_DISCOVERY_TIMEOUT", "WLED_DISCOVERY_UNREACHABLE"],
-  browse_wled_devices: ["WLED_BROWSE_OK", "WLED_BROWSE_UNSUPPORTED", "WLED_BROWSE_FAILED"],
-  connect_wled_sink: ["WLED_CONNECT_OK", "WLED_BRIDGE_UNREACHABLE", "WLED_LED_COUNT_MISMATCH"],
-  // Three live outcomes, and only one means the device echoed `live: true`.
-  // Conflating them is the worst lie available here, because it is the code
-  // the UI trusts most.
-  test_wled_bridge: [
-    "WLED_TEST_LIVE_CONFIRMED",
-    "WLED_TEST_SENT_UNCONFIRMED",
-    "WLED_TEST_SEND_FAILED",
-  ],
   choose_capture_display: ["CAPTURE_DISPLAY_SAVED", "CAPTURE_DISPLAY_NOT_FOUND"],
   discover_hue_bridges: ["HUE_DISCOVERY_OK", "HUE_DISCOVERY_EMPTY", "HUE_DISCOVERY_FAILED"],
   pair_hue_bridge: [

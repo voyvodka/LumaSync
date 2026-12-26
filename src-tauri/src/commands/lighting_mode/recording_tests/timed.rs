@@ -9,6 +9,9 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use lights::driver::Pace as DriverPace;
+use lights::shape::Shape;
+
 use super::super::config::{EffectId, EffectPayload, DEFAULT_EFFECT};
 use super::super::effect_source::{create_effect_frame_source, effect_ambilight, EffectLiveSlot};
 use super::super::effects::EffectDraw;
@@ -20,7 +23,7 @@ use super::super::preview::build_preview_emit_context;
 use super::super::strip_set::StripSpec;
 use super::super::test_support::{worker_test_guard, PushSource, Watchdog};
 use super::super::usb_output::UsbOutputPlan;
-use super::super::worker::{start_ambilight_worker, WorkerPacing, WorkerTime};
+use super::super::worker::{start_ambilight_worker, Area, HostedSpec, WorkerPacing, WorkerTime};
 use super::super::AmbilightPayload;
 use super::pictures::Picture;
 use super::{hold_to_the_recording, of_hue, Device, Page};
@@ -40,6 +43,7 @@ use crate::commands::led_output::{
 use crate::commands::room_feed::{Cut, RoomFeed};
 use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
 use crate::commands::wled_sink::WledProtocol;
+use crate::lights::host::{Facts, Hosted};
 
 /// A wake comes up to this late, in microseconds.
 const LATE: u64 = 1_000;
@@ -52,6 +56,8 @@ enum Act {
     Correct(ColorCorrectionConfig),
     Order(LedColorOrder),
     Play(EffectPayload),
+    /// The lights with a thread of their own come or go.
+    Host(bool),
 }
 
 #[derive(Clone)]
@@ -178,6 +184,21 @@ fn a_screen() -> Script {
         .wait(5_000)
 }
 
+/// One that answers and then fails is opened again and again, over a picture that stands still.
+fn a_light_that_comes_and_goes() -> Script {
+    let still = Script::default()
+        .part("a still picture, until the lights rest")
+        .wait(6_000)
+        .part("a light that comes and goes");
+    (0..4).fold(still, |script, _| {
+        script
+            .act(Act::Host(false))
+            .wait(700)
+            .act(Act::Host(true))
+            .wait(700)
+    })
+}
+
 fn effect(id: EffectId) -> EffectPayload {
     EffectPayload {
         id,
@@ -245,6 +266,8 @@ struct Lights {
     looked_at: Option<Frames>,
     /// The packet each serial port was sent last.
     last: Packets,
+    /// Lights with a thread of their own.
+    hosted: Vec<Arc<Hosted>>,
 }
 
 /// What the room was given, in the order it came.
@@ -324,6 +347,28 @@ impl Lights {
         }))
     }
 
+    /// A fast one and a slow one, on beats that fall between those of the outputs.
+    fn with_hosted(self) -> Self {
+        let there = |gap, closest: bool, shape| {
+            let light = Hosted::wanted_lit();
+            light.comes(Some(Facts {
+                shape,
+                to_scale: true,
+                pace: DriverPace {
+                    gap: Duration::from_millis(gap),
+                    closest: closest.then_some(Duration::from_millis(8)),
+                    ..DriverPace::CAREFUL
+                },
+            }));
+            light
+        };
+        let hosted = vec![
+            there(16, true, Shape::Chain { zones: 40 }),
+            there(37, false, Shape::Point),
+        ];
+        Self { hosted, ..self }
+    }
+
     /// What the system is asked to leave between two pictures.
     fn capture_interval(&self) -> Duration {
         let rates: Vec<StripRate> = self
@@ -367,6 +412,7 @@ struct Levers {
     settings: Arc<AmbilightLiveSettings>,
     effect: Option<EffectLiveSlot>,
     screen: Option<Arc<LatestFrame>>,
+    hosted: Vec<(Arc<Hosted>, Option<Arc<Facts>>)>,
 }
 
 struct Running {
@@ -437,6 +483,7 @@ impl Stage {
                 settings,
                 effect,
                 screen,
+                hosted,
             } = &self.levers;
             match cue.act {
                 None => {}
@@ -448,6 +495,12 @@ impl Stage {
                 Some(Act::Tune(payload)) => retune_ambilight_live(settings, &payload),
                 Some(Act::Correct(correction)) => settings.correction().publish(correction),
                 Some(Act::Order(order)) => settings.store_color_order(order),
+                Some(Act::Host(there)) => {
+                    for (light, facts) in hosted {
+                        let facts = facts.as_deref().filter(|_| there);
+                        light.comes(facts.cloned());
+                    }
+                }
                 // What `retune_lighting` does to a running effect.
                 Some(Act::Play(payload)) => {
                     retune_ambilight_live(settings, &effect_ambilight(&payload));
@@ -580,6 +633,20 @@ fn perform(page: Page, lights: &Lights, (script, shows): (Script, Shows)) -> Pag
         PushSource::holding(first)
     });
     let (color_sender, targets) = HueColorSender::recording(lamps().len());
+    pacing.hosted = lights
+        .hosted
+        .iter()
+        .map(|light| HostedSpec {
+            light: Arc::clone(light),
+            source: Hosted::SOURCE,
+            area: Area::Screen {
+                left: -1.0,
+                bottom: -1.0,
+                right: 1.0,
+                top: 1.0,
+            },
+        })
+        .collect();
     let hue = lights.hue.then(|| {
         HueOutputLive::holding(HueActiveOutputContext {
             channels: lamps(),
@@ -596,6 +663,11 @@ fn perform(page: Page, lights: &Lights, (script, shows): (Script, Shows)) -> Pag
             settings: Arc::clone(&settings),
             effect: pacing.effect.as_ref().map(|draw| Arc::clone(&draw.live)),
             screen: screen.as_ref().map(|source| Arc::clone(&source.slot)),
+            hosted: lights
+                .hosted
+                .iter()
+                .map(|light| (Arc::clone(light), light.facts()))
+                .collect(),
         },
         device: lights.device.clone(),
         targets: Mutex::new(targets),
@@ -842,4 +914,50 @@ fn shows_what_two_strips_are_sent(frame: &[u8], sent: &HashMap<String, Vec<u8>>)
         .fold(0.0, f32::max);
     // Both are whole bytes, and a strip shares out what a byte leaves over among its LEDs.
     assert!(furthest < 2.0 / 255.0, "{furthest} apart");
+}
+
+/// Whether somebody takes what it is given or its thread hangs is all one to the worker, which is why
+/// nobody takes it here.
+#[test]
+fn a_light_with_a_thread_of_its_own_takes_nothing_from_the_others() {
+    let beside = || {
+        Lights::default()
+            .usb("usb", around(60), StripWire::of(LUMASYNC, RGB))
+            .with_hue()
+    };
+    let wled = || Lights::wled(WledProtocol::Drgb, 60);
+    let parts = |lights: &Lights| {
+        let parts = [(a_screen(), Shows::Screen), a_test()];
+        let page = |page, part| perform(page, lights, part);
+        parts.into_iter().fold(Page::new("beside"), page)
+    };
+    two_strips_page(&two_strips()).is_kept_by(&two_strips_page(&two_strips().with_hosted()));
+    for lights in [&beside as &dyn Fn() -> Lights, &wled] {
+        let with = lights().with_hosted();
+        parts(&lights()).is_kept_by(&parts(&with));
+        for light in with.hosted {
+            assert!(light.given().is_some(), "it was given nothing");
+        }
+    }
+}
+
+#[test]
+fn a_light_that_comes_and_goes_over_a_still_picture_has_nothing_sent_to_the_others() {
+    let beside = || {
+        Lights::default()
+            .usb("usb", around(60), StripWire::of(LUMASYNC, RGB))
+            .with_hue()
+    };
+    let wled = || Lights::wled(WledProtocol::Drgb, 60);
+    let page = |lights: &Lights| {
+        let part = (a_light_that_comes_and_goes(), Shows::Screen);
+        perform(Page::new("comes and goes"), lights, part)
+    };
+    for lights in [&beside as &dyn Fn() -> Lights, &wled] {
+        let with = lights().with_hosted();
+        page(&lights()).is_kept_by(&page(&with));
+        for light in with.hosted {
+            assert!(light.given().is_some(), "it was given nothing");
+        }
+    }
 }

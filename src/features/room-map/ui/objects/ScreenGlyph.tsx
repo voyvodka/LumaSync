@@ -28,6 +28,7 @@ export function ScreenGlyph({
   aspect,
   hold = null,
   middle = 0,
+  dark = false,
   className,
 }: {
   width: number;
@@ -38,6 +39,8 @@ export function ScreenGlyph({
   hold?: ScreenHold | null;
   /** How far from the TV wall its middle is drawn: the 3D room moves a monitor out from there. */
   middle?: number;
+  /** One the lights do not follow: it has no picture, and throws no light into the room. */
+  dark?: boolean;
   className?: string;
 }) {
   const glow = useId();
@@ -57,13 +60,17 @@ export function ScreenGlyph({
   const disc = curve === null ? Math.min(0.12, w * 0.2) : 0.14;
   return (
     <svg className={cx(styles.screen, className)} viewBox={`0 0 ${w} ${d}`} preserveAspectRatio="none" aria-hidden="true" focusable="false" data-screen={kind}>
-      <defs>
-        <linearGradient id={glow} gradientUnits="userSpaceOnUse" x1="0" y1={front} x2="0" y2={front + THROW}>
-          <stop offset="0" stopColor="currentColor" stopOpacity="0.45" />
-          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={`${face(front)} L${w * 1.04} ${front + THROW} L${w * -0.04} ${front + THROW} Z`} fill={`url(#${glow})`} />
+      {!dark && (
+        <>
+          <defs>
+            <linearGradient id={glow} gradientUnits="userSpaceOnUse" x1="0" y1={front} x2="0" y2={front + THROW}>
+              <stop offset="0" stopColor="currentColor" stopOpacity="0.45" />
+              <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={`${face(front)} L${w * 1.04} ${front + THROW} L${w * -0.04} ${front + THROW} Z`} fill={`url(#${glow})`} />
+        </>
+      )}
       {by === "plate" && <rect data-stand="plate" x={w / 2 - Math.min(0.23, w * 0.21)} y={mid - 0.08} width={Math.min(0.46, w * 0.42)} height={0.22} rx={0.01} fill={STEEL} />}
       {by === "disc" && <circle data-stand="disc" cx={w / 2} cy={mid + Math.max(-0.025, disc - 0.134)} r={disc} fill={STEEL} />}
       {post && (
@@ -81,7 +88,7 @@ export function ScreenGlyph({
       <rect x={w / 2 - caseW / 2} y={mid - 0.05} width={caseW} height={0.05} rx={0.012} fill={CASE} />
       <path className={styles.panel} d={face(mid)} fill="none" stroke={PANEL} />
       {hold?.style === SCREEN_STYLES.FRAME && <rect data-stand="frame" x={-0.034} y={mid - 0.036} width={w + 0.068} height={0.05} rx={0.006} fill={OAK} stroke={OAK_EDGE} strokeWidth={1.5} />}
-      <path className={styles.glass} d={face(front)} fill="none" stroke="currentColor" />
+      <path className={styles.glass} d={face(front)} fill="none" stroke={dark ? FOOT : "currentColor"} data-dark={dark || undefined} />
     </svg>
   );
 }

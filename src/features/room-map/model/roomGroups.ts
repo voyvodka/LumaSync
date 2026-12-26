@@ -4,7 +4,7 @@ import { coveredPieces } from "@/features/room-view/model/deskPlan";
 
 import { boxInside, heldInside } from "./insideWalls";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "./objectId";
-import { coveredHalf } from "./pieceGeometry";
+import { coveredHalf, wallHeld } from "./pieceGeometry";
 import { sameWalls } from "./roomStructures";
 
 export interface Box {
@@ -50,8 +50,8 @@ export function boxAround({ x, y, width, height, rotation = 0 }: Placed): Box {
   return { x0: cx - hx, x1: cx + hx, y0: cy - hy, y1: cy + hy };
 }
 
-/** What a piece covers: a corner desk's run and its wing are a box each, its open corner none. */
-const coveredBoxes = (piece: FurniturePlacement): Box[] => coveredPieces(piece).map(boxAround);
+/** What a piece covers at the walls: a corner desk's run and its wing are a box each, its open corner none. */
+const coveredBoxes = (piece: FurniturePlacement): Box[] => coveredPieces(wallHeld(piece)).map(boxAround);
 
 /** The furniture and the screen; one whose numbers cannot be read is left out, and so left where it is. */
 export function bodiesOf(room: Pick<RoomMapConfig, "furniture" | "tvAnchor">): Body[] {

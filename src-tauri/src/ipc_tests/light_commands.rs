@@ -1,10 +1,13 @@
 //! The commands of one light as a window calls them. What each does is in `lights/command_tests.rs`.
 
+use std::sync::{Arc, Mutex};
+
 use serde_json::{json, Value};
 use tauri::Manager;
 
 use super::{invoke, main_webview, mock_app, status_code};
 use crate::commands::shell_state::ShellStateStore;
+use crate::lights::search::WledBrowseHandle;
 use crate::lights::LightsState;
 
 #[test]
@@ -72,4 +75,50 @@ fn a_change_tells_an_absent_field_from_a_cleared_one_and_every_answer_brings_the
     assert_eq!(forgotten["snapshot"]["lights"], json!([]));
     let refused = call("update_light", json!({ "id": "desk", "change": 3 }));
     assert_eq!(status_code(&refused), "LIGHT_INVALID");
+}
+
+#[test]
+fn the_commands_that_add_a_light_answer_with_a_code_and_the_list() {
+    let app = mock_app(tauri::generate_handler![
+        crate::lights::adding::start_light_search,
+        crate::lights::adding::stop_light_search,
+        crate::lights::adding::find_light_at,
+        crate::lights::adding::add_light,
+        crate::lights::adding::replace_light
+    ]);
+    app.manage(LightsState::default());
+    let webview = main_webview(&app);
+    let call = |command: &str, args: Value| {
+        invoke(&webview, command, args).expect("the commands of a light never reject")
+    };
+
+    let found = json!({ "foundId": "usb:COM11" });
+    let named = json!({ "foundId": "usb:COM11", "brand": "adalight" });
+    let replaced = json!({ "id": "desk", "foundId": "usb:COM11" });
+    let address = json!({ "brand": "wled", "address": "shelf" });
+    for (command, args, wanted) in [
+        ("add_light", found, "LIGHT_GONE"),
+        ("add_light", named, "LIGHT_GONE"),
+        ("replace_light", replaced, "LIGHT_NOT_FOUND"),
+        ("find_light_at", address, "LIGHT_ADDRESS_INVALID"),
+    ] {
+        let answer = call(command, args);
+        assert_eq!(answer["snapshot"]["found"], json!([]), "{command}");
+        assert_eq!(status_code(&answer), wanted, "{command}");
+    }
+
+    // Shut until the answer is in.
+    let gate = Arc::new(Mutex::new(()));
+    let shut = gate.lock().unwrap();
+    let passes = Arc::clone(&gate);
+    app.manage(WledBrowseHandle(Arc::new(move || {
+        drop(passes.lock());
+        Ok(Vec::new())
+    })));
+    let begun = call("start_light_search", json!({}));
+    assert_eq!(begun["search"], "searching");
+    let stopped = call("stop_light_search", json!({}));
+    drop(shut);
+    assert_eq!(stopped["search"], "idle");
+    assert!(stopped["revision"].as_u64() > begun["revision"].as_u64());
 }

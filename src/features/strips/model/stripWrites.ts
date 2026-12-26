@@ -1,7 +1,7 @@
-import { FIRMWARE_PROFILE, type ColorCorrectionConfig, type FirmwareProfile, type WledUdpSinkConfig } from "@/shared/contracts/device";
+import type { ColorCorrectionConfig } from "@/shared/contracts/device";
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import type { ShellState } from "@/shared/contracts/shell";
-import { FIRST_STRIP_ID, type LedStrip, type StripHardware, type StripTransport } from "@/shared/contracts/strips";
+import { FIRST_STRIP_ID, type LedStrip } from "@/shared/contracts/strips";
 
 import { placementsOf, stripIdOf } from "./legacyStrips";
 import { stripsOf } from "./stripSelectors";
@@ -19,19 +19,12 @@ function targetIndex(strips: readonly LedStrip[]): number {
 }
 
 /**
- * The strip a first write creates — what the legacy derivation gives for the same keys: the id of
- * the placement on its port, else the first placement's, and the global colour correction.
+ * The strip a first layout creates — what the legacy derivation gives for the same keys: the id of
+ * the first placement, and the global colour correction.
  */
-function firstStrip(state: ShellState, portName?: string): LedStrip {
-  const placements = placementsOf(state);
-  const id =
-    (portName !== undefined
-      ? stripIdOf(placements.find((placement) => placement.portName === portName))
-      : undefined) ??
-    stripIdOf(placements[0]) ??
-    FIRST_STRIP_ID;
+function firstStrip(state: ShellState): LedStrip {
   return {
-    id,
+    id: stripIdOf(placementsOf(state)[0]) ?? FIRST_STRIP_ID,
     enabled: true,
     transport: null,
     hardware: {},
@@ -39,32 +32,12 @@ function firstStrip(state: ShellState, portName?: string): LedStrip {
   };
 }
 
-function editTarget(
-  state: ShellState,
-  edit: (strip: LedStrip) => LedStrip,
-  options: { portName?: string } = {},
-): { strips: LedStrip[]; index: number } {
-  const strips = [...stripsOf(state)];
-  let index = targetIndex(strips);
-  if (index === -1) {
-    strips.push(firstStrip(state, options.portName));
-    index = 0;
-  }
-  strips[index] = edit(strips[index]!);
-  return { strips, index };
-}
-
-function patchHardware(strip: LedStrip, patch: Partial<StripHardware>): LedStrip {
-  const hardware: StripHardware = { ...strip.hardware };
-  for (const [key, value] of Object.entries(patch) as [keyof StripHardware, unknown][]) {
-    if (value === undefined) delete hardware[key];
-    else (hardware as Record<string, unknown>)[key] = value;
-  }
-  return { ...strip, hardware };
-}
-
+/** A layout with no strip named: the first one's, which makes the strip when there is none. */
 export function withStripLayout(state: ShellState, layout: LedCalibrationConfig): StripsPatch {
-  const { strips } = editTarget(state, (strip) => ({ ...strip, layout }));
+  const strips = [...stripsOf(state)];
+  if (strips.length === 0) strips.push(firstStrip(state));
+  const index = targetIndex(strips);
+  strips[index] = { ...strips[index]!, layout };
   return { ledStrips: strips };
 }
 
@@ -81,83 +54,4 @@ export function withColorCorrection(
   if (index === -1) return { colorCorrection };
   strips[index] = { ...strips[index]!, colorCorrection };
   return { colorCorrection, ledStrips: strips };
-}
-
-/** A file edited by hand can hold a device with no address. */
-function isOnWled({ transport }: LedStrip, ip: string): boolean {
-  return transport?.kind === "wled" && typeof transport.sink.ip === "string" && transport.sink.ip.trim() === ip.trim();
-}
-
-function isOn(strip: LedStrip, device: StripTransport): boolean {
-  if (device.kind === "wled") return isOnWled(strip, device.sink.ip);
-  return strip.transport?.kind === "serial" && strip.transport.portName === device.portName;
-}
-
-/**
- * `strips[at]` turned on, on the device it is saved with. One strip is lit at a time, so the others are
- * switched off for it, and stay as they are otherwise. A USB strip that is on already takes no other USB
- * strip's place, since a mode can drive them together; it drives a WLED device beside nothing.
- */
-function withOwnStripOn(strips: readonly LedStrip[], at: number, transport: StripTransport): LedStrip[] {
-  const wasOn = strips[at]!.enabled;
-  return strips.map((strip, other) => {
-    if (other === at) return { ...strip, transport, enabled: true };
-    const stays = wasOn && transport.kind !== "wled" && strip.transport?.kind !== "wled";
-    return stays || !strip.enabled ? strip : { ...strip, enabled: false };
-  });
-}
-
-/**
- * A strip saved on this device already is the one that is driven. Else the target strip is now driven
- * through `transport`. One local sink is bound at a time, so any
- * other strip holding the other kind is dropped — its boot path would connect it beside this one — as saving
- * one key used to delete the other.
- */
-function withTransport(state: ShellState, transport: StripTransport, portName?: string): StripsPatch {
-  const own = stripsOf(state).findIndex((strip) => isOn(strip, transport));
-  if (own !== -1) return { ledStrips: withOwnStripOn(stripsOf(state), own, transport) };
-  const { strips, index } = editTarget(state, (strip) => ({ ...strip, transport }), { portName });
-  return {
-    ledStrips: strips.filter(
-      (strip, at) => at === index || strip.transport === null || strip.transport.kind === transport.kind,
-    ),
-  };
-}
-
-/**
- * Whether the serial controller on `portName` is its strip's first, so its firmware is still open. A
- * strip that has a port and no profile runs as LumaSync v1 and may be lit by it: it is never switched.
- */
-export function awaitsSerialFirmware(state: ShellState, portName: string): boolean {
-  const strips = stripsOf(state);
-  if (strips.some((strip) => isOn(strip, { kind: "serial", portName }))) return false;
-  const target = strips[targetIndex(strips)];
-  return target === undefined || (target.transport?.kind !== "serial" && target.hardware.firmwareProfile == null);
-}
-
-/** `firmware` is what the controller is taken to run; a strip that is set up keeps its own. */
-export function withSerialTransport(state: ShellState, portName: string, firmware?: FirmwareProfile): StripsPatch {
-  const patch = withTransport(state, { kind: "serial", portName }, portName);
-  // LumaSync v1 is what an absent profile means, and stays unsaved.
-  if (firmware === undefined || firmware === FIRMWARE_PROFILE.LUMASYNC_V1 || !awaitsSerialFirmware(state, portName)) return patch;
-  const strips = patch.ledStrips!;
-  const index = targetIndex(strips);
-  return { ledStrips: strips.map((strip, at) => (at === index ? patchHardware(strip, { firmwareProfile: firmware }) : strip)) };
-}
-
-/**
- * A strip that leaves its port with no profile ran as LumaSync v1. Only the port said so, so it is
- * written down here: a silent controller added later must not pass for the strip's first.
- */
-export function withWledTransport(state: ShellState, sink: WledUdpSinkConfig): StripsPatch {
-  const strips = stripsOf(state);
-  const before = strips[targetIndex(strips)];
-  const patch = withTransport(state, { kind: "wled", sink });
-  if (strips.some((strip) => isOn(strip, { kind: "wled", sink }))) return patch;
-  if (before?.transport?.kind !== "serial" || before.hardware.firmwareProfile != null) return patch;
-  return {
-    ledStrips: patch.ledStrips!.map((strip) =>
-      strip.id === before.id ? patchHardware(strip, { firmwareProfile: FIRMWARE_PROFILE.LUMASYNC_V1 }) : strip,
-    ),
-  };
 }

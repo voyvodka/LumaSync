@@ -22,7 +22,7 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow};
 
 use super::hue::state_store::HueRuntimeStateStore;
 use super::light_frames::{static_frame, FrameStream, Sent};
-use super::lighting_mode::{LightingModeConfig, LightingModeKind, LightingRuntimeState};
+use super::lighting_mode::{later, LightingModeConfig, LightingModeKind, LightingRuntimeState};
 use super::local_outputs::UsbOutputPlan;
 use super::shell_state;
 use super::status::CommandStatus;
@@ -301,6 +301,21 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// The strips were saved anew and the run goes on as it is: which light each of them is may be another.
+pub fn refresh_later<R: Runtime>(app: &AppHandle<R>) {
+    let runtime = app.try_state::<LightingRuntimeState>();
+    if !runtime.is_some_and(|runtime| runtime.room.is_watched()) {
+        return;
+    }
+    let of = app.clone();
+    later(app, async move {
+        let looked = tauri::async_runtime::spawn_blocking(move || refresh(&of)).await;
+        if let Err(error) = looked {
+            log::error!("[room-lights] the lights could not be read: {error}");
+        }
+    });
+}
+
 /// The window went off the screen, or its page is being loaded anew.
 pub fn page_leaves<R: Runtime>(app: &AppHandle<R>, why: &str) {
     if let Some(runtime) = app.try_state::<LightingRuntimeState>() {
@@ -405,6 +420,27 @@ impl RoomFeed {
         room.set_layout(cut, ids, Vec::new(), true);
         room
     }
+}
+
+/// What the command does, without a window.
+#[cfg(test)]
+pub(crate) fn look_for_tests<R: Runtime>(app: &AppHandle<R>, on_frame: Channel) -> u32 {
+    let of = app.clone();
+    let relayout = Arc::new(move || {
+        let app = of.clone();
+        tauri::async_runtime::spawn_blocking(move || refresh(&app));
+    });
+    let room = &app.state::<LightingRuntimeState>().room;
+    let subscription = room.subscribe(on_frame, false, relayout);
+    refresh(app);
+    subscription
+}
+
+#[cfg(test)]
+pub(crate) fn layout_for_tests<R: Runtime>(app: &AppHandle<R>) -> Option<RoomLightsLayout> {
+    let runtime = app.state::<LightingRuntimeState>();
+    let inner = runtime.room.lock();
+    inner.layout.as_ref().map(|(_, layout)| layout.clone())
 }
 
 #[cfg(test)]

@@ -1,9 +1,7 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { WLED_STATUS, type WledCommandStatus, type WledDeviceInfo } from "@/shared/contracts/device";
 import { LIGHT_REASON, LIGHT_STATE, type LightRow } from "@/shared/contracts/lights";
-import { parseCommandError } from "@/shared/contracts/status";
 import { isLetGo, lightWhyOf } from "@/features/lights/model/lightState";
 import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
@@ -13,17 +11,15 @@ import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRo
 
 import { STRIP_PAGE_VIEW, stripViewOf } from "../model/stripState";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
-import type { WledConnectDeps } from "../state/useWledConnect";
-import type { ActiveWledSink } from "../useWledSink";
-import { testWledBridge } from "../wledApi";
+import type { LightAdding } from "../state/useLightAdding";
+import { useSavedWledSink } from "../useSavedWledSink";
 import { WledAddressRow } from "./AddStripRows";
 import { StripFlash } from "./StripFlash";
-import { StripHealthRow, type HealthResult } from "./StripHealthRow";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
 import { useStripForget } from "./useStripForget";
-import { LightWhyNote, UnlitHelp, WledCodedNote } from "./StripNotes";
+import { LightWhyNote, UnlitHelp } from "./StripNotes";
 import { StripSwitch, switchHint } from "./StripSwitch";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
@@ -33,19 +29,17 @@ export interface WledStripPageProps {
   light: LightRow;
   /** Its address. */
   ip: string;
-  /** A write with no strip named, as a new address is, lands on this one. */
-  primary: boolean;
   name: string;
-  wled: Pick<ActiveWledSink, "activeWledIp" | "savedSink" | "markConnected">;
+  adding: LightAdding;
   onSwitch: (on: boolean) => Promise<void>;
   onNavigateToLedSetup?: () => void;
   /** The captured display, named when there is more than one; for the Layout row. */
   capturedDisplay?: string | null;
   onNavigateToRoomMap?: () => void;
+  /** Opens the page that gives the strip another device. */
+  onChangeDevice: () => void;
   autoFlash?: boolean;
   onAutoFlashDone?: () => void;
-  connectDeps?: WledConnectDeps;
-  checkBridge?: typeof testWledBridge;
 }
 
 /**
@@ -56,24 +50,21 @@ export function WledStripPage({
   isActive,
   light,
   ip,
-  primary,
   name,
-  wled,
+  adding,
   onSwitch,
   onNavigateToLedSetup,
   capturedDisplay = null,
   onNavigateToRoomMap,
+  onChangeDevice,
   autoFlash = false,
   onAutoFlashDone,
-  connectDeps,
-  checkBridge = testWledBridge,
 }: WledStripPageProps) {
   const { t } = useTranslation();
   const headingId = useId();
   const ledCount = light.deviceZones;
-  const sink = wled.savedSink?.ip === ip ? wled.savedSink : null;
+  const sink = useSavedWledSink(ip);
   const unlit = useStripUnlit(light.id);
-  const bound = wled.activeWledIp === ip;
   const [retrying, setRetrying] = useState(false);
   const trying = useHeldFlag(retrying || light.state === LIGHT_STATE.OPENING);
   const [flashProblem, setFlashProblem] = useState<Exclude<FlashOutcome, "lit"> | null>(null);
@@ -84,33 +75,7 @@ export function WledStripPage({
 
   // The device may be on under another address. It stays put through a try, as the note does.
   const silent = light.reason === LIGHT_REASON.NO_ANSWER || light.state === LIGHT_STATE.SILENT;
-  const asksAddress = useHeldValue(primary && silent, trying);
-
-  const [check, setCheck] = useState<{ status: WledCommandStatus; at: number } | null>(null);
-  const [checkRunning, setChecking] = useState(false);
-  const checking = useHeldFlag(checkRunning);
-  const runCheck = async () => {
-    const device: WledDeviceInfo = { ip, ledCount: ledCount ?? 0 };
-    setChecking(true);
-    try {
-      setCheck({ status: (await checkBridge(device)).status, at: Date.now() });
-    } catch (error) {
-      console.error("[LumaSync] checking the WLED device failed:", error);
-      const reason = parseCommandError(error).message;
-      setCheck({ status: { code: WLED_STATUS.TEST_WORKER_FAILED, message: reason, details: reason }, at: Date.now() });
-    } finally {
-      setChecking(false);
-    }
-  };
-  const healthResult: HealthResult | null =
-    check === null
-      ? null
-      : check.status.code === WLED_STATUS.TEST_LIVE_CONFIRMED
-        ? { passedAt: check.at }
-        : {
-            problem: t("device:strip.health.problem"),
-            note: <WledCodedNote status={check.status} testId="strip-health-failed" />,
-          };
+  const asksAddress = useHeldValue(silent, trying);
 
   // Answers before the try is over: the row says what comes of it. One that was let go of for another device
   // is on in a file edited by hand alone, and its switch puts it in that one's place.
@@ -146,6 +111,7 @@ export function WledStripPage({
   // The letting-go action last, as on the Hue page.
   const menuItems = [
     ...(onNavigateToRoomMap ? [{ id: "map", label: t("device:strip.action.openInMap"), onSelect: onNavigateToRoomMap }] : []),
+    { id: "change", label: t("device:strip.action.changeController"), onSelect: onChangeDevice },
     forget.item,
   ];
 
@@ -184,13 +150,7 @@ export function WledStripPage({
 
         <Reveal open={asksAddress}>
           {asksAddress ? (
-            <WledAddressRow
-              moves
-              primary={false}
-              onBound={wled.markConnected}
-              blocked={trying}
-              deps={connectDeps}
-            />
+            <WledAddressRow moves into={light.id} adding={adding} primary={false} blocked={trying} />
           ) : null}
         </Reveal>
 
@@ -213,16 +173,6 @@ export function WledStripPage({
 
         <Reveal open>
           <ColorCorrectionRow />
-        </Reveal>
-
-        <Reveal open>
-          <StripHealthRow
-            hint={t("device:strip.hint.wledHealth")}
-            result={healthResult}
-            checking={checking}
-            canCheck={bound}
-            onCheck={() => void runCheck()}
-          />
         </Reveal>
       </div>
     </section>

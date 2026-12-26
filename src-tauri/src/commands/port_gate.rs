@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use super::device_connection::SerialConnectionStatus;
 
@@ -72,6 +72,69 @@ impl PortGates {
     }
 }
 
+/// Who has a port open, or is about to: any number of a strip's opens, or one kit.
+#[derive(Clone, Copy)]
+enum Opener {
+    Strips(usize),
+    Kit,
+}
+
+/// By the port's name. One table for the process, because the ports are the process's.
+static OPENERS: LazyLock<Mutex<HashMap<String, Opener>>> = LazyLock::new(Mutex::default);
+
+fn openers() -> MutexGuard<'static, HashMap<String, Opener>> {
+    OPENERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A port held from before it is opened until it is closed. A strip and a kit are never at one port
+/// together: docs/architecture/light-host.md, "Who owns a port".
+#[derive(Debug)]
+pub(crate) struct PortHold {
+    port: String,
+}
+
+impl PortHold {
+    /// `None` while a kit has the port. A strip's own opens keep each other off by their turn and by
+    /// the system's lock, as ever.
+    pub(crate) fn for_a_strip(port: &str) -> Option<Self> {
+        let mut openers = openers();
+        let count = match openers.get(port) {
+            None => 1,
+            Some(Opener::Strips(count)) => count + 1,
+            Some(Opener::Kit) => return None,
+        };
+        openers.insert(port.to_string(), Opener::Strips(count));
+        Some(Self {
+            port: port.to_string(),
+        })
+    }
+
+    /// `None` while anybody has it.
+    pub(crate) fn for_a_kit(port: &str) -> Option<Self> {
+        let mut openers = openers();
+        if openers.contains_key(port) {
+            return None;
+        }
+        openers.insert(port.to_string(), Opener::Kit);
+        Some(Self {
+            port: port.to_string(),
+        })
+    }
+}
+
+impl Drop for PortHold {
+    fn drop(&mut self) {
+        let mut openers = openers();
+        match openers.get_mut(&self.port) {
+            Some(Opener::Strips(count)) if *count > 1 => *count -= 1,
+            _ => drop(openers.remove(&self.port)),
+        }
+    }
+}
+
+/// What a strip's open is told while a kit has the port.
+pub(crate) const HELD_BY_A_KIT: &str = "Another light of this app has the port.";
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::AtomicUsize;
@@ -119,6 +182,23 @@ mod tests {
         for _ in 0..8 {
             tokio::task::yield_now().await;
         }
+    }
+
+    #[test]
+    fn a_strip_and_a_kit_are_never_at_one_port() {
+        const PORT: &str = "COM-HELD";
+        let strip = PortHold::for_a_strip(PORT).unwrap();
+        let writer = PortHold::for_a_strip(PORT).unwrap();
+        assert!(PortHold::for_a_kit(PORT).is_none());
+        drop(strip);
+        assert!(PortHold::for_a_kit(PORT).is_none(), "its writer has it");
+        drop(writer);
+        let kit = PortHold::for_a_kit(PORT).unwrap();
+        assert!(PortHold::for_a_strip(PORT).is_none());
+        assert!(PortHold::for_a_kit(PORT).is_none(), "one kit alone");
+        assert!(PortHold::for_a_strip("COM-ANOTHER").is_some());
+        drop(kit);
+        assert!(PortHold::for_a_strip(PORT).is_some());
     }
 
     #[tokio::test]

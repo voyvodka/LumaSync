@@ -79,7 +79,7 @@ fn connect_dtls_at(
     username: &str,
     client_key: &str,
 ) -> Result<openssl::ssl::SslStream<UdpSocketWrapper>, String> {
-    use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
+    use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode, SslVersion};
     use std::net::UdpSocket;
 
     // Decode the 32-hex-char clientkey into 16 raw bytes for PSK.
@@ -109,6 +109,13 @@ fn connect_dtls_at(
 
         Ok(klen)
     });
+
+    // The bridge speaks 1.2 alone. OpenSSL 4 offers 1.3 too, whose hello comes in seven pieces, and to
+    // those the bridge answers nothing.
+    builder
+        .set_min_proto_version(Some(SslVersion::DTLS1_2))
+        .and_then(|()| builder.set_max_proto_version(Some(SslVersion::DTLS1_2)))
+        .map_err(|e| format!("DTLS_VERSION_SET_FAILED: {e}"))?;
 
     // Force TLS_PSK_WITH_AES_128_GCM_SHA256 which Hue bridges expect.
     builder
@@ -200,6 +207,52 @@ mod tests {
         assert!(hex_decode("aé0").is_err());
         assert!(hex_decode("éé").is_err());
         assert!(hex_decode("+1").is_err(), "a sign is not a hex digit");
+    }
+
+    /// The bridge puts no pieces together: to a hello in several it answers nothing at all.
+    #[test]
+    fn the_hello_is_one_whole_packet_of_dtls_1_2() {
+        const SUPPORTED_VERSIONS: u16 = 43;
+        let bridge = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        bridge
+            .set_read_timeout(Some(crate::test_wait::FAR_OFF))
+            .unwrap();
+        let endpoint = bridge.local_addr().unwrap().to_string();
+        let app = std::thread::spawn(move || {
+            connect_dtls_at("127.0.0.1:0", &endpoint, "127.0.0.1", "identity", "00FF")
+        });
+        let mut packet = [0u8; 4096];
+        let (len, client) = bridge.recv_from(&mut packet).unwrap();
+        // A fatal alert, so that the other side does not wait for its deadline.
+        let refusal = [21, 0xfe, 0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 40];
+        bridge.send_to(&refusal, client).unwrap();
+        assert!(app.join().unwrap().is_err());
+
+        let number = |at: usize, bytes: usize| {
+            packet[at..at + bytes]
+                .iter()
+                .fold(0usize, |all, byte| all << 8 | usize::from(*byte))
+        };
+        // The record's header is 13 bytes, the message's 12.
+        let (whole, piece) = (number(14, 3), number(22, 3));
+        assert_eq!((piece, len), (whole, 25 + whole));
+        assert_eq!(number(25, 2), 0xfefd);
+        // Past the version, the random bytes, the session, the cookie, the ciphers and the compression.
+        let mut at = 25 + 2 + 32;
+        at += 1 + number(at, 1);
+        at += 1 + number(at, 1);
+        let ciphers = at + 2..at + 2 + number(at, 2);
+        assert!(packet[ciphers.clone()]
+            .as_chunks::<2>()
+            .0
+            .contains(&[0x00, 0xa8]));
+        at = ciphers.end;
+        at += 1 + number(at, 1);
+        at += 2;
+        while at < len {
+            assert_ne!(number(at, 2), usize::from(SUPPORTED_VERSIONS));
+            at += 4 + number(at + 2, 2);
+        }
     }
 
     #[test]

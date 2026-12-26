@@ -45,6 +45,11 @@ describe("the room's shader edits", () => {
     expect(missed(finishMaterial(kind, { lambert: true })).lost).toEqual([]);
   });
 
+  it("find every line they replace: a second monitor's glass", () => {
+    expect(missed(finishMaterial("glass", { lambert: false }))).toEqual({ edits: 4, lost: [] });
+    expect(ShaderLib.basic.fragmentShader).toContain("uniform vec3 diffuse");
+  });
+
   // What the added lines read: a renamed one is a shader that does not compile, and a surface not drawn.
   it("read only names three still has", () => {
     const all = Object.values(ShaderChunk).join("\n") + ShaderLib.standard.fragmentShader + ShaderLib.standard.vertexShader;

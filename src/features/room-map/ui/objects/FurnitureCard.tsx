@@ -116,7 +116,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             disabled: locked,
             options: [
               { value: AUTO, label: t("roomMap:inspector.modelAuto", { model: autoName }) },
-              ...spec.variants.map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
+              ...spec.variants.filter((v) => v !== FURNITURE_VARIANTS.MONITOR).map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
             ],
             onChange: (next) => update(remodelFurniture(item, next === AUTO ? undefined : (next as FurnitureVariant), config)),
           },

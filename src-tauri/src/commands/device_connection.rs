@@ -14,13 +14,11 @@ use super::device_handshake::{
     perform_handshake, probe_until_answered, FirmwareProbe, HandshakeError, HandshakePongResponse,
     SerialRoundTrip, TimedSerialPort, MAX_FW_MAJOR,
 };
-use super::led_output::{
-    FirmwareProfile, LedChipType, WirePixelLayout, DEFAULT_SERIAL_BAUD, SERIAL_BAUD_RATES,
-};
+use super::led_output::{FirmwareProfile, WirePixelLayout, DEFAULT_SERIAL_BAUD, SERIAL_BAUD_RATES};
 use super::lighting_mode::outputs::ConnectedBy;
 use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::local_reconnect;
-use super::port_gate::{Attempted, PortGates};
+use super::port_gate::{Attempted, PortGates, PortHold, HELD_BY_A_KIT};
 use super::status::CommandStatus;
 
 const DEFAULT_CONNECT_BAUD_RATE: u32 = DEFAULT_SERIAL_BAUD;
@@ -161,8 +159,8 @@ impl SerialFirmwareInfo {
     }
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// What a connect came to. The registry holds what stays of it (`SerialOutputStatus`).
+#[derive(Clone)]
 pub struct SerialConnectionStatus {
     /// The port that was opened — `Some` exactly when `connected` is true.
     pub port_name: Option<String>,
@@ -171,7 +169,6 @@ pub struct SerialConnectionStatus {
     pub updated_at_unix_ms: u128,
     /// The PONG answered to the connect-time PING. `None` for a device that
     /// stayed silent or answered garbage, which still connects.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub firmware: Option<SerialFirmwareInfo>,
 }
 
@@ -503,9 +500,9 @@ impl SerialPortAccess {
 }
 
 // ---------------------------------------------------------------------------
-// connect_serial_port
+// Connecting a port
 //
-// IMPORTANT: this command is `async fn` and routes the heavy serial I/O —
+// IMPORTANT: `attempt_connect` is `async fn` and routes the heavy serial I/O —
 // `available_ports()`, `serialport::open()`, the AVR bootloader settle sleep
 // (`BOOTLOADER_SETTLE_DELAY_MS`, ~2 s) — through `tokio::task::spawn_blocking`
 // so it runs on the blocking pool. If those steps execute on the Tauri IPC
@@ -515,7 +512,7 @@ impl SerialPortAccess {
 // "Run Health Check freezes the app and the network panel for 4 seconds".
 // ---------------------------------------------------------------------------
 
-/// Internal outcome of the blocking portion of `connect_serial_port`.
+/// Internal outcome of the blocking portion of a connect.
 ///
 /// Carried back from the worker thread to the async front, where the registry is written.
 enum ConnectOutcome {
@@ -529,47 +526,42 @@ enum ConnectOutcome {
     },
 }
 
-/// Open the given serial port, run the bootloader settle delay and probe the firmware. The output
-/// path builds its own sink from live settings, so `chip_type` is accepted for the contract and
-/// otherwise unused.
-#[tauri::command]
-pub async fn connect_serial_port<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    port_name: String,
-    chip_type: Option<LedChipType>,
-) -> Result<SerialConnectionStatus, String> {
-    let _ = chip_type;
-    // Always Ok — every failure path returns a populated `SerialConnectionStatus`
-    // with `connected: false` and a coded `status.code`. The Result wrapper is
-    // mandated by Tauri's async command + tauri::State lifetime constraint.
-    Ok(connect_port(&app, &port_name, ConnectedBy::User).await)
-}
-
-/// Connects `port_name` in its turn, records and announces the answer, then lets the lighting react
-/// to a strip that is there. A caller that joins an attempt under way gets its answer once that is
-/// recorded.
+/// Connects `port_name` for the saved strip on it, in its turn: records and announces the answer, then lets
+/// the lighting react to a strip that is there. A caller that joins an attempt under way gets its answer once
+/// that is recorded.
 pub(crate) async fn connect_port<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
     by: ConnectedBy,
 ) -> SerialConnectionStatus {
+    connect_port_with(app, port_name, by, None).await
+}
+
+/// `connect_port` as one of `launch`'s: the lighting hears of a strip once the others have answered too.
+pub(crate) async fn connect_port_with<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    port_name: &str,
+    by: ConnectedBy,
+    launch: Option<local_reconnect::OneOfTheLaunch>,
+) -> SerialConnectionStatus {
     use tauri::Manager;
     let port_access = app.state::<SerialPortAccess>();
-    // Made for a saved strip, the connect ends with it.
-    let made_for =
-        (by != ConnectedBy::User || local_reconnect::is_saved(app, port_name)).then_some(by);
     let mut opened = false;
     let status = port_access
         .gates
         .connect(port_name, async {
             opened = true;
-            attempt_connect(app, port_name, &port_access, made_for).await
+            attempt_connect(app, port_name, &port_access, MadeFor::SavedStrip).await
         })
         .await;
+    if let Some(launch) = launch {
+        launch.answered(status.connected).await;
+    }
     if opened && status.connected {
         // A forget that came just before the port was recorded found nothing connected to let go of.
-        if made_for.is_some_and(|by| !local_reconnect::is_wanted(app, port_name, by)) {
-            local_outputs::disconnect_serial_with(app, port_name).await;
+        if !local_reconnect::is_wanted(app, port_name) {
+            // What it came to is logged there.
+            let _ = local_outputs::disconnect_serial_with(app, port_name).await;
             return no_longer_saved(port_name);
         }
         super::lighting_mode::outputs::output_connected(
@@ -581,6 +573,23 @@ pub(crate) async fn connect_port<R: tauri::Runtime>(
     status
 }
 
+/// Opens `port_name` for a light that is still to be saved on it, and asks what is on it. The lighting does
+/// not hear of it yet: it would light a strip nobody knows anything of.
+pub(crate) async fn open_for_a_new_light<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    port_name: &str,
+) -> SerialConnectionStatus {
+    use tauri::Manager;
+    let port_access = app.state::<SerialPortAccess>();
+    port_access
+        .gates
+        .connect(
+            port_name,
+            attempt_connect(app, port_name, &port_access, MadeFor::NewLight),
+        )
+        .await
+}
+
 fn no_longer_saved(port_name: &str) -> SerialConnectionStatus {
     failed_connect_status(
         port_name,
@@ -590,17 +599,23 @@ fn no_longer_saved(port_name: &str) -> SerialConnectionStatus {
     )
 }
 
-/// `made_for`: who asked for a saved strip, with which the connect ends; `None` for a new one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MadeFor {
+    /// The connect ends with the strip.
+    SavedStrip,
+    NewLight,
+}
+
 async fn attempt_connect<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port_name: &str,
     port_access: &SerialPortAccess,
-    made_for: Option<ConnectedBy>,
+    made_for: MadeFor,
 ) -> Attempted {
     use tauri::Manager;
     let registry = app.state::<LocalOutputRegistry>();
     let io = port_access.io();
-    let is_over = || made_for.is_some_and(|by| !local_reconnect::is_wanted(app, port_name, by));
+    let is_over = || made_for == MadeFor::SavedStrip && !local_reconnect::is_wanted(app, port_name);
     if is_over() {
         return Attempted::Dropped(no_longer_saved(port_name));
     }
@@ -609,11 +624,17 @@ async fn attempt_connect<R: tauri::Runtime>(
     } else {
         Asking::NewStrip(port_access.new_strip_window)
     };
+    // Until the answer is recorded: a kit that looks after that finds the strip connected.
+    let Some(_hold) = PortHold::for_a_strip(port_name) else {
+        let status = failed_connect_status(port_name, "CONNECT_IO_ERROR", HELD_BY_A_KIT, None);
+        local_outputs::announce(app, registry.serial_failed(Some(port_name), status.clone()));
+        return Attempted::Answered(status);
+    };
     let connecting = registry.connect_started(port_name);
     crate::lights::note_changed(app);
     let port_name_for_blocking = port_name.to_string();
     let outcome = tokio::task::spawn_blocking(move || {
-        connect_serial_port_blocking(io.as_ref(), port_name_for_blocking, asking)
+        connect_port_blocking(io.as_ref(), port_name_for_blocking, asking)
     })
     .await
     .unwrap_or_else(|join_error| ConnectOutcome::Failed {
@@ -651,14 +672,14 @@ async fn attempt_connect<R: tauri::Runtime>(
     Attempted::Answered(status)
 }
 
-/// Synchronous core of `connect_serial_port`, run on the blocking pool.
+/// Synchronous core of a connect, run on the blocking pool.
 ///
 /// Performs every operation that may block for a non-trivial amount of time:
 ///   - `available_ports()` (USB enumeration; up to ~50 ms on Windows).
 ///   - `serialport::new(...).open()` (driver call; can stall on permission).
 ///   - `BOOTLOADER_SETTLE_DELAY_MS` (~2 s std::thread::sleep).
 ///   - the PING/PONG firmware probe.
-fn connect_serial_port_blocking(
+fn connect_port_blocking(
     io: &dyn SerialPortIo,
     port_name: String,
     asking: Asking,
@@ -706,7 +727,7 @@ fn connect_serial_port_blocking(
             drop(handle);
             if let (Asking::NewStrip(_), FirmwareProbe::PortFailed(reason)) = (asking, &probe) {
                 log::warn!(
-                    "[connect_serial_port] {port_name} failed while a new strip's firmware was \
+                    "[connect-port] {port_name} failed while a new strip's firmware was \
                      asked for: {reason}"
                 );
                 let gone = serialport::Error::new(serialport::ErrorKind::NoDevice, reason.as_str());
@@ -760,20 +781,20 @@ fn connect_firmware_outcome(
     match probe {
         FirmwareProbe::Answered(pong) => {
             log::info!(
-                "[connect_serial_port] firmware answered on {port_name}: v{} profile={:?} layout={:?}",
+                "[connect-port] firmware answered on {port_name}: v{} profile={:?} layout={:?}",
                 pong.version_string(),
                 pong.firmware_profile,
                 pong.pixel_layout
             );
             let details = version_window_warning(pong);
             if let Some(warning) = &details {
-                log::warn!("[connect_serial_port] {warning}");
+                log::warn!("[connect-port] {warning}");
             }
             (Some(SerialFirmwareInfo::from_pong(pong)), details)
         }
         FirmwareProbe::Silent => {
             log::info!(
-                "[connect_serial_port] no PONG from {port_name} within {}ms — unknown firmware \
+                "[connect-port] no PONG from {port_name} within {}ms — unknown firmware \
                  (Adalight or a pre-handshake sketch); connected without firmware info",
                 window.as_millis()
             );
@@ -781,15 +802,13 @@ fn connect_firmware_outcome(
         }
         FirmwareProbe::Garbled(error) => {
             log::info!(
-                "[connect_serial_port] unreadable reply from {port_name} ({error:?}) — unknown \
+                "[connect-port] unreadable reply from {port_name} ({error:?}) — unknown \
                  firmware; connected without firmware info"
             );
             (None, None)
         }
         FirmwareProbe::PortFailed(reason) => {
-            log::warn!(
-                "[connect_serial_port] {port_name} failed under the firmware probe: {reason}"
-            );
+            log::warn!("[connect-port] {port_name} failed under the firmware probe: {reason}");
             (None, Some(format!("firmware probe: {reason}")))
         }
     }
@@ -877,8 +896,8 @@ fn hand_port_back<R: tauri::Runtime>(app: &tauri::AppHandle<R>, port_name: &str)
     // `Deselected` is the user's word on a strip that came by itself, and stays.
     let deselected =
         lighting.snapshot.read().usb_held_out_reason == Some(UsbHeldOutReason::Deselected);
-    let off = local_reconnect::is_saved(app, port_name)
-        && !local_reconnect::is_wanted(app, port_name, ConnectedBy::Itself);
+    let off =
+        local_reconnect::is_saved(app, port_name) && !local_reconnect::is_wanted(app, port_name);
     if !connected
         || off
         || deselected
@@ -999,9 +1018,14 @@ fn run_serial_health_check_blocking(
     // Step 3: CONNECT_AND_VERIFY — open the port and wait out the bootloader
     // (inside `open_and_settle`), on the blocking pool, never the IPC thread.
     // -----------------------------------------------------------------------
-    let opened = match speed {
-        Some(baud) => io.open_and_settle_at(&port_name, baud),
-        None => io.open_and_settle(&port_name),
+    let hold = PortHold::for_a_strip(&port_name);
+    let opened = match (&hold, speed) {
+        (None, _) => Err(serialport::Error::new(
+            serialport::ErrorKind::NoDevice,
+            HELD_BY_A_KIT,
+        )),
+        (Some(_), Some(baud)) => io.open_and_settle_at(&port_name, baud),
+        (Some(_), None) => io.open_and_settle(&port_name),
     };
     let mut port_handle = match opened {
         Ok(handle) => {
@@ -1197,7 +1221,7 @@ fn is_supported_usb(vid: u16, pid: u16) -> bool {
 /// failing outright. See docs/architecture/device-output.md. No-op on
 /// Linux/Windows.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-fn is_macos_tty_path(name: &str) -> bool {
+pub(crate) fn is_macos_tty_path(name: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
         name.starts_with("/dev/tty.")
@@ -2178,7 +2202,7 @@ mod tests {
     #[test]
     fn a_port_another_program_holds_is_not_called_missing() {
         for (vanishes, code) in [(false, "CONNECT_IO_ERROR"), (true, "PORT_NOT_FOUND")] {
-            let outcome = super::connect_serial_port_blocking(
+            let outcome = super::connect_port_blocking(
                 &RefusedPort::new(vanishes),
                 PORT.to_string(),
                 super::Asking::SavedStrip,
@@ -2325,7 +2349,7 @@ mod tests {
 
     #[test]
     fn a_new_strips_port_lost_during_the_probe_does_not_connect() {
-        let outcome = super::connect_serial_port_blocking(
+        let outcome = super::connect_port_blocking(
             &UnpluggedPort,
             PORT.to_string(),
             super::Asking::NewStrip(super::NEW_STRIP_HANDSHAKE_WINDOW),
@@ -2342,7 +2366,7 @@ mod tests {
 
     #[test]
     fn a_saved_strips_port_lost_during_the_probe_still_connects_and_carries_the_reason() {
-        let outcome = super::connect_serial_port_blocking(
+        let outcome = super::connect_port_blocking(
             &UnpluggedPort,
             PORT.to_string(),
             super::Asking::SavedStrip,
@@ -2404,7 +2428,7 @@ mod tests {
     }
 
     fn firmware_after_connect(io: &dyn SerialPortIo, asking: super::Asking) -> Option<String> {
-        let outcome = super::connect_serial_port_blocking(io, PORT.to_string(), asking);
+        let outcome = super::connect_port_blocking(io, PORT.to_string(), asking);
         let super::ConnectOutcome::Connected { status } = outcome else {
             panic!("the port opened, so the connect stands");
         };

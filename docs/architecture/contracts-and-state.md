@@ -414,6 +414,38 @@ worker, so the telemetry also keeps which outputs fail (`FailingOutput`, by the 
 push that tells the window of the health has the list looked at. Solid has no worker, and a send of its
 colour that fails is only logged: a strip lost under it reads `lit` until its port is seen to go.
 
+**A light is added from what was found.** The list carries `found` beside its rows: every USB adapter of the
+allowlist that is plugged in, and what answered on the network, a typed address among it (`find_light_at`),
+until the search ends. `add_light` makes a found device a light of its own and `replace_light` gives it to one
+that is there; both take its `foundId` and nothing else about the device, so a window cannot name a port or
+an address that Rust did not list. No port is opened to find out what is on it, which is why a USB device
+comes with two `brands`: which of them it is shows when it is added.
+
+- *The device is opened first, then saved* (`lights/adding.rs`). What cannot be opened is `LIGHT_NOT_OPENED` with
+  the reason a row would have, and nothing is written. A port is opened without the lighting hearing of it
+  (`open_for_a_new_light`): a mode that runs would light a strip nobody knows anything of. A port that ends as no
+  light's, because the write failed or the light is off, is let go of again.
+- *One write saves the light and switches it on*, through `switch_lights`, so what cannot run beside it goes off
+  with its row, name and layout kept. The rest is the turn a press of a switch takes (`follow_switched`): the
+  other strips stay lit while the new one is asked what it runs. A strip without a layout is in the list as
+  `setZoneCount` and joins the mode once it has one.
+- *Which brand.* The user's word counts first, then what the controller answers. A silent one keeps what the light
+  ran, also through a time on a WLED device, and is Adalight where it never ran anything
+  (`device-output.md`, "A new strip's firmware").
+- *A light given another device* keeps its id, name, layout, hardware and every field this build does not know. One
+  that is off stays off. Its old port is painted black and let go of, in the same turn.
+- *The question whether it is the one that is missing* is only asked with exactly one light of that kind without
+  its device (`maybeLightId`); of two it would be a guess, and the layout would go to the wrong strip. A WLED device
+  counts as missing when something says so: it stopped answering, the launch gave it up, or a search heard others.
+- *A search* (`lights/search.rs`) ends thirty seconds after it was last asked for, and at once when the main window
+  is hidden or loads its page anew: mDNS and a question to each device every few seconds are for somebody who looks.
+  The page that asks stays mounted in the tray, so it asks only while the window is on screen, and at once when it
+  is again (`useLightSearch`).
+  A typed address is asked only inside the local network, by the rule a Hue Bridge goes by.
+- *An older file* whose saved outputs name nothing it could light has its strip on (`strips_chosen`). The first
+  write of a list would turn that into a choice against it, so `edit_rows` writes the outputs down with it.
+- *On the window's side* `device/state/addLight.ts` turns each answer into the light to open or one line to say.
+
 **One light is changed by its id.** `update_light`, `blink_light`, `retry_light` and `forget_light`
 (`lights/commands.rs`) answer with a code and the list as it is by then, and none rejects. A window used to
 read `ledStrips`, change a row and send the whole array back, so two changes at once, or one that Rust
@@ -454,9 +486,10 @@ list arrives meanwhile.
 - **The registry is still read for what is no light's state:** which output the mode gate counts as connected
   (`localSink`), whether a port is open right now for the health check and Find order, and the system's own words
   for a port that would not open.
-- **A strip that is connected and not in the file yet has no row.** The shell adds it to the list itself
-  (`UNSAVED_STRIP_ID`), and its first layout, which saves it, still goes through `withStripLayout`. The
-  other way round it leaves out a saved strip with no device, which Devices alone lists.
+- **Every light has a row.** What is plugged in and no light yet is in `found`, and `add_light` saves its row in the
+  one step that connects it, so the window makes up no light of its own. The shell leaves out a saved strip with no
+  device, which Devices alone lists. One write is left beside the commands: a layout made in LED Setup before
+  there is any strip makes the first one (`withStripLayout`).
 
 **A list Rust alone writes has no step.** `hueChangeableAreas` is optional and additive: absent reads as "none",
 so an older file, or one an older build has written, only means that each area is asked about once more. An

@@ -29,7 +29,7 @@ mod commands {
     pub mod notifications;
     pub mod overlay_window;
     pub mod platform;
-    mod port_gate;
+    pub(crate) mod port_gate;
     pub mod preview;
     pub mod room_affinity;
     pub mod room_feed;
@@ -87,11 +87,12 @@ mod ipc_tests;
 #[cfg(test)]
 mod test_wait;
 
-use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
-use app_light::{get_app_lights, hold_app_lights, list_open_apps};
-use commands::device_connection::{
-    connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
+use self::lights::{
+    add_light, blink_light, find_light_at, forget_light, get_lights, replace_light, retry_light,
+    start_light_search, stop_light_search, update_light, LightsState,
 };
+use app_light::{get_app_lights, hold_app_lights, list_open_apps};
+use commands::device_connection::{list_serial_ports, run_serial_health_check, SerialPortAccess};
 use commands::displays::{choose_capture_display, get_displays, DisplayState};
 use commands::hue::areas::commands::{
     allow_hue_area_change, create_hue_area, delete_hue_area, read_hue_area, save_hue_area,
@@ -113,7 +114,7 @@ use commands::lighting_mode::tuning::retune_lighting;
 use commands::lighting_mode::{
     start_led_test_pattern, stop_led_test_pattern, LightingRuntimeState,
 };
-use commands::local_outputs::{disconnect_serial_port, get_local_outputs, LocalOutputRegistry};
+use commands::local_outputs::{get_local_outputs, LocalOutputRegistry};
 use commands::local_reconnect::LocalReconnect;
 use commands::notifications::{request_notification_permission, show_notification};
 use commands::overlay_window::{
@@ -145,10 +146,6 @@ use commands::updater::{check_for_update, download_and_install_update, PendingUp
 use commands::window_drag::start_window_drag;
 use commands::window_visibility::{
     get_main_window_visibility, MainWindowVisibilityState, PageRest,
-};
-use commands::wled_discovery::{
-    browse_wled_devices, connect_wled_sink, disconnect_wled_device, discover_wled_devices,
-    test_wled_bridge,
 };
 use events::SHELL_CLOSE_TO_TRAY_EVENT;
 use tray::beside::{answer_beside, leave_beside, Beside};
@@ -252,6 +249,7 @@ fn main_page_loads_anew<R: Runtime>(app: &AppHandle<R>) {
     tray::page_leaves(app);
     app_light::page_leaves(app);
     commands::room_feed::page_leaves(app, "the page is loaded anew");
+    lights::search::stop(app);
 }
 
 /// Hides the window behind its tray icon, or minimises it where there is none to bring it back.
@@ -733,7 +731,6 @@ pub fn run() {
             answer_beside,
             leave_beside,
             list_serial_ports,
-            connect_serial_port,
             run_serial_health_check,
             discover_hue_bridges,
             verify_hue_bridge_ip,
@@ -759,10 +756,6 @@ pub fn run() {
             copy_background_image,
             update_hue_channel_positions,
             simulate_hue_fault, // debug: real fault injection, release: returns error stub
-            discover_wled_devices,
-            browse_wled_devices,
-            connect_wled_sink,
-            test_wled_bridge,
             start_led_test_pattern,
             stop_led_test_pattern,
             open_preview,
@@ -796,12 +789,15 @@ pub fn run() {
             forget_hue_bridge,
             get_hue_light_names,
             identify_hue_lights,
-            disconnect_wled_device,
             get_local_outputs,
-            disconnect_serial_port,
             get_lights,
             subscribe_room_lights,
             unsubscribe_room_lights,
+            start_light_search,
+            stop_light_search,
+            find_light_at,
+            add_light,
+            replace_light,
             update_light,
             blink_light,
             retry_light,

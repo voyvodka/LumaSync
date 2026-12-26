@@ -4,7 +4,7 @@
 
 use log::{info, warn};
 
-use super::usb_output::{ActiveStrip, SolidUsbOutput, UsbOutputPlan};
+use super::usb_output::{blank_all, ActiveStrip, SolidUsbOutput, UsbOutputPlan};
 use crate::commands::led_output::LedOutputBridge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,38 +110,82 @@ impl StripRecords {
     /// an abandoned port can be opened by another app (e.g. the Arduino IDE) instead of staying
     /// locked until LumaSync quits.
     ///
-    /// A released port the outgoing run was lighting is painted black first, through the session
-    /// still cached: after the release a black frame would reopen the port, and the reopen resets
+    /// The released ports the outgoing run was lighting are painted black first, all at once, through the
+    /// sessions still cached: after the release a black frame would reopen the port, and the reopen resets
     /// the board. Each strip is blanked with its own record, the length and encoding it ran with.
-    /// The writes run under the runtime lock, each bounded by the serial write timeout, and each
-    /// duration is logged so a slow controller shows up in the log.
+    /// The writes run under the runtime lock and are waited for together, and how long they took is logged
+    /// so a slow controller shows up in the log.
     pub(super) fn release_others(&mut self, bridge: &LedOutputBridge, keep: &[String]) {
-        self.0.retain(|record| {
-            let Some(port) = record.serial_port().filter(|_| record.holds_session()) else {
-                return true;
-            };
-            if keep.iter().any(|kept| kept == port) {
-                return true;
-            }
-            blank_if_lit(bridge, record, "release");
-            bridge.disconnect_session(port);
-            false
-        });
+        let released = |record: &StripRecord| {
+            record
+                .serial_port()
+                .filter(|_| record.holds_session())
+                .is_some_and(|port| keep.iter().all(|kept| kept != port))
+        };
+        let leaving: Vec<&StripRecord> = self.0.iter().filter(|one| released(one)).collect();
+        if leaving.is_empty() {
+            return;
+        }
+        blank_lit(bridge, &leaving, "release");
+        let ports: Vec<&str> = leaving.iter().filter_map(|one| one.serial_port()).collect();
+        bridge.disconnect_sessions(&ports);
+        self.0.retain(|record| !released(record));
     }
 
-    /// For a run on the mode's strip alone by its kind — an effect, a test pattern, a scene, a
-    /// latency run: paints the strips beside it black but keeps their sessions, so the Ambilight it
+    /// For a run on the strips it names alone — a test pattern, a scene, a latency run: paints the strips beside it black but keeps their sessions, so the Ambilight it
     /// hands back to finds them warm, instead of a reopen that resets each board and waits out its
     /// settle.
     pub(super) fn hold_others(&mut self, bridge: &LedOutputBridge, keep: &[String]) {
+        let handed_over = |record: &StripRecord| {
+            record.state == StripState::Ended
+                && record
+                    .serial_port()
+                    .is_some_and(|port| keep.iter().all(|kept| kept != port))
+        };
+        let leaving: Vec<&StripRecord> = self.0.iter().filter(|one| handed_over(one)).collect();
+        blank_lit(bridge, &leaving, "hand-over");
         for record in &mut self.0 {
-            let kept = record
-                .serial_port()
-                .is_some_and(|port| keep.iter().any(|kept| kept == port));
-            if record.state == StripState::Ended && record.serial_port().is_some() && !kept {
-                blank_if_lit(bridge, record, "hand-over");
+            if handed_over(record) {
                 record.state = StripState::Held;
             }
+        }
+    }
+
+    /// The mode's strip did not start, and these beside it had the colour already: black again, their
+    /// sessions kept for the strip that is tried next.
+    pub(super) fn take_back(&mut self, bridge: &LedOutputBridge, lit: Vec<ActiveStrip>) {
+        let run: Vec<StripRecord> = lit
+            .into_iter()
+            .map(|strip| StripRecord {
+                strip,
+                mode_strip: false,
+                state: StripState::Ended,
+                unplugged: false,
+                refusal: None,
+            })
+            .collect();
+        blank_lit(bridge, &run.iter().collect::<Vec<_>>(), "a failed start");
+        self.0
+            .retain(|old| run.iter().all(|new| new.strip.plan != old.strip.plan));
+        self.0.extend(run.into_iter().map(|record| StripRecord {
+            state: StripState::Held,
+            ..record
+        }));
+    }
+
+    /// Its port was opened for a run that has not written it: only the session is there, until the run starts
+    /// or the next one lets go of it.
+    pub(super) fn opened(&mut self, strip: &ActiveStrip) {
+        let known = self.0.iter().any(|record| record.strip.plan == strip.plan);
+        let record = StripRecord {
+            strip: strip.clone(),
+            mode_strip: false,
+            state: StripState::Idle,
+            unplugged: false,
+            refusal: None,
+        };
+        if !known && record.serial_port().is_some() {
+            self.0.push(record);
         }
     }
 
@@ -194,6 +238,14 @@ impl StripRecords {
     /// asked for.
     pub(super) fn running(&self) -> impl Iterator<Item = &ActiveStrip> {
         self.in_state(StripState::Running)
+    }
+
+    /// The strips the running mode writes beside its own.
+    pub(super) fn running_beside(&self) -> impl Iterator<Item = &ActiveStrip> {
+        self.0
+            .iter()
+            .filter(|record| !record.mode_strip && record.state == StripState::Running)
+            .map(|record| &record.strip)
     }
 
     /// The strips the running mode asked for beside its own, started or not: a retune keeps the run
@@ -259,21 +311,32 @@ pub(super) struct Beside {
     pub(super) refusal: Option<String>,
 }
 
-/// Paints the strip black through its cached session when the run that just ended lit it.
-fn blank_if_lit(bridge: &LedOutputBridge, record: &StripRecord, why: &str) {
-    if record.state != StripState::Ended {
-        return;
-    }
-    let output = SolidUsbOutput::for_strip(bridge, &record.strip);
+/// Paints those black that the run that just ended lit, all at once and through their cached sessions.
+fn blank_lit(bridge: &LedOutputBridge, records: &[&StripRecord], why: &str) {
+    let lit: Vec<&StripRecord> = records
+        .iter()
+        .copied()
+        .filter(|record| record.state == StripState::Ended)
+        .collect();
+    let outputs: Vec<SolidUsbOutput> = lit
+        .iter()
+        .map(|record| SolidUsbOutput::for_strip(bridge, &record.strip))
+        .collect();
     let started = std::time::Instant::now();
-    let plan = &record.strip.plan;
-    match output.blank() {
-        Ok(()) => info!(
-            "[strip-records] {plan:?} blanked on {why} in {}ms led_count={}",
-            started.elapsed().as_millis(),
-            output.led_count
-        ),
-        Err(reason) => warn!("[strip-records] {plan:?} kept its last frame: {reason}"),
+    for (record, sent) in lit.iter().zip(blank_all(&outputs)) {
+        let strip = &record.strip;
+        match sent {
+            Ok(()) => info!(
+                "[strip-records] {:?} blanked on {why} in {}ms led_count={}",
+                strip.plan,
+                started.elapsed().as_millis(),
+                strip.led_count
+            ),
+            Err(failure) => warn!(
+                "[strip-records] {:?} kept its last frame: {}",
+                strip.plan, failure.reason
+            ),
+        }
     }
 }
 

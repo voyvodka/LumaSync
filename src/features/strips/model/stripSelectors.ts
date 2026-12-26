@@ -28,14 +28,6 @@ export function primaryStripOf(state: StripSource): LedStrip | undefined {
   return strips.find((strip) => strip.enabled) ?? strips[0];
 }
 
-/** The first saved port, whether or not its strip is on. */
-export function savedSerialPort(state: StripSource): string | undefined {
-  for (const strip of stripsOf(state)) {
-    if (strip.transport?.kind === "serial") return strip.transport.portName;
-  }
-  return undefined;
-}
-
 /** The saved WLED device at `ip`, or the first one without it, whether or not its strip is on. */
 export function savedWledSink(state: StripSource, ip?: string): WledUdpSinkConfig | undefined {
   for (const { transport } of stripsOf(state)) {

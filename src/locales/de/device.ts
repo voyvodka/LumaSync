@@ -2,10 +2,6 @@ import type { AddedCatalogue } from "@/features/i18n/catalogue";
 import type enDevice from "@/locales/en/device";
 
 const device: AddedCatalogue<typeof enDevice> = {
-  status: {
-    errorTitle: "Verbindung fehlgeschlagen",
-    errorBody: "Die Verbindung kam nicht zustande. Erneut versuchen.",
-  },
   strip: {
     color: {
       default: "Standard",
@@ -46,7 +42,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       speed: "Die Baudrate, mit der der Adalight-Sketch erstellt wurde, meist {{usual}}. Bei jeder anderen bleibt der Streifen dunkel. Unterstützt der Sketch eine höhere, sinkt die Verzögerung, vor allem bei langen Streifen.",
       colorOrder: "Für Streifen mit vertauschten Farben, etwa wenn Rot grün erscheint. „Reihenfolge finden“ ermittelt sie.",
       health: "Prüft, ob der Anschluss da ist, unterstützt wird und sich öffnen lässt, dann, ob die Firmware antwortet. Adalight antwortet nie, daher endet die Prüfung dort am Anschluss; bei einer anderen als der üblichen Geschwindigkeit wartet sie danach noch auf Daten vom Controller.",
-      wledHealth: "Prüft, ob die LED-Anzahl des Geräts stimmt, sendet ein Testbild und fragt das Gerät, ob es das Bild zeigt.",
     },
     layoutValue: "{{count}} LEDs · {{edges}} Kanten",
     layoutNone: "Nicht eingerichtet",
@@ -68,6 +63,7 @@ const device: AddedCatalogue<typeof enDevice> = {
       more: "Mehr zu {{name}}",
       add: "Hinzufügen",
       adding: "Wird hinzugefügt…",
+      changeController: "Controller wechseln",
       forget: "Entfernen",
     },
     flash: {
@@ -103,7 +99,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       passed: "Alles in Ordnung · {{time}}",
       portWorks: "Der Anschluss funktioniert · {{time}}",
       never: "Noch nicht geprüft",
-      problem: "Problem gefunden",
       inUse: "Die Lichter nutzen diesen Streifen gerade. Erst ausschalten, dann erneut prüfen.",
     },
     add: {
@@ -124,7 +119,20 @@ const device: AddedCatalogue<typeof enDevice> = {
       newAddressHint: "Hat der Router dem Gerät eine andere Adresse gegeben, hier eingeben. Die Anordnung des Streifens bleibt erhalten.",
       foundWled_one: "{{ip}} · 1 LED",
       foundWled_other: "{{ip}} · {{count}} LEDs",
-      replaces: "{{name}} zieht mit Anordnung und Einstellungen hierher um: Vorerst wird nur ein Streifen gleichzeitig angesteuert.",
+      noSearch: "Auf diesem Computer nicht möglich",
+      changing: "Name, Anordnung und Einstellungen bleiben, wie sie sind.",
+      same: {
+        usb: "{{name}} ist ausgesteckt. Ist das derselbe Streifen?",
+        wled: "{{name}} antwortet nicht. Ist das dasselbe Gerät?",
+        noController: "{{name}} hat keinen Controller. Gehört dieser dazu?",
+        yes: "Ja, ist es",
+        no: "Nein, als neu hinzufügen",
+      },
+      already: "Dieses Licht ist schon in der Liste.",
+      gone: "Nicht mehr da. Einstecken oder erneut suchen.",
+      tooMany: "Mehr als 32 Lichter sind nicht möglich.",
+      notSaved: "Die Änderung wurde nicht gespeichert. Es wurde nichts geändert.",
+      failed: "Hinzufügen fehlgeschlagen. Es wurde nichts geändert.",
       otherPorts: "Andere Anschlüsse",
       otherPortsHint: "Serielle Anschlüsse ohne unterstützten LED-Controller, etwa für Bluetooth oder Debugging. LumaSync öffnet sie nicht.",
       show: "Einblenden",
@@ -132,7 +140,7 @@ const device: AddedCatalogue<typeof enDevice> = {
     },
     wledProtocol: "Sendet {{protocol}} an Port {{port}}.",
     ledCountValue: "{{count}} · laut Gerät",
-    roomMapFailed: "Verbunden, aber der Streifen ließ sich nicht zum Raumplan hinzufügen. Beim nächsten Verbinden wird es erneut versucht.",
+    roomMapFailed: "Der Streifen ließ sich nicht zum Raumplan hinzufügen. „Zum Raumplan hinzufügen“ in seinem Menü versucht es erneut.",
     codeTip: "Grund",
     codeLabel: "Code",
     forgetConfirm: "{{name}} entfernen? Anordnung und Einstellungen gehen verloren, und LumaSync verbindet sich beim Start nicht mehr damit.",
@@ -249,7 +257,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       invalidIp: "Eine IPv4-Adresse eingeben, zum Beispiel 192.168.1.42.",
       ipRequired: "Die IP-Adresse des WLED-Geräts eingeben, um es zu finden.",
       status: {
-        discoveryOk: "Suche abgeschlossen.",
         discoveryTimeout: "Unter dieser Adresse antwortet nichts. Prüfen, ob das Gerät eingeschaltet und im selben Netzwerk ist.",
         discoveryUnreachable: "Diese Adresse ist nicht erreichbar. Prüfen, ob das Gerät eingeschaltet und im selben Netzwerk wie dieser Computer ist.",
         bridgeUnreachable: "Das WLED-Gerät ist nicht erreichbar. Prüfen, ob es eingeschaltet und in diesem Netzwerk ist.",
@@ -258,18 +265,8 @@ const device: AddedCatalogue<typeof enDevice> = {
         invalidIp: "Diese Adresse ist nicht verwendbar: Die eigene IPv4-Adresse des Geräts eingeben, keine Loopback-, Multicast- oder Broadcast-Adresse.",
         invalidLedCount: "Das WLED-Gerät meldet eine ungültige LED-Anzahl (0).",
         clientBuildFailed: "Der lokale HTTP-Client ließ sich nicht starten.",
-        connectOk: "Verbunden. LumaSync steuert jetzt das Licht dieses Geräts.",
-        testLiveConfirmed: "Testbild angezeigt: Das Gerät bestätigt, dass es LumaSync zeigt.",
-        testSentUnconfirmed: "Testbild gesendet, aber das Gerät hat es nicht bestätigt. Prüfen, ob die LEDs rot aufgeleuchtet haben.",
-        realtimePortMismatch: "Das Gerät erwartet Live-Daten auf einem anderen Port. In WLED die Sync-Einstellungen prüfen.",
-        testSendFailed: "Das Testbild ließ sich nicht an das Gerät senden.",
         sinkNotStarted: "Vor dem Test das Gerät verbinden.",
         workerFailed: "LumaSync konnte die Anfrage nicht abschließen. Erneut versuchen.",
-        browseOk: "Suche beendet.",
-        browseUnsupported: "Dieser Computer kann im Netzwerk nicht nach Geräten suchen. Stattdessen die Adresse eingeben.",
-        browseFailed: "Die Suche nach Geräten im Netzwerk ist nicht gestartet.",
-        disconnectOk: "Getrennt. LumaSync sendet nichts mehr an dieses Gerät.",
-        disconnectFailed: "Das Gerät wurde nicht getrennt: Der laufende Modus gab es nicht frei.",
       },
     },
   },

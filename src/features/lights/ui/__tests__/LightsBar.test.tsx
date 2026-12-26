@@ -6,7 +6,7 @@ import type * as telemetry from "@/features/telemetry/hooks/useRuntimeTelemetry"
 import { hueLight, stripLight, type LightWay } from "@/test/lights";
 import { renderWithShellStores } from "@/test/shellProviders";
 
-import { UNSAVED_STRIP_ID, type Light } from "../../model/lights";
+import type { Light } from "../../model/lights";
 import { LightsBar, lightsBarHeightPx } from "../LightsBar";
 
 const { useRuntimeTelemetryMock } = vi.hoisted(() => ({
@@ -56,13 +56,6 @@ describe("LightsBar", () => {
     const { navigationActions } = bar([strip("lit", true, "tv"), strip("noLeds", true, "desk")]);
     fireEvent.click(screen.getByTestId("light-open-desk"));
     expect(navigationActions.openLedSetup).toHaveBeenCalledWith("desk");
-  });
-
-  // Its first layout saves it; LED Setup named after a strip nobody saved would close at once.
-  it("opens LED Setup without a name for a strip that is not saved yet", () => {
-    const { navigationActions } = bar([strip("noLeds", true, UNSAVED_STRIP_ID)]);
-    fireEvent.click(screen.getByRole("button"));
-    expect(navigationActions.openLedSetup).toHaveBeenCalledWith(null);
   });
 
   it("gives a single light no switch: the power button is that", () => {

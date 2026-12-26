@@ -426,6 +426,12 @@ impl Life {
         self.owed
     }
 
+    /// The link is to be kept: the light is open, or its end is tried again over it. `false`: whoever holds
+    /// it lets go.
+    pub fn is_linked(&self) -> bool {
+        self.linked
+    }
+
     /// It is dark for a pause. Saved beside what was saved of it, for [`Life::darkened`].
     pub fn is_darkened(&self) -> bool {
         self.darkened

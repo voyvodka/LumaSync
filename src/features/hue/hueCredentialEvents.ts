@@ -20,5 +20,5 @@ export function createHueCredentialEventBus(): HueCredentialEventBus {
   return createEventBus("hueCredentialEvents");
 }
 
-/** Default process-wide bus — same lifetime contract as `connectionEvents`. */
+/** The app's one bus; each subscriber leaves it on unmount. */
 export const hueCredentialEvents: HueCredentialEventBus = createHueCredentialEventBus();
