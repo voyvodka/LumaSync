@@ -563,8 +563,26 @@ comes with two `brands`: which of them it is shows when it is added.
   answers for another brand at its old address. On a cable the host's `found_again` says once which of all the ports is
   that row's ([`light-host.md`](light-host.md), "Who owns a port"). A brand light
   this build does not offer is left out: what is at its address may be a light of its own here.
-- *A port has every brand its ids can mean,* the two framings of a strip first. No light can be made of another brand
-  yet, so adding one is `LIGHT_NOT_OPENED`.
+- *A port has every brand its ids can mean,* the two framings of a strip first. A strip's controller can say what it
+  runs; of the others the user has to name one where several are possible (`LIGHT_NEEDS_SETTING`, `brand`). Behind the
+  same ids may be a label printer, and no board of another brand is tried to find out.
+- *HID devices* are listed while somebody looks, beside the questions, since a list can hang on one of them
+  (`look_for_hids`). One that did not come leaves what was found. A device a driver of ours names by its ids is never a
+  `lamp_array` too, and on Linux that brand is not offered: the kernel has those lamps and gives them to no program.
+  The system's path to a device says nothing to anybody, so it is no `address` in the list.
+- *A light of another brand is asked, then saved* (`add_of_a_brand`). The question is a probe of the host, which changes
+  nothing on the light, and goes out with the very `LightSpec` its thread would get: both are made from the row
+  (`Roster::asks`). The row is written with what the light said, and the first one brings `lights.me` along, by which
+  this installation is known to a light. **The write starts the thread**, so one that fails leaves none, and the turn
+  of a press gives it its word. With nothing running that is "as it was".
+- *A device with several lights* answers `LIGHT_HAS_PARTS`, and its headers stand in `found` in its place, each a
+  light of its own. Which brands have some says `parts` in `lightBrands.json`, held against the drivers by a test, so no
+  other device is opened once more for the question. The name of a header stays the row's, whatever the board calls
+  itself. One that turns out to have a single light is that light, under the `foundId` it had. A program on this
+  computer is asked anew at each press instead: OpenRGB can have found another controller by then.
+- *One light of another brand is added at a time* (`LightsState::adding`). A second question to a kit would find its port
+  taken by the first, and say so of a light that is in the list a moment later. Strips do not wait for it, so the write
+  looks once more at whether there is room.
 - *An older file* whose saved outputs name nothing it could light has its strip on (`strips_chosen`). The first
   write of a list would turn that into a choice against it, so `edit_rows` writes the outputs down with it.
 - *On the window's side* `device/state/addLight.ts` turns each answer into the light to open or one line to say.
@@ -593,6 +611,10 @@ made in between, could lose the other.
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
   port that another row names too is kept. It switches no other strip on: with none left on, `usb` goes from the
   outputs in the same write, and from the session.
+- *A light of another brand is let go of by the write itself*, which takes its thread: the host puts the light back
+  for up to 30 s. Then comes the turn of a switch-off, which ends a mode whose last light it was, for the next launch
+  too. The command waits 3 s for the light; one that still shows ours by then is `LIGHT_FORGET_PARTIAL`, and is out of
+  the list all the same. Its page went with it, so the shell says it (`lightPuttingBack`). What is owed to it is no longer tried after the app was started again, since no row names it.
 - *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
   blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
 

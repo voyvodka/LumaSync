@@ -1,7 +1,7 @@
 //! The list as it is now, its revision, and who is told of a change.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use log::warn;
@@ -9,7 +9,7 @@ use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::brand_rows::{BrandRow, SavedBrand};
-use super::host::Sockets;
+use super::host::{Finder, Sockets};
 use super::roster::{self, Roster, Said};
 use super::saved::{self, address, Device, Hue, Saved, Strip};
 use super::search::{offers, Search};
@@ -136,8 +136,27 @@ pub struct LightsState {
     pub(super) search: Mutex<Search>,
     /// The ones every brand's lights are reached by, too: a port they answer to is bound once.
     pub(super) sockets: Sockets,
+    /// One for good: whoever lists HID devices has a thread that can hang.
+    pub(super) finder: OnceLock<Finder>,
+    /// Held while a found device is asked how it is and saved.
+    adding: tokio::sync::Mutex<()>,
+    /// How often somebody had to wait for that.
+    #[cfg(test)]
+    pub(super) waits_to_add: std::sync::atomic::AtomicUsize,
     /// Held from a count to its publish, so an older one is never published last.
     counting: Mutex<()>,
+}
+
+impl LightsState {
+    pub(super) async fn one_at_a_time(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        if let Ok(first) = self.adding.try_lock() {
+            return first;
+        }
+        #[cfg(test)]
+        self.waits_to_add
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.adding.lock().await
+    }
 }
 
 /// `lights_on` and `lights_lit` of the lighting snapshot.
@@ -523,7 +542,10 @@ fn brand_row(row: &BrandRow, driven: Option<&Option<Said>>) -> LightRow {
         false => HueLightsAfterStop::TurnOff,
     };
     LightRow {
-        device_name: met.and_then(|met| met.name.clone()).or(known.name.clone()),
+        device_name: match row.is_a_part() {
+            true => known.name.clone(),
+            false => met.and_then(|met| met.name.clone()).or(known.name.clone()),
+        },
         // As a strip without a device: nothing could light it.
         on: row.on && reason != Some(LightReason::NoDevice),
         enabled: row.on,
@@ -550,7 +572,7 @@ fn bare_row(row: &BrandRow) -> LightRow {
         },
         name: row.name.clone(),
         device_name: None,
-        address: row.address.clone(),
+        address: row.address.clone().filter(|_| !row.is_hid()),
         on: false,
         enabled: false,
         state: LightState::Blocked,

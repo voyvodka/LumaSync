@@ -1,13 +1,18 @@
 //! What a window does to one light, by its id. Each answers with a code and the list as it is by then,
 //! and none rejects.
 
+use std::time::Duration;
+
 use log::{info, warn};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::adding::follows;
 use super::brand_rows;
 use super::change::{update_in, Refusal};
+use super::host::Hosted;
 use super::list::{note_changed, note_hue_answered, snapshot};
+use super::roster::Roster;
 use super::saved::{self, address, Device, Hue, Saved};
 use super::switch::{forget_strip, put_back};
 use super::wire::{LightCommandResult, HUE_LIGHT_ID};
@@ -356,15 +361,36 @@ pub async fn forget_light<R: Runtime>(app: AppHandle<R>, id: String) -> LightCom
     answer(&app, status)
 }
 
-/// Nothing of it is lit, so nothing has to let go of it.
-async fn forget_brand_row<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatus {
+/// How long somebody who forgets a light waits for it to be put back. The host goes on with it after that.
+const PUT_BACK: Duration = Duration::from_secs(3);
+
+/// The write takes its thread, which puts it back. What runs has a turn, as after a switch-off: it ends with the
+/// last light.
+pub(super) async fn forget_brand_row<R: Runtime>(
+    app: &AppHandle<R>,
+    id: String,
+    patience: Duration,
+) -> CommandStatus {
     let forgotten = id.clone();
+    let light = app
+        .try_state::<Roster>()
+        .and_then(|roster| roster.light(&id));
     let removed = off_the_workers(app, move |app| {
         update_as_user(app, |state| brand_rows::forget(state, &id))
     });
     match removed.await {
         Ok(Some(_)) => {
             info!("[lights] {forgotten} forgotten");
+            if let Some(light) = light {
+                follows(app, &forgotten, false).await;
+                if !is_put_back(&light, patience).await {
+                    return forget_status(
+                        "LIGHT_FORGET_PARTIAL",
+                        "The light was forgotten and is still being put back.",
+                        Some("light".to_string()),
+                    );
+                }
+            }
             forget_status("LIGHT_FORGOTTEN", "The light was forgotten.", None)
         }
         Ok(None) => forget_status("LIGHT_NOT_FOUND", "There is no such light.", None),
@@ -374,6 +400,17 @@ async fn forget_brand_row<R: Runtime>(app: &AppHandle<R>, id: String) -> Command
             Some(error),
         ),
     }
+}
+
+/// It shows nothing of ours, by the end of its thread or of `patience`.
+async fn is_put_back(light: &Hosted, patience: Duration) -> bool {
+    let (tells, is_over) = tokio::sync::oneshot::channel();
+    light.when_over(move || {
+        // Nobody may be waiting any more.
+        let _ = tells.send(());
+    });
+    let _ = tokio::time::timeout(patience, is_over).await;
+    !light.report().owes
 }
 
 async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatus {
@@ -396,7 +433,7 @@ async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatu
         };
     }
     if saved_lights(app).brands.iter().any(|row| row.id == id) {
-        return forget_brand_row(app, id).await;
+        return forget_brand_row(app, id, PUT_BACK).await;
     }
     let forgotten = id.clone();
     // Out of the file first: a light that is let go of and still saved would come back at the launch.

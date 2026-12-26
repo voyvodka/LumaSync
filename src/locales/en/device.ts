@@ -104,6 +104,8 @@ export default {
       gone: "It isn't there any more. Plug it in or search again.",
       tooMany: "32 lights is the most.",
       notSaved: "The change was not saved. Nothing was changed.",
+      needsSetting: "LumaSync needs one more detail about it first. Nothing was changed.",
+      hasParts: "It has several lights. Add them one by one from the list.",
       failed: "It could not be added. Nothing was changed.",
     },
     wledProtocol: "Sends {{protocol}} to port {{port}}.",

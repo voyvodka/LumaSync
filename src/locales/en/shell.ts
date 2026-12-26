@@ -112,6 +112,7 @@ export default {
         oneWled: "{{name}} is switched off — only one WLED device can run for now",
       },
       switchNotSaved: "The change was not saved — nothing was changed",
+      lightPuttingBack: "The light was forgotten — it is still going back to how it was",
       usbUnsupportedFallback: "The USB strip could not be opened — switched to Hue only",
       usbUnsupportedNoFallback: "The USB strip could not be opened, and no other light is set up",
       hueColorNoLights: "Hue colour not applied — no addressable lights in the entertainment area",

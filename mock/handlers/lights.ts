@@ -22,6 +22,7 @@ import {
   type LightReason,
   type LightRow,
   type LightSearchState,
+  type LightBrand,
   type UsbLightBrand,
 } from "../../src/shared/contracts/lights";
 import type { ShellState } from "../../src/shared/contracts/shell";
@@ -124,16 +125,23 @@ function newStripId(): string {
   return `strip-${number}`;
 }
 
-function add(foundId: string, brand?: UsbLightBrand, allowBoard?: UsbBoard) {
+const isUsbBrand = (brand: LightBrand): brand is UsbLightBrand => brand === LIGHT_BRAND.LUMASYNC || brand === LIGHT_BRAND.ADALIGHT;
+
+function add(foundId: string, brand?: LightBrand, allowBoard?: UsbBoard) {
   if (forcedRefusal(LIGHTS_COMMANDS.ADD_LIGHT, ADD_LIGHT_STATUS.ADDED)) {
     return deviceAnswer(ADD_LIGHT_STATUS.GONE, "Forced by the panel.");
   }
   const found = refusalOf(foundId, allowBoard);
   if ("status" in found) return found;
   if (lightRows().length >= MOST_LIGHTS) return deviceAnswer(ADD_LIGHT_STATUS.LIMIT_REACHED, "There are too many lights.");
+  // Of a WLED device the brand is known. The world has no light of another one on a cable.
+  const said = found.kind === "wled" ? undefined : brand;
+  if (said !== undefined && !isUsbBrand(said)) {
+    return deviceAnswer(ADD_LIGHT_STATUS.NEEDS_SETTING, "Such a light cannot say this of itself.", { details: "brand" });
+  }
   const lightId = newStripId();
   // Off until it is switched on, which is what switches another WLED device off.
-  const strip = movedOnto({ id: lightId, enabled: false, transport: null, hardware: {} }, found, brand);
+  const strip = movedOnto({ id: lightId, enabled: false, transport: null, hardware: {} }, found, said);
   patchShellStateAsRust({ ledStrips: [...strips(), strip] });
   switchOn(lightId);
   return deviceAnswer(ADD_LIGHT_STATUS.ADDED, "The light was added.", { lightId });

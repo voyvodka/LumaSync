@@ -81,6 +81,7 @@ export function foundLights(): FoundLight[] {
       deviceName: serial ? found.port.product : found.device.name,
       model: null,
       address: serial ? found.port.name : found.device.host,
+      part: null,
       deviceZones: serial ? null : found.device.ledCount,
       lightId,
       maybeLightId: lightId === null ? missing(found) : null,

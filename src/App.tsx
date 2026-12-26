@@ -43,6 +43,7 @@ import { LightsProvider, openLight } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { hasOwnLight, isHueOn, isInTrouble, isStripOnItsWay, type Light } from "./features/lights/model/lights";
 import { portOf, primaryStripRow } from "./features/lights/model/stripRows";
+import { useLightPuttingBackNotice } from "./features/lights/state/lightPuttingBack";
 import { useLightSwitches } from "./features/lights/state/useLightSwitches";
 import { useShellLights } from "./features/lights/state/useShellLights";
 import { sameRows, useLightRows } from "./features/lights/state/lightsStore";
@@ -227,6 +228,7 @@ function Shell() {
     handleLightingModeChange,
   } = mode;
   const { switchLights, switchedOff, notSaved: switchNotSaved } = useLightSwitches(mode.chooseLights);
+  const lightPuttingBack = useLightPuttingBackNotice();
 
   const lights = useShellLights({ missingTargets: missingOutputTargets, hueConfigured: hueStartConfig !== null });
   const hueIsOn = isHueOn(lights);
@@ -516,6 +518,7 @@ function Shell() {
           stripOff: stripOffLight,
           switchedOff,
           switchNotSaved,
+          lightPuttingBack,
           noLightOn: mode.noLightOnNotice,
           hueSelected: hueIsOn,
           hueColorNotice,
@@ -558,6 +561,7 @@ function Shell() {
       stripOffLight,
       switchedOff,
       switchNotSaved,
+      lightPuttingBack,
       mode.noLightOnNotice,
       hueIsOn,
       hueColorNotice,

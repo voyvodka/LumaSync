@@ -213,7 +213,7 @@ impl Controller {
         let colours = reader.take(4 * colours)?.to_vec();
         let (mode_data, per_led) = running?;
         let place = if serial.is_empty() { location } else { serial };
-        let described = format!("{name}|{place}").to_lowercase();
+        let described = short(format!("{name}|{place}").to_lowercase());
         places.retain(|(led, _)| *led < colours.len() / 4);
         Some(Self {
             identity: described.clone(),
@@ -282,6 +282,20 @@ fn runs(link: &mut dyn Link, index: u32, mode: u32) -> Outcome<()> {
 fn set(link: &mut dyn Link, controller: u32, mode: &Mode) -> Outcome<()> {
     let index = mode.index.to_le_bytes();
     link.send(&sized(controller, UPDATE_MODE, &[&index, &mode.data]))
+}
+
+/// The longest `described`: an identity has 64 characters at most, and which of several it is comes behind it.
+const DESCRIBED: usize = 56;
+
+/// Itself, or its FNV-1a sum where it is longer: Windows' path of a HID device is. Cut short it could be another's.
+fn short(described: String) -> String {
+    if described.chars().count() <= DESCRIBED {
+        return described;
+    }
+    let sum = described.bytes().fold(0xcbf2_9ce4_8422_2325, |sum, byte| {
+        (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("long|{sum:016x}")
 }
 
 /// The controllers with their places in the server's list. One that makes no sense is left out and does

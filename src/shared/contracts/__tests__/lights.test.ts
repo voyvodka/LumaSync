@@ -32,6 +32,7 @@ const FOUND_KEYS: Record<keyof FoundLight, true> = {
   deviceName: true,
   model: true,
   address: true,
+  part: true,
   deviceZones: true,
   lightId: true,
   maybeLightId: true,
@@ -47,13 +48,13 @@ const HARDWARE: Record<LightBrandInfo["hardware"][number], true> = { chipType: t
 /** That the names are those of the driver crate is `lights/brands.rs`'s to say. */
 describe("lightBrands.json", () => {
   it.each(Object.entries(lightBrands))("says of %s what the contract has", (_brand, entry) => {
-    const { label, form, by, way, asks, hardware, byAddress, signsOut, ...rest } = entry;
+    const { label, form, by, way, asks, hardware, byAddress, signsOut, parts, ...rest } = entry;
     expect(rest).toEqual({});
     expect(label.trim()).not.toBe("");
     expect([form, by, way].map((value, at) => value in [FORMS, BY, WAYS][at]!)).toEqual([true, true, true]);
     expect((asks as string[]).filter((name) => !(name in ASKS))).toEqual([]);
     expect((hardware as string[]).filter((name) => !(name in HARDWARE))).toEqual([]);
-    expect([typeof byAddress, typeof signsOut]).toEqual(["boolean", "boolean"]);
+    expect([byAddress, signsOut, parts].map((flag) => typeof flag)).toEqual(["boolean", "boolean", "boolean"]);
   });
 });
 

@@ -89,6 +89,7 @@ export function foundUsb(port: string, patch: Partial<FoundLight> = {}): FoundLi
     deviceZones: null,
     lightId: null,
     maybeLightId: null,
+    part: null,
     ...patch,
   };
 }

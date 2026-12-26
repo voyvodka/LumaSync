@@ -107,6 +107,8 @@ const device: AddedCatalogue<typeof enDevice> = {
       gone: "Il n’est plus là. Branchez-le ou relancez la recherche.",
       tooMany: "32 lumières au maximum.",
       notSaved: "La modification n’a pas été enregistrée. Rien n’a changé.",
+      needsSetting: "LumaSync a d’abord besoin d’une précision de plus. Rien n’a changé.",
+      hasParts: "L’appareil a plusieurs lumières. Ajoutez-les une par une depuis la liste.",
       failed: "L’ajout a échoué. Rien n’a changé.",
     },
     wledProtocol: "Envoie {{protocol}} au port {{port}}.",

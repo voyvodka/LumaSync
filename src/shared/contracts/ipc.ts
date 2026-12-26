@@ -259,8 +259,12 @@ export interface CommandMap {
   find_light_at: Command<{ address: string; brand?: LightBrand; settings?: LightSettings }, FindLightResult>;
   /** `brand`: the user's word for a USB device. Without it, what the controller answers, else Adalight.
    *  `allowBoard`: the unknown board at the port the user said yes to. With another one there by now nothing is opened. */
-  add_light: Command<{ foundId: string; brand?: UsbLightBrand; allowBoard?: UsbBoard }, LightDeviceResult<AddLightStatusCode>>;
-  /** `brand` and `allowBoard` as in `add_light`; a controller that says nothing keeps the one the light has or had. */
+  add_light: Command<
+    { foundId: string; brand?: LightBrand; settings?: LightSettings; allowBoard?: UsbBoard },
+    LightDeviceResult<AddLightStatusCode>
+  >;
+  /** `brand`: which framing its new controller has; one that says nothing keeps what the light has or had. `allowBoard`
+   *  as in `add_light`. */
   replace_light: Command<
     { id: LightId; foundId: string; brand?: UsbLightBrand; allowBoard?: UsbBoard },
     LightDeviceResult<ReplaceLightStatusCode>

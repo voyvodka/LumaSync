@@ -104,6 +104,8 @@ export interface ShellNoticeInput {
   switchedOff: { id: LightId } | null;
   /** A switch could not be saved, so it stands where it stood. */
   switchNotSaved: boolean;
+  /** A light was forgotten and does not show its own state again yet. */
+  lightPuttingBack: boolean;
   /** A mode was chosen, in the tray say, with every light switched off. */
   noLightOn: boolean;
   /** Hue is switched on, and in this session. */
@@ -699,6 +701,18 @@ export function buildShellNotices(
       dismissible: true,
       source: true,
       testId: "switch-not-saved-notice",
+    });
+  }
+  if (input.lightPuttingBack) {
+    notices.push({
+      id: SHELL_NOTICE_IDS.LIGHT_PUTTING_BACK,
+      tier: NOTICE_TIER.INFO,
+      severity: NOTICE_SEVERITY.INFO,
+      kind: "event",
+      message: t("shell:notices.messages.lightPuttingBack"),
+      dismissible: true,
+      source: true,
+      testId: "light-putting-back-notice",
     });
   }
   if (input.hueColorNotice) {

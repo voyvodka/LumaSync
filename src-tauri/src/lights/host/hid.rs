@@ -2,6 +2,8 @@
 //! into a device that hangs. Whoever writes waits a second at most.
 //! docs/architecture/light-host.md, "A HID device".
 
+#[cfg(target_os = "windows")]
+mod hardware;
 mod system;
 
 use std::io::ErrorKind;
@@ -148,20 +150,29 @@ fn of_the_brand<'a>(ids: &[Hid], listed: &'a [Listed]) -> Vec<&'a Listed> {
 
 /// Whether the light that was at `path` is among those that are `plugged` in, by the rule it is opened by.
 pub(crate) fn is_plugged(plugged: &[Plugged], path: &str, plug: Option<&Plug>) -> bool {
+    plugged_at(plugged, path, plug).is_some()
+}
+
+/// The path it is at now, by the same rule.
+pub(crate) fn plugged_at<'a>(
+    plugged: &'a [Plugged],
+    path: &str,
+    plug: Option<&Plug>,
+) -> Option<&'a str> {
     let there = plugged.iter().filter_map(|on| match &on.place {
         Place::Hid(path) => Some((path.as_str(), &on.plug)),
         _ => None,
     });
     let there: Vec<_> = there.collect();
     match plug {
-        Some(plug) => found_again(&there, path, plug).is_some(),
-        None => there.iter().any(|(at, _)| *at == path),
+        Some(plug) => found_again(&there, path, plug),
+        None => there.iter().map(|(at, _)| *at).find(|at| *at == path),
     }
 }
 
-/// Where `plug` is by now, of the paths and devices that are `ours`. By its serial number it is known at any path. Without one it is known by the
-/// socket it is in, and where the system names none, by being the only one: unlike a serial chip's, these
-/// ids are on nothing but the brand's own devices.
+/// Where `plug` is by now, of the paths and devices that are `ours`. By its serial number it is known at any
+/// path. Without one it is known by the socket it is in, and where the system names none, by being the only one:
+/// unlike a serial chip's, these ids are on nothing but the brand's own devices.
 fn found_again<'a>(ours: &[(&'a str, &Plug)], path: &str, plug: &Plug) -> Option<&'a str> {
     let own = plug.own_serial();
     let is_it = |(_, on): &&(&str, &Plug)| {

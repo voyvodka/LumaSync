@@ -580,6 +580,12 @@ describe("buildShellNotices", () => {
     });
 
     it("says that a switch could not be saved", () => {
+      expect(byId({ lightPuttingBack: true }, SHELL_NOTICE_IDS.LIGHT_PUTTING_BACK)).toMatchObject({
+        message: "shell:notices.messages.lightPuttingBack",
+        severity: NOTICE_SEVERITY.INFO,
+        kind: "event",
+        dismissible: true,
+      });
       expect(byId({ switchNotSaved: true }, SHELL_NOTICE_IDS.SWITCH_NOT_SAVED)).toMatchObject({
         message: "shell:notices.messages.switchNotSaved",
         severity: "error",

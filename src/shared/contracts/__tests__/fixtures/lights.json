@@ -29,6 +29,7 @@
       "deviceName": "USB2.0-Serial",
       "model": null,
       "address": "COM11",
+      "part": null,
       "deviceZones": null,
       "lightId": null,
       "maybeLightId": "desk"
@@ -39,6 +40,7 @@
       "deviceName": "Desk Lamp",
       "model": null,
       "address": "192.168.1.42",
+      "part": null,
       "deviceZones": 120,
       "lightId": "panel",
       "maybeLightId": null
@@ -49,6 +51,18 @@
       "deviceName": "Bedside",
       "model": "color4",
       "address": "192.168.1.43",
+      "part": null,
+      "deviceZones": null,
+      "lightId": null,
+      "maybeLightId": null
+    },
+    {
+      "foundId": "asus:hid-1#1",
+      "brands": ["asus"],
+      "deviceName": "Header 2",
+      "model": null,
+      "address": "",
+      "part": 1,
       "deviceZones": null,
       "lightId": null,
       "maybeLightId": null
