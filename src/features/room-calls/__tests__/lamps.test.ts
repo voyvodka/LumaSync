@@ -304,4 +304,21 @@ describe("the lamps of a room at another size", () => {
     expect(room.lamps.find(({ name }) => name === "TV strip")).toMatchObject({ at: [3.2, 2.4] });
     expect(zonesOf("tube")).toEqual(before);
   });
+
+  // Whose height it is was left for the next read of the bridge to say, which made the room another than was answered.
+  it.each([["one the zone had it at", 0.6], ["none, which is a placeholder", 0]])("that leave their zone at a height nobody knows are read again as they were answered: %s", async (_what, z) => {
+    const edge = 1.4;
+    const [cx, cy] = [planMetresToHue(1.4, 1, W, D).x, planMetresToHue(1.4, 1, W, D).y];
+    const cube: HueZone = { id: "c", name: "Sofa", entertainmentAreaId: AREA, centerX: cx, centerY: cy, centerZ: 0, scaleX: edge / W, scaleY: edge / D, scaleZ: edge / H, channelIndices: [1, 2, 3] };
+    const reach = TUBE.map(([, y, h], i): Spot => [0.75 + i * 0.65, y, h]);
+    const lights = lamp("tube", reach, () => ({ zOrigin: undefined })).map((one) => ({ ...one, z, zoneId: "c", zoneRelativePosition: { x: (one.x - cube.centerX) / cube.scaleX, y: (one.y - cube.centerY) / cube.scaleY, z: z / cube.scaleZ } }));
+    putRoom(lights, { zones: [cube] });
+    bridge.channels = bridge.channels!.map((one) => ({ ...one, at: [one.at[0], one.at[1], 0.25] }));
+    __forgetLamps();
+    const { room } = okOf(await resize([[0, 0], [8, 0], [8, 1.1], [0, 1.1]], 7.5));
+    const freed = zonesOf("tube").filter(({ zoneId }) => !zoneId);
+    expect(freed).not.toHaveLength(0);
+    expect(await readRoom()).toEqual(room);
+    for (const one of freed) expect([one.z, one.zOrigin]).toEqual(z === 0 ? [0.25, "bridge"] : [expect.closeTo(0.6), "user"]);
+  });
 });

@@ -87,6 +87,13 @@ const lampFactOf = (light: HueChannelPlacement, { lamps }: LightFacts): LampFact
   (light.lightKey ? lamps.find(({ zones }) => zones.some((zone) => zone.lightKey === light.lightKey)) : undefined) ??
   (light.channelId == null ? undefined : lamps.find(({ zones }) => zones.some((zone) => zone.channelId === light.channelId && (!zone.lightKey || !light.lightKey))));
 
+/** How high the bridge has the zone that a record is of; null where it says nothing. */
+export function bridgeHeightOf(light: HueChannelPlacement, { lamps }: LightFacts): number | null {
+  if (!light.lightKey) return null;
+  const lamp = lamps.find(({ zones }) => zones.some((zone) => zone.lightKey === light.lightKey));
+  return lamp?.places?.[lamp.zones.findIndex((zone) => zone.lightKey === light.lightKey)]?.z ?? null;
+}
+
 export type Thing =
   | { sort: "piece"; id: string; item: FurniturePlacement }
   | { sort: "opening"; id: string; item: WallStructure }
