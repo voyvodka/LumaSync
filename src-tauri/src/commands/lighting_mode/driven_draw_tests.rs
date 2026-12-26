@@ -1,6 +1,7 @@
 //! What a light with a thread of its own is given to show, through the real transaction and the real worker:
 //! its own pictures by the number it was told, and no light of the others the worse for it.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ use lights::life::{State, Want};
 use lights::shape::Shape;
 use serde_json::{json, Value};
 use tauri::async_runtime::{block_on, spawn};
+use tauri::Manager;
 
 use super::app_light_life_tests::{
     ambilight, boot, closes, kind_only, scenes, solid, starts, with_the_rule,
@@ -21,14 +23,16 @@ use super::outputs::{
     apply_outputs_with, drop_local_output, note_settings_saved, refresh_running_with,
     ApplyOutputsRequest, Gone, LightingOrigin,
 };
-use super::preview_scene::{start_scene_queued, stop_scene_lighting};
-use super::test_support::{Rig, RigSetup};
+use super::preview_scene::{start_scene_queued, stop_scene_lighting, RedrawProbe};
+use super::test_support::{PushSource, Rig, RigSetup};
 use super::tuning::{retune_lighting, LightingTuning};
 use super::worker::Area;
-use super::LightingModeKind;
+use super::{LightingModeKind, LightingRuntimeState};
 use crate::app_light::saved::AppLight;
+use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::led_calibration::LedSegment;
 use crate::commands::preview::SceneKind;
+use crate::commands::test_pattern::TestPatternKind;
 use crate::lights::host::{Drawn, Facts, Hosted};
 use crate::test_wait::wait_until;
 
@@ -511,6 +515,64 @@ fn a_blink_is_beside_the_run_and_the_lamp_is_back_in_it() {
             assert_eq!(rig.log.packets().len(), sent);
         }
     }
+}
+
+/// A screen that stands still brings the worker nothing, and it had given the lamp all there is.
+#[test]
+fn a_blink_over_a_still_picture_leaves_the_lamp_in_the_picture() {
+    let (rig, lamp) = with_a_lamp();
+    let ticks: Arc<AtomicUsize> = Arc::default();
+    let counter = Arc::clone(&ticks);
+    rig.capture_from(move || {
+        let mut source = PushSource::holding(CapturedFrame::new(2, 2, vec![[200, 20, 20]; 4]));
+        source.ticks = Arc::clone(&counter);
+        Box::new(source)
+    });
+    choose(&rig, Ambilight, Some(&[]));
+    next(&lamp);
+    let mut quiet_from = ticks.load(Ordering::SeqCst);
+    wait_until("the worker has no more for it", || {
+        let now = ticks.load(Ordering::SeqCst);
+        if lamp.given().is_some() {
+            quiet_from = now;
+        }
+        now >= quiet_from + 2
+    });
+
+    let blink = rig.state().outputs.driven.blink(LAMP).unwrap();
+    assert!(next(&lamp).fills);
+    drop(blink);
+    let picture = next(&lamp);
+    assert!(!picture.fills && picture.light[0][0] > picture.light[0][1]);
+}
+
+/// A blink on a strip paints into the test that runs, and tells by what it painted that it is still its own.
+#[test]
+fn a_test_that_is_drawn_anew_goes_on_with_what_is_painted_by_then() {
+    let (rig, _) = with_a_lamp();
+    let test = json!({ "pattern": { "kind": "guide" }, "brightness": 1.0 });
+    let test = start_led_test_pattern(rig.handle(), serde_json::from_value(test).unwrap());
+    assert!(block_on(test).unwrap().active);
+    let painted = TestPatternKind::Solid {
+        r: 255,
+        g: 255,
+        b: 255,
+    };
+    let kind_of = |app: &tauri::AppHandle<_>| {
+        let state = app.state::<LightingRuntimeState>();
+        let owner = state.lock_owner_recovered();
+        let live = owner.preview.pattern_live.clone();
+        live.unwrap()
+    };
+    let (app, paints) = (rig.handle(), painted.clone());
+    rig.app.manage(RedrawProbe(Box::new(move || {
+        kind_of(&app).lock().unwrap().kind = paints.clone();
+    })));
+    let desk = puts(&rig, "desk", 2);
+    note_settings_saved(&rig.handle(), [LIGHT_ROWS_CHANGED]);
+    next(&desk);
+    assert_eq!(kind_of(&rig.handle()).lock().unwrap().kind, painted);
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
 }
 
 /// What the lamp showed before is read as it blinks. Put back after an Off it had not heard, it would be

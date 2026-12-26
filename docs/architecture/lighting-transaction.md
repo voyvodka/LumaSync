@@ -710,7 +710,9 @@ The lights with a thread of their own are let go of beside steps 1 and 2, from t
 own (`CleanupSteps::quit_lights`): `Driven` is closed, then the host puts back what is lit and leaves dark what is dark
 for a lock, as a restart behind it would light the room. Behind step 2 it is waited for until 3.3 s after the start. So
 one that hangs keeps no strip and no bridge waiting, and what is not done by then is in the host's journal for the next
-launch, whose first turn lights it or puts it back.
+launch, whose first turn lights it or puts it back. Not every one: a lamp that cannot say whose picture it shows is
+believed to be ours for an hour at most, and stays as it is after that; and one that was taken out of the list right
+before the quit is on no list the next launch reads. Both show their last picture until somebody changes it.
 
 **The one Hue retry without the user**, ported from the frontend's boot retry: a launch restore the bridge
 refused with `CONFIG_NOT_READY_GATE_BLOCKED` probes readiness every 3 s for up to 25 s (a Tokio
@@ -1123,11 +1125,15 @@ or a scene has that started again (`draw_borrowed_anew`), as whoever places one 
 *A blink of such a light is beside the run* (`Driven::blink`). It takes no turn, stops nothing and restarts nothing: the
 light follows a source of its own for three beats and is then given its own word again, or what the run shows now. A
 run that starts anew under it, for a setting, waits for its end; any other word ends it at once, an Off first of all.
+A lock, a sleep or an Off ends it over a light that is dark already too, whose word does not change (`wants_dark`).
+After it the worker is asked for the picture on hand once more (`is_shown_anew`): one whose screen stands still has given
+the light all there is.
 An Off the light had not heard is still that Off afterwards. One it had heard is "put back", since the dark it was in is
 what the blink read as it began. Under a test, a scene or a lock none starts.
 
 *Before the computer sleeps* a lamp has to be dark, as it keeps its last picture through the whole sleep. The turn only
-tells it, so `away.rs` waits with what is left of its 2 s for every such light that is wanted dark (`is_dark_by`).
+tells it, so `away.rs` waits with what is left of its 2 s for every such light that is wanted dark (`is_dark_by`). A
+sleep behind a lock crosses no edge and puts out nothing, and waits for them all the same, behind the turn of the lock.
 
 *From the first moment of the quit nobody is told anything.* The host puts the lights back then, and a start still under
 way must not light one again. One that a blink, a test or an app lit over an Off or a pause is given that word first: the host

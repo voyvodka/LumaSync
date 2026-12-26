@@ -837,6 +837,16 @@ fn may_follow(was: Option<&Word>, word: &Word) -> Result<(), String> {
             Err(format!("a new thread was told something else: {word:?}"))
         };
     }
+    if word.ends_a_blink {
+        // Dark was what the blink read of the light as it began.
+        let is_its =
+            then == now || (then, now) == (Want::Left(End::Dark), Want::Left(End::PutBack));
+        return if is_its {
+            Ok(())
+        } else {
+            Err(format!("the end of a blink said something else: {word:?}"))
+        };
+    }
     let by = word.said;
     let allowed = match (then, now) {
         // What was left is only ever lit again.

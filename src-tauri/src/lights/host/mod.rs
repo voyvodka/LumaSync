@@ -165,7 +165,7 @@ pub(crate) struct Hosted {
     /// How often somebody began to wait for it.
     #[cfg(test)]
     waits: AtomicU64,
-    /// Moves when `Report::facts` does.
+    /// Moves when `Report::facts` does, and when it is to be shown its picture anew.
     generation: AtomicU64,
     wake: WorkerWake,
     changed: Option<Changed>,
@@ -272,6 +272,12 @@ impl Hosted {
 
     pub(crate) fn facts(&self) -> Option<Arc<Facts>> {
         self.lock().report.facts.clone()
+    }
+
+    /// The worker gives it the picture on hand once more, as to one that has just come.
+    pub(crate) fn is_shown_anew(&self) {
+        self.generation.fetch_add(1, Ordering::Release);
+        self.wake.wake();
     }
 
     /// A light that comes or goes wakes the worker that waits on `slot`.

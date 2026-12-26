@@ -131,6 +131,11 @@ fn settle_the_lights<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// Once the turns that are under way at the lights are over, and the lights were told what holds now.
+pub(crate) async fn once_the_lights_are_told<R: Runtime>(app: &AppHandle<R>) {
+    drop(app.state::<LightingRuntimeState>().take_turn().await);
+}
+
 /// `prepare_away` and its turn in one, for a caller with nothing to order.
 #[cfg(test)]
 pub(crate) async fn away_with<R: Runtime>(

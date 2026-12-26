@@ -467,8 +467,21 @@ fn a_launch_behind_a_lock_leaves_the_lamp_dark_until_the_return() {
 /// The system suspends soon after it said so, and a lamp keeps its last picture through the whole sleep.
 #[test]
 fn the_computer_goes_to_sleep_once_the_lamp_is_dark() {
+    sleeps_once_the_lamp_is_dark(false);
+}
+
+/// It crosses no edge then, and the lamp may still be on its way.
+#[test]
+fn a_computer_that_sleeps_right_after_its_lock_waits_for_the_lamp_too() {
+    sleeps_once_the_lamp_is_dark(true);
+}
+
+fn sleeps_once_the_lamp_is_dark(is_locked: bool) {
     let rig = lit(Solid, &[]);
     with_the_rule(&rig);
+    if is_locked {
+        crate::away::note(&rig.handle(), crate::away::Reason::Locked, true);
+    }
     let lamp = rig.state().outputs.driven.light(LAMP).unwrap().light;
     let (app, sleeps) = (rig.handle(), Arc::new(AtomicBool::new(false)));
     let goes = {
