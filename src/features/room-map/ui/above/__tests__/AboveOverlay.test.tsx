@@ -492,6 +492,22 @@ describe("AbovePicked", () => {
     expect(onFurnitureChange).toHaveBeenCalledExactlyOnceWith({ ...monitor, x: 1.5, y: 1.4, width: 0.9, height: 0.2 });
   });
 
+  // Seen near, there was room for eight: a corner one stored a foot 0.30 to 0.44 m deep, and the panel jumped 12 cm.
+  it.each([
+    ["furniture-m", { furniture: [{ id: "m", type: "other" as const, variant: "monitor" as const, x: 1.5, y: 1.4, width: 0.6, height: 0.2, rotation: 0 }] }],
+    ["tv", { tvAnchor: { x: 1.5, y: 1.4, width: 0.6, height: 0.05, screenKind: "monitor" as const } }],
+    ["tv", { tvAnchor: { x: 1.5, y: 1.4, width: 1.2, height: 0.08 } }],
+  ])("has two ends to take a screen by however near it is seen: %s", (id, over) => {
+    pick(over, id);
+    show({ ...FRAME, pxPerMetre: 900 });
+    expect(screen.queryAllByTestId(/^frame-handle-/).map((el) => el.dataset.testid)).toEqual(["frame-handle-w", "frame-handle-e"]);
+  });
+
+  it("says how far a monitor's panel is from the wall it hangs on, not its foot", () => {
+    pick({ furniture: [{ id: "m", type: "other", variant: "monitor", x: 1.5, y: 0.025, width: 0.6, height: 0.2, rotation: 180 }] }, "furniture-m");
+    expect((screen.getByTestId("gap-top") as HTMLInputElement).value).toBe("0.10");
+  });
+
   it("follows the hand with its frame and its distances, which take no typing then", () => {
     pick();
     show({ ...FRAME, held: { ids: ["furniture-sofa"], dx: 0.5, dy: 0, turn: 0, pivot: { x: 2.5, y: 2.5 } } });

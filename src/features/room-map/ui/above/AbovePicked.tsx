@@ -13,7 +13,7 @@ import { type AboveMarks, BEHIND_PX, type StripMark, type WallMark } from "../..
 import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { atGap, type PieceGap, pieceGaps } from "../../model/pieceGaps";
 import { fitsSized, pieceStopped } from "../../model/innerStop";
-import { carried, type PieceBox, roomBoxOf, slidInside } from "../../model/pieceGeometry";
+import { carried, type PieceBox, roomBoxOf, slidInside, wallHeld } from "../../model/pieceGeometry";
 import { LEAST_SIDE_M, leastSize, SIZE_STEP_M, sizedTo } from "../../model/pieceSizing";
 import { DecimalField } from "../DecimalField";
 import { SelectionFrame } from "../objects/SelectionFrame";
@@ -46,9 +46,6 @@ export interface AbovePickedProps {
   plain?: boolean;
 }
 
-/** A monitor's panel from above. */
-const PANEL_M = 0.06;
-
 const size = (w: number, h: number) => `${formatNumber(w, 2)} × ${formatNumber(h, 2)} m`;
 
 /** The picked piece's name and size, its handles, and how far it is from what is beside it. */
@@ -80,15 +77,16 @@ function Furniture({ config, piece, name, by, models, scale, onHold, onFurniture
   const model = models.get(piece.id);
   const footprint: PieceBox = { x: piece.x, y: piece.y, w: piece.width, h: piece.height, r: piece.rotation ?? 0 };
   // A monitor is taken by its panel over the middle of its foot, by the two ends of it as the followed one is.
-  const inset = model?.kind === "monitor" ? Math.max((piece.height - PANEL_M) / 2, 0) : 0;
+  const panel = model?.kind === "monitor";
+  const inset = wallHeld(piece).y - piece.y;
   const cut = (box: PieceBox, by: number): PieceBox => ({ ...box, y: box.y + by, h: box.h - 2 * by });
   const stored = cut(footprint, inset);
   const { widthMeters, depthMeters } = config.dimensions;
   const fits = fitsSized(piece, config);
   const { box, held, sizing, turning } = usePieceHandles(stored, {
     pxPerMetre: scale,
-    least: !model || inset > 0 ? () => LEAST_SIDE_M : leastSize(piece, model),
-    step: inset > 0 ? 0 : SIZE_STEP_M,
+    least: !model || panel ? () => LEAST_SIDE_M : leastSize(piece, model),
+    step: panel ? 0 : SIZE_STEP_M,
     ratio: true,
     fits: (box) => fits(cut(box, -inset)),
     turned: (rotation) => {
@@ -101,8 +99,8 @@ function Furniture({ config, piece, name, by, models, scale, onHold, onFurniture
   const at = carried(box, by);
   return (
     <>
-      <SelectionFrame {...inPixels(at, scale)} label={`${name} · ${inset > 0 ? `${formatNumber(at.w, 2)} m` : size(at.w, at.h)}`} editable={!plain && !piece.locked && !by} locked={piece.locked === true} zoom={1} {...sizing} {...turning} />
-      {!plain && <Gaps config={config} objectId={id} box={cut(at, -inset)} from={piece} scale={scale} still={by !== null || held !== null || piece.locked === true} onMove={onMove} nameOf={nameOf} />}
+      <SelectionFrame {...inPixels(at, scale)} label={`${name} · ${panel ? `${formatNumber(at.w, 2)} m` : size(at.w, at.h)}`} editable={!plain && !piece.locked && !by} locked={piece.locked === true} zoom={1} ends={panel} {...sizing} {...turning} />
+      {!plain && <Gaps config={config} objectId={id} box={at} from={piece} scale={scale} still={by !== null || held !== null || piece.locked === true} onMove={onMove} nameOf={nameOf} />}
     </>
   );
 }
@@ -125,7 +123,7 @@ function Screen({ config, screen, name, by, hold, scale, onHold, onTvChange, onM
   const at = carried(box, by && { ...by, dx: by.dx + (by.aside?.x ?? 0), dy: by.dy + (by.aside?.y ?? 0), turn: 0 });
   return (
     <>
-      <SelectionFrame {...inPixels({ ...at, y: at.y + off }, scale)} label={`${name} · ${formatNumber(at.w, 2)} m`} editable={!plain && !screen.locked && !by} locked={screen.locked === true} zoom={1} {...sizing} />
+      <SelectionFrame {...inPixels({ ...at, y: at.y + off }, scale)} label={`${name} · ${formatNumber(at.w, 2)} m`} editable={!plain && !screen.locked && !by} locked={screen.locked === true} zoom={1} ends {...sizing} />
       {!plain && <Gaps config={config} objectId={TV_ANCHOR_OBJECT_ID} box={at} from={screen} scale={scale} still={by !== null || held !== null || screen.locked === true} onMove={onMove} nameOf={nameOf} />}
     </>
   );

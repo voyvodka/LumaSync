@@ -17,7 +17,7 @@ import { groupedBox } from "./groupedPole";
 import { type GroupMoved, type Members, moversIn, polesMoved } from "./groupMove";
 import { hueChannelZRange, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
 import { shiftAllInside } from "./insideWalls";
-import { stripExtent } from "./pieceGeometry";
+import { stripExtent, wallHeld } from "./pieceGeometry";
 import { boxAround, type Box, legBoxes, pointBox } from "./roomGroups";
 import { withPoints } from "./stripPath";
 
@@ -70,7 +70,7 @@ export function turnGroup(cfg: RoomMapConfig, picked: Members, members: Members,
   const screen = tv && put(tv);
   const runs = new Map(strips.filter((strip) => strip.stripId !== behind && !poles.includes(strip)).map((strip) => [strip, withPoints(strip, round)]));
   const boxes = [
-    ...[...pieces.values()].flatMap(coveredPieces).map(boxAround),
+    ...[...pieces.values()].flatMap((piece) => coveredPieces(wallHeld(piece))).map(boxAround),
     ...(screen ? [boxAround(screen)] : []),
     ...[...runs.values()].flatMap((strip) => legBoxes(stripPoints(strip))),
     ...poles.map((strip) => {

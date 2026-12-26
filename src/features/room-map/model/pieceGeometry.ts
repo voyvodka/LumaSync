@@ -1,5 +1,4 @@
-import { resolveStripWrap, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
-
+import { FURNITURE_VARIANTS, resolveStripWrap, stripPoints, translateStrip, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 // A piece on the plan as its box: `x`/`y` the unrotated top-left, `w` across and `h` deep, turned `r`
 // degrees about its centre, all in room metres.
@@ -124,6 +123,16 @@ export function sideToGrid(from: number, size: number, step: number, reach: numb
   return a !== 0 && (b === 0 || Math.abs(a) <= Math.abs(b)) ? a : b;
 }
 
+/** How deep a monitor's panel is on the plan, the followed one's and any other's. */
+export const PANEL_DEPTH_M = 0.05;
+
+/** What a wall holds a piece by: all of it, and a monitor by its panel over the middle of its foot. Held by the foot,
+ *  one that hangs on a wall came 7.5 cm off it with the next edit. */
+export function wallHeld<T extends { y: number; height: number; variant?: string }>(piece: T): T {
+  if (piece.variant !== FURNITURE_VARIANTS.MONITOR || piece.height <= PANEL_DEPTH_M) return piece;
+  return { ...piece, y: piece.y + (piece.height - PANEL_DEPTH_M) / 2, height: PANEL_DEPTH_M };
+}
+
 /** A piece carried and put down with its middle at (`centreX`, `centreY`) on the
  *  plan, turned `turnDeg` more: it lands inside the room, to the centimetre. */
 export function landCarriedPiece<T extends { x: number; y: number; width: number; height: number; rotation?: number }>(
@@ -134,11 +143,9 @@ export function landCarriedPiece<T extends { x: number; y: number; width: number
   room: { width: number; depth: number },
 ): T {
   const rotation = ((((piece.rotation ?? 0) + turnDeg) % 360) + 360) % 360;
-  const box = clampInsideRoom(
-    { x: centreX - piece.width / 2, y: centreY - piece.height / 2, w: piece.width, h: piece.height, r: rotation },
-    room,
-  );
-  return { ...piece, x: Math.round(box.x * 100) / 100, y: Math.round(box.y * 100) / 100, rotation };
+  const { height } = wallHeld(piece);
+  const box = clampInsideRoom({ x: centreX - piece.width / 2, y: centreY - height / 2, w: piece.width, h: height, r: rotation }, room);
+  return { ...piece, x: Math.round(box.x * 100) / 100, y: Math.round((box.y - (piece.height - height) / 2) * 100) / 100, rotation };
 }
 
 export interface RoomBox {
@@ -158,9 +165,10 @@ export function slidInside<T extends { x: number; y: number; width: number; heig
   piece: T,
   room: RoomBox,
 ): T {
-  const box = clampInsideRoom({ x: piece.x, y: piece.y, w: piece.width, h: piece.height, r: piece.rotation ?? 0 }, room);
+  const held = wallHeld(piece);
+  const box = clampInsideRoom({ x: piece.x, y: held.y, w: piece.width, h: held.height, r: piece.rotation ?? 0 }, room);
   const x = mm(box.x);
-  const y = mm(box.y);
+  const y = mm(box.y + piece.y - held.y);
   return x === piece.x && y === piece.y ? piece : { ...piece, x, y };
 }
 
@@ -184,7 +192,8 @@ export function keepPlacedInside<T extends { x: number; y: number; width: number
   room: RoomBox,
 ): T {
   const r = (((piece.rotation ?? 0) % 360) + 360) % 360;
-  let { width, height } = piece;
+  const held = wallHeld(piece);
+  let { width, height } = held;
   if (r % 180 === 0) {
     width = Math.min(width, room.width);
     height = Math.min(height, room.depth);
@@ -192,8 +201,8 @@ export function keepPlacedInside<T extends { x: number; y: number; width: number
     width = Math.min(width, room.depth);
     height = Math.min(height, room.width);
   }
-  const box = clampInsideRoom({ x: piece.x, y: piece.y, w: width, h: height, r }, room);
-  const next = { ...piece, x: mm(box.x), y: mm(box.y), width: mm(width), height: mm(height) };
+  const box = clampInsideRoom({ x: piece.x, y: held.y, w: width, h: height, r }, room);
+  const next = { ...piece, x: mm(box.x), y: mm(box.y + piece.y - held.y), width: mm(width), height: mm(held === piece ? height : piece.height) };
   return next.x === piece.x && next.y === piece.y && next.width === piece.width && next.height === piece.height
     ? piece
     : next;

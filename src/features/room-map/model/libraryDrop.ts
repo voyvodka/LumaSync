@@ -2,6 +2,7 @@ import type { FurnitureType, FurnitureVariant, ScreenKind } from "@/shared/contr
 import { clamp } from "@/shared/lib/math";
 
 import { modelSize, MONITOR_SIZE } from "./furnitureKinds";
+import { PANEL_DEPTH_M } from "./pieceGeometry";
 
 export type LibraryCard = { kind: "furniture"; type: FurnitureType; variant?: FurnitureVariant } | { kind: ScreenKind };
 
@@ -10,7 +11,7 @@ export const TV_DEFAULT_FOOTPRINT = { width: 1.0, depth: 0.1 } as const;
 /** What a new screen of each kind covers; a monitor is a 27" one. */
 export const SCREEN_FOOTPRINT = {
   tv: TV_DEFAULT_FOOTPRINT,
-  monitor: { width: MONITOR_SIZE.width, depth: 0.05 },
+  monitor: { width: MONITOR_SIZE.width, depth: PANEL_DEPTH_M },
 } as const satisfies Record<ScreenKind, { width: number; depth: number }>;
 
 export interface DropRect {
