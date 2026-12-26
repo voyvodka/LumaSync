@@ -34,7 +34,7 @@ are its own: the pipeline corrects it (`hue_colors`), because Hue's sender takes
 The worker gives each output its own sink and send gate,
 steps when any of them is due, counts one send per step however many strips took it (strips of different
 lengths rarely share a step, so `send_fps` reads close to their sum), and
-reports the slowest strip's cost. The twin shows the first stage.
+reports the slowest strip's cost.
 
 **Every sampler crops the same black borders.** `BlackBorderCache` re-detects letterbox and pillarbox bars
 at most every 0.5 s, and the strip, the scene stage and Hue all sample inside those insets: `FrameSampler`
@@ -223,16 +223,15 @@ one frame before the smoothing, where the page itself moves it by 6. A thing thi
 grows past 48 pixels in length becomes light at once.
 
 **Strip geometry is one answer, pinned on both sides.** Where each LED sits in strip order
-(`build_led_sequence` / `buildLedSequence`) and where it samples (`led_to_screen_pos` /
-`ledScreenPosition`) are held to one fixture,
-`src/features/preview/__tests__/ledScreenGeometry.golden.json`, read by `cargo test` through
+(`build_led_sequence` / `buildLedSequence`) and where it samples (`led_to_screen_pos`, and
+`stripShape` within half a pitch) are held to one fixture,
+`src/features/calibration/model/__tests__/ledScreenGeometry.golden.json`, read by `cargo test` through
 `include_str!` and by vitest. Rust is the authority — it decides what the LEDs show — and the fixture is
-regenerated from it by the ignored `write_led_screen_geometry_golden` test. The twin overlay draws each
-dot at its LED's sampling position, pulled in from the viewport edge. Each edge's pitches spread end to
+regenerated from it by the ignored `write_led_screen_geometry_golden` test. Each edge's pitches spread end to
 end, and the bottom counts the stand gap (`bottomMissing`) among them (`StripShape`): its LEDs sit either
 side of the gap where LED Setup draws them, the right-hand run `floor(bottom / 2)` long, so each samples
 the screen above where it really is. Spreading them over the whole edge instead, as the sampler once did,
-put the LEDs beside the stand under screen several pitches away and showed the twin a strip with no gap. A
+put the LEDs beside the stand under screen several pitches away. A
 one-LED edge samples the middle of its edge, where LED Setup draws it: its lone LED stands for the whole
 edge, and it used to take the edge's start corner, which is a colour from a neighbouring edge's end. A
 strip with no layout on record takes one
@@ -240,12 +239,7 @@ colour for all its LEDs (`device-output.md`), so it samples the whole picture in
 via `sample_window_for`: a box that reaches the whole content rectangle from the LED's place). It once
 took the top-left corner, so a red corner tile lit a strip whose screen was blue. With neither a layout
 nor a strip output (Hue alone) there is no strip at all (`strip_for_worker`): the fallback LED there was
-sampled every frame for nothing and stood in an effect's bounds as a light that does not exist. The twin's
-Hue lamps follow the same rule: `TwinLayout.lamps` puts each where it samples the screen, from the room
-map's placements over the stream's channels as the worker's sample table reads them
-(`hue_lamp_screen_points`), round the TV or the screen a room without one is taken to have. They line up
-along the bottom only in a mode that shows no picture, such as a solid colour, and in a room the worker
-cannot read — the bridge's own x/y are depth and side, not a place on the screen.
+sampled every frame for nothing and stood in an effect's bounds as a light that does not exist.
 
 **Smoothing is time-based.** `lighting_mode/smoothing.rs`. A step closes `1 − exp(−dt/τ)` of the
 gap to the target, `dt` being the time since the previous step, so a preset gives the same answer
@@ -302,7 +296,7 @@ tenths of it after 93 and 166 ms on Moderate instead of 127 and 211 (`cut_lag_re
   0.04 L\* from packet to packet instead of 0.02, and 0.034 byte changes per LED and second instead of
   0.006, still inside what the clips allow.
 - A slow and a fast strip on one wall come closer: 2.1 L\* apart instead of 3.3 on a moving picture, the
-  cable's time included. The preview draws what the first strip is sent. Hue eases between its targets in
+  cable's time included. Hue eases between its targets in
   its own sender and gets no lead until that has been measured.
 
 **A screen that shows its picture late gets lights that wait for it.** `frame_pipeline/delay.rs`. The
@@ -319,7 +313,7 @@ measures would mean something else.
 **One colour pipeline.** `EncoderPlan` in `led_output/correction.rs` holds every correction an output
 applies — saturation, gamma, white point, colour order — built once per sink or worker, and once for all
 of them when the correction moves. It takes the smoother's Oklab and gives light: 0 to 1, linear,
-`code^2.2`, in `f32`. The strips' `OutputStage`, the Hue channels, the twin overlay and Solid all go
+`code^2.2`, in `f32`. The strips' `OutputStage`, the Hue channels, the overlay and Solid all go
 through it; `apply_color_correction_rgb` is a one-off wrapper. The order is the same for every output:
 sample → scene stage → Oklab → time-based smoothing → saturation → light → dark areas → gamma → white
 point and tint → brightness → wire. Two rules hold throughout: *light is mixed as light, and how different
@@ -382,7 +376,7 @@ colours are those of the temperatures such strips are sold at, not measured ones
 What we draw is not measured, and arrives as drawn: `Rounding::Drawn` is each byte to its nearest, no
 shared fraction, no hold. Solid, black, the LED test and the latency scene use it, so a held Solid
 frame equals the first and a test pattern shows its exact bytes. A strip of one LED has nobody to
-share with (`Rounding::Alone`). Hue takes the light as it is on its 16-bit wire. The twin draws the
+share with (`Rounding::Alone`). Hue takes the light as it is on its 16-bit wire. A page draws the
 light before the rounding, which is what the wall shows.
 
 **Effects are drawn at each light, not on a screen, and are a mode of their own.** The first effects
@@ -442,7 +436,7 @@ straight from what it drew; `sample` takes nothing from the tick frame the effec
 
 Nothing is captured, so no screen-recording permission is asked for and none of the capture notices
 can fire; the worker is told it is drawn (`WorkerPacing::drawn`) and paced at the output rate, while
-the preview still reports it live. It is its own `LightingModeKind` rather than an Ambilight source,
+it is still reported live. It is its own `LightingModeKind` rather than an Ambilight source,
 or the capture preflight, the retune fast path and the tray check would all have taken an effect for
 Ambilight. The payload reads one field at a time: an unknown kind is Off, an unknown effect the wave,
 an unknown palette or direction the effect's default, so a mode saved by a newer build still reads.
@@ -451,9 +445,9 @@ an unknown palette or direction the effect's default, so a mode saved by a newer
 its pattern straight into a `CapturedFrame` (`test_pattern.rs`, `SyntheticFrameSource`) with capture
 off. That gives the strip exact bytes — the scene stage and the black-border crop are bypassed —
 needs no screen-recording permission, and runs the same pipeline rather than a fork of it. The
-original concept drew a full-screen animation for capture to sample, which needs the twin and its
-controls excluded from capture on every platform (`SCContentFilter`, `SetWindowDisplayAffinity`).
-The cost is that a test says nothing about capture or its latency. The LED preview's scenes are that
+original concept drew a full-screen animation for capture to sample, which needs the app's own
+windows excluded from capture on every platform (`SCContentFilter`, `SetWindowDisplayAffinity`).
+The cost is that a test says nothing about capture or its latency. "Colour picture" and the flash of "Try" (`ui-and-shell.md`, "Set on the screen") are that
 original concept, built now that the exclusion exists: a full-screen window capture sees, through
 the whole pipeline and the user's own settings — black-border crop and scene stage included — with
 the app's other windows kept out (`capture-source.md`). They are kept out of the capture-rate history:

@@ -31,10 +31,9 @@ listed player on the second display would light the room again.
 its light follows without the light from before in between, and that stays the one from before the first.
 
 **The lights belong to others first.** Nothing is decided before the launch has put its own light on,
-while the user is away, or during a test, a picture of the preview, LED Setup or an edit of a scene (`Hold`);
-what happened meanwhile is decided afterwards, after a return two seconds later (`SETTLES_IN`). The preview's
-switch alone holds nothing, since it changes no light and can stay on all day. LED Setup and the edit are
-held by the main window's page (`hold_preview`, `hold_app_lights`), which can go without a word: a page that
+while the user is away, or during a test, what is set on the screen, LED Setup or an edit of a scene (`Hold`);
+what happened meanwhile is decided afterwards, after a return two seconds later (`SETTLES_IN`). LED Setup
+and the edit are held by the main window's page (`hold_app_lights`, each by a reason of its own), which can go without a word: a page that
 loads anew and a window that is put away let go of both (`page_leaves`). An edit is kept when its page is left,
 so it holds only while that page is in front of the user (`useHoldAppLights`): on another page, in compact or
 in the tray it would silence the rule for good, with nothing on the screen that says why.

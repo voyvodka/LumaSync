@@ -31,7 +31,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Tray: a brightness step | `retune_lighting` from Rust (`dim_from_tray`), the running payload at that brightness; over a test picture `apply_outputs` `{ mode, origin: "tray" }` with it |
 | A program outside the app | `set_lights_from_outside` `{ mode, scene, brightness, lights }` (`outputs/outside.rs`; below, "A program outside the app") |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
-| Test pictures (the preview's bar) | built in Rust (`start_preview_scene`): `borrow_hue_for_picture` and `return_hue_from_pictures` around the scene |
+| Set on the screen | built in Rust (`open_on_screen`): `borrow_hue_for_picture` and `return_hue_from_pictures` around the scene |
 | Hue page: Stop, Stop retrying, Retry stop | `apply_outputs` `{ lights: { hue: false }, origin: "user" }`; while the lights are off, the Off once more |
 | Hue page: Start again, Reconnect | `retry_light` for `hue` (below, "Start again joins the running mode"), or the switch where Hue is off |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
@@ -101,7 +101,7 @@ waiting one could publish or start over what the Off had just ended.
   (`hue_unwanted`) they ask between their steps, true once a newer request runs without Hue. One that
   still wants Hue lets the start finish and adopts its stream. What a cut-short start leaves on the
   lights is in `hue.md`.
-- A picture of the preview that is over while its Hue stream is still being opened is the same case
+- What was set on the screen and is over while its Hue stream is still being opened is the same case
   (`wait_on_bridge_for`): the mode it interrupted comes back inside the turn that waits, the start gives
   up at its next step, and what it held of the lights is the lease's to give back. The strip used to show
   the screen until the bridge had answered. The next picture is no end: it needs the same stream, and
@@ -256,7 +256,7 @@ carries it along unchanged.
   sentence within a minute is not repeated, and a tray choice that ran clears that memory. A
   visible window's notice is enough; a choice that ran says nothing. Its title names the mode that was
   asked for (`LightingOutcome.kind`), which the snapshot's own mode is not once that one was refused.
-- `popup` is still an origin on the wire, from when the preview had modes of its own; no window sends
+- `popup` is still an origin on the wire, from when a second window had modes of its own; no window sends
   it.
 
 **The tray sends what a window would** (`outputs/away_tray.rs`; how the menu is kept and drawn is in
@@ -353,7 +353,7 @@ than letting go and leaving them as the last frame or the device's own state had
 Every other way output ends puts the lights back or leaves them: Hue taken out of a running mode,
 the Hue page's stop, a change of the area's lights, every light switched off, a strip unplugged, the
 test lease giving back what it opened, a boot restore that is refused, and the quit — none of them
-is pressing Off. One thing never stays: what a test or a picture of the preview showed. It was no mode of
+is pressing Off. One thing never stays: what a test or a picture on the screen showed. It was no mode of
 the user's, so whatever ends it, an output that is switched, a mode on another output or the quit, the
 strips it lit and nothing lights after it are painted black and a WLED device is switched off
 (`end_lighting_blocking`, `switch_off_left_strips`). An output switched over Off used to leave the strip on
@@ -387,7 +387,7 @@ unlock take their tickets in order and a return that happens to run first still 
 thing off; it is read when the user leaves, so switching it off while away still brings the lights
 back.
 
-With the mode Off there is nothing to put out, but a test pattern or a preview scene can still light the
+With the mode Off there is nothing to put out, but a test pattern or what is set on the screen can still light the
 strip, and it kept it lit behind the lock and through a sleep. Going away ends it too
 (`end_borrowed_while_away`): asked in the turn, since the snapshot never shows either, the strip is left
 dark, a Hue stream the test or the scene had opened is handed back, and nothing is kept for the return. Over a mode
@@ -441,11 +441,11 @@ takes the first snapshot it reads for old news, so the session's first restore g
 ticket. The restore's own reply takes no notice down, or it would take that one.
 `tray_launch_tests.rs` walks every state of the two lights through this.
 
-The preview and its pictures work before the page is there too. A picture is nobody's choice: it lights the
+A picture works before the page is there too. It is nobody's choice: it lights the
 outputs that are saved (`chosen_targets`), since this session has read none yet, and stands in the way of
 nothing. The launch takes the lights from it, a kept or carried choice comes up over it, and one that is
 refused while it plays waits as it would in the dark, because what the turn reads is the mode under the picture
-(`read_users_mode`). The preview itself stays on. `launch_picture_tests.rs` holds this.
+(`read_users_mode`). `launch_picture_tests.rs` holds this.
 
 A choice left to a wait is saved by the turn that sets the wait, because what the wait brings back saves
 nothing. That turn goes by having set one (`Transaction::wait_set`), not by one still being there: a bridge or
@@ -635,11 +635,11 @@ a drag during a start lands, and no colour packet reaches the strip once Off has
 Off's own black frame does. Answers:
 `RETUNE_APPLIED`, `RETUNE_DEFERRED` (a transaction bringing that kind up will apply it),
 `RETUNE_NOT_RUNNING` (stored for the next start). A settled drag is saved 300 ms after the last
-retune. A test pattern's or preview scene's stop runs outside a transaction, so once the mode it
+retune. A test pattern's or a picture's stop runs outside a transaction, so once the mode it
 interrupted is back it commits accepting itself (`accept_retunes_after_restore`); without that,
 every drag after a test or scene answered `RETUNE_NOT_RUNNING` until the next transaction. A retune
 never writes the running mode's copy (`active_mode`), so whatever reads that copy for its payload
-reads the store over it: the twin's still Solid frame, and the restore after a test or scene.
+reads the store over it: the room's still Solid frame, and the restore after a test or picture.
 
 **The colour correction rides a retune, alone or beside a payload.** It is one value for every light,
 so alone it reaches whatever mode runs, and `RETUNE_DEFERRED` then means whichever mode is coming up;
@@ -666,7 +666,7 @@ there would be read as a new choice of brightness, and the copies the windows
 held fell back to white at full brightness. `persist_mode` writes the value into every payload on
 disk, those this session never touched too, so a build that keeps one per mode reads the same value
 whichever it starts. The snapshot carries it as `brightness`, because Off has no payload to read it
-from. A preview scene's brightness is its own and never touches it.
+from.
 
 **A scene plays at a level without storing it.** Every scene used to overwrite the one brightness:
 dimmed to 35 %, the night light gave 12 % and the next scene 80 %. So a scene's payload says that it is
@@ -694,8 +694,8 @@ where there is one. The level belongs to the run, not to the user and not to the
   app's light it is the user's own that is remembered, for both (`rest_under_app_light`). A light the user let go of
   without its switch, a strip forgotten say or an area deleted, is not.
 - A target change, a pause while away, a settings refresh, a strip that joins, and a test pattern's or a
-  preview scene's restore all rebuild the payload from the store, so they come back at the level. A
-  preview scene itself borrows Ambilight as a choice of it would run, so at the user's brightness.
+  picture's restore all rebuild the payload from the store, so they come back at the level. A
+  picture itself borrows Ambilight as a choice of it would run, so at the user's brightness.
 - A choice the gates refuse has already ended it on arrival, while the scene it meant to replace runs
   on: `keep_running_level` puts it back, from the snapshot, where a dim since the start shows. Only where a
   mode of the user's runs on: a picture that lights on is none, and a scene refused over it that waits keeps
@@ -830,10 +830,10 @@ there for want of a strip: a light coming on by itself minutes after launch woul
 The join takes the newest ticket as it stands, as the settings refresh does, instead of issuing one:
 it never supersedes a choice in flight, and a choice made after it supersedes it. Since a ticket it
 shares does not stop it from running first, it asks `sink_join_due` again in its turn and does
-nothing if what ran before it already answered the join, if a test pattern or preview scene owns the
+nothing if what ran before it already answered the join, if a test pattern or a picture owns the
 lights, or if a choice that shares its ticket is still to be saved (that choice's own turn answers
 it, with its own reply). A choice still on its way, whose kind differs from what runs, is left to run
-on the strip itself. A test pattern or preview scene that ends restores the mode on what ran before
+on the strip itself. A test pattern or a picture that ends restores the mode on what ran before
 it, so its stop asks for the join too. Like the boot resume, the join saves nothing.
 
 The main window no longer awaits the restore: it can wait seconds on a Hue start, and the tray
@@ -843,7 +843,7 @@ which writes that light alone, so it waits for nothing.
 
 **The Hue lease** brings the stream up for something that borrows the lights, and hands it back. A test
 asks through `origin: "leaseHue"` with targets naming Hue, and any other targets hand it back; a
-picture of the preview asks in Rust (`borrow_hue_for_picture`). What is handed back is only what the
+picture on the screen asks in Rust (`borrow_hue_for_picture`). What is handed back is only what the
 lease opened, and not if a mode started meanwhile adopted the stream. Each borrower is a holder of its
 own (`Lease`), because the two end each other and the ends come late: a test's window asks for Hue
 before its start ends the picture, and hands it back after a picture has ended the test. With one flag
@@ -1019,7 +1019,7 @@ for that moment.
 LED Setup goes back to Test without a word. The question says that the test ended, except once all
 three colours are answered: saving them needs no lit strip.
 
-**A preview scene borrows the lights the same way, and the user's choice ends it.** A scene runs
+**What is set on the screen borrows the lights the same way, and the user's choice ends it.** It runs, as a "scene" in the code,
 Ambilight on the user's saved settings (`lighting_mode/preview_scene.rs`), on the outputs they chose that
 can be driven now. A strip starts at once and does not wait for the bridge: with Hue chosen and its
 stream down the scene starts without it, borrows the stream (above), and moves to both outputs in place;
@@ -1033,13 +1033,10 @@ lock, like `test_prior`, and `apply_config_blocking` and `stop_lighting_blocking
 critical section of a user's change — before the apply, which reads the marker — so a late scene stop
 cannot put the old mode back over the user's choice. While it plays nothing is published or saved: the
 settings refresh leaves it alone, `accepting_for_running` offers retunes nothing, and
-`persist_running_choice` returns. Its brightness has its own command, `set_preview_scene_brightness`,
-which writes the running worker's live settings and nothing else; through `retune_lighting` it would land
-in the stored tuning and become the user's next Ambilight brightness. Its black-bar switch is the same
-kind of thing, `set_preview_scene_black_borders`: it starts as the Ambilight setting the scene was built
-from, flips the worker's live crop only, carries to the next scene as the brightness does — but not out
-of the latency scene, which keeps it off so a flip reaches the output uncropped — and a black-bar change
-made on Lights while a scene plays waits, like any retune, until it stops. The stop restores with the
+`persist_running_choice` returns. It runs on the
+user's brightness and black-bar switch as saved; a change of either on Lights waits, like any retune, until it is over. For the delay the crop is
+off, so a flash reaches the output whole. Where a lamp looks is the one thing that moves meanwhile: `publish_looks`
+puts the live ones over the saved room in the worker's cell and touches no setting. The stop restores with the
 settings as saved now, falls to Off if that restore is gated, and back at Off paints the strip black and
 switches a WLED panel off, as a user's Off does. A test and a scene end each other, where each used to
 refuse the other with a code of its own: whichever starts brings back the mode the running one
@@ -1215,7 +1212,7 @@ reach of a test binary: resolving it panics under `cfg(test)`, and `KeychainStor
 call there. So does the production WLED switch-off: the rig manages a `WledPowerOffHandle` that
 records `wled:off:<ip>` in the log instead.
 
-`picture_life_tests.rs` runs each case twice, with a picture of the preview and without: over every kind of
+`picture_life_tests.rs` runs each case twice, with a picture on the screen and without: over every kind of
 mode, with every way the bridge can take it, ended in every way there is. What runs, what is shown and
 saved, whose the Hue stream is and what the strip holds have to come out the same. It looks once nothing can
 change any more, not after a time: whatever goes on after a press has its answer goes through `later`, and

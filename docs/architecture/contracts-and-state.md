@@ -138,7 +138,7 @@ type cannot see an empty string.
 
 Until this design every webview opened `shell-state.json` through `@tauri-apps/plugin-store` and
 saved with a read-modify-write of the whole blob, serialised only by a JS queue inside that one
-webview. The main window and the preview's control window could each read the same snapshot and write it
+webview. The main window and a second one could each read the same snapshot and write it
 back, and the later write reverted the earlier one's fields. Rust read the file raw in five
 places, and the plugin wrote it with a plain `fs::write` — a crash mid-write left a truncated
 file, which the plugin then silently replaced with the defaults on the next save.
@@ -146,8 +146,8 @@ file, which the plugin then silently replaced with the defaults on the next save
 **One owner.** `ShellStateStore` (`src-tauri/src/commands/shell_state.rs`, managed state) loads
 the file once, lazily, and holds the parsed object in memory behind one mutex. That copy is the
 authority: every write goes through it, and every Rust reader (`lighting_mode`'s calibration,
-ambilight and output-stamp fallbacks, the display aspect, `updater`'s channel, the preview bar's
-places) takes a typed accessor on a `PersistedShellState` snapshot instead of opening the file.
+ambilight and output-stamp fallbacks, the display aspect, `updater`'s channel)
+takes a typed accessor on a `PersistedShellState` snapshot instead of opening the file.
 The key names Rust reads are spelled once, in that module.
 
 **Three commands, declared in `SHELL_COMMANDS`.**
@@ -185,7 +185,7 @@ attempts. Two cheaper guards were rejected. A compare-and-swap on `schemaVersion
 the race that matters: a concurrent patch leaves the version alone, so it would be overwritten.
 Patching only the migrated keys cannot delete the legacy keys a step removes, and a step rewrites
 `roomMap`, which another window may have just patched. A failed write-back is logged and is not
-fatal: the migrated object is still returned, and the next load retries. The twin overlay has no
+fatal: the migrated object is still returned, and the next load retries. A window over the real screen has no
 grant for `replace_shell_state`, and it must still boot.
 
 **Rooms take two keys, and both go in one write.** `roomMap` is the open room, for every reader in either
@@ -415,8 +415,7 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
 **In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
 never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user
 names it. It counts neither as a light that is switched off, which would leave "switch one on" with nothing to press,
-nor as one the app could light: with no other light the way on is to add one. The preview's line knows the strip and Hue
-alone (`commands/preview/lights.rs`), so it says nothing of a brand light, also not of one that is lit.
+nor as one the app could light: with no other light the way on is to add one.
 
 **The list of lights.** `get_lights` (`src-tauri/src/lights/`, contract `lights.ts`) answers every light
 the app has as one row with an id, whatever drives it and whatever key it is saved under: the strips and
@@ -605,8 +604,8 @@ made in between, could lose the other.
   running mode takes it as one that joins; Hue is probed, and the mode that runs gets a fresh stream, also in
   place of one that is up, whose lamps can be dark. A start of Hue that is under way goes on: a second one began the wait over.
   On a light whose worker ended on a panic it names the running mode again, which is all that starts a
-  new worker, and chooses none, since that mode can be an app's (`app-light.md`); one that ended under a
-  picture of the preview starts that picture again.
+  new worker, and chooses none, since that mode can be an app's (`app-light.md`); one that ended under
+  what is set on the screen starts that again.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
   port that another row names too is kept. It switches no other strip on: with none left on, `usb` goes from the
@@ -703,6 +702,6 @@ stored copy as one the user changed.
 - **The `2 → 3` window-geometry migration derives a centre that sits ~14 px high on macOS, and that is accepted, not a bug.** The legacy `windowX/Y/Width/Height` fields stored the *inner* content size, but macOS adds ~28 px of title bar to the *outer* rect, and the derived centre can only use what was persisted. The bias self-corrects on the very next move or resize, because the rewritten `persistWindowState` path measures the outer size from then on. Do not "fix" the one-shot migration by reaching for a chrome height — it is platform-dependent and not knowable from persisted state alone.
 - **One damaged record does not hold back an upgrade.** `dropDamagedRecords` (`persistence/damagedRecords.ts`) runs before the first step of an older file: a list entry that is not an object goes, a list that is not a list becomes an empty one, a zone without its light list gets the lights bound to it, and the log names the place but never the contents. Without it one `null` in `roomMap.hueChannels` threw inside a step, and the file stayed at its old version at every launch. A step that still throws is skipped with an error in the log and its data left as it was. `migration.damagedRecords.test.ts` breaks every value of whole 1.5.4 and rc.6 files in turn; a new step that cannot read one of them fails there.
 - **A migration that drops records needs a reason it is safe.** The `1 → 2` step drops legacy `ZoneDefinition` records with a `console.warn` so the loss is auditable. 1.3.0 and 1.4.0 did ship an editor that wrote them, so a user who grouped channels there loses the groups. What makes it acceptable is that a logical zone has no entertainment area to become a Hue zone in. The copy from before the first upgrade still holds the records only when the file comes straight from 1.4 or older: 1.5.x ran this step itself and kept no copy, so whoever used it has lost them already. A step that drops anything the user made says so here.
-- **Retiring a stored key takes a step on both sides.** The `6 → 7` step deletes `startupEnabled`, `notificationsEnabled`, `roomMapBackgroundOpacity` and `lightingMode.targets` — safe to drop because nothing in either language read them (launch at login is the OS autostart entry's own state; the saved selection is `lastOutputTargets`). The TypeScript step alone is not enough for a nested key: Rust saves `lightingMode` as a read-modify-write that carries unknown fields through (`persist_mode` in `lighting_mode/outputs/mod.rs`), so it strips `targets` itself, or an older file's copy would outlive the migration. A top-level key is also re-added by anything that merges `DEFAULT_SHELL_STATE` before writing, which is how `startupEnabled` kept reappearing as `false`. The `8 → 9` step drops the old LED preview's `ledPreviewPopupVisible`, `ledTwinEnabledTest`, `lastLedTestPattern` and `ledPreviewHintShown` on the same grounds: the rebuilt preview reads none of them, and a v8 build reads each as absent and takes its own default. The `9 → 10` step drops `roomMapVersion`: every room-map writer bumped it and nothing compared it — the store's revision is what guards a write — and a v9 build reads it as absent and counts again from 0. A v9 build run after v10 writes it back, and it stays there unread until a later migration rewrites the file, since a state already at 10 runs no step; harmless. `verify:shell-contracts` fails if one comes back into `ShellState` or gains a reader. The `12 → 13` step drops `ledPreviewPopupCenterX/Y`, one centre for all displays of a window that is now a bar standing by the edges of each (`ledPreviewBar`, written by Rust alone): nothing useful carries over, and an older build opens its window in the middle of the screen. It also takes `hueOnboardingStep`, which had left the contract with nothing reading or writing it; forgetting the bridge still clears it (`HUE_BRIDGE_STATE_KEYS`) in a file no window has migrated yet.
+- **Retiring a stored key takes a step on both sides.** The `6 → 7` step deletes `startupEnabled`, `notificationsEnabled`, `roomMapBackgroundOpacity` and `lightingMode.targets` — safe to drop because nothing in either language read them (launch at login is the OS autostart entry's own state; the saved selection is `lastOutputTargets`). The TypeScript step alone is not enough for a nested key: Rust saves `lightingMode` as a read-modify-write that carries unknown fields through (`persist_mode` in `lighting_mode/outputs/mod.rs`), so it strips `targets` itself, or an older file's copy would outlive the migration. A top-level key is also re-added by anything that merges `DEFAULT_SHELL_STATE` before writing, which is how `startupEnabled` kept reappearing as `false`. The `8 → 9` step drops the old LED preview's `ledPreviewPopupVisible`, `ledTwinEnabledTest`, `lastLedTestPattern` and `ledPreviewHintShown` on the same grounds: the rebuilt preview reads none of them, and a v8 build reads each as absent and takes its own default. The `9 → 10` step drops `roomMapVersion`: every room-map writer bumped it and nothing compared it — the store's revision is what guards a write — and a v9 build reads it as absent and counts again from 0. A v9 build run after v10 writes it back, and it stays there unread until a later migration rewrites the file, since a state already at 10 runs no step; harmless. `verify:shell-contracts` fails if one comes back into `ShellState` or gains a reader. The `12 → 13` step drops `ledPreviewPopupCenterX/Y`, one centre for all displays of a window that is gone: an older build opens its window in the middle of the screen. `ledPreviewBar`, which only builds between two releases wrote after it, takes no step: Rust drops it as the file is read (`NEVER_RELEASED_KEY`). It also takes `hueOnboardingStep`, which had left the contract with nothing reading or writing it; forgetting the bridge still clears it (`HUE_BRIDGE_STATE_KEYS`) in a file no window has migrated yet.
 - **A value migration keeps what the runtime resolves.** The `10 → 11` step opens every Hue zone to the room's full height (`centerZ 0, scaleZ 1`) and first rewrites each bound light's `zoneRelativePosition.z` to `centerZ + scaleZ · z`, channel by channel through the first zone with its id, the way both resolvers find it. Rust never migrates the file and reads it raw, so the step changes nothing it computes, whichever file it reads; a zone with a non-finite height is left alone rather than repaired, since repairing it would bind lights that resolved unbound. See `room-map.md`.
 - **`generate_handler![]` in `src-tauri/src/lib.rs` is the authoritative registration list.** A `#[tauri::command]` that is not in it does not exist at runtime, and the failure is an unhelpful "command not found" at the call site.

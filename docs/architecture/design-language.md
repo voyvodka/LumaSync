@@ -290,8 +290,8 @@ a new one needs the same, and `rg -nU "catch\s*\{" src` finds them where a one-l
 multi-line blocks.
 
 **Every window is wrapped in an error boundary at its root** (`renderRoot` in `main.tsx`):
-`GlobalErrorBoundaryWithI18n`, which logs and offers a real process relaunch, or `TwinErrorBoundary`
-for the twin overlay and the preview scene window, both full-display ([`ui-and-shell.md`](ui-and-shell.md)). A new window goes through the
+`GlobalErrorBoundaryWithI18n`, which logs and offers a real process relaunch, or `ClearErrorBoundary`
+for the windows over the real screen ([`ui-and-shell.md`](ui-and-shell.md)). A new window goes through the
 same function. The boundary reaches Tauri only through `platform/platformApi.ts` and
 `shell/launchApi.ts`, which import nothing but `shared/`: the fallback has to render when a feature
 module is what threw, so no bridge it uses may pull feature code in.
@@ -314,7 +314,7 @@ short (nothing is sent — the user reads and submits it, or closes the tab), an
 a copy of the error sit beside it as quiet links, with the raw stack behind "Details". It was a
 card of four buttons and a paragraph naming each of them. On Windows and Linux the main window's own
 minimise and close are gone with the title bar that crashed, so the screen draws the two itself, from
-nothing the crashed tree could have broken; the bar over the preview has no such permission and gets none.
+nothing the crashed tree could have broken.
 
 ## Gotchas
 

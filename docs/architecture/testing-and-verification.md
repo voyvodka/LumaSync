@@ -217,7 +217,7 @@ implementation of a mocked `invoke`. For a mocked bridge function, `vi.fn<typeof
 
 Typing the boundary doubles (665 bare `vi.fn()` down to 383) found fixtures no backend could
 produce: a `HUE_CREDENTIAL_OK` that no producer has ever emitted, runtime results without the fields
-Rust always sends as `null`, a twin-overlay reply of `{ ok: true }`, a serial status of
+Rust always sends as `null`, an overlay reply of `{ ok: true }`, a serial status of
 `{ connected: true }`. `verify:untyped-mocks` (in `check:all`) counts the bare `vi.fn()` left under
 `src/` and `mock/`, comments excluded, against `scripts/verify/untyped-mock-baseline.txt`.
 The count is static, so it is exact: above the baseline fails, and below it fails until the file is
@@ -268,7 +268,7 @@ being made. It is the source and not the bundle, so it does not replace the look
 | Hover, focus-within, real pointer behaviour | the dev mock in a browser — below |
 | A state that needs hardware you do not have | the dev mock |
 | What the backend actually did | the Rust log — `docs/debugging.md` and the patterns it lists |
-| A second window | a manual run, or the dev mock with `?window=<label>`, which opens the preview its windows belong to |
+| A second window | a manual run, or the dev mock with `?window=<label>`, which sets the first lamp on the screen over a film of the mock (`&show=delay` for the delay) |
 | Window geometry, tray, native chrome | a manual run; `cargo test --lib -- --ignored a_real_window` puts a real frame beside the icon and back |
 
 ## The dev mock
@@ -295,10 +295,9 @@ Four things about it are not obvious and each cost a cycle:
   nothing caught; typing it from the map found four more (health-check and runtime results
   omitting fields Rust sends as `null`, and both notification commands answering shapes
   `notifications.rs` never sends).
-- **Events are a third of the surface and none of them is an `invoke`.** The twin overlay, the
+- **Events are a third of the surface and none of them is an `invoke`.** The
   tray menu, the update bar and the cross-window mode sync are all pushed from Rust.
-  `mock/events.ts` drives them, sizing each frame from the live calibration rather than a constant
-  so the twin cannot render a believable lie. The strips' colours in the 3D room come the other way, on
+  `mock/events.ts` drives them. The strips' colours in the 3D room come the other way, on
   the page's own channel (`mock/roomLights.ts`): a moving film for Ambilight, the effect along each strip
   (Breathe, Candle and Scanner in how lit each LED is), Solid once, for every strip that is lit. The panel's "Room colours", or `?picture=still`, holds the film.
 - **`shouldMockEvents` from `@tauri-apps/api/mocks` cannot unsubscribe.** `_unlisten` sends

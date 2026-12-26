@@ -35,32 +35,25 @@ by 1 and passes through whole. Displays under 640 are a true no-op.
 **`macos-private-api` is enabled**, for fullscreen calibration overlays across all displays. It is
 two private KVC keys (`drawsBackground`, `fullScreenEnabled`), not linked private symbols.
 
-**The preview keeps the app's windows out of the capture.** The twin is drawn over the very display
-Ambilight samples, so without this the strip would light from its own picture; and the main window,
-which stays open beside it, would colour the LEDs the user is looking at.
-`preview/exclusion.rs` holds the per-platform rule:
+**What is set on the screen stays out of the capture.** The overlay is drawn over the very display
+Ambilight samples, so without this the lights would follow a darkened picture.
+`on_screen/exclusion.rs` holds the per-platform rule:
 - **macOS.** While a session is open, the capture filter leaves out every window of this app
   (`set_own_windows_excluded` in `ambilight_capture.rs`). Outside a session the app is captured as
   before. The filter goes by application, not window, so a window built after the update is
   covered from its first frame; a per-window filter can only name windows already on screen. The
-  update blocks until ScreenCaptureKit confirms and runs before any preview window is built. It is
+  update blocks until ScreenCaptureKit confirms and runs before any window of the session is built. It is
   skipped when no stream runs, because listing the shareable content raises the Screen Recording
   prompt, which only a capture start may do. A stream that starts later builds its filter from the
   same flag, under the lock that registers it.
-- **Windows 10 2004 and later.** Each preview window is content-protected
+- **Windows 10 2004 and later.** The overlay is content-protected
   (`WDA_EXCLUDEFROMCAPTURE`), and the main window too, only while a session is open: for that time
   it is also missing from screenshots and screen sharing. Earlier builds treat that flag as `WDA_MONITOR` and show the window
   black in the capture, so it is never set there (`RtlGetVersion`; `GetVersionEx` reports what the
   manifest claims).
-- **Linux, and Windows before 2004.** Nothing can exclude a window, so the twin hides while a live
-  capture source exists (`capture_active`, `on_capture_active_changed`). The bar stays in the
-  capture: hiding the only control left would strand the preview. It opens below the band the strip
-  reads and cannot be dragged into it; Hue can still pick it up, and the app's own windows still
-  colour the lights. Which of the two is on screen — this hold, LED Setup, a display that is gone —
-  is decided in one place, `sync_visibility`, on the main
-  thread from the state as it is when it runs: LED Setup and a capture start on two threads can
-  ask in either order, and the last to run must leave the current state. The bar is told
-  (`ledsHeldForCapture`), so it says why there are no LEDs.
+- **Linux, and Windows before 2004.** Nothing can exclude a window, so there is none: `open_on_screen` answers
+  `ON_SCREEN_UNSUPPORTED` for a lamp, and it is set in the drawing on the Hue page. "Try" opens all the same, its small
+  bar a part of the flash.
 
 Unverified on hardware: app-level exclusion covering later windows, WDA put on and taken off the main
 window while it is up, and WDA on a transparent
@@ -142,7 +135,7 @@ saved" notice, and every later look tries the write again.
 
 **A missing display is said, and waited for in the dark.** `judge` (`displays.rs`) makes one answer of
 the list and the choice: what the windows are told (`DisplaySnapshot.capture`) and what the capture is
-told to open (`CaptureTarget`), so no window makes up a fallback of its own. The preview, the twin and
+told to open (`CaptureTarget`), so no window makes up a fallback of its own. What is set on the screen and
 a test pattern's shape go by it too (`light_display`). The state says which display was matched, never
 that its capture opened; that is `RuntimeHealth`'s. A choice that was made and is gone is `waiting` for
 ten seconds (`MISSING_AFTER`), as long as the lights hold the last picture: a monitor that wakes, a dock
@@ -169,10 +162,9 @@ The notices say each state but `waiting`. For a `missing` display they name it a
 its place with one press, which is a new choice (not by name where the two are called the same); where several are connected they lead to LED Setup too,
 as the other two states do. LED Setup keeps the missing display as its title and lays the strip out at
 its last seen shape; its test runs on the strip without the overlay, which is refused for a display that is not
-connected (`OVERLAY_DISPLAY_NOT_FOUND`) rather than drawn on another. An open overlay and the preview's
-twin and bar go along with their display (`follow_displays`): placed again when it changes, off the screen while
-it is gone, which ends a test scene. A preview opened meanwhile is on the main display, for want of the
-other. The log says where the light comes from whenever that changes. Whoever finds an answer that differs from the
+connected (`OVERLAY_DISPLAY_NOT_FOUND`) rather than drawn on another. An open test overlay goes along
+with its display (`follow_displays`): placed again when it changes, off the screen while it is gone. What is set on the
+screen goes along when its display changes and ends when the light no longer comes from it. The log says where the light comes from whenever that changes. Whoever finds an answer that differs from the
 last one, a window that asks included, tells the main window (`displays://changed`), so a page that is
 open beside the one that asked hears of it.
 
