@@ -185,7 +185,7 @@ fn owner_with_recording_sender() -> (LightingRuntimeOwner, Arc<FakeLedSender>) {
     (owner, recorder)
 }
 
-/// Loopback would fail `connect_wled_sink`'s SSRF guard, but these tests
+/// Loopback would fail `sink_config`'s SSRF guard, but these tests
 /// exercise dispatch logic downstream of it -- a real `send_to` against
 /// loopback still succeeds with no listener.
 fn wled_config_fixture(led_count: u16) -> WledSinkConfig {

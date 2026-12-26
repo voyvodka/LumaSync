@@ -35,8 +35,7 @@ use crate::commands::lighting_mode::{
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::local_reconnect::LocalReconnect;
 use crate::commands::shell_state::ShellStateStore;
-use crate::commands::status::CommandStatus;
-use crate::commands::wled_discovery::{WledDeviceInfo, WledDiscoveryResponse};
+use crate::commands::wled_discovery::WledDeviceInfo;
 use crate::lights::wire::NetworkLightBrand;
 use crate::models::led_strips::StripTransport;
 
@@ -498,17 +497,14 @@ fn a_device_that_went_since_it_was_found_is_not_saved() {
 fn a_search_opens_no_port() {
     let (rig, machine) = room(json!([strip("desk", A)]), &[A]);
     plug(&rig, &machine, &[A, B]);
-    rig.app
-        .manage(WledBrowseHandle(Arc::new(|| WledDiscoveryResponse {
-            status: CommandStatus::ok("WLED_BROWSE_OK", "test"),
-            devices: vec![WledDeviceInfo {
-                ip: SHELF.to_string(),
-                mac: None,
-                led_count: 94,
-                name: None,
-                version: None,
-            }],
-        })));
+    rig.app.manage(WledBrowseHandle(Arc::new(|| {
+        Ok(vec![WledDeviceInfo {
+            ip: SHELF.to_string(),
+            mac: None,
+            led_count: 94,
+            name: None,
+        }])
+    })));
     block_on(start_light_search(rig.handle()));
     wait_until("nothing was found", || {
         snapshot(&rig.handle()).found.len() == 3

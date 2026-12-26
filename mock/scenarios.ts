@@ -78,7 +78,7 @@ function base(): MockWorld {
     scenario: "empty",
     generation: 0,
     serial: { ports: [], connectedPort: null, healthFailsAt: null },
-    wled: { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" },
+    wled: { devices: [], connectedHost: null },
     hue: {
       bridges: [],
       selectedBridgeId: null,
@@ -200,7 +200,6 @@ function furnished(): MockWorld {
       { host: "192.168.1.57", name: "Shelf", ledCount: 60, port: 4048, protocol: "ddp" },
     ],
     connectedHost: null,
-    testOutcome: "WLED_TEST_LIVE_CONFIRMED",
   };
   w.hue = {
     bridges: [BRIDGE],
@@ -419,7 +418,7 @@ function hueAreas(
 ): MockWorld {
   const w = furnished();
   w.serial = { ports: [], connectedPort: null, healthFailsAt: null };
-  w.wled = { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" };
+  w.wled = { devices: [], connectedHost: null };
   w.hue = { ...w.hue, lamps: HOUSEHOLD, areas, selectedAreaId: chosen, channels: [], streaming: isLit, everActive: isLit };
   w.lighting = { mode: { kind: isLit ? "ambilight" : "off", targets: ["hue"] } };
   const { lastHueAreaId: _, ...saved } = w.shellState;
@@ -648,7 +647,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     build: () => {
       const w = furnished();
       w.serial = { ports: [], connectedPort: null, healthFailsAt: null };
-      w.wled = { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" };
+      w.wled = { devices: [], connectedHost: null };
       // As 1.5 left it: `usb` still selected from the fresh install, and a correction with no strip to show it.
       w.shellState = {
         ...w.shellState,
@@ -752,7 +751,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     build: () => {
       const w = furnished();
       w.serial = { ports: [], connectedPort: null, healthFailsAt: null };
-      w.wled = { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" };
+      w.wled = { devices: [], connectedHost: null };
       // A fresh process: nothing streams or runs yet, the persisted mode is
       // what the launch tries to restore.
       w.hue.streaming = false;
@@ -771,7 +770,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     build: () => {
       const w = furnished();
       // The serial strip alone, so Outputs names USB rather than WLED.
-      w.wled = { devices: [], connectedHost: null, testOutcome: "WLED_TEST_LIVE_CONFIRMED" };
+      w.wled = { devices: [], connectedHost: null };
       w.hue.streaming = false;
       w.hue.everActive = false;
       w.hue.activeStreamerElsewhere = true;

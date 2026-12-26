@@ -228,7 +228,7 @@ pub(super) async fn let_go_of<R: Runtime>(app: &AppHandle<R>, leaving: Leaving) 
             continue;
         }
         let answer = local_outputs::disconnect_serial_with(app, &port).await;
-        info!("[outputs] {port} is off: {}", answer.status.code);
+        info!("[outputs] {port} is off: {answer:?}");
         if is_on_now(app, &device) {
             // Pressed on again while the port was still being closed, which its connect ran into.
             connect(app.clone(), device).await;

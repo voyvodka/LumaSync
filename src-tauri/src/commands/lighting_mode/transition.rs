@@ -454,7 +454,7 @@ fn apply_mode_change_inner(
     let is_test = test_pattern.is_some();
 
     // Resolve the "usb" channel once. A serial plan needs a port that is
-    // connected now: a name alone was never admitted by `connect_serial_port`,
+    // connected now: a name alone was never admitted by a connect,
     // and opening it would bypass the allowlist. The set holds connected
     // outputs only. See docs/architecture/device-output.md.
     let usb_plan: Option<UsbOutputPlan> = strips.primary().cloned();

@@ -117,7 +117,7 @@ impl MdnsRegistry {
 }
 
 /// Fault surface returned by [`MdnsRegistry::browse`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MdnsBrowserError {
     /// `ServiceDaemon::new()` failed at registry initialisation. Caller
     /// should fall back to cloud discovery.

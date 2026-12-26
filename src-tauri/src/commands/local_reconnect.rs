@@ -19,8 +19,7 @@ use super::local_outputs::{self, LocalOutputRegistry};
 use super::shell_state::{self, SavedWledSink};
 use super::status::CommandStatus;
 use super::wled_discovery::{
-    discover_wled_devices_blocking, sink_config, wled_connected, WledConnectRequest,
-    WledDeviceInfo, WledDiscoveryRequest,
+    ask_wled, sink_config, wled_connected, WledConnectRequest, WledDeviceInfo,
 };
 use crate::models::led_strips::{self, LedStrip, StripTransport};
 
@@ -245,13 +244,10 @@ pub(super) fn is_saved<R: Runtime>(app: &AppHandle<R>, port: &str) -> bool {
     ports_of(saved.map(|state| state.strips()).unwrap_or_default()).contains(port)
 }
 
-/// A connect of `port` still has the strip it was made for. The user's own turns on one that is off;
-/// any other ends with a strip that was switched off meanwhile.
-pub(super) fn is_wanted<R: Runtime>(app: &AppHandle<R>, port: &str, by: ConnectedBy) -> bool {
-    match by {
-        ConnectedBy::User => is_saved(app, port),
-        ConnectedBy::Retry | ConnectedBy::Itself => ports_to_bring_back(app).contains(port),
-    }
+/// A connect of `port` still has the strip it was made for: it ends with one that was forgotten, moved or
+/// switched off meanwhile.
+pub(super) fn is_wanted<R: Runtime>(app: &AppHandle<R>, port: &str) -> bool {
+    ports_to_bring_back(app).contains(port)
 }
 
 /// `port` is there and nothing opens it by itself.
@@ -292,7 +288,7 @@ async fn attempt<R: Runtime>(
     if closing(app) || connected {
         return None;
     }
-    let wanted = || is_wanted(app, port, ConnectedBy::Itself);
+    let wanted = || is_wanted(app, port);
     if !wanted() {
         left_alone(app, port);
         return None;
@@ -480,13 +476,6 @@ pub(crate) fn wled_asker<R: Runtime>(
         Some(answers) => answers(ip),
         None => ask_wled(ip),
     }
-}
-
-/// What the device says of itself. Asked first because UDP answers nothing: binding a device that is
-/// not there succeeds, and the frames go nowhere.
-pub(crate) fn ask_wled(ip: &str) -> Result<WledDeviceInfo, CommandStatus> {
-    let mut found = discover_wled_devices_blocking(WledDiscoveryRequest { ip: ip.to_string() });
-    found.devices.pop().ok_or(found.status)
 }
 
 async fn bring_wled_back<R, Ask>(app: &AppHandle<R>, saved: SavedWledSink, ask: Ask)

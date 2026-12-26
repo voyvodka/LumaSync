@@ -304,7 +304,7 @@ fn every_code_a_connect_can_answer_has_a_place() {
     };
     let mut codes = BTreeSet::new();
     for part in [
-        body("fn connect_serial_port_blocking("),
+        body("fn connect_port_blocking("),
         body("fn connect_error_code("),
         body("impl PortRefusal {"),
         body("async fn attempt_connect"),

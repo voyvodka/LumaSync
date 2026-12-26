@@ -29,18 +29,9 @@ import type {
 import type {
   DEVICE_COMMANDS,
   HealthCheckResult,
-  LedChipType,
   LocalOutputsSnapshot,
   SerialBaud,
-  SerialConnectionStatus,
-  SerialDisconnectResult,
   SerialPortListResponse,
-  WledConnectResponse,
-  WledDeviceInfo,
-  WledDisconnectResponse,
-  WledDiscoveryResponse,
-  WledProtocol,
-  WledTestResponse,
 } from "./device";
 import type {
   ChooseCaptureDisplayResult,
@@ -165,26 +156,14 @@ export interface CommandMap {
 
   // --- device: serial -----------------------------------------------------
   list_serial_ports: NoArgs<SerialPortListResponse>;
-  connect_serial_port: Command<{ portName: string; chipType: LedChipType | null }, SerialConnectionStatus>;
   /** Without `baudRate`, the four steps at the default speed. With one it listens for the board at that
    *  speed instead of asking it for a handshake. */
   run_serial_health_check: Command<{ portName: string; baudRate?: SerialBaud }, HealthCheckResult>;
   get_local_outputs: NoArgs<LocalOutputsSnapshot>;
-  disconnect_serial_port: Command<{ portName: string }, SerialDisconnectResult>;
 
   /** The wire DTO; `telemetryApi` normalises it on the way through. */
   get_runtime_telemetry: NoArgs<FullTelemetrySnapshot>;
   get_runtime_telemetry_history: NoArgs<RuntimeTelemetryHistory>;
-
-  // --- device: WLED (every handler takes one struct named `request`) -------
-  discover_wled_devices: Command<{ request: { ip: string } }, WledDiscoveryResponse>;
-  browse_wled_devices: NoArgs<WledDiscoveryResponse>;
-  connect_wled_sink: Command<
-    { request: { device: WledDeviceInfo; port?: number; protocol?: WledProtocol } },
-    WledConnectResponse
-  >;
-  test_wled_bridge: Command<{ request: { device: WledDeviceInfo } }, WledTestResponse>;
-  disconnect_wled_device: Command<{ request: { ip: string } }, WledDisconnectResponse>;
 
   // --- display overlay ----------------------------------------------------
   get_displays: NoArgs<DisplaySnapshot>;

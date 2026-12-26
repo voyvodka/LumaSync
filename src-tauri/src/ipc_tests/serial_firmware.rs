@@ -1,4 +1,4 @@
-//! The connect-time PING: what `connect_serial_port` reports for a device that
+//! The connect-time PING: what a connect reports for a device that
 //! answers, stays silent, or answers garbage. Only an answer adds anything; the
 //! other two must connect exactly as they did before the probe existed.
 
@@ -10,7 +10,7 @@ use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::test::MockRuntime;
 use tauri::{App, Manager};
 
-use super::{invoke, main_webview, mock_app_with_serial_ports, status_code};
+use super::{invoke, main_webview, mock_app_with_serial_ports, open_port, status_code};
 use crate::commands::device_connection::{SerialPortAccess, SerialPortIo, SettledPort};
 use crate::commands::device_handshake::{
     encode_handshake_ping, SerialRoundTrip, FRAME_MAGIC, HANDSHAKE_OPCODE_PONG,
@@ -97,10 +97,7 @@ fn pong(version: u16, format_byte: u8) -> Vec<u8> {
 
 fn app(device: Arc<Nano>) -> App<MockRuntime> {
     mock_app_with_serial_ports(
-        tauri::generate_handler![
-            crate::commands::device_connection::connect_serial_port,
-            crate::commands::local_outputs::get_local_outputs
-        ],
+        tauri::generate_handler![crate::commands::local_outputs::get_local_outputs],
         SerialPortAccess::from_io(device),
     )
 }
@@ -108,12 +105,7 @@ fn app(device: Arc<Nano>) -> App<MockRuntime> {
 fn connect(device: Arc<Nano>) -> (Value, Value) {
     let app = app(device);
     let webview = main_webview(&app);
-    let response = invoke(
-        &webview,
-        "connect_serial_port",
-        json!({ "portName": PORT, "chipType": null }),
-    )
-    .expect("connect_serial_port must resolve, never reject");
+    let response = open_port(&app, PORT);
     let outputs = invoke(&webview, "get_local_outputs", json!({})).expect("outputs must resolve");
     (response, outputs["outputs"][0].clone())
 }
@@ -149,7 +141,7 @@ fn an_answering_firmware_is_reported_on_connect() {
 fn pings_to_a_silent_board(saved: Value) -> usize {
     let device = Nano::replying(Vec::new());
     let app = mock_app_with_serial_ports(
-        tauri::generate_handler![crate::commands::device_connection::connect_serial_port],
+        tauri::generate_handler![],
         SerialPortAccess::from_io(Arc::clone(&device) as Arc<dyn SerialPortIo>)
             .asking_new_strips_for(Duration::from_millis(600)),
     );
@@ -163,12 +155,7 @@ fn pings_to_a_silent_board(saved: Value) -> usize {
             |_, _| {},
         )
         .expect("the state is seeded");
-    invoke(
-        &main_webview(&app),
-        "connect_serial_port",
-        json!({ "portName": PORT, "chipType": null }),
-    )
-    .expect("connect_serial_port must resolve, never reject");
+    open_port(&app, PORT);
     let written = device.written.lock().unwrap().len();
     written / encode_handshake_ping().len()
 }
@@ -194,7 +181,7 @@ fn a_silent_device_connects_exactly_as_before() {
     assert_eq!(status_code(&response), "CONNECT_OK");
     assert_eq!(response["connected"], json!(true));
     assert_eq!(response["portName"], json!(PORT));
-    assert!(response.get("firmware").is_none(), "got: {response}");
+    assert_eq!(response["firmware"], Value::Null, "got: {response}");
     assert_eq!(response["status"]["details"], Value::Null);
     assert_eq!(entry.get("firmware"), Some(&Value::Null), "got: {entry}");
 }
@@ -210,7 +197,7 @@ fn a_garbled_reply_never_fails_connect() {
 
     assert_eq!(status_code(&response), "CONNECT_OK");
     assert_eq!(response["connected"], json!(true));
-    assert!(response.get("firmware").is_none(), "got: {response}");
+    assert_eq!(response["firmware"], Value::Null, "got: {response}");
     assert_eq!(response["status"]["details"], Value::Null);
 }
 

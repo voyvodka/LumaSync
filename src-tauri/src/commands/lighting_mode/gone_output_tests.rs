@@ -35,7 +35,7 @@ use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, RuntimeTelemetryState};
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
-use crate::commands::wled_discovery::disconnect_wled_with;
+use crate::commands::wled_discovery::let_go_of_wled;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
 pub(crate) fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
@@ -213,7 +213,7 @@ fn a_strip_a_test_lights_can_be_disconnected() {
 
     let result = block_on(disconnect_serial_with(&rig.handle(), TEST_PORT));
 
-    assert_eq!(result.status.code, "SERIAL_DISCONNECT_OK", "{result:?}");
+    assert_eq!(result, Ok(()));
     assert!(!rig.worker_running());
     assert!(!rig.state().test_pattern_active());
     let (_, last) = rig.log.packets().pop().expect("the strip was written");
@@ -245,7 +245,7 @@ fn a_strip_a_test_lights_can_be_disconnected_beside_a_wled_device() {
 
     let result = block_on(disconnect_serial_with(&rig.handle(), TEST_PORT));
 
-    assert_eq!(result.status.code, "SERIAL_DISCONNECT_OK", "{result:?}");
+    assert_eq!(result, Ok(()));
     assert!(!rig.state().test_pattern_active());
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }
@@ -259,9 +259,9 @@ fn a_wled_device_a_test_lights_can_be_let_go_of() {
     rig.app.state::<LocalOutputRegistry>().wled_bound(wled());
     light_a_test(&rig);
 
-    let result = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.1"));
+    let result = block_on(let_go_of_wled(&rig.handle(), wled().ip));
 
-    assert_eq!(result.status.code, "WLED_DISCONNECT_OK", "{result:?}");
+    assert_eq!(result, Ok(()));
     assert!(!rig.worker_running());
     assert!(rig.log.events().contains(&"wled:off:127.0.0.1".to_string()));
 }

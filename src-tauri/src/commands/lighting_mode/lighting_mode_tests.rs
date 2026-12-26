@@ -189,7 +189,7 @@ fn usb_target_requires_device_connected() {
 }
 
 /// A port name recorded while `connected` is false was never admitted by
-/// `connect_serial_port`, so it must not become a serial plan.
+/// a connect, so it must not become a serial plan.
 #[test]
 fn a_recorded_port_without_a_connection_does_not_arm_serial_output() {
     let mut owner = owner_with_fake_sender();

@@ -150,7 +150,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("get_launch_context", MAIN_ONLY),
     ("get_main_window_visibility", MAIN_ONLY),
     ("list_serial_ports", MAIN_ONLY),
-    ("connect_serial_port", MAIN_ONLY),
     ("run_serial_health_check", MAIN_ONLY),
     ("discover_hue_bridges", MAIN_ONLY),
     ("verify_hue_bridge_ip", MAIN_ONLY),
@@ -181,11 +180,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("update_hue_channel_positions", MAIN_ONLY),
     // The dev mock's panel passes it through to Rust from the main window.
     ("simulate_hue_fault", MAIN_ONLY),
-    ("discover_wled_devices", MAIN_ONLY),
-    ("browse_wled_devices", MAIN_ONLY),
-    ("connect_wled_sink", MAIN_ONLY),
-    ("test_wled_bridge", MAIN_ONLY),
-    ("disconnect_wled_device", MAIN_ONLY),
     // The switch opens the session, LED Setup takes it off the screen, and LED
     // Setup and Devices run the test patterns.
     ("open_preview", MAIN_ONLY),
@@ -206,7 +200,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("get_hue_stream_status", NO_WINDOW),
     // The local-output registry: the main window follows it and lets a strip go.
     ("get_local_outputs", MAIN_ONLY),
-    ("disconnect_serial_port", MAIN_ONLY),
     // The lights by id: the main window's list, and what its pages do to one.
     ("get_lights", MAIN_ONLY),
     ("start_light_search", MAIN_ONLY),

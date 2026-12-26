@@ -12,7 +12,9 @@ use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::test::MockRuntime;
 use tauri::{App, Manager};
 
-use super::{apply_mode, invoke, main_webview, mock_app, mock_app_with_serial_ports, status_code};
+use super::{
+    apply_mode, invoke, main_webview, mock_app, mock_app_with_serial_ports, open_port, status_code,
+};
 use crate::commands::device_connection::{
     serial_watch_tick, SerialPortAccess, SerialPortIo, SerialWatch, SettledPort,
 };
@@ -20,8 +22,9 @@ use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
 use crate::commands::lighting_mode::LightingRuntimeState;
 use crate::commands::local_outputs::{
-    disconnect_serial_with, LocalOutputRegistry, LocalOutputStatus,
+    announce, disconnect_serial_with, LocalOutputRegistry, LocalOutputStatus, NotLetGo,
 };
+use crate::commands::wled_discovery::let_go_of_wled;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
 const CH340: (u16, u16) = (0x1A86, 0x7523);
@@ -123,21 +126,11 @@ fn connect_app(ports: Arc<FakeSerialPorts>) -> App<MockRuntime> {
     mock_app_with_serial_ports(
         tauri::generate_handler![
             crate::commands::device_connection::list_serial_ports,
-            crate::commands::device_connection::connect_serial_port,
             crate::commands::device_connection::run_serial_health_check,
             crate::commands::local_outputs::get_local_outputs
         ],
         SerialPortAccess::from_io(ports),
     )
-}
-
-fn connect(webview: &tauri::WebviewWindow<MockRuntime>, port_name: &str) -> Value {
-    invoke(
-        webview,
-        "connect_serial_port",
-        json!({ "portName": port_name, "chipType": null }),
-    )
-    .expect("connect_serial_port must resolve, never reject")
 }
 
 #[test]
@@ -153,7 +146,7 @@ fn connect_opens_exactly_the_ports_the_listing_offers_as_supported() {
     let mut supported = Vec::new();
     for port in listed {
         let name = port["name"].as_str().expect("port name");
-        let response = connect(&webview, name);
+        let response = open_port(&app, name);
         assert_eq!(
             response["connected"], port["isSupported"],
             "connect must agree with the listing for {name}: {response}"
@@ -182,7 +175,7 @@ fn refused_names_never_reach_open() {
         (UNKNOWN_USB, "PORT_UNSUPPORTED"),
         ("/dev/cu.usbserial-unplugged", "PORT_NOT_FOUND"),
     ] {
-        let response = connect(&webview, name);
+        let response = open_port(&app, name);
         assert_eq!(status_code(&response), code, "input {name:?}");
         assert_eq!(response["connected"], json!(false), "input {name:?}");
         assert_eq!(response["portName"], Value::Null, "input {name:?}");
@@ -213,7 +206,7 @@ fn the_tty_sibling_of_an_allowlisted_adapter_is_refused() {
         "the listing hides the tty sibling: {listed}"
     );
 
-    let response = connect(&webview, TTY_SIBLING);
+    let response = open_port(&app, TTY_SIBLING);
 
     assert_eq!(status_code(&response), "PORT_UNSUPPORTED");
     assert_eq!(response["portName"], Value::Null);
@@ -235,9 +228,8 @@ fn a_wedged_driver_asks_for_a_replug() {
         ..FakeSerialPorts::default()
     });
     let app = connect_app(Arc::clone(&ports));
-    let webview = main_webview(&app);
 
-    let response = connect(&webview, CALL_OUT);
+    let response = open_port(&app, CALL_OUT);
 
     assert_eq!(
         status_code(&response),
@@ -488,10 +480,7 @@ fn an_unplug_after_wled_took_over_drops_the_old_writer_and_keeps_wled() {
 
 fn registry_app(ports: Arc<FakeSerialPorts>) -> App<MockRuntime> {
     let app = mock_app_with_serial_ports(
-        tauri::generate_handler![
-            crate::commands::device_connection::connect_serial_port,
-            crate::commands::local_outputs::get_local_outputs
-        ],
+        tauri::generate_handler![crate::commands::local_outputs::get_local_outputs],
         SerialPortAccess::from_io(ports),
     );
     super::grant_main_for_tests(&app, &["allow-get-local-outputs"]);
@@ -503,7 +492,7 @@ fn get_local_outputs_lists_a_connected_strip() {
     let app = registry_app(mac_inventory());
     let webview = main_webview(&app);
 
-    let connected = connect(&webview, CALL_OUT);
+    let connected = open_port(&app, CALL_OUT);
     assert_eq!(connected["connected"], json!(true), "got: {connected}");
     let snapshot = invoke(&webview, "get_local_outputs", json!({})).expect("never rejects");
 
@@ -535,13 +524,12 @@ fn a_failed_serial_attempt_leaves_a_bound_wled_device_in_place() {
         ..FakeSerialPorts::default()
     });
     let app = registry_app(ports);
-    let webview = main_webview(&app);
     app.state::<LocalOutputRegistry>()
         .wled_bound(loopback_wled());
 
-    let refused = connect(&webview, CALL_OUT);
+    let refused = open_port(&app, CALL_OUT);
     assert_eq!(status_code(&refused), "CONNECT_REPLUG_REQUIRED");
-    let unknown = connect(&webview, "../../etc/passwd");
+    let unknown = open_port(&app, "../../etc/passwd");
     assert_eq!(status_code(&unknown), "PORT_NOT_FOUND");
 
     assert_eq!(
@@ -565,7 +553,7 @@ fn disconnecting_a_port_that_is_not_connected_touches_nothing() {
 
     let result = tauri::async_runtime::block_on(disconnect_serial_with(app.handle(), CALL_OUT));
 
-    assert_eq!(result.status.code, "SERIAL_DISCONNECT_NOT_CONNECTED");
+    assert_eq!(result, Err(NotLetGo::NotConnected));
     assert_eq!(recorder.forgotten(), Vec::<String>::new());
 }
 
@@ -647,7 +635,7 @@ async fn queued<F: std::future::Future + Unpin>(call: &mut F) {
 /// OS lock and is recorded against a strip that is fine.
 #[test]
 fn a_connect_made_during_another_joins_it_and_a_health_check_waits_its_turn() {
-    use crate::commands::device_connection::{connect_serial_port, run_serial_health_check};
+    use crate::commands::device_connection::{open_for_a_new_light, run_serial_health_check};
 
     let (let_open, hold) = std::sync::mpsc::channel();
     let ports = Arc::new(FakeSerialPorts {
@@ -661,7 +649,7 @@ fn a_connect_made_during_another_joins_it_and_a_health_check_waits_its_turn() {
         .push(usb_port(CALL_OUT, CH340));
     let app = connect_app(Arc::clone(&ports));
     let handle = app.handle().clone();
-    let connect = || connect_serial_port(handle.clone(), CALL_OUT.to_string(), None);
+    let connect = || open_for_a_new_light(&handle, CALL_OUT);
 
     tauri::async_runtime::block_on(async {
         let mut first = Box::pin(connect());
@@ -676,8 +664,8 @@ fn a_connect_made_during_another_joins_it_and_a_health_check_waits_its_turn() {
         queued(&mut check).await;
 
         let_open.send(()).expect("the connect is opening");
-        assert!(first.await.expect("connects").connected);
-        assert!(second.await.expect("connects").connected);
+        assert!(first.await.connected);
+        assert!(second.await.connected);
         assert_eq!(ports.opened(), vec![CALL_OUT.to_string()]);
         assert_eq!(
             app.state::<LocalOutputRegistry>().snapshot().revision,
@@ -697,7 +685,7 @@ fn a_connect_announces_the_registry_to_the_main_window() {
     use tauri::Listener;
 
     let app = registry_app(mac_inventory());
-    let webview = main_webview(&app);
+    let _main = main_webview(&app);
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let sink = Arc::clone(&seen);
     app.listen_any(
@@ -705,8 +693,8 @@ fn a_connect_announces_the_registry_to_the_main_window() {
         move |event| sink.lock().expect("seen").push(event.payload().to_string()),
     );
 
-    connect(&webview, CALL_OUT);
-    connect(&webview, UNKNOWN_USB);
+    open_port(&app, CALL_OUT);
+    open_port(&app, UNKNOWN_USB);
 
     let seen = seen.lock().expect("seen");
     assert_eq!(seen.len(), 2, "one per change: {seen:?}");
@@ -719,20 +707,12 @@ fn a_connect_announces_the_registry_to_the_main_window() {
 /// bind and disconnect, a disconnect, and the watcher's clear.
 #[test]
 fn each_change_announces_the_registry_once_in_revision_order() {
+    use tauri::async_runtime::block_on;
     use tauri::Listener;
 
     let ports = mac_inventory();
-    let app = mock_app_with_serial_ports(
-        tauri::generate_handler![
-            crate::commands::device_connection::connect_serial_port,
-            crate::commands::wled_discovery::connect_wled_sink,
-            crate::commands::wled_discovery::disconnect_wled_device,
-            crate::commands::local_outputs::disconnect_serial_port
-        ],
-        SerialPortAccess::from_io(Arc::clone(&ports) as Arc<dyn SerialPortIo>),
-    );
-    super::grant_main_for_tests(&app, &["allow-disconnect-serial-port"]);
-    let webview = main_webview(&app);
+    let app = registry_app(Arc::clone(&ports));
+    let _main = main_webview(&app);
     let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
     let sink = Arc::clone(&seen);
     app.listen_any(
@@ -742,37 +722,17 @@ fn each_change_announces_the_registry_once_in_revision_order() {
             sink.lock().expect("seen").push(payload);
         },
     );
-    let wled = json!({ "request": {
-        // Private and never sent to: a connect only binds a local socket, and nothing lights it.
-        "device": { "ip": "192.168.254.254", "mac": null, "ledCount": 1, "name": null, "version": null },
-        "port": 9,
-        "protocol": "drgb"
-    }});
+    let registry = app.state::<LocalOutputRegistry>();
 
-    connect(&webview, CALL_OUT);
-    let bound = invoke(&webview, "connect_wled_sink", wled).expect("wled connect");
-    assert_eq!(status_code(&bound), "WLED_CONNECT_OK", "got: {bound}");
-    let let_go = invoke(
-        &webview,
-        "disconnect_wled_device",
-        json!({ "request": { "ip": "192.168.254.254" } }),
-    )
-    .expect("wled disconnect");
-    assert_eq!(status_code(&let_go), "WLED_DISCONNECT_OK", "got: {let_go}");
-    connect(&webview, CALL_OUT);
-    let let_go = invoke(
-        &webview,
-        "disconnect_serial_port",
-        json!({ "portName": CALL_OUT }),
-    )
-    .expect("disconnect");
-    assert_eq!(
-        status_code(&let_go),
-        "SERIAL_DISCONNECT_OK",
-        "got: {let_go}"
-    );
-    assert_eq!(let_go["portName"], json!(CALL_OUT));
-    connect(&webview, CALL_OUT);
+    open_port(&app, CALL_OUT);
+    let bound = registry.wled_bound(loopback_wled());
+    announce(app.handle(), bound);
+    let let_go = block_on(let_go_of_wled(app.handle(), loopback_wled().ip));
+    assert_eq!(let_go, Ok(()));
+    open_port(&app, CALL_OUT);
+    let let_go = block_on(disconnect_serial_with(app.handle(), CALL_OUT));
+    assert_eq!(let_go, Ok(()));
+    open_port(&app, CALL_OUT);
     // The watcher clears only what was connected before its listing, compared in milliseconds.
     std::thread::sleep(Duration::from_millis(5));
     let mut watch = SerialWatch::default();

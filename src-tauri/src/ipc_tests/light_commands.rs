@@ -7,8 +7,6 @@ use tauri::Manager;
 
 use super::{invoke, main_webview, mock_app, status_code};
 use crate::commands::shell_state::ShellStateStore;
-use crate::commands::status::CommandStatus;
-use crate::commands::wled_discovery::WledDiscoveryResponse;
 use crate::lights::search::WledBrowseHandle;
 use crate::lights::LightsState;
 
@@ -115,10 +113,7 @@ fn the_commands_that_add_a_light_answer_with_a_code_and_the_list() {
     let passes = Arc::clone(&gate);
     app.manage(WledBrowseHandle(Arc::new(move || {
         drop(passes.lock());
-        WledDiscoveryResponse {
-            status: CommandStatus::ok("WLED_BROWSE_OK", "test"),
-            devices: Vec::new(),
-        }
+        Ok(Vec::new())
     })));
     let begun = call("start_light_search", json!({}));
     assert_eq!(begun["search"], "searching");

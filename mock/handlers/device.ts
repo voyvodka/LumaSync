@@ -1,10 +1,9 @@
 /**
  * Serial, WLED, lighting-mode and telemetry fixtures.
  *
- * Every handler reads `getWorld()` rather than closing over a constant, and the
- * connect handlers write back — `connect_serial_port` has to change what
- * `get_local_outputs` answers on the next call, or the mock cannot
- * reproduce anything that goes wrong between a write and a later read.
+ * Every handler reads `getWorld()` rather than closing over a constant, so what
+ * another command wrote is what they answer next. Which strip is connected is
+ * the switches' and the add page's to change (`mock/stripLinks.ts`).
  *
  * Shapes here are checked against the real response types by `TypedHandlers`.
  * The first version of this file was written from the command names instead of
@@ -16,12 +15,9 @@ import {
   DEVICE_HEALTH_STEPS,
   DEVICE_COMMANDS,
   SERIAL_CONNECT_STATUS,
-  SERIAL_DISCONNECT_STATUS,
   SERIAL_HEALTH_CODES,
-  SERIAL_OUTPUT_STATUS,
   SERIAL_PORT_LIST_STATUS,
   SERIAL_SPEED_STATUS,
-  type SerialCommandStatusCode,
 } from "../../src/shared/contracts/device";
 import { HUE_RUNTIME_STATES } from "../../src/shared/contracts/hue";
 import type { LightingModeCommandResult, LightingModeConfig } from "../../src/shared/contracts/mode";
@@ -57,63 +53,6 @@ export const deviceHandlers = {
             }
           : null,
       })),
-    };
-  },
-
-  [DEVICE_COMMANDS.CONNECT_PORT]: (args) => {
-    const { portName } = args;
-    const port = getWorld().serial.ports.find((p) => p.name === portName);
-    // Like Rust, a failed attempt leaves a connected strip connected and never
-    // reports the attempted name as `portName` — it only appears in `details`.
-    // A port that passed admission keeps an entry saying why it is not connected.
-    const refused = (code: SerialCommandStatusCode, message: string, detail?: string) => {
-      const admitted = port !== undefined && port.supported;
-      if (admitted && getWorld().serial.connectedPort !== portName) {
-        mutate((w) => {
-          w.serial.idleEntry = { portName, code };
-        });
-      }
-      const attempted = `port=${JSON.stringify(portName)}`;
-      return {
-        portName: null,
-        connected: false,
-        status: status(code, message, detail ? `${attempted}; ${detail}` : attempted),
-        updatedAtUnixMs: now(),
-      };
-    };
-    // The two-stage gate: a port can enumerate and still be refused, and the
-    // refusal carries its own code rather than the generic failure.
-    if (port === undefined) {
-      return refused("PORT_NOT_FOUND", "No such port");
-    }
-    if (!port.supported) {
-      return refused(
-        "PORT_UNSUPPORTED",
-        "Not on the VID/PID allowlist",
-        `${port.vid.toString(16)}:${port.pid.toString(16)}`,
-      );
-    }
-    if (port.connectOutcome !== "OK") {
-      return refused(SERIAL_CONNECT_STATUS[port.connectOutcome], "Open refused");
-    }
-    // The WLED device stays bound, as in Rust's registry; whichever was connected first is driven.
-    // One strip at a time in the world: a second port stands for the switch that follows it in the app,
-    // which lets the first go.
-    mutate((w) => {
-      const previous = w.serial.connectedPort;
-      if (previous === null) w.serial.connectedFirst = w.wled.connectedHost !== null ? "wled" : "serial";
-      w.serial.connectedPort = portName;
-      w.serial.idleEntry =
-        previous !== null && previous !== portName
-          ? { portName: previous, code: SERIAL_OUTPUT_STATUS.DISCONNECTED }
-          : null;
-    });
-    return {
-      portName,
-      connected: true,
-      status: status(SERIAL_CONNECT_STATUS.OK, "Connected"),
-      updatedAtUnixMs: now(),
-      firmware: mockFirmware(port),
     };
   },
 
@@ -172,73 +111,8 @@ export const deviceHandlers = {
     };
   },
 
-  [DEVICE_COMMANDS.DISCOVER_WLED_DEVICES]: (args) => {
-    const { wled } = getWorld();
-    // As in Rust: the one device at that address, or nothing there.
-    const devices = wled.devices.filter((d) => d.host === args.request.ip);
-    return {
-      status: status(
-        // There is no "empty" code: discovery either answered, timed out, or
-        // could not be reached. An empty list under OK is the honest shape.
-        devices.length > 0 ? "WLED_DISCOVERY_OK" : "WLED_DISCOVERY_UNREACHABLE",
-        `${devices.length} device(s)`,
-      ),
-      devices: devices.map((d) => ({
-        ip: d.host,
-        name: d.name,
-        ledCount: d.ledCount,
-        version: "0.15.0-mock",
-      })),
-    };
-  },
-
-  [DEVICE_COMMANDS.BROWSE_WLED_DEVICES]: () => {
-    const { wled } = getWorld();
-    return {
-      status: status("WLED_BROWSE_OK", `${wled.devices.length} device(s)`),
-      devices: wled.devices.map((d) => ({
-        ip: d.host,
-        name: d.name,
-        ledCount: d.ledCount,
-        version: "0.15.0-mock",
-      })),
-    };
-  },
-
-  [DEVICE_COMMANDS.CONNECT_WLED_SINK]: (args) => {
-    // `{ request: { device, port, protocol } }` — the ip is a level deeper
-    // than it looks; reading `request.ip` used to silently match nothing.
-    const host = args.request.device.ip;
-    const device = getWorld().wled.devices.find((d) => d.host === host);
-    if (device === undefined) {
-      return { status: status("WLED_BRIDGE_UNREACHABLE", "No such device") };
-    }
-    mutate((w) => {
-      if (w.wled.connectedHost === null) w.serial.connectedFirst = w.serial.connectedPort !== null ? "serial" : "wled";
-      w.wled.connectedHost = host;
-    });
-    return { status: status("WLED_CONNECT_OK", "Connected") };
-  },
-
   /** The registry as the world holds it; see `mock/localOutputs.ts`. */
   [DEVICE_COMMANDS.GET_LOCAL_OUTPUTS]: () => localOutputsSnapshot(),
-
-  [DEVICE_COMMANDS.DISCONNECT_SERIAL_PORT]: (args) => {
-    const { portName } = args;
-    if (getWorld().serial.connectedPort !== portName) {
-      return { portName, status: status(SERIAL_DISCONNECT_STATUS.NOT_CONNECTED, "That strip is not connected.") };
-    }
-    mutate((w) => {
-      w.serial.connectedPort = null;
-      w.serial.idleEntry = { portName, code: SERIAL_OUTPUT_STATUS.DISCONNECTED };
-    });
-    return { portName, status: status(SERIAL_DISCONNECT_STATUS.OK, "The strip was disconnected.") };
-  },
-
-  /** Three live outcomes, not one: confirmed, sent-unconfirmed, and failed. */
-  [DEVICE_COMMANDS.TEST_WLED_BRIDGE]: () => ({
-    status: status(getWorld().wled.testOutcome, "Test frame"),
-  }),
 
   /**
    * Five minutes ending now, one sample a second, with a half-minute gap where

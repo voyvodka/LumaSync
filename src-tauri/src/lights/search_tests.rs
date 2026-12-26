@@ -19,7 +19,8 @@ use super::{Search, WledBrowseHandle, LASTS};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::local_reconnect::WledAskHandle;
 use crate::commands::status::CommandStatus;
-use crate::commands::wled_discovery::{WledDeviceInfo, WledDiscoveryResponse};
+use crate::commands::wled_discovery::{WledDeviceInfo, WledRound};
+use crate::network::mdns::MdnsBrowserError;
 
 const SHELF: &str = "192.168.1.60";
 const PANEL: &str = "192.168.1.61";
@@ -30,15 +31,11 @@ fn device(ip: &str) -> WledDeviceInfo {
         mac: None,
         led_count: 94,
         name: Some("Shelf".to_string()),
-        version: None,
     }
 }
 
-fn round(code: &str, devices: &[&str]) -> WledDiscoveryResponse {
-    WledDiscoveryResponse {
-        status: CommandStatus::new(code, "test", None),
-        devices: devices.iter().map(|ip| device(ip)).collect(),
-    }
+fn round(devices: &[&str]) -> WledRound {
+    Ok(devices.iter().map(|ip| device(ip)).collect())
 }
 
 fn on_cable(id: &str, port: &str) -> Value {
@@ -81,7 +78,7 @@ fn found(strips: Value, ports: &[(&str, bool)], search: &Search, bound: bool) ->
 fn heard(ips: &[&str]) -> Search {
     let mut search = Search::default();
     let turn = search.begin(Instant::now()).unwrap();
-    assert!(search.heard(turn, round("WLED_BROWSE_OK", ips)));
+    assert!(search.heard(turn, round(ips)));
     search
 }
 
@@ -140,20 +137,20 @@ fn a_search_goes_on_while_it_is_asked_for_and_ends_with_what_it_found() {
     let mut search = Search::default();
     let turn = search.begin(now).unwrap();
     assert_eq!(search.state(), LightSearchState::Searching);
-    assert!(search.heard(turn, round("WLED_BROWSE_OK", &[SHELF])));
+    assert!(search.heard(turn, round(&[SHELF])));
     // Asked again, it goes on as it is.
     assert_eq!(search.begin(now + Duration::from_secs(20)), None);
     assert_eq!(search.state(), LightSearchState::Listening);
     assert!(!search.is_over(now + LASTS));
     assert!(search.is_over(now + Duration::from_secs(20) + LASTS));
     // One that is not heard this time stays, another joins.
-    assert!(search.heard(turn, round("WLED_BROWSE_OK", &[PANEL])));
+    assert!(search.heard(turn, round(&[PANEL])));
     assert_eq!(search.devices.len(), 2);
 
     search.end();
     assert_eq!(search.state(), LightSearchState::Idle);
     assert!(search.devices.is_empty());
-    assert!(!search.heard(turn, round("WLED_BROWSE_OK", &[SHELF])));
+    assert!(!search.heard(turn, round(&[SHELF])));
     assert!(
         search.devices.is_empty(),
         "a round of a search that is over"
@@ -165,13 +162,13 @@ fn a_computer_without_a_search_is_not_asked_again_and_a_failed_one_is() {
     let now = Instant::now();
     let mut search = Search::default();
     let turn = search.begin(now).unwrap();
-    assert!(!search.heard(turn, round("WLED_BROWSE_UNSUPPORTED", &[])));
+    assert!(!search.heard(turn, Err(MdnsBrowserError::Unsupported)));
     assert_eq!(search.state(), LightSearchState::Unsupported);
     assert_eq!(search.begin(now), None);
 
     search.end();
     let turn = search.begin(now).unwrap();
-    assert!(!search.heard(turn, round("WLED_BROWSE_FAILED", &[])));
+    assert!(!search.heard(turn, Err(MdnsBrowserError::Poisoned)));
     assert_eq!(search.state(), LightSearchState::Failed);
     assert!(search.begin(now).is_some());
     assert_eq!(search.state(), LightSearchState::Searching);
@@ -187,7 +184,7 @@ fn the_search_runs_behind_its_command_and_ends_when_the_page_is_left() {
     let passes = Arc::clone(&gate);
     app.manage(WledBrowseHandle(Arc::new(move || {
         drop(passes.lock());
-        round("WLED_BROWSE_OK", &[SHELF])
+        round(&[SHELF])
     })));
     let handle = app.handle().clone();
     let begun = block_on(start_light_search(handle.clone()));

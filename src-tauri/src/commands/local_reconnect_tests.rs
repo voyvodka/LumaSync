@@ -15,13 +15,14 @@ use tauri::test::MockRuntime;
 
 use super::*;
 use crate::commands::device_connection::{
-    connect_serial_port, run_serial_health_check, serial_watch_tick, SerialPortAccess,
-    SerialPortIo, SerialWatch, SettledPort,
+    open_for_a_new_light, run_serial_health_check, serial_watch_tick, SerialConnectionStatus,
+    SerialPortAccess, SerialPortIo, SerialWatch, SettledPort,
 };
 use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::led_output::{LedOutputBridge, LedOutputError};
 use crate::commands::lighting_mode::outputs::{
-    apply_outputs_with, restart_hue_with, ApplyOutputsRequest, ApplyOutputsResult, LightingOrigin,
+    apply_outputs_with, output_connected, restart_hue_with, ApplyOutputsRequest,
+    ApplyOutputsResult, LightingOrigin,
 };
 use crate::commands::lighting_mode::snapshot::{
     LightingRuntimeSnapshot,
@@ -32,7 +33,7 @@ use crate::commands::lighting_mode::{
     calibration_for_tests, LightingModeConfig, LightingModeKind, Rig, RigSetup,
 };
 use crate::commands::local_outputs::{disconnect_serial_with, UsbOutputPlan};
-use crate::commands::wled_discovery::disconnect_wled_with;
+use crate::commands::wled_discovery::let_go_of_wled;
 
 const FIRST: &str = "COM3";
 const SECOND: &str = "COM4";
@@ -576,7 +577,7 @@ fn a_refused_port_with_no_hue_to_stand_in_leaves_the_lights_off() {
     );
 
     // Fixed, and connected by the user: the output comes back by itself, still saved as it was.
-    let user = block_on(connect_serial_port(rig.handle(), FIRST.to_string(), None)).unwrap();
+    let user = block_on(as_a_light_is_added(rig.handle(), FIRST));
     assert!(user.connected);
     assert_eq!(shown(&rig).selected_targets, vec![Usb]);
     assert_eq!(shown(&rig).usb_held_out_reason, None);
@@ -759,15 +760,31 @@ fn a_dark_strip_is_told_of_until_usb_is_chosen_or_it_goes() {
     assert_eq!(told(), None);
 }
 
+/// A port opened for the user, and the lighting told of it once it is there.
+async fn as_a_light_is_added(
+    app: tauri::AppHandle<tauri::test::MockRuntime>,
+    port: &str,
+) -> SerialConnectionStatus {
+    let answer = open_for_a_new_light(&app, port).await;
+    if answer.connected {
+        let output = UsbOutputPlan::Serial(port.to_string());
+        output_connected(&app, &output, ConnectedBy::User);
+    }
+    answer
+}
+
 #[test]
 fn a_strip_the_user_connected_or_let_go_of_is_not_told_of() {
     let ports = Ports::with(&[FIRST]);
     let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
     boot(&rig);
-    let user = block_on(connect_serial_port(rig.handle(), FIRST.to_string(), None)).unwrap();
+    let user = block_on(as_a_light_is_added(rig.handle(), FIRST));
     assert!(user.connected);
     assert_eq!(shown(&rig).usb_held_out_reason, None);
-    block_on(disconnect_serial_with(&rig.handle(), FIRST));
+    assert_eq!(
+        block_on(disconnect_serial_with(&rig.handle(), FIRST)),
+        Ok(())
+    );
     assert_eq!(shown(&rig).usb_held_out_reason, None);
 
     tick(&rig, &mut SerialWatch::default());
@@ -838,11 +855,6 @@ fn a_strip_that_is_off_is_not_opened_when_it_is_plugged_in() {
     assert_eq!(connected(&rig), [FIRST]);
     assert_eq!(ports.opened().len(), 2, "opened again");
     assert_eq!(code(), json!("DISCONNECTED"));
-
-    // The user's own connect is what turns it on, so it goes by what is saved alone.
-    let user = block_on(connect_serial_port(rig.handle(), SECOND.to_string(), None)).unwrap();
-    assert!(user.connected);
-    assert_eq!(connected(&rig), [FIRST, SECOND]);
 }
 
 /// Another one was connected in its place.
@@ -959,10 +971,10 @@ fn a_port_the_user_connected_meanwhile_is_not_opened_again() {
     paused(async {
         let press = async {
             tokio::time::sleep(REPLUG_DELAY / 2).await;
-            connect_serial_port(rig.handle(), FIRST.to_string(), None).await
+            as_a_light_is_added(rig.handle(), FIRST).await
         };
         let (_, user) = tokio::join!(bring_back(&handle, FIRST), press);
-        assert!(user.unwrap().connected);
+        assert!(user.connected);
     });
 
     assert_eq!(ports.opened(), [FIRST]);
@@ -1017,7 +1029,7 @@ fn two_connects_of_one_port_open_it_once() {
     });
 
     let handle = rig.handle();
-    let mut user = Box::pin(connect_serial_port(handle, FIRST.to_string(), None));
+    let mut user = Box::pin(as_a_light_is_added(handle, FIRST));
     let status = block_on(async {
         // Polled once, so the press has taken its place behind the launch's open.
         std::future::poll_fn(|context| {
@@ -1029,7 +1041,7 @@ fn two_connects_of_one_port_open_it_once() {
         user.await
     });
 
-    assert!(status.unwrap().connected);
+    assert!(status.connected);
     assert_eq!(ports.opened(), [FIRST]);
 }
 
@@ -1074,7 +1086,7 @@ fn a_users_connect_that_meets_a_dropped_attempt_still_connects() {
     });
     rig.seed(json!({ "ledStrips": [] }));
 
-    let mut user = Box::pin(connect_serial_port(rig.handle(), FIRST.to_string(), None));
+    let mut user = Box::pin(as_a_light_is_added(rig.handle(), FIRST));
     let status = block_on(async {
         std::future::poll_fn(|context| {
             assert!(user.as_mut().poll(context).is_pending());
@@ -1085,7 +1097,7 @@ fn a_users_connect_that_meets_a_dropped_attempt_still_connects() {
         user.await
     });
 
-    assert!(status.unwrap().connected);
+    assert!(status.connected);
     assert_eq!(connected(&rig), [FIRST]);
 }
 
@@ -1304,7 +1316,7 @@ fn a_mode_started_during_a_health_check_takes_the_strip_when_the_check_ends() {
 fn a_health_check_changes_nothing_for_a_strip_the_mode_was_not_asked_to_light() {
     let ports = Ports::with(&[FIRST]);
     let rig = launching(&ports, json!({ "lastOutputTargets": ["hue"] }));
-    let user = block_on(connect_serial_port(rig.handle(), FIRST.to_string(), None)).unwrap();
+    let user = block_on(as_a_light_is_added(rig.handle(), FIRST));
     assert!(user.connected);
     // The connect ends in two turns that ask whether the strip joins; each publishes once.
     wait_until("the connect's own turns are over", || {
@@ -1455,7 +1467,6 @@ fn device(led_count: u16) -> WledDeviceInfo {
         mac: None,
         led_count,
         name: None,
-        version: None,
     }
 }
 
@@ -1642,8 +1653,8 @@ fn letting_go_during_the_launch_probe_wins() {
     let letting_go = handle.clone();
 
     paused(bring_wled_back(&handle, saved, move |_ip: &str| {
-        let let_go = block_on(disconnect_wled_with(&letting_go, WLED));
-        assert_eq!(let_go.status.code, "WLED_DISCONNECT_OK");
+        let let_go = block_on(let_go_of_wled(&letting_go, WLED.parse().unwrap()));
+        assert_eq!(let_go, Ok(()));
         Ok(device(60))
     }));
 

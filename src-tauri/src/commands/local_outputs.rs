@@ -535,8 +535,8 @@ impl LocalOutputRegistry {
         }
     }
 
-    /// A WLED device bound to the "usb" channel. Connected strips stay connected; the same device bound
-    /// again keeps its place in the connect order, a different one takes a new place.
+    /// Test rigs: a WLED device bound without a launch or a switch that asked for it.
+    #[cfg(test)]
     pub fn wled_bound(&self, config: WledSinkConfig) -> LocalOutputsSnapshot {
         bind_wled(&mut self.lock(), config)
     }
@@ -871,52 +871,27 @@ pub fn get_local_outputs(registry: tauri::State<'_, LocalOutputRegistry>) -> Loc
     registry.snapshot()
 }
 
-/// `SerialDisconnectResult` in `src/shared/contracts/device.ts`.
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SerialDisconnectResult {
-    pub port_name: String,
-    pub status: CommandStatus,
+/// Why a port was not let go of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NotLetGo {
+    NotConnected,
+    /// The lighting still writes to it, and nothing was changed.
+    StillLit(String),
 }
 
-fn disconnect_result(
-    port: &str,
-    code: &str,
-    message: &str,
-    details: Option<String>,
-) -> SerialDisconnectResult {
-    SerialDisconnectResult {
-        port_name: port.to_string(),
-        status: CommandStatus::new(code, message, details),
-    }
-}
-
-/// Let go of a connected strip: a running mode stops sending to it the way it does after an unplug
+/// Lets go of a connected strip: a running mode stops sending to it the way it does after an unplug
 /// (session only; a mode it ran alone ends as Off does), then its cached writer closes the port.
-#[tauri::command]
-pub async fn disconnect_serial_port<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    port_name: String,
-) -> SerialDisconnectResult {
-    disconnect_serial_with(&app, &port_name).await
-}
-
 pub(crate) async fn disconnect_serial_with<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     port: &str,
-) -> SerialDisconnectResult {
+) -> Result<(), NotLetGo> {
     use tauri::Manager;
 
     let registry = app.state::<LocalOutputRegistry>();
     // Marked first, so the lighting re-plans onto what remains rather than onto this port again.
-    let Some((snapshot, previous)) = registry.serial_disconnected(port) else {
-        return disconnect_result(
-            port,
-            "SERIAL_DISCONNECT_NOT_CONNECTED",
-            "That strip is not connected.",
-            None,
-        );
-    };
+    let (snapshot, previous) = registry
+        .serial_disconnected(port)
+        .ok_or(NotLetGo::NotConnected)?;
     announce(app, snapshot);
 
     if let Err(error) = let_go(app, &UsbOutputPlan::Serial(port.to_string())).await {
@@ -924,20 +899,10 @@ pub(crate) async fn disconnect_serial_with<R: tauri::Runtime>(
         if let Some(snapshot) = registry.restore_serial(previous) {
             announce(app, snapshot);
         }
-        return disconnect_result(
-            port,
-            "SERIAL_DISCONNECT_FAILED",
-            "The strip was not disconnected.",
-            Some(error),
-        );
+        return Err(NotLetGo::StillLit(error));
     }
     log::info!("[serial-disconnect] {port} disconnected");
-    disconnect_result(
-        port,
-        "SERIAL_DISCONNECT_OK",
-        "The strip was disconnected.",
-        None,
-    )
+    Ok(())
 }
 
 /// Runs after `left` stopped being connected in the registry. A mode writing to it moves onto what

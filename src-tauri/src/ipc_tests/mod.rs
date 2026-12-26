@@ -24,15 +24,14 @@ mod shell_state_commands;
 mod telemetry_commands;
 mod window_drag_commands;
 mod window_visibility_commands;
-mod wled_commands;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{get_ipc_response, mock_builder, MockRuntime};
 use tauri::webview::InvokeRequest;
 use tauri::{App, AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
 
-use crate::commands::device_connection::SerialPortAccess;
+use crate::commands::device_connection::{open_for_a_new_light, SerialPortAccess};
 use crate::commands::displays::DisplayState;
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::lighting_mode::LightingRuntimeState;
@@ -91,6 +90,18 @@ pub fn grant_main_for_tests(app: &App<MockRuntime>, permissions: &[&str]) {
     }
     app.add_capability(capability)
         .expect("the test capability resolves");
+}
+
+/// Opens `port` as adding a light does, answered as JSON.
+pub fn open_port(app: &App<MockRuntime>, port: &str) -> Value {
+    let answer = tauri::async_runtime::block_on(open_for_a_new_light(app.handle(), port));
+    json!({
+        "portName": answer.port_name,
+        "connected": answer.connected,
+        "status": answer.status,
+        "updatedAtUnixMs": answer.updated_at_unix_ms,
+        "firmware": answer.firmware,
+    })
 }
 
 /// A bare mode apply through the transition queue, answered as the JSON the

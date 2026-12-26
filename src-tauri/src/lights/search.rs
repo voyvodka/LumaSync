@@ -16,9 +16,8 @@ use super::wire::{FoundLight, LightBrand, LightSearchState};
 use crate::commands::hue::transport::is_valid_bridge_addr;
 use crate::commands::local_outputs::LocalFacts;
 use crate::commands::local_reconnect::wled_asker;
-use crate::commands::wled_discovery::{
-    browse_wled_devices_blocking, WledDeviceInfo, WledDiscoveryResponse,
-};
+use crate::commands::wled_discovery::{browse_wled_devices, WledDeviceInfo, WledRound};
+use crate::network::mdns::MdnsBrowserError;
 
 /// A window that shows what is found asks again every twenty seconds.
 const LASTS: Duration = Duration::from_secs(30);
@@ -93,24 +92,28 @@ impl Search {
     }
 
     /// What a round of `turn` came to. True when another is to follow.
-    fn heard(&mut self, turn: u64, round: WledDiscoveryResponse) -> bool {
+    fn heard(&mut self, turn: u64, round: WledRound) -> bool {
         if turn != self.turn {
             return false;
         }
-        self.state = match round.status.code.as_str() {
-            "WLED_BROWSE_OK" => LightSearchState::Listening,
-            "WLED_BROWSE_UNSUPPORTED" => LightSearchState::Unsupported,
-            code => {
-                let why = round.status.details.as_deref().unwrap_or_default();
-                warn!("[lights] the search ended: {code} {why}");
-                LightSearchState::Failed
+        match round {
+            Ok(devices) => {
+                self.state = LightSearchState::Listening;
+                // One that is not heard this time stays: a lost advert is no device that went.
+                for device in devices {
+                    self.answered(device);
+                }
+                true
             }
-        };
-        // One that is not heard this time stays: a lost advert is no device that went.
-        for device in round.devices {
-            self.answered(device);
+            Err(error) => {
+                warn!("[lights] the search ended: {error}");
+                self.state = match error {
+                    MdnsBrowserError::Unsupported => LightSearchState::Unsupported,
+                    _ => LightSearchState::Failed,
+                };
+                false
+            }
         }
-        self.state == LightSearchState::Listening
     }
 
     fn answered(&mut self, device: WledDeviceInfo) -> Option<Ipv4Addr> {
@@ -220,7 +223,7 @@ fn only_one(saved: &Saved, lacks: impl Fn(&Strip) -> bool) -> Option<String> {
     missing.next().is_none().then(|| one.id.clone())
 }
 
-type Browse = dyn Fn() -> WledDiscoveryResponse + Send + Sync;
+type Browse = dyn Fn() -> WledRound + Send + Sync;
 
 /// Managed only by tests: what a round of the search comes to in place of the network's answer.
 pub(crate) struct WledBrowseHandle(pub(crate) Arc<Browse>);
@@ -232,7 +235,7 @@ fn browser<R: Runtime>(app: &AppHandle<R>) -> Arc<Browse> {
     if cfg!(test) {
         panic!("a test would look for WLED devices on the network — manage a WledBrowseHandle");
     }
-    Arc::new(browse_wled_devices_blocking)
+    Arc::new(browse_wled_devices)
 }
 
 pub(super) fn start<R: Runtime>(app: &AppHandle<R>) {

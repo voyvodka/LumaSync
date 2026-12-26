@@ -27,13 +27,13 @@ use crate::commands::lighting_mode::{
     LightingRuntimeState,
 };
 use crate::commands::local_outputs::{
-    self, disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan,
+    self, disconnect_serial_with, LocalOutputRegistry, NotLetGo, UsbOutputPlan,
 };
-use crate::commands::local_reconnect::{ask_wled, retry_wled, saved_wled};
+use crate::commands::local_reconnect::{retry_wled, saved_wled};
 use crate::commands::runtime_telemetry::{send_trouble, RuntimeTelemetryState};
 use crate::commands::shell_state::{update_as_user, ShellStateStore};
 use crate::commands::status::CommandStatus;
-use crate::commands::wled_discovery::{let_go_of_wled, WledDeviceInfo};
+use crate::commands::wled_discovery::{ask_wled, let_go_of_wled, WledDeviceInfo};
 
 fn answer<R: Runtime>(app: &AppHandle<R>, status: CommandStatus) -> LightCommandResult {
     LightCommandResult {
@@ -407,13 +407,10 @@ async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatu
 async fn let_go_of<R: Runtime>(app: &AppHandle<R>, device: &Device) -> Result<(), String> {
     match device {
         Device::None | Device::Unknown(_) => Ok(()),
-        Device::Serial(port) => {
-            let status = disconnect_serial_with(app, port).await.status;
-            if status.code == "SERIAL_DISCONNECT_FAILED" {
-                return Err(status.details.unwrap_or(status.code));
-            }
-            Ok(())
-        }
+        Device::Serial(port) => match disconnect_serial_with(app, port).await {
+            Err(NotLetGo::StillLit(error)) => Err(error),
+            Ok(()) | Err(NotLetGo::NotConnected) => Ok(()),
+        },
         Device::Wled { ip, .. } => match address(ip) {
             Some(addr) => let_go_of_wled(app, addr).await,
             None => Ok(()),

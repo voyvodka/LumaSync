@@ -398,7 +398,8 @@ async fn save<R: Runtime, T: Send + 'static>(
 /// A port that is no light's holds its board and keeps every other app off it.
 async fn let_go_again<R: Runtime>(app: &AppHandle<R>, opened: &Opened) {
     if let Some(port) = opened.port() {
-        disconnect_serial_with(app, port).await;
+        // What it came to is logged there.
+        let _ = disconnect_serial_with(app, port).await;
     }
 }
 

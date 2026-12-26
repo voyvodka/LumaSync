@@ -433,7 +433,7 @@ fn the_snapshot_names_the_driven_output() {
 }
 
 // ---------------------------------------------------------------------------
-// disconnect_serial_port, over the lighting transaction
+// Letting go of a port, over the lighting transaction
 // ---------------------------------------------------------------------------
 
 mod disconnect {
@@ -441,7 +441,7 @@ mod disconnect {
     use tauri::async_runtime::block_on;
     use tauri::Manager;
 
-    use super::super::{disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan};
+    use super::super::{disconnect_serial_with, LocalOutputRegistry, NotLetGo, UsbOutputPlan};
     use crate::commands::lighting_mode::outputs::{
         apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
     };
@@ -483,7 +483,7 @@ mod disconnect {
 
         let result = block_on(disconnect_serial_with(&rig.handle(), PORT));
 
-        assert_eq!(result.status.code, "SERIAL_DISCONNECT_OK");
+        assert_eq!(result, Ok(()));
         let snapshot = rig.state().snapshot.read();
         assert_eq!(snapshot.mode.kind, LightingModeKind::Off);
         assert!(snapshot.active_targets.is_empty());
@@ -500,7 +500,7 @@ mod disconnect {
         solid_on(&rig, &["usb"]);
         let packets_before = rig.log.packets().len();
 
-        block_on(disconnect_serial_with(&rig.handle(), PORT));
+        let _ = block_on(disconnect_serial_with(&rig.handle(), PORT));
 
         let packets = rig.log.packets();
         assert!(
@@ -522,7 +522,7 @@ mod disconnect {
 
         let result = block_on(disconnect_serial_with(&rig.handle(), "COM-OTHER"));
 
-        assert_eq!(result.status.code, "SERIAL_DISCONNECT_NOT_CONNECTED");
+        assert_eq!(result, Err(NotLetGo::NotConnected));
         assert_eq!(
             rig.app.state::<LocalOutputRegistry>().driven(),
             Some(UsbOutputPlan::Serial(PORT.to_string()))
@@ -546,7 +546,7 @@ mod leave {
     use crate::commands::lighting_mode::{
         LightingModeConfig, LightingModeKind, Rig, RigSetup, SolidColorPayload, TEST_PORT as PORT,
     };
-    use crate::commands::wled_discovery::disconnect_wled_with;
+    use crate::commands::wled_discovery::let_go_of_wled;
     use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
     const OTHER_PORT: &str = "COM-OTHER";
@@ -604,7 +604,7 @@ mod leave {
 
         let result = block_on(disconnect_serial_with(&rig.handle(), PORT));
 
-        assert_eq!(result.status.code, "SERIAL_DISCONNECT_OK");
+        assert_eq!(result, Ok(()));
         let snapshot = rig.state().snapshot.read();
         assert_eq!(snapshot.mode.kind, LightingModeKind::Solid);
         assert!(snapshot.active_targets.contains(&OutputTarget::Usb));
@@ -633,9 +633,9 @@ mod leave {
         solid_on_usb(&rig);
         assert!(rig.state().drives_wled(wled().ip));
 
-        let result = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.1"));
+        let result = block_on(let_go_of_wled(&rig.handle(), wled().ip));
 
-        assert_eq!(result.status.code, "WLED_DISCONNECT_OK");
+        assert_eq!(result, Ok(()));
         assert!(rig.state().drives_serial(PORT));
         assert!(rig.log.events().contains(&"wled:off:127.0.0.1".to_string()));
         assert!(rig
@@ -670,9 +670,9 @@ mod leave {
         let (len, _) = device.recv_from(&mut datagram).expect("the Solid frame");
         assert!(datagram[2..len].iter().any(|byte| *byte != 0));
 
-        let result = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.1"));
+        let result = block_on(let_go_of_wled(&rig.handle(), wled().ip));
 
-        assert_eq!(result.status.code, "WLED_DISCONNECT_OK");
+        assert_eq!(result, Ok(()));
         let (len, _) = device.recv_from(&mut datagram).expect("a black frame");
         assert_eq!(datagram[0], 2, "DRGB");
         assert!(
@@ -690,9 +690,9 @@ mod leave {
         solid_on_usb(&rig);
         let applied = modes_applied(&rig);
 
-        let result = block_on(disconnect_wled_with(&rig.handle(), "127.0.0.1"));
+        let result = block_on(let_go_of_wled(&rig.handle(), wled().ip));
 
-        assert_eq!(result.status.code, "WLED_DISCONNECT_OK");
+        assert_eq!(result, Ok(()));
         assert_eq!(modes_applied(&rig), applied);
         assert!(!rig
             .log
@@ -715,7 +715,7 @@ mod leave {
 
         let result = block_on(disconnect_serial_with(&rig.handle(), OTHER_PORT));
 
-        assert_eq!(result.status.code, "SERIAL_DISCONNECT_OK");
+        assert_eq!(result, Ok(()));
         assert_eq!(modes_applied(&rig), applied);
         assert_eq!(rig.log.packets().len(), packets, "nothing painted");
         assert!(rig.state().drives_serial(PORT));

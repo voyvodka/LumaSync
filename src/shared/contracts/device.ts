@@ -6,38 +6,13 @@ import type { CommandStatusOf } from "./status";
 
 export const DEVICE_COMMANDS = {
   LIST_PORTS: "list_serial_ports",
-  CONNECT_PORT: "connect_serial_port",
   RUN_HEALTH_CHECK: "run_serial_health_check",
   GET_RUNTIME_TELEMETRY: "get_runtime_telemetry",
   GET_RUNTIME_TELEMETRY_HISTORY: "get_runtime_telemetry_history",
-  /**
-   * Probe a single user-supplied IP's `/json/info` endpoint.
-   * Manual-IP only; not a LAN scan. Returns `WledDeviceInfo[]` (0 or 1).
-   */
-  DISCOVER_WLED_DEVICES: "discover_wled_devices",
-  /** Look for WLED devices over mDNS (about 2.5 s) and probe each `/json/info`. Only local-network
-   * addresses are probed. Returns every device that answered as WLED. */
-  BROWSE_WLED_DEVICES: "browse_wled_devices",
-  /**
-   * Promote a discovered WLED instance to the active sink.
-   * Mirrors `connect_serial_port` semantics: idempotent, replaces the
-   * current sink, no implicit stream start.
-   */
-  CONNECT_WLED_SINK: "connect_wled_sink",
-  /** Probe `/json/info`, cross-check LED count + realtime port, send one test
-   * frame, then re-read `info.live` to decide confirmed vs unconfirmed.
-   * "Round trip" is historical — UDP has no ACK. See {@link WledTestResponse}. */
-  TEST_WLED_BRIDGE: "test_wled_bridge",
-  /** Stop sending to the device and unbind it, as `disconnect_serial_port` does with a strip. What is saved
-   * stays; `forget_light` takes a strip out of the list. */
-  DISCONNECT_WLED_DEVICE: "disconnect_wled_device",
   /** Every local output this session knows of: the serial ports with a status, the bound WLED
    * device, and which one the "usb" channel drives. Never rejects. The main window's store of it is
    * `features/device/state/localOutputsStore.ts`. */
   GET_LOCAL_OUTPUTS: "get_local_outputs",
-  /** Let go of the connected strip: a running mode stops sending to it as after an unplug (session
-   * only), then its writer closes the port. Granted to no window yet. */
-  DISCONNECT_SERIAL_PORT: "disconnect_serial_port",
 } as const;
 
 /** VID:PID pairs of the supported USB-serial controller chips (allowlist). */
@@ -76,7 +51,7 @@ export const SERIAL_PORT_LIST_STATUS = {
 export type SerialPortListStatusCode =
   (typeof SERIAL_PORT_LIST_STATUS)[keyof typeof SERIAL_PORT_LIST_STATUS];
 
-/** Serial port open outcome, shared by `connect_serial_port` and the
+/** What opening a serial port came to, in a port's registry entry and in the
  * `CONNECT_AND_VERIFY` health step. `FAILED` is the catch-all — Rust's
  * `connect_error_code` narrows to the others first, plus `PORT_NOT_FOUND`
  * from {@link DEVICE_ERROR_CODES}. All land on one `status.code`. */
@@ -105,19 +80,8 @@ export const SERIAL_OUTPUT_STATUS = {
   DISCONNECTED: "DISCONNECTED",
 } as const;
 
-/** `disconnect_serial_port`'s `status.code`. `FAILED`: the running mode would not let go, and
- * nothing was changed. */
-export const SERIAL_DISCONNECT_STATUS = {
-  OK: "SERIAL_DISCONNECT_OK",
-  NOT_CONNECTED: "SERIAL_DISCONNECT_NOT_CONNECTED",
-  FAILED: "SERIAL_DISCONNECT_FAILED",
-} as const;
-
-export type SerialDisconnectStatusCode =
-  (typeof SERIAL_DISCONNECT_STATUS)[keyof typeof SERIAL_DISCONNECT_STATUS];
-
 /** Exactly what `device_connection.rs` puts on `SerialPortListResponse.status`
- * and `SerialConnectionStatus.status`. `UNKNOWN` is out — it is minted by
+ * and `SerialOutputStatus.status`. `UNKNOWN` is out — it is minted by
  * `mapModeApiError` and never crosses this wire. */
 export type SerialCommandStatusCode =
   | SerialPortListStatusCode
@@ -242,7 +206,7 @@ export function pixelLayoutForChipType(chipType: LedChipType): FirmwarePixelLayo
 }
 
 /**
- * A PONG the host accepted. Carried by `SerialConnectionStatus.firmware` and
+ * A PONG the host accepted. Carried by `SerialOutputStatus.firmware` and
  * `HealthCheckResult.firmware`; absent there means the device did not answer
  * (Adalight or pre-handshake firmware) or answered garbage — unknown, never
  * "wrong". Advisory only: the host never switches profile or chip type from it.
@@ -465,23 +429,6 @@ export interface SerialPortListResponse {
   ports: SerialPortDescriptor[];
 }
 
-/**
- * `connect_serial_port`'s answer. `portName` is the port that was opened and
- * is `null` whenever `connected` is false; a refused or failed attempt's name
- * appears only in `status.details`, as `port="..."`. What stays connected is
- * the registry's to say ({@link LocalOutputsSnapshot}).
- */
-export interface SerialConnectionStatus {
-  portName: string | null;
-  connected: boolean;
-  status: SerialCommandStatus;
-  updatedAtUnixMs: number;
-  /** The PONG answered to the connect-time PING. Absent when the device did
-   *  not answer or answered garbage — unknown firmware, and connect still
-   *  succeeds. */
-  firmware?: SerialFirmwareInfo;
-}
-
 /** A serial port's entry in the local-output registry (`local_outputs.rs`). */
 export interface SerialOutputStatus {
   portName: string;
@@ -530,12 +477,6 @@ export interface WledRestoreStatus {
 
 /** Which output {@link LocalOutputsSnapshot.driven} names. */
 export type DrivenOutputRef = { kind: "serial"; portName: string } | { kind: "wled"; ip: string };
-
-/** `disconnect_serial_port`. */
-export interface SerialDisconnectResult {
-  portName: string;
-  status: CommandStatusOf<SerialDisconnectStatusCode>;
-}
 
 export const DEVICE_EVENTS = {
   /** The serial port watcher (`device_connection.rs`, `spawn_serial_watch`). */
@@ -617,9 +558,8 @@ export type WledProtocol = (typeof WLED_PROTOCOL)[keyof typeof WLED_PROTOCOL];
 /**
  * Persisted configuration for a WLED UDP sink.
  *
- * `ledCount` mirrors the bridge-reported value at connect time and is checked
- * at every reconnect — a mismatch surfaces `WLED_LED_COUNT_MISMATCH` so the
- * user can re-trim their virtual strip before frames go out.
+ * `ledCount` is what the device reports: Rust asks it again at every launch and
+ * saves what it says by then.
  */
 export interface WledUdpSinkConfig {
   /** WLED instance IPv4 address. */
@@ -637,38 +577,6 @@ export interface WledUdpSinkConfig {
  * `/json/info.udpport` is the authority, not this default. */
 export const WLED_DEFAULT_REALTIME_PORT = 21324 as const;
 
-/**
- * Snapshot of a WLED instance returned by `discover_wled_devices`.
- *
- * Mirrors the shape of the bridge's `/json/info` HTTP endpoint so the
- * frontend can render a meaningful card in the device picker without a
- * second round-trip. `mac` / `name` / `version` are best-effort — older
- * WLED builds may omit them.
- */
-export interface WledDeviceInfo {
-  ip: string;
-  mac?: string | null;
-  ledCount: number;
-  name?: string | null;
-  version?: string | null;
-}
-
-/** Response from `test_wled_bridge`. The numeric fields carry what the status
- * code alone cannot, so the UI never parses `status.details`. */
-export interface WledTestResponse {
-  status: WledCommandStatus;
-  /** Host-side duration of the `send_to` call. Not a round trip: UDP has no
-   * ACK, and this excludes network flight and WLED's own processing. */
-  sendLatencyMs?: number | null;
-  /** LED count the user configured. Populated on `WLED_LED_COUNT_MISMATCH`. */
-  requestedLedCount?: number | null;
-  /** `/json/info.leds.count`. Populated on `WLED_LED_COUNT_MISMATCH` so the UI
-   * can offer a one-click "trust the bridge" resync. */
-  deviceLedCount?: number | null;
-  /** `/json/info.udpport`. Populated on `WLED_REALTIME_PORT_MISMATCH`. */
-  deviceRealtimePort?: number | null;
-}
-
 /** Non-fatal notice from a mode apply: the stream started, but the frame
  * length does not match the sink, so part of the strip will not track. Rides
  * the result instead of replacing its success code — half a strip beats none. */
@@ -681,17 +589,12 @@ export interface WledLiveFrameAdvisory {
   sinkLedCount: number;
 }
 
-/**
- * Status codes returned by the WLED command surface. Same coded-status
- * pattern as the rest of the device contract: never throw, always a
- * `status.code` discriminator.
- */
+/** What a WLED device was refused with. It reaches the window as a light's `detail` and as
+ * {@link WledRestoreStatus}`.status`. */
 export const WLED_STATUS = {
-  /** `discover_wled_devices` succeeded; payload contains the one probed `WledDeviceInfo`. */
-  DISCOVERY_OK: "WLED_DISCOVERY_OK",
-  /** The probed IP did not respond to `/json/info` within the 2s HTTP timeout. */
+  /** The IP did not respond to `/json/info` within the 2s HTTP timeout. */
   DISCOVERY_TIMEOUT: "WLED_DISCOVERY_TIMEOUT",
-  /** `connect_wled_sink` / `test_wled_bridge` could not reach the configured IP. */
+  /** The UDP socket for the device did not bind. */
   BRIDGE_UNREACHABLE: "WLED_BRIDGE_UNREACHABLE",
   /**
    * The address answered `/json/info`, but not as WLED: a non-2xx status, a
@@ -700,71 +603,32 @@ export const WLED_STATUS = {
    */
   PROTOCOL_MISMATCH: "WLED_PROTOCOL_MISMATCH",
   /**
-   * The bridge advertised a `ledCount` different from the persisted
-   * `WledUdpSinkConfig.ledCount`. Surfaces both numbers so the UI can
-   * offer a one-click "trust the bridge" re-sync.
-   */
-  LED_COUNT_MISMATCH: "WLED_LED_COUNT_MISMATCH",
-  /**
-   * The supplied IP address failed SSRF hardening (PR #31, since widened).
-   * Triggered for non-parseable strings AND for parseable-but-rejected
-   * ranges: loopback (127.x), unspecified (0.0.0.0), multicast (224.x/4),
-   * broadcast (255.255.255.255). Distinct from `BRIDGE_UNREACHABLE` which
-   * means the address parsed fine but no WLED device responded.
+   * The IP address failed SSRF hardening: not parseable, or loopback (127.x),
+   * unspecified (0.0.0.0), multicast (224.x/4) or broadcast (255.255.255.255).
+   * Distinct from `BRIDGE_UNREACHABLE`, where the address is fine.
    */
   INVALID_IP: "WLED_INVALID_IP",
-  /**
-   * `connect_wled_sink` received a `led_count` of 0, which is not a
-   * valid strip configuration. The user must enter a positive LED count
-   * before connecting.
-   */
+  /** The device reports no LEDs. */
   INVALID_LED_COUNT: "WLED_INVALID_LED_COUNT",
-  /** `connect_wled_sink` promoted the instance to the active sink. */
-  CONNECT_OK: "WLED_CONNECT_OK",
-  /** Frame sent and `/json/info.live` read back `true`. The only test outcome
-   * that claims delivery. */
-  TEST_LIVE_CONFIRMED: "WLED_TEST_LIVE_CONFIRMED",
-  /** Reachable over HTTP, count matched, frame written to the socket — but the
-   * `live` read-back did not confirm. Does NOT claim the LEDs changed. */
-  TEST_SENT_UNCONFIRMED: "WLED_TEST_SENT_UNCONFIRMED",
-  /** Configured port is not the device's `/json/info.udpport` (or not 4048 for
-   * `ddp`). Fails closed — the frame would go where nothing listens. */
-  REALTIME_PORT_MISMATCH: "WLED_REALTIME_PORT_MISMATCH",
-  /** Live counterpart of {@link WLED_STATUS.LED_COUNT_MISMATCH}, which refuses
-   * at connect. Off-wire for commands — see {@link WledLiveFrameAdvisory}. */
+  /** The running mode's frame is not as long as the device's strip. Rides the
+   * mode-apply result — see {@link WledLiveFrameAdvisory}. */
   LIVE_LED_COUNT_MISMATCH: "WLED_LIVE_LED_COUNT_MISMATCH",
-  /** The test packet could not be written to the socket. */
-  TEST_SEND_FAILED: "WLED_TEST_SEND_FAILED",
-  /** Connection refused / network-level error probing the configured IP. */
+  /** Connection refused / network-level error asking the IP. */
   DISCOVERY_UNREACHABLE: "WLED_DISCOVERY_UNREACHABLE",
-  /** The HTTP client could not be constructed — a local fault, not a bridge one. */
+  /** The HTTP client could not be constructed — a local fault, not the device's. */
   CLIENT_BUILD_FAILED: "WLED_CLIENT_BUILD_FAILED",
-  /** A send was attempted before `connect_wled_sink` established the sink. */
+  /** A send was attempted before the sink was started. */
   SINK_NOT_STARTED: "WLED_SINK_NOT_STARTED",
-  /** The `spawn_blocking` worker behind the probe died. A local fault: the
-   * device was never reached, so it says nothing about the bridge. */
+  /** The `spawn_blocking` worker that asks the device died. A local fault: the
+   * device was never reached, so it says nothing about it. */
   DISCOVERY_WORKER_FAILED: "WLED_DISCOVERY_WORKER_FAILED",
-  /** Same, for the test worker. */
-  TEST_WORKER_FAILED: "WLED_TEST_WORKER_FAILED",
-  /** Same, for `connect_wled_sink`'s worker: no sink was registered. */
+  /** Same, for the worker that binds its socket. */
   CONNECT_WORKER_FAILED: "WLED_CONNECT_WORKER_FAILED",
-  /** `browse_wled_devices` ran; `devices` holds what answered, and may be empty. */
-  BROWSE_OK: "WLED_BROWSE_OK",
-  /** No mDNS on this machine: devices are added by address. */
-  BROWSE_UNSUPPORTED: "WLED_BROWSE_UNSUPPORTED",
-  /** The mDNS browse could not start. */
-  BROWSE_FAILED: "WLED_BROWSE_FAILED",
-  /** Same as the other worker codes, for the browse. */
-  BROWSE_WORKER_FAILED: "WLED_BROWSE_WORKER_FAILED",
-  /** `disconnect_wled_device`: not driven and not bound any more. Its strip stays saved. */
-  DISCONNECT_OK: "WLED_DISCONNECT_OK",
-  /** The lighting could not let go of the device. It is still bound. */
-  DISCONNECT_FAILED: "WLED_DISCONNECT_FAILED",
 } as const;
 
 export type WledStatusCode = (typeof WLED_STATUS)[keyof typeof WLED_STATUS];
 
-/** Exactly what `wled_discovery.rs` puts on a WLED command `status`.
+/** Exactly what Rust puts on {@link WledRestoreStatus}`.status`.
  * `SINK_NOT_STARTED` is an `Err(String)` prefix from `wled_sink.rs` and
  * `LIVE_LED_COUNT_MISMATCH` rides the mode-apply result, so neither can ever
  * reach a `switch (status.code)` here. */
@@ -774,19 +638,3 @@ export type WledWireStatusCode = Exclude<
 >;
 
 export type WledCommandStatus = CommandStatusOf<WledWireStatusCode>;
-
-/** `discover_wled_devices` (the one device at the address) and `browse_wled_devices` (every one found). */
-export interface WledDiscoveryResponse {
-  status: WledCommandStatus;
-  devices: WledDeviceInfo[];
-}
-
-/** `connect_wled_sink`. */
-export interface WledConnectResponse {
-  status: WledCommandStatus;
-}
-
-/** `disconnect_wled_device`. */
-export interface WledDisconnectResponse {
-  status: WledCommandStatus;
-}

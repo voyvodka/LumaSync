@@ -997,20 +997,6 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                 + Add WLED device
               </button>
             </Ctl>
-
-            <Ctl label="WLED test outcome" keywords="wled test live confirmed unconfirmed" reach="live" query={q}>
-              <Pick
-                value={world.wled.testOutcome}
-                options={
-                  ["WLED_TEST_LIVE_CONFIRMED", "WLED_TEST_SENT_UNCONFIRMED", "WLED_TEST_SEND_FAILED"] as const
-                }
-                onChange={(v) =>
-                  mutate((w) => {
-                    w.wled.testOutcome = v;
-                  })
-                }
-              />
-            </Ctl>
           </Section>
 
           <LightsSection query={q} />
