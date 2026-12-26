@@ -1080,6 +1080,13 @@ then a light one), and what has no pieces, carpet and poured concrete, spreads w
 Measured on an RTX 4060 Ti at 1280 × 764: 3.5 ms a frame against 2.7 at rest, at 165 frames a second. With reduced motion, a
 template or another room size, the floor is there at once.
 
+**Another model settles into the old one's place** (`scene/newModel.ts`, 0.28 s). The old room is drawn once more and the part of
+it round the piece kept as a still over the canvas, which fades in 0.14 s: a piece of the merged room cannot be
+made see-through without a material of its own, and the fade costs no draw. Under it the new model is lifted out and comes up
+from four fifths, a little past its size and back. A desk with something on it only fades, or its monitors hung over a desk
+still coming up. Only what was picked counts: a table that reads as a coffee table because a sofa was put beside it was
+not touched. It is a `Morph` like a template's, so whatever ends that one, as a hand on a piece does, ends this one too.
+
 **Background images are copied in, capped at 20 MB, and pruned only at startup.** An imported
 image is copied into `room-map-backgrounds/` in the app data dir under a UUID name, because the
 `fs:allow-read-file` capability is scoped to exactly that directory and the source may be on a

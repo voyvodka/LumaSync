@@ -520,6 +520,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         else at(LIVE_DONE_MS, () => judge(!isDone()));
       });
     };
+    const render = ({ scene }: RoomScene) => (bloom && !calm ? bloom.render(scene, camera) : renderer.render(scene, camera));
     const draw = (now: number) => {
       frame = 0;
       if (!room || lost || compiling > 0) return;
@@ -539,8 +540,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         carry.guides.setPixelsPerMetre(pixelsPerMetre);
         carry.guides.orient(camera.quaternion);
       }
-      if (bloom && !calm) bloom.render(room.scene, camera);
-      else renderer.render(room.scene, camera);
+      render(room);
       shapes?.drawOver(renderer, !(above && calm));
       disposeReplaced();
       handlers.spot()?.(spotOf(selected));
@@ -2004,6 +2004,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       }
       stopPaint();
       const eases = before && was && !plan && ready && !prefersReducedMotion();
+      if (eases && sameSize) morph = edit()?.settleNewModel({ was, config, before, after: room, camera, canvas, drawOld: () => render(before) }) ?? null;
       if (eases && sameSize) (floorLaying ??= edit()?.createFloorLaying() ?? null)?.take(before.scene, room.scene, was, config, camera);
       else floorLaying?.end();
       const paint = eases ? room.repaintFrom(before) : null;
@@ -2017,10 +2018,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       builtAt = performance.now();
       // Before it can draw: opened over a slower view it already takes the pointer, at the size and camera shown.
       fit();
-      const drawable = readyToDraw(room, plan !== null);
+      const drawable = readyToDraw(room);
       if (first) opening = drawable;
     };
-    const readyToDraw = async (current: RoomScene, morphs: boolean) => {
+    const readyToDraw = async (current: RoomScene) => {
       compiling++;
       try {
         await (bloom && !calm ? bloom.compile(current.scene, camera) : compileScene(renderer, current.scene, camera));
@@ -2038,7 +2039,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       ready = true;
       if (opens) fit();
       else request();
-      if (morphs && morph && room === current) morphFrame = requestAnimationFrame(playMorph);
+      if (morph && room === current) morphFrame = requestAnimationFrame(playMorph);
     };
     const playMorph = () => {
       if (!morph || closed) return;
