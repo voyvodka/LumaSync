@@ -414,7 +414,8 @@ never be offered the next.
 
 **Tests live in a `__tests__/` subfolder beside the code under test** (`foo.ts` →
 `__tests__/foo.test.ts`), never co-located. Mock the Tauri boundary for deterministic frontend
-tests. Only add or adjust tests for changed behaviour.
+tests. What earns a test is in
+`testing-and-verification.md`.
 
 **Work lands on `main` through pull requests.** Branch protection requires five checks:
 `Build and Check (ubuntu-24.04)`, `Build and Check (macos-latest)`,

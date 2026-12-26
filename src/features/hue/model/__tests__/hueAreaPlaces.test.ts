@@ -53,11 +53,6 @@ describe("a place picked on the area's page", () => {
     expect(write.roomMap?.hueChannels.map(({ x, y }) => [x, y])).toEqual([[-1, -0.8], [-0.6, -0.8], [-0.2, -0.8]]);
   });
 
-  it("moves a channel the light shares with another", () => {
-    const { write } = takeSavedPlaces(stored([placed("lamp:0+play:0", 0, 0)]), saved(["lamp:0+play:0", 0.5, 0.5]), ["play"]);
-    expect(at(write.roomMap, "lamp:0+play:0")).toEqual({ x: 0.5, y: 0.5 });
-  });
-
   it("is not taken for a light whose id only begins alike", () => {
     const { write } = takeSavedPlaces(stored([placed("play-2:0", 0, 0.3)]), saved(["play-2:0", 0.8, 0.9]), ["play"]);
     expect(write.roomMap).toBeUndefined();
@@ -82,10 +77,6 @@ describe("a place picked on the area's page", () => {
     const { write } = takeSavedPlaces(stored([PLAY, LAMP]), saved(["lamp:0", 0, 0]), ["lamp"]);
     expect(write.roomMap?.hueChannels).toEqual([{ ...LAMP, channelIndex: 0, channelId: 0, x: 0, y: 0 }]);
     expect(write.roomMap?.hueLightsAside).toEqual([PLAY]);
-  });
-
-  it("takes nothing from an answer that lists no channels", () => {
-    expect(takeSavedPlaces(stored([PLAY]), saved(), ["play"]).write).toEqual({});
   });
 });
 

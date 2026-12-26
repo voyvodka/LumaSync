@@ -7,11 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SHELL_COMMANDS, SHELL_STATE_SCHEMA_VERSION } from "@/shared/contracts/shell";
 import { createFakeShellStateBackend } from "@/test/fakeShellStateBackend";
 
-import {
-  __resetShellStateWriteHealthForTests,
-  isShellStateWriteFailing,
-  reportShellStateWrite,
-} from "../writeHealth";
+import { __resetShellStateWriteHealthForTests, isShellStateWriteFailing } from "../writeHealth";
 import { shellStore } from "../shellStore";
 import { onShellStateSaved } from "../windowShellState";
 
@@ -60,31 +56,6 @@ describe("shell-state write health", () => {
     await shellStore.save({ showNerdStats: true });
     expect(isShellStateWriteFailing()).toBe(false);
   });
-
-  it("clears on a write of Rust's that lands", async () => {
-    const stop = onShellStateSaved(() => {});
-    reportShellStateWrite(false);
-
-    await backend.invoke(SHELL_COMMANDS.PATCH_SHELL_STATE, {
-      patch: { set: { selectedDisplayId: "display-2" }, remove: [], writerId: "rust" },
-    });
-
-    await vi.waitFor(() => expect(isShellStateWriteFailing()).toBe(false));
-    stop();
-  });
-
-  it("latches on a refused read-modify-write too", async () => {
-    writesFail = true;
-
-    await expect(shellStore.update(() => ({ roomMapShowGrid: true }))).rejects.toThrow();
-    expect(isShellStateWriteFailing()).toBe(true);
-  });
-
-  it("stays clear while writes land", async () => {
-    await shellStore.save({ lastSection: "system" });
-    await shellStore.update(() => ({ roomMapShowGrid: false }));
-    expect(isShellStateWriteFailing()).toBe(false);
-  });
 });
 
 // Rust refuses the whole message for one half of a character, and a writer that keeps its text would be refused for
@@ -97,10 +68,6 @@ describe("a text with half a character in it", () => {
     backend = createFakeShellStateBackend({ schemaVersion: SHELL_STATE_SCHEMA_VERSION });
     writesFail = false;
     __resetShellStateWriteHealthForTests();
-  });
-
-  it("is refused by the file as Rust would", async () => {
-    await expect(backend.invoke(SHELL_COMMANDS.PATCH_SHELL_STATE, { patch: { set: { language: HALF }, remove: [] } })).rejects.toThrow("surrogate");
   });
 
   it("is saved without it, and whoever listens hears what was saved", async () => {

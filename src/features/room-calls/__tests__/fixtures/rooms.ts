@@ -15,7 +15,7 @@ const inches = (diagonal: number) => Math.round(widthForDiagonal(diagonal, 9 / 1
 
 export const AREA = "area-1";
 const PORT = "COM3";
-export const LAMP_KEY = "service-1#0";
+const LAMP_KEY = "service-1#0";
 
 const livingBase: RoomMapConfig = {
   ...DEFAULT_ROOM_MAP,
@@ -37,7 +37,7 @@ const livingBase: RoomMapConfig = {
   usbStrips: [{ stripId: "back", portName: PORT, startX: 1.7, startY: 0.2, endX: 2.92, endY: 0.2, ledCount: 60 }],
 };
 
-export const livingRoom: RoomMapConfig = {
+const livingRoom: RoomMapConfig = {
   ...livingBase,
   hueChannels: [
     atHeightMetres(
@@ -49,7 +49,7 @@ export const livingRoom: RoomMapConfig = {
 };
 
 /** Six corners, a desk with its monitor, and a piece that stands askew. */
-export const studyRoom: RoomMapConfig = {
+const studyRoom: RoomMapConfig = {
   ...DEFAULT_ROOM_MAP,
   dimensions: { widthMeters: 5.2, depthMeters: 4.4, heightMeters: 2.5 },
   footprint: [

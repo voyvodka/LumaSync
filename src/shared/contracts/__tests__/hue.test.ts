@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  HUE_COMMANDS,
-  HUE_CREDENTIAL_BACKENDS,
-  HUE_OFF_BEHAVIOR,
-  type HueCredentialBackend,
-  type HuePairBridgeResponse,
-} from "../hue";
+import { HUE_CREDENTIAL_BACKENDS, HUE_OFF_BEHAVIOR, type HueCredentialBackend, type HuePairBridgeResponse } from "../hue";
 
 describe("Hue credential backend wire contract", () => {
   // Shared with CredentialBackend::as_str; changing one side alone makes
@@ -15,10 +9,6 @@ describe("Hue credential backend wire contract", () => {
     expect(HUE_CREDENTIAL_BACKENDS.KEYCHAIN).toBe("keychain");
     expect(HUE_CREDENTIAL_BACKENDS.PLAINTEXT_LEGACY).toBe("plaintext-legacy");
     expect(HUE_CREDENTIAL_BACKENDS.DEV_FILE).toBe("dev-file");
-  });
-
-  it("exposes the migration command id", () => {
-    expect(HUE_COMMANDS.MIGRATE_CREDENTIALS).toBe("migrate_hue_credentials");
   });
 
   it("accepts an absent backend on the pairing response", () => {

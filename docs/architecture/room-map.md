@@ -83,8 +83,6 @@ lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
 `one_lamp.json` holds an area with a strip, a Signe, a tube and two bulbs as it stood and as it stood once each was
 moved, and what was sent for it, written down before the room knew of lamps. `channels_tests.rs` streams it,
 `save_load.rs` saves it to the bridge and `oneLamp.test.ts` makes the same moves on the lamps.
-`lampEdits.compare.test.ts` draws rooms with lamps wholly, partly and not in a cube, does every edit both on the
-lamps and on the records one by one, and holds the two rules above.
 
 **A Hue zone edit is checked before anything moves.** The rules — the size band, the walls, the ten
 lights an area carries, one area per zone — are pure functions in `model/hueZoneRules.ts` that return
@@ -462,8 +460,7 @@ piece from above from the same `FurnitureModel` the room reads (`useFurnitureMod
 model object while the piece's reading holds, so an edit re-renders only the pieces it changed), in
 the same colours (`furnitureColours`, shared with the room's materials) and to the same rules — an
 L only where `cornerFits`, a seat facing the TV wall unrotated. Each drawing stays inside the
-piece's footprint at any size, as the 3D models do; `FurnitureGlyph.test.tsx` holds that for every
-model. A size both draw by, as an L's chaise (`cornerRun`), a wardrobe's doors (`wardrobeDoors`), a TV
+piece's footprint at any size, as the 3D models do. A size both draw by, as an L's chaise (`cornerRun`), a wardrobe's doors (`wardrobeDoors`), a TV
 unit's open bay (`tvUnitBay`) or a wide monitor's bend (`screenBend`),
 lives in that model file, not in either drawing. The screen has its own, `objects/ScreenGlyph.tsx`: a
 thin dark panel lit along the side it faces, a TV's case or a monitor's stand behind it, a wide
@@ -562,8 +559,7 @@ another's number ("A place follows its light").
 **A drag draws what it changes and nothing else.** A wall pulled, a box or a new zone drawn from above lives in a store of
 its own (`SketchBook` in `useAboveGround`), which only what draws it reads: held in the editor's state, each step
 rendered the dock and every mark over the room. The flat picture moves about by one transform on its layer; its
-drawing is a `memo` that takes only what changes it (`FlatPicture`), and `FlatRoom.test.tsx` counts its renders
-through a pan.
+drawing is a `memo` that takes only what changes it (`FlatPicture`).
 
 **A dragged Hue light meets the same guides as a piece, and the other lights as points.** It snaps
 to the TV, the furniture's edges and centres, the room's middle and each other light's stored
@@ -827,9 +823,8 @@ own:
   `node scripts/build/model-pictures.mjs` and committed as WebP (`objects/modelPictures/`), since drawing them in the
   app would open a second WebGL context for a list, and starting one there takes longer than reading the list. Beside
   them `made.json` keeps what each model was made of: its points, its box and its mean colour.
-  `mock/__tests__/modelPictures.test.ts` fails for a model without a picture, one that went, and one whose points,
-  size or colour changed since; run the script again and look at the pictures. A change that leaves all three as they
-  were is not noticed. The lamps have theirs the same way (`objects/lampPictures/`), for a Hue lamp's models and the
+  Nothing notices a model added, removed or changed since: run the script again after one and look at the pictures.
+  The lamps have theirs the same way (`objects/lampPictures/`), for a Hue lamp's models and the
   house's own: each is lit in a warm white in a small dark room, with the floor, the wall or the ceiling it belongs to,
   since a lamp is told by its light, and one that hangs by what it hangs from. They are files of their own, not inlined, so the card's chunk does not grow with them.
 - *The 15° step sits in the box of the angle* (`angleField`'s `action`): a button apart from the number it steps
@@ -1114,7 +1109,7 @@ its `uv` saying where on the piece a point is; the shader draws the seam from th
 `scene/finishes.ts`), 4 mm wide and never under its share of a pixel. As gaps between boxes the seams
 fell between samples and broke into dashes. Sills carry `NOT_FLOOR` instead, so no line runs round them.
 herringbone lays 9 × 45 cm planks on the lattice n·(w, −w) + m·(l, l), one plank along each axis per
-point, which tiles with no gap and no overlap (`environment.test.ts` samples the floor for both); a
+point, which tiles with no gap and no overlap; a
 checkerboard counts its squares from the room's corner so a notch does not shift the grid. A disc
 shows its pattern in CSS (`floorSwatchCss`): rows, a diagonal for the zigzag, a grout grid, a
 checker. Ten in one row ran out of the panel, so each set is two rows of five. Herringbone is the
@@ -1127,8 +1122,8 @@ disc, and "Default" and "Oak" could not be told apart in the room either. So the
 itself (`ownLook` in `furnitureModel.ts`), in its colour and named "Default · Oak", and the tone that is the same is not
 offered beside it. It is still read: a room that has it stored is drawn as it was, with the first disc marked. To make
 the named one different instead would have repainted every room that has it. The one tone made different is the plants'
-white pot, too near the cream one a plant comes with. `ownLook.test.ts` measures every kind, the curtains, frames, desk
-legs and walls by CIEDE2000, 7 at the least; cream beside the wood's white, which read as one, is 5.2.
+white pot, too near the cream one a plant comes with. Every kind, the curtains, frames, desk
+legs and walls were measured by CIEDE2000, 7 at the least; cream beside the wood's white, which read as one, is 5.2.
 
 **A new paint goes over from the old one** (`scene/recolour.ts`), in the 320 ms the picker's ring needs to be seen to land.
 The room is built again for a paint as for any edit, and its parts' vertex colours start as the room before had them,
@@ -1972,8 +1967,8 @@ written into the room before the strip was found again.
   a mood carries it, and adds a soft band where a window would be: no texture, no extra draw. The
   Lambert form, which the lighter room draws with, has neither this nor the grain; it keeps the colours, the
   shapes and the floor's seams, so a changed finish has to be looked at in both drawings. A floor has no reflection and a softer sheen: it lies face up to every
-  light, and walnut and terracotta drew greyer than their swatches. `shaderEdits.test.ts` checks that
-  every line these edits replace is still in three's shaders, since a missing one fails without a word.
+  light, and walnut and terracotta drew greyer than their swatches. After an
+  update of three, check that every line these edits replace is still in its shaders: a missing one fails without a word.
 - **A pool or wash texture is written as data, never drawn.** three uploads a canvas with straight
   alpha, so WebKit un-premultiplies it; a canvas gradient is dithered in premultiplied space, and a
   texel whose colour came out one above its alpha wrapped past 255 to near 0 instead of clamping.
@@ -2458,7 +2453,7 @@ written into the room before the strip was found again.
   `scene/bloom.ts`). Neutral takes 4% off every colour for the reflection a product shot has. This room
   has little to reflect, so every colour in shade lost its weakest channel: slate drew navy, oak
   mustard. The curve is edited in three's own shader text, so it holds with the glow and without it, and
-  `bloom.test.ts` fails if three rewords that line.
+  has to be looked at again when three rewords that line.
 - **Bare keys belong to the room; modified ones to the whole editor.** Arrows, Delete/Backspace,
   R and Escape act only when the event comes from the editor root or from inside the
   flat picture (`FLAT_ROOM_ATTR`), whose lights take focus. On a dock tile, a segmented control or a menu item an arrow moved

@@ -20,7 +20,7 @@ import type {
   HueStreamHealth,
 } from "@/shared/contracts/hueHealth";
 
-export interface HealthChange {
+interface HealthChange {
   configured?: boolean;
   bridge?: Partial<HueBridgeHealth>;
   area?: HueAreaHealth | null;
@@ -47,7 +47,7 @@ export function runtimeStatus(
   };
 }
 
-export function idleHealth(): HueHealthSnapshot {
+function idleHealth(): HueHealthSnapshot {
   return {
     revision: 1,
     configured: true,
@@ -66,23 +66,6 @@ function applyChange(base: HueHealthSnapshot, change: HealthChange): HueHealthSn
     stream: { ...base.stream, ...change.stream },
     revision: base.revision + 1,
   };
-}
-
-/** What the next read answers with, without an event. */
-export function setHealth(change: HealthChange): HueHealthSnapshot {
-  current = applyChange(current, change);
-  return current;
-}
-
-/** Rust publishes a new revision to every window. */
-export function publishHealth(change: HealthChange): HueHealthSnapshot {
-  current = applyChange(current, change);
-  listener?.(current);
-  return current;
-}
-
-export function currentHealth(): HueHealthSnapshot {
-  return current;
 }
 
 export const fakeHueHealthApi = {

@@ -33,15 +33,6 @@ export function isEventPluginCommand(command: string): boolean {
   return command.startsWith(EVENT_PLUGIN_PREFIX);
 }
 
-/** Visible for tests; also what the panel reads to show subscriber counts. */
-export function listenerCount(event: string): number {
-  return listeners.get(event)?.length ?? 0;
-}
-
-export function resetEventBridge(): void {
-  listeners.clear();
-}
-
 function runCallback(id: number, data: unknown): void {
   const internals = (window as unknown as { __TAURI_INTERNALS__?: EventInternals })
     .__TAURI_INTERNALS__;

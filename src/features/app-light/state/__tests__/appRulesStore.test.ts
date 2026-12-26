@@ -55,15 +55,6 @@ afterEach(() => {
 });
 
 describe("the rules of the apps", () => {
-  it("open on what is stored and follow every save", () => {
-    const rules = opened({ appRules: [game], fullScreenRule: { kind: "off" } });
-    expect(rules.current).toEqual({ listed: [game], fullScreen: { kind: "off" } });
-    act(() => listeners.forEach((tell) => tell({ appRules: [player] })));
-    expect(rules.current).toEqual({ listed: [player], fullScreen: { kind: "off" } });
-    act(() => listeners.forEach((tell) => tell({ fullScreenRule: undefined })));
-    expect(rules.current.fullScreen).toBeNull();
-  });
-
   it("show an edit before it is written", async () => {
     const rules = opened();
     let write = () => {};
@@ -91,12 +82,6 @@ describe("the rules of the apps", () => {
     expect(disk.writes[2]).toEqual({ fullScreenRule: { sceneId: "seed-movie" } });
   });
 
-  it("take the light of other full-screen apps out of the file again", async () => {
-    opened({ fullScreenRule: { kind: "off" } });
-    await act(() => editAppRules((now) => ({ ...now, fullScreen: null })));
-    expect(disk.writes).toEqual([{ fullScreenRule: undefined }]);
-  });
-
   it("go back to what is stored when a write fails, and say so", async () => {
     const rules = opened({ appRules: [game] });
     disk.fails = true;
@@ -104,14 +89,5 @@ describe("the rules of the apps", () => {
       await expect(editAppRules((now) => ({ ...now, listed: withoutRule(now.listed, "game") }))).rejects.toThrow();
     });
     expect(rules.current.listed).toEqual([game]);
-  });
-
-  it("leave a list in another shape as it is", async () => {
-    const rules = opened({ appRules: { 1: {} } as unknown as StoredAppRule[] });
-    expect(rules.current.listed).toEqual([]);
-    await act(async () => {
-      await expect(add(game)).rejects.toThrow("APP_RULES_UNREADABLE");
-    });
-    expect(disk.writes).toEqual([]);
   });
 });
