@@ -586,6 +586,8 @@ export interface HueEntertainmentAreaSummary {
   id: string;
   name: string;
   roomName?: string | null;
+  /** The bridge's `configuration_type`, an open set: `screen`, `music` and so on. */
+  kind: string;
   /** Non-`Option` in Rust — always on the wire. */
   channelCount: number;
   /** How many lights it holds. A light with several colours has a channel for each of its segments, so

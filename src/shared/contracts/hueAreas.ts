@@ -138,12 +138,27 @@ export interface HueAreaState {
   channels: HueAreaChannelPlace[];
 }
 
+/** A Hue room a new area can be made of. */
+export interface HueAreaRoom {
+  /** `null` for the lights that are in no room. */
+  roomId: string | null;
+  name: string | null;
+  /** What an area of it is called: the room's name, with a number where another area has that. */
+  areaName: string | null;
+  /** The lights to take: ten at most, those beside the screen first. */
+  serviceIds: string[];
+  /** How many of its lights can be in an area. `0` ⇒ it has lights, and none of them can. */
+  lightCount: number;
+}
+
 /** `area` and `lights` are empty on every failure. */
 export interface HueAreaReadResult {
   status: CommandStatusOf<ReadHueAreaStatusCode>;
   /** `null` for a new one. */
   area: HueAreaState | null;
   lights: HueAreaLight[];
+  /** For a new one: the rooms it can be made of, the likeliest first. Its lights are the ones `suggested`. */
+  rooms: HueAreaRoom[];
   /** For a new one: the name of the Hue room its ticked lights are in, with a number where that is taken. */
   suggestedName: string | null;
   /** Every area there is. `CREATE` sends them back, to be told when another has appeared. */

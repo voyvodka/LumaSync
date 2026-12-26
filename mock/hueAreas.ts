@@ -64,6 +64,9 @@ export const GRADIENT_LAMPS: MockHueLamp[] = [
   lamp("corner", "Masa lambası", "table_shade", "Oturma odası", [at(0.75, -0.55, -0.4)]),
 ];
 
+/** One room with more lamps than an area takes, beside the household. */
+export const FULL_HALL: MockHueLamp[] = Array.from({ length: 14 }, (_, index) => lamp(`hall-${index}`, `Spot ${index + 1}`, "sultan_bulb", "Salon", [{ x: 0, y: 0.9, z: 0 }]));
+
 export function areaOf(id: string, name: string, lampIds: readonly string[], more: Partial<MockHueArea> = {}): MockHueArea {
   const lights = [...HOUSEHOLD, ...GRADIENT_LAMPS].filter((light) => lampIds.some((lampId) => light.lightId === `light-${lampId}`)).map(
     ({ serviceId, points }) => ({ serviceId, points }),

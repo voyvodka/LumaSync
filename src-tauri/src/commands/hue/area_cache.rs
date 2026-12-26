@@ -211,6 +211,7 @@ mod tests {
             id: id.to_string(),
             name: format!("Area {id}"),
             room_name: None,
+            kind: "screen".to_string(),
             channel_count: 3,
             light_count: 3,
             active_streamer,

@@ -160,6 +160,8 @@ export interface MockWorld {
     channels: MockHueChannel[];
     /** Every lamp the bridge has, for a world whose areas can be edited. Absent ⇒ one for each channel. */
     lamps?: MockHueLamp[];
+    /** Hue rooms whose lights all cannot be in an area. */
+    roomsWithout?: string[];
     areaUndo?: MockHueAreaUndo | null;
     /** How many changes were made to areas, which numbers the next. */
     areaUndoCount?: number;

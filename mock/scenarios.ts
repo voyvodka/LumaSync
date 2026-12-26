@@ -18,12 +18,13 @@ import { readStoredScenes } from "../src/features/scenes/model/sceneLibrary";
 import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
 import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
-import { areaOf, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
+import { areaOf, FULL_HALL, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
 import { furnishedOnly, ROOM_MAP_PRESETS } from "./roomMaps";
 import type { MockDisplay, MockHueArea, MockLightStanding, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
   "first-launch",
+  "first-launch-hue",
   "empty",
   "furnished",
   "usb-only",
@@ -681,6 +682,16 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       shellState: {},
       scenario: "first-launch",
     }),
+  },
+  "first-launch-hue": {
+    id: "first-launch-hue",
+    label: "Very first launch, a full Hue Bridge",
+    summary: "No settings file yet. The bridge has two areas, a room of fourteen lamps and one with none that can join.",
+    build: () => {
+      const areas = [areaOf("area-music", "Müzik", ["bed-left", "bed-right"], { kind: "music" }), areaOf("area-tv", "TV alanı", ["play-left", "play-right", "tv-strip"])];
+      const hue = { ...base().hue, bridges: [BRIDGE], areas, lamps: [...HOUSEHOLD, ...FULL_HALL], roomsWithout: ["Banyo"], linkButtonPressesRemaining: 1 };
+      return { ...base(), hue, shellState: {}, scenario: "first-launch-hue" };
+    },
   },
   empty: {
     id: "empty",

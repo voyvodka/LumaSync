@@ -170,9 +170,11 @@ impl AreaBridge {
                 "segments": { "configurable": false, "max_segments": lamp.segments },
             }));
             let words = json!({ "name": lamp.name, "archetype": lamp.archetype });
-            state
-                .lights
-                .push(json!({ "id": lamp.id, "metadata": words }));
+            state.lights.push(json!({
+                "id": lamp.id,
+                "owner": { "rid": format!("dev-{}", lamp.id), "rtype": "device" },
+                "metadata": words,
+            }));
             state
                 .devices
                 .push(json!({ "id": format!("dev-{}", lamp.id), "metadata": words }));
