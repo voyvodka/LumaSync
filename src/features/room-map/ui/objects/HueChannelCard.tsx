@@ -192,6 +192,10 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
               title: hueChannelIdLabel(channelId) ?? undefined,
             }),
     main: lock.main ?? blinkMain(blink, t, <IconIdentify />),
+    lead:
+      onSetOnScreen && channelId != null && !ghost
+        ? { key: "onScreen", word: t("hue:look.set"), label: t("hue:look.setWhere"), icon: <IconOnScreen />, disabled: !online, onPress: () => onSetOnScreen(channelId) }
+        : undefined,
     stick: {
       key: "height",
       label: t("roomMap:inspector.heightLabel"),
@@ -272,9 +276,6 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     ],
     verbs: [
       ...(lies === null ? [] : [rotateVerb(t, actions.onRotate, locked)]),
-      ...(onSetOnScreen && channelId != null && !ghost
-        ? [{ key: "onScreen", label: t("hue:look.set"), icon: <IconOnScreen />, disabled: !online, onPress: () => onSetOnScreen(channelId) }]
-        : []),
     ],
     moreVerbs: [
       ...(isLampApart(lampSpots(channel, config), drawnAs)

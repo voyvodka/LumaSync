@@ -160,6 +160,8 @@ export default {
     drawing: "{{name}} takes its colour from the bright part of the picture",
     byHand: "Set by hand",
     set: "Set on screen",
+    setWhere: "Set which part of the screen its colour comes from",
+    explain: "The lamp takes its colour from the bright part. Drag to move it.",
     picture: "Colour picture",
     reset: "Reset",
     done: "Done",

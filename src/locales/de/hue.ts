@@ -163,6 +163,8 @@ const hue: AddedCatalogue<typeof enHue> = {
     drawing: "{{name}} nimmt die Farbe aus dem hellen Teil des Bildes",
     byHand: "Von Hand eingestellt",
     set: "Am Bildschirm einstellen",
+    setWhere: "Einstellen, aus welchem Teil des Bildschirms die Farbe kommt",
+    explain: "Die Lampe nimmt ihre Farbe aus dem hellen Teil. Zum Verschieben ziehen.",
     picture: "Buntes Bild",
     reset: "Zurücksetzen",
     done: "Fertig",

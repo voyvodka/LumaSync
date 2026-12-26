@@ -163,6 +163,8 @@ const hue: AddedCatalogue<typeof enHue> = {
     drawing: "{{name}} prend sa couleur dans la partie claire de l’image",
     byHand: "Réglé à la main",
     set: "Régler à l’écran",
+    setWhere: "Régler de quelle partie de l’écran vient sa couleur",
+    explain: "La lampe prend sa couleur dans la partie claire. Faites glisser pour la déplacer.",
     picture: "Image colorée",
     reset: "Réinitialiser",
     done: "Terminé",
