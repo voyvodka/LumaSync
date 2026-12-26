@@ -242,6 +242,69 @@ pub(crate) struct Air {
     listening: Arc<()>,
 }
 
+/// Time for a question to that network: whoever waits for an answer waits until every thread that listens has
+/// read what there is, however long the machine takes, and then the time is over at once.
+#[cfg(test)]
+#[derive(Default)]
+struct AirTime {
+    state: Mutex<AirState>,
+    moved: std::sync::Condvar,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct AirState {
+    now: Duration,
+    listeners: usize,
+    resting: usize,
+}
+
+#[cfg(test)]
+impl AirTime {
+    fn change(&self, change: impl FnOnce(&mut AirState)) {
+        change(&mut self.state.lock().unwrap());
+        self.moved.notify_all();
+    }
+}
+
+#[cfg(test)]
+impl HostTime for AirTime {
+    fn now(&self) -> Duration {
+        self.state.lock().unwrap().now
+    }
+
+    fn wait(&self, slot: &Slot, seen: u64, until: Option<Duration>) {
+        let Some(until) = until else {
+            // It answers at once: what a listener was not told before its first rest nobody will say.
+            self.change(|state| state.resting += 1);
+            slot.wait(seen, None);
+            return self.change(|state| state.resting -= 1);
+        };
+        let works = |state: &mut AirState| state.resting < state.listeners;
+        let state = self.state.lock().unwrap();
+        let far_off = crate::test_wait::FAR_OFF;
+        let (mut state, waited) = self
+            .moved
+            .wait_timeout_while(state, far_off, works)
+            .unwrap();
+        assert!(!waited.timed_out(), "a thread that listens never rests");
+        if slot.rings() == seen {
+            state.now = state.now.max(until);
+        }
+    }
+
+    fn wall(&self) -> u64 {
+        0
+    }
+
+    fn counts(&self, begins: bool) {
+        self.change(|state| match begins {
+            true => state.listeners += 1,
+            false => state.listeners -= 1,
+        });
+    }
+}
+
 #[cfg(test)]
 impl Air {
     /// Whoever asks for `brand` there gets these bytes, wherever `place` is.
@@ -300,7 +363,7 @@ impl Seeks for Air {
 impl Finder {
     pub(crate) fn over(air: &Arc<Air>) -> Self {
         Self {
-            time: Arc::new(RealTime::new()),
+            time: Arc::new(AirTime::default()),
             seeks: Arc::clone(air) as Arc<dyn Seeks>,
         }
     }
