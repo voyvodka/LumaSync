@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { hueState, noBridge } from "@/features/hue/ui/__tests__/hueFixture";
 import type * as lightsApi from "@/features/lights/lightsApi";
@@ -41,6 +41,8 @@ const DARK = brandRow("ready", {
   device: { model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: false },
 });
 
+afterEach(() => vi.useRealTimers());
+
 it("the first light that stayed dark leaves the list before its page asks again, with what was typed", async () => {
   let there: { found: FoundLight[]; lights: LightRow[] } = { found: [], lights: [] };
   const says = <T extends string>(code: T) => ({ status: { code, message: "", details: null }, snapshot: { ...lightsFound(there.found, there.lights), offered: ["ddp" as const] } });
@@ -72,14 +74,19 @@ it("the first light that stayed dark leaves the list before its page asks again,
   const shell = renderWithShellStores(<SettingsLayout />, { navigation: { uiMode: "full", activeSection: SECTION_IDS.LIGHTS }, lights: [] });
   lightsStore.store.subscribe(() => shell.setLights(lightsOf(lightsStore.store.get().snapshot!.lights)));
   const click = async (testId: string) => {
-    fireEvent.click(await screen.findByTestId(testId));
+    fireEvent.click(screen.getByTestId(testId));
     await act(async () => {});
   };
+  await screen.findByTestId("not-in-list");
+  vi.useFakeTimers();
   await click("not-in-list");
   await click("brand-ddp");
   fireEvent.change(screen.getByTestId("details-address"), { target: { value: "10.0.0.9" } });
   fireEvent.change(screen.getByTestId("details-zones"), { target: { value: "60" } });
   await click("details-submit");
+  // A row at work holds the page as well, for a moment longer than it takes.
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
   await click("seen-no");
   expect(screen.queryByTestId("lights-page")).toBeNull();
   await act(async () => forget());
