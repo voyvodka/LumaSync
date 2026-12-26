@@ -217,16 +217,24 @@ room's panel.
   - *A changed room is kept as it was before the first change from outside,* once, written in the same write as that
     change; one that stood on screen unsaved takes its copy along with the save that lands. Later changes and edits by hand do
     not replace it. It goes when the user puts it back (`putRoomBack`), keeps the room (`keepRoom`) or deletes it, and
-    while the room is as the copy again: an undo takes it out, the redo brings it back, and an edit by hand from there
-    ends it, since nothing in the room is from outside then.
+    when the room is as the copy again.
+  - *Each state in the undo history has the copy that goes with it* (`copyAt` in `roomWriter.ts`), and a save writes the
+    copy of the very room it saves. So a step back past the change has none, the redo that crosses it has it again, one
+    undone out of a failed save leaves none, and a put back undone from under a later edit gives the way back again. Told
+    from the kind of the step instead, each of those was wrong once.
   - *Whoever is not the user puts a room back only if nobody edited it since* (`unlessEdited`). `roomVersion` tells: a
-    hash of what a person can change, so new numbers from the bridge, another port or LED count are no edit. A light
-    or a strip that came to the room meanwhile counts as one: where it stands may be the user's word, and refusing
+    hash of what a person can change, so new numbers from the bridge, another port or LED count are no edit; two lamps
+    in each other's places are. The version a change from outside leaves is noted only when the one before it was still
+    there, or the user's edits in between would no longer count. A light or a strip that came to the room meanwhile counts as one: where it stands may be the user's word, and refusing
     once too often loses nothing.
   - *A room removed from outside is set aside whole, with its own copy* (`removeFromOutside`). Six are kept and the
     seventh removal is refused: nothing pushes one out, and reading never cuts the list. Only the user brings one back
     (`bringRoomBack`) or clears it (`clearRemovedRoom`). It comes back at its place in the list and not open, so no
     light moves, and waits while there are twelve rooms.
+  - *An edit the user makes while their room is being removed goes to where the room is kept,* and so does a floor plan
+    still being copied in: it was theirs, and the room comes back.
+  - *A put back reads the file before it looks whether anything is held,* and does nothing between that look and the
+    change on screen. Read in between, a drag begun meanwhile was saved over it later.
   - *Into the open room a copy goes as a room opens* (`reconcileRoomSwitch`): the lights and strips are the devices' by
     now, their places the copy's. A strip the room still has by its id keeps the port it has now.
   - *It is a key of its own.* As entries of `roomLayouts` the copies would be cut at twelve rooms, and their extra fields
