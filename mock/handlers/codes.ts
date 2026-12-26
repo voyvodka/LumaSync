@@ -44,6 +44,7 @@ export type InjectableCode<C extends CommandName> = StatusCodeOf<CommandResult<C
 export const OFFERED_CODES = {
   list_serial_ports: ["LIST_PORTS_OK", "LIST_PORTS_FAILED"],
   find_light_at: ["LIGHT_FOUND", "LIGHT_NO_ANSWER", "LIGHT_OTHER_DEVICE"],
+  pair_light: ["LIGHT_PAIRED", "LIGHT_BUTTON_NOT_SEEN", "LIGHT_PAIR_REFUSED"],
   add_light: ["LIGHT_ADDED", "LIGHT_GONE", "LIGHT_LIMIT_REACHED", "LIGHT_NOT_SAVED"],
   replace_light: ["LIGHT_REPLACED", "LIGHT_GONE", "LIGHT_NOT_SAVED"],
   update_light: ["LIGHT_UPDATED", "LIGHT_NOT_SAVED"],

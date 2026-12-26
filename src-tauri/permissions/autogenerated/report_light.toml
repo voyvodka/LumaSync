@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-light"
+description = "Enables the report_light command without any pre-configured scope."
+commands.allow = ["report_light"]
+
+[[permission]]
+identifier = "deny-report-light"
+description = "Denies the report_light command without any pre-configured scope."
+commands.deny = ["report_light"]

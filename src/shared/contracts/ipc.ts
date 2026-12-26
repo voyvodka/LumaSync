@@ -95,6 +95,10 @@ import type {
   LightId,
   LightsSnapshot,
   LightBrand,
+  LightBrandOffer,
+  LightReportResult,
+  LightSeen,
+  PairLightStatusCode,
   LightSettings,
   ReplaceLightStatusCode,
   RetryLightStatusCode,
@@ -271,6 +275,10 @@ export interface CommandMap {
     { id: LightId; foundId: string; brand?: UsbLightBrand; allowBoard?: UsbBoard },
     LightDeviceResult<ReplaceLightStatusCode>
   >;
+  get_light_brands: NoArgs<LightBrandOffer[]>;
+  pair_light: Command<{ foundId: string } | { id: LightId }, LightCommandResult<PairLightStatusCode>>;
+  stop_pairing: NoArgs<LightsSnapshot>;
+  report_light: Command<{ id: LightId; seen: LightSeen }, LightReportResult>;
   update_light: Command<{ id: LightId; change: LightChange }, LightCommandResult<UpdateLightStatusCode>>;
   blink_light: Command<{ id: LightId }, LightCommandResult<BlinkLightStatusCode>>;
   retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;

@@ -70,10 +70,20 @@ pub(super) struct Known {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum KnownShape {
+pub enum KnownShape {
     Point,
     Chain,
     Surface,
+}
+
+impl KnownShape {
+    pub(super) fn of(shape: &Shape) -> Self {
+        match shape {
+            Shape::Point => Self::Point,
+            Shape::Chain { .. } => Self::Chain,
+            Shape::Surface { .. } => Self::Surface,
+        }
+    }
 }
 
 impl Known {
@@ -82,11 +92,7 @@ impl Known {
             zones: shape.and_then(|shape| u16::try_from(shape.zones()).ok()),
             model: met.and_then(|met| met.model.clone()),
             name: met.and_then(|met| met.name.clone()),
-            shape: shape.map(|shape| match shape {
-                Shape::Point => KnownShape::Point,
-                Shape::Chain { .. } => KnownShape::Chain,
-                Shape::Surface { .. } => KnownShape::Surface,
-            }),
+            shape: shape.map(KnownShape::of),
             has_state,
         }
     }
@@ -301,7 +307,7 @@ fn sides(value: &Value) -> Vec<PlaceSide> {
 }
 
 /// Left, bottom, right and top, from -1 to 1.
-fn screen(value: &Value) -> Option<[f32; 4]> {
+pub(super) fn screen(value: &Value) -> Option<[f32; 4]> {
     let at = |edge: &str| {
         let at = value[edge].as_f64()? as f32;
         (-1.0..=1.0).contains(&at).then_some(at)
@@ -379,8 +385,110 @@ pub(super) fn edit(
     }
 }
 
-/// Takes light `id` out; false where there is none. Its key stays in the keychain, and its name is left to
-/// the build that put it there, which deletes the ones in `oldKeys` when it starts.
+/// The names of the keys that are to be deleted. One a row still has is none of them, whatever the list says.
+pub(super) fn old_keys(state: &Map<String, Value>) -> Vec<String> {
+    let lights = state.get(LIGHTS_KEY);
+    let list = |field: &str| lights?.get(field)?.as_array();
+    let used: Vec<&str> = list("rows")
+        .into_iter()
+        .flatten()
+        .filter_map(|row| trimmed(&row["keyRef"]))
+        .collect();
+    let old = list("oldKeys").into_iter().flatten().filter_map(trimmed);
+    old.filter(|name| !used.contains(name))
+        .map(str::to_string)
+        .collect()
+}
+
+/// They are deleted. False where none of them was named.
+pub(super) fn forget_old_keys(state: &mut Map<String, Value>, gone: &[&String]) -> bool {
+    let old = state
+        .get_mut(LIGHTS_KEY)
+        .and_then(|lights| lights.get_mut("oldKeys")?.as_array_mut());
+    let Some(old) = old else { return false };
+    let before = old.len();
+    old.retain(|name| !trimmed(name).is_some_and(|name| gone.iter().any(|gone| *gone == name)));
+    old.len() != before
+}
+
+fn leaves_its_key(lights: &mut Map<String, Value>, row: &Map<String, Value>) {
+    let Some(key) = row.get("keyRef").and_then(trimmed) else {
+        return;
+    };
+    let old = lights.entry("oldKeys").or_insert_with(|| json!([]));
+    if !old.is_array() {
+        *old = json!([]);
+    }
+    if let Some(old) = old.as_array_mut() {
+        old.push(key.into());
+    }
+}
+
+/// Row `id` as it is written.
+pub(super) fn stored(state: &Map<String, Value>, id: &str) -> Option<Map<String, Value>> {
+    let rows = state.get(LIGHTS_KEY)?.get("rows")?.as_array()?;
+    rows.iter()
+        .find(|row| has_id(row, id))?
+        .as_object()
+        .cloned()
+}
+
+/// What of a row says which device it is, and what that is.
+const OF_THE_DEVICE: [&str; 7] = [
+    "address",
+    "identity",
+    "usb",
+    "part",
+    "partIdentity",
+    "keyRef",
+    "known",
+];
+
+/// `row` without its device.
+pub(super) fn without_its_device(row: &mut Map<String, Value>) {
+    OF_THE_DEVICE.iter().for_each(|field| {
+        row.remove(*field);
+    });
+}
+
+/// Light `id` has the device that `new` names, and the rest of its row as it was. False where there is no such light.
+pub(super) fn moves_onto(
+    state: &mut Map<String, Value>,
+    id: &str,
+    new: &Map<String, Value>,
+) -> bool {
+    let Some(before) = stored(state, id) else {
+        return false;
+    };
+    let moved = edit(state, id, |row| {
+        without_its_device(row);
+        for field in OF_THE_DEVICE {
+            if let Some(value) = new.get(field) {
+                row.insert(field.into(), value.clone());
+            }
+        }
+    });
+    if let Some(lights) = to_edit(state).filter(|_| moved) {
+        leaves_its_key(lights, &before);
+    }
+    moved
+}
+
+/// Light `id` has a new key. False where there is no such light.
+pub(super) fn has_key(state: &mut Map<String, Value>, id: &str, name: &str) -> bool {
+    let Some(before) = stored(state, id) else {
+        return false;
+    };
+    let has = edit(state, id, |row| {
+        row.insert("keyRef".into(), name.into());
+    });
+    if let Some(lights) = to_edit(state).filter(|_| has) {
+        leaves_its_key(lights, &before);
+    }
+    has
+}
+
+/// Takes light `id` out; false where there is none. The name of its key is left among the old ones (`keys.rs`).
 pub(super) fn forget(state: &mut Map<String, Value>, id: &str) -> bool {
     let Some(lights) = to_edit(state) else {
         return false;
@@ -393,14 +501,8 @@ pub(super) fn forget(state: &mut Map<String, Value>, id: &str) -> bool {
     let Some(row) = forgotten else {
         return false;
     };
-    if let Some(key) = trimmed(&row["keyRef"]) {
-        let old = lights.entry("oldKeys").or_insert_with(|| json!([]));
-        if !old.is_array() {
-            *old = json!([]);
-        }
-        if let Some(old) = old.as_array_mut() {
-            old.push(key.into());
-        }
+    if let Some(row) = row.as_object() {
+        leaves_its_key(lights, row);
     }
     true
 }

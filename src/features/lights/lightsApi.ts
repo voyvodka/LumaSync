@@ -11,6 +11,11 @@ import {
   type LightId,
   type LightsSnapshot,
   type LightBrand,
+  type LightBrandOffer,
+  type LightReportResult,
+  type LightSeen,
+  type LightSettings,
+  type PairLightStatusCode,
   type ReplaceLightStatusCode,
   type RetryLightStatusCode,
   type UpdateLightStatusCode,
@@ -33,8 +38,30 @@ export async function findLightAt(brand: LightBrand, address: string): Promise<F
   return invokeCommand(LIGHTS_COMMANDS.FIND_LIGHT_AT, { brand, address });
 }
 
-export async function addLight(foundId: string, allowBoard?: UsbBoard): Promise<LightDeviceResult<AddLightStatusCode>> {
-  return invokeCommand(LIGHTS_COMMANDS.ADD_LIGHT, { foundId, allowBoard });
+export async function getLightBrands(): Promise<LightBrandOffer[]> {
+  return invokeCommand(LIGHTS_COMMANDS.GET_LIGHT_BRANDS);
+}
+
+/** Answers once the button was pressed, a minute is over, or it was stopped. */
+export async function pairLight(of: { foundId: string } | { id: LightId }): Promise<LightCommandResult<PairLightStatusCode>> {
+  return invokeCommand(LIGHTS_COMMANDS.PAIR_LIGHT, of);
+}
+
+export async function stopPairing(): Promise<LightsSnapshot> {
+  return invokeCommand(LIGHTS_COMMANDS.STOP_PAIRING);
+}
+
+export async function reportLight(id: LightId, seen: LightSeen): Promise<LightReportResult> {
+  return invokeCommand(LIGHTS_COMMANDS.REPORT_LIGHT, { id, seen });
+}
+
+/** `allowBoard`: the yes to a board nobody knows. `said`: the user's word for what the device cannot say. */
+export async function addLight(
+  foundId: string,
+  allowBoard?: UsbBoard,
+  said: { brand?: LightBrand; settings?: LightSettings } = {},
+): Promise<LightDeviceResult<AddLightStatusCode>> {
+  return invokeCommand(LIGHTS_COMMANDS.ADD_LIGHT, { foundId, allowBoard, ...said });
 }
 
 export async function replaceLight(

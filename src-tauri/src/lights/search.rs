@@ -12,10 +12,11 @@ use log::{info, warn};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::brand_rows::{BrandRow, Seen};
-use super::host::{Asked as To, Finder, Place, Plug, Plugged, Searching, Sighting};
+use super::host::{Asked as To, Finder, Place, Plug, Plugged, Searching, Secret, Sighting};
 use super::list::{locked, note_changed, LightsState};
+use super::pairing::stops_pairing;
 use super::saved::{address, Device, Saved, Strip};
-use super::wire::{FoundLight, LightBrand, LightSearchState, LightSettings};
+use super::wire::{FoundLight, LightBrand, LightNeeds, LightSearchState, LightSettings};
 use crate::commands::hue::transport::is_valid_bridge_addr;
 use crate::commands::local_outputs::{ListedPort, LocalFacts};
 use crate::commands::local_reconnect::wled_asker;
@@ -51,6 +52,8 @@ pub(super) struct Search {
     hids: BTreeMap<LightBrand, Vec<Plugged>>,
     /// The lights behind one connection, by its `found_id`, once somebody pressed on it.
     parts: BTreeMap<String, Vec<Part>>,
+    /// What a light gave whoever pressed its button, by its `found_id`. In no keychain before the light is added.
+    keys: BTreeMap<String, Secret>,
     /// The other brands are asked and heard for as long as this is here.
     asking: Option<Searching>,
     until: Option<Instant>,
@@ -85,6 +88,20 @@ pub(super) struct Found {
     pub met: Met,
     pub said: LightSettings,
     pub part: Option<Part>,
+    pub key: Option<Secret>,
+}
+
+impl Found {
+    /// What stands between it and an add, as far as that is known before it is opened.
+    fn needs(&self) -> Option<LightNeeds> {
+        if self.brand.needs_a_key() {
+            return self.key.is_none().then_some(LightNeeds::Pairing);
+        }
+        // A board answers, and a header of it says nothing of what is on it.
+        let cannot_say = self.part.is_some() && self.brand.asks_for("zones");
+        let lacks = self.said.zones.is_none() && cannot_say;
+        (lacks || self.brand.lacks(self.said) == Some("zones")).then_some(LightNeeds::Zones)
+    }
 }
 
 /// Where a program on this computer answers.
@@ -251,6 +268,11 @@ impl Search {
             model: None,
             address: port.clone(),
             part: None,
+            needs: match &brands_on(listed, offered)[..] {
+                [only] => (only.lacks(LightSettings::default()) == Some("zones"))
+                    .then_some(LightNeeds::Zones),
+                _ => None,
+            },
             device_zones: None,
             light_id: light_on(&seen_on(port)),
             maybe_light_id: None,
@@ -263,11 +285,13 @@ impl Search {
             model: None,
             address: ip.to_string(),
             part: None,
+            needs: None,
             device_zones: (device.led_count > 0).then_some(u32::from(device.led_count)),
             light_id: light_on(&seen_as_wled(device)),
             maybe_light_id: None,
         });
         let others = self.of_others().map(|(found_id, found, seen)| {
+            let needs = found.needs();
             let on_the_network = found.address.filter(|_| !found.brand.is_hid());
             let is_the_only_one = self.parts.contains_key(&found_id);
             let name = match found.part {
@@ -282,6 +306,7 @@ impl Search {
                 model: found.met.model,
                 address: on_the_network.unwrap_or_default(),
                 part: part.map(|part| part.part),
+                needs,
                 device_zones: found.said.zones.map(u32::from),
                 light_id: light_on(&seen),
                 maybe_light_id: None,
@@ -308,6 +333,7 @@ impl Search {
                 met: other.met.clone(),
                 said: other.said,
                 part: None,
+                key: self.keys.get(&id_of(*brand, *ip)).cloned(),
             };
             let seen = Seen {
                 brand: Some(*brand),
@@ -332,6 +358,7 @@ impl Search {
                     },
                     said: LightSettings::default(),
                     part: None,
+                    key: None,
                 };
                 let seen = Seen {
                     brand: Some(*brand),
@@ -687,8 +714,9 @@ pub(super) fn start<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// Nobody looks any more: what the network answered goes with it.
+/// Nobody looks any more: what the network answered goes with it, and nobody is there to press a button.
 pub(crate) fn stop<R: Runtime>(app: &AppHandle<R>) {
+    stops_pairing(app);
     let Some(state) = app.try_state::<LightsState>() else {
         return;
     };
@@ -719,6 +747,7 @@ fn end_when_over<R: Runtime>(app: &AppHandle<R>) {
                     search.end();
                     search.watched = false;
                     drop(search);
+                    stops_pairing(&app);
                     if was_wanted {
                         info!("[lights] nobody asked for the search any more");
                         note_changed(&app);
@@ -839,6 +868,17 @@ pub(super) fn has_parts<R: Runtime>(app: &AppHandle<R>, found_id: &str, parts: V
         let is_there = search.of_others().any(|(id, ..)| id == found_id);
         if is_there {
             search.parts.insert(found_id.to_string(), parts);
+        }
+        is_there
+    })
+}
+
+/// `found_id` gave its key, which goes with what was found. False where it has gone.
+pub(super) fn has_key<R: Runtime>(app: &AppHandle<R>, found_id: &str, key: Secret) -> bool {
+    joins(app, |search| {
+        let is_there = search.of_others().any(|(id, ..)| id == found_id);
+        if is_there {
+            search.keys.insert(found_id.to_string(), key);
         }
         is_there
     })

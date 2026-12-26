@@ -2,11 +2,12 @@
 //! row field by field, so whatever this build does not know in it stays.
 
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::brand_rows;
+use super::brand_rows::{self, BrandRow, KnownShape, SavedBrand};
 use super::saved::{self, Device};
-use super::wire::HUE_LIGHT_ID;
+use super::wire::{LightBrand, LightPlaceSide, LightScreenArea, HUE_LIGHT_ID};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
@@ -34,6 +35,7 @@ pub(super) fn update_in(
     state: &mut Map<String, Value>,
     id: &str,
     change: &Value,
+    offered: &[LightBrand],
 ) -> Result<(), Refusal> {
     let lights = saved::read(state);
     let fields = change.as_object().ok_or_else(|| invalid("change"))?;
@@ -41,8 +43,9 @@ pub(super) fn update_in(
         lights.hue.ok_or(Refusal::NotFound)?;
         return update_hue(state, fields);
     }
-    if lights.brands.iter().any(|row| row.id == id) {
-        return update_brand_row(state, id, fields);
+    if let Some(row) = lights.brands.iter().find(|row| row.id == id) {
+        let is_driven = lights.driven_rows(offered).any(|row| row.id == id);
+        return update_brand_row(state, row, is_driven, fields);
     }
     let strip = lights.strips.into_iter().find(|strip| strip.id == id);
     let device = strip.ok_or(Refusal::NotFound)?.device;
@@ -76,30 +79,121 @@ pub(super) fn update_in(
     Ok(())
 }
 
-/// Its name is all this build can set on it.
+/// The three ways to say where a light stands. One is written, and takes the place of the others.
+const PLACES: [&str; 3] = ["layout", "sides", "screen"];
+
+/// `is_driven`: this build has a thread for it. Of another its name is all that can be set.
 fn update_brand_row(
     state: &mut Map<String, Value>,
-    id: &str,
+    row: &BrandRow,
+    is_driven: bool,
     fields: &Map<String, Value>,
 ) -> Result<(), Refusal> {
+    let brand = match row.brand {
+        SavedBrand::Known(brand) if is_driven => Some(brand),
+        _ => None,
+    };
+    let is_no_chain = matches!(
+        row.known.shape,
+        Some(KnownShape::Point | KnownShape::Surface)
+    );
     let mut set = Map::new();
+    let mut hardware = Map::new();
+    let mut settings = Map::new();
+    let mut placed = None;
     for (field, value) in fields {
-        if field != "name" {
-            return Err(invalid(field));
+        let Some(brand) = brand.filter(|_| field != "name") else {
+            if field != "name" {
+                return Err(invalid(field));
+            }
+            set.insert(field.clone(), name(value)?);
+            continue;
+        };
+        match field.as_str() {
+            "layout" if is_no_chain && !value.is_null() => return Err(invalid(field)),
+            "layout" => {
+                set.insert(field.clone(), layout(value)?);
+            }
+            "sides" => {
+                set.insert(field.clone(), sides(value, row)?);
+            }
+            "screen" => {
+                let fits = value.is_null() || brand_rows::screen(value).is_some();
+                let is_it = fits && (value.is_null() || reads_as::<LightScreenArea>(value));
+                let value = is_it.then(|| value.clone());
+                set.insert(field.clone(), value.ok_or_else(|| invalid(field))?);
+            }
+            "afterOff" => {
+                let restores = row.known.has_state == Some(true);
+                let is_one = restores && reads_as::<HueLightsAfterStop>(value);
+                if !(is_one || value.is_null()) {
+                    return Err(invalid(field));
+                }
+                set.insert(field.clone(), value.clone());
+            }
+            "hardware" => hardware.extend(parts(field, value, |part, value| {
+                brand.takes_hardware(part) && is_hardware(part, value)
+            })?),
+            "settings" => settings.extend(parts(field, value, |part, value| {
+                brand.asks_for(part) && is_a_setting(part, value)
+            })?),
+            _ => return Err(invalid(field)),
         }
-        set.insert(field.clone(), name(value)?);
+        if PLACES.contains(&field.as_str()) && !set[field].is_null() {
+            if placed.is_some() {
+                return Err(invalid(field));
+            }
+            placed = Some(field.as_str());
+        }
     }
-    if !set.is_empty() {
-        brand_rows::edit(state, id, |stored| merge(stored, set));
+    if let Some(placed) = placed {
+        for other in PLACES.iter().filter(|other| **other != placed) {
+            set.insert((*other).into(), Value::Null);
+        }
+    }
+    if !(set.is_empty() && hardware.is_empty() && settings.is_empty()) {
+        brand_rows::edit(state, &row.id, |stored| {
+            merge(stored, set);
+            merge_parts(stored, "hardware", hardware);
+            merge_parts(stored, "settings", settings);
+        });
     }
     Ok(())
+}
+
+/// Each side once, and no more of them than the light has zones. A lamp or panels stand at one.
+fn sides(value: &Value, row: &BrandRow) -> Result<Value, Refusal> {
+    if value.is_null() || value.as_array().is_some_and(Vec::is_empty) {
+        return Ok(Value::Null);
+    }
+    let sides = Vec::<LightPlaceSide>::deserialize(value).map_err(|_| invalid("sides"))?;
+    let is_twice = |at: usize| sides[..at].iter().any(|one| one.side == sides[at].side);
+    let most = match row.known.shape {
+        Some(KnownShape::Point | KnownShape::Surface) => 1,
+        _ => usize::from(row.settings.zones.or(row.known.zones).unwrap_or(u16::MAX)),
+    };
+    if sides.len() > most || (0..sides.len()).any(is_twice) {
+        return Err(invalid("sides"));
+    }
+    serde_json::to_value(sides).map_err(|_| invalid("sides"))
+}
+
+fn is_a_setting(part: &str, value: &Value) -> bool {
+    let whole = value.as_u64().and_then(|number| u16::try_from(number).ok());
+    match part {
+        "zones" => whole.is_some_and(|zones| zones > 0),
+        "universe" => whole.is_some(),
+        "variant" => value == "drgb",
+        "blend" => value.is_boolean(),
+        _ => false,
+    }
 }
 
 /// The parts of a field that is merged part by part, each `null` or one the field can have.
 fn parts(
     field: &str,
     value: &Value,
-    takes: fn(&str, &Value) -> bool,
+    takes: impl Fn(&str, &Value) -> bool,
 ) -> Result<Map<String, Value>, Refusal> {
     let parts = value.as_object().ok_or_else(|| invalid(field))?;
     let wrong = parts

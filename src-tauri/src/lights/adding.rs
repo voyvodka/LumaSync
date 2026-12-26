@@ -8,9 +8,10 @@ use log::{info, warn};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::brand_rows::{self, of_plug, Known, Seen};
+use super::brand_rows::{self, of_plug, BrandRow, Known, SavedBrand, Seen, Settings};
 use super::commands::off_the_workers;
-use super::host::{LightSpec, Plug};
+use super::host::{Key, LightSpec, Plug};
+use super::keys;
 use super::list::{snapshot, strips_now, LightsState};
 use super::roster::{Roster, Threads};
 use super::saved::{self, Device, Saved, MOST_LIGHTS};
@@ -28,7 +29,7 @@ use crate::commands::lighting_mode::outputs::{
     follow_switched, output_connected, port_is_back, ConnectedBy,
 };
 use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan};
-use crate::commands::shell_state::update_from_rust;
+use crate::commands::shell_state::{update_from_rust, ShellStateStore};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::{sink_config, WledConnectRequest};
 use crate::commands::wled_sink::WledProtocol;
@@ -113,6 +114,7 @@ pub(super) enum Add {
     NeedsSetting(&'static str),
     /// Each of them is in what was found by now, and becomes a light by itself.
     HasParts,
+    KeyNotSaved(String),
 }
 
 impl Add {
@@ -156,6 +158,11 @@ impl Add {
                 "The device has several lights, which are found one by one now.",
                 None,
             ),
+            Self::KeyNotSaved(error) => add_status(
+                "LIGHT_SECRET_NOT_SAVED",
+                "The keychain did not take the light's key.",
+                Some(error),
+            ),
         };
         LightDeviceResult {
             status,
@@ -177,6 +184,27 @@ pub(super) enum Replace {
     NotFound,
     Unsupported,
     NotSaved(String),
+    NeedsSetting(&'static str),
+    HasParts,
+    KeyNotSaved(String),
+}
+
+/// What stands between a found device and a row is the same for both.
+impl From<Add> for Replace {
+    fn from(add: Add) -> Self {
+        match add {
+            Add::Added(id) => Self::Replaced(id),
+            Add::AlreadyAdded(id) => Self::AlreadyAdded(id),
+            Add::Gone => Self::Gone,
+            Add::NotOpened(reason, details) => Self::NotOpened(reason, details),
+            Add::NotSaved(error) => Self::NotSaved(error),
+            Add::NeedsSetting(setting) => Self::NeedsSetting(setting),
+            Add::HasParts => Self::HasParts,
+            Add::KeyNotSaved(error) => Self::KeyNotSaved(error),
+            // It takes no place in the list.
+            Add::LimitReached => Self::Unsupported,
+        }
+    }
 }
 
 impl Replace {
@@ -213,6 +241,21 @@ impl Replace {
             Self::NotSaved(error) => {
                 replace_status("LIGHT_NOT_SAVED", "The change was not saved.", Some(error))
             }
+            Self::NeedsSetting(setting) => replace_status(
+                "LIGHT_NEEDS_SETTING",
+                "Such a light cannot say this of itself.",
+                Some(setting.to_string()),
+            ),
+            Self::HasParts => replace_status(
+                "LIGHT_HAS_PARTS",
+                "The device has several lights, which are found one by one now.",
+                None,
+            ),
+            Self::KeyNotSaved(error) => replace_status(
+                "LIGHT_SECRET_NOT_SAVED",
+                "The keychain did not take the light's key.",
+                Some(error),
+            ),
         };
         LightDeviceResult {
             status,
@@ -324,11 +367,8 @@ async fn open<R: Runtime>(
             open_port(app, port, brand, asked).await
         }
         Candidate::Wled(device) => open_wled(app, device.ip.clone()).await,
-        // A strip is not given a light of another brand.
-        Candidate::Port { .. } | Candidate::Other(_) => Err(NotOpened::Because(
-            LightReason::NotOffered,
-            "no light of this brand can take a strip's place yet".to_string(),
-        )),
+        // `who_is_it` has sent them another way.
+        Candidate::Port { .. } | Candidate::Other(_) => Err(NotOpened::Gone),
     }
 }
 
@@ -486,7 +526,7 @@ async fn add_with<R: Runtime>(
     }
     let (candidate, brand) = match who_is_it(candidate, named) {
         Ok(Who::OfABrand(found)) => {
-            return add_of_a_brand(app, found_id, found, seen, settings).await
+            return take_of_a_brand(app, found_id, found, seen, settings, None).await
         }
         Ok(Who::AStrip(candidate, brand)) => (candidate, brand),
         Err(setting) => return Add::NeedsSetting(setting),
@@ -586,19 +626,37 @@ fn who_is_it(candidate: Candidate, named: Option<&str>) -> Result<Who, &'static 
             met: Met::default(),
             said: LightSettings::default(),
             part: None,
+            key: None,
         })),
         _ => Ok(Who::AStrip(Candidate::Port { port, plug, brands }, strip)),
     }
 }
 
 /// The row such a light gets, as far as that is known before it was opened.
-fn new_row(found: &Found, said: LightSettings) -> Map<String, Value> {
+pub(super) fn new_row(found: &Found, said: LightSettings) -> Map<String, Value> {
     let mut row = Map::new();
+    row.insert("id".into(), uuid::Uuid::new_v4().to_string().into());
+    row.insert("brand".into(), found.brand.name().into());
+    row.insert("on".into(), true.into());
+    let mut settings = Map::new();
+    for (name, said) in [("zones", said.zones), ("universe", said.universe)] {
+        if let Some(said) = said.filter(|_| found.brand.asks_for(name)) {
+            settings.insert(name.into(), said.into());
+        }
+    }
+    if !settings.is_empty() {
+        row.insert("settings".into(), settings.into());
+    }
+    is_on(&mut row, found);
+    row
+}
+
+/// `row` with the device that was found in place of its own.
+fn is_on(row: &mut Map<String, Value>, found: &Found) {
+    brand_rows::without_its_device(row);
     let mut has = |field: &str, value: Value| {
         row.insert(field.into(), value);
     };
-    has("id", uuid::Uuid::new_v4().to_string().into());
-    has("brand", found.brand.name().into());
     if let Some(address) = &found.address {
         has("address", address.as_str().into());
     }
@@ -608,23 +666,12 @@ fn new_row(found: &Found, said: LightSettings) -> Map<String, Value> {
     if let Some(plug) = &found.plug {
         has("usb", of_plug(plug).into());
     }
-    has("on", true.into());
     if let Some(part) = &found.part {
         has("part", part.part.into());
         if let Some(identity) = &part.identity {
             has("partIdentity", identity.as_str().into());
         }
     }
-    let mut settings = Map::new();
-    for (name, said) in [("zones", said.zones), ("universe", said.universe)] {
-        if let Some(said) = said.filter(|_| found.brand.asks_for(name)) {
-            settings.insert(name.into(), said.into());
-        }
-    }
-    if !settings.is_empty() {
-        has("settings", settings.into());
-    }
-    row
 }
 
 /// Why it is no light yet, from what kept the host from asking it.
@@ -642,7 +689,7 @@ fn not_looked_at(brand: LightBrand, trouble: Trouble) -> Add {
 }
 
 /// Asks the light that `row` would be, with nothing changed on it. Off the workers: it takes seconds.
-async fn asks<R: Runtime, T: Send + 'static>(
+pub(super) async fn asks<R: Runtime, T: Send + 'static>(
     app: &AppHandle<R>,
     row: &Map<String, Value>,
     ask: impl FnOnce(&dyn Threads, LightSpec) -> Outcome<T> + Send + 'static,
@@ -658,36 +705,38 @@ async fn asks<R: Runtime, T: Send + 'static>(
     })
 }
 
-/// What is saved now has this light already, or has no room for it.
-fn is_no_place<R: Runtime>(app: &AppHandle<R>, seen: &Seen) -> Option<Add> {
+/// What is saved now has this light already. `of`: the light that is to have it.
+fn is_taken<R: Runtime>(app: &AppHandle<R>, seen: &Seen, of: Option<&str>) -> Option<Add> {
     let (saved, local) = strips_now(app);
-    let holder = saved.light_on(seen, &local, &search::offers(app));
-    let is_one = holder.map(Add::AlreadyAdded);
-    is_one.or_else(|| is_full(&saved).then_some(Add::LimitReached))
+    if let Some(id) = saved.light_on(seen, &local, &search::offers(app)) {
+        return Some(Add::AlreadyAdded(id));
+    }
+    (of.is_none() && is_full(&saved)).then_some(Add::LimitReached)
 }
 
-/// One of the brands that have a thread of their own. One at a time: a second look at a kit would find its port
-/// taken by the first.
-async fn add_of_a_brand<R: Runtime>(
+/// One of the brands that have a thread of their own, as a light of its own or in place of the device `of` had. One
+/// at a time: a second look at a kit would find its port taken by the first.
+async fn take_of_a_brand<R: Runtime>(
     app: &AppHandle<R>,
     found_id: &str,
     found: Found,
     seen: Seen,
     settings: LightSettings,
+    of: Option<&BrandRow>,
 ) -> Add {
-    let added = {
+    let taken = {
         let lights = app.state::<LightsState>();
         let _one_at_a_time = lights.one_at_a_time().await;
         // Whoever was ahead can have added it.
-        match is_no_place(app, &seen) {
+        match is_taken(app, &seen, of.map(|row| row.id.as_str())) {
             Some(refused) => refused,
-            None => look_and_save(app, found_id, found, seen, settings).await,
+            None => look_and_save(app, found_id, found, seen, settings, of).await,
         }
     };
-    if let Add::Added(id) = &added {
+    if let (Add::Added(id), true) = (&taken, of.is_none_or(|row| row.on)) {
         follows(app, id, true).await;
     }
-    added
+    taken
 }
 
 /// Its row is written with what it said, and the write starts its thread.
@@ -697,14 +746,35 @@ async fn look_and_save<R: Runtime>(
     mut found: Found,
     mut seen: Seen,
     settings: LightSettings,
+    of: Option<&BrandRow>,
 ) -> Add {
     let brand = found.brand;
-    let said = settings.or(found.said);
+    let is_known = |settings: Settings| LightSettings {
+        zones: settings.zones,
+        universe: settings.universe,
+    };
+    let of_the_row = of.map(|row| is_known(row.settings)).unwrap_or_default();
+    let said = settings.or(found.said).or(of_the_row);
     if let Some(setting) = brand.lacks(said) {
         return Add::NeedsSetting(setting);
     }
+    let of = of.map(|row| row.id.clone());
+    // As it is asked: a light that takes another device keeps what the user set.
+    let row_with = |found: &Found| {
+        let stored = of.as_ref().and_then(|id| {
+            let store = app.state::<ShellStateStore>();
+            store.with_state(|state| brand_rows::stored(state?, id))
+        });
+        match stored {
+            Some(mut row) => {
+                is_on(&mut row, found);
+                row
+            }
+            None => new_row(found, said),
+        }
+    };
     if brand.has_parts() && found.part.is_none() {
-        let parts = asks(app, &new_row(&found, said), |threads, light| {
+        let parts = asks(app, &row_with(&found), |threads, light| {
             threads.parts_of(light)
         })
         .await;
@@ -728,12 +798,17 @@ async fn look_and_save<R: Runtime>(
         }
         found.part = parts.pop();
         seen.part.clone_from(&found.part);
-        if let Some(refused) = is_no_place(app, &seen) {
+        if let Some(refused) = is_taken(app, &seen, of.as_deref()) {
             return refused;
         }
     }
-    let mut row = new_row(&found, said);
-    let looked = match asks(app, &row, |threads, light| threads.looks_at(light)).await {
+    let mut row = row_with(&found);
+    let key = found.key.clone();
+    let looked = asks(app, &row, |threads, mut light| {
+        light.key = key.map_or_else(Key::none, Key::held);
+        threads.looks_at(light)
+    });
+    let looked = match looked.await {
         Ok(looked) if looked.stranger => {
             return Add::NotOpened(LightReason::OtherDevice, None);
         }
@@ -762,6 +837,17 @@ async fn look_and_save<R: Runtime>(
     let Some(own) = app.try_state::<Roster>().map(|roster| roster.me()) else {
         return Add::NotOpened(LightReason::Fault, None);
     };
+    // The key first: a light without one would be asked for its button again.
+    let key = match found.key {
+        None => None,
+        Some(key) => match off_the_workers(app, move |app| keys::keep(app, &key)).await {
+            Ok(name) => Some(name),
+            Err(error) => return Add::KeyNotSaved(error),
+        },
+    };
+    if let Some(name) = &key {
+        row.insert("keyRef".into(), name.as_str().into());
+    }
     let ((_, local), offered) = (strips_now(app), search::offers(app));
     let saved = save(app, move |state| {
         // The question takes seconds, in which another window can have added a strip.
@@ -769,16 +855,30 @@ async fn look_and_save<R: Runtime>(
         if let Some(id) = lights.light_on(&seen, &local, &offered) {
             return Err(Add::AlreadyAdded(id));
         }
+        if of.is_some() {
+            return match brand_rows::moves_onto(state, &id, &row) {
+                true => Ok(Add::Added(id)),
+                false => Err(Add::Gone),
+            };
+        }
         if is_full(&lights) {
             return Err(Add::LimitReached);
         }
         brand_rows::add(state, row, own);
         Ok(Add::Added(id))
     });
-    match saved.await {
+    let result = match saved.await {
         Ok(Ok(result) | Err(result)) => result,
         Err(error) => Add::NotSaved(error),
+    };
+    if let Some(name) = key.filter(|_| !matches!(result, Add::Added(_))) {
+        let taken_back = off_the_workers(app, move |app| {
+            keys::take_back(app, &name);
+            Ok(())
+        });
+        let _ = taken_back.await;
     }
+    result
 }
 
 /// The turn of a press on the switch of a brand light, whose row says so by now.
@@ -825,6 +925,36 @@ fn switch_on(state: &mut Map<String, Value>, id: &str) -> Switched {
     switch_lights(state, &choice, &[]).unwrap_or_default()
 }
 
+/// The light keeps its brand: what is set on it means nothing to another one.
+async fn replace_of_a_brand<R: Runtime>(
+    app: &AppHandle<R>,
+    row: &BrandRow,
+    found_id: &str,
+    is_a_board: bool,
+) -> Replace {
+    let brand = match row.brand {
+        SavedBrand::Known(brand) if search::offers(app).contains(&brand) && !is_a_board => brand,
+        _ => return Replace::Unsupported,
+    };
+    let (_, local) = strips_now(app);
+    let Some((candidate, seen)) = search::candidate(app, &local, found_id, false) else {
+        return Replace::Gone;
+    };
+    let found = match who_is_it(candidate, Some(brand.name())) {
+        Ok(Who::OfABrand(found)) if found.brand == brand => found,
+        _ => return Replace::Unsupported,
+    };
+    let none = LightSettings::default();
+    let taken = take_of_a_brand(app, found_id, found, seen, none, Some(row)).await;
+    match taken {
+        // It was forgotten while its new device was asked.
+        Add::Gone if strips_now(app).0.brands.iter().all(|now| now.id != row.id) => {
+            Replace::NotFound
+        }
+        taken => taken.into(),
+    }
+}
+
 async fn replace_with<R: Runtime>(
     app: &AppHandle<R>,
     id: &str,
@@ -839,8 +969,8 @@ async fn replace_with<R: Runtime>(
             None => Replace::NotFound,
         };
     }
-    if saved.brands.iter().any(|row| row.id == id) {
-        return Replace::Unsupported;
+    if let Some(row) = saved.brands.iter().find(|row| row.id == id) {
+        return replace_of_a_brand(app, row, found_id, allow_board.is_some()).await;
     }
     match saved.strips.iter().find(|strip| strip.id == id) {
         None => return Replace::NotFound,
@@ -859,6 +989,15 @@ async fn replace_with<R: Runtime>(
     let holder = saved.light_on(&seen, &local, &offered);
     if let Some(on) = holder.filter(|on| is_taken(on, id)) {
         return Replace::AlreadyAdded(on);
+    }
+    // A strip is not given a light of another brand.
+    let is_a_strips = match &candidate {
+        Candidate::Port { brands, .. } => brands.contains(&LightBrand::LUMASYNC),
+        Candidate::Unknown(_) | Candidate::Wled(_) => true,
+        Candidate::Other(_) => false,
+    };
+    if !is_a_strips {
+        return Replace::Unsupported;
     }
     let opened = match open(app, &candidate, brand, allow_board).await {
         Ok(opened) => opened,
@@ -1041,6 +1180,30 @@ mod tests {
                 &none,
             ),
             (
+                Add::KeyNotSaved("locked".into()).answer(empty()),
+                "LIGHT_SECRET_NOT_SAVED",
+                &none,
+                &none,
+            ),
+            (
+                Replace::from(Add::KeyNotSaved("locked".into())).answer(empty()),
+                "LIGHT_SECRET_NOT_SAVED",
+                &none,
+                &none,
+            ),
+            (
+                Replace::from(Add::HasParts).answer(empty()),
+                "LIGHT_HAS_PARTS",
+                &none,
+                &none,
+            ),
+            (
+                Replace::from(Add::NeedsSetting("zones")).answer(empty()),
+                "LIGHT_NEEDS_SETTING",
+                &none,
+                &none,
+            ),
+            (
                 Replace::Replaced(desk()).answer(empty()),
                 "LIGHT_REPLACED",
                 &light,
@@ -1091,7 +1254,7 @@ mod tests {
     /// Both languages read these: a member of one alone fails here or in the contract's test.
     #[test]
     fn a_found_light_and_every_state_of_the_search_are_as_in_the_fixture() {
-        use super::super::wire::{FoundLight, LightSearchState};
+        use super::super::wire::{FoundLight, LightNeeds, LightSearchState};
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../../src/shared/contracts/__tests__/fixtures/lights.json"
         ))
@@ -1106,6 +1269,7 @@ mod tests {
             light_id: None,
             maybe_light_id: Some("desk".into()),
             part: None,
+            needs: None,
         };
         let wled = FoundLight {
             found_id: "wled:192.168.1.42".into(),
@@ -1117,6 +1281,7 @@ mod tests {
             light_id: Some("panel".into()),
             maybe_light_id: None,
             part: None,
+            needs: None,
         };
         let lamp = FoundLight {
             found_id: "yeelight:192.168.1.43".into(),
@@ -1128,6 +1293,7 @@ mod tests {
             light_id: None,
             maybe_light_id: None,
             part: None,
+            needs: None,
         };
         let header = FoundLight {
             found_id: "asus:hid-1#1".into(),
@@ -1139,6 +1305,7 @@ mod tests {
             light_id: None,
             maybe_light_id: None,
             part: Some(1),
+            needs: Some(LightNeeds::Zones),
         };
         assert_eq!(json!([usb, wled, lamp, header]), fixture["found"]);
         let states = [

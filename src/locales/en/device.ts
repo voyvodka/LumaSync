@@ -106,6 +106,7 @@ export default {
       notSaved: "The change was not saved. Nothing was changed.",
       needsSetting: "LumaSync needs one more detail about it first. Nothing was changed.",
       hasParts: "It has several lights. Add them one by one from the list.",
+      keyNotSaved: "The keychain did not take its key. Unlock the keychain and try again.",
       failed: "It could not be added. Nothing was changed.",
     },
     wledProtocol: "Sends {{protocol}} to port {{port}}.",

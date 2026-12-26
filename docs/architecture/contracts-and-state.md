@@ -373,11 +373,25 @@ A row of one that is not is kept safe for the build that wrote it.
   strips and Hue counted, and a row behind that is `notOffered` as well. Each crosses with
   `on: false` whatever is stored, so it counts in no `lightsOn`; it has no switch, and a choice that names it is
   refused ("Switching a light"). It can be renamed and forgotten.
-- *A light that is forgotten* may have a key in the keychain. This build has no use for it and does not delete it: the
-  key's name (`keyRef`) goes into `lights.oldKeys`, for the build that put it there.
+- *A light's key* is in the keychain, and its row has the key's name alone (`keyRef`). See "A light's key" below.
 - *`lights` that is no object, or `rows` that is no array,* reads as no brand lights. The first write adds it to
   the list under `lightsUnread` and begins a new one, so a second accident does not cost what the first left.
 - *`took`* is written with every list. It is empty until the strips move into it, and says then that they have.
+
+**A light's key** is what it gives to whoever presses its button (`lights/keys.rs`, `lights/pairing.rs`).
+
+- *It stands in the keychain and nowhere else*, under a random name of its own (`light:<name>`): not in the file, the
+  log, an event, a `Debug` or a report. Without a keychain a light that needs one is not added
+  (`LIGHT_SECRET_NOT_SAVED`). Hue keeps its keys in the file there, since it did before there was a keychain; nothing
+  new does.
+- *`pair_light` waits for a minute* and names what was found or a light in the list. A found light's key stays in
+  memory, with the search, and is written when the light is added: the key first, then the row, and a write that fails
+  takes the key out again. A light in the list gets its new key at once.
+- *A new key never overwrites an old one.* It gets a new name, and the old name goes into `lights.oldKeys`, as that of
+  a forgotten light does. The key is deleted when the thread that may need it has ended (`Hosted::when_over`), since a
+  light is put back with it for up to 30 s. A name that is left there, because the app ended first, goes at the next
+  start; one that a row still has is not deleted, whatever the list says.
+- *A pairing ends with the search and with the page*: nobody is there to press.
 
 `lightBrands.json` has every brand by the name it has in the driver crate, and Hue: how it is called, what it looks
 like, how it is reached and what it asks for. Both languages read it. Rust tests hold its names to the crate's, and
@@ -570,7 +584,11 @@ comes with two `brands`: which of them it is shows when it is added.
   (`look_for_hids`). One that did not come leaves what was found. A device a driver of ours names by its ids is never a
   `lamp_array` too, and on Linux that brand is not offered: the kernel has those lamps and gives them to no program.
   The system's path to a device says nothing to anybody, so it is no `address` in the list.
-- *A light of another brand is asked, then saved* (`add_of_a_brand`). The question is a probe of the host, which changes
+- *What stands between a found light and an add* is its `needs`: a button to press, or a number of zones it cannot say.
+  `get_light_brands` says the same of whole brands before anything is found, and which of them this system can reach.
+- *A light of another brand takes another device of that brand alone.* It is asked with what the user set on it, keeps
+  its places, name and settings, and what it said of itself goes with the old device. A strip takes none of them.
+- *A light of another brand is asked, then saved* (`take_of_a_brand`). The question is a probe of the host, which changes
   nothing on the light, and goes out with the very `LightSpec` its thread would get: both are made from the row
   (`Roster::asks`). The row is written with what the light said, and the first one brings `lights.me` along, by which
   this installation is known to a light. **The write starts the thread**, so one that fails leaves none, and the turn
@@ -600,13 +618,18 @@ made in between, could lose the other.
   not (`update_from_rust`), because the lighting transaction saves its own choices that way; a colour order
   written like those stood on the page and not in the light. A name, or a layout that is the running one,
   applies nothing.
+- *A light of another brand takes what its entry names* (`lightBrands.json`), and its place. `layout`, `sides` and
+  `screen` are three ways to say where it stands: one is said, and the same write clears the others. A lamp and panels
+  stand at one side and have no layout; nothing stands at more sides than it has zones. `afterOff` is only taken where
+  the light has something to go back to.
 - *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;
   a WLED device is asked once, the first of those that are on; a strip that a run asked for and did not get counts as not asked, and the
   running mode takes it as one that joins; Hue is probed, and the mode that runs gets a fresh stream, also in
   place of one that is up, whose lamps can be dark. A start of Hue that is under way goes on: a second one began the wait over.
   On a light whose worker ended on a panic it names the running mode again, which is all that starts a
   new worker, and chooses none, since that mode can be an app's (`app-light.md`); one that ended under a
-  picture of the preview starts that picture again.
+  picture of the preview starts that picture again. A light of another brand is pressed as by its switch while a mode
+  runs. With nothing running it is asked how it is, through its own thread, and what comes of that stands in the row.
 - *Forget* writes first and lets go of the device after that. The other way round, a write that failed left
   a light that was dark and still in the list. When the lighting does not let go, the row is put back. A
   port that another row names too is kept. It switches no other strip on: with none left on, `usb` goes from the
@@ -617,6 +640,11 @@ made in between, could lose the other.
   the list all the same. Its page went with it, so the shell says it (`lightPuttingBack`). What is owed to it is no longer tried after the app was started again, since no row names it.
 - *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
   blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
+
+**A light's report** (`report_light`, `lights/reporting.rs`) is a text the user reads, copies and sends. It is made from
+a type that has no address, name, identity, serial number or key, so a field that is added cannot bring one along
+unseen; a model is cut to letters, digits and what stands between them. The last 40 steps of the light go with it, the
+oldest left out where the text gets longer than 6,000 characters. The app sends it nowhere.
 
 **The main window has one copy of the list** (`features/lights/state/lightsStore.ts`), and every page reads
 that. It listens before its first read and drops a list whose revision is not newer than the one it has, so

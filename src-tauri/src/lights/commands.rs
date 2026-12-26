@@ -7,15 +7,16 @@ use log::{info, warn};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::adding::follows;
+use super::adding::{asks, follows};
 use super::brand_rows;
 use super::change::{update_in, Refusal};
-use super::host::Hosted;
+use super::host::{Found, Hosted};
 use super::list::{note_changed, note_hue_answered, snapshot};
 use super::roster::Roster;
 use super::saved::{self, address, Device, Hue, Saved};
+use super::search::offers;
 use super::switch::{forget_strip, put_back};
-use super::wire::{LightCommandResult, HUE_LIGHT_ID};
+use super::wire::{LightBrand, LightBrandOffer, LightCommandResult, HUE_LIGHT_ID};
 use crate::commands::device_connection::connect_port;
 use crate::commands::hue::health::HueHealthMonitor;
 use crate::commands::hue::state_store::{
@@ -82,6 +83,12 @@ pub(super) async fn off_the_workers<R: Runtime, T: Send + 'static>(
         .unwrap_or_else(|error| Err(format!("the write died: {error}")))
 }
 
+/// Every brand there is, whether this computer can reach one, and what the user has to do for it.
+#[tauri::command]
+pub async fn get_light_brands<R: Runtime>(app: AppHandle<R>) -> Vec<LightBrandOffer> {
+    LightBrand::all(&offers(&app))
+}
+
 /// Everything the user sets on a light, but not whether it is on.
 #[tauri::command]
 pub async fn update_light<R: Runtime>(
@@ -95,9 +102,10 @@ pub async fn update_light<R: Runtime>(
 
 async fn update_with<R: Runtime>(app: &AppHandle<R>, id: String, change: Value) -> CommandStatus {
     let edited = off_the_workers(app, move |app| {
+        let offered = offers(app);
         let mut edited = Ok(());
         update_as_user(app, |state| {
-            edited = update_in(state, &id, &change);
+            edited = update_in(state, &id, &change, &offered);
             edited.is_ok()
         })?;
         Ok(edited)
@@ -132,10 +140,11 @@ async fn blink_with<R: Runtime>(app: &AppHandle<R>, id: &str) -> CommandStatus {
             None,
         );
     }
-    if saved.brands.iter().any(|row| row.id == id) {
+    let is_a_brands = saved.brands.iter().any(|row| row.id == id);
+    if is_a_brands && saved.driven_rows(&offers(app)).all(|row| row.id != id) {
         return blink_status("LIGHT_NOT_REACHED", "This build does not drive it.", None);
     }
-    if saved.strips.iter().all(|strip| strip.id != id) {
+    if !is_a_brands && saved.strips.iter().all(|strip| strip.id != id) {
         return blink_status("LIGHT_NOT_FOUND", "There is no such light.", None);
     }
     match blink_strip(app, id).await {
@@ -166,8 +175,9 @@ where
     let saved = saved_lights(app);
     let tried = if id == HUE_LIGHT_ID {
         saved.hue.map(|hue| retry_hue(app, &hue))
-    } else if saved.brands.iter().any(|row| row.id == id) {
-        Some(false)
+    } else if let Some(row) = saved.brands.iter().find(|row| row.id == id) {
+        let is_driven = saved.driven_rows(&offers(app)).any(|row| row.id == id);
+        Some(row.on && is_driven && retry_a_thread(app, id))
     } else {
         let strip = saved.strips.into_iter().find(|strip| strip.id == id);
         strip.map(|strip| strip.on && retry_strip(app, strip.device, ask))
@@ -183,6 +193,36 @@ where
             retry_status("LIGHT_RETRYING", "The light is being tried again.")
         }
     }
+}
+
+/// What runs is asked for the light once more, as by a press of its switch. With nothing running the light is asked
+/// how it is, and what comes of that stands in the list.
+fn retry_a_thread<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    let Some(light) = app
+        .try_state::<Roster>()
+        .and_then(|roster| roster.light(id))
+    else {
+        return false;
+    };
+    let shown = app.state::<LightingRuntimeState>().snapshot.read();
+    let runs = shown.active && shown.mode.kind != LightingModeKind::Off;
+    let (of, id) = (app.clone(), id.to_string());
+    if runs {
+        // Its plug may be in again.
+        light.slot.found(Found::Again);
+        later(app, async move { follows(&of, &id, true).await });
+        return true;
+    }
+    later(app, async move {
+        let store = of.state::<ShellStateStore>();
+        let row = store.with_state(|state| brand_rows::stored(state?, &id));
+        let Some(row) = row else { return };
+        // Through its own thread, which tells how it went.
+        let looked = asks(&of, &row, |threads, light| threads.looks_at(light)).await;
+        info!("[lights] {id} was asked: {:?}", looked.err());
+        note_changed(&of);
+    });
+    true
 }
 
 /// False when there is nothing to try.

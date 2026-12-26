@@ -21,6 +21,7 @@ pub(in crate::tray) fn light(id: &str, brand: LightBrand, state: LightState) -> 
         device_zones: None,
         after_off: None,
         firmware: None,
+        device: None,
     }
 }
 

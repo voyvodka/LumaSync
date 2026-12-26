@@ -19,17 +19,18 @@ use super::host::{
     found_again, is_plugged, strips_of, Cables, Found, Host, Hosted, Journal, Key, LightSpec,
     Looked, Place, Plug, Report, Secret, JOURNAL_FILE,
 };
+use super::keys;
 use super::list::{locked, note_changed, LightsState, SAVED_KEYS};
 use super::saved::{self, trimmed, Saved};
 use super::search::{offers, plugged};
 use super::wire::{LightBrand, LightHardware};
 use crate::commands::device_connection::SerialPortDescriptor;
-use crate::commands::hue::credential_store::{default_store, SecretStore};
 use crate::commands::led_calibration::LedSegment;
 use crate::commands::led_output::{white_led_light, LedChipType};
 use crate::commands::lighting_mode::driven::{DrivenLight, LIGHT_ROWS_CHANGED};
 use crate::commands::lighting_mode::outputs::note_settings_saved;
 use crate::commands::lighting_mode::{later, Area, LightingRuntimeState};
+use crate::commands::secret_store::SecretStore;
 use crate::commands::shell_state::{
     update_from_rust, ShellStateStore, LIGHTS_KEY, LIGHTS_UNREAD_KEY,
 };
@@ -56,6 +57,10 @@ pub(super) trait Threads: Send + Sync {
     fn looks_at(&self, light: LightSpec) -> Outcome<Looked>;
     /// The lights behind its connection. Blocks as well.
     fn parts_of(&self, light: LightSpec) -> Outcome<Vec<Part>>;
+    /// Asks the light for a key until somebody pressed its button, for a minute. Blocks as well. The pairing before
+    /// this one ends.
+    fn pairs_with(&self, light: LightSpec) -> Outcome<Secret>;
+    fn stops_pairing(&self);
 }
 
 impl Threads for Host {
@@ -77,6 +82,14 @@ impl Threads for Host {
 
     fn parts_of(&self, light: LightSpec) -> Outcome<Vec<Part>> {
         self.parts(light).waits()
+    }
+
+    fn pairs_with(&self, light: LightSpec) -> Outcome<Secret> {
+        self.pair(light).waits()
+    }
+
+    fn stops_pairing(&self) {
+        self.stop_pairing();
     }
 }
 
@@ -180,6 +193,10 @@ impl Roster {
         kept.get(id).map(|kept| Arc::clone(&kept.light))
     }
 
+    pub(super) fn stops_pairing(&self) {
+        self.threads.stops_pairing();
+    }
+
     /// Asks the light that `row` would be, before there is one. Blocks.
     pub(super) fn asks<R: Runtime, T>(
         &self,
@@ -197,7 +214,7 @@ impl Roster {
         let light = driven_in(&saved, &brands).next();
         let me =
             (app.state::<ShellStateStore>()).with_state(|state| state.and_then(brand_rows::me));
-        let spec = light.map(|light| spec(&light, me.unwrap_or(self.me)));
+        let spec = light.map(|light| spec(&light, me.unwrap_or(self.me), &keys::store(app)));
         ask(&*self.threads, spec.ok_or(Trouble::Unsupported)?)
     }
 
@@ -276,7 +293,7 @@ fn beside(side: LedSegment) -> Area {
     }
 }
 
-fn spec(light: &Driven<'_>, me: [u8; 16]) -> LightSpec {
+fn spec(light: &Driven<'_>, me: [u8; 16], store: &Arc<dyn SecretStore>) -> LightSpec {
     let Driven { row, drive, .. } = light;
     let hardware = &drive.hardware;
     let has_white = hardware.chip_type == Some(LedChipType::Sk6812Rgbw);
@@ -287,7 +304,10 @@ fn spec(light: &Driven<'_>, me: [u8; 16]) -> LightSpec {
         place: drive.place.clone(),
         identity: row.identity.clone(),
         plug: drive.plug.clone(),
-        key: drive.key.clone().map_or_else(Key::none, key),
+        key: match &drive.key {
+            Some(name) => keys::key(Arc::clone(store), name.clone()),
+            None => Key::none(),
+        },
         setup: Setup {
             part: drive.part,
             identity: drive.part_identity.clone(),
@@ -304,14 +324,6 @@ fn spec(light: &Driven<'_>, me: [u8; 16]) -> LightSpec {
             ..Setup::default()
         },
     }
-}
-
-/// Asked for by the light's own thread. `named`: its account is `light:` and this.
-fn key(named: String) -> Key {
-    Key::kept(move || {
-        let key = default_store().get(&format!("light:{named}"))?;
-        Ok(key.map(Secret))
-    })
 }
 
 /// The threads are those of the rows `state` has now. Under the store's lock, so in the order of the writes, and
@@ -346,11 +358,22 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
     let (saved, offered) = (saved::read(state), offers(app));
     let rows: Vec<Driven> = driven_in(&saved, &offered).collect();
     let me = brand_rows::me(state).unwrap_or(roster.me);
+    let store = keys::store(app);
+    // Its thread may need its key to the end.
+    let leaves_its_key = |before: &Kept| {
+        if let Some(name) = before.drive.key.clone() {
+            let of = app.clone();
+            before
+                .light
+                .when_over(move || keys::throw_away(&of, vec![name]));
+        }
+    };
     let mut kept = locked(&roster.kept);
-    kept.retain(|id, _| {
+    kept.retain(|id, before| {
         let stays = rows.iter().any(|light| light.row.id == *id);
         if !stays {
             is_other = true;
+            leaves_its_key(before);
             told.take_out(id);
             roster.threads.ends(id);
         }
@@ -366,7 +389,9 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
             }
             None => {
                 is_other = true;
-                let Some(hosted) = roster.threads.starts(spec(&light, me)) else {
+                let has_another = |before: &&Kept| before.drive.key != light.drive.key;
+                kept.get(id).filter(has_another).map(leaves_its_key);
+                let Some(hosted) = roster.threads.starts(spec(&light, me, &store)) else {
                     warn!("[lights] {id} has no thread");
                     if kept.remove(id).is_some() {
                         told.take_out(id);
@@ -684,6 +709,11 @@ pub(super) fn begin<R: Runtime>(app: &AppHandle<R>, threads: Box<dyn Threads>, j
         // What a mode that comes back is applied with, so nothing has to be applied again.
         follow(app, state);
     });
+    // Those of a run that ended before their lights were done. No thread of this one knows them.
+    let old = store.with_state(|state| state.map(brand_rows::old_keys).unwrap_or_default());
+    if !old.is_empty() {
+        keys::throw_away(app, old);
+    }
     let driven = locked(&app.state::<Roster>().kept).len();
     if driven > 0 {
         info!("[lights] {driven} lights of brands are driven");

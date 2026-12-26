@@ -4,24 +4,29 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use ::lights::shape::CountFrom;
 use log::warn;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use super::brand_rows::{BrandRow, SavedBrand};
-use super::host::{Finder, Sockets};
+use super::brand_rows::{BrandRow, KnownShape, SavedBrand};
+use super::host::{Finder, Report, Sockets};
 use super::roster::{self, Roster, Said};
 use super::saved::{self, address, Device, Hue, Saved, Strip};
 use super::search::{offers, Search};
-use super::standing::{of_brand_row, of_hue, of_strip, Answered, HueFacts, Standing, StripFacts};
+use super::standing::{
+    of_brand_row, of_hue, of_step, of_strip, Answered, HueFacts, Standing, StripFacts,
+};
 use super::wire::{
-    LightBrand, LightHardware, LightReason, LightRow, LightState, LightsSnapshot, HUE_LIGHT_ID,
+    LightBrand, LightCountFrom, LightDevice, LightHardware, LightPlaceSide, LightReason, LightRow,
+    LightScreenArea, LightSide, LightState, LightsSnapshot, SavedLightSettings, HUE_LIGHT_ID,
 };
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
     acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore,
 };
+use crate::commands::led_calibration::LedSegment;
 use crate::commands::led_output::FirmwareProfile;
 use crate::commands::lighting_mode::hue_driver::hue_output_for;
 use crate::commands::lighting_mode::snapshot::{
@@ -511,6 +516,7 @@ fn strip_row(strip: &Strip, facts: &StripFacts) -> LightRow {
         device_zones,
         after_off: None,
         firmware,
+        device: None,
     }
 }
 
@@ -558,7 +564,60 @@ fn brand_row(row: &BrandRow, driven: Option<&Option<Said>>) -> LightRow {
             .and_then(|facts| u32::try_from(facts.shape.zones()).ok())
             .or(known.zones.map(u32::from)),
         after_off: (has_state.or(known.has_state) == Some(true)).then_some(after_off),
+        device: Some(device(row, report)),
         ..bare_row(row)
+    }
+}
+
+/// What was set on it, and what it says of itself: now, or when it was open last.
+fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
+    let known = &row.known;
+    let met = report.and_then(|report| report.met.as_ref());
+    let facts = report.and_then(|report| report.facts.as_ref());
+    let sides = row.sides.iter().map(|placed| LightPlaceSide {
+        side: match placed.side {
+            LedSegment::Left => LightSide::Left,
+            LedSegment::Top => LightSide::Top,
+            LedSegment::Right => LightSide::Right,
+            LedSegment::Bottom => LightSide::Bottom,
+        },
+        turned: placed.turned,
+    });
+    let settings = row.settings;
+    LightDevice {
+        model: met
+            .and_then(|met| met.model.clone())
+            .or(known.model.clone()),
+        shape: facts
+            .map(|facts| KnownShape::of(&facts.shape))
+            .or(known.shape),
+        sides: (!row.sides.is_empty()).then(|| sides.collect()),
+        screen: row
+            .screen
+            .map(|[left, bottom, right, top]| LightScreenArea {
+                left,
+                bottom,
+                right,
+                top,
+            }),
+        settings: SavedLightSettings {
+            zones: settings.zones,
+            universe: settings.universe,
+            variant: settings.drgb.then_some("drgb"),
+            blend: settings.blend,
+        },
+        counts: report
+            .map(|report| report.counts.clone())
+            .unwrap_or_default(),
+        count_from: report
+            .and_then(|report| report.count_from)
+            .map(|from| match from {
+                CountFrom::Device => LightCountFrom::Device,
+                CountFrom::Table => LightCountFrom::Table,
+                CountFrom::User => LightCountFrom::User,
+            }),
+        hint: report.and_then(|report| report.hint).map(of_step),
+        confirmed: matches!(row.brand, SavedBrand::Known(brand) if brand.answers()),
     }
 }
 
@@ -584,6 +643,7 @@ fn bare_row(row: &BrandRow) -> LightRow {
         device_zones: None,
         after_off: None,
         firmware: None,
+        device: None,
     }
 }
 
@@ -605,6 +665,7 @@ fn hue_row(hue: &Hue, standing: Standing) -> LightRow {
         device_zones: None,
         after_off: Some(hue.after_off),
         firmware: None,
+        device: None,
     }
 }
 

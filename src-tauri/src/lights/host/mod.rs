@@ -404,6 +404,15 @@ impl Hosted {
         self.tells(change);
     }
 
+    pub(crate) fn notes_for_tests(&self, seconds: u64) {
+        self.notes(Duration::from_secs(seconds), Event::Pressed);
+    }
+
+    /// Its thread has ended.
+    pub(crate) fn is_gone(&self) {
+        self.ends(|report| report.clone());
+    }
+
     /// How often its thread was told anything.
     pub(crate) fn rings(&self) -> u64 {
         self.slot.rings()

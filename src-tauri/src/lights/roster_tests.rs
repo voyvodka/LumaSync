@@ -1,3 +1,4 @@
+use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{channel, Sender};
 
 use ::lights::driver::{End, Met, Pace, Seek};
@@ -38,6 +39,9 @@ struct Fake {
     asked: Mutex<Vec<LightSpec>>,
     says: Mutex<Outcome<Looked>>,
     parts: Mutex<Vec<Part>>,
+    /// What a press on a light's button comes to, and how often a pairing was stopped.
+    gives: Mutex<Outcome<Secret>>,
+    stops: AtomicUsize,
     /// No light says how it is while this is held.
     holds: Mutex<()>,
 }
@@ -51,6 +55,8 @@ impl Default for Fake {
             asked: Mutex::default(),
             says: Mutex::new(Ok(Looked::default())),
             parts: Mutex::default(),
+            gives: Mutex::new(Err(Trouble::Silent)),
+            stops: AtomicUsize::default(),
             holds: Mutex::default(),
         }
     }
@@ -85,6 +91,15 @@ impl Threads for Arc<Fake> {
     fn parts_of(&self, light: LightSpec) -> Outcome<Vec<Part>> {
         self.asked.lock().unwrap().push(light);
         Ok(self.parts.lock().unwrap().clone())
+    }
+
+    fn pairs_with(&self, light: LightSpec) -> Outcome<Secret> {
+        self.asked.lock().unwrap().push(light);
+        self.gives.lock().unwrap().clone()
+    }
+
+    fn stops_pairing(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -122,6 +137,10 @@ fn rig_over(offered: &[&'static str], rows: Value, threads: Box<dyn Threads>) ->
 
 #[path = "brand_adding_tests.rs"]
 mod adding;
+#[path = "brand_change_tests.rs"]
+mod changing;
+#[path = "brand_pairing_tests.rs"]
+mod pairing;
 
 /// A file no other test has.
 fn nowhere(name: &str) -> std::path::PathBuf {
@@ -477,6 +496,12 @@ fn a_thread_that_asks_the_store_while_the_rows_are_followed_ends() {
         fn parts_of(&self, _: LightSpec) -> Outcome<Vec<Part>> {
             Err(Trouble::Unsupported)
         }
+
+        fn pairs_with(&self, _: LightSpec) -> Outcome<Secret> {
+            Err(Trouble::Unsupported)
+        }
+
+        fn stops_pairing(&self) {}
 
         fn ends(&self, _: &str) {
             self.starts(LightSpec {

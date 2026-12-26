@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use super::brands::LightBrand;
+pub use super::brand_rows::KnownShape;
+pub use super::brands::{LightBrand, Way as LightWay};
 use crate::commands::device_connection::SerialFirmwareInfo;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_output::{LedChipType, LedColorOrder, LedWhiteTone};
@@ -127,6 +128,107 @@ pub struct LightRow {
     pub device_zones: Option<u32>,
     pub after_off: Option<HueLightsAfterStop>,
     pub firmware: Option<SerialFirmwareInfo>,
+    /// `None` for a strip, a WLED device, Hue, and a brand this build does not drive.
+    pub device: Option<LightDevice>,
+}
+
+/// A side of the screen, as a window names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightSide {
+    Left,
+    Top,
+    Right,
+    Bottom,
+}
+
+/// `LightPlaceSide`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightPlaceSide {
+    pub side: LightSide,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turned: bool,
+}
+
+/// `LightScreenArea`: from -1 to 1, the middle of the picture at 0.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightScreenArea {
+    pub left: f32,
+    pub bottom: f32,
+    pub right: f32,
+    pub top: f32,
+}
+
+/// `LightSettings`, as the row has them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedLightSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zones: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub universe: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blend: Option<bool>,
+}
+
+/// `LIGHT_COUNT_FROM`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightCountFrom {
+    Device,
+    Table,
+    User,
+}
+
+/// What only a light of another brand has.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightDevice {
+    pub model: Option<String>,
+    pub shape: Option<KnownShape>,
+    pub sides: Option<Vec<LightPlaceSide>>,
+    pub screen: Option<LightScreenArea>,
+    pub settings: SavedLightSettings,
+    /// How many zones it can be told to have, where it offers a choice.
+    pub counts: Vec<u16>,
+    pub count_from: Option<LightCountFrom>,
+    /// It is lit, and something could be better.
+    pub hint: Option<LightReason>,
+    /// It says when a picture has arrived.
+    pub confirmed: bool,
+}
+
+/// `get_light_brands`: one brand on this computer.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightBrandOffer {
+    pub brand: LightBrand,
+    /// This build adds lights of it.
+    pub offered: bool,
+    /// This system can reach one, whether this build offers it or not.
+    pub reachable: bool,
+    pub way: LightWay,
+}
+
+/// `report_light`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightReportResult {
+    pub status: CommandStatus,
+    pub text: Option<String>,
+    pub snapshot: LightsSnapshot,
+}
+
+/// `LightNeeds`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightNeeds {
+    Pairing,
+    Zones,
 }
 
 /// A device a light can be made of.
@@ -141,6 +243,8 @@ pub struct FoundLight {
     pub address: String,
     /// Which light of its device, for one that has several.
     pub part: Option<u16>,
+    /// What stands between it and an add.
+    pub needs: Option<LightNeeds>,
     pub device_zones: Option<u32>,
     pub light_id: Option<String>,
     pub maybe_light_id: Option<String>,

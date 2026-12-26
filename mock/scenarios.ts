@@ -20,7 +20,7 @@ import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
 import { areaOf, FULL_HALL, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
 import { furnishedOnly, ROOM_MAP_PRESETS } from "./roomMaps";
-import type { MockDisplay, MockHueArea, MockLightStanding, MockWorld } from "./state";
+import type { MockBrands, MockDisplay, MockHueArea, MockLightStanding, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
   "first-launch",
@@ -52,6 +52,8 @@ export const SCENARIO_IDS = [
   "usb-and-wled",
   "later-lights",
   "later-lights-alone",
+  "brands-found",
+  "brands-added",
   "room-strips",
   "long-strip",
   "twelve-lights",
@@ -357,6 +359,52 @@ function withLaterLights(w: MockWorld): MockWorld {
   return { ...w, shellState: { ...w.shellState, ...{ lights: { took: [], rows } } } };
 }
 
+/** One of each way there is to add a light of another brand, as their drivers would tell of them. */
+const BRANDS: MockBrands = {
+  offered: ["govee", "nanoleaf", "twinkly", "wiz", "yeelight", "ddp", "sacn", "openrgb", "skydimo", "awa", "nanoleaf_usb", "asus"],
+  devices: [
+    { id: "govee:192.168.1.60", brand: "govee", name: "TV Backlight", model: "H6168", address: "192.168.1.60", shape: "chain", zones: 15, counts: [10, 15], hasState: true },
+    { id: "nanoleaf:192.168.1.61", brand: "nanoleaf", name: "Shapes 4F2A", model: "NL42", address: "192.168.1.61", shape: "surface", zones: 9, hasState: true },
+    { id: "nanoleaf:192.168.1.62", brand: "nanoleaf", name: "Lines 77C0", model: "NL59", address: "192.168.1.62", shape: "surface", zones: 18, hasState: true, button: "never" },
+    { id: "twinkly:192.168.1.63", brand: "twinkly", name: "Tree", model: "TWS250STP", address: "192.168.1.63", shape: "surface", zones: 250, hasState: true },
+    { id: "wiz:192.168.1.64", brand: "wiz", name: null, model: "ESP01_SHRGB1C_31", address: "192.168.1.64", shape: "point", zones: 1, hasState: true },
+    { id: "yeelight:192.168.1.65", brand: "yeelight", name: "Bedside", model: "color4", address: "192.168.1.65", shape: "point", zones: 1, hasState: true, trouble: "allowLocalControl" },
+    { id: "ddp:192.168.1.66", brand: "ddp", name: null, model: null, address: "192.168.1.66", shape: "chain", zones: null },
+    { id: "sacn:192.168.1.67", brand: "sacn", name: null, model: null, address: "192.168.1.67", shape: "chain", zones: null },
+    { id: "openrgb:127.0.0.1", brand: "openrgb", name: null, model: null, address: "", shape: "chain", zones: 24, hasState: true, parts: ["ASUS TUF B650", "Corsair Vengeance", "Razer Mamba"] },
+    { id: "usb:COM21", brand: "skydimo", name: "Skydimo", model: null, address: "COM21", shape: "chain", zones: null },
+    { id: "usb:COM22", brand: "awa", name: "HyperSerialPico", model: null, address: "COM22", shape: "chain", zones: null },
+    { id: "nanoleaf_usb:hid", brand: "nanoleaf_usb", name: "Screen Mirror", model: "NL82K1", address: "", shape: "chain", zones: 48, hasState: true },
+    { id: "asus:hid", brand: "asus", name: "AURA LED Controller", model: null, address: "", shape: "chain", zones: null, parts: ["Header 1", "Header 2"] },
+  ],
+  paired: [],
+  opened: [],
+  lights: {},
+};
+
+function withBrands(w: MockWorld): MockWorld {
+  return { ...w, brands: structuredClone(BRANDS) };
+}
+
+/** Four of them in the list: a bar behind the TV, panels, a lamp that is off, and a header of the board. */
+function withBrandLights(w: MockWorld): MockWorld {
+  const light = (id: string, brand: string, rest: object) => ({ id, brand, on: true, ...rest });
+  const rows = [
+    light("bars", "govee", { address: "192.168.1.60", name: "TV", known: { zones: 15, model: "H6168", name: "TV Backlight", shape: "chain", hasState: true } }),
+    light("panels", "nanoleaf", { address: "192.168.1.61", keyRef: "k1", known: { zones: 9, model: "NL42", name: "Shapes 4F2A", shape: "surface", hasState: true } }),
+    light("lamp", "wiz", { address: "192.168.1.64", on: false, known: { zones: 1, model: "ESP01_SHRGB1C_31", shape: "point", hasState: true } }),
+    light("header", "asus", { part: 0, settings: { zones: 60 }, known: { zones: 60, name: "Header 1", shape: "chain" } }),
+  ];
+  const brands = withBrands(w);
+  brands.brands!.lights = {
+    bars: { device: "govee:192.168.1.60", part: null },
+    panels: { device: "nanoleaf:192.168.1.61", part: null },
+    lamp: { device: "wiz:192.168.1.64", part: null },
+    header: { device: "asus:hid", part: 0 },
+  };
+  return { ...brands, shellState: { ...w.shellState, ...{ lights: { took: [], me: "0".repeat(32), rows } } } };
+}
+
 const LIT: MockLightStanding = { state: "lit", reason: null, detail: null };
 const blockedFor = (reason: MockLightStanding["reason"], detail: string | null = null): MockLightStanding => ({
   state: "blocked",
@@ -595,6 +643,18 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     label: "Lights: only a later build's brands",
     summary: "No light this build could light. The way on is to add one.",
     build: () => ({ ...withLaterLights(base()), scenario: "later-lights-alone" }),
+  },
+  "brands-found": {
+    id: "brands-found",
+    label: "Lights: other brands to add",
+    summary: "A strip that is lit. A search finds a light of each kind: one with a button, one that lacks a setting, a board with headers.",
+    build: () => ({ ...withBrands(strips([usbStrip("desk", "COM10", "Desk")])), scenario: "brands-found" }),
+  },
+  "brands-added": {
+    id: "brands-added",
+    label: "Lights: other brands in the list",
+    summary: "A strip, a Govee behind the TV, Nanoleaf panels, a WiZ lamp that is off and a header of the board.",
+    build: () => ({ ...withBrandLights(strips([usbStrip("desk", "COM10", "Desk")])), scenario: "brands-added" }),
   },
   "room-strips": {
     id: "room-strips",

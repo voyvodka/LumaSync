@@ -46,6 +46,7 @@ const COPY: Partial<Record<AddLightStatusCode | ReplaceLightStatusCode | FindLig
   [ADD_LIGHT_STATUS.NOT_SAVED]: "device:strip.add.notSaved",
   [ADD_LIGHT_STATUS.NEEDS_SETTING]: "device:strip.add.needsSetting",
   [ADD_LIGHT_STATUS.HAS_PARTS]: "device:strip.add.hasParts",
+  [ADD_LIGHT_STATUS.SECRET_NOT_SAVED]: "device:strip.add.keyNotSaved",
   [FIND_LIGHT_STATUS.ADDRESS_INVALID]: "device:page.wled.status.invalidIp",
   [FIND_LIGHT_STATUS.NO_ANSWER]: "device:page.wled.status.discoveryTimeout",
   [FIND_LIGHT_STATUS.OTHER_DEVICE]: "device:page.wled.status.protocolMismatch",

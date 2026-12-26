@@ -52,6 +52,7 @@ const EMPTY: Omit<LightRow, "id" | "brand" | "on" | "state" | "reason"> = {
   deviceZones: null,
   afterOff: null,
   firmware: null,
+  device: null,
 };
 
 /** A strip on `COM3`, unless the patch says otherwise. One that is `off` is so by the outputs, not by itself. */
@@ -90,6 +91,7 @@ export function foundUsb(port: string, patch: Partial<FoundLight> = {}): FoundLi
     lightId: null,
     maybeLightId: null,
     part: null,
+    needs: null,
     ...patch,
   };
 }

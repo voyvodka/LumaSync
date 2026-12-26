@@ -91,8 +91,9 @@ mod ipc_tests;
 mod test_wait;
 
 use self::lights::{
-    add_light, blink_light, find_light_at, forget_light, get_lights, replace_light, retry_light,
-    start_light_search, stop_light_search, update_light, LightsState,
+    add_light, blink_light, find_light_at, forget_light, get_light_brands, get_lights, pair_light,
+    replace_light, report_light, retry_light, start_light_search, stop_light_search, stop_pairing,
+    update_light, LightsState,
 };
 use app_light::{get_app_lights, hold_app_lights, list_open_apps};
 use commands::device_connection::{list_serial_ports, run_serial_health_check, SerialPortAccess};
@@ -805,6 +806,10 @@ pub fn run() {
             stop_light_search,
             find_light_at,
             add_light,
+            pair_light,
+            stop_pairing,
+            report_light,
+            get_light_brands,
             replace_light,
             update_light,
             blink_light,
