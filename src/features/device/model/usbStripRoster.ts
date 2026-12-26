@@ -6,7 +6,8 @@ import { newStripPlace } from "@/features/room-map/model/newStripPlace";
 import { mapStoredRooms } from "@/features/room-map/model/storedRooms";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { readTape, saidLeds } from "@/features/strips/model/stripTape";
-import { areBoundAlike, isBound, placementsOf, placementStrip, stripOnPort, type SavedStrip } from "@/features/strips/model/placementStrip";
+import { areBoundAlike, boundAs, isBound, placementsOf, placementStrip, stripOnPort, unbound, type SavedStrip } from "@/features/strips/model/placementStrip";
+import type { LightId } from "@/shared/contracts/lights";
 import type { StripTape } from "@/shared/contracts/strips";
 import { stripsOf } from "@/features/strips/model/stripSelectors";
 
@@ -98,19 +99,34 @@ export async function ensureStripForPort(portName: string, alone = true): Promis
   return roster;
 }
 
-/** The strip on `to` was on `from` until now: its place in this room says so, or the same room. */
+const inEveryRoom = (edit: (room: RoomMapConfig, saved: readonly SavedStrip[]) => RoomMapConfig) =>
+  shellStore.update((current) => {
+    const saved = stripsOf(current);
+    const write = mapStoredRooms(current, (room) => (Array.isArray(room.usbStrips) ? edit(room, saved) : room));
+    return Object.keys(write).length > 0 ? write : null;
+  });
+
+/** It names a strip that is there. */
+const isNamed = ({ lightId }: UsbStripPlacement, saved: readonly SavedStrip[]) => saved.some(({ id }) => id === lightId);
+
+/** The places of strip `id` that was on `from` until now: those that name it, and those on that port that name none. */
+const ownPlaces = (room: RoomMapConfig, id: LightId | undefined, from: string | null, saved: readonly SavedStrip[]) =>
+  room.usbStrips.filter((strip) => (id !== undefined && strip.lightId === id) || (from !== null && strip.portName === from && !isNamed(strip, saved)));
+
+/** The strip on `to` was on `from` until now: its place in this room says so. What else stands on `to` was of a strip
+ *  that is gone, and is only drawn from here on, or it would be read as a second piece of this one. */
 function movedToPort(room: RoomMapConfig, from: string | null, to: string, saved: readonly SavedStrip[]): RoomMapConfig {
-  const strips = room.usbStrips;
-  const light = stripOnPort(saved, to);
-  const names = (strip: UsbStripPlacement) => saved.some(({ id }) => id === strip.lightId);
-  const byPort = (strip: UsbStripPlacement) => from !== null && strip.portName === from && !names(strip);
-  const isNamed = light !== undefined && strips.some(({ lightId }) => lightId === light.id);
-  // A place without a word on whose it is lies there already: it is read as this strip's.
-  if (!isNamed && strips.some((strip) => strip.portName === to && !names(strip))) return room;
-  const own = strips.filter((strip) => (light && strip.lightId === light.id) || byPort(strip));
-  if (own.every((strip) => strip.portName === to && strip.lightId === light?.id)) return room;
-  const binding = { ...(light && { lightId: light.id }), portName: to };
-  return { ...room, usbStrips: strips.map((strip) => (own.includes(strip) ? { ...strip, ...binding } : strip)) };
+  const id = stripOnPort(saved, to)?.id;
+  const own = ownPlaces(room, id, from, saved);
+  // With none to move, a place on `to` is as good as its own.
+  if (own.length === 0) return room;
+  const isLeft = (strip: UsbStripPlacement) => strip.portName === to && !own.includes(strip) && !isNamed(strip, saved);
+  const usbStrips = room.usbStrips.map((strip): UsbStripPlacement => {
+    if (isLeft(strip)) return unbound(strip);
+    if (!own.includes(strip) || (strip.portName === to && strip.lightId === id)) return strip;
+    return boundAs(strip, { lightId: id, portName: to });
+  });
+  return usbStrips.some((strip, i) => strip !== room.usbStrips[i]) ? { ...room, usbStrips } : room;
 }
 
 /**
@@ -118,12 +134,18 @@ function movedToPort(room: RoomMapConfig, from: string | null, to: string, saved
  * build that finds a strip by its port. One that has no place in the open room gets one, as a strip that was added does.
  */
 export async function moveStripToPort(from: string | null, to: string, alone = true): Promise<void> {
-  await shellStore.update((current) => {
-    const saved = stripsOf(current);
-    const write = mapStoredRooms(current, (room) => (Array.isArray(room.usbStrips) ? movedToPort(room, from, to, saved) : room));
-    return Object.keys(write).length > 0 ? write : null;
-  });
+  await inEveryRoom((room, saved) => movedToPort(room, from, to, saved));
   await ensureStripForPort(to, alone);
+}
+
+/** Strip `id` was on `from` and is on no port now: by its id alone its places are found. The port is free, and the next
+ *  strip on it is another. */
+export async function moveStripOffPort(from: string, id: LightId): Promise<void> {
+  await inEveryRoom((room, saved) => {
+    const own = ownPlaces(room, id, from, saved).filter(({ lightId, portName }) => lightId !== id || portName !== undefined);
+    if (own.length === 0) return room;
+    return { ...room, usbStrips: room.usbStrips.map((strip) => (own.includes(strip) ? boundAs(strip, { lightId: id }) : strip)) };
+  });
 }
 
 /** What LED Setup says of a strip, for its place in the room. */

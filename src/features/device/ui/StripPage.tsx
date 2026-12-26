@@ -12,13 +12,13 @@ import {
 } from "@/shared/contracts/device";
 import { LIGHT_STATE, type LightRow } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND, normalizeColorOrder } from "@/shared/contracts/mode";
-import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { StripHardware } from "@/shared/contracts/strips";
 import { isLetGo, lightWhyOf } from "@/features/lights/model/lightState";
 import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { useOptionalLightingState, type LightingControlState } from "@/features/mode/state/lightingControl";
 import { shellStore } from "@/features/persistence/shellStore";
-import { checkSetupOf, serialBaudOf } from "@/features/strips/model/stripSelectors";
+import { placementsOf } from "@/features/strips/model/placementStrip";
+import { checkSetupOf, serialBaudOf, stripsOf } from "@/features/strips/model/stripSelectors";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
 import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
@@ -134,28 +134,30 @@ export function StripPage({
   const [dontAsk, setDontAsk] = useState(false);
   // Whether the room map has a placement of this strip; `null` until the store answers.
   const [placed, setPlaced] = useState<boolean | null>(null);
+  const { id } = light;
   useEffect(() => {
     let cancelled = false;
-    const placedOn = (roomMap: RoomMapConfig | null | undefined) =>
-      roomMap?.usbStrips.some(({ lightId, portName }) => lightId ? lightId === light.id : portName === port) ?? false;
-    shellStore
-      .load()
-      .then((stored) => {
-        if (cancelled) return;
-        setDontAsk(stored.dontWarnFirmwareProfileMismatch === true);
-        setPlaced(placedOn(stored.roomMap));
-      })
-      .catch((error: unknown) => {
-        console.error("[LumaSync] reading the strip's settings failed:", error);
-      });
+    const read = () => {
+      shellStore
+        .load()
+        .then((stored) => {
+          if (cancelled) return;
+          setDontAsk(stored.dontWarnFirmwareProfileMismatch === true);
+          setPlaced(placementsOf({ id }, stored.roomMap?.usbStrips ?? [], stripsOf(stored)).length > 0);
+        })
+        .catch((error: unknown) => {
+          console.error("[LumaSync] reading the strip's settings failed:", error);
+        });
+    };
+    read();
     const stop = shellStore.onSaved((saved) => {
-      if ("roomMap" in saved) setPlaced(placedOn(saved.roomMap));
+      if ("roomMap" in saved || "ledStrips" in saved) read();
     });
     return () => {
       cancelled = true;
       stop();
     };
-  }, [port, light.id]);
+  }, [id]);
 
   // The row says what comes of the try. One that was let go of while it is on is connected by its switch.
   const retry = () => {

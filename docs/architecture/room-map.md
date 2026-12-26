@@ -1455,6 +1455,13 @@ written into the room before the strip was found again.
 - *The port is written beside the id for every strip on a cable.* An older build knows nothing else, and one that
   opens the file after a strip has changed its socket finds it. So `moveStripToPort` writes the new port into every room
   and copy (`mapStoredRooms`), and not only into the open one.
+- *What else stands on the port a strip moves to* was of a strip that is gone. Where the room has a place for the one
+  that moves, the other is only drawn from then on; it would be read as a second piece. Where it has none, the place
+  that is there becomes its.
+- *A strip that goes to the network* leaves its port in every room and keeps its places by the id (`moveStripOffPort`).
+- *A build that knows the port alone can pair a place with another strip*, up to 1.5.5-rc.6: it writes the port and
+  leaves the id as it was. Here such a place is still the old strip's, since the id counts. Nothing tells the two
+  cases apart, a socket that changed and a strip that did.
 - *Bound or only drawn* is `isBound`, either of the two. A strip that is only drawn is adopted by the first light that
   is added, goes with a template, and is what a copy of a strip is (`unbound`).
 - *Several places of one light are pieces of it*, whether they say so by the id or by the port, and none of them is

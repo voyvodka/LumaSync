@@ -13,6 +13,7 @@ import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/
 import {
   ensureStripForPort,
   FALLBACK_STRIP_LED_COUNT,
+  moveStripOffPort,
   moveStripToPort,
   stripLedCount,
   syncStripCopy,
@@ -209,10 +210,51 @@ describe("moveStripToPort", () => {
     }
   });
 
-  it("writes nothing when a strip in the room has the new port already", async () => {
-    stateRef.current = { roomMap: roomMap([strip({ stripId: "a", portName: PORT }), strip({ stripId: "b", portName: "COM9" })]) };
+  // Everybody who updates has rooms that say the port alone.
+  it.each([undefined, "forgotten"])("moves onto a port that a strip which is gone left behind in a room (%s)", async (lightId) => {
+    const [own, dead] = [strip({ stripId: "a", portName: PORT }), strip({ stripId: "b", portName: "COM9", lightId })];
+    const room = roomMap([own, dead]);
+    stateRef.current = {
+      ledStrips: [{ id: "desk", enabled: true, transport: { kind: "serial", portName: "COM9" }, hardware: {} } as LedStrip],
+      roomMap: room,
+      roomLayouts: { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: room }, { id: "c", config: roomMap([dead]) }] },
+    };
     await moveStripToPort(PORT, "COM9");
-    expect(saveMock).not.toHaveBeenCalled();
+    const moved = [{ ...own, lightId: "desk", portName: "COM9" }, strip({ stripId: "b" })];
+    expect(stateRef.current.roomMap!.usbStrips).toEqual(moved);
+    const [, kept, without] = stateRef.current.roomLayouts!.rooms;
+    expect(kept!.config!.usbStrips).toEqual(moved);
+    // It has no place there, and the one on its port is as good as its own.
+    expect(without!.config!.usbStrips).toEqual([dead]);
+    expect(saveMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes no place from a strip that is there", async () => {
+    const other = strip({ stripId: "b", lightId: "shelf", portName: "COM9" });
+    stateRef.current = {
+      ledStrips: [["desk", "COM9"], ["shelf", "COM4"]].map(([id, portName]) => ({ id, enabled: true, transport: { kind: "serial", portName }, hardware: {} }) as LedStrip),
+      roomMap: roomMap([strip({ stripId: "a", portName: PORT }), other]),
+    };
+    await moveStripToPort(PORT, "COM9");
+    expect(stateRef.current.roomMap!.usbStrips).toEqual([strip({ stripId: "a", lightId: "desk", portName: "COM9" }), other]);
+  });
+});
+
+describe("moveStripOffPort", () => {
+  it("keeps the strip's places by its id in every room, and leaves the port to the next one", async () => {
+    const shelf = { id: "shelf", enabled: true, transport: { kind: "serial", portName: "COM4" }, hardware: {} } as LedStrip;
+    const others = strip({ stripId: "c", lightId: "shelf", portName: PORT });
+    stateRef.current = {
+      ledStrips: [{ id: "desk", enabled: true, transport: null, hardware: {} } as LedStrip, shelf],
+      roomMap: roomMap([strip({ portName: PORT }), others]),
+      roomLayouts: { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: roomMap([strip({ lightId: "desk", portName: "COM1" })]) }] },
+    };
+    saveMock.mockClear();
+    await moveStripOffPort(PORT, "desk");
+    expect(stateRef.current.roomMap!.usbStrips).toEqual([strip({ lightId: "desk" }), others]);
+    expect(stateRef.current.roomLayouts!.rooms[1]!.config!.usbStrips).toEqual([strip({ lightId: "desk" })]);
+    await moveStripOffPort(PORT, "desk");
+    expect(saveMock).toHaveBeenCalledTimes(1);
   });
 });
 

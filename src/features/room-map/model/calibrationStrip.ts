@@ -6,21 +6,23 @@ import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
 export interface CalibratedStrip {
   port: string | null;
   id?: LightId;
+  /** `false`: a drawing of no strip is not its, since that is the first strip's. */
+  primary?: boolean;
 }
 
 /**
- * The placement LED Setup's saved layout describes: that of the strip, else the only one there is, unless that is
- * another strip's. `null` when it is ambiguous.
+ * The placement LED Setup's saved layout describes: that of the strip, else for the first strip the only one there is,
+ * unless that is another strip's. `null` when it is ambiguous.
  */
 export function stripForCalibration(
   placements: readonly UsbStripPlacement[],
-  { port, id }: CalibratedStrip,
+  { port, id, primary = true }: CalibratedStrip,
   saved: readonly SavedStrip[],
 ): UsbStripPlacement | null {
   const strip = saved.find((each) => each.id === id) ?? stripOnPort(saved, port);
   const [own] = strip ? placementsOf(strip, placements, saved) : placements.filter(({ portName }) => port !== null && portName === port);
   if (own) return own;
   const [only] = placements;
-  return only && placements.length === 1 && !(strip && placementStrip(only, saved)) ? only : null;
+  return only && primary && placements.length === 1 && !(strip && placementStrip(only, saved)) ? only : null;
 }
 
