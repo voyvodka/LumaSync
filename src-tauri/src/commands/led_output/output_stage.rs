@@ -135,6 +135,16 @@ impl OutputStage {
         self.rounded.bytes()
     }
 
+    /// The bytes of light that is worked out already, each to its nearest: `render_drawn` past its correction.
+    pub(crate) fn render_lights(&mut self, lights: &[[f32; 3]], brightness: f32) -> &[[u8; 4]] {
+        let white = self.white();
+        let lights = lights
+            .iter()
+            .map(|&light| scale_brightness(light, brightness));
+        self.rounded.draw(lights, white);
+        self.rounded.bytes()
+    }
+
     /// The light its white LED makes at full.
     fn white(&self) -> Option<[f32; 3]> {
         self.white_led

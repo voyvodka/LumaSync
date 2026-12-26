@@ -9,7 +9,7 @@ import { refitRetapedStrip } from "../../../model/stripFit";
 import { withStripTapes } from "../../../model/stripTapes";
 import { stickStripToWall } from "../../../model/stripWall";
 import type { UsbStripConnectionStatus } from "../../../state/useUsbStripStatus";
-import { cardActions, field, lightNow, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
+import { cardActions, field, lightNow, NAMES, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -107,6 +107,13 @@ describe("UsbStripCard — a strip that is a saved one, away from the screen", (
     expect(fields()).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: /usbLedSetup/ }));
     expect(actions.onOpenLedSetup).toHaveBeenCalledWith("own");
+  });
+
+  it("goes by its light's name, with its LEDs and length under it", () => {
+    const one = { ...placed };
+    renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one] }, savedStrips: [saved], stripStatus: () => lightNow("connected", "COM3"), names: { ...NAMES, lightOf: () => "Shelf" } });
+    expect(screen.getByTestId("dock-card-name").textContent).toBe("Shelf");
+    expect(screen.getByTitle(/usbLedsLength|COM3/).textContent).toContain('roomMap:inspector.usbLedsLength {"count":104,"metres":"1.73"}');
   });
 
   it("keeps both fields for one that is drawn, one whose port no saved strip has, and two on one port", () => {

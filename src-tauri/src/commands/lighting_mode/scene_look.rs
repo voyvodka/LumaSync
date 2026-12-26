@@ -14,13 +14,14 @@ fn near(a: f32, b: f32) -> bool {
 
 fn solid_alike(scene: &SolidColorPayload, running: &SolidColorPayload) -> bool {
     // White is its temperature: the r/g/b beside it are only what is derived from it.
-    match scene.kelvin {
+    let is_same_colour = match scene.kelvin {
         Some(kelvin) => running.kelvin == Some(kelvin),
         None => {
             running.kelvin.is_none()
                 && (scene.r, scene.g, scene.b) == (running.r, running.g, running.b)
         }
-    }
+    };
+    is_same_colour && scene.is_painted_like(running)
 }
 
 fn ambilight_alike(

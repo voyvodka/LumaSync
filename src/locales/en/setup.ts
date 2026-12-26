@@ -109,6 +109,7 @@ export default {
     number: "A number from 1 up.",
     dark: "The light stayed dark",
     check: "Are the address and the count right?",
+    checkCount: "Is the count right?",
   },
   seen: {
     question: "Did it light up?",

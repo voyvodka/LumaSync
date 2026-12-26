@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useLightAdding } from "@/features/device/state/useLightAdding";
@@ -22,6 +22,8 @@ const api = vi.hoisted(() => ({
   getLightBrands: vi.fn<typeof lightsApi.getLightBrands>(),
   openFirewallSettings: vi.fn<typeof lightsApi.openFirewallSettings>(),
   pairLight: vi.fn<typeof lightsApi.pairLight>(),
+  replaceLight: vi.fn<typeof lightsApi.replaceLight>(),
+  updateLight: vi.fn<typeof lightsApi.updateLight>(),
   startLightSearch: vi.fn<typeof lightsApi.startLightSearch>(),
   stopLightSearch: vi.fn<typeof lightsApi.stopLightSearch>(),
   stopPairing: vi.fn<typeof lightsApi.stopPairing>(),
@@ -130,6 +132,18 @@ describe("a brand that is not in the list", () => {
     expect(step()).toBe("list");
   });
 
+  it("is lit by itself only under the eyes of whoever waits for it", async () => {
+    const view = await open();
+    await openBrand("govee");
+    found(GOVEE);
+    view.rerender(<Page isActive={false} />);
+    await wait(5_000);
+    expect(api.addLight).not.toHaveBeenCalled();
+    view.rerender(<Page />);
+    await wait(2_000);
+    expect(api.addLight).toHaveBeenCalledOnce();
+  });
+
   it("leaves the choice to the user where two came at once", async () => {
     await open();
     await openBrand("govee");
@@ -159,6 +173,16 @@ describe("a brand that is not in the list", () => {
     await click("brand-skydimo");
     expect(api.addLight).toHaveBeenLastCalledWith("usb:COM9", undefined, { brand: "skydimo" });
     expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it("goes back to the row, which says why, where the kit that was picked did not open", async () => {
+    await open(KIT);
+    api.addLight.mockResolvedValueOnce({ ...says("LIGHT_NEEDS_SETTING", "brand"), lightId: null, reason: null });
+    api.addLight.mockResolvedValueOnce({ ...says("LIGHT_NOT_OPENED"), lightId: null, reason: "portInUse" });
+    await pressRow("usb:COM9");
+    await click("brand-skydimo");
+    expect(step()).toBe("list");
+    expect(screen.getByTestId("found-row")).toHaveTextContent("lights:state.openFailed");
   });
 });
 
@@ -207,6 +231,35 @@ describe("a light with a button", () => {
     expect(api.addLight).toHaveBeenCalledExactlyOnceWith("nanoleaf:1");
     expect(onDone).toHaveBeenCalledExactlyOnceWith("new", false);
     expect(api.stopPairing).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the list where the button was held and the light wants it again", async () => {
+    await open(PANELS);
+    await pressRow("nanoleaf:1");
+    api.addLight.mockResolvedValueOnce({ ...says("LIGHT_NOT_OPENED"), lightId: null, reason: "needsPairing" });
+    await press("LIGHT_PAIRED");
+    expect(step()).toBe("list");
+  });
+
+  it("goes back to the list where another light is being added as its button is held", async () => {
+    // What `useLightAdding` answers a second press with.
+    const adding = { busy: null, problems: {}, add: async () => null, move: async () => null, addAt: async () => null, done: () => {}, forgetProblem: () => {}, stayHere: () => {} };
+    there = { found: [], lights: [] };
+    found(PANELS);
+    render(<Page adding={adding} />);
+    await act(async () => {});
+    await pressRow("nanoleaf:1");
+    await press("LIGHT_PAIRED");
+    expect(step()).toBe("list");
+  });
+
+  it("is waited for only while its page is looked at", async () => {
+    const view = await open(PANELS);
+    await pressRow("nanoleaf:1");
+    view.rerender(<Page isActive={false} />);
+    expect(api.stopPairing).toHaveBeenCalledOnce();
+    view.rerender(<Page />);
+    expect(api.pairLight).toHaveBeenCalledTimes(2);
   });
 
   it("tries again after the minute, says where it has no button, and is let go of with the page", async () => {
@@ -265,6 +318,82 @@ describe("a light that never answers", () => {
     await click("seen-yes");
     expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
     expect(api.forgetLight).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a kit that never answers", () => {
+  const BARE = foundUsb("COM9", { foundId: "usb:COM9", brands: ["skydimo"], needs: "zones" });
+  const dark = async () => {
+    api.addLight.mockImplementation(async () => {
+      there = { ...there, lights: [brandRow("ready", { id: "new", brand: "skydimo", on: true, device: device(false) })] };
+      return { ...says("LIGHT_ADDED"), lightId: "new", reason: null };
+    });
+    await open(BARE);
+    await pressRow("usb:COM9");
+    fireEvent.change(screen.getByTestId("details-zones"), { target: { value: "48" } });
+    await click("details-submit");
+  };
+
+  it("keeps its count through a No, and asks for that alone", async () => {
+    await dark();
+    await click("seen-no");
+    expect(screen.getByTestId("details-zones")).toHaveValue("48");
+    expect(screen.queryByTestId("details-address")).toBeNull();
+    expect(screen.getByTestId("step")).toHaveTextContent("setup:details.checkCount");
+    await wait(1_000);
+    await click("details-submit");
+    expect(api.addLight).toHaveBeenLastCalledWith("usb:COM9", undefined, { brand: "skydimo", settings: { zones: 48 } });
+  });
+
+  it("says so where a No could not be saved, and asks on", async () => {
+    await dark();
+    api.forgetLight.mockResolvedValueOnce(says("LIGHT_NOT_SAVED"));
+    await click("seen-no");
+    expect(step()).toBe("seen");
+    expect(screen.getByTestId("step")).toHaveTextContent("device:strip.forgetLightFailed");
+    await click("seen-no");
+    expect(step()).toBe("details");
+  });
+});
+
+describe("another device for a light", () => {
+  const OLD = brandRow("unreachable", { id: "kit", brand: "skydimo", on: true, address: "COM3", device: device(true) });
+  const NEW = foundUsb("COM9", { foundId: "usb:COM9", brands: ["skydimo"], needs: "zones" });
+  const change = async (light: LightRow, ...lights: FoundLight[]) => {
+    there = { found: [], lights: [light] };
+    found(...lights);
+    render(<Page into={light.id} />);
+    await act(async () => {});
+  };
+
+  it("is given without asking for a count, which Rust takes from the light", async () => {
+    api.replaceLight.mockImplementation(async () => ({ ...says("LIGHT_REPLACED"), lightId: "kit", reason: null }));
+    await change(OLD, NEW);
+    await pressRow("usb:COM9");
+    expect(api.replaceLight).toHaveBeenCalledExactlyOnceWith("kit", "usb:COM9");
+    expect(step()).toBe("list");
+  });
+
+  it("asks where the light has none either, and saves that before the next try", async () => {
+    api.replaceLight.mockResolvedValueOnce({ ...says("LIGHT_NEEDS_SETTING", "zones"), lightId: null, reason: null });
+    api.replaceLight.mockImplementation(async () => ({ ...says("LIGHT_REPLACED"), lightId: "kit", reason: null }));
+    api.updateLight.mockImplementation(async () => says("LIGHT_UPDATED"));
+    await change(OLD, NEW);
+    await pressRow("usb:COM9");
+    fireEvent.change(screen.getByTestId("details-zones"), { target: { value: "48" } });
+    await wait(1_000);
+    await click("details-submit");
+    expect(api.updateLight).toHaveBeenCalledExactlyOnceWith("kit", { settings: { zones: 48 } });
+    expect(api.replaceLight).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers no brand that could not take its place, and no address to a light that has none", async () => {
+    await change({ ...OLD, brand: "govee" });
+    await click("not-in-list");
+    expect(step()).toBe("notInList");
+    cleanup();
+    await change(OLD);
+    expect(screen.queryByTestId("not-in-list")).toBeNull();
   });
 });
 

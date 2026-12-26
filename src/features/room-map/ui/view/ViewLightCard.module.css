@@ -1,6 +1,4 @@
 @layer components {
-  /* On the values' line, as the buttons at the other end are. */
-  .back { flex-shrink: 0; padding-top: 16px; }
   /* No values between the two, so the name and the state take the card's whole width. */
   .who { display: flex; flex: 1 1 0; min-width: 0; }
   .who > div { flex: 1 1 0; }

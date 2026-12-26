@@ -82,7 +82,7 @@ export function LightDetails({ brand, lacks, typed: first, isDark, isBusy, onSub
         picture={lacks ? "count" : "chip"}
         look={isFailed && !busy ? "over" : "waits"}
         says={says ?? t(isDark ? "setup:details.dark" : lacks ? "setup:details.count" : "setup:details.address")}
-        why={says === null && isDark ? t("setup:details.check") : null}
+        why={says === null && isDark ? t(lacks ? "setup:details.checkCount" : "setup:details.check") : null}
       >
         {hasFirmware ? (
           <span className={styles.wholeLine}>

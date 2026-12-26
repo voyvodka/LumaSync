@@ -39,35 +39,36 @@ describe("useHueLampFamilies", () => {
 
   it("reads the shapes once when the room opens, and serves a second mount from the cache", async () => {
     const first = renderHook(() => useHueLampFamilies(channels));
-    await waitFor(() => expect(first.result.current.get(0)).toBe("playBar"));
-    expect(first.result.current.get(1)).toBe("bulb");
+    await waitFor(() => expect(first.result.current.families.get(0)).toBe("playBar"));
+    expect(first.result.current.families.get(1)).toBe("bulb");
+    expect([...first.result.current.names]).toEqual([[0, "Play"], [1, "Bulb"]]);
     expect(api.names).toHaveBeenCalledTimes(1);
     expect(api.names).toHaveBeenCalledWith("192.168.1.20", "", ["bulb", "play"]);
 
     const second = renderHook(() => useHueLampFamilies(channels));
-    await waitFor(() => expect(second.result.current.get(0)).toBe("playBar"));
+    await waitFor(() => expect(second.result.current.families.get(0)).toBe("playBar"));
     expect(api.names).toHaveBeenCalledTimes(1);
   });
 
   // Opened again, the room was built with every lamp a bulb, and once more as the shapes were in.
   it("starts from the shapes it read last, before the lights are known and after, and hands on the same ones", async () => {
     const first = renderHook(() => useHueLampFamilies(channels));
-    await waitFor(() => expect(first.result.current.get(0)).toBe("playBar"));
-    const shapes = first.result.current;
+    await waitFor(() => expect(first.result.current.families.get(0)).toBe("playBar"));
+    const shapes = first.result.current.families;
     first.unmount();
     const seen = new Set<unknown>();
     const { rerender, result } = renderHook(({ of }) => {
-      const families = useHueLampFamilies(of);
-      seen.add(families);
-      return families;
+      const lamps = useHueLampFamilies(of);
+      seen.add(lamps.families);
+      return lamps;
     }, { initialProps: { of: [] as typeof channels } });
     rerender({ of: structuredClone(channels) });
-    await waitFor(() => expect(result.current.get(0)).toBe("playBar"));
+    await waitFor(() => expect(result.current.families.get(0)).toBe("playBar"));
     expect([...seen]).toEqual([shapes]);
     expect(seen.has(shapes)).toBe(true);
     await act(async () => rerender({ of: channels.map((channel) => ({ ...channel, lightIds: [`other-${channel.index}`] })) }));
     expect(seen.size).toBeGreaterThan(1);
-    expect(result.current.get(0)).toBe("bulb");
+    expect(result.current.families.get(0)).toBe("bulb");
   });
 
   it("takes a light of an unknown kind that has several channels for a strip", async () => {
@@ -75,7 +76,7 @@ describe("useHueLampFamilies", () => {
     const zone = (index: number, id: string) => ({ ...channels[0]!, index, channelId: index, lightIds: [id] });
     const area = [zone(0, "new"), zone(1, "new"), zone(2, "new"), zone(3, "bulb")];
     const { result } = renderHook(() => useHueLampFamilies(area));
-    await waitFor(() => expect(result.current.size).toBe(4));
-    expect([...result.current.values()]).toEqual(["lightstrip", "lightstrip", "lightstrip", "bulb"]);
+    await waitFor(() => expect(result.current.families.size).toBe(4));
+    expect([...result.current.families.values()]).toEqual(["lightstrip", "lightstrip", "lightstrip", "bulb"]);
   });
 });

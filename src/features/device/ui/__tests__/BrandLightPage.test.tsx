@@ -100,8 +100,14 @@ describe("in trouble", () => {
     expect(screen.getByTestId("step")).toHaveTextContent("setup:wish.inGovee");
     await click("permit-try");
     expect(api.retryLight).toHaveBeenCalledExactlyOnceWith("bars");
+    // The try itself says nothing yet, and one that failed leaves the page where it is.
+    for (const way of ["connecting", "needsPermission", "connecting"] as const) {
+      view.rerender(page(row(way)));
+      expect(screen.getByTestId("step")).toBeInTheDocument();
+    }
     view.rerender(page(row("ready")));
     expect(screen.getByTestId("brand-light-page")).toBeInTheDocument();
+    expect(screen.getByRole("heading")).toHaveFocus();
   });
 
   it("is connected anew by its button, by its id", async () => {
@@ -154,6 +160,9 @@ it("leads to Windows' page while the firewall keeps it out, and is itself again 
   api.openFirewallSettings.mockImplementation(async () => says("FIREWALL_SETTINGS_OPENED"));
   await click("permit-open");
   expect(api.openFirewallSettings).toHaveBeenCalledOnce();
+  // Nothing is said of a light that is asked, and the step is still the firewall's.
+  view.rerender(page(row("connecting")));
+  expect(screen.getByTestId("step")).toHaveTextContent("setup:wish.firewall");
   view.rerender(page(row("lit")));
   expect(screen.getByTestId("brand-light-page")).toBeInTheDocument();
 });
@@ -186,5 +195,6 @@ it("shows the very text of a report, for what the user sees last", async () => {
   expect(screen.getByTestId("light-report-text")).toHaveTextContent("Seen: late");
   expect(new URL(screen.getByTestId("light-report-open").getAttribute("href")!).searchParams.get("body")).toContain("Seen: late");
   await click("brand-light-back");
+  expect(screen.getByRole("heading")).toHaveFocus();
   expect(within(screen.getByTestId("brand-light-page")).getByRole("heading")).toHaveTextContent("Masa");
 });

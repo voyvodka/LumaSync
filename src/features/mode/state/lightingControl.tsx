@@ -125,3 +125,8 @@ export function useLightingControlReader(): () => LightingControlState {
 export function useLightingActions(): LightingControlActions {
   return useLightingControl().actions;
 }
+
+/** For a leaf that also renders outside the provider; `null` there. */
+export function useOptionalLightingActions(): LightingControlActions | null {
+  return useContext(LightingControlContext)?.actions ?? null;
+}

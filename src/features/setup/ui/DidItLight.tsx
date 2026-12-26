@@ -9,10 +9,19 @@ import type { StepPicture } from "../model/brandCatalogue";
 import { SearchDots } from "./SearchDots";
 import { StepPage } from "./StepPage";
 
-/** A light that never answers is shown to the user, who is the only one to see it. Asked once. */
-export function DidItLight({ id, picture, onAnswer }: { id: LightId; picture: StepPicture; onAnswer: (lit: boolean) => void }) {
+/** A light that never answers is shown to the user, who is the only one to see it. Asked once. `onAnswer` comes back
+ *  with a line when the answer could not be kept. */
+export function DidItLight({ id, picture, onAnswer }: { id: LightId; picture: StepPicture; onAnswer: (lit: boolean) => Promise<string | null> }) {
   const { t } = useTranslation();
   const [isShowing, setIsShowing] = useState(true);
+  const [isAnswering, setIsAnswering] = useState(false);
+  const [says, setSays] = useState<string | null>(null);
+  const answer = async (isLit: boolean) => {
+    if (isAnswering) return;
+    setIsAnswering(true);
+    setSays(await onAnswer(isLit));
+    setIsAnswering(false);
+  };
   const yes = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     let isLeft = false;
@@ -33,16 +42,16 @@ export function DidItLight({ id, picture, onAnswer }: { id: LightId; picture: St
       picture={picture}
       look="waits"
       says={t(isShowing ? "device:strip.action.flashing" : "setup:seen.question")}
-      why={isShowing ? null : t("setup:seen.why")}
+      why={isShowing ? null : (says ?? t("setup:seen.why"))}
     >
       {isShowing ? (
         <SearchDots isMoving />
       ) : (
         <>
-          <RowButton onClick={() => onAnswer(false)} data-testid="seen-no">
+          <RowButton aria-disabled={isAnswering || undefined} onClick={() => void answer(false)} data-testid="seen-no">
             {t("setup:seen.no")}
           </RowButton>
-          <RowButton ref={yes} primary onClick={() => onAnswer(true)} data-testid="seen-yes">
+          <RowButton ref={yes} primary aria-disabled={isAnswering || undefined} onClick={() => void answer(true)} data-testid="seen-yes">
             {t("setup:same.yes")}
           </RowButton>
         </>

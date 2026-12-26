@@ -126,6 +126,9 @@ const lights: AddedCatalogue<typeof enLights> = {
     colour: "Farbe",
     white: "Weiß",
     temperature: "Farbtemperatur",
+    ownColours_one: "{{count}} Licht in eigener Farbe",
+    ownColours_other: "{{count}} Lichter in eigenen Farben",
+    previousColours: "Vorherige Farben",
     kelvinValue: "{{kelvin}} K",
   },
   effect: {
@@ -269,7 +272,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     unheard: "Es ist da, aber seine Antworten kommen nicht an. Vielleicht hält eine andere App oder eine Firewall sie zurück.",
     pressButton: "Drücke die Taste am Licht und versuche es dann erneut.",
     allowLocalControl: "Erlaube in der App des Herstellers die lokale Steuerung und versuche es dann erneut.",
-    allowInFirewall: "Die Windows-Firewall hält seine Antworten zurück. Sobald LumaSync zugelassen ist, kommt das Licht von selbst.",
+    allowInFirewall: "Die Windows-Firewall blockiert seine Antworten.",
     updateFirmware: "Aktualisiere das Licht in der App des Herstellers.",
     powerCycle: "Zieh den Netzstecker, warte ein paar Sekunden und steck ihn wieder ein.",
     setUniverse: "Es nimmt dieses Universum nicht an. Stell ein anderes ein.",

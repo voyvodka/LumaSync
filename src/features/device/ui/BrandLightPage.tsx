@@ -48,7 +48,13 @@ export interface BrandLightPageProps {
 }
 
 /** What the page has given way to. */
-type Aside = "pair" | "permit" | "report" | null;
+type Aside = "pair" | "permit" | "firewall" | "report" | null;
+
+/** Which step lets us in to a light that is locked: its maker's app, or Windows' firewall. */
+function permitOf({ reason }: Pick<LightRow, "reason">): "permit" | "firewall" | null {
+  if (reason === LIGHT_REASON.ALLOW_IN_FIREWALL) return "firewall";
+  return reason === LIGHT_REASON.ALLOW_LOCAL_CONTROL ? "permit" : null;
+}
 
 /**
  * The page of a light of another brand: how it is, where it stands and what an Off does to it. What only its brand has
@@ -59,15 +65,19 @@ export function BrandLightPage({ isActive, light, name, adding, onSwitch, onShow
   const headingId = useId();
   const [aside, setAside] = useState<Aside>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  // The button that was pressed went with what the page showed before, and focus with it.
+  const seenAside = useRef(aside);
   useEffect(() => {
-    if (aside !== null) headingRef.current?.focus();
+    if (seenAside.current === aside) return;
+    seenAside.current = aside;
+    headingRef.current?.focus();
   }, [aside]);
   const back = () => setAside(null);
 
   // It let us in: the row says so before the page does.
-  const isShutOut = light.reason === LIGHT_REASON.ALLOW_IN_FIREWALL;
-  const isLocked = isShutOut || light.reason === LIGHT_REASON.ALLOW_LOCAL_CONTROL;
-  if (aside === "permit" && !isLocked) setAside(null);
+  const isAskedAgain = light.state === LIGHT_STATE.OPENING;
+  const locked = permitOf(light);
+  if ((aside === "permit" || aside === "firewall") && !isAskedAgain && aside !== locked) setAside(locked);
 
   if (aside !== null) {
     return (
@@ -81,7 +91,10 @@ export function BrandLightPage({ isActive, light, name, adding, onSwitch, onShow
         {/* Waited for only while it is looked at. */}
         {aside === "pair" && isActive ? <PairLight of={{ id: light.id }} onPaired={back} /> : null}
         {aside === "permit" ? (
-          <PermitLight wish={isShutOut ? FIREWALL_WISH : permitWishOf(light.brand)} onOpen={isShutOut ? showFirewallSettings : undefined} isBusy={light.state === LIGHT_STATE.OPENING} onTry={() => void retry(light.id)} />
+          <PermitLight wish={permitWishOf(light.brand)} isBusy={isAskedAgain} onTry={() => void retry(light.id)} />
+        ) : null}
+        {aside === "firewall" ? (
+          <PermitLight wish={FIREWALL_WISH} isBusy={isAskedAgain} onOpen={showFirewallSettings} onTry={() => void retry(light.id)} />
         ) : null}
         {aside === "report" ? <ReportLight light={light.id} brand={infoOf(light.brand).label} /> : null}
       </section>
@@ -89,7 +102,7 @@ export function BrandLightPage({ isActive, light, name, adding, onSwitch, onShow
   }
   return (
     <section className={pageStyles.page} hidden={!isActive} aria-labelledby={headingId} data-testid="brand-light-page">
-      <StripName stripId={light.id} name={name} renamed={light.name !== null} headingId={headingId} />
+      <StripName stripId={light.id} name={name} renamed={light.name !== null} headingId={headingId} headingRef={headingRef} />
       <div className={pageStyles.rows}>
         <DeviceRow light={light} name={name} onSwitch={onSwitch} onAside={setAside} onChangeDevice={onChangeDevice} />
         <PlaceRow light={light} onShow={onShowPlace} />
@@ -135,7 +148,7 @@ function DeviceRow({
     retry: act(t("device:strip.action.retry"), () => void again()),
     take: act(t("device:light.take"), () => void again()),
     pair: act(t("setup:connect"), () => onAside("pair")),
-    permit: act(t("device:light.showHow"), () => onAside("permit")),
+    permit: act(t("device:light.showHow"), () => onAside(permitOf(light))),
   };
   const hint = [t("device:light.switchHint"), info.signsOut ? t("device:light.signsOut", { brand: info.label }) : null, light.address];
   return (

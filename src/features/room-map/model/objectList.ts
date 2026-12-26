@@ -12,8 +12,8 @@ import {
   usbStripObjectId,
   type RoomObjectKind,
 } from "./objectId";
-import { hueChannelName } from "./hueChannelLabel";
 import { cubesOf } from "./hueLamps";
+import type { LightNames } from "./lightNames";
 import { numberedNames } from "./numberedNames";
 import { screenName } from "./screenName";
 import { wallItemNames, wallItemObjectId, wallItems } from "./wallItems";
@@ -34,6 +34,7 @@ export function pieceNames(config: RoomMapConfig, t: TFunction): Map<string, str
 
 export function buildObjectList(
   config: RoomMapConfig,
+  names: LightNames,
   t: TFunction,
 ): ObjectRowEntry[] {
   const rows: ObjectRowEntry[] = [];
@@ -66,7 +67,7 @@ export function buildObjectList(
     rows.push({
       id: usbStripObjectId(s.stripId),
       type: "usb",
-      label: t("roomMap:objectPanel.ledLabel", { count: String(s.ledCount) }),
+      label: names.strip(s),
       locked: s.locked,
     });
   }
@@ -85,7 +86,7 @@ export function buildObjectList(
     rows.push({
       id: hueChannelObjectId(ch.channelIndex),
       type: "hue",
-      label: hueChannelName(ch, t),
+      label: names.lamp(ch),
       locked: ch.locked ?? undefined,
       zoneId: cubesOf(ch)[0],
     });

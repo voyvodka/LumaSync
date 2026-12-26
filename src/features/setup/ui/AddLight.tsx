@@ -16,6 +16,7 @@ import { sameRows, useFoundLights, useLightRows } from "@/features/lights/state/
 import type { UsbBoard } from "@/shared/contracts/device";
 import { HUE_CREDENTIAL_STATUS, HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
 import { LIGHT_BRAND, type LightId, type LightRow } from "@/shared/contracts/lights";
+import { useWindowVisible } from "@/features/shell/windowVisibility";
 import { cx } from "@/shared/lib/cx";
 import { useLateFlag } from "@/shared/lib/useHeldFlag";
 import { useStableCallback } from "@/shared/lib/useStableCallback";
@@ -121,7 +122,11 @@ export function AddLight({
   const isAdding = into === undefined;
   const receiver = isAdding ? undefined : lights.find(({ id }) => id === into);
   const brands = useLightBrands(isActive && isAdding);
-  const tiles = tilesFor(brands, t);
+  // Another device for a light is one of its own kind.
+  const tiles = isAdding ? tilesFor(brands, t) : [];
+  const hasAddress = receiver === undefined || receiver.brand === null || isStripRow(receiver) || takesAddress(receiver.brand);
+  // What comes by itself is lit only under the eyes of whoever waits for it.
+  const isSeen = useWindowVisible() && isActive;
 
   const steps = useBrandSteps({
     into,
@@ -198,7 +203,7 @@ export function AddLight({
   const take = (row: FoundRow, said?: Said) => {
     if (row.kind === "bridge" && holdsKeyOf(hue, row.bridge)) openRooms(true);
     else if (row.kind === "bridge") openBridge(row.bridge);
-    else if (row.found.needs !== null) steps.askFor(row.found.needs, row.key, said);
+    else if (row.found.needs !== null && (isAdding || row.found.needs !== "zones")) steps.askFor(row.found.needs, row.key, said);
     else void steps.lightIt(row.key, said);
   };
 
@@ -427,7 +432,7 @@ export function AddLight({
       <WaitForBrand
         key={tile}
         tile={tile}
-        came={came?.key ?? null}
+        came={isSeen ? (came?.key ?? null) : null}
         isAsked={ofTile.length > 1}
         onCame={() => came && take(came, said)}
         onAddress={
@@ -444,7 +449,12 @@ export function AddLight({
     );
   } else if (step.at === "pair") {
     const { foundId, said } = step;
-    body = <PairLight of={{ foundId }} onPaired={() => void steps.lightIt(foundId, said).then((outcome) => outcome?.kind === "problem" && setStep(LIST))} />;
+    const light = async () => {
+      const outcome = await steps.lightIt(foundId, said);
+      // Its button was held and that led nowhere: "Connected" would stand there with nothing to press.
+      if (outcome === null || outcome.kind === "problem" || (outcome.kind === "needs" && outcome.what === "pairing")) setStep(LIST);
+    };
+    body = isActive ? <PairLight of={{ foundId }} onPaired={() => void light()} /> : null;
   } else if (step.at === "permit") {
     const { foundId, brand, isFirewall, said } = step;
     body = (
@@ -473,7 +483,9 @@ export function AddLight({
     body = <LightParts parts={parts} isBusy={adding.busy !== null} problemOf={problemOf} onLight={(chosen) => void steps.lightParts(chosen)} />;
   } else if (step.at === "seen") {
     const seen = step;
-    body = <DidItLight id={seen.id} picture={seen.typed === null ? "cable" : "chip"} onAnswer={(isLit) => void steps.answerSeen(seen, isLit, now.order)} />;
+    body = isActive ? (
+      <DidItLight id={seen.id} picture={seen.from?.foundId === null ? "chip" : "cable"} onAnswer={(isLit) => steps.answerSeen(seen, isLit, now.order)} />
+    ) : null;
   } else {
     body = (
       <>
@@ -497,7 +509,7 @@ export function AddLight({
             ) : null}
           </div>
         ) : null}
-        {linkTo(t("setup:notInList.open"), tiles.length > 0 ? () => setStep({ at: "brands", of: null }) : openNotInList, "not-in-list")}
+        {hasAddress ? linkTo(t("setup:notInList.open"), tiles.length > 0 ? () => setStep({ at: "brands", of: null }) : openNotInList, "not-in-list") : null}
         {isStart && lit.length > 0 ? (
           <div className={styles.done}>
             <RowButton onClick={onDone} data-testid="add-light-done">

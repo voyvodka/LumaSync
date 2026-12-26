@@ -118,7 +118,11 @@ export function StepPage({ picture, look, says, why, children }: StepPageProps) 
       <p className={styles.bridgeSays} role="status" data-testid="step-says">
         {says}
       </p>
-      {why ? <p className={styles.bridgeWhy}>{why}</p> : null}
+      {why ? (
+        <p className={styles.bridgeWhy} aria-live="polite">
+          {why}
+        </p>
+      ) : null}
       {children ? <div className={styles.stepActs}>{children}</div> : null}
     </div>
   );

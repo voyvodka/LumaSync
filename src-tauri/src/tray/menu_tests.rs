@@ -62,6 +62,7 @@ pub(in crate::tray) fn scene(id: &str, level: f32) -> TrayScene {
                 b: 20,
                 brightness: level,
                 kelvin: None,
+                painted: None,
             }),
             ..LightingModeConfig::default()
         }),

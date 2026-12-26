@@ -6,6 +6,7 @@ import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import lightBrands from "@/shared/contracts/lightBrands.json";
+import type { Painted } from "@/shared/contracts/painting";
 import { LIGHT_BRAND, LIGHT_REASON, type LightBrand, type LightBrandInfo, type LightReason, type LightRow, type LightState, type LightVariant } from "@/shared/contracts/lights";
 
 import { NOT_SET_UP, isNotDriven, lightViewOf, type LightTone, type LightView } from "./lightState";
@@ -232,4 +233,10 @@ export function lightToFix(lights: readonly Light[]): Light | null {
   if (fix) return fix;
   const hue = lights.find(({ unfinished }) => unfinished !== null);
   return hue ? { ...hue, ...hue.unfinished } : (broken[0] ?? null);
+}
+
+/** How many of these lights have a colour of their own. `lamps` are the keys of those in the area on show: one that left
+ *  it keeps its colour and is not there. */
+export function paintedCount(painted: Painted | null | undefined, lights: readonly Pick<Light, "id">[], lamps: ReadonlySet<string>): number {
+  return Object.keys(painted ?? {}).filter((key) => lamps.has(key) || lights.some(({ id }) => id === key)).length;
 }

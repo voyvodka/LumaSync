@@ -112,6 +112,7 @@ const setup: AddedCatalogue<typeof enSetup> = {
     number: "Un nombre à partir de 1.",
     dark: "La lumière est restée éteinte",
     check: "L’adresse et le nombre sont-ils justes ?",
+    checkCount: "Le nombre est-il juste ?",
   },
   seen: {
     question: "S’est-elle allumée ?",

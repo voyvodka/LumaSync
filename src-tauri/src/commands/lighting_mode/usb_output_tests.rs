@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use super::config::SolidColorPayload;
 use super::usb_output::{may_open_again, ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use crate::commands::led_output::{
-    ColorCorrectionConfig, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
-    PacketLeds, StripWire,
+    ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, LedOutputBridge,
+    LedOutputError, LedPacketSender, PacketLeds, StripWire,
 };
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 use crate::models::strip_tape::StripTape;
@@ -45,6 +45,7 @@ fn colour(r: u8, g: u8, b: u8) -> SolidColorPayload {
         b,
         brightness: 1.0,
         kelvin: None,
+        painted: None,
     }
 }
 
@@ -150,6 +151,7 @@ fn a_held_frame_is_the_frame_that_was_sent() {
         ..ColorCorrectionConfig::default()
     };
     let strip = ActiveStrip {
+        id: None,
         plan: UsbOutputPlan::Wled(config),
         layout: Some(serde_json::from_value(super::calibration_for_tests()).unwrap()),
         led_count: 4,
@@ -192,6 +194,7 @@ fn a_wled_device_without_a_layout_keeps_to_the_limit_whatever_sends_to_it() {
         assert!(ma > 300.0 && ma <= 400.0, "{what}: {ma}");
     };
     let strip = ActiveStrip {
+        id: None,
         plan: UsbOutputPlan::Wled(config),
         layout: None,
         led_count: 120,
@@ -240,6 +243,148 @@ fn a_wled_device_without_a_layout_keeps_to_the_limit_whatever_sends_to_it() {
         assert!(ma > 300.0 && ma <= 400.0, "Ambilight: {ma}");
     }
     worker.stop();
+}
+
+/// Keeps every packet, as a port that takes them all.
+#[derive(Default)]
+struct Kept(Mutex<Vec<Vec<u8>>>);
+
+impl LedPacketSender for Kept {
+    fn send(&self, _port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
+        self.0.lock().unwrap().push(packet.to_vec());
+        Ok(())
+    }
+
+    fn disconnect_session(&self, _port_name: &str) {}
+}
+
+fn painted(payload: &SolidColorPayload, stretches: serde_json::Value) -> SolidColorPayload {
+    let mut payload = serde_json::to_value(payload).unwrap();
+    payload["painted"] = serde_json::json!({ "desk": stretches });
+    serde_json::from_value(payload).unwrap()
+}
+
+fn desk(plan: UsbOutputPlan, leds: usize, wire: StripWire) -> ActiveStrip {
+    ActiveStrip {
+        id: Some("desk".into()),
+        plan,
+        layout: Some(serde_json::from_value(super::calibration_for_tests()).unwrap()),
+        led_count: leds,
+        wire,
+        color_order: LedColorOrder::Grb,
+    }
+}
+
+/// Painted in the colour everybody has, a strip is sent the very bytes it was sent before one could paint: on every
+/// wire, and to a WLED device.
+#[test]
+fn a_painting_in_the_colour_of_all_changes_no_byte() {
+    let big = SolidColorPayload {
+        brightness: 0.37,
+        ..colour(201, 24, 90)
+    };
+    let own = serde_json::json!([
+        { "from": 0, "to": 4000, "r": 201, "g": 24, "b": 90 },
+        { "from": 7000, "to": 9000, "r": 201, "g": 24, "b": 90 },
+    ]);
+    let same = painted(&big, own);
+    let correction = ColorCorrectionConfig {
+        kelvin: 4000,
+        saturation: 1.4,
+        ..ColorCorrectionConfig::default()
+    };
+    for profile in [FirmwareProfile::LumaSyncV1, FirmwareProfile::Adalight] {
+        for chip in [LedChipType::Ws2812bGrb, LedChipType::Sk6812Rgbw] {
+            let kept = Arc::<Kept>::default();
+            let bridge = LedOutputBridge::from_sender(kept.clone());
+            let plan = UsbOutputPlan::Serial("COM1".into());
+            let strip = desk(plan, 60, StripWire::of(profile, chip));
+            let output = SolidUsbOutput::for_strip(&bridge, &strip);
+            output.send(&big, &correction).unwrap();
+            output.send(&same, &correction).unwrap();
+            let kept = kept.0.lock().unwrap();
+            assert_eq!(kept[0], kept[1], "{profile:?} {chip:?}");
+        }
+    }
+    let (socket, config) = receiver();
+    let bridge = LedOutputBridge::from_sender(Arc::new(NoPort));
+    let strip = desk(UsbOutputPlan::Wled(config), 4, StripWire::default());
+    let output = SolidUsbOutput::for_strip(&bridge, &strip);
+    output.send(&big, &correction).unwrap();
+    let before = next(&socket);
+    output.send(&same, &correction).unwrap();
+    assert_eq!(next(&socket), before);
+}
+
+/// Thirty per cent of a colour is thirty of its light, and not of the code before its gamma. The one brightness byte
+/// of a frame cannot say it, so the pixels take all of it, and the LEDs beside it are as bright as they were.
+#[test]
+fn a_share_of_the_brightness_is_a_share_of_the_light() {
+    let big = SolidColorPayload {
+        brightness: 0.5,
+        ..colour(200, 200, 200)
+    };
+    let own =
+        serde_json::json!([{ "from": 0, "to": 5000, "r": 200, "g": 200, "b": 200, "share": 30 }]);
+    let kept = Arc::<Kept>::default();
+    let bridge = LedOutputBridge::from_sender(kept.clone());
+    let strip = desk(
+        UsbOutputPlan::Serial("COM1".into()),
+        4,
+        StripWire::default(),
+    );
+    let correction = ColorCorrectionConfig::default();
+    SolidUsbOutput::for_strip(&bridge, &strip)
+        .send(&painted(&big, own), &correction)
+        .unwrap();
+    let packet = kept.0.lock().unwrap()[0].clone();
+    assert_eq!(packet[2], 255, "the brightness of the frame");
+    let light = (200.0f32 / 255.0).powf(2.2) * 0.5 * 255.0;
+    for (led, share) in [(0, 0.3), (1, 0.3), (2, 1.0), (3, 1.0)] {
+        let at = 5 + led * 3;
+        for byte in &packet[at..at + 3] {
+            assert!(
+                (f32::from(*byte) - light * share).abs() <= 1.0,
+                "{led}: {packet:?}"
+            );
+        }
+    }
+}
+
+/// Nobody has said where its ends are, so only a colour for the whole of it counts. The limit on it stays.
+#[test]
+fn a_strip_without_a_layout_takes_a_whole_colour_alone() {
+    let big = colour(255, 255, 255);
+    let sent = |stretches: serde_json::Value| {
+        let kept = Arc::<Kept>::default();
+        let bridge = LedOutputBridge::from_sender(kept.clone());
+        let strip = ActiveStrip {
+            layout: None,
+            ..desk(
+                UsbOutputPlan::Serial("COM1".into()),
+                300,
+                StripWire::default(),
+            )
+        };
+        SolidUsbOutput::for_strip(&bridge, &strip)
+            .send(&painted(&big, stretches), &ColorCorrectionConfig::default())
+            .unwrap();
+        let packet = kept.0.lock().unwrap()[0].clone();
+        let steps = |c: usize| -> u32 {
+            let pixels = packet[5..packet.len() - 1].chunks(3);
+            pixels.map(|led| u32::from(led[c])).sum()
+        };
+        [steps(0), steps(1), steps(2)]
+    };
+    let white = sent(serde_json::json!([]));
+    assert!(white.iter().all(|steps| *steps == white[0]) && white[0] > 0);
+    let blue = |from: u16, to: u16, share: u8| serde_json::json!([{ "from": from, "to": to, "r": 0, "g": 0, "b": 255, "share": share }]);
+    assert_eq!(sent(blue(0, 5000, 100)), white);
+    let whole = sent(blue(0, 10000, 100));
+    assert_eq!([whole[0], whole[1]], [0, 0]);
+    assert!(whole[2] as f32 * 20.0 / 255.0 <= 400.0, "{whole:?}");
+    let dim = sent(blue(0, 10000, 30))[2] as f32 / whole[2] as f32;
+    assert!((dim - 0.3).abs() < 0.05, "{dim}");
 }
 
 struct NoPort;
@@ -312,6 +457,7 @@ fn a_frame_too_long_for_the_board_is_sent_again_as_long_as_the_strip() {
     let (ports, bridge) = ports();
     let of = |led_count| {
         let strip = ActiveStrip {
+            id: None,
             plan: UsbOutputPlan::Serial("COM1".into()),
             layout: None,
             led_count,
@@ -342,6 +488,7 @@ fn a_step_of_a_drag_goes_no_further_than_one_datagram() {
         ..config
     };
     let strip = ActiveStrip {
+        id: None,
         plan: UsbOutputPlan::Wled(config),
         layout: Some(serde_json::from_value(super::calibration_for_tests()).unwrap()),
         led_count: 60,
@@ -376,6 +523,7 @@ fn a_step_of_a_drag_goes_no_further_than_one_datagram() {
 
 fn held_over(bridge: &LedOutputBridge) -> SolidHold {
     let strip = ActiveStrip {
+        id: None,
         plan: UsbOutputPlan::Serial("COM1".into()),
         layout: None,
         led_count: 4,

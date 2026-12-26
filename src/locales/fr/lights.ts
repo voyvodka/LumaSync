@@ -126,6 +126,9 @@ const lights: AddedCatalogue<typeof enLights> = {
     colour: "Couleur",
     white: "Blanc",
     temperature: "Température",
+    ownColours_one: "{{count}} lumière dans sa propre couleur",
+    ownColours_other: "{{count}} lumières dans leur propre couleur",
+    previousColours: "Couleurs précédentes",
     kelvinValue: "{{kelvin}} K",
   },
   effect: {
@@ -268,7 +271,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     unheard: "Elle est là, mais ses réponses n’arrivent pas. Une autre app ou un pare-feu les bloque peut-être.",
     pressButton: "Appuyez sur le bouton de la lumière, puis réessayez.",
     allowLocalControl: "Autorisez le contrôle local dans l’application du fabricant, puis réessayez.",
-    allowInFirewall: "Le pare-feu de Windows bloque ses réponses. Une fois LumaSync autorisé, la lumière revient d’elle-même.",
+    allowInFirewall: "Le pare-feu de Windows bloque ses réponses.",
     updateFirmware: "Mettez la lumière à jour dans l’application du fabricant.",
     powerCycle: "Débranchez-la du secteur, attendez quelques secondes et rebranchez-la.",
     setUniverse: "Elle n’accepte pas cet univers. Choisissez-en un autre.",

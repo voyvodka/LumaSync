@@ -49,7 +49,8 @@ nobody empties.
 - **A plain colour is one colour and a mark** (`Drawn::fills`). Whoever gives it does not know how many zones
   the light has, and before it is open nobody does. The light's thread spreads it, again after an opening that
   brought another count. A buffer that comes back to the worker has lost the mark, or its next picture would be
-  spread too.
+  spread too. A light in colours of its own under Solid (`device-output.md`) is given beside it how they are laid over
+  any number of zones (`Drawn::parts`), and asks that at the same place: panels and zones in the device's own order.
 - **A slot that is being closed takes no wish.** A turn of the app that is still under way when the app ends
   holds these slots, and would light what has just been put back.
 - Nothing is done before the first wish, also when something is owed: at a launch the light is about to be lit,

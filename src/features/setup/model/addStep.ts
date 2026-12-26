@@ -54,8 +54,8 @@ export interface SeenStep {
   at: "seen";
   id: LightId;
   brand: LightBrand;
-  /** Its address was typed, so that is what a No goes back to. */
-  typed: TypedLight | null;
+  /** Where the user said what it cannot, which a No goes back to. */
+  from: DetailsStep | null;
 }
 
 export const LIST: Step = { at: "list" };

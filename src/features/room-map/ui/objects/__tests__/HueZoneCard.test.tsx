@@ -96,13 +96,14 @@ function drag(input: HTMLInputElement, toX: number) {
 beforeAll(async () => void (await fetchHueCards()));
 
 describe("HueZoneCard — a drag across a field", () => {
-  it("is shown held while it lasts and saved once, when let go", () => {
+  it("is shown held while it lasts and saved once, when let go", async () => {
     const onPreview = vi.fn<(zone: HueZone | null) => boolean>(() => true);
     const { onUpdateHueZone, size } = renderZone({ onPreview });
     const box = size.closest("label")!;
     fireEvent.pointerDown(box, { button: 0, clientX: 100, pointerId: 1 });
     fireEvent.pointerMove(box, { clientX: 120, pointerId: 1 });
     fireEvent.pointerMove(box, { clientX: 140, pointerId: 1 });
+    await act(async () => void (await new Promise((resolve) => requestAnimationFrame(resolve))));
     // Ten steps of 5 cm: 1.25 m to 1.75 m, shown in the field and the room but not saved.
     expect(size.value).toBe("1.75");
     expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ scaleX: 0.35, scaleZ: 0.7 }));

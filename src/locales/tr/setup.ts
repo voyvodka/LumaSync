@@ -112,6 +112,7 @@ const setup: Catalogue<typeof enSetup> = {
     number: "1'den başlayan bir sayı yaz.",
     dark: "Işık yanmadı",
     check: "Adres ve sayı doğru mu?",
+    checkCount: "Sayı doğru mu?",
   },
   seen: {
     question: "Işık yandı mı?",

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseDecimal } from "@/shared/lib/parseDecimal";
@@ -214,9 +214,23 @@ describe("DecimalField — a drag across it", () => {
     fireEvent.pointerMove(box, { clientX: 112, pointerId: 1 });
     expect(onCommit).toHaveBeenLastCalledWith(1.5, true);
     fireEvent.pointerMove(box, { clientX: 104, shiftKey: true, pointerId: 1 });
-    expect(onCommit).toHaveBeenLastCalledWith(2.2, true);
     fireEvent.pointerUp(box, { pointerId: 1 });
+    expect(onCommit).toHaveBeenLastCalledWith(2.2, true);
     expect(input).not.toHaveFocus();
+  });
+
+  it("takes one step a frame, the latest, and none twice", async () => {
+    const { onCommit, input } = renderRequired({ step: 0.1 });
+    const box = input.closest("label")!;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    fireEvent.pointerDown(box, { button: 0, clientX: 100, pointerId: 1 });
+    for (const clientX of [108, 112, 116, 120]) fireEvent.pointerMove(box, { clientX, pointerId: 1 });
+    expect(onCommit.mock.calls).toEqual([[1.4, true]]);
+    await act(frame);
+    expect(onCommit.mock.calls).toEqual([[1.4, true], [1.7, true]]);
+    await act(frame);
+    fireEvent.pointerUp(box, { pointerId: 1 });
+    expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
   it("types after a press that does not move", () => {

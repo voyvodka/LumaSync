@@ -10,7 +10,7 @@ import type { StoredScene } from "@/shared/contracts/scenes";
 import type { ShellState } from "@/shared/contracts/shell";
 
 import { renderWithShellStores } from "@/test/shellProviders";
-import { suggestedScene, toModeConfig } from "../../model/sceneLibrary";
+import { saidInFull, suggestedScene, toModeConfig } from "../../model/sceneLibrary";
 import { __resetScenesForTests, editScenes, getScenes } from "../../state/scenesStore";
 import { Scenes } from "../Scenes";
 
@@ -125,7 +125,7 @@ describe("Scenes", () => {
     seed([mine("a", "Blue")]);
     const onApply = renderScenes(OFF);
     await act(async () => fireEvent.click(screen.getByRole("radio", { name: "Blue" })));
-    expect(onApply).toHaveBeenCalledWith({ kind: "solid", solid: { r: 0, g: 0, b: 255, brightness: 1 } }, { level: 1 });
+    expect(onApply).toHaveBeenCalledWith({ kind: "solid", solid: { r: 0, g: 0, b: 255, brightness: 1, painted: {} } }, { level: 1 });
   });
 
   // Dimmed to 35 %, the night light gave 12 % and Movie then 80 %: a scene overwrote the brightness.
@@ -291,7 +291,7 @@ describe("making and editing a scene", () => {
     const { onApply } = renderPage(RED);
     await editFromLibrary("a");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(onApply).toHaveBeenLastCalledWith(blue(1));
+    expect(onApply).toHaveBeenLastCalledWith(saidInFull(blue(1)));
     expect(bar()).toHaveAccessibleName("lights:scenes.editing(Blue)");
     const name = screen.getByTestId("scene-edit-name");
     expect(name).toHaveValue("Blue");
@@ -336,7 +336,7 @@ describe("making and editing a scene", () => {
 
     await act(async () => fireEvent.click(screen.getByTestId("scene-edit-cancel")));
     await waitFor(() => {
-      expect(onApply).toHaveBeenLastCalledWith(RED);
+      expect(onApply).toHaveBeenLastCalledWith(saidInFull(RED));
       expect(getPreference("lightingIntensityPreset")).toBe("moderate");
     });
     expect(getScenes()).toEqual([movie]);
@@ -422,11 +422,23 @@ describe("making and editing a scene", () => {
     setLight(blue(0.4));
     expect(reset).toBeEnabled();
     await act(async () => fireEvent.click(reset));
-    expect(onApply).toHaveBeenLastCalledWith(blue(1));
+    expect(onApply).toHaveBeenLastCalledWith(saidInFull(blue(1)));
 
     await act(async () => fireEvent.click(screen.getByTestId("scene-edit-cancel")));
     await act(async () => fireEvent.click(screen.getByTestId("scene-save")));
     expect(screen.queryByTestId("scene-edit-reset")).not.toBeInTheDocument();
+  });
+
+  // A request that names no painting keeps the one that runs, which here is the scene's.
+  it("takes the scene's painting back with it on Cancel", async () => {
+    const painted = { desk: [{ from: 0, to: 10_000, r: 255, g: 0, b: 0 }] };
+    const scene = mine("a", "Blue");
+    seed([{ ...scene, solid: { ...scene.solid!, painted } }]);
+    const { onApply } = renderPage(RED);
+    await editFromLibrary("a");
+    expect(onApply).toHaveBeenLastCalledWith({ kind: "solid", solid: { ...scene.solid, painted } });
+    await act(async () => fireEvent.click(screen.getByTestId("scene-edit-cancel")));
+    await waitFor(() => expect(onApply).toHaveBeenLastCalledWith(saidInFull(RED)));
   });
 
   it("applies nothing on Cancel when nothing changed, nor on opening the scene already running", async () => {
@@ -520,7 +532,7 @@ describe("making and editing a scene", () => {
     disk.saveFails = true;
     await act(async () => fireEvent.click(screen.getByTestId("scene-edit-cancel")));
     await waitFor(() => {
-      expect(onApply).toHaveBeenLastCalledWith(RED);
+      expect(onApply).toHaveBeenLastCalledWith(saidInFull(RED));
       expect(screen.getByText("lights:scenes.restoreFailed")).toBeInTheDocument();
     });
   });
@@ -573,7 +585,7 @@ describe("making and editing a scene", () => {
       seed([mine("a", "Blue")]);
       const { steps } = underAnApp(film);
       await act(async () => fireEvent.click(screen.getByRole("radio", { name: "Blue" })));
-      expect(steps).toEqual([[blue(1), { level: 1 }]]);
+      expect(steps).toEqual([[saidInFull(blue(1)), { level: 1 }]]);
     });
 
     // Put aside on another page, the edit holds no app's light back. Save would write that light into the scene.

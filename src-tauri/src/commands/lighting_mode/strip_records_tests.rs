@@ -59,6 +59,7 @@ fn serial(port: &str, leds: usize) -> ActiveStrip {
 
 fn wled(leds: u16) -> ActiveStrip {
     ActiveStrip {
+        id: None,
         plan: UsbOutputPlan::Wled(WledSinkConfig {
             ip: "192.168.1.40".parse().unwrap(),
             port: 4048,

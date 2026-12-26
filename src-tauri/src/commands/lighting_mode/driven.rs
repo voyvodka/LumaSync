@@ -12,10 +12,11 @@ use lights::life::Want;
 use lights::rounding::Rounding;
 
 use super::config::SolidColorPayload;
+use super::painting::lights_of;
 use super::worker::{Area, HostedSpec};
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
-use crate::lights::host::{Drawn, Hosted, Wish};
+use crate::lights::host::{Drawn, Hosted, Parts, Wish};
 
 /// What a write of the lights' rows names when it changed anything a light is driven by, for
 /// `note_settings_saved`. Never for a name, or for what a light said of itself.
@@ -84,13 +85,24 @@ impl Still {
         }
     }
 
-    /// Every light has the one colour, as every strip and Hue have. The correction is worked out here, so that
-    /// a drag costs nothing where there is no such light.
-    fn of(&self, _light: &DrivenLight) -> Drawn {
+    /// The colour of all, or the light's own, as the strips and Hue have it. The correction is worked out here, so
+    /// that a drag costs nothing where there is no such light. Its own are laid out by the light: how many zones it
+    /// has may not be known yet, and it can come on long after the colour was chosen.
+    fn of(&self, light: &DrivenLight) -> Drawn {
         let SolidColorPayload { r, g, b, .. } = self.payload;
         let plan = EncoderPlan::new(&self.correction);
         let colour = plan.correct_precise([r, g, b].map(f32::from));
-        plain(colour, self.payload.brightness.clamp(0.0, 1.0))
+        let parts = self.payload.paints(&light.id).then(|| {
+            let (payload, id) = (self.payload.clone(), light.id.clone());
+            Parts(Arc::new(move |zones| {
+                let parts = payload.colours(&id, zones).unwrap_or_default();
+                lights_of(&parts, |rgb| plan.correct_precise(rgb.map(f32::from)))
+            }))
+        });
+        Drawn {
+            parts,
+            ..plain(colour, self.payload.brightness.clamp(0.0, 1.0))
+        }
     }
 }
 

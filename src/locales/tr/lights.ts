@@ -126,6 +126,9 @@ const lights: Catalogue<typeof enLights> = {
     colour: "Renk",
     white: "Beyaz",
     temperature: "Sıcaklık",
+    ownColours_one: "{{count}} ışık kendi renginde",
+    ownColours_other: "{{count}} ışık kendi renginde",
+    previousColours: "Önceki renkler",
     kelvinValue: "{{kelvin}} K",
   },
   effect: {
@@ -266,7 +269,7 @@ const lights: Catalogue<typeof enLights> = {
     unheard: "Işık orada, ama yanıtları ulaşmıyor. Başka bir uygulama ya da güvenlik duvarı engelliyor olabilir.",
     pressButton: "Işığın üzerindeki düğmeye bas, sonra yeniden dene.",
     allowLocalControl: "Üreticisinin uygulamasında yerel denetime izin ver, sonra yeniden dene.",
-    allowInFirewall: "Windows güvenlik duvarı yanıtlarını engelliyor. LumaSync'e izin verince ışık kendiliğinden gelir.",
+    allowInFirewall: "Windows güvenlik duvarı yanıtlarını engelliyor.",
     updateFirmware: "Işığı üreticisinin uygulamasında güncelle.",
     powerCycle: "Fişini çek, birkaç saniye bekle ve yeniden tak.",
     setUniverse: "Bu evreni almıyor. Başka bir evren seç.",

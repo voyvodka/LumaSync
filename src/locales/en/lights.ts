@@ -123,6 +123,9 @@ export default {
     colour: "Colour",
     white: "White",
     temperature: "Temperature",
+    ownColours_one: "{{count}} light in its own colour",
+    ownColours_other: "{{count}} lights in their own colours",
+    previousColours: "Previous colours",
     kelvinValue: "{{kelvin}} K",
   },
   effect: {
@@ -265,7 +268,7 @@ export default {
     unheard: "It is there, but its answers do not arrive. Another app or a firewall may hold them back.",
     pressButton: "Press the button on the light, then try again.",
     allowLocalControl: "Allow local control in its maker's app, then try again.",
-    allowInFirewall: "Windows' firewall holds its answers back. Let LumaSync through, and the light comes by itself.",
+    allowInFirewall: "Windows' firewall holds its answers back.",
     updateFirmware: "Update the light in its maker's app.",
     powerCycle: "Unplug it from the power, wait a few seconds and plug it back in.",
     setUniverse: "It does not take this universe. Set another one.",
