@@ -1,6 +1,7 @@
 import { LED_TEST_STATUS, type LedTestPatternResult, type LedTestStatusCode } from "@/shared/contracts/preview";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { LIGHT_BRAND, LIGHT_REASON, LIGHT_STATE, type LightId } from "@/shared/contracts/lights";
+import type { StripTape } from "@/shared/contracts/strips";
 import { isThere } from "@/features/lights/model/lightState";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { acquireHueForTest, releaseHueAfterTest } from "@/features/mode/modeApi";
@@ -21,6 +22,8 @@ export interface TestPatternSnapshot {
   /** The layout the running test was started with — the strip shows this one,
    * whatever the editor holds now. `null` while nothing runs. */
   layout: LedCalibrationConfig | null;
+  /** The tape it was started with, whose length its frames have. */
+  tape: StripTape;
   /** The run Rust gave this test; `null` while nothing runs. */
   runId: number | null;
 }
@@ -32,12 +35,12 @@ interface CreateTestPatternFlowDeps {
   stopPattern: () => Promise<LedTestPatternResult>;
   /** The test ended without a stop of this flow's. */
   onEnded?: () => void;
-  onConfigChange?: (config: LedCalibrationConfig) => void;
+  onConfigChange?: (config: LedCalibrationConfig, tape: StripTape) => void;
 }
 
 export interface TestPatternFlow {
   getSnapshot: () => TestPatternSnapshot;
-  setConfig: (config: LedCalibrationConfig) => void;
+  setConfig: (config: LedCalibrationConfig, tape?: StripTape) => void;
   toggle: (enabled: boolean) => Promise<TestPatternSnapshot>;
   /**
    * Restarts a running test with the current config, in place: Rust keeps the
@@ -52,7 +55,7 @@ export interface TestPatternFlow {
   dispose: () => Promise<void>;
 }
 
-const IDLE: TestPatternSnapshot = { isEnabled: false, mode: "preview-only", lastStatus: null, layout: null, runId: null };
+const IDLE: TestPatternSnapshot = { isEnabled: false, mode: "preview-only", lastStatus: null, layout: null, tape: {}, runId: null };
 
 /** Brightness the LED Setup chase runs at. Bright enough to read the ordering
  * across a room, short of the eye-watering full scale. */
@@ -61,9 +64,11 @@ const TEST_BRIGHTNESS = 0.5;
 export function createTestPatternFlow(deps: CreateTestPatternFlowDeps): TestPatternFlow {
   let snapshot: TestPatternSnapshot = IDLE;
   let config: LedCalibrationConfig | null = null;
+  let tape: StripTape = {};
 
   const start = async (): Promise<TestPatternSnapshot> => {
     const layout = config;
+    const startedOn = tape;
     const strip = deps.strip?.() ?? "there";
     const result = await deps.startPattern();
     snapshot = {
@@ -73,6 +78,7 @@ export function createTestPatternFlow(deps: CreateTestPatternFlowDeps): TestPatt
       mode: strip === "off" ? "strip-off" : result.previewOnly ? "preview-only" : strip === "away" ? "strip-away" : "sending",
       lastStatus: result.status.code,
       layout: result.active ? layout : null,
+      tape: result.active ? startedOn : {},
       runId: result.active ? (result.runId ?? null) : null,
     };
     return snapshot;
@@ -80,9 +86,10 @@ export function createTestPatternFlow(deps: CreateTestPatternFlowDeps): TestPatt
 
   return {
     getSnapshot: () => snapshot,
-    setConfig: (next) => {
+    setConfig: (next, nextTape = {}) => {
       config = next;
-      deps.onConfigChange?.(next);
+      tape = nextTape;
+      deps.onConfigChange?.(next, nextTape);
     },
     toggle: async (enabled) => {
       if (!enabled) {
@@ -148,14 +155,16 @@ function namedLights(stripId: LightId): LightId[] {
   return hue ? [stripId, hue.id] : [stripId];
 }
 
-export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfig, stripId?: LightId): TestPatternFlow {
+export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfig, stripId?: LightId, initialTape: StripTape = {}): TestPatternFlow {
   let currentConfig: LedCalibrationConfig | undefined;
+  let currentTape: StripTape = {};
   let handedBack: Promise<void> = Promise.resolve();
 
   const flow = createTestPatternFlow({
     strip: () => stripNow(stripId),
-    onConfigChange: (config) => {
+    onConfigChange: (config, tape) => {
       currentConfig = config;
+      currentTape = tape;
     },
     // The guide: LED #1, the corners and the stand gap marked, and a light
     // walking the strip in calibrated order — what LED Setup exists to verify.
@@ -174,6 +183,8 @@ export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfi
         speed: "med",
         ...(lights === null ? { targets } : { lights }),
         ledCalibration: currentConfig,
+        // Said even when it is empty: left out, the saved one would count.
+        tape: currentTape,
       });
       // A refused start leaves nothing for `dispose` to stop, so the stream we
       // just opened would stay up with no test behind it.
@@ -192,6 +203,6 @@ export function createDefaultTestPatternFlow(initialConfig?: LedCalibrationConfi
       handedBack = releaseHueAfterTest();
     },
   });
-  if (initialConfig) flow.setConfig(initialConfig);
+  if (initialConfig) flow.setConfig(initialConfig, initialTape);
   return flow;
 }

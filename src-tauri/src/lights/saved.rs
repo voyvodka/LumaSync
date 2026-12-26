@@ -1,20 +1,23 @@
 //! The lights as they are saved: strips and WLED devices in `ledStrips` or the keys before it, the
-//! switch of each in `lastOutputTargets`, Hue in keys of its own. Nothing here is logged, since the
-//! list is read often; the readers that drive a light do that.
+//! switch of each in `lastOutputTargets`, Hue in keys of its own, other brands in `lights` (`brand_rows.rs`).
+//! Nothing here is logged, since the list is read often; the readers that drive a light do that.
 
 use std::net::Ipv4Addr;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use super::wire::{LightHardware, HUE_LIGHT_ID};
+use super::brand_rows::{self, BrandRow, SavedBrand, Seen};
+use super::wire::{LightBrand, LightHardware, HUE_LIGHT_ID};
 use crate::commands::hue::hue_config::has_pairing;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{FirmwareProfile, SERIAL_BAUD_RATES};
+use crate::commands::local_outputs::LocalFacts;
 use crate::models::led_strips::{
-    strips_chosen, strips_with_unknown_kinds, SavedStrip, StripTransport,
+    strips_chosen, strips_with_unknown_kinds, tape_of, SavedStrip, StripTransport,
 };
+use crate::models::strip_tape::StripTape;
 
 /// What a strip is behind.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +55,7 @@ pub(super) struct Strip {
     pub layout: Option<Value>,
     /// The layout says how many LEDs there are.
     pub laid_out: bool,
+    pub tape: Option<StripTape>,
     pub hardware: LightHardware,
 }
 
@@ -68,7 +72,49 @@ pub(super) struct Hue {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Saved {
     pub strips: Vec<Strip>,
+    pub brands: Vec<BrandRow>,
     pub hue: Option<Hue>,
+}
+
+impl Saved {
+    /// The brand lights this build can add one of. It drives no other, and what is on such a light's address
+    /// may be a light of its own here.
+    pub(super) fn offered_rows<'a>(
+        &'a self,
+        offered: &'a [LightBrand],
+    ) -> impl Iterator<Item = &'a BrandRow> + Clone {
+        self.brands.iter().filter(move |row| match row.brand {
+            SavedBrand::Known(brand) => offered.contains(&brand),
+            SavedBrand::Unknown(_) => false,
+        })
+    }
+
+    /// The light that is on this device already, in whichever list.
+    pub(super) fn light_on(
+        &self,
+        seen: &Seen,
+        local: &LocalFacts,
+        offered: &[LightBrand],
+    ) -> Option<String> {
+        let device = match address(&seen.address) {
+            Some(_) => Device::Wled {
+                ip: seen.address.clone(),
+                zones: None,
+            },
+            None => Device::Serial(seen.address.clone()),
+        };
+        let strip = self
+            .strips
+            .iter()
+            .find(|strip| strip.device.is_same(&device));
+        let row = || {
+            self.offered_rows(offered)
+                .find(|row| row.is_on(seen, local))
+        };
+        strip
+            .map(|strip| strip.id.clone())
+            .or_else(|| row().map(|row| row.id.clone()))
+    }
 }
 
 fn known<T: DeserializeOwned>(value: Option<&Value>) -> Option<T> {
@@ -79,7 +125,7 @@ fn text<'a>(state: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     trimmed(state.get(key)?)
 }
 
-fn trimmed(value: &Value) -> Option<&str> {
+pub(super) fn trimmed(value: &Value) -> Option<&str> {
     Some(value.as_str()?.trim()).filter(|text| !text.is_empty())
 }
 
@@ -102,8 +148,10 @@ pub(super) fn read(state: &Map<String, Value>) -> Saved {
             strips.push(strip(saved, chosen));
         }
     }
+    let brands = brand_rows::read(state, |id| strips.iter().any(|strip| strip.id == id));
     Saved {
         strips,
+        brands,
         hue: hue(state),
     }
 }
@@ -144,6 +192,7 @@ fn strip(saved: SavedStrip, chosen: bool) -> Strip {
                 .find(|rate| Some(f64::from(*rate)) == baud),
             white_tone: known(hardware.white_tone.as_ref()),
         },
+        tape: Some(tape_of(&strip)).filter(|tape| *tape != StripTape::default()),
         layout: strip.layout.filter(|_| layout.is_some()),
         id: strip.id,
         name: strip.name,

@@ -114,6 +114,8 @@ nothing else. Another program that streams to a mute lamp looks the same. `look`
 - H619A without blending; the curve of every model that is not named above.
 - Whether every lamp goes dark when it is switched off in the stream, and takes a colour while it is off.
 - Which other models keep the last picture, and whether H618A drops it by itself.
+- Whether a lamp answers the search when it is sent to its own address. One that does not is asked through the
+  group at each start, once.
 - Whether H6022 answers `status` when it is not in the stream, and the search when it is.
 - How many frames get lost, and how late the light is. Some units doze between Wi-Fi beacons and answer
   after a quarter of a second.

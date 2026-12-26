@@ -99,6 +99,14 @@ describe("a settings file from a released build", () => {
     expect(lost).toEqual([]);
   });
 
+  // An older build saves the whole object back, so it can hold what a later one put there.
+  it.each(WHOLE_FILES)("%s carries the brand lights of a later build along", async (_name, before) => {
+    const lights = { took: [], rows: [{ id: "7c1f", brand: "govee", later: { kept: true } }], later: 1 };
+    const after = await upgrade({ ...structuredClone(before), lights, lightsUnread: "x" });
+    expect(after.lights).toEqual(lights);
+    expect(after.lightsUnread).toBe("x");
+  });
+
   it.each(WHOLE_FILES)("%s is written once and then left alone", async (_name, before) => {
     const after = await upgrade(structuredClone(before));
     const written = backend.replaces().length;

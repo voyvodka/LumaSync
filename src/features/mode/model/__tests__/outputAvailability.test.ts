@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { lightsOf } from "@/features/lights/model/lights";
-import { hueLight, hueRow, stripLight } from "@/test/lights";
+import { brandRow, hueLight, hueRow, stripLight } from "@/test/lights";
 
 import { outputAvailability, type OutputAvailabilityInput } from "../outputAvailability";
 
@@ -50,6 +50,12 @@ describe("outputAvailability", () => {
     const [unfinished] = lightsOf([hueRow("off")], [], null, false);
     expect(says({ lights: [unfinished!] })).toBe("none");
     expect(says({ lights: [strip(false), unfinished!] })).toBe("off");
+  });
+
+  it("says of a light this build does not drive that nothing is there: it has no switch to press", () => {
+    const [bars] = lightsOf([brandRow()]);
+    expect(says({ lights: [bars!] })).toBe("none");
+    expect(says({ lights: [bars!, strip(false)] })).toBe("off");
   });
 
   it("waits for the launch and for the bridge's first answer", () => {

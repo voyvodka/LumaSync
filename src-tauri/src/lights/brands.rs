@@ -1,0 +1,209 @@
+//! The brands a light can be of: `lightBrands.json`, which the windows read too. Whether the app offers one
+//! stands with its driver (`::lights::drivers`) and crosses as `offered`.
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use ::lights::driver::{Card, Seek, Wire};
+use ::lights::drivers::BRANDS;
+use serde::{Deserialize, Serialize};
+
+use crate::commands::local_outputs::ListedPort;
+
+const BRANDS_JSON: &str = include_str!("../../../src/shared/contracts/lightBrands.json");
+
+static TABLE: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(|| {
+    serde_json::from_str(BRANDS_JSON).expect("lightBrands.json is checked by its tests")
+});
+
+#[derive(Deserialize)]
+struct Entry {
+    label: String,
+    asks: Vec<String>,
+}
+
+/// `LightBrand`, by its name in the table. All but Hue have that name in the driver crate too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(transparent)]
+pub struct LightBrand(&'static str);
+
+impl LightBrand {
+    pub const LUMASYNC: Self = Self("lumasync");
+    pub const ADALIGHT: Self = Self("adalight");
+    pub const WLED: Self = Self("wled");
+    pub const HUE: Self = Self("hue");
+
+    pub fn named(name: &str) -> Option<Self> {
+        let (name, _) = TABLE.get_key_value(name)?;
+        Some(Self(name))
+    }
+
+    /// As its maker writes it, in every language.
+    pub fn label(self) -> &'static str {
+        TABLE.get(self.0).map_or(self.0, |entry| &entry.label)
+    }
+
+    pub fn name(self) -> &'static str {
+        self.0
+    }
+
+    /// `None` for Hue, which has no driver in the crate.
+    fn card(self) -> Option<&'static Card> {
+        let brand = BRANDS.iter().find(|brand| brand.card.brand == self.0)?;
+        Some(&brand.card)
+    }
+
+    /// The user has to say this of a light of the brand.
+    pub(super) fn asks_for(self, setting: &str) -> bool {
+        let entry = TABLE.get(self.0);
+        entry.is_some_and(|entry| entry.asks.iter().any(|asks| asks == setting))
+    }
+
+    /// One question reaches every light of it, or the one at an address.
+    pub(super) fn is_asked(self) -> bool {
+        self.card()
+            .is_some_and(|card| matches!(card.seek, Seek::Ask { .. }))
+    }
+
+    /// It is on the network and says nothing to anybody, so it is taken as the user types it.
+    pub(super) fn is_mute(self) -> bool {
+        self.card()
+            .is_some_and(|card| !card.answers && matches!(card.wire, Wire::Udp { .. }))
+    }
+
+    /// A board or a kit of this brand can be behind such a port.
+    pub(super) fn can_be_on(self, port: &ListedPort) -> bool {
+        let Some(Seek::Serial(ids)) = self.card().map(|card| card.seek) else {
+            return false;
+        };
+        let Some(usb) = &port.usb else {
+            return false;
+        };
+        ids.iter().any(|id| {
+            let has_name = |name| port.product.as_deref() == Some(name);
+            (id.vid, id.pid) == (usb.vid, usb.pid) && id.product.is_none_or(has_name)
+        })
+    }
+
+    /// Those a light can be added of, in the order of the crate, which is the order in which they are asked.
+    /// Hue has no driver there and is always one.
+    pub(super) fn offered() -> Vec<Self> {
+        let of_the_crate = BRANDS.iter();
+        of_the_crate
+            .filter(|brand| brand.enabled)
+            .filter_map(|brand| Self::named(brand.card.brand))
+            .chain([Self::HUE])
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use serde_json::{json, Value};
+
+    use super::*;
+
+    fn table() -> Value {
+        serde_json::from_str(BRANDS_JSON).unwrap()
+    }
+
+    #[test]
+    fn the_table_has_the_brands_of_the_driver_crate_and_hue() {
+        let table = table();
+        let named: BTreeSet<&str> = table.as_object().unwrap().keys().map(|k| &**k).collect();
+        let mut known: BTreeSet<&str> = BRANDS.iter().map(|brand| brand.card.brand).collect();
+        assert!(known.insert("hue"), "Hue has a driver by now");
+        assert_eq!(named, known);
+        for brand in [
+            LightBrand::LUMASYNC,
+            LightBrand::ADALIGHT,
+            LightBrand::WLED,
+            LightBrand::HUE,
+        ] {
+            assert_eq!(LightBrand::named(brand.0), Some(brand));
+        }
+        assert_eq!(LightBrand::named("hologram"), None);
+    }
+
+    /// Found by a cable, over the network or inside the computer: the driver knows the first two.
+    #[test]
+    fn how_a_brand_is_reached_is_what_its_driver_does() {
+        let table = table();
+        for brand in BRANDS {
+            let (card, entry) = (&brand.card, &table[brand.card.brand]);
+            let by = entry["by"].as_str().unwrap();
+            let fits = match (card.seek, card.wire) {
+                (Seek::Here, _) => by == "computer",
+                (_, Wire::Serial { .. }) => by == "usb",
+                (_, Wire::Hid { .. }) => by == "usb" || by == "computer",
+                _ => by == "network",
+            };
+            assert!(fits, "{}: {by}", card.brand);
+            assert_eq!(entry["byAddress"], json!(by == "network"), "{}", card.brand);
+            let typed = matches!(card.seek, Seek::ByHand);
+            assert!(!typed || entry["way"] == "address", "{}", card.brand);
+        }
+    }
+
+    /// What a brand can be told is what its driver reads of its setup, in the file of that name.
+    #[test]
+    fn a_brand_asks_for_what_its_driver_reads_and_for_nothing_else() {
+        // Read, and not asked for: LED Setup counts these, a device says it, or the speed is the maker's.
+        const NOT_ASKED: &[(&str, &str)] = &[
+            ("lumasync", "zones"),
+            ("lumasync", "serialBaud"),
+            ("adalight", "zones"),
+            ("wled", "zones"),
+            ("wled", "variant"),
+            ("skydimo", "serialBaud"),
+            ("sp616e", "serialBaud"),
+            ("beelight", "serialBaud"),
+            ("robobloq_serial", "serialBaud"),
+        ];
+        let source = |name: &str| {
+            let drivers = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/lights/src/");
+            std::fs::read_to_string(format!("{drivers}{name}.rs")).unwrap()
+        };
+        let kit = source("kit");
+        let table = table();
+        for brand in BRANDS {
+            let name = brand.card.brand;
+            let mut code = source(&format!("drivers/{name}"));
+            let is_a_kit = code.contains("impl Kit for ");
+            let carries_white = !is_a_kit || code.contains("const WHITE: bool = true;");
+            if is_a_kit {
+                code.push_str(&kit);
+            }
+            let white = code.contains("setup.white") && carries_white;
+            let entry = &table[name];
+            for (word, list, reads) in [
+                ("zones", "asks", code.contains("setup.zones_by_hand()")),
+                ("universe", "asks", code.contains("setup.universe")),
+                ("variant", "asks", code.contains("setup.variant")),
+                ("blend", "asks", code.contains("setup.blend")),
+                ("colorOrder", "hardware", code.contains("setup.order")),
+                ("serialBaud", "hardware", code.contains("setup.baud")),
+                ("chipType", "hardware", white),
+                ("whiteTone", "hardware", white),
+            ] {
+                let asks = entry[list].as_array().unwrap().contains(&json!(word));
+                let expected = reads && !NOT_ASKED.contains(&(name, word));
+                assert_eq!(asks, expected, "{name}: {word}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_brand_crosses_by_its_name_and_the_offered_ones_are_those_switched_on() {
+        assert_eq!(json!(LightBrand::named("lg_monitor")), json!("lg_monitor"));
+        assert_eq!(LightBrand::named("govee").unwrap().label(), "Govee");
+        let offered = LightBrand::offered();
+        assert!(offered.contains(&LightBrand::HUE));
+        for brand in BRANDS {
+            let named = LightBrand::named(brand.card.brand).unwrap();
+            assert_eq!(offered.contains(&named), brand.enabled, "{named:?}");
+        }
+    }
+}

@@ -1,0 +1,42 @@
+@layer components {
+  /* In the room the stage leaves over the dock, so nothing moves as it comes and goes. */
+  .line {
+    position: absolute;
+    bottom: 70px;
+    right: 16px;
+    left: 16px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 32px;
+    pointer-events: none;
+    animation: line-in var(--lm-dur-base) var(--lm-ease-out);
+  }
+  .line > * { pointer-events: auto; }
+  .text { font-size: 12.5px; line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--lm-ink-dim); }
+  .act,
+  .quiet {
+    flex-shrink: 0;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 9px;
+    font-size: 12.5px;
+    white-space: nowrap;
+    color: var(--lm-ink);
+    transition: background var(--lm-dur-quick), color var(--lm-dur-quick);
+  }
+  .act { background: var(--lm-panel-2); }
+  .quiet { padding: 0 8px; border-color: transparent; color: var(--lm-ink-dim); }
+  .act:hover,
+  .quiet:hover { background: color-mix(in srgb, var(--lm-ink) 9%, var(--lm-panel-2)); color: var(--lm-ink); }
+  .act:focus-visible,
+  .quiet:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  @keyframes line-in { from { opacity: 0; } }
+
+  :global(:root[data-reduced-motion]) .line { animation: none; }
+  :global(:root[data-reduced-motion]) :is(.act, .quiet) { transition: none; }
+}

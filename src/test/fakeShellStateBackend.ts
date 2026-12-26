@@ -13,6 +13,11 @@ import {
   type ShellStateWriteResult,
 } from "@/shared/contracts/shell";
 
+import { asRustReads } from "./illFormedText";
+
+/** `KEYS_OF_RUST` in `commands/shell_state.rs`. */
+const KEYS_OF_RUST = ["lights", "lightsUnread"];
+
 type StateObject = Record<string, unknown>;
 type EventHandler = (event: { event: string; payload: unknown }) => void;
 
@@ -60,6 +65,8 @@ export function createFakeShellStateBackend(initial: StateObject | null = null):
 
   const patch = (request: ShellStatePatchRequest): ShellStateWriteResult => {
     takeFailure();
+    const refused = KEYS_OF_RUST.find((key) => key in request.set || (request.remove as string[]).includes(key));
+    if (refused !== undefined) throw new Error(`SHELL_STATE_KEY_REFUSED: no window writes ${refused}`);
     const next: StateObject = { ...(state ?? {}), ...request.set };
     for (const key of request.remove) delete next[key];
     state = next;
@@ -78,7 +85,11 @@ export function createFakeShellStateBackend(initial: StateObject | null = null):
     if (request.expectedRevision !== revision) return { applied: false, revision };
     takeFailure();
     const previous = state ?? {};
-    const next = request.state as unknown as StateObject;
+    const next: StateObject = { ...(request.state as unknown as StateObject) };
+    for (const key of KEYS_OF_RUST) {
+      if (key in previous) next[key] = previous[key];
+      else delete next[key];
+    }
     const set = Object.fromEntries(
       Object.entries(next).filter(([key, value]) => JSON.stringify(previous[key]) !== JSON.stringify(value)),
     );
@@ -108,9 +119,9 @@ export function createFakeShellStateBackend(initial: StateObject | null = null):
           }));
         case SHELL_COMMANDS.PATCH_SHELL_STATE:
           // JSON, as `invoke` sends it: an `undefined` value never arrives.
-          return settle().then(() => patch(JSON.parse(JSON.stringify(payload.patch))));
+          return settle().then(() => patch(asRustReads(payload.patch!)));
         case SHELL_COMMANDS.REPLACE_SHELL_STATE:
-          return settle().then(() => replace(JSON.parse(JSON.stringify(payload.request))));
+          return settle().then(() => replace(asRustReads(payload.request!)));
         default:
           return undefined;
       }

@@ -3,6 +3,7 @@
 use super::wire::{
     effective_serial_baud, FirmwareProfile, LedChipType, LedWhiteTone, DEFAULT_SERIAL_BAUD,
 };
+use crate::models::strip_tape::StripTape;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StripWire {
@@ -12,6 +13,8 @@ pub struct StripWire {
     pub baud: u32,
     /// Of the white LED, where one goes out on this wire.
     pub white_tone: LedWhiteTone,
+    /// The LEDs on the strip, which every frame goes to the end of (`StripRun`).
+    pub tape: StripTape,
 }
 
 impl StripWire {
@@ -22,6 +25,7 @@ impl StripWire {
             chip,
             baud: DEFAULT_SERIAL_BAUD,
             white_tone: LedWhiteTone::default(),
+            tape: StripTape::default(),
         }
     }
 
@@ -32,6 +36,10 @@ impl StripWire {
             white_tone,
             ..self
         }
+    }
+
+    pub fn on_tape(self, tape: StripTape) -> Self {
+        Self { tape, ..self }
     }
 }
 

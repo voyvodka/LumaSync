@@ -9,7 +9,7 @@ import { CAPTURE_RECOVERY } from "@/shared/contracts/telemetry";
 import { HUE_SOLID_COLOR_STATUS } from "@/features/mode/model/hueSolidColorStatus";
 import { HUE_LEFT_OUT_REASON } from "@/shared/contracts/lighting";
 import { SECTION_IDS } from "@/shared/contracts/shell";
-import { hueLight, hueRow, stripLight, type LightWay } from "@/test/lights";
+import { brandRow, hueLight, hueRow, stripLight, type LightWay } from "@/test/lights";
 
 import { buildShellNotices, type MissingDisplay, type ShellNoticeInput } from "../buildShellNotices";
 import { NOTICE_SEVERITY, NOTICE_TIER, NOTICE_VIEW, SHELL_NOTICE_IDS, stripNoticeView } from "../noticeModel";
@@ -152,6 +152,12 @@ describe("buildShellNotices", () => {
       expect(notices.map(({ action }) => action?.label)).toEqual(["shell:notices.actions.ledSetup", "shell:notices.actions.devices"]);
       notices[1]?.action?.onClick();
       expect(handlers.openLight).toHaveBeenCalledWith(shelf);
+    });
+
+    // Nobody waits for it: it has no switch, and its own page says why.
+    it("is none for a light this build does not drive", () => {
+      const lights = lightsOf([brandRow(), brandRow("needsUpdate", { id: "later", brand: null })]);
+      expect(faults({ lights })).toEqual([]);
     });
 
     it("waits until it has stood for a moment", () => {

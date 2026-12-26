@@ -27,8 +27,10 @@ pub(super) struct NamedLights {
 }
 
 impl NamedLights {
-    pub(super) fn of(choice: &LightChoice) -> Self {
-        let strips = || choice.iter().filter(|(id, _)| *id != HUE_LIGHT_ID);
+    /// `saved` are the strips there are. A light of a brand is none of them, and moves no output.
+    pub(super) fn of(choice: &LightChoice, saved: &[LedStrip]) -> Self {
+        let is_a_strip = |id: &str| saved.iter().any(|strip| strip.id == id);
+        let strips = || choice.iter().filter(|(id, _)| is_a_strip(id));
         Self {
             strips: strips().next().is_some(),
             a_strip_on: strips().any(|(_, on)| *on),
@@ -149,6 +151,14 @@ pub(super) fn connect_missing<R: Runtime>(
         let _ = answered.send(());
     });
     Some(answer)
+}
+
+/// A light that is on is there now, for a mode to run on while a strip that was switched on is still opening.
+pub(crate) fn has_something_to_light<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let outputs = &app.state::<LightingRuntimeState>().outputs;
+    let on_hue = outputs.intent().targets.contains(&OutputTarget::Hue)
+        && hue_driver_for(app).output_live().current().is_some();
+    on_hue || usb_available(app) || outputs.driven.any_on()
 }
 
 /// For a turn whose mode has nothing else to run on. Not past a newer request, an Off say, which plans with
@@ -309,7 +319,7 @@ pub(crate) async fn follow_saved_strips<R: Runtime>(app: &AppHandle<R>, ran: boo
     state
         .snapshot
         .publish(app, |snapshot| snapshot.select(&intent));
-    if !intent.has_no_light() {
+    if !state.outputs.has_no_light(&intent) {
         return;
     }
     state
@@ -317,7 +327,8 @@ pub(crate) async fn follow_saved_strips<R: Runtime>(app: &AppHandle<R>, ran: boo
         .cancel_boot_sink_wait("the last light was forgotten");
     // A mode that is still to run has a turn of its own to answer.
     let nothing_to_run = intent.kind == LightingModeKind::Off;
-    let ended = nothing_to_run && (ran || intent.is_every_light_off(saved.as_ref()));
+    let ended =
+        nothing_to_run && (ran || state.outputs.is_every_light_off(&intent, saved.as_ref()));
     if ended && !state.outputs.ends_with_its_return() && !state.is_closing() {
         persist_lights_out(app);
     }
@@ -357,4 +368,30 @@ pub(super) fn saved_targets(saved: &PersistedShellState) -> Option<OutputTargets
 /// There are strips, and none is on. Without one `usb` stands for the strip that is still to come.
 pub(super) fn all_strips_are_off(saved: &PersistedShellState) -> bool {
     saved.strips_on().is_empty() && saved.strips().iter().any(LedStrip::has_device)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::models::led_strips::strips_from_stored;
+
+    #[test]
+    fn a_choice_of_a_brand_light_says_nothing_of_the_strips() {
+        let strips = strips_from_stored(&json!([{ "id": "desk" }]));
+        for (choice, named) in [
+            (json!({ "bars": true }), (false, false, None)),
+            (json!({ "bars": true, "desk": false }), (true, false, None)),
+            (json!({ "bars": false, "desk": true }), (true, true, None)),
+            (
+                json!({ "bars": true, "hue": false }),
+                (false, false, Some(false)),
+            ),
+        ] {
+            let lights: LightChoice = serde_json::from_value(choice.clone()).unwrap();
+            let of = NamedLights::of(&lights, &strips);
+            assert_eq!((of.strips, of.a_strip_on, of.hue), named, "{choice}");
+        }
+    }
 }

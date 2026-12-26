@@ -9,6 +9,7 @@ import { backlightOf } from "./backlight";
 import { listDecorLights } from "./decorLight";
 import { hueChannelDotText } from "./hueChannelLabel";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { cubesOf, runOf, segmentSpots } from "./hueLamps";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 import { anchorWallItem, type WallAnchor } from "./roomStructures";
 import { fanOutStacked } from "./stackFan";
@@ -25,7 +26,10 @@ export interface LightMark {
   number: string | null;
   /** Hangs over the room: a ring round it, by which it is picked where it has no number. */
   overhead: boolean;
-  zoneId: string | null;
+  /** The cubes some or all of it is in. */
+  zoneIds: readonly string[];
+  /** Where the zones of its lamp stand, first to last; absent for one that stands on a spot. */
+  run?: RoomCorner[];
 }
 
 export interface StripMark {
@@ -120,9 +124,11 @@ export function aboveMarks(
     lights: [
       ...config.hueChannels.map((channel): LightMark => {
         const at = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
-        return { id: hueChannelObjectId(channel.channelIndex), ...at, number: hueChannelDotText(channel.channelId), overhead: overhead.has(channel.channelIndex), zoneId: channel.zoneId ?? null };
+        const spots = segmentSpots(channel, config);
+        const id = hueChannelObjectId(channel.channelIndex);
+        return { id, ...at, number: hueChannelDotText(channel.channelId), overhead: overhead.has(channel.channelIndex), zoneIds: cubesOf(channel), ...(runOf(spots) && { run: spots }) };
       }),
-      ...listDecorLights(config).map((light): LightMark => ({ id: decorLightObjectId(light.id), x: light.x, y: light.y, number: null, overhead: true, zoneId: null })),
+      ...listDecorLights(config).map((light): LightMark => ({ id: decorLightObjectId(light.id), x: light.x, y: light.y, number: null, overhead: true, zoneIds: [] })),
     ],
     strips: config.usbStrips.map((strip) => stripMark(config, strip, strip === backlight)),
     pictures: walls.filter(({ item }) => item.kind === STRUCTURE_KINDS.PICTURE),
@@ -218,6 +224,8 @@ export function aimAt(marks: AboveMarks, p: RoomCorner, pxPerMetre: number): Aim
   if (strip && strip.d <= STRIP_PX * px && strip.d < toScreen(0)) return inWall && !strip.behind ? inWall : { id: strip.id };
   if (toScreen(0) <= SCREEN_PX * px) return { id: TV_ANCHOR_OBJECT_ID };
   if (inWall) return inWall;
+  const lamp = marks.lights.find(({ run }) => run?.slice(1).some((b, i) => toSegment(p, run[i]!, b) <= STRIP_PX * px));
+  if (lamp) return { id: lamp.id };
 
   const picture = marks.pictures.find((mark) => onWall(p, mark, PICTURE_PX * px) !== null);
   if (picture) return { id: picture.id };

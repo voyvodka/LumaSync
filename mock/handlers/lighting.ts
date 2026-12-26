@@ -34,6 +34,7 @@ import type { AppLight } from "../../src/shared/contracts/appLight";
 import { readStoredScenes, sceneLevel as levelOf, sceneSmoothing, toModeConfig } from "../../src/features/scenes/model/sceneLibrary";
 import { appRows, appsWorld, sayOfApps } from "../apps";
 import { emitMockEvent } from "../events";
+import { isNotDriven } from "../../src/features/lights/model/lightState";
 import { forgetWhatItSays, isReachable, lightCounts, lightRows } from "../lights";
 import { getWorld, mutate, subscribe } from "../state";
 import { connect, letGo } from "../stripLinks";
@@ -124,6 +125,9 @@ onSceneStart(() => {
 
 /** A test pattern has the lights, whether or not it named any. */
 export const isTesting = (): boolean => runningTest !== null;
+
+/** One the app drives. */
+const isLight = (id: string) => lightRows().some((row) => row.id === id && !isNotDriven(row));
 
 const CHOICES: readonly LightingOrigin[] = [LIGHTING_ORIGIN.USER, LIGHTING_ORIGIN.TRAY, LIGHTING_ORIGIN.POPUP];
 
@@ -476,7 +480,7 @@ export const lightingRuntimeHandlers = {
     const choice = CHOICES.includes(request.origin) && !adjustsApp;
     const lights = request.lights && Object.keys(request.lights).length > 0 ? request.lights : null;
     if (lights) {
-      const stranger = Object.keys(lights).find((id) => !lightRows().some((row) => row.id === id));
+      const stranger = Object.keys(lights).find((id) => !isLight(id));
       if (stranger !== undefined || request.targets || !choice) {
         const why = stranger === undefined ? "lights beside something that rules them out" : `unknown light "${stranger}"`;
         return reply("OUTPUTS_INVALID_REQUEST", outcome, why);
@@ -683,7 +687,7 @@ export const lightingRuntimeHandlers = {
   [PREVIEW_COMMANDS.START_TEST_PATTERN]: (args) => {
     const w = getWorld();
     const named = args.payload.lights;
-    const stranger = named?.find((id) => id !== "hue" && !lightRows().some((row) => row.id === id));
+    const stranger = named?.find((id) => id !== "hue" && !isLight(id));
     if (stranger !== undefined || named?.length === 0) {
       return {
         active: false,

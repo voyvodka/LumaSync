@@ -12,7 +12,9 @@
 import type { LedCalibrationConfig } from "./calibration";
 import type { LedChipType, LedColorOrder, LedWhiteTone, SerialBaud, SerialFirmwareInfo } from "./device";
 import type { HueOffBehavior } from "./hue";
+import type lightBrands from "./lightBrands.json";
 import type { CommandStatusOf } from "./status";
+import type { StripTape } from "./strips";
 
 export const LIGHTS_COMMANDS = {
   /** The list with each light's state. Never waits for a light or a mode change, never rejects. */
@@ -21,7 +23,9 @@ export const LIGHTS_COMMANDS = {
    *  30 s after the last time, and when the main window hides or reloads. USB devices are listed without it. */
   START_LIGHT_SEARCH: "start_light_search",
   STOP_LIGHT_SEARCH: "stop_light_search",
-  /** Ask the one address the user typed. What answers joins `found`. */
+  /** Ask the one address the user typed, and nobody else. With no `brand` every offered one that answers is asked,
+   *  and the first that does has it. What answers joins `found`. A brand that never answers has to be named, with
+   *  what it cannot say (`settings`), and joins as it was typed. */
   FIND_LIGHT_AT: "find_light_at",
   /** Make a found device a light of its own, switched on. The others keep their rows; what cannot run
    *  beside it is switched off. */
@@ -54,21 +58,52 @@ export type LightId = string;
 /** The Hue area's, for what is said to it before or without its row. */
 export const HUE_LIGHT_ID: LightId = "hue";
 
-/** The brands a saved light can be of today. All but Hue have these names in the driver crate too. */
+/** Every brand there is a driver for, and Hue. `lightBrands.json` is the one source, which Rust reads too; what
+ *  each entry holds is in {@link LightBrandInfo}. Which of them this build offers is `offered` of the list. */
+export type LightBrand = keyof typeof lightBrands;
+
+/** The brands that have pages and keys of their own. */
 export const LIGHT_BRAND = {
   LUMASYNC: "lumasync",
   ADALIGHT: "adalight",
   WLED: "wled",
   HUE: "hue",
-} as const;
+} as const satisfies Record<string, LightBrand>;
 
-export type LightBrand = (typeof LIGHT_BRAND)[keyof typeof LIGHT_BRAND];
+/** One entry of `lightBrands.json`. */
+export interface LightBrandInfo {
+  /** As its maker writes it, in every language. */
+  label: string;
+  /** What it looks like, for its drawing. */
+  form: "strip" | "bars" | "bulb" | "panels" | "box" | "keyboard" | "board";
+  /** Where it is reached. */
+  by: "network" | "usb" | "computer";
+  /** What the user has to do before it can be added: nothing, a setting elsewhere, a button on it, a cable, or
+   *  its address. */
+  way: "found" | "setting" | "button" | "cable" | "address";
+  /** What it cannot say of itself, or says wrongly. */
+  asks: (keyof LightSettings)[];
+  hardware: (keyof LightHardware)[];
+  /** A typed address can be asked for it, or is taken as typed. */
+  byAddress: boolean;
+  /** Adding it signs its maker's app out. */
+  signsOut: boolean;
+}
 
 /** The two framings of a USB strip. */
 export type UsbLightBrand = typeof LIGHT_BRAND.LUMASYNC | typeof LIGHT_BRAND.ADALIGHT;
 
-/** The brands a typed address can be asked for. */
-export type NetworkLightBrand = typeof LIGHT_BRAND.WLED;
+/** What a light cannot say of itself, or says wrongly. Which of these a brand takes is in its `asks`. */
+export interface LightSettings {
+  /** How many it has, one by one or in groups. */
+  zones?: number;
+  /** The first DMX universe. */
+  universe?: number;
+  /** The older of a device's two protocols. */
+  variant?: "drgb";
+  /** It shows colours between its zones. */
+  blend?: boolean;
+}
 
 export const LIGHT_STATE = {
   /** Switched off, or let go of for this session, and nothing is sent to it. */
@@ -112,8 +147,10 @@ export const LIGHT_REASON = {
   /** An earlier session still holds the bridge. */
   HELD: "held",
   OTHER_APP: "otherApp",
-  /** Its device is of a kind this build does not know. */
+  /** A later build saved it, and this one does not know what it is. */
   NEWER_VERSION: "newerVersion",
+  /** This build knows its brand and does not drive it. */
+  NOT_OFFERED: "notOffered",
   /** LumaSync could not open it, a mode asked it and it did not start, or the mode that lit it broke; the
    *  log has it. */
   FAULT: "fault",
@@ -132,7 +169,8 @@ export interface LightHardware {
 
 export interface LightRow {
   id: LightId;
-  /** `null`: it has no device, or one a newer build knows. `reason` says which. */
+  /** `null`: it has no device, or one a newer build knows. `reason` says which. One that is `newerVersion` or
+   *  `notOffered` has no switch and can only be renamed and forgotten. */
   brand: LightBrand | null;
   /** The user's name. `null`: named after its device. */
   name: string | null;
@@ -140,7 +178,8 @@ export interface LightRow {
   deviceName: string | null;
   /** The port or the IP address. */
   address: string | null;
-  /** Its switch, as it is saved: `enabled`, and its output among the saved ones. */
+  /** Its switch, as it is saved: `enabled`, and its output among the saved ones. False for a brand this build
+   *  does not drive, whatever is saved. */
   on: boolean;
   /** Its own half of that, whatever the outputs are. The first strip that has it is the one a setting
    *  with no strip named applies to. Always true for Hue, whose output is its own. */
@@ -151,8 +190,11 @@ export interface LightRow {
    *  named is a `fault` of its own: the mode that lit it broke, and Try again starts it anew. */
   detail: "LIGHTING_WORKER_STOPPED" | (string & {}) | null;
   layout: LedCalibrationConfig | null;
+  /** What is known of the strip itself. `null`: nothing. */
+  tape: StripTape | null;
   hardware: LightHardware;
-  /** How many LEDs the device says it has, now or when it was last there. WLED alone says so. */
+  /** How many LEDs the device says it has, now or when it was last there. WLED alone says so. Compared with
+   *  the larger of the layout's total and `tape.leds`. */
   deviceZones: number | null;
   /** What an Off does to it. Hue alone; `null` for a light that has nothing to go back to. */
   afterOff: HueOffBehavior | null;
@@ -167,9 +209,11 @@ export interface FoundLight {
   /** What it can be. Two brands share a USB adapter, and nothing opens a port to find out before it is added. */
   brands: LightBrand[];
   deviceName: string | null;
+  /** What the device says it is. WLED and USB adapters say none. */
+  model: string | null;
   /** The port or the IP address. */
   address: string;
-  /** How many LEDs it says it has. WLED alone says so. */
+  /** How many LEDs it says it has, or the user said with its address. */
   deviceZones: number | null;
   /** The light this is already, switched on or not. */
   lightId: LightId | null;
@@ -192,20 +236,23 @@ export type LightSearchState = (typeof LIGHT_SEARCH_STATE)[keyof typeof LIGHT_SE
 export interface LightsSnapshot {
   /** Strictly increasing. Events are sent outside the lock, so a reader drops an older one. */
   revision: number;
-  /** In the order they were added, Hue last. A light never moves for its state. */
+  /** Strips and WLED devices, then other brands, each in the order they were added; Hue last. A light never moves
+   *  for its state. */
   lights: LightRow[];
   /** USB devices whenever they are plugged in; network ones, a typed address among them, until the search
-   *  ends. */
+   *  ends. Of the network 64 at most, the first that came. */
   found: FoundLight[];
   search: LightSearchState;
+  /** The brands a light can be added of. */
+  offered: LightBrand[];
 }
 
 type Clearable<T> = { [K in keyof T]?: T[K] | null };
 
 /**
  * What {@link LIGHTS_COMMANDS.UPDATE_LIGHT} changes. Absent leaves a field, `null` clears it.
- * `hardware` is merged field by field, `layout` is replaced whole. A strip takes all but `afterOff`;
- * the Hue area takes that alone.
+ * `hardware` and `tape` are merged field by field, `layout` is replaced whole. A strip takes all but `afterOff`;
+ * the Hue area takes that alone, and a brand this build does not drive the name alone.
  */
 export interface LightChange {
   /** Trimmed, and cut after 40 characters. */
@@ -214,6 +261,7 @@ export interface LightChange {
   /** Between the two framings of a USB strip, and nothing else. */
   brand?: UsbLightBrand;
   hardware?: Clearable<LightHardware>;
+  tape?: Clearable<StripTape>;
   afterOff?: HueOffBehavior | null;
 }
 
@@ -226,6 +274,8 @@ export const FIND_LIGHT_STATUS = {
   NO_ANSWER: "LIGHT_NO_ANSWER",
   /** Something answered, and it is not this brand. */
   OTHER_DEVICE: "LIGHT_OTHER_DEVICE",
+  /** The named brand never answers, so the user has to say this too: `details` is `zones` or `universe`. */
+  NEEDS_SETTING: "LIGHT_NEEDS_SETTING",
 } as const;
 
 export const ADD_LIGHT_STATUS = {
@@ -250,7 +300,7 @@ export const REPLACE_LIGHT_STATUS = {
   /** As for an add. The light keeps the device it had. */
   NOT_OPENED: "LIGHT_NOT_OPENED",
   NOT_FOUND: "LIGHT_NOT_FOUND",
-  /** The Hue area: its bridge page pairs and forgets. */
+  /** The Hue area, whose bridge page pairs and forgets, or a light this build does not drive. */
   UNSUPPORTED: "LIGHT_UNSUPPORTED",
   NOT_SAVED: "LIGHT_NOT_SAVED",
 } as const;

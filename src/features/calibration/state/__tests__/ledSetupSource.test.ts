@@ -4,12 +4,16 @@ import type { DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
 import type { LightsSnapshot } from "@/shared/contracts/lights";
 import { __resetShellStateWriteHealthForTests, isShellStateWriteFailing } from "@/features/persistence/writeHealth";
 import { displaySnapshot } from "@/test/displays";
+import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { ShellState } from "@/shared/contracts/shell";
 import { lightsNow, stripRow } from "@/test/lights";
 
 const getDisplaysMock = vi.hoisted(() => vi.fn<() => Promise<DisplaySnapshot>>());
 const lightsMock = vi.hoisted(() => vi.fn<() => Promise<LightsSnapshot>>());
+const loadMock = vi.hoisted(() => vi.fn<() => Promise<ShellState>>(async () => ({}) as ShellState));
 
 vi.mock("../../calibrationApi", () => ({ getDisplays: () => getDisplaysMock() }));
+vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: () => loadMock() } }));
 vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => lightsMock() }));
 
 import {
@@ -18,10 +22,12 @@ import {
   noteDisplays,
   peekLedSetupSource,
   readLedSetupSource,
+  roomScreen,
   type LedSetupSource,
 } from "../ledSetupSource";
 
 const DISPLAY: DisplayInfo = { id: "d1", label: "Display 1", builtIn: false, width: 1920, height: 1080, x: 0, y: 0, scaleFactor: 1, isPrimary: true };
+const placed = (portName: string, ledsPerMeter: number): UsbStripPlacement => ({ stripId: portName, portName, ledsPerMeter, startX: 1, startY: 1, endX: 2, endY: 1, ledCount: 60 });
 
 describe("ledSetupSource", () => {
   afterEach(() => {
@@ -42,7 +48,7 @@ describe("ledSetupSource", () => {
     const source = peekLedSetupSource();
     expect(source?.displays).toEqual([DISPLAY]);
     expect(source?.capture).toMatchObject({ state: "chosen", displayId: "d1" });
-    expect(source && editedStripFacts(source, "tv")).toEqual({ chipType: "sk6812-rgbw", reportedLeds: 150 });
+    expect(source && editedStripFacts(source, "tv")).toEqual({ chipType: "sk6812-rgbw", reportedLeds: 150, placedDensity: undefined });
   });
 
   // Edited from its own page, a strip's layout reads its own chip and count, not the primary strip's.
@@ -50,14 +56,30 @@ describe("ledSetupSource", () => {
     const source: LedSetupSource = {
       displays: [DISPLAY],
       capture: displaySnapshot([DISPLAY]).capture,
+      room: { ...DEFAULT_ROOM_MAP, tvAnchor: { x: 1, y: 0, width: 0.6, height: 0.05, screenAspect: "21:9" }, usbStrips: [placed("COM3", 60), placed("COM4", 30)] },
       lights: [
-        stripRow("lit", { id: "a", hardware: { chipType: "ws2812b-grb" } }),
+        stripRow("lit", { id: "a", address: "COM3", hardware: { chipType: "ws2812b-grb" } }),
         stripRow("ready", { id: "b", brand: "wled", hardware: { chipType: "sk6812-rgbw" }, deviceZones: 90 }),
       ],
     };
-    expect(editedStripFacts(source, "a")).toEqual({ chipType: "ws2812b-grb", reportedLeds: null });
-    expect(editedStripFacts(source, "b")).toEqual({ chipType: "sk6812-rgbw", reportedLeds: 90 });
-    expect(editedStripFacts(source)).toEqual({ chipType: null, reportedLeds: null });
+    expect(editedStripFacts(source, "a")).toEqual({ chipType: "ws2812b-grb", reportedLeds: null, placedDensity: 60 });
+    expect(editedStripFacts(source, "b")).toEqual({ chipType: "sk6812-rgbw", reportedLeds: 90, placedDensity: undefined });
+    expect(editedStripFacts(source)).toEqual({ chipType: null, reportedLeds: null, placedDensity: undefined });
+  });
+
+  it("knows the room's screen, and a density typed there for a strip that is all of its port", () => {
+    const at = (room: RoomMapConfig | null): LedSetupSource => ({ displays: [DISPLAY], capture: displaySnapshot([DISPLAY]).capture, room, lights: [stripRow("lit", { id: "a" })] });
+    const twice = { ...DEFAULT_ROOM_MAP, usbStrips: [placed("COM3", 60), placed("COM3", 60)] };
+    expect(editedStripFacts(at(twice), "a").placedDensity).toBeUndefined();
+    expect(roomScreen(at({ ...twice, tvAnchor: { x: 1, y: 0, width: 0.7, height: 0.05, screenAspect: "21:9" } }))).toEqual({ width: 0.7, height: expect.closeTo(0.3) });
+    expect([roomScreen(at({ ...twice, tvAnchor: undefined })), roomScreen(at(null))]).toEqual([null, null]);
+  });
+
+  it("opens all the same on a room that cannot be read", async () => {
+    getDisplaysMock.mockResolvedValue(displaySnapshot([DISPLAY]));
+    lightsMock.mockResolvedValue(lightsNow());
+    loadMock.mockRejectedValueOnce(new Error("SHELL_STATE_READ_FAILED"));
+    await expect(readLedSetupSource()).resolves.toMatchObject({ room: null, displays: [DISPLAY] });
   });
 
   it("shares one read between visits that overlap, and reads again once it has landed", async () => {

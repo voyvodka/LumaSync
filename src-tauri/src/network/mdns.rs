@@ -15,6 +15,8 @@
 //! - [`MdnsRegistry::browse`] — start (or attach to) a browser for a
 //!   service type, returns a snapshot helper that drains advertised
 //!   instances over a bounded window.
+//! - [`MdnsRegistry::listen`] — the same browser for as long as what it returns lives: the last
+//!   listener ends it.
 //! - [`MdnsBridgeCandidate`] — convenience DTO consumed by Hue
 //!   discovery; matches the `(id, ip, name)` shape the cloud-discovery
 //!   parser already produces so the merge step is trivial.
@@ -44,13 +46,43 @@ pub struct MdnsBridgeCandidate {
     pub name: String,
 }
 
+/// What comes from a browser within this time.
+type Events = Box<dyn FnMut(Duration) -> Option<ServiceEvent> + Send>;
+
+/// The mDNS daemon, behind a seam.
+trait Browses: Send + Sync {
+    fn browse(&self, service_type: &str) -> Result<Events, String>;
+    fn stops(&self, service_type: &str);
+}
+
+impl Browses for ServiceDaemon {
+    fn browse(&self, service_type: &str) -> Result<Events, String> {
+        let receiver = ServiceDaemon::browse(self, service_type).map_err(|err| err.to_string())?;
+        Ok(Box::new(move |wait| receiver.recv_timeout(wait).ok()))
+    }
+
+    fn stops(&self, service_type: &str) {
+        if let Err(err) = self.stop_browse(service_type) {
+            // The daemon drops a browser whose events nobody takes.
+            debug!("[mdns] browser for {service_type} was not stopped: {err}");
+        }
+    }
+}
+
+struct Browser {
+    state: Arc<Mutex<BrowserState>>,
+    /// How many listen. `None`: somebody browses it by the round and counts on what it has resolved since
+    /// the first one, so it stays.
+    listeners: Option<usize>,
+}
+
 /// Process-wide mDNS daemon + active browser registry.
 pub struct MdnsRegistry {
-    daemon: Option<ServiceDaemon>,
+    daemon: Option<Box<dyn Browses>>,
     /// One browser per service type, shared by every caller attaching to it.
     /// The `Arc<Mutex<_>>` lets a short-lived snapshot drain events while
     /// the underlying browser keeps running for follow-up snapshots.
-    browsers: Mutex<HashMap<String, Arc<Mutex<BrowserState>>>>,
+    browsers: Mutex<HashMap<String, Browser>>,
 }
 
 static GLOBAL: OnceLock<MdnsRegistry> = OnceLock::new();
@@ -63,10 +95,10 @@ impl MdnsRegistry {
     /// caller (Hue discovery) falls back to cloud-only discovery.
     pub fn global() -> &'static MdnsRegistry {
         GLOBAL.get_or_init(|| {
-            let daemon = match ServiceDaemon::new() {
+            let daemon: Option<Box<dyn Browses>> = match ServiceDaemon::new() {
                 Ok(d) => {
                     info!("[mdns] ServiceDaemon initialised");
-                    Some(d)
+                    Some(Box::new(d))
                 }
                 Err(err) => {
                     warn!(
@@ -88,6 +120,30 @@ impl MdnsRegistry {
     /// `service_type` re-use the existing browser so a second `browse` does
     /// not spawn a duplicate responder.
     pub fn browse(&self, service_type: &str) -> Result<MdnsBrowseHandle, MdnsBrowserError> {
+        self.attach(service_type, |browser| browser.listeners = None)
+    }
+
+    /// As [`browse`](Self::browse), and the browser asks the network only until the last of these is
+    /// dropped.
+    pub(crate) fn listen(
+        &'static self,
+        service_type: &str,
+    ) -> Result<MdnsListening, MdnsBrowserError> {
+        let handle = self.attach(service_type, |browser| {
+            browser.listeners = browser.listeners.map(|count| count + 1);
+        })?;
+        Ok(MdnsListening {
+            registry: self,
+            service_type: service_type.to_string(),
+            handle,
+        })
+    }
+
+    fn attach(
+        &self,
+        service_type: &str,
+        counts: impl FnOnce(&mut Browser),
+    ) -> Result<MdnsBrowseHandle, MdnsBrowserError> {
         let Some(daemon) = self.daemon.as_ref() else {
             return Err(MdnsBrowserError::Unsupported);
         };
@@ -97,23 +153,109 @@ impl MdnsRegistry {
             .lock()
             .map_err(|_| MdnsBrowserError::Poisoned)?;
 
-        if let Some(existing) = guard.get(service_type) {
+        if let Some(existing) = guard.get_mut(service_type) {
+            counts(existing);
             return Ok(MdnsBrowseHandle {
-                state: Arc::clone(existing),
+                state: Arc::clone(&existing.state),
             });
         }
 
-        let receiver = daemon
+        let events = daemon
             .browse(service_type)
-            .map_err(|err| MdnsBrowserError::BrowseFailed(format!("{err}")))?;
+            .map_err(MdnsBrowserError::BrowseFailed)?;
         let state = Arc::new(Mutex::new(BrowserState {
-            receiver,
+            events,
             resolved: ResolvedServices::default(),
         }));
-        guard.insert(service_type.to_string(), Arc::clone(&state));
+        let mut browser = Browser {
+            state: Arc::clone(&state),
+            listeners: Some(0),
+        };
+        counts(&mut browser);
+        guard.insert(service_type.to_string(), browser);
         debug!("[mdns] browser started for {service_type}");
         Ok(MdnsBrowseHandle { state })
     }
+
+    /// One listener less. The daemon is told under the lock, so that a browser which starts at the same
+    /// moment is not the one that ends.
+    fn let_go(&self, service_type: &str) {
+        let Ok(mut guard) = self.browsers.lock() else {
+            return;
+        };
+        let Some(browser) = guard.get_mut(service_type) else {
+            return;
+        };
+        let Some(listeners) = &mut browser.listeners else {
+            return;
+        };
+        *listeners = listeners.saturating_sub(1);
+        if *listeners > 0 {
+            return;
+        }
+        guard.remove(service_type);
+        if let Some(daemon) = &self.daemon {
+            daemon.stops(service_type);
+        }
+        debug!("[mdns] browser ended for {service_type}");
+    }
+
+    #[cfg(test)]
+    fn over(daemon: impl Browses + 'static) -> &'static Self {
+        Box::leak(Box::new(Self {
+            daemon: Some(Box::new(daemon)),
+            browsers: Mutex::default(),
+        }))
+    }
+}
+
+/// A browser that somebody listens to.
+pub(crate) struct MdnsListening {
+    registry: &'static MdnsRegistry,
+    service_type: String,
+    handle: MdnsBrowseHandle,
+}
+
+impl Drop for MdnsListening {
+    fn drop(&mut self) {
+        self.registry.let_go(&self.service_type);
+    }
+}
+
+/// A device's advert, as a light's driver reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MdnsRecord {
+    pub addresses: Vec<Ipv4Addr>,
+    /// `name=` and the instance, then the TXT record, one `key=value` a line.
+    pub text: String,
+}
+
+/// Bytes of [`MdnsRecord::text`]. A light says less than two hundred, and the network says anything.
+const LONGEST_RECORD: usize = 1024;
+
+impl MdnsListening {
+    /// Listens for `within` and gives every device that is there, not only the new ones.
+    pub(crate) fn records(&self, within: Duration) -> Vec<MdnsRecord> {
+        let services = self.handle.snapshot(within);
+        services.into_iter().filter_map(record_of).collect()
+    }
+}
+
+fn record_of(info: ResolvedService) -> Option<MdnsRecord> {
+    let mut addresses: Vec<Ipv4Addr> = info.get_addresses_v4().into_iter().collect();
+    addresses.sort();
+    let mut text = String::new();
+    let mut says = |key: &str, value: &str| {
+        // One value must not pass for two lines.
+        let plain = |text: &str| text.replace(char::is_control, " ");
+        text.push_str(&format!("{}={}\n", plain(key), plain(value)));
+    };
+    says("name", &instance_name_unescaped(info.get_fullname()));
+    for property in info.get_properties().iter() {
+        says(property.key(), property.val_str());
+    }
+    (!addresses.is_empty() && text.len() <= LONGEST_RECORD)
+        .then_some(MdnsRecord { addresses, text })
 }
 
 /// Fault surface returned by [`MdnsRegistry::browse`].
@@ -141,7 +283,7 @@ impl std::fmt::Display for MdnsBrowserError {
 
 /// A browser's event stream and what it has resolved so far.
 struct BrowserState {
-    receiver: mdns_sd::Receiver<ServiceEvent>,
+    events: Events,
     resolved: ResolvedServices,
 }
 
@@ -194,10 +336,7 @@ impl MdnsBrowseHandle {
         let Ok(mut state) = self.state.lock() else {
             return Vec::new();
         };
-        let BrowserState {
-            receiver: rx,
-            resolved,
-        } = &mut *state;
+        let BrowserState { events, resolved } = &mut *state;
 
         loop {
             let remaining = deadline.checked_sub(started.elapsed());
@@ -207,9 +346,9 @@ impl MdnsBrowseHandle {
             // 250ms upper bound on each poll keeps the loop responsive
             // without busy-looping when no events arrive.
             let poll = remaining.min(Duration::from_millis(250));
-            match rx.recv_timeout(poll) {
-                Ok(event) => resolved.apply(event),
-                Err(_) => {
+            match events(poll) {
+                Some(event) => resolved.apply(event),
+                None => {
                     // recv_timeout returns Timeout most often; any error
                     // (Disconnected, Again) collapses to "no event this poll".
                     if started.elapsed() >= deadline {
@@ -355,6 +494,59 @@ pub(crate) fn parse_wled_service_info(info: ResolvedService) -> Option<MdnsWledC
         name,
         mac,
     })
+}
+
+/// A daemon that asks nobody: what it was told, in order, and the devices whoever browses finds.
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub(crate) struct MadeUpDaemon {
+    told: Arc<Mutex<Vec<String>>>,
+    there: Arc<Mutex<Vec<ResolvedService>>>,
+}
+
+#[cfg(test)]
+impl MadeUpDaemon {
+    pub(crate) fn registry(&self) -> &'static MdnsRegistry {
+        MdnsRegistry::over(self.clone())
+    }
+
+    pub(crate) fn told(&self) -> Vec<String> {
+        self.told.lock().unwrap().clone()
+    }
+
+    pub(crate) fn device(&self, service_type: &str, name: &str, ip: [u8; 4], txt: &[(&str, &str)]) {
+        let txt: Vec<mdns_sd::TxtProperty> = txt.iter().map(mdns_sd::TxtProperty::from).collect();
+        let ip = std::net::IpAddr::V4(ip.into());
+        let info = mdns_sd::ServiceInfo::new(service_type, name, "light.local.", ip, 80, txt);
+        let device = info.expect("service info").as_resolved_service();
+        self.there.lock().unwrap().push(device);
+    }
+
+    fn says(&self, what: &str, service_type: &str) {
+        let said = format!("{what} {service_type}");
+        self.told.lock().unwrap().push(said);
+    }
+}
+
+#[cfg(test)]
+impl Browses for MadeUpDaemon {
+    fn browse(&self, service_type: &str) -> Result<Events, String> {
+        self.says("browse", service_type);
+        let there = self.there.lock().unwrap().clone();
+        let mut there = there
+            .into_iter()
+            .map(|on| ServiceEvent::ServiceResolved(Box::new(on)));
+        Ok(Box::new(move |wait| {
+            there.next().or_else(|| {
+                std::thread::sleep(wait);
+                None
+            })
+        }))
+    }
+
+    fn stops(&self, service_type: &str) {
+        self.says("stop", service_type);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -742,5 +934,73 @@ mod tests {
                 mac: Some("a0b1c2d3e4f5".to_string()),
             })
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // Browsers that end
+    // -----------------------------------------------------------------------
+
+    const LIGHTS: &str = "_lights._tcp.local.";
+
+    #[test]
+    fn a_browser_ends_with_the_last_who_listens() {
+        let told = MadeUpDaemon::default();
+        let registry = told.registry();
+        let (one, two) = (registry.listen(LIGHTS).unwrap(), registry.listen(LIGHTS));
+        assert_eq!(told.told(), [format!("browse {LIGHTS}")], "one for both");
+        drop(one);
+        assert_eq!(told.told().len(), 1, "somebody still listens");
+        drop(two);
+        assert_eq!(told.told()[1..], [format!("stop {LIGHTS}")]);
+        let _again = registry.listen(LIGHTS).unwrap();
+        assert_eq!(told.told().len(), 3, "a new one is started");
+    }
+
+    /// Hue and WLED look by the round, and between two of them nobody holds anything.
+    #[test]
+    fn a_browser_that_is_read_by_the_round_stays() {
+        let told = MadeUpDaemon::default();
+        let registry = told.registry();
+        for service_type in [HUE_SERVICE_TYPE, WLED_SERVICE_TYPE] {
+            drop(registry.browse(service_type).unwrap());
+            drop(registry.listen(service_type).unwrap());
+            drop(registry.browse(service_type).unwrap());
+        }
+        let started = [HUE_SERVICE_TYPE, WLED_SERVICE_TYPE].map(|on| format!("browse {on}"));
+        assert_eq!(told.told(), started);
+        // Also when somebody listened before the first round.
+        let listening = registry.listen(LIGHTS).unwrap();
+        drop(registry.browse(LIGHTS).unwrap());
+        drop(listening);
+        assert_eq!(told.told().len(), 3);
+    }
+
+    #[test]
+    fn a_record_is_its_name_and_its_lines_with_every_address() {
+        let daemon = MadeUpDaemon::default();
+        let said = [("id", "AA:BB"), ("md", "NL42\nid=other")];
+        daemon.device(LIGHTS, "Shapes 1.A", [192, 168, 1, 40], &said);
+        let listening = daemon.registry().listen(LIGHTS).unwrap();
+        let expected = MdnsRecord {
+            addresses: vec![Ipv4Addr::new(192, 168, 1, 40)],
+            text: "name=Shapes 1.A\nid=AA:BB\nmd=NL42 id=other\n".to_string(),
+        };
+        for _ in 0..2 {
+            let records = listening.records(Duration::from_millis(1));
+            assert_eq!(records, std::slice::from_ref(&expected));
+        }
+    }
+
+    #[test]
+    fn a_record_of_more_than_a_kilobyte_is_none() {
+        let daemon = MadeUpDaemon::default();
+        let long = "x".repeat(200);
+        let lines = ["a", "b", "c", "d", "e", "f"].map(|key| (key, long.as_str()));
+        daemon.device(LIGHTS, "Short", [192, 168, 1, 40], &lines[..4]);
+        daemon.device(LIGHTS, "Long", [192, 168, 1, 41], &lines);
+        let listening = daemon.registry().listen(LIGHTS).unwrap();
+        let records = listening.records(Duration::from_millis(1));
+        assert_eq!(records.len(), 1);
+        assert!(records[0].text.starts_with("name=Short\n"));
     }
 }

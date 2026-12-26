@@ -312,6 +312,11 @@ function strips(): RoomMapConfig {
   };
 }
 
+/** A sofa before the screen, and the lights left to the bridge. */
+export function furnishedOnly(): RoomMapConfig {
+  return { dimensions: DIMENSIONS, hueChannels: [], usbStrips: [], furniture: FURNITURE, tvAnchor: TV_ANCHOR_MOUNTED, zones: [], imageLayers: [] };
+}
+
 /** Two monitors on one desk: the lights follow the left one, which has the strip, and the right one is a piece. */
 function twoMonitors(): RoomMapConfig {
   return {

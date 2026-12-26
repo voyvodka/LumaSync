@@ -16,6 +16,8 @@ use super::device_connection::{
 };
 use super::status::CommandStatus;
 use super::wled_sink::WledSinkConfig;
+use crate::lights::host::Plug;
+use crate::models::strip_tape::{StripRun, StripTape};
 
 /// `SerialOutputStatus` in `src/shared/contracts/device.ts`.
 #[derive(Clone, Debug, Serialize)]
@@ -99,6 +101,15 @@ impl UsbOutputPlan {
             _ => self == other,
         }
     }
+
+    /// How far the frames of a strip on it go, of which its layout lights `lit`.
+    pub fn run_of(&self, lit: usize, tape: StripTape) -> StripRun {
+        let device = match self {
+            Self::Serial(_) => 0,
+            Self::Wled(config) => usize::from(config.led_count),
+        };
+        StripRun::of(lit, tape, device)
+    }
 }
 
 /// A serial port on the watcher's listing.
@@ -107,6 +118,7 @@ pub struct ListedPort {
     pub supported: bool,
     /// What the adapter calls itself.
     pub product: Option<String>,
+    pub(crate) usb: Option<Plug>,
 }
 
 /// A strip a run asked for that did not start.
@@ -458,9 +470,18 @@ impl LocalOutputRegistry {
         let mut now: BTreeMap<String, ListedPort> = listed
             .iter()
             .map(|port| {
-                let product = port.usb.as_ref().and_then(|usb| usb.product.clone());
-                let supported = port.is_supported;
-                (port.name.clone(), ListedPort { supported, product })
+                let usb = port.usb.as_ref();
+                let listed = ListedPort {
+                    supported: port.is_supported,
+                    product: usb.and_then(|usb| usb.product.clone()),
+                    usb: usb.map(|usb| Plug {
+                        vid: usb.vid,
+                        pid: usb.pid,
+                        serial: usb.serial_number.clone(),
+                        location: usb.location.clone(),
+                    }),
+                };
+                (port.name.clone(), listed)
             })
             .collect();
         inner.port_misses.retain(|name, _| !now.contains_key(name));

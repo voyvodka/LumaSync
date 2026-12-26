@@ -1,6 +1,9 @@
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import type { Light } from "@/features/lights/model/lights";
+import { isNotDriven } from "@/features/lights/model/lightState";
+import { readTape, saidLeds } from "@/features/strips/model/stripTape";
 import type { LightingModeKind } from "@/shared/contracts/mode";
+import type { StripTape } from "@/shared/contracts/strips";
 import type { LocalSink } from "@/features/device/localSink";
 import type { OsName } from "./helpLinks";
 
@@ -10,9 +13,11 @@ export interface DiagnosticsInput {
   os: OsName | null;
   channel: string;
   mode: LightingModeKind;
-  lights: readonly Pick<Light, "kind" | "on" | "state">[];
+  lights: readonly Pick<Light, "kind" | "brand" | "on" | "state" | "reason">[];
   localSink: LocalSink | null;
   calibration: LedCalibrationConfig | undefined;
+  /** Of the same strip, as saved. */
+  tape?: StripTape | null;
   hue: { configured: boolean; reachable: boolean; streaming: boolean; reconnecting: boolean };
   uiZoom: number;
   motion: string;
@@ -33,14 +38,23 @@ export function buildDiagnostics(input: DiagnosticsInput): string {
       ? `USB strip on ${sink.id}${sink.product ? ` (${sink.product})` : ""}`
       : "WLED panel";
   const counts = layout?.counts;
+  const tape = readTape(input.tape);
+  const own = [
+    `${saidLeds(layout?.totalLeds ?? 0, tape)} LEDs`,
+    ...(tape.ledsPerMeter ? [`${tape.ledsPerMeter} per metre`] : []),
+  ].join(", ");
   const leds = !layout
     ? "not set up"
-    : `${layout.totalLeds} LEDs${counts ? ` (top ${counts.top}, right ${counts.right}, bottom ${counts.bottom}, left ${counts.left})` : ""}`;
+    : `${layout.totalLeds} LEDs${counts ? ` (top ${counts.top}, right ${counts.right}, bottom ${counts.bottom}, left ${counts.left})` : ""}${tape.leds || tape.ledsPerMeter ? ` · strip: ${own}` : ""}`;
   const hueState = !hue.configured
     ? "not set up"
     : [hue.reachable ? "reachable" : "unreachable", hue.reconnecting ? "reconnecting" : hue.streaming ? "streaming" : "idle"].join(", ");
-  // By kind: a name is the user's own words.
-  const lights = input.lights.map(({ kind, on, state }) => `${kind} ${on ? state : "off"}`).join(", ");
+  // By kind or brand: a name is the user's own words.
+  const lights = input.lights
+    .map((light) =>
+      isNotDriven(light) ? `${light.brand ?? "unknown brand"} ${light.reason}` : `${light.kind === "brand" ? light.brand : light.kind} ${light.on ? light.state : "off"}`,
+    )
+    .join(", ");
   return [
     `${input.appName} ${input.appVersion}${input.os ? ` · ${input.os}` : ""}`,
     `Update channel: ${input.channel}`,

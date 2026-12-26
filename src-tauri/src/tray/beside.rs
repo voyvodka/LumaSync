@@ -397,22 +397,30 @@ pub fn leave_beside<R: Runtime>(app: AppHandle<R>) -> bool {
 
 /// The main window lost the focus, by the window library's word, which also says so when the page takes it.
 pub(crate) fn lost_focus<R: Runtime>(app: &AppHandle<R>) {
-    if closes_now(app) {
-        return;
+    if let Some(again) = loses_focus(app, Instant::now()) {
+        looks_again(app, again);
     }
-    let Some(state) = app.try_state::<Beside>() else {
-        return;
-    };
+}
+
+/// When to look at it again, where a focus lost at `now` does not close it.
+fn loses_focus<R: Runtime>(app: &AppHandle<R>, now: Instant) -> Option<Instant> {
+    if closes(app, now) {
+        return None;
+    }
+    let state = app.try_state::<Beside>()?;
     let Stage::Open { shown, .. } = state.lock().stage else {
-        return;
+        return None;
     };
-    let again = looks_again_at(Instant::now(), shown, native::double_click_time());
+    Some(looks_again_at(now, shown, native::double_click_time()))
+}
+
+fn looks_again<R: Runtime>(app: &AppHandle<R>, again: Instant) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep_until(again.into()).await;
         let of = app.clone();
         let asked = app.run_on_main_thread(move || {
-            closes_now(&of);
+            closes(&of, Instant::now());
         });
         if let Err(error) = asked {
             log::warn!("[tray] the window beside the icon stays open: {error}");
@@ -420,7 +428,7 @@ pub(crate) fn lost_focus<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-fn closes_now<R: Runtime>(app: &AppHandle<R>) -> bool {
+fn closes<R: Runtime>(app: &AppHandle<R>, now: Instant) -> bool {
     let (Some(state), Some(window)) = (app.try_state::<Beside>(), main_window(app)) else {
         return false;
     };
@@ -430,7 +438,6 @@ fn closes_now<R: Runtime>(app: &AppHandle<R>) -> bool {
     let leds_on_screen = app
         .try_state::<PreviewSessionState>()
         .is_some_and(|preview| preview.is_on());
-    let now = Instant::now();
     {
         let mut inner = state.lock();
         let Stage::Open { shown, .. } = inner.stage else {

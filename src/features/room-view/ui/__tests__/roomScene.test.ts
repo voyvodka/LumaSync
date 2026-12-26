@@ -10,7 +10,7 @@ import { pickObject } from "../../model/picking";
 import { pictureDrawn } from "../../model/pictureDrawn";
 import * as accents from "../scene/accents";
 import { hueChannelScenePoint, roomToScene, tvMountHeight } from "../../model/roomSpace";
-import { OVERLAY } from "../scene/bloom";
+import { BLOOM_LAYER, OVERLAY } from "../scene/bloom";
 import { LAMP_LIGHTS } from "../scene/lampLights";
 import { buildRoomScene, disposeScene } from "../roomScene";
 
@@ -707,6 +707,27 @@ describe("buildRoomScene — picking and the selection mark", () => {
     expect(carried.position.x).toBeCloseTo(0);
     lifted.restore();
     for (const { scene } of [bare, other, room]) disposeScene(scene);
+  });
+
+  it("draws what LED Setup leaves over of a strip that hangs elsewhere without light, in the hand too", () => {
+    const own: UsbStripPlacement = { stripId: "s", portName: "COM3", startX: 0.5, startY: 1, endX: 2.5, endY: 1, ledCount: 9 };
+    const layout: LedCalibrationConfig = { counts: { top: 32, right: 18, bottom: 32, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 100 };
+    const strips: LedStrip[] = [{ id: "x", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout, tape: { leds: 160 } }];
+    const laid = { ...own, ledCount: 160 };
+    const room = buildRoomScene({ ...furnished, tvAnchor: undefined, hueChannels: [], usbStrips: [laid] }, { ...OPTIONS, strips });
+    const counts = () => {
+      const found: [number, boolean][] = [];
+      room.scene.traverseVisible((o) => {
+        if (o instanceof InstancedMesh) found.push([o.count, o.layers.isEnabled(BLOOM_LAYER)]);
+      });
+      return found;
+    };
+    room.setPixelsPerMetre(5000);
+    expect(counts()).toEqual([[100, true], [60, false]]);
+    room.holdStrip("usb-s", { ...laid, endX: 2.6 });
+    room.setPixelsPerMetre(5000);
+    expect(counts()).toEqual([[100, true], [60, false]]);
+    disposeScene(room.scene);
   });
 
   // A ring as wide as the screen was drawn round it, and another on the floor.

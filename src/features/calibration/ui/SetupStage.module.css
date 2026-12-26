@@ -33,6 +33,20 @@
 
   .glyph { width: 14px; height: 11px; color: var(--lm-ink-faint); }
 
+  /* What is left over, beside where it is folded; it lies over the picture. */
+  .spare {
+    position: absolute;
+    z-index: 2;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--lm-ink);
+    pointer-events: none;
+    transform: translateY(-50%);
+  }
+  .spare[data-side="left"] { transform: translate(-100%, -50%); }
+
   .ghost {
     position: absolute;
     z-index: 2;

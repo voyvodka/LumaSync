@@ -470,6 +470,20 @@ impl std::fmt::Debug for Request {
     }
 }
 
+/// Whom one question of [`Link::seek`] goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// The light's own address.
+    Alone,
+    /// The groups of [`Seek::Ask`]: every light of the brand, and whoever else listens.
+    Everybody,
+}
+
+/// The questions of one [`Link::seek`], one after the other, each for [`SIGHT`]. A light that answers is
+/// not looked for through everybody.
+pub const SEEKS: [Reach; 3] = [Reach::Alone, Reach::Alone, Reach::Everybody];
+pub const SIGHT: Duration = ms(400);
+
 /// The only way a script reaches its light. Every call ends: by an answer, its own limit, the end of
 /// [`SCRIPT`] ([`Trouble::TimedOut`], and every later call says the same), or
 /// [`Trouble::Cancelled`]. What arrived before the script began is gone, a notice nobody asked for
@@ -482,7 +496,7 @@ pub trait Link {
     /// The status, and the body where it is JSON. [`Trouble::Garbled`] for one over [`LONGEST_ANSWER`].
     fn request(&mut self, request: Request) -> Outcome<(u16, Value)>;
     /// Asks [`Card::seek`] again and hands over this light's own answer, as [`Driver::met`] gets it:
-    /// for what a light says there and nowhere else.
+    /// for what a light says there and nowhere else. Whom it asks: [`SEEKS`].
     fn seek(&mut self) -> Outcome<Vec<u8>> {
         Err(Trouble::Unsupported)
     }
@@ -650,6 +664,9 @@ pub trait Driver: Send + Sync + 'static {
     /// It has no [`Before`] and still remembers without power what `enter` sets, so an unplugged one is owed
     /// its end when it comes back.
     const KEEPS_OURS: bool = false;
+    /// `look` signs in, and that ends the session of whoever was: the brand's own app, or another program.
+    /// Then nobody looks only to see how the light is: [`probe`].
+    const SIGNS_IN: bool = false;
     type Light: Light;
     /// What lasts from `look` to `leave`: ids in wire order, a login.
     type Session: Send;
@@ -717,4 +734,22 @@ pub trait Driver: Send + Sync + 'static {
     ) -> Outcome<()> {
         Ok(())
     }
+}
+
+/// What [`probe`] came to.
+pub enum Probed<S> {
+    /// It is there, and this is who it is. No more can be asked without signing somebody out.
+    Seen(Met),
+    Looked(Box<Look<S>>),
+}
+
+/// How a light is, without a change for anybody who uses it.
+pub fn probe<D: Driver>(link: &mut dyn Link, setup: &Setup) -> Outcome<Probed<D::Session>> {
+    if D::SIGNS_IN {
+        let answer = link.seek()?;
+        let met = D::met(&answer).ok_or(Trouble::Garbled("search"))?;
+        return Ok(Probed::Seen(met));
+    }
+    let look = D::look(link, setup)?.checked()?;
+    Ok(Probed::Looked(Box::new(look)))
 }

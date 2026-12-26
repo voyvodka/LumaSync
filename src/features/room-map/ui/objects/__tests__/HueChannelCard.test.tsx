@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { inLamps } from "../../../model/hueLamps";
 import type { Blink } from "../../view/hueBlink";
 import { type CardSource, fetchHueCards } from "../../dock/DockCard";
 import { cardActions, dragHeight, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
@@ -452,5 +453,68 @@ describe("HueChannelCard — a drag across its values", () => {
     const { actions } = show();
     dragHeight([2]);
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("HueChannelCard — a lamp of several zones", () => {
+  const lamp = (places: ReadonlyArray<readonly [number, number, number]>, over: Partial<HueChannelPlacement> = {}) => {
+    const hueChannels = places.map(([x, y, z], i): HueChannelPlacement => ({ ...CHANNEL, ...over, channelIndex: i, channelId: i, lightKey: `lamp:${i}`, x, y, z }));
+    const config = inLamps({ ...ROOM, hueChannels, zones: [] });
+    return renderCard({ kind: "hueChannel", channel: config.hueChannels[0]! }, { config, channels: config.hueChannels });
+  };
+
+  it("is raised as far as its lowest and its highest zone can go", () => {
+    lamp([[0.5, 0.5, -0.8], [0.5, 0.5, 0], [0.5, 0.5, 0.8]], { fixture: "signe" });
+    expect(Number(slider().getAttribute("aria-valuemin"))).toBeCloseTo(1);
+    expect(Number(slider().getAttribute("aria-valuemax"))).toBeCloseTo(1.5);
+    expect(Number(slider().getAttribute("aria-valuenow"))).toBeCloseTo(1.25);
+  });
+
+  it("is turned by a number or a press where it lies along its zones, and faces a way where it stands on a spot", () => {
+    const { actions } = lamp([[0, 0.2, 0], [0, 0, 0], [0, -0.2, 0]], { fixture: "tube" });
+    openMore();
+    const angle = field("roomMap:inspector.furnitureRotationLabel");
+    expect(angle.value).toBe("90");
+    type(angle, "120");
+    expect(actions.onTurnHueLamp.mock.lastCall?.slice(0, 2)).toEqual([0, 120]);
+    fireEvent.click(screen.getByRole("button", { name: /contextMenu\.rotate/ }));
+    expect(actions.onRotate).toHaveBeenCalledOnce();
+    cleanup();
+    lamp([[0.5, 0.5, -0.8], [0.5, 0.5, 0.8]], { fixture: "signe" });
+    openMore();
+    expect(field("roomMap:inspector.hueFacingLabel")).toBeInTheDocument();
+  });
+});
+
+describe("HueChannelCard — a lamp with part of it in a zone", () => {
+  it("names the zone, and takes it out or wholly in", () => {
+    const hueChannels = [0, 1].map((i): HueChannelPlacement => ({ ...CHANNEL, channelIndex: i, channelId: i, lightKey: `lamp:${i}`, ...(i ? { zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } } : {}) }));
+    const config = inLamps({ ...ROOM, hueChannels, zones: [ZONE] });
+    const { actions } = renderCard({ kind: "hueChannel", channel: config.hueChannels[0]! }, { config, zones: [ZONE], channels: config.hueChannels });
+    expect(screen.getByRole("button", { name: /hueZoneLabel: .*zonePartly \{"zone":"Sofa"\}/ })).toBeInTheDocument();
+    pick("roomMap:inspector.hueZoneLabel", "roomMap:hueZones.unassignedTitle");
+    expect(actions.onAssignChannelToZone).toHaveBeenLastCalledWith(0, null);
+    pick("roomMap:inspector.hueZoneLabel", "Sofa");
+    expect(actions.onAssignChannelToZone).toHaveBeenLastCalledWith(0, "a");
+  });
+});
+
+describe("HueChannelCard — a lamp whose zones were carried apart", () => {
+  const show = (x: number, over: Partial<HueChannelPlacement> = {}) => {
+    const hueChannels = [-0.5, -0.3, x].map((at, i): HueChannelPlacement => ({ ...CHANNEL, ...over, fixture: "tube", channelIndex: i, channelId: i, lightKey: `lamp:${i}`, x: at }));
+    const config = inLamps({ ...ROOM, hueChannels, zones: [] });
+    const { actions } = renderCard({ kind: "hueChannel", channel: config.hueChannels[0]! }, { config, channels: config.hueChannels });
+    openMore();
+    return { actions, verb: screen.queryByRole("button", { name: "roomMap:inspector.hueTogether" }) };
+  };
+
+  it("offers to bring them together, and only for such a one", () => {
+    expect(show(-0.1).verb).toBeNull();
+    cleanup();
+    const { actions, verb } = show(0.9);
+    fireEvent.click(verb!);
+    expect(actions.onBringLampTogether).toHaveBeenCalledExactlyOnceWith(0, "tube");
+    cleanup();
+    expect(show(0.9, { locked: true }).verb).toBeDisabled();
   });
 });

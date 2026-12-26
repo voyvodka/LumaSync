@@ -12,7 +12,7 @@ use crate::commands::device_connection::{
     SerialConnectionStatus, SerialPortAccess, SerialPortIo, SerialWatch, SettledPort,
 };
 use crate::commands::device_handshake::SerialRoundTrip;
-use crate::commands::led_output::{Late, LedOutputBridge, LedOutputError, PortPacket};
+use crate::commands::led_output::{Late, LedOutputBridge, LedOutputError, PacketLeds, PortPacket};
 use crate::commands::lighting_mode::outputs::ConnectedBy;
 use crate::commands::lighting_mode::{calibration_for_tests, Rig, RigSetup};
 use crate::commands::local_reconnect::LocalReconnect;
@@ -50,6 +50,7 @@ fn listed(port: &str, (vid, pid): (u16, u16)) -> SerialPortInfo {
             serial_number: Some("S1".to_string()),
             manufacturer: None,
             product: Some("Kit".to_string()),
+            location: None,
         }),
     }
 }
@@ -135,6 +136,8 @@ impl CableEar for End {
 struct OnePort {
     listed: Arc<Mutex<Vec<SerialPortInfo>>>,
     opened: Arc<Mutex<Vec<(u32, bool)>>>,
+    /// By name.
+    names: Arc<Mutex<Vec<String>>>,
     wire: Arc<FakeWire>,
     refuses: bool,
 }
@@ -144,6 +147,7 @@ impl OnePort {
         Self {
             listed: Arc::new(Mutex::new(vec![listed(port, CHIP)])),
             opened: Arc::default(),
+            names: Arc::default(),
             wire: Arc::default(),
             refuses: false,
         }
@@ -167,7 +171,8 @@ impl Ports for OnePort {
         Ok(self.listed.lock().unwrap().clone())
     }
 
-    fn open(&self, _: &str, baud: u32, dtr: bool) -> serialport::Result<Box<dyn Cable>> {
+    fn open(&self, port: &str, baud: u32, dtr: bool) -> serialport::Result<Box<dyn Cable>> {
+        self.names.lock().unwrap().push(port.to_string());
         self.opened.lock().unwrap().push((baud, dtr));
         if self.refuses {
             let kind = serialport::ErrorKind::NoDevice;
@@ -179,7 +184,7 @@ impl Ports for OnePort {
 
 fn open(cables: &Cables, card: &'static Card, port: &str) -> Outcome<(Box<dyn Way>, Arc<Slot>)> {
     let slot = Arc::default();
-    Ok((cables.open(card, port, 500_000, &slot)?, slot))
+    Ok((cables.open(card, port, None, 500_000, &slot)?, slot))
 }
 
 fn why(opened: Outcome<(Box<dyn Way>, Arc<Slot>)>) -> Trouble {
@@ -199,7 +204,8 @@ fn a_brand_opens_a_port_only_through_its_own_ids() {
     let (way, _) = open(&cables, &KIT, PORT).unwrap();
     assert_eq!(port.opens(), opens + 1);
     assert_eq!(port.opened.lock().unwrap().last(), Some(&(500_000, false)));
-    let usb = way.usb().unwrap();
+    let (place, usb) = way.plug().unwrap();
+    assert_eq!(place, Place::Port(PORT.to_string()));
     assert_eq!(
         (usb.vid, usb.pid, usb.serial.as_deref()),
         (CHIP.0, CHIP.1, Some("S1"))
@@ -313,6 +319,133 @@ fn a_cable_that_is_out_is_told_from_a_board_that_hangs() {
     }
 }
 
+// --- Which device it is ---
+
+/// A port, the serial number there and the socket of a hub it is in.
+type There = (&'static str, Option<&'static str>, u8);
+
+fn there((port, serial, socket): There, ids: (u16, u16)) -> SerialPortInfo {
+    let mut on = listed(port, ids);
+    if let SerialPortType::UsbPort(info) = &mut on.port_type {
+        info.serial_number = serial.map(str::to_string);
+        info.location = Some(serialport::Location::new("1".to_string(), vec![4, socket]));
+    }
+    on
+}
+
+/// The name of the port that is opened for the light the first one was, when `now` is plugged in.
+fn opened_again(was: There, now: &[There]) -> Result<String, Trouble> {
+    let port = OnePort::new(was.0);
+    let list = |all: &[There]| all.iter().map(|on| there(*on, CHIP)).collect();
+    *port.listed.lock().unwrap() = list(&[was]);
+    let cables = port.of_no_strip();
+    let slot = Arc::default();
+    let way = cables.open(&KIT, was.0, None, 9_600, &slot).unwrap();
+    let (_, plug) = way.plug().unwrap();
+    drop(way);
+    *port.listed.lock().unwrap() = list(now);
+    let opens = port.opens();
+    let again = cables.open(&KIT, was.0, Some(&plug), 9_600, &slot);
+    let again = again.map(|way| way.plug().unwrap().0);
+    if again.is_err() {
+        assert_eq!(port.opens(), opens, "it was opened to find out");
+        assert!(port.wire.did().iter().all(|did| did == "closed"));
+    }
+    let again = again?;
+    let name = port.names.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(again, Place::Port(name.clone()));
+    Ok(name)
+}
+
+const OURS: Option<&str> = Some("A702TB52");
+
+#[test]
+fn a_kit_is_known_by_its_serial_number_under_any_name() {
+    let was = ("COM-7A", OURS, 1);
+    let at = |port: &str| Ok(port.to_string());
+    assert_eq!(opened_again(was, &[("COM-7B", OURS, 3)]), at("COM-7B"));
+    let printer = ("COM-7A", Some("B811XY09"), 1);
+    let ours = ("COM-7C", OURS, 2);
+    assert_eq!(opened_again(was, &[printer, ours]), at("COM-7C"));
+}
+
+#[test]
+fn a_printer_with_the_kits_chip_gets_no_byte() {
+    let was = ("COM-8A", OURS, 1);
+    let gone = Err(Trouble::Gone);
+    for serial in [Some("B811XY09"), None, Some("0001")] {
+        let printer = ("COM-8A", serial, 1);
+        assert_eq!(opened_again(was, &[printer]), gone, "{serial:?}");
+    }
+    assert_eq!(opened_again(was, &[]), gone);
+}
+
+#[test]
+fn a_kit_without_a_serial_number_is_known_only_where_it_was() {
+    // What Windows, a CP2102 and a careless maker say in its place.
+    for none in [None, Some("6"), Some("0001"), Some("00000000"), Some(" ")] {
+        let was = ("COM-9A", none, 1);
+        assert_eq!(opened_again(was, &[was]), Ok("COM-9A".to_string()));
+        for stranger in [
+            ("COM-9A", none, 2),
+            ("COM-9B", none, 1),
+            ("COM-9A", Some("B811XY09"), 1),
+        ] {
+            let again = opened_again(was, &[stranger]);
+            assert_eq!(again, Err(Trouble::Gone), "{none:?} {stranger:?}");
+        }
+    }
+}
+
+/// Windows says none for some devices, and keeps their names.
+#[test]
+fn a_socket_that_nobody_says_is_no_other_socket() {
+    let plug = |location: Option<&str>| Plug {
+        vid: CHIP.0,
+        pid: CHIP.1,
+        serial: None,
+        location: location.map(str::to_string),
+    };
+    let (here, there) = (Some("1-4.1"), Some("1-4.2"));
+    for (was, is, port) in [
+        (here, here, Some("COM-12")),
+        (here, there, None),
+        (None, here, Some("COM-12")),
+        (here, None, Some("COM-12")),
+        (None, None, Some("COM-12")),
+    ] {
+        let now = plug(is);
+        let again = |name| found_again([(name, &now)].into_iter(), "COM-12", &plug(was));
+        assert_eq!(again("COM-12"), port, "{was:?} {is:?}");
+        assert_eq!(again("COM-13"), None, "{was:?} {is:?}");
+    }
+}
+
+#[test]
+fn of_two_boards_with_one_number_the_one_at_its_place_is_ours() {
+    let was = ("COM-10A", OURS, 1);
+    let twin = ("COM-10B", OURS, 2);
+    assert_eq!(opened_again(was, &[twin, was]), Ok("COM-10A".to_string()));
+    let moved = ("COM-10C", OURS, 3);
+    assert_eq!(opened_again(was, &[twin, moved]), Err(Trouble::Gone));
+}
+
+#[test]
+fn another_chip_at_the_kits_port_is_not_the_kit() {
+    const PORT: &str = "COM-11";
+    let port = OnePort::new(PORT);
+    let plug = Plug {
+        vid: CHIP.0,
+        pid: CHIP.1,
+        serial: OURS.map(str::to_string),
+        location: None,
+    };
+    *port.listed.lock().unwrap() = vec![there((PORT, OURS, 1), (1, 2))];
+    let slot = Arc::default();
+    let again = (port.of_no_strip()).open(&OTHER_CHIP, PORT, Some(&plug), 9_600, &slot);
+    assert_eq!(again.err(), Some(Trouble::Gone));
+}
+
 // --- Whose port it is ---
 
 /// The app's own way to a port: it opens when the gate is open.
@@ -418,6 +551,7 @@ fn lights(strips: &LedOutputBridge, ports: &[&str]) -> Vec<Result<(), &'static s
     let packet = |port: &&str| PortPacket {
         port: port.to_string(),
         packet: b"red".to_vec(),
+        leds: PacketLeds::default(),
     };
     let packets: Vec<PortPacket> = ports.iter().map(packet).collect();
     let sent = strips.send_all_and_wait(&packets).into_iter();
@@ -465,7 +599,9 @@ fn a_port_a_kit_has_is_no_strips() {
     assert_eq!(check(), "CONNECT_IO_ERROR");
     assert_eq!(ports.opened.load(Ordering::SeqCst), 0);
     let strips = writer();
-    let refused: LedOutputError = strips.send_packet_to_port(PORT, b"x").unwrap_err();
+    let refused: LedOutputError = strips
+        .send_packet_to_port(PORT, b"x", PacketLeds::default())
+        .unwrap_err();
     assert_eq!(refused.code, "LED_OUTPUT_PORT_OPEN_FAILED");
 
     drop(kit);

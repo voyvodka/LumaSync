@@ -1,4 +1,5 @@
 import { hueToPlanMetres, resolveHueChannelWorld } from "@/features/room-map/model/hueChannelPosition";
+import { segmentSpots } from "@/features/room-map/model/hueLamps";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { poleOutline } from "@/features/room-map/model/stripWrap";
 import { type WallItem, wallItemObjectId } from "@/features/room-map/model/wallItems";
@@ -119,6 +120,9 @@ function lightSlid(built: RoomMapConfig, was: HueChannelPlacement, now: HueChann
   const rel = (c: HueChannelPlacement) => c.zoneRelativePosition?.z;
   if (rel(was) !== rel(now) || !shiftOf({ ...was, zoneRelativePosition: null }, { ...now, zoneRelativePosition: null }, [["x", "y"]])) return null;
   const [from, to] = [was, now].map((c) => hueToPlanMetres(resolveHueChannelWorld(c, built.zones), widthMeters, depthMeters));
+  // Turned on its spot, or one of its zones apart from the rest, a lamp is drawn another way.
+  const [stood, stands] = [segmentSpots(was, built), segmentSpots(now, built)];
+  if (stood.length !== stands.length || !stands.every((p, i) => Math.hypot(p.x - to!.x - stood[i]!.x + from!.x, p.y - to!.y - stood[i]!.y + from!.y) < 1e-3)) return null;
   return { objectId: hueChannelObjectId(now.channelIndex), dx: to!.x - from!.x, dy: to!.y - from!.y };
 }
 

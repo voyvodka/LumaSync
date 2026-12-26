@@ -178,9 +178,10 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 
 export const armWidth = (width: number) => clamp(width * 0.085, 0.1, 0.2);
 
+export const CORNER_LEAST = [1.6, 1.3] as const;
 /** An L needs room for its chaise beside the back run; a smaller piece is built straight, in the
  *  3D room and in the flat picture alike. */
-export const cornerFits = (width: number, depth: number) => depth >= 1.3 && width >= 1.6;
+export const cornerFits = (width: number, depth: number) => width >= CORNER_LEAST[0] && depth >= CORNER_LEAST[1];
 
 /** An L's back run's depth and its chaise's width. */
 export const cornerRun = (width: number, depth: number) => ({ runD: Math.min(0.98, depth * 0.55), chaiseW: clamp(width * 0.38, 0.8, 1.0) });
@@ -286,8 +287,17 @@ function deskModel(item: FurniturePlacement, screenX: number | null, screen: Scr
   return { kind: "desk", screenX, ...facing, ...keys, look };
 }
 
-/** Reads every piece's model: the user's pick when there is one, else its size and neighbours. */
-export function classifyFurniture(config: RoomMapConfig): Map<string, FurnitureModel> {
+const readAlready = new WeakMap<RoomMapConfig, ReadonlyMap<string, FurnitureModel>>();
+
+/** Reads every piece's model: the user's pick when there is one, else its size and neighbours. Once for each state of a
+ *  room: one edit asks several times. */
+export function classifyFurniture(config: RoomMapConfig): ReadonlyMap<string, FurnitureModel> {
+  let models = readAlready.get(config);
+  if (!models) readAlready.set(config, (models = readModels(config)));
+  return models;
+}
+
+function readModels(config: RoomMapConfig): Map<string, FurnitureModel> {
   const models = new Map<string, FurnitureModel>();
   const items = config.furniture;
   const screen = screenSpot(config);
@@ -482,18 +492,21 @@ export const screenToWall = (tv: TvAnchorPlacement, at: { x: number; y: number }
 /** How far in front of a piece the screen still counts as over it, in steps no piece is shallow enough to fall between. */
 const UNDER_SCREEN_REACH = [0, 0.1, 0.2, 0.3];
 
-/** The highest top under the screen, a hand in front of or behind it included. */
-export function topUnderScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): number {
+/** The piece with the highest top under the screen, a hand in front of or behind it included. */
+export function pieceUnderScreen(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): { item: FurniturePlacement; top: number } | null {
   const tv = config.tvAnchor;
-  if (!tv) return 0;
+  if (!tv) return null;
   const [x, y] = [tv.x + tv.width / 2, tv.y + tv.height / 2];
   const ahead = facingOf(screenTurn(tv));
-  return config.furniture.reduce((top, f) => {
-    const model = models.get(f.id);
-    if (!model || !UNDER_SCREEN_REACH.some((reach) => covers(f, x + ahead.x * reach, y + ahead.y * reach))) return top;
-    return Math.max(top, placedSurfaceTop(model, resolveFurnitureTop(f)));
-  }, 0);
+  return config.furniture.reduce<{ item: FurniturePlacement; top: number } | null>((best, item) => {
+    const model = models.get(item.id);
+    if (!model || !UNDER_SCREEN_REACH.some((reach) => covers(item, x + ahead.x * reach, y + ahead.y * reach))) return best;
+    const top = placedSurfaceTop(model, resolveFurnitureTop(item));
+    return top > (best?.top ?? 0) ? { item, top } : best;
+  }, null);
 }
+
+export const topUnderScreen = (config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): number => pieceUnderScreen(config, models)?.top ?? 0;
 
 /** `x`, `y` its corner where the screen faces the plan's foot; `about` and `turn` how it is turned from there. */
 export interface DrawnUnit {
@@ -632,9 +645,9 @@ export function autoScreenKind(config: RoomMapConfig): ScreenKind {
 export const screenKindOf = (config: RoomMapConfig): ScreenKind => resolveScreenKind(config.tvAnchor?.screenKind) ?? autoScreenKind(config);
 
 /** A monitor's stand: the panel's foot this far over the desk. */
-const MONITOR_STAND = 0.1;
+export const MONITOR_STAND = 0.1;
 /** The foot of a monitor set lower still, just clear of the top. */
-const MONITOR_LOWEST = 0.02;
+export const MONITOR_LOWEST = 0.02;
 
 /** A monitor over a desk, as heights of its middle: `resting` on its stand while it has none of its
  *  own, and never under `lowest`. Null for any other screen. */

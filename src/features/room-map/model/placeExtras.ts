@@ -8,6 +8,7 @@ import { DESK_LEGS, type FurniturePlacement, type RoomCorner, resolveDeskStyle, 
 
 import { type Extra, EXTRA_SIZE, extraAt, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { floorSpot } from "./floorSpot";
@@ -73,7 +74,7 @@ function standing(config: RoomMapConfig, piece: NewPiece): { base: number; on: s
 function clearOfLamps(config: RoomMapConfig, x: number, y: number, base: number): boolean {
   const { widthMeters, depthMeters } = config.dimensions;
   const { width, depth } = EXTRA_SIZE.speaker;
-  return config.hueChannels.every((channel) => {
+  return everySegment(config).every((channel) => {
     const at = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
     const height = lightHeightMetres(channel, config);
     const beside = Math.abs(at.x - x) >= width / 2 + LAMP_REACH || Math.abs(at.y - y) >= depth / 2 + LAMP_REACH;
@@ -192,7 +193,7 @@ export function placeComputer(config: RoomMapConfig): NewPiece {
   return onFloor(config, "computer");
 }
 
-const PICTURE = { kind: "picture", width: 0.8, heightMeters: 0.6, bottomMeters: 1.2 } as const;
+export const PICTURE = { kind: "picture", width: 0.8, heightMeters: 0.6, bottomMeters: 1.2 } as const;
 
 /** In the free wall beside the screen, or on the longest wall in a room with none; on the next wall round where that
  *  one is full, and in the middle of the longest where they all are. */
@@ -209,8 +210,8 @@ export function placePicture(config: RoomMapConfig): NewPicture {
 }
 
 type NewOpening = Unplaced<Opening>;
-const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 } satisfies NewOpening;
-const DOOR = { kind: "door", width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in" } satisfies NewOpening;
+export const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 } satisfies NewOpening;
+export const DOOR = { kind: "door", width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in" } satisfies NewOpening;
 
 /** Where a new one goes: the free stretch nearest `from`, or on the next walls round. With none free of furniture it goes
  *  in the middle of the longest there is, as wide as that lets it be, the pictures it covers sent aside or, with nowhere

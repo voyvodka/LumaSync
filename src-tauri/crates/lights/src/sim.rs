@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 use serde_json::Value;
 
 use crate::driver::{
-    ms, secs, Before, Driver, Duration, End, Heard, Held, Link, Look, News, Outcome, Pace, Request,
-    Setup, Trouble, Wire, LONGEST_ANSWER, REPLY, SCRIPT,
+    ms, secs, Before, Driver, Duration, End, Heard, Held, Link, Look, News, Outcome, Pace, Reach,
+    Request, Setup, Trouble, Wire, LONGEST_ANSWER, REPLY, SCRIPT, SEEKS, SIGHT,
 };
 use crate::lane::{Lane, Picture};
 use crate::life::{Life, Step, Want};
@@ -56,6 +56,10 @@ pub trait Fake {
     fn loses_in_a_pause(&self, _was: u8) -> bool {
         false
     }
+    /// How often somebody signed in to it, for one whose login ends the session of who was there before.
+    fn logins(&self) -> u32 {
+        0
+    }
     /// From now on it refuses every order. `false`: this kind cannot refuse.
     fn refuse(&mut self) -> bool {
         false
@@ -95,6 +99,10 @@ pub struct World<F> {
     pub cancel_after: Option<u32>,
     /// The cable is pulled after this many more calls of a script.
     pub pull_after: Option<u32>,
+    /// It answers a search only where everybody was asked.
+    pub hears_groups_only: bool,
+    /// How often everybody was asked for it.
+    pub asked_everybody: u32,
     /// See [`Link::held`].
     pub held: Vec<Held>,
     /// When something went out, and how long it was.
@@ -134,6 +142,8 @@ impl<F: Fake> World<F> {
             apart: Duration::ZERO,
             cancel_after: None,
             pull_after: None,
+            hears_groups_only: false,
+            asked_everybody: 0,
             held: vec![],
             sent: vec![],
             inbox: VecDeque::new(),
@@ -455,13 +465,15 @@ impl<F: Fake> Link for World<F> {
 
     fn seek(&mut self) -> Outcome<Vec<u8>> {
         self.call()?;
-        for _ in 0..3 {
+        for reach in SEEKS {
             let mut answer = self.fake.sight();
             if answer.is_empty() {
                 return Err(Trouble::Unsupported);
             }
-            if self.is_mute() || self.luck(100) < self.loss {
-                self.wait(ms(400))?;
+            self.asked_everybody += u32::from(reach == Reach::Everybody);
+            let is_deaf = self.hears_groups_only && reach == Reach::Alone;
+            if is_deaf || self.is_mute() || self.luck(100) < self.loss {
+                self.wait(SIGHT)?;
                 continue;
             }
             self.wait(self.delay)?;

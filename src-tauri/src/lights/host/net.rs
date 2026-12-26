@@ -1,17 +1,16 @@
-//! The network: one UDP socket for all brands and one more for each port a brand's lights insist on
-//! answering to, a TCP connection for each program or device that several lights share, and the questions
-//! beside them. Only addresses in the local network are ever written to.
+//! The network: the UDP sockets (`sockets.rs`), a TCP connection for each program or device that several
+//! lights share, and the questions beside them. Only addresses in the local network are ever written to.
 //! docs/architecture/light-host.md, "The network".
 
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
+use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use lights::driver::{
-    Card, Framing, Method, Outcome, Request, Seek, Setup, To, Trouble, Wire, LONGEST_ANSWER, REPLY,
+    Card, Framing, Method, Outcome, Request, Setup, Trouble, Wire, LONGEST_ANSWER, REPLY,
 };
 use lights::framing::Messages;
 use serde_json::Value;
@@ -19,37 +18,27 @@ use serde_json::Value;
 use super::cable::Cables;
 use super::journal::Journal;
 use super::slot::{Answer, Slot};
-use super::way::{Parts, Place, Secret, Turns, Way, Ways};
+use super::sockets::{Ear, Ears, Sockets, Udp};
+use super::way::{Asked, Parts, Place, Plug, Secret, Seeks, Turns, Way, Ways};
 use crate::commands::wled_discovery::wled_http_client;
 
 const CONNECT: Duration = Duration::from_secs(2);
 /// One write to a TCP connection. A program that hangs may hold its own lights this long, and nobody
 /// else.
 const WRITE: Duration = Duration::from_millis(500);
-/// After an error that says nothing about a single datagram.
-const PAUSE_AFTER_ERROR: Duration = Duration::from_millis(200);
 
 fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn is_local(ip: Ipv4Addr) -> bool {
-    ip.is_private() || ip.is_link_local()
-}
-
-pub(crate) struct Net {
-    sockets: Mutex<HashMap<Option<u16>, Arc<Udp>>>,
+pub(super) struct Net {
+    sockets: Sockets,
     lines: Mutex<HashMap<SocketAddrV4, Arc<Mutex<LineAt>>>>,
     /// By brand, which is what a UDP protocol's limit counts for.
     turns: Mutex<HashMap<&'static str, Arc<Turns>>>,
     client: Arc<OnceLock<Option<reqwest::blocking::Client>>>,
     cables: Cables,
     journal: Arc<Journal>,
-    /// The tests' lights are on this computer.
-    loopback: bool,
-    /// And at a port the system had free, whatever the card says.
-    #[cfg(test)]
-    pub(super) every_port: Option<u16>,
     /// Each new connection is held up here.
     #[cfg(test)]
     connects: crate::test_wait::Gate,
@@ -101,17 +90,14 @@ impl Making {
 }
 
 impl Net {
-    pub(crate) fn new(cables: Cables, journal: Arc<Journal>) -> Self {
+    pub(super) fn new(cables: Cables, journal: Arc<Journal>, sockets: Sockets) -> Self {
         Self {
-            sockets: Mutex::default(),
+            sockets,
             lines: Mutex::default(),
             turns: Mutex::default(),
             client: Arc::default(),
             cables,
             journal,
-            loopback: false,
-            #[cfg(test)]
-            every_port: None,
             #[cfg(test)]
             connects: {
                 let gate = crate::test_wait::Gate::default();
@@ -119,46 +105,6 @@ impl Net {
                 gate
             },
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn on_this_computer(cables: Cables, journal: Arc<Journal>) -> Self {
-        Self {
-            loopback: true,
-            ..Self::new(cables, journal)
-        }
-    }
-
-    fn address(&self, place: &Place) -> Outcome<Ipv4Addr> {
-        match place {
-            Place::Here => Ok(Ipv4Addr::LOCALHOST),
-            Place::Net(ip) if is_local(*ip) || (self.loopback && ip.is_loopback()) => Ok(*ip),
-            _ => Err(Trouble::Unsupported),
-        }
-    }
-
-    /// The socket the lights of this brand answer to.
-    fn socket(&self, answers_on: Option<u16>) -> Outcome<Arc<Udp>> {
-        let mut sockets = lock(&self.sockets);
-        if let Some(udp) = sockets.get(&answers_on) {
-            return Ok(Arc::clone(udp));
-        }
-        let udp = match Udp::bind(answers_on.unwrap_or(0)) {
-            Ok(udp) => udp,
-            Err(error) => {
-                let Some(port) = answers_on else {
-                    log::warn!("[lights] no UDP socket: {error}");
-                    return Err(Trouble::Silent);
-                };
-                // It is lit all the same, unheard.
-                log::warn!("[lights] another program has UDP port {port}: {error}");
-                drop(sockets);
-                return self.socket(None);
-            }
-        };
-        let udp = Arc::new(udp);
-        sockets.insert(answers_on, Arc::clone(&udp));
-        Ok(udp)
     }
 
     fn turns(&self, card: &Card) -> Arc<Turns> {
@@ -242,15 +188,16 @@ impl Ways for Net {
         &self,
         card: &'static Card,
         place: &Place,
+        plug: Option<&Plug>,
         setup: &Setup,
         slot: &Arc<Slot>,
     ) -> Outcome<Box<dyn Way>> {
         match card.wire {
             Wire::Udp { port, answers_on } => {
-                let ip = self.address(place)?;
+                let ip = self.sockets.address(place)?;
                 #[cfg(test)]
-                let port = self.every_port.unwrap_or(port);
-                let udp = self.socket(answers_on)?;
+                let port = self.sockets.every_port.unwrap_or(port);
+                let udp = self.sockets.get(answers_on)?;
                 let parts = Parts::of(None, vec![]);
                 parts.joins(slot);
                 Ok(Box::new(UdpWay {
@@ -266,9 +213,9 @@ impl Ways for Net {
                 }))
             }
             Wire::Tcp { port, framing } => {
-                let ip = self.address(place)?;
+                let ip = self.sockets.address(place)?;
                 #[cfg(test)]
-                let port = self.every_port.unwrap_or(port);
+                let port = self.sockets.every_port.unwrap_or(port);
                 let line = self.line(SocketAddrV4::new(ip, port), card, framing, slot)?;
                 line.parts.joins(slot);
                 Ok(Box::new(TcpWay {
@@ -283,139 +230,21 @@ impl Ways for Net {
                     return Err(Trouble::Unsupported);
                 };
                 let baud = setup.baud.unwrap_or(baud);
-                self.cables.open(card, port, baud, slot)
+                self.cables.open(card, port, plug, baud, slot)
             }
             // The app has no way to one yet.
             Wire::Hid { .. } => Err(Trouble::Unsupported),
         }
     }
-
-    fn search(
-        &self,
-        card: &'static Card,
-        also: Option<&Place>,
-        slot: &Arc<Slot>,
-    ) -> Outcome<Box<dyn Send>> {
-        let (Seek::Ask { to, port, bytes }, Wire::Udp { answers_on, .. }) = (card.seek, card.wire)
-        else {
-            return Err(Trouble::Unsupported);
-        };
-        let udp = self.socket(answers_on)?;
-        let searching = udp.ears.joins(None, slot);
-        let groups = to.iter().map(|to| match to {
-            To::Broadcast => Ipv4Addr::BROADCAST,
-            To::Multicast(group) => Ipv4Addr::from(*group),
-        });
-        let also = also.and_then(|place| self.address(place).ok());
-        // The tests reach nobody but themselves.
-        let groups = groups.filter(|_| !self.loopback);
-        for ip in groups.chain(also) {
-            // One that does not leave is one more nobody answers.
-            let _ = udp.socket.send_to(bytes, (ip, port));
-        }
-        Ok(Box::new(searching))
-    }
 }
 
-/// Who hears what comes in, for as long as each [`Ear`] lives.
-#[derive(Default)]
-struct Ears(Mutex<Vec<Listening>>);
-
-struct Listening {
-    number: u64,
-    /// Only what comes from there, as messages. `None`: everything.
-    from: Option<Ipv4Addr>,
-    slot: Arc<Slot>,
-}
-
-struct Ear {
-    ears: Arc<Ears>,
-    number: u64,
-}
-
-impl Drop for Ear {
-    fn drop(&mut self) {
-        lock(&self.ears.0).retain(|ear| ear.number != self.number);
-    }
-}
-
-impl Ears {
-    fn joins(self: &Arc<Self>, from: Option<Ipv4Addr>, slot: &Arc<Slot>) -> Ear {
-        let mut ears = lock(&self.0);
-        let number = ears.last().map_or(0, |ear| ear.number + 1);
-        let slot = Arc::clone(slot);
-        ears.push(Listening { number, from, slot });
-        Ear {
-            ears: Arc::clone(self),
-            number,
-        }
+impl Seeks for Net {
+    fn search(&self, card: &'static Card, to: &Asked, slot: &Arc<Slot>) -> Outcome<Box<dyn Send>> {
+        self.sockets.search(card, to, slot)
     }
 
-    fn each(&self, mut tell: impl FnMut(Option<Ipv4Addr>, &Slot)) {
-        for ear in lock(&self.0).iter() {
-            tell(ear.from, &ear.slot);
-        }
-    }
-}
-
-struct Udp {
-    socket: UdpSocket,
-    ears: Arc<Ears>,
-    over: Arc<AtomicBool>,
-}
-
-impl Udp {
-    fn bind(port: u16) -> std::io::Result<Self> {
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))?;
-        socket.set_broadcast(true)?;
-        let udp = Self {
-            socket: socket.try_clone()?,
-            ears: Arc::default(),
-            over: Arc::default(),
-        };
-        let (ears, over) = (Arc::clone(&udp.ears), Arc::clone(&udp.over));
-        std::thread::Builder::new()
-            .name("lumasync-lights-udp".into())
-            .spawn(move || read_datagrams(&socket, &ears, &over))?;
-        Ok(udp)
-    }
-}
-
-impl Drop for Udp {
-    fn drop(&mut self) {
-        self.over.store(true, Ordering::Release);
-        // Nothing else ends the reader's wait.
-        if let Ok(own) = self.socket.local_addr() {
-            let _ = self.socket.send_to(&[], (Ipv4Addr::LOCALHOST, own.port()));
-        }
-    }
-}
-
-fn read_datagrams(socket: &UdpSocket, ears: &Ears, over: &AtomicBool) {
-    let mut datagram = vec![0; 1 << 16];
-    loop {
-        let received = socket.recv_from(&mut datagram);
-        if over.load(Ordering::Acquire) {
-            return;
-        }
-        match received {
-            Ok((length, SocketAddr::V4(from))) => {
-                let bytes = &datagram[..length];
-                ears.each(|wanted, slot| match wanted {
-                    None => slot.see((Some(*from.ip()), bytes.to_vec())),
-                    Some(ip) if ip == *from.ip() => slot.hear(bytes.to_vec()),
-                    Some(_) => {}
-                });
-            }
-            Ok(_) => {}
-            // Windows says it here when nobody listens at the address of an earlier write.
-            Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
-            Err(error) => {
-                log::warn!("[lights] the UDP reader: {error}");
-                std::thread::sleep(PAUSE_AFTER_ERROR);
-            }
-        }
+    fn reaches(&self, place: &Place) -> bool {
+        self.sockets.reaches(place)
     }
 }
 
@@ -444,8 +273,8 @@ impl Way for UdpWay {
     /// One the system refuses is as good as lost on its way, and the next question finds that out: a
     /// port nobody listens to, or a network that is gone for a moment.
     fn send(&mut self, bytes: &[u8], port: Option<u16>) -> Outcome<()> {
-        let to = (self.ip, port.unwrap_or(self.port));
-        if let Err(error) = self.udp.socket.send_to(bytes, to) {
+        let port = port.unwrap_or(self.port);
+        if let Err(error) = self.udp.send_to(bytes, self.ip, port) {
             self.lost += 1;
             if self.lost <= 3 || self.lost.is_multiple_of(500) {
                 log::debug!("[lights] datagram #{} did not leave: {error}", self.lost);

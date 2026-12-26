@@ -77,6 +77,7 @@ impl SavedSetup {
             hardware: SavedHardware {
                 serial_baud: decoded.serial_baud,
                 white_tone: decoded.white_tone.unwrap_or_default(),
+                tape: decoded.tape.light_part(),
             },
         }
     }
@@ -84,6 +85,7 @@ impl SavedSetup {
     pub fn wire(&self) -> StripWire {
         StripWire::of(self.profile, self.chip)
             .with_saved(self.hardware.serial_baud, self.hardware.white_tone)
+            .on_tape(self.hardware.tape)
     }
 
     fn usable_layout(&self) -> Option<&LedCalibrationConfig> {
@@ -300,10 +302,17 @@ pub(super) fn strips_among(
     connected: Vec<UsbOutputPlan>,
     saved: Option<&PersistedShellState>,
 ) -> StripSet {
-    let mut strips = saved.map(PersistedShellState::strips).unwrap_or_default();
-    if saved.is_some_and(|saved| !saved.strips_chosen()) {
-        strips.iter_mut().for_each(|strip| strip.enabled = false);
-    }
+    let chosen = saved.is_none_or(PersistedShellState::strips_chosen);
+    let strips = saved.map(PersistedShellState::strips_with_unknown_kinds);
+    let strips: Vec<LedStrip> = strips
+        .into_iter()
+        .flatten()
+        .map(|saved| LedStrip {
+            // No strip of a later build is lit here, so the mode is for none of them.
+            enabled: saved.strip.enabled && chosen && saved.unknown_kind.is_none(),
+            ..saved.strip
+        })
+        .collect();
     resolve_strips(&strips, connected)
 }
 

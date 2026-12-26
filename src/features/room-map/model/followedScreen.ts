@@ -5,6 +5,7 @@ import { type ScreenHold, screenHold } from "@/features/room-view/model/screenHo
 import {
   type FurniturePlacement,
   FURNITURE_VARIANTS,
+  MAX_FURNITURE_TOP_METRES,
   resolveFurnitureVariant,
   resolveScreenRotation,
   type RoomMapConfig,
@@ -16,9 +17,6 @@ import {
 import { anotherScreen, handedTo, tvEdited } from "./backlight";
 import { MONITOR_SIZE } from "./furnitureKinds";
 import { SCREEN_FOOTPRINT } from "./libraryDrop";
-
-/** The tallest a piece is stored, from what it stands on: a monitor hung higher over a bare floor comes down to it. */
-const MOST_TOP = 3;
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 const middleOf = (f: { x: number; y: number; width: number; height: number }) => ({ x: f.x + f.width / 2, y: f.y + f.height / 2 });
@@ -82,7 +80,8 @@ function asPiece(after: RoomMapConfig, item: FurniturePlacement, tv: TvAnchorPla
   };
   if (tv.mountHeightMeters == null && bothOnDesk) return piece;
   const now = standingAs(classifyFurniture({ ...after, furniture: after.furniture.map((f) => (f.id === item.id ? piece : f)) }), piece);
-  return now ? { ...piece, topMeters: Math.min(mm(Math.max(hold.mount + hold.height / 2 - now.model.base, now.model.tall)), MOST_TOP) } : piece;
+  // One hung higher over a bare floor comes down to what a piece can be.
+  return now ? { ...piece, topMeters: Math.min(mm(Math.max(hold.mount + hold.height / 2 - now.model.base, now.model.tall)), MAX_FURNITURE_TOP_METRES) } : piece;
 }
 
 /**

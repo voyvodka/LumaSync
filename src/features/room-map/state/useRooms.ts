@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { FIRST_ROOM_ID, ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { storedRoom } from "../model/hueLamps";
 import { addRoom, copyRoom, deleteOpenRoom, deleteRoom, goBack, renameRoom, switchRoom } from "../model/roomLayouts";
 import { keepRoomNumbers, type ListedRooms, roomNames, templateName } from "../model/roomNames";
 import { applyRoomTemplate, isRoomWorkedOn } from "../model/roomTemplate";
@@ -148,7 +149,8 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
     (template: RoomMapConfig, { to, shown }: TemplatePick = {}) => {
       const layOut = (room: RoomMapConfig) => {
         const laid = applyRoomTemplate(room, template);
-        return shown && changesNothing(shown, laid) ? shown : laid;
+        const seen = shown && storedRoom(shown);
+        return seen && changesNothing(seen, laid) ? seen : laid;
       };
       const pick = async (): Promise<"replaced" | RoomChangeResult> => {
         if (to !== "here") {

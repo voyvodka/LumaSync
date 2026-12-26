@@ -263,6 +263,21 @@
         { "id": "b", "enabled": true, "transport": null, "hardware": { "serialBaud": 250000, "whiteTone": "pink" } },
         { "id": "c", "enabled": true, "transport": null, "hardware": {} }
       ]
+    },
+    {
+      "name": "a tape is kept as written, readable or not; null is none",
+      "stored": [
+        { "id": "a", "tape": { "leds": 180, "ledsPerMeter": 60, "laps": 2, "later": "kept" } },
+        { "id": "b", "tape": { "leds": -4 } },
+        { "id": "c", "tape": "180" },
+        { "id": "d", "tape": null }
+      ],
+      "strips": [
+        { "id": "a", "enabled": true, "transport": null, "hardware": {}, "tape": { "leds": 180, "ledsPerMeter": 60, "laps": 2, "later": "kept" } },
+        { "id": "b", "enabled": true, "transport": null, "hardware": {}, "tape": { "leds": -4 } },
+        { "id": "c", "enabled": true, "transport": null, "hardware": {}, "tape": "180" },
+        { "id": "d", "enabled": true, "transport": null, "hardware": {} }
+      ]
     }
   ]
 }

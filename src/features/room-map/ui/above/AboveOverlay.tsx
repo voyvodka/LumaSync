@@ -33,6 +33,9 @@ const PICTURE = toneCss(FURNITURE_TONES.OAK);
 /** The squares a strip is shaped by, as 3D draws them. */
 const SQUARE_PX = 13;
 const HOLLOW_PX = 9;
+/** A zone of a lamp, on the line through them. */
+const ZONE_PX = 3;
+const linePath = (points: readonly RoomCorner[], scale: number) => points.map(({ x, y }, i) => `${i ? "L" : "M"}${x * scale} ${y * scale}`).join("");
 
 export interface AboveMarksProps {
   config: RoomMapConfig;
@@ -236,6 +239,17 @@ const Marks = memo(function Marks({
             );
           })}
         {marks.lights.map(
+          ({ id, run }) =>
+            run && (
+              <g key={id} data-above={id} data-run="" style={{ transform: moved(id) }}>
+                <Outlined d={linePath(run, scale)} />
+                {run.map(({ x, y }, i) => (
+                  <circle key={i} cx={x * scale} cy={y * scale} r={ZONE_PX} className={styles.zone} />
+                ))}
+              </g>
+            ),
+        )}
+        {marks.lights.map(
           (light) =>
             light.overhead && (
               <g key={light.id} data-above={light.id} data-ring="" style={{ transform: moved(light.id) }}>
@@ -273,7 +287,7 @@ const Marks = memo(function Marks({
       {marks.lights.map((light) => {
         if (light.number === null) return null;
         const fan = fans.get(light.id);
-        const inZone = zone !== null && light.zoneId === zone.id;
+        const inZone = zone !== null && light.zoneIds.includes(zone.id);
         return (
           <span
             key={light.id}

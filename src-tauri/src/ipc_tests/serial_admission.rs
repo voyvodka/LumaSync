@@ -106,6 +106,7 @@ fn usb_port(name: &str, (vid, pid): (u16, u16)) -> SerialPortInfo {
             serial_number: None,
             manufacturer: None,
             product: None,
+            location: None,
         }),
     }
 }

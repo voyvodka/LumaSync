@@ -13,11 +13,15 @@ use super::slot::{Drawn, Found, Wish};
 use super::*;
 use crate::commands::lighting_mode::alloc_count;
 
+mod asking;
 mod clock;
 mod fakes;
+mod finding;
 mod killed;
+mod moving;
+mod told;
 
-use fakes::{at, picture, Board, Home, Kit, Lamp, Toy};
+use fakes::{at, picture, Board, Home, Kit, Lamp, Sought, Toy};
 
 fn shows(lamp: &Mutex<Lamp>) -> Vec<u8> {
     lamp.lock().unwrap().shows.clone()
@@ -174,8 +178,10 @@ fn report_waits_on_real_threads() {
     let lamp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 4048)).expect("the port of DDP");
     let journal = Arc::new(Journal::in_memory());
     let cables = Cables::new(Arc::new(|_| false));
-    let net = Net::on_this_computer(cables, Arc::clone(&journal));
-    let host = Host::over(Arc::new(RealTime::new()), Arc::new(net), journal);
+    let sockets = Sockets::on_this_computer(None);
+    let net = Net::new(cables, Arc::clone(&journal), sockets);
+    let (time, changed) = (Arc::new(RealTime::new()), Arc::new(|| ()));
+    let host = Host::over(time, Arc::new(net), journal, changed);
     let setup = Setup {
         zones: Some(60),
         ..Setup::default()
@@ -186,7 +192,8 @@ fn report_waits_on_real_threads() {
             brand: "ddp".to_string(),
             place: Place::Net(Ipv4Addr::LOCALHOST),
             identity: None,
-            secret: None,
+            plug: None,
+            key: Key::none(),
             setup,
         })
         .unwrap();
@@ -274,7 +281,8 @@ fn a_stranger_at_a_lights_address_is_asked_who_it_is_and_nothing_more() {
         brand: "toy".to_string(),
         place: at(7),
         identity: Some("a".to_string()),
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup: Setup::default(),
     };
     let light = home.host.start::<Toy>(spec).unwrap();
@@ -294,9 +302,10 @@ fn an_off_ends_a_script_that_waits_for_a_dead_light() {
     let light = home.add::<Toy>("lamp", at(7), Setup::default());
     home.wishes(&["lamp"], Want::Lit);
     home.clock.run_for(ms(100));
+    let report = light.report();
     assert_eq!(
-        light.report().state,
-        State::Off,
+        (report.state, report.trouble),
+        (State::Opening, None),
         "still in its first script"
     );
     home.wishes(&["lamp"], Want::Left(End::Dark));
@@ -623,7 +632,8 @@ fn what_another_device_was_is_not_put_on_this_one() {
         brand: "toy".to_string(),
         place: at(7),
         identity: Some("a".to_string()),
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup: Setup::default(),
     };
     home.host.start::<Toy>(spec).unwrap();
@@ -658,7 +668,8 @@ fn a_steady_picture_costs_no_allocation() {
         brand: "ddp".to_string(),
         place: at(7),
         identity: None,
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup,
     };
     // On this thread, which the clock then waits for.
@@ -726,12 +737,15 @@ fn a_light_of_the_list_comes_by_its_brand_and_goes_by_its_id() {
         brand: brand.to_string(),
         place: Place::Net([192, 0, 2, 1].into()),
         identity: None,
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup: Setup::default(),
     };
     let host = Host::new(
         Cables::new(Arc::new(|_| false)),
         Arc::new(Journal::in_memory()),
+        &Sockets::default(),
+        Arc::new(|| ()),
     );
     assert!(host.add(spec("lamp", "a brand of a later build")).is_none());
     let first = host.add(spec("lamp", "wled")).expect("a thread");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ends, type StripShape } from "../../model/startPoint";
+import { ends, type StartPoint, type StripShape } from "../../model/startPoint";
 import { computeStage, frameFor, nearFrame } from "../stageGeometry";
 
 // A strip with a stand gap: LED #1 on either side of the gap, heading either way.
@@ -19,6 +19,37 @@ describe("computeStage — the flow from LED #1", () => {
 
     expect(layout.flow).not.toBeNull();
     expect(layout.head).not.toBeNull();
+  });
+});
+
+describe("computeStage — what is left over", () => {
+  const f = frameFor({ width: 2560, height: 1440 });
+  const strip: StripShape = { counts: { top: 34, right: 18, bottom: 34, left: 18 }, gap: 0 };
+  const spareOf = (leds: number, start = { led: { edge: "bottom", k: 0 }, direction: "ccw" } as StartPoint) => computeStage(strip, start, f, leds).spare!;
+  const points = (path: string) => [...path.matchAll(/M([\d.]+) ([\d.]+)H([\d.]+)/g)].map(([, from, y, to]) => ({ from: Number(from), to: Number(to), y: Number(y) }));
+
+  it("is folded on the screen, inside the light's way, with one dash for each LED", () => {
+    for (const leds of [1, 2, 76, 900, 4000]) {
+      const { path, pitch, leds: said } = spareOf(leds);
+      const rows = points(path);
+      expect(said).toBe(leds);
+      expect(rows.reduce((sum, row) => sum + Math.round(Math.abs(row.to - row.from) / pitch) + 1, 0)).toBe(leds);
+      for (const { from, to, y } of rows) {
+        expect(Math.min(from, to)).toBeGreaterThan(f.x + 18);
+        expect(Math.max(from, to)).toBeLessThan(f.x + f.w - 18);
+        expect(y).toBeGreaterThan(f.y + 18);
+        expect(y).toBeLessThan(f.y + f.h - 18);
+      }
+    }
+  });
+
+  it("lies beside the last LED, its number on the side of the middle, and is none with nothing over", () => {
+    const right = spareOf(76, { led: { edge: "bottom", k: 0 }, direction: "ccw" });
+    const left = spareOf(76, { led: { edge: "bottom", k: 33 }, direction: "ccw" });
+    const middle = f.x + f.w / 2;
+    const placed = [right, left].map(({ label }) => [label.x < middle ? "left half" : "right half", label.side]);
+    expect(placed).toEqual([["right half", "left"], ["left half", "right"]]);
+    expect(computeStage(strip, { led: { edge: "bottom", k: 0 }, direction: "cw" }, f).spare).toBeNull();
   });
 });
 

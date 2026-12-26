@@ -20,6 +20,7 @@ use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Listener, Manager, Runtime, State};
 
 use super::config::{normalize_effect, WledLiveFrameAdvisory, DEFAULT_EFFECT, DEFAULT_SOLID};
+use super::driven::Driven;
 use super::hue_driver::{hue_driver_for, HueAreaVerdict, HueDriver};
 use super::snapshot::{
     parse_targets, publish_running, BootHueRetryState, HueLeftOutReason, LightingPhase,
@@ -82,6 +83,8 @@ pub(crate) use lease::{
     borrow_hue_for_picture, hue_known_unreachable, latest_choice, return_hue_from_pictures,
     wake_bridge_waits, PictureHue,
 };
+#[cfg(test)]
+pub(crate) use switch::has_something_to_light;
 use switch::*;
 pub(crate) use switch::{follow_saved_strips, note_strips_saved, port_is_back};
 pub(crate) use transaction::*;
@@ -338,16 +341,6 @@ impl LightingIntent {
         self.kind == LightingModeKind::Off && self.switch_off
     }
 
-    /// The session has no light. The user can still have one on that it went on without (`went_without`).
-    fn has_no_light(&self) -> bool {
-        self.targets.is_empty()
-    }
-
-    /// Every light is switched off.
-    fn is_every_light_off(&self, saved: Option<&PersistedShellState>) -> bool {
-        self.has_no_light() && self.went_without(saved).is_empty()
-    }
-
     /// What the session went on without and the user has on. A missing `usb` can also stand for a strip that
     /// never was.
     fn went_without(&self, saved: Option<&PersistedShellState>) -> OutputTargets {
@@ -408,15 +401,19 @@ impl LightingIntent {
     }
 
     /// The saved port was refused at launch: `usb` is out for this session, and a paired Hue stands in
-    /// for it. False when the outputs name another light, so nothing changes.
-    fn refuse_usb(&mut self, hue_paired: bool) -> bool {
-        if !self.targets.contains(&OutputTarget::Usb) && !self.targets.is_empty() {
+    /// for it where no light of a brand is on (`lights_on`). False when the outputs name another light, so
+    /// nothing changes.
+    fn refuse_usb(&mut self, hue_paired: bool, lights_on: bool) -> bool {
+        // An empty selection was saved by a build that wrote this same fallback down. With a light of a brand
+        // it is the user's own: every strip and Hue are off.
+        let wants_usb =
+            self.targets.contains(&OutputTarget::Usb) || (self.targets.is_empty() && !lights_on);
+        if !wants_usb {
             return false;
         }
         self.targets.remove(&OutputTarget::Usb);
-        // An empty selection was saved by a build that wrote this same fallback down.
         self.missing.insert(OutputTarget::Usb);
-        if hue_paired {
+        if hue_paired && !lights_on {
             self.bring(OutputTarget::Hue);
         }
         true
@@ -653,6 +650,8 @@ struct PutOut {
 
 #[derive(Default)]
 pub(crate) struct OutputsState {
+    /// The lights that no target names.
+    pub(super) driven: Driven,
     next_ticket: AtomicU64,
     latest_ticket: AtomicU64,
     /// The newest ticket whose turn is over: with a newer one out, somebody waits for the lights.
@@ -729,6 +728,20 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl OutputsState {
+    /// The session has no light. The user can still have one on that it went on without (`went_without`).
+    fn has_no_light(&self, intent: &LightingIntent) -> bool {
+        intent.targets.is_empty() && !self.driven.any_on()
+    }
+
+    /// Every light is switched off.
+    fn is_every_light_off(
+        &self,
+        intent: &LightingIntent,
+        saved: Option<&PersistedShellState>,
+    ) -> bool {
+        self.has_no_light(intent) && intent.went_without(saved).is_empty()
+    }
+
     fn issue_ticket(&self) -> u64 {
         let ticket = self.next_ticket.fetch_add(1, Ordering::SeqCst) + 1;
         self.latest_ticket.fetch_max(ticket, Ordering::SeqCst);
@@ -951,7 +964,7 @@ impl OutputsState {
         if let Some(lights) = request.lights {
             intent.follow_lights(lights, saved_now().as_ref());
         }
-        if chooses && intent.has_no_light() && intent.kind != LightingModeKind::Off {
+        if chooses && self.has_no_light(&intent) && intent.kind != LightingModeKind::Off {
             // Its lights are those the session went on without: they light, or say what keeps them.
             for target in intent.went_without(saved_now().as_ref()) {
                 intent.bring(target);
@@ -992,13 +1005,13 @@ impl OutputsState {
                 intent.launching = true;
             }
             // With the last light off there is nothing to bring it up on: the choice ends it.
-            return (intent.launching && !intent.has_no_light()).then_some(PutOut {
+            return (intent.launching && !self.has_no_light(intent)).then_some(PutOut {
                 kind: intent.kind,
                 launching: true,
             });
         }
         let waits = self.waiting_mode().filter(|waits| {
-            !intent.owes_off() && !intent.targets.is_empty() && self.may_come_up(waits.kind)
+            !intent.owes_off() && !self.has_no_light(intent) && self.may_come_up(waits.kind)
         })?;
         if waits.launching {
             intent.launch(waits.kind);
@@ -1082,7 +1095,8 @@ impl OutputsState {
                 });
             }
             if self.usb_refused.load(Ordering::SeqCst) {
-                intent.refuse_usb(persisted.is_some_and(hue_is_paired));
+                let hue_paired = persisted.is_some_and(hue_is_paired);
+                intent.refuse_usb(hue_paired, self.driven.any_on());
             }
             return None;
         }
@@ -1143,7 +1157,8 @@ impl OutputsState {
         let mut intent = locked(&self.intent);
         let runs = running.mode.kind != LightingModeKind::Off;
         let concerned = intent.targets.contains(&usb) || running.active_targets.contains(&usb);
-        if !intent.known || !concerned || (!runs && intent.targets.len() == 1) {
+        let is_all_there_is = intent.targets.len() == 1 && !self.driven.any_on();
+        if !intent.known || !concerned || (!runs && is_all_there_is) {
             return None;
         }
         if hue_to_join {
@@ -1162,7 +1177,8 @@ impl OutputsState {
     fn admit_refusal(&self, hue_paired: bool) -> Option<LightingIntent> {
         let mut intent = locked(&self.intent);
         self.usb_refused.store(true, Ordering::SeqCst);
-        (intent.known && intent.refuse_usb(hue_paired)).then(|| intent.clone())
+        let is_out = intent.known && intent.refuse_usb(hue_paired, self.driven.any_on());
+        is_out.then(|| intent.clone())
     }
 
     /// A local output came: a `usb` that was only missing is selected again. What that leaves, when
@@ -1460,20 +1476,16 @@ fn target_strings<'t>(targets: impl IntoIterator<Item = &'t OutputTarget>) -> Ve
         .collect()
 }
 
-/// The targets a running mode drives. Absent or empty is USB, as a mode saved before targets
-/// existed was.
+/// The targets a running mode drives; none for one on lights that no target names.
 /// `apply_mode_change` refuses an unknown name, so none runs to be dropped here.
 fn running_targets(mode: &LightingModeConfig) -> Vec<OutputTarget> {
     if mode.kind == LightingModeKind::Off {
         return Vec::new();
     }
-    let targets = mode.targets.as_deref().unwrap_or_default();
-    if targets.is_empty() {
-        return vec![OutputTarget::Usb];
-    }
-    targets
-        .iter()
-        .filter_map(|t| OutputTarget::parse(t))
+    let named = mode.targets.iter().flatten();
+    named
+        .filter_map(|target| OutputTarget::parse(target))
+        .chain(mode.drives_usb().then_some(OutputTarget::Usb))
         .collect::<OutputTargets>()
         .into_iter()
         .collect()
@@ -1642,6 +1654,9 @@ fn payload_for(
         kind,
         targets: Some(target_strings(targets)),
         display_id: persisted.and_then(chosen_display_id),
+        // It is planned for the lights that no target names. One that goes off before the apply asks is
+        // answered by its own turn, and until then the mode is for no strip either.
+        with_lights: targets.is_empty(),
         // Unsaved it is the newer one; else the apply fills in the saved one.
         color_correction: stored.unsaved_correction(),
         ..LightingModeConfig::default()

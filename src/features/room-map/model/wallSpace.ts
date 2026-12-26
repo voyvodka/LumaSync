@@ -9,6 +9,7 @@ import { type RoomMapConfig, resolveRoomFootprint, resolveStripWrap, type RoomCo
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { lightHeightMetres } from "./lightSeat";
 import { BETWEEN_OPENINGS, type Opening, type Unplaced } from "./openings";
 import { coveredHalf } from "./pieceGeometry";
@@ -82,7 +83,7 @@ function takenOn(config: RoomMapConfig, models: Models, edge: number, alongX: bo
     add(alongX ? screen.x : screen.y, Math.max(alongX ? covers.x : covers.y, 0.1), screen.mount - screen.height / 2, screen.mount + screen.height / 2);
   }
   const { widthMeters, depthMeters } = config.dimensions;
-  for (const channel of config.hueChannels) {
+  for (const channel of everySegment(config)) {
     const lamp = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
     const height = lightHeightMetres(channel, config);
     if (near(lamp.x, lamp.y, 0, 0, before)) add(alongX ? lamp.x : lamp.y, LAMP, height - LAMP, height + LAMP);

@@ -25,4 +25,12 @@ describe("StripLayoutRow", () => {
     expect(screen.getByTestId("strip-layout")).toHaveTextContent("device:strip.layoutNone");
     expect(screen.getByTestId("strip-layout")).not.toHaveTextContent("LG UltraFine");
   });
+
+  it("says the length where a density gives one, and what is left over", () => {
+    const { rerender } = render(<StripLayoutRow layout={laidOut} tape={{ leds: 90, ledsPerMeter: 60 }} primary={false} />);
+    expect(screen.getByTestId("strip-layout")).toHaveTextContent("device:strip.layoutValue · 1.5 m · calibration:setup.spare");
+    rerender(<StripLayoutRow layout={laidOut} tape={{ leds: 40, ledsPerMeter: 60 }} primary={false} />);
+    expect(screen.getByTestId("strip-layout")).toHaveTextContent("device:strip.layoutValue · 1.0 m");
+    expect(screen.getByTestId("strip-layout")).not.toHaveTextContent("spare");
+  });
 });

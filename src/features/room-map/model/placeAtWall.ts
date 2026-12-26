@@ -22,8 +22,9 @@ import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomS
 
 import { tvEdited } from "./backlight";
 import { floorSpot } from "./floorSpot";
-import { modelSize, type NewPiece } from "./furnitureKinds";
+import { backTurn, modelSize, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { boxInside, shiftInside } from "./insideWalls";
 import { SCREEN_FOOTPRINT } from "./libraryDrop";
 import { lightHeightMetres } from "./lightSeat";
@@ -38,7 +39,7 @@ const GAP = 0.05;
 /** What a small lamp takes up around its middle. */
 const LAMP = 0.1;
 const HANGS_OUT = 0.05;
-const TV_FROM_WALL = 0.1;
+export const TV_FROM_WALL = 0.1;
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 
@@ -82,7 +83,7 @@ function takenIn(config: RoomMapConfig, screenToo: boolean): Taken[] {
     else add(beforeWall(on, on.width / 2, HANGS_OUT), s.sillMeters, s.sillMeters + s.heightMeters);
   }
   const { widthMeters, depthMeters } = config.dimensions;
-  for (const channel of config.hueChannels) {
+  for (const channel of everySegment(config)) {
     const lamp = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
     const height = lightHeightMetres(channel, config);
     add(around(lamp.x, lamp.y, LAMP, LAMP), height - LAMP, height + LAMP);
@@ -102,10 +103,6 @@ function wallsInOrder(config: RoomMapConfig): WallAnchor[] {
     })
     .sort((a, b) => rank(a) - rank(b) || (a.at - b.at) * a.inward);
 }
-
-/** A desk is sat at from its front, which its own turn has away from the TV wall; everything else is built the
- *  other way round, its back away from it. */
-const backTurn = (type: FurnitureType) => (type === "table" ? 0 : 180);
 
 /**
  * A new piece with its back to a wall, on the first with a free stretch for it: clear of the doors, of a window it

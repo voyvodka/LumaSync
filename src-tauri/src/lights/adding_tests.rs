@@ -37,8 +37,7 @@ use crate::commands::port_gate::PortHold;
 use crate::commands::room_feed;
 use crate::commands::shell_state::ShellStateStore;
 use crate::commands::wled_discovery::WledDeviceInfo;
-use crate::lights::wire::NetworkLightBrand;
-use crate::models::led_strips::StripTransport;
+use crate::models::led_strips::{strips_on, StripTransport};
 use crate::test_wait::{wait_until, FAR_OFF};
 
 const A: &str = "COM3";
@@ -119,6 +118,7 @@ impl SerialPortIo for Machine {
             serial_number: None,
             manufacturer: None,
             product: None,
+            location: None,
         };
         let listed = |port_name| SerialPortInfo {
             port_name,
@@ -458,8 +458,8 @@ fn shelf_answers(rig: &Rig) {
 }
 
 fn find_shelf(rig: &Rig) -> String {
-    let brand = NetworkLightBrand::Wled;
-    let found = block_on(find_light_at(rig.handle(), brand, SHELF.to_string()));
+    let brand = Some("wled".to_string());
+    let found = block_on(find_light_at(rig.handle(), SHELF.to_string(), brand, None));
     found.found_id.expect("it answers")
 }
 
@@ -537,6 +537,7 @@ fn a_strip_moved_to_another_port_keeps_everything_and_leaves_the_old_one_dark_an
     desk["name"] = json!("Desk");
     desk["later"] = json!({ "kept": true });
     desk["hardware"] = json!({ "colorOrder": "grb", "dimmer": 3 });
+    desk["tape"] = json!({ "leds": 180 });
     let (rig, machine) = room(json!([desk.clone(), strip("shelf", B)]), &[A, B]);
     choose(&rig, LightingModeKind::Solid);
     plug(&rig, &machine, &[A, B, C]);
@@ -643,6 +644,24 @@ fn adding_to_an_older_file_leaves_its_strip_on() {
         let names = old["lastOutputTargets"].as_array().unwrap();
         assert!(names.contains(&json!("usb")), "{targets}");
     }
+}
+
+/// Whoever has a brand light alone and every output off has a file that reads like an older one's.
+#[test]
+fn a_first_strip_beside_a_brand_light_comes_on_and_brings_nothing_else() {
+    let bars = json!({ "rows": [{ "id": "bars", "brand": "govee" }] });
+    let mut state = state(json!({ "lastOutputTargets": [], "lights": bars }));
+    assert!(strips_on(&state).is_empty());
+
+    let (id, _) = add_in(&mut state, cable(A), None);
+
+    let on: Vec<String> = strips_on(&state)
+        .into_iter()
+        .map(|strip| strip.id)
+        .collect();
+    assert_eq!(on, [id]);
+    assert_eq!(state["lastOutputTargets"], json!(["usb"]));
+    assert_eq!(state["lights"], bars);
 }
 
 /// The room keeps the drawing of a strip that was forgotten: the next strip is not that one.

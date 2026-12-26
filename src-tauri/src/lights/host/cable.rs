@@ -7,20 +7,23 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use lights::driver::{Card, Outcome, Request, Seek, Trouble, Usb, UsbDevice};
+use lights::driver::{Card, Outcome, Request, Seek, Trouble, Usb};
 use serialport::{ClearBuffer, SerialPortInfo, SerialPortType, UsbPortInfo};
 
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::slot::Slot;
-use super::way::{Parts, Secret, Turns, Way};
+use super::way::{Parts, Place, Plug, Secret, Turns, Way};
 use crate::commands::device_connection::{is_macos_tty_path, BOOTLOADER_SETTLE_DELAY_MS};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::local_reconnect;
 use crate::commands::port_gate::PortHold;
 
-/// A strip has the port, or another program. For the log.
-const TAKEN: i64 = -1;
+/// In [`Trouble::Refused`], on a cable: a strip has the port, or another program.
+pub(crate) const TAKEN: i64 = -1;
+/// A shorter serial number tells nothing: many boards say `0001`, and Windows makes up a digit for one that
+/// has none.
+const SHORTEST_SERIAL: usize = 6;
 /// A board that stopped reading holds its own light's thread this long.
 const WRITE: Duration = Duration::from_secs(2);
 /// And this long when what it has taken is to leave before the port is closed.
@@ -163,6 +166,7 @@ impl Cables {
         &self,
         card: &'static Card,
         port: &str,
+        plug: Option<&Plug>,
         baud: u32,
         slot: &Arc<Slot>,
     ) -> Outcome<Box<dyn Way>> {
@@ -170,7 +174,7 @@ impl Cables {
             log::warn!("[lights] the ports could not be listed: {error}");
             Trouble::Silent
         })?;
-        let (usb, id) = admitted(&listed, port, card)?;
+        let (port, plug, id) = admitted(&listed, port, plug, card)?;
         // First the hold and then the question, so that a strip that connects meanwhile either finds
         // the hold or is found here.
         let hold = PortHold::for_a_kit(port).ok_or(Trouble::Refused(TAKEN))?;
@@ -196,7 +200,7 @@ impl Cables {
             slot: Arc::clone(slot),
             turns: Turns::new(card.apart, true),
             parts,
-            usb,
+            at: (Place::Port(port.to_string()), plug),
             settle: self.settle,
             drain: self.drain,
         }))
@@ -215,34 +219,94 @@ impl Cables {
     }
 }
 
-/// A brand opens a port only through its own ids: the same chip is in things that are no light.
-fn admitted(
-    listed: &[SerialPortInfo],
+/// A brand opens a port only through its own ids: the same chip is in things that are no light. And where it
+/// is known which device the light is, only that one: a printer with the same chip must not get a byte.
+/// The port's name, the device there and the brand's id for it.
+fn admitted<'a>(
+    listed: &'a [SerialPortInfo],
     port: &str,
+    plug: Option<&Plug>,
     card: &Card,
-) -> Outcome<(UsbDevice, &'static Usb)> {
+) -> Outcome<(&'a str, Plug, &'static Usb)> {
     let Seek::Serial(ids) = card.seek else {
         return Err(Trouble::Unsupported);
+    };
+    if is_macos_tty_path(port) {
+        return Err(Trouble::Unsupported);
+    }
+    let there = |on: &'a SerialPortInfo| match &on.port_type {
+        SerialPortType::UsbPort(info) => Some((on.port_name.as_str(), plug_of(info))),
+        _ => None,
+    };
+    let port = match plug {
+        Some(plug) => {
+            let there: Vec<_> = listed.iter().filter_map(there).collect();
+            let there = there.iter().map(|(port, plug)| (*port, plug));
+            found_again(there, port, plug).ok_or(Trouble::Gone)?
+        }
+        None => port,
     };
     let found = listed.iter().find(|on| on.port_name == port);
     let found = found.ok_or(Trouble::Gone)?;
     let SerialPortType::UsbPort(info) = &found.port_type else {
         return Err(Trouble::Unsupported);
     };
-    if is_macos_tty_path(port) {
-        return Err(Trouble::Unsupported);
-    }
     let is_it = |id: &&Usb| {
         (id.vid, id.pid) == (info.vid, info.pid)
             && id.product.is_none_or(|name| own_name(info) == Some(name))
     };
     let id = ids.iter().find(is_it).ok_or(Trouble::Unsupported)?;
-    let usb = UsbDevice {
+    Ok((&found.port_name, plug_of(info), id))
+}
+
+fn plug_of(info: &UsbPortInfo) -> Plug {
+    Plug {
         vid: info.vid,
         pid: info.pid,
         serial: info.serial_number.clone(),
+        location: info.location.as_ref().map(ToString::to_string),
+    }
+}
+
+/// One that tells this device from the next one of its kind.
+pub(crate) fn usable(serial: Option<&String>) -> Option<&str> {
+    let serial = serial?.trim();
+    let first = serial.chars().next()?;
+    let says_something = serial.chars().any(|c| c != first);
+    (serial.chars().count() >= SHORTEST_SERIAL && says_something).then_some(serial)
+}
+
+/// The port `plug` is at, of all that are `listed`; `port` is where it was. By its serial number it is known
+/// under any name. Without one it is known only where it was: the same name, the same chip and the same
+/// socket, and a stranger put in there passes for it.
+pub(crate) fn found_again<'a, 'b>(
+    listed: impl Iterator<Item = (&'a str, &'b Plug)>,
+    port: &str,
+    plug: &Plug,
+) -> Option<&'a str> {
+    let own = usable(plug.serial.as_ref());
+    let is_its_kind = |(name, there): &(&str, &Plug)| {
+        (there.vid, there.pid) == (plug.vid, plug.pid)
+            // One that says its number is not the one that had none.
+            && usable(there.serial.as_ref()) == own
+            // macOS lists each port twice.
+            && !is_macos_tty_path(name)
     };
-    Ok((usb, id))
+    let all: Vec<_> = listed.filter(is_its_kind).collect();
+    if let (Some(_), [(only, _)]) = (own, &all[..]) {
+        return Some(*only);
+    }
+    // With a serial number there are two ports of one device then, or a maker who gives every board the same.
+    let mut all = all.into_iter();
+    all.find(|(name, there)| *name == port && !is_in_another_socket(plug, there))
+        .map(|(name, _)| name)
+}
+
+/// Where the system does not say the socket of one of them nobody can tell, and the name has to do: it does so
+/// on Windows alone, which keeps a name for the socket of a board without a number.
+fn is_in_another_socket(one: &Plug, other: &Plug) -> bool {
+    let sockets = one.location.as_ref().zip(other.location.as_ref());
+    sockets.is_some_and(|(one, other)| one != other)
 }
 
 /// The name the device gives itself. Windows' listing has the driver's name for the port in its place,
@@ -265,7 +329,8 @@ struct CableWay {
     slot: Arc<Slot>,
     turns: Arc<Turns>,
     parts: Arc<Parts>,
-    usb: UsbDevice,
+    /// The port and the device there.
+    at: (Place, Plug),
     settle: Duration,
     drain: Duration,
 }
@@ -326,8 +391,8 @@ impl Way for CableWay {
         }
     }
 
-    fn usb(&self) -> Option<UsbDevice> {
-        Some(self.usb.clone())
+    fn plug(&self) -> Option<(Place, Plug)> {
+        Some(self.at.clone())
     }
 
     fn settles(&self) -> Duration {

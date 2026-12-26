@@ -55,6 +55,7 @@ fn serial_sink_writes_the_packet_solid_writes_for_the_same_frame() {
             0.5,
             &frame,
             &EncoderPlan::default(),
+            0,
         )
     );
 }

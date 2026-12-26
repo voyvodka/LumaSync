@@ -1,8 +1,8 @@
 //! The network over sockets of this computer.
 
-use std::net::TcpListener;
+use std::net::{TcpListener, UdpSocket};
 
-use lights::driver::ms;
+use lights::driver::{ms, Seek, To};
 use serde_json::json;
 
 use super::*;
@@ -37,14 +37,13 @@ static TCP: Card = Card {
 
 fn net(port: u16) -> Net {
     let journal = Arc::new(Journal::in_memory());
-    let mut net = Net::on_this_computer(Cables::new(Arc::new(|_| false)), journal);
-    net.every_port = Some(port);
-    net
+    let sockets = Sockets::on_this_computer(Some(port));
+    Net::new(Cables::new(Arc::new(|_| false)), journal, sockets)
 }
 
 fn open(net: &Net, card: &'static Card) -> (Box<dyn Way>, Arc<Slot>) {
     let slot = Arc::default();
-    let way = net.open(card, &Place::Here, &Setup::default(), &slot);
+    let way = net.open(card, &Place::Here, None, &Setup::default(), &slot);
     (way.expect("a way"), slot)
 }
 
@@ -80,7 +79,7 @@ fn a_light_hears_what_comes_from_its_own_address() {
 
     // Another light's ear is at another address.
     let elsewhere: Arc<Slot> = Arc::default();
-    let udp = net.socket(None).unwrap();
+    let udp = net.sockets.get(None).unwrap();
     let _ear = udp
         .ears
         .joins(Some(Ipv4Addr::new(192, 168, 1, 7)), &elsewhere);
@@ -108,77 +107,10 @@ fn a_port_nobody_listens_to_is_no_fault() {
     }
     // The reader is still there for whoever answers.
     let lamp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let app = net
-        .socket(None)
-        .unwrap()
-        .socket
-        .local_addr()
-        .unwrap()
-        .port();
+    let app = net.sockets.get(None).unwrap().port().unwrap();
     lamp.send_to(b"here", (Ipv4Addr::LOCALHOST, app)).unwrap();
     assert_eq!(heard(&slot), b"here");
     assert!(slot.take_fault().is_none());
-}
-
-#[test]
-fn an_answer_to_a_search_says_where_it_came_from() {
-    let lamp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let net = net(9);
-    let slot: Arc<Slot> = Arc::default();
-    let searching = net.search(&UDP, None, &slot).unwrap();
-    let app = net
-        .socket(None)
-        .unwrap()
-        .socket
-        .local_addr()
-        .unwrap()
-        .port();
-    lamp.send_to(b"me", (Ipv4Addr::LOCALHOST, app)).unwrap();
-    let mut sight = None;
-    wait_until("it is seen", || {
-        sight = sight.take().or_else(|| slot.take_sight());
-        sight.is_some()
-    });
-    assert_eq!(sight.unwrap(), (Some(Ipv4Addr::LOCALHOST), b"me".to_vec()));
-    drop(searching);
-    assert!(net.search(&TCP, None, &slot).is_err());
-}
-
-#[test]
-fn only_the_local_network_is_written_to() {
-    let journal = Arc::new(Journal::in_memory());
-    let net = Net::new(Cables::new(Arc::new(|_| false)), journal);
-    let opens = |ip: [u8; 4]| {
-        let place = Place::Net(Ipv4Addr::from(ip));
-        net.address(&place).is_ok()
-    };
-    for ip in [
-        [192, 168, 1, 7],
-        [10, 0, 0, 1],
-        [172, 16, 3, 4],
-        [169, 254, 1, 1],
-    ] {
-        assert!(opens(ip), "{ip:?}");
-    }
-    for ip in [
-        [8, 8, 8, 8],
-        [127, 0, 0, 1],
-        [0, 0, 0, 0],
-        [255, 255, 255, 255],
-        [239, 255, 255, 250],
-        [172, 32, 0, 1],
-    ] {
-        assert!(!opens(ip), "{ip:?}");
-    }
-}
-
-#[test]
-fn a_port_another_program_has_leaves_the_light_unheard_and_not_unlit() {
-    let taken = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
-    let port = taken.local_addr().unwrap().port();
-    let net = net(9);
-    let fallback = net.socket(Some(port)).unwrap();
-    assert_ne!(fallback.socket.local_addr().unwrap().port(), port);
 }
 
 /// Answers one connection after the other with these bytes, and gives back what each had asked.
@@ -308,7 +240,7 @@ fn a_program_that_does_not_run_is_silent() {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let slot = Arc::default();
-    let opened = net(port).open(&TCP, &Place::Here, &Setup::default(), &slot);
+    let opened = net(port).open(&TCP, &Place::Here, None, &Setup::default(), &slot);
     assert_eq!(opened.err(), Some(Trouble::Silent));
 }
 
@@ -333,7 +265,7 @@ fn lights_of_a_program_that_does_not_answer_share_one_try_and_hear_an_off_meanwh
         pressed: false,
     };
     let opens = |slot: &Arc<Slot>| {
-        let opened = net.open(&TCP, &Place::Here, &Setup::default(), slot);
+        let opened = net.open(&TCP, &Place::Here, None, &Setup::default(), slot);
         opened.err()
     };
     let waiting = || {
@@ -371,6 +303,6 @@ fn a_hid_device_has_no_way_yet() {
         apart: ms(0),
     };
     let slot = Arc::default();
-    let opened = net(9).open(&HID, &Place::Here, &Setup::default(), &slot);
+    let opened = net(9).open(&HID, &Place::Here, None, &Setup::default(), &slot);
     assert_eq!(opened.err(), Some(Trouble::Unsupported));
 }

@@ -11,6 +11,8 @@
 
 use serde_json::{json, Map, Value};
 
+use super::strip_tape::StripTape;
+
 /// `FIRST_STRIP_ID` in `src/shared/contracts/strips.ts`.
 pub const FIRST_STRIP_ID: &str = "strip-1";
 const SECOND_STRIP_ID: &str = "strip-2";
@@ -45,7 +47,14 @@ pub struct LedStrip {
     pub transport: Option<StripTransport>,
     pub hardware: StripHardware,
     pub layout: Option<Value>,
+    pub tape: Option<Value>,
     pub color_correction: Option<Value>,
+}
+
+/// What a strip's tape says that this build can read.
+pub fn tape_of(strip: &LedStrip) -> StripTape {
+    let tape = strip.tape.as_ref();
+    tape.map(StripTape::from_stored).unwrap_or_default()
 }
 
 /// `null` reads as absent, as every other shell-state read does.
@@ -117,6 +126,7 @@ pub fn strips_from_legacy(state: &Map<String, Value>) -> Vec<LedStrip> {
         transport,
         hardware,
         layout: layout.clone(),
+        tape: None,
         color_correction: color_correction.clone(),
     }];
     if let (Some(_), Some(sink)) = (serial, wled) {
@@ -127,6 +137,7 @@ pub fn strips_from_legacy(state: &Map<String, Value>) -> Vec<LedStrip> {
             transport: Some(StripTransport::Wled { sink }),
             hardware: StripHardware::default(),
             layout,
+            tape: None,
             color_correction,
         });
     }
@@ -177,6 +188,7 @@ fn strip_from_row(row: &Value) -> Option<LedStrip> {
             white_tone: hardware_field("whiteTone"),
         },
         layout: present(row, "layout").cloned(),
+        tape: present(row, "tape").cloned(),
         color_correction: present(row, "colorCorrection").cloned(),
     })
 }
@@ -346,7 +358,8 @@ fn text(value: Option<&Value>) -> Option<&str> {
 
 /// Whether the saved outputs let the strips light. In a file with no `ledStrips` a list that names
 /// nothing it could light is no choice: up to schema 6 the app wrote `[]` and `["hue"]` by itself after
-/// a refused port. From `ledStrips` on it is the user's.
+/// a refused port. From `ledStrips` on it is the user's. Whoever has no strip and turns the rest off has such a
+/// file too. There is no strip in it to be on, and one that is added is switched on by that.
 pub fn strips_chosen(state: &Map<String, Value>) -> bool {
     let Some(targets) = state.get("lastOutputTargets").and_then(Value::as_array) else {
         return true;
@@ -388,15 +401,20 @@ pub fn strips_on(state: &Map<String, Value>) -> Vec<LedStrip> {
 }
 
 /// The strip a setting with no strip named applies to: the first one that is on by itself, else the first.
-/// With every strip off the preview still draws its band, and LED Setup still opens on a layout.
-pub fn primary_strip(mut strips: Vec<LedStrip>) -> Option<LedStrip> {
+/// With every strip off the preview still draws its band, and LED Setup still opens on a layout. One whose
+/// device a later build added is none: this build cannot light it. `primaryStripRow` picks the same one.
+pub fn primary_strip(state: &Map<String, Value>) -> Option<LedStrip> {
+    let mut strips = strips_with_unknown_kinds(state);
     let at = primary_place(&strips)?;
-    Some(strips.swap_remove(at))
+    Some(strips.swap_remove(at).strip)
 }
 
-fn primary_place(strips: &[LedStrip]) -> Option<usize> {
-    let on = strips.iter().position(|strip| strip.enabled);
-    on.or((!strips.is_empty()).then_some(0))
+fn primary_place(strips: &[SavedStrip]) -> Option<usize> {
+    let known = || strips.iter().filter(|saved| saved.unknown_kind.is_none());
+    let primary = known()
+        .find(|saved| saved.strip.enabled)
+        .or(known().next())?;
+    strips.iter().position(|saved| std::ptr::eq(saved, primary))
 }
 
 /// Saves the LED count the WLED device at `ip` reports. True when that changed the state.
@@ -462,6 +480,9 @@ pub fn strip_json(strip: &LedStrip) -> Value {
     if let Some(layout) = &strip.layout {
         out.insert("layout".into(), layout.clone());
     }
+    if let Some(tape) = &strip.tape {
+        out.insert("tape".into(), tape.clone());
+    }
     if let Some(correction) = &strip.color_correction {
         out.insert("colorCorrection".into(), correction.clone());
     }
@@ -476,8 +497,8 @@ pub fn primary_strip_changes(
     before: &Map<String, Value>,
     after: &Map<String, Value>,
 ) -> Vec<&'static str> {
-    let before = primary_strip(strips_of(before));
-    let after = primary_strip(strips_of(after));
+    let before = primary_strip(before);
+    let after = primary_strip(after);
     let fields = |strip: &Option<LedStrip>| {
         strip
             .as_ref()
@@ -502,6 +523,7 @@ pub fn primary_strip_changes(
             (
                 strip.hardware.serial_baud.clone(),
                 strip.hardware.white_tone.clone(),
+                tape_of(strip).light_part(),
             )
         })
     };
@@ -516,28 +538,37 @@ pub fn primary_strip_changes(
         .collect()
 }
 
-/// Not a saved key: what a strips write is named by when the primary strip's speed or white tone
-/// changed, which no single-output key ever held.
+/// Not a saved key: what a strips write is named by when the primary strip's speed, white tone or
+/// tape changed, which no single-output key ever held.
 pub const PRIMARY_HARDWARE_CHANGED: &str = "ledStrips:hardware";
 
 /// Not a saved key: what a strips write is named by when a strip other than the
 /// primary changed in a way the running mode reads.
 pub const OTHER_STRIPS_CHANGED: &str = "ledStrips:others";
 
-/// Whether a write changed a strip other than the primary: its switch, layout
-/// or hardware, or which strips those are, or the primary's own switch, which no
+/// Whether a write changed a strip other than the primary: its switch, layout,
+/// hardware or tape, or which strips those are, or the primary's own switch, which no
 /// single-output key says. Its transport and name are left out,
 /// as they are for the primary.
 pub fn other_strips_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> bool {
-    let others = |state: &Map<String, Value>| -> (bool, Vec<LedStrip>) {
-        let mut strips = strips_of(state);
-        let primary = primary_place(&strips).map(|at| strips.remove(at));
+    let others = |state: &Map<String, Value>| {
+        let mut strips = strips_with_unknown_kinds(state);
+        let primary = primary_place(&strips).map(|at| strips.remove(at).strip);
+        let mut strips: Vec<LedStrip> = strips.into_iter().map(|saved| saved.strip).collect();
         for strip in &mut strips {
             strip.name = None;
             strip.transport = None;
             strip.color_correction = None;
         }
-        (primary.is_some_and(|strip| strip.enabled), strips)
+        let tapes: Vec<StripTape> = strips
+            .iter_mut()
+            .map(|strip| {
+                let tape = tape_of(strip).light_part();
+                strip.tape = None;
+                tape
+            })
+            .collect();
+        (primary.is_some_and(|strip| strip.enabled), strips, tapes)
     };
     others(before) != others(after)
 }
@@ -687,6 +718,44 @@ mod tests {
         }
     }
 
+    /// Only what the light is made from is a change of it, and a value nobody can read is none.
+    #[test]
+    fn a_changed_tape_is_named_for_the_strip_it_is_on() {
+        let state = |primary: &Value, other: &Value| {
+            let row = |id: &str, tape: &Value| json!({ "id": id, "enabled": true, "transport": null, "hardware": {}, "tape": tape });
+            json!({ "ledStrips": [row("a", primary), row("b", other)] })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let long = json!({ "leds": 180 });
+        let before = state(&long, &long);
+        for (tape, relights) in [
+            (json!({ "leds": 170 }), true),
+            (json!(null), true),
+            (json!({ "leds": "180" }), true),
+            (json!({ "leds": 180, "laps": 2 }), true),
+            (json!({ "leds": 180, "ledsPerMeter": 60 }), false),
+            (json!({ "leds": 180, "laps": 3, "later": [1] }), false),
+        ] {
+            let primary = state(&tape, &long);
+            let named = super::primary_strip_changes(&before, &primary);
+            assert_eq!(!named.is_empty(), relights, "{tape}");
+            assert!(named
+                .iter()
+                .all(|key| *key == super::PRIMARY_HARDWARE_CHANGED));
+            assert!(!super::other_strips_changed(&before, &primary));
+
+            let other = state(&long, &tape);
+            assert!(super::primary_strip_changes(&before, &other).is_empty());
+            assert_eq!(
+                super::other_strips_changed(&before, &other),
+                relights,
+                "{tape}"
+            );
+        }
+    }
+
     #[test]
     fn a_null_key_reads_as_absent() {
         let state = json!({ "lastSuccessfulPort": null, "ledCalibration": null });
@@ -699,12 +768,12 @@ mod tests {
             "lastSuccessfulPort": "COM3",
             "lastWledSink": { "ip": "10.0.0.5", "port": 4048, "ledCount": 90, "protocol": "ddp" }
         });
-        let primary = primary_strip(strips_from_legacy(state.as_object().unwrap()));
+        let primary = primary_strip(state.as_object().unwrap());
         assert!(matches!(
             primary.and_then(|strip| strip.transport),
             Some(StripTransport::Serial { port_name }) if port_name == "COM3"
         ));
-        assert!(primary_strip(Vec::new()).is_none());
+        assert!(primary_strip(json!({}).as_object().unwrap()).is_none());
     }
 
     /// Every strip can be switched off, and what is still drawn or set up is one of them. The window picks
@@ -716,7 +785,7 @@ mod tests {
             let state = json!({ "ledStrips": [row("a", false), row("b", on)] });
             state.as_object().unwrap().clone()
         };
-        let primary = |state| primary_strip(super::strips_of(&state)).unwrap().id;
+        let primary = |state| primary_strip(&state).unwrap().id;
         assert_eq!(primary(state(true)), "b");
         assert_eq!(primary(state(false)), "a");
         // The running mode still has to hear of it.

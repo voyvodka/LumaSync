@@ -12,7 +12,7 @@ import type * as lightsApi from "@/features/lights/lightsApi";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { FoundLight, LightRow } from "@/shared/contracts/lights";
 import type { ShellState } from "@/shared/contracts/shell";
-import { foundUsb, foundWled, hueRow, lightsFound, lightsNow, stripRow } from "@/test/lights";
+import { brandRow, foundUsb, foundWled, hueRow, lightsFound, lightsNow, stripRow } from "@/test/lights";
 import { shellStore } from "@/features/persistence/shellStore";
 import type { DevicePort } from "../../types";
 import { DevicesPage, type DevicesPageProps } from "../DevicesPage";
@@ -958,6 +958,30 @@ describe("DevicesPage — the rail lists the devices", () => {
     expect(page.queryByTestId("strip-connect")).toBeNull();
     fireEvent.click(page.getByTestId("strip-more"));
     expect(await screen.findByRole("button", { name: "device:strip.action.forget" })).toBeInTheDocument();
+  });
+
+  it("shows a light of a brand it does not drive, which can be named and forgotten and nothing else", async () => {
+    listed(brandRow());
+    updateLight.mockResolvedValue({ status: { code: "LIGHT_UPDATED", message: "", details: null }, snapshot: lightsNow(brandRow("notSupported", { name: "Shelf" })) });
+    await renderSettled();
+    expect(rowLabels()[0]).toBe("Govee, lights:state.notSupported");
+    const page = within(screen.getByTestId("unknown-strip-page"));
+    expect(page.getByTestId("strip-state")).toHaveTextContent("lights:state.notSupported");
+    expect(page.getByTestId("strip-why")).toHaveTextContent("lights:why.notOffered");
+    expect(page.getByTestId("strip-controller")).toHaveTextContent("10.0.0.7");
+    expect(page.queryByRole("switch")).toBeNull();
+
+    fireEvent.click(page.getByTestId("strip-rename"));
+    const field = page.getByTestId("strip-name-input");
+    fireEvent.change(field, { target: { value: "Shelf" } });
+    await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+    expect(updateLight).toHaveBeenCalledWith("bars", { name: "Shelf" });
+    // Its own name took the place of its brand's.
+    expect(page.getByTestId("strip-controller")).toHaveTextContent("Govee · 10.0.0.7");
+
+    fireEvent.click(page.getByTestId("strip-more"));
+    const menu = within(await screen.findByRole("dialog"));
+    expect(menu.getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["device:strip.action.forget"]);
   });
 
   it("shows a rename made on the strip's page in the rail at once, and one made elsewhere on both", async () => {

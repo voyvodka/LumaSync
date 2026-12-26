@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{
     frame_led_count_for, normalize_mode_config, wled_frame_advisory, LightingModeCommandResult,
-    LightingModeConfig, LightingModeKind, DEFAULT_EFFECT, DEFAULT_SOLID,
+    LightingModeConfig, LightingModeKind, SavedHardware, DEFAULT_EFFECT, DEFAULT_SOLID,
 };
 use super::config_check;
 use super::effect_source::worker_ambilight;
@@ -45,6 +45,7 @@ use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLive};
 use crate::commands::wled_sink::WledSinkConfig;
+use crate::models::strip_tape::StripTape;
 
 pub(super) fn command_status(code: &str, message: &str, details: Option<String>) -> CommandStatus {
     CommandStatus {
@@ -178,13 +179,21 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         // No worker reads them; the payload carries the level already.
         solid: _,
         level: _,
+        // Such a light comes and goes under the running worker: the first one that is switched on, and the
+        // last one off, restarts nothing.
+        with_lights: _,
     } = mode;
     // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
     // alone must not restart it. The speed is the one sent at, not the one saved.
-    let drives_usb = targets
-        .as_ref()
-        .is_none_or(|targets| targets.is_empty() || targets.iter().any(|target| target == "usb"));
-    let hardware = drives_usb.then(|| (mode.serial_baud(), saved_hardware.white_tone));
+    let hardware = mode.drives_usb().then(|| {
+        let SavedHardware {
+            // The speed that is sent at is.
+            serial_baud: _,
+            white_tone,
+            tape,
+        } = *saved_hardware;
+        (mode.serial_baud(), white_tone, tape)
+    });
     (
         kind,
         targets,
@@ -278,6 +287,9 @@ pub(super) struct ApplyRequest {
     pub(super) mode: LightingModeConfig,
     /// The connected outputs with their saved setups; `primary` is what the "usb" channel writes.
     pub(super) strips: StripSet,
+    /// A light with a thread of its own is switched on, whatever the mode's targets. Said here for every
+    /// mode, since a mode that is built for its return after a test knows nothing of it.
+    pub(super) lights_on: bool,
     /// The Hue runtime's live slot, whatever the mode's targets.
     pub(super) hue_output: Option<Arc<HueOutputLive>>,
     /// For a mode already running on Hue: a reconnecting stream does not refuse the strip its new
@@ -290,6 +302,9 @@ pub(super) struct ApplyRequest {
     pub(super) started_by: StartedBy,
     /// `Some` runs the synthetic source in place of capture, and past the device and Hue gates.
     pub(super) test_pattern: Option<TestPatternConfig>,
+    /// The tape an unsaved draft says the test's own strip is, in place of the saved one. Not in the mode's
+    /// `saved_hardware`, which every hydration stamps from the file.
+    pub(super) test_tape: Option<StripTape>,
     pub(super) preview_scene: bool,
     /// Where the latency scene's measurement goes.
     pub(super) latency_sink: Option<LatencySink>,
@@ -306,11 +321,13 @@ impl ApplyRequest {
         Self {
             mode: LightingModeConfig::default(),
             strips: StripSet::default(),
+            lights_on: false,
             hue_output: None,
             waive_hue_gate: false,
             restart_dead_worker: false,
             started_by: StartedBy::Press,
             test_pattern: None,
+            test_tape: None,
             preview_scene: false,
             latency_sink: None,
             telemetry: SharedRuntimeTelemetry::default(),
@@ -375,18 +392,24 @@ fn apply_mode_change_inner(
     let ApplyRequest {
         mode,
         strips,
+        lights_on,
         hue_output,
         waive_hue_gate,
         restart_dead_worker,
         started_by,
         test_pattern,
+        test_tape,
         preview_scene,
         latency_sink,
         telemetry,
         twin_sink,
         preview_gate,
     } = request;
-    let normalized_next = normalize_mode_config(mode);
+    let mut normalized_next = normalize_mode_config(mode);
+    if let Some(tape) = test_tape {
+        normalized_next.saved_hardware.tape = tape.light_part();
+    }
+    normalized_next.with_lights |= lights_on && normalized_next.kind != LightingModeKind::Off;
     let correction = normalized_next.color_correction.clone().unwrap_or_default();
 
     // Universal calibration diagnostic — dump the led_calibration shape
@@ -439,10 +462,8 @@ fn apply_mode_change_inner(
         }
     }
 
-    // Derive target flags from the requested targets list.
-    // Empty/None targets = legacy behavior: USB is required (backward compat).
     let requested_targets = normalized_next.targets.clone().unwrap_or_default();
-    let needs_usb = requested_targets.is_empty() || requested_targets.iter().any(|t| t == "usb");
+    let needs_usb = normalized_next.drives_usb();
     let needs_hue = requested_targets.iter().any(|t| t == "hue");
     // The caller hands over the Hue runtime's live slot whatever the targets.
     // A worker given it while not targeting Hue would sample and send Hue every
@@ -1064,11 +1085,13 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         ApplyRequest {
             mode: payload,
             strips,
+            lights_on: runtime_state.outputs.driven.any_on(),
             hue_output: Some(hue_output),
             waive_hue_gate,
             restart_dead_worker,
             started_by,
             test_pattern: None,
+            test_tape: None,
             preview_scene: false,
             latency_sink: None,
             telemetry: telemetry_state.shared_snapshot(),
@@ -1227,10 +1250,7 @@ pub(crate) fn blank_usb_after_off<R: Runtime>(
 
 /// Every strip the run that ended drove, each with its own record; taken, so a second Off paints nothing.
 fn ended_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) -> Vec<ActiveStrip> {
-    let targets = ended.targets.as_deref().unwrap_or_default();
-    let drove_usb = ended.kind != LightingModeKind::Off
-        && (targets.is_empty() || targets.iter().any(|target| target == "usb"));
-    if !drove_usb {
+    if ended.kind == LightingModeKind::Off || !ended.drives_usb() {
         return Vec::new();
     }
     app.try_state::<LightingRuntimeState>()

@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 
 use log::warn;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{
@@ -26,7 +27,7 @@ use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::{aim_capture, light_display};
 use crate::commands::hue::hue_config::room_sampling_from_state;
 use crate::commands::hue::state_store::HueRuntimeStateStore;
-use crate::commands::led_calibration::LedCalibrationConfig;
+use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::LedColorOrder;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::PreviewSessionState;
@@ -37,6 +38,7 @@ use crate::commands::test_pattern::{
     TestPatternConfig, TestPatternKind, TestPatternSpeed, DEFAULT_DISPLAY_ASPECT,
 };
 use crate::lights::wire::HUE_LIGHT_ID;
+use crate::models::strip_tape::StripTape;
 
 const LED_TEST_PATTERN_STARTED: &str = "LED_TEST_PATTERN_STARTED";
 const LED_TEST_PATTERN_PREVIEW_ONLY: &str = "LED_TEST_PATTERN_PREVIEW_ONLY";
@@ -70,6 +72,7 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
     telemetry_state: &RuntimeTelemetryState,
     preview_session: &PreviewSessionState,
     test_pattern: Option<TestPatternConfig>,
+    test_tape: Option<StripTape>,
 ) -> Result<LightingModeCommandResult, String> {
     runtime_state.tuning.close_blocking();
     stamp_stand_in(&mut payload, strips);
@@ -89,12 +92,15 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
             ApplyRequest {
                 mode: payload,
                 strips: strips.clone(),
+                // A test says itself whether it shows one.
+                lights_on: !starts_a_test && runtime_state.outputs.driven.any_on(),
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate,
                 restart_dead_worker: false,
                 // Giving the lights back to the mode a test interrupted is no choice of that mode.
                 started_by: StartedBy::Unattended,
                 test_pattern,
+                test_tape,
                 preview_scene: false,
                 latency_sink: None,
                 telemetry: telemetry_state.shared_snapshot(),
@@ -154,12 +160,40 @@ pub struct StartLedTestPatternPayload {
     /// With `lights` it is the first strip's.
     #[serde(default)]
     pub led_calibration: Option<LedCalibrationConfig>,
+    /// The tape of the strip `led_calibration` is for, as the draft has it: frames go to its end. Absent,
+    /// the saved one. Read as a saved one is, so a damaged field of it stops no test.
+    #[serde(default)]
+    pub tape: Option<Value>,
+}
+
+/// The LEDs a test is drawn for where no strip has it.
+const LEDS_ROUND_THE_SCREEN: LedSegmentCounts = LedSegmentCounts {
+    top: 19,
+    right: 11,
+    bottom: 19,
+    left: 11,
+};
+
+fn round_the_screen() -> LedCalibrationConfig {
+    let counts = LEDS_ROUND_THE_SCREEN;
+    LedCalibrationConfig {
+        template_id: None,
+        total_leds: counts.top + counts.right + counts.bottom + counts.left,
+        counts,
+        bottom_missing: 0,
+        corner_ownership: "horizontal".to_string(),
+        visual_preset: "subtle".to_string(),
+        start_anchor: "top-start".to_string(),
+        direction: "cw".to_string(),
+        start_local_index: None,
+    }
 }
 
 /// The layout of the first strip named. `Err` with the id no light has, or with none when nothing was
 /// named.
 fn first_named_layout(
     ids: &[String],
+    is_a_strip: impl Fn(&str) -> bool,
     saved: Option<&PersistedShellState>,
 ) -> Result<Option<LedCalibrationConfig>, Option<String>> {
     if ids.is_empty() {
@@ -168,7 +202,7 @@ fn first_named_layout(
     let saved = saved.map(PersistedShellState::strips).unwrap_or_default();
     let strips = ids
         .iter()
-        .filter(|id| *id != HUE_LIGHT_ID)
+        .filter(|id| is_a_strip(id))
         .map(|id| {
             let strip = saved.iter().find(|strip| &strip.id == id);
             strip.ok_or_else(|| Some(id.clone()))
@@ -266,9 +300,17 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
     let saved = shell_state::persisted(app);
     let mut strips = strips_from(&app.state::<LocalOutputRegistry>(), saved.as_ref())?;
     let mut led_calibration = payload.led_calibration.clone();
+    let mut test_tape = payload.tape.as_ref().map(StripTape::from_stored);
     let mut names_a_strip = false;
+    let driven = &runtime_state.outputs.driven;
+    // One that names no light is for all that are on.
+    let shows_lights = match &payload.lights {
+        Some(ids) => driven.any_on_of(ids),
+        None => driven.any_on(),
+    };
     if let Some(ids) = &payload.lights {
-        let first_layout = match first_named_layout(ids, saved.as_ref()) {
+        let is_a_strip = |id: &str| id != HUE_LIGHT_ID && !driven.has(id);
+        let first_layout = match first_named_layout(ids, is_a_strip, saved.as_ref()) {
             Ok(layout) => layout,
             Err(id) => {
                 return Ok(not_started(
@@ -282,14 +324,18 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
         if let Some(order) = test_pattern_color_order(&payload.pattern) {
             strips.pin_color_order(order);
         }
-        let first_strip = ids.iter().find(|id| *id != HUE_LIGHT_ID);
+        let first_strip = ids.iter().find(|id| is_a_strip(id));
         names_a_strip = first_strip.is_some();
         let drawn_on = strips.driven.first().map(|strip| &strip.strip_id);
         if drawn_on.is_some_and(|id| id.as_ref() != first_strip) {
             led_calibration = None;
+            test_tape = None;
         }
         if strips.driven.is_empty() && led_calibration.is_none() {
             led_calibration = first_layout;
+        }
+        if !names_a_strip && led_calibration.is_none() && ids.iter().any(|id| driven.has(id)) {
+            led_calibration = Some(round_the_screen());
         }
     }
     let hue_available = hue_runtime_state
@@ -309,7 +355,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
     // A bound WLED device IS the "usb" channel — see `UsbOutputPlan`.
     let use_usb = strips.primary().is_some() && want_usb;
     let use_hue = hue_available && want_hue;
-    let preview_only = !use_usb && !use_hue;
+    let preview_only = !use_usb && !use_hue && !shows_lights;
 
     let mut targets: Vec<String> = Vec::new();
     if use_usb {
@@ -325,6 +371,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
         ambilight: Some(test_pattern_ambilight(payload.brightness)),
         effect: None,
         targets: Some(targets),
+        with_lights: shows_lights,
         display_id: None,
         led_calibration,
         color_correction: None,
@@ -349,6 +396,10 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
     // sampled from the frame it sizes.
     if !names_a_strip {
         maybe_hydrate_led_calibration(&mut config, &|| shell_state::persisted(app));
+    }
+    // Not with a strip that is there: it would be lit at a length that is not its own.
+    if shows_lights && strips.driven.is_empty() {
+        config.led_calibration.get_or_insert_with(round_the_screen);
     }
     let effective_total_leds = config
         .led_calibration
@@ -389,6 +440,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
         telemetry_state.inner(),
         preview_session.inner(),
         Some(test_config),
+        test_tape,
     )?;
 
     Ok(start_answer(
@@ -566,6 +618,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
         telemetry_state.inner(),
         preview_session.inner(),
         None,
+        None,
     )?;
 
     // A gated restore (DEVICE_NOT_CONNECTED / HUE_NOT_READY) returns before
@@ -584,6 +637,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
             hue_runtime_state.inner(),
             telemetry_state.inner(),
             preview_session.inner(),
+            None,
             None,
         )?;
     }

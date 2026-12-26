@@ -20,7 +20,8 @@ function inTheWindow(row: Row): string | null {
   if (view === LIGHT_VIEW.unreachable || (row.state === LIGHT_STATE.SILENT && view === LIGHT_VIEW.connecting)) return "notConnected";
   if (view === LIGHT_VIEW.noLeds) return "leds";
   // A layout with no strip to it: Devices alone lists that.
-  if (view.tone !== "fault" || view === LIGHT_VIEW.noController) return null;
+  // Nor one of a brand this build does not offer, about which the user can do nothing.
+  if (view.tone !== "fault" || view === LIGHT_VIEW.noController || view === LIGHT_VIEW.notSupported) return null;
   return Object.entries(LIGHT_VIEW).find(([, one]) => one === view)?.[0] ?? "";
 }
 

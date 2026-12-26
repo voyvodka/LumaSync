@@ -232,6 +232,18 @@ pub(super) struct TrayFacts {
     pub(super) bar: Option<Shade>,
 }
 
+/// By its brand, with its number among those called the same (`ordinalsOf`): two drivers of one maker share it.
+fn numbered(brand: LightBrand, id: &str, lights: &[LightRow]) -> String {
+    let label = brand.label();
+    let is_called_so = |light: &&LightRow| light.brand.is_some_and(|brand| brand.label() == label);
+    let mut alike = lights.iter().filter(is_called_so);
+    let at = alike.clone().position(|light| light.id == id);
+    match at.filter(|_| alike.nth(1).is_some()) {
+        Some(at) => format!("{label} {}", at + 1),
+        None => label.to_string(),
+    }
+}
+
 impl TrayFacts {
     fn picture_plays(&self) -> bool {
         self.preview.picture == Picture::Plays
@@ -315,13 +327,18 @@ impl TrayFacts {
     fn name_of(&self, id: &str) -> String {
         let lights = self.lights.as_deref().unwrap_or_default();
         let row = lights.iter().find(|light| light.id == id);
-        let kind = match row.and_then(|row| row.brand) {
-            Some(LightBrand::Hue) => &self.texts.hue,
-            Some(LightBrand::Wled) => &self.texts.wled,
-            Some(LightBrand::LumaSync | LightBrand::Adalight) | None => &self.texts.strip,
-        };
         let named = self.names.get(id).or(row.and_then(|row| row.name.as_ref()));
-        short_name(named.unwrap_or(kind))
+        if let Some(name) = named {
+            return short_name(name);
+        }
+        match row.and_then(|row| row.brand) {
+            Some(LightBrand::HUE) => short_name(&self.texts.hue),
+            Some(LightBrand::WLED) => short_name(&self.texts.wled),
+            Some(LightBrand::LUMASYNC | LightBrand::ADALIGHT) | None => {
+                short_name(&self.texts.strip)
+            }
+            Some(brand) => numbered(brand, id, lights),
+        }
     }
 
     fn trouble_text(&self, what: &What) -> String {

@@ -42,17 +42,21 @@ const BULB_DROP = 0.32;
 
 /** The fixture for one light at `at`, standing on a surface at `surface` (the floor or the top of
  *  the piece under it), in a room `ceiling` high. The light's own point stays where the bridge or
- *  the map put it; the body is drawn around it. */
+ *  the map put it; the body is drawn around it. `facing` is the way a strip or a tube lies. */
 export function lampFixture(family: LampFamily, at: ScenePoint, surface: number, ceiling: number, facing = 0): LampFixture {
   const recessed = family === "spot" && at.y >= ceiling - CEILING_MOUNT_M;
   if (ONE_SIDED.has(family) && !recessed) return oneSided(family, at, surface, ceiling, facing);
   const { x, z } = at;
   const y = Math.max(at.y, surface + 0.05);
+  const lying = facing === 0 ? {} : { rotation: new Quaternion().setFromAxisAngle(UP, -facing) };
   switch (family) {
     case "lightstrip":
-      return { body: [], glow: { at: { x, y, z }, radii: [half("lightstrip"), 0.012, 0.012], shape: "bar" } };
-    case "tube":
-      return { body: shadeless(SIDES.map((side) => ({ ...block(0.03, 0.05, 0.05, x + side * (half("tube") + 0.014), y - 0.025, z, BAR, 0.012), finish: "matte" }))), glow: { at: { x, y, z }, radii: [half("tube"), 0.02, 0.02], shape: "bar" } };
+      return { body: [], glow: { at: { x, y, z }, radii: [half("lightstrip"), 0.012, 0.012], shape: "bar", ...lying } };
+    case "tube": {
+      const ends = shadeless(SIDES.map((side) => ({ ...block(0.03, 0.05, 0.05, side * (half("tube") + 0.014), y - 0.025, 0, BAR, 0.012), finish: "matte" })));
+      transformParts(ends, new Matrix4().makeTranslation(x, 0, z).multiply(new Matrix4().makeRotationY(-facing)));
+      return { body: ends, glow: { at: { x, y, z }, radii: [half("tube"), 0.02, 0.02], shape: "bar", ...lying } };
+    }
     case "floorLamp": {
       const shadeY = Math.max(y, 0.6);
       return {

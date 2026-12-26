@@ -5,6 +5,7 @@ use log::{info, warn};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::brand_rows;
 use super::change::{update_in, Refusal};
 use super::list::{note_changed, note_hue_answered, snapshot};
 use super::saved::{self, address, Device, Hue, Saved};
@@ -126,6 +127,9 @@ async fn blink_with<R: Runtime>(app: &AppHandle<R>, id: &str) -> CommandStatus {
             None,
         );
     }
+    if saved.brands.iter().any(|row| row.id == id) {
+        return blink_status("LIGHT_NOT_REACHED", "This build does not drive it.", None);
+    }
     if saved.strips.iter().all(|strip| strip.id != id) {
         return blink_status("LIGHT_NOT_FOUND", "There is no such light.", None);
     }
@@ -157,6 +161,8 @@ where
     let saved = saved_lights(app);
     let tried = if id == HUE_LIGHT_ID {
         saved.hue.map(|hue| retry_hue(app, &hue))
+    } else if saved.brands.iter().any(|row| row.id == id) {
+        Some(false)
     } else {
         let strip = saved.strips.into_iter().find(|strip| strip.id == id);
         strip.map(|strip| strip.on && retry_strip(app, strip.device, ask))
@@ -334,6 +340,26 @@ pub async fn forget_light<R: Runtime>(app: AppHandle<R>, id: String) -> LightCom
     answer(&app, status)
 }
 
+/// Nothing of it is lit, so nothing has to let go of it.
+async fn forget_brand_row<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatus {
+    let forgotten = id.clone();
+    let removed = off_the_workers(app, move |app| {
+        update_as_user(app, |state| brand_rows::forget(state, &id))
+    });
+    match removed.await {
+        Ok(Some(_)) => {
+            info!("[lights] {forgotten} forgotten");
+            forget_status("LIGHT_FORGOTTEN", "The light was forgotten.", None)
+        }
+        Ok(None) => forget_status("LIGHT_NOT_FOUND", "There is no such light.", None),
+        Err(error) => forget_status(
+            "LIGHT_NOT_SAVED",
+            "The light was not forgotten.",
+            Some(error),
+        ),
+    }
+}
+
 async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatus {
     let not_found = || forget_status("LIGHT_NOT_FOUND", "There is no such light.", None);
     let not_saved = |error| {
@@ -352,6 +378,9 @@ async fn forget_with<R: Runtime>(app: &AppHandle<R>, id: String) -> CommandStatu
             ),
             None => not_found(),
         };
+    }
+    if saved_lights(app).brands.iter().any(|row| row.id == id) {
+        return forget_brand_row(app, id).await;
     }
     let forgotten = id.clone();
     // Out of the file first: a light that is let go of and still saved would come back at the launch.

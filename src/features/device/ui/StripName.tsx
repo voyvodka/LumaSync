@@ -30,7 +30,7 @@ export function StripName({ stripId, name, renamed, headingId }: StripNameProps)
   const { t } = useTranslation();
   const hintId = useId();
   const [failed, setFailed] = useState(false);
-  const { editing, open, buttonRef, field } = useNameDraft(renamed ? name : "", (draft) => {
+  const { editing, open, buttonRef, field } = useNameDraft(renamed ? name : "", STRIP_NAME_MAX, (draft) => {
     // A blank name clears it, back to the name of its device.
     changeLight(stripId, { name: draft }).then(
       (code) => setFailed(code !== UPDATE_LIGHT_STATUS.UPDATED),
@@ -50,7 +50,6 @@ export function StripName({ stripId, name, renamed, headingId }: StripNameProps)
               {...field}
               className={styles.nameInput}
               placeholder={name}
-              maxLength={STRIP_NAME_MAX * 2}
               aria-label={t("device:strip.name.rename", { name })}
               aria-describedby={hintId}
               data-testid="strip-name-input"

@@ -21,15 +21,12 @@ import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
 import { DecimalField } from "../DecimalField";
 import type { FootprintShape } from "../../model/roomFootprint";
+import { ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M } from "../../model/roomResize";
 import { IconDuplicate, IconTemplates } from "./dockIcons";
 import { Tip } from "./DockParts";
 import { DockSlider } from "./DockSlider";
 import { RoomShapeField } from "./RoomShapeField";
 import styles from "./RoomPanel.module.css";
-
-/** A low basement to a double-height room. */
-export const ROOM_HEIGHT_MIN_M = 1.5;
-export const ROOM_HEIGHT_MAX_M = 8;
 
 export interface RoomSettings {
   dimensions: RoomDimensions;

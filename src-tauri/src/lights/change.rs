@@ -4,6 +4,7 @@
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use super::brand_rows;
 use super::saved::{self, Device};
 use super::wire::HUE_LIGHT_ID;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
@@ -12,6 +13,7 @@ use crate::commands::led_output::{
     FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone, SERIAL_BAUD_RATES,
 };
 use crate::models::led_strips::edit_strip;
+use crate::models::strip_tape::StripTape;
 
 /// As the name field on a strip's page takes it.
 const NAME_CHARS: usize = 40;
@@ -39,11 +41,15 @@ pub(super) fn update_in(
         lights.hue.ok_or(Refusal::NotFound)?;
         return update_hue(state, fields);
     }
+    if lights.brands.iter().any(|row| row.id == id) {
+        return update_brand_row(state, id, fields);
+    }
     let strip = lights.strips.into_iter().find(|strip| strip.id == id);
     let device = strip.ok_or(Refusal::NotFound)?.device;
 
     let mut row = Map::new();
     let mut hardware = Map::new();
+    let mut tape = Map::new();
     for (field, value) in fields {
         match field.as_str() {
             "name" => {
@@ -57,34 +63,67 @@ pub(super) fn update_in(
                 let profile = profile.ok_or_else(|| invalid(field))?;
                 hardware.insert("firmwareProfile".into(), profile);
             }
-            "hardware" => {
-                let parts = value.as_object().ok_or_else(|| invalid(field))?;
-                for (part, value) in parts {
-                    if !(value.is_null() || is_hardware(part, value)) {
-                        return Err(invalid(format!("hardware.{part}")));
-                    }
-                    hardware.insert(part.clone(), value.clone());
-                }
-            }
+            "hardware" => hardware.extend(parts(field, value, is_hardware)?),
+            "tape" => tape.extend(parts(field, value, StripTape::takes)?),
             _ => return Err(invalid(field)),
         }
     }
     edit_strip(state, id, |stored| {
         merge(stored, row);
-        if hardware.is_empty() {
-            return;
-        }
-        let kept = stored
-            .entry("hardware")
-            .or_insert_with(|| Value::Object(Map::new()));
-        if !kept.is_object() {
-            *kept = Value::Object(Map::new());
-        }
-        if let Some(kept) = kept.as_object_mut() {
-            merge(kept, hardware);
-        }
+        merge_parts(stored, "hardware", hardware);
+        merge_parts(stored, "tape", tape);
     });
     Ok(())
+}
+
+/// Its name is all this build can set on it.
+fn update_brand_row(
+    state: &mut Map<String, Value>,
+    id: &str,
+    fields: &Map<String, Value>,
+) -> Result<(), Refusal> {
+    let mut set = Map::new();
+    for (field, value) in fields {
+        if field != "name" {
+            return Err(invalid(field));
+        }
+        set.insert(field.clone(), name(value)?);
+    }
+    if !set.is_empty() {
+        brand_rows::edit(state, id, |stored| merge(stored, set));
+    }
+    Ok(())
+}
+
+/// The parts of a field that is merged part by part, each `null` or one the field can have.
+fn parts(
+    field: &str,
+    value: &Value,
+    takes: fn(&str, &Value) -> bool,
+) -> Result<Map<String, Value>, Refusal> {
+    let parts = value.as_object().ok_or_else(|| invalid(field))?;
+    let wrong = parts
+        .iter()
+        .find(|(part, value)| !(value.is_null() || takes(part, value)));
+    match wrong {
+        Some((part, _)) => Err(invalid(format!("{field}.{part}"))),
+        None => Ok(parts.clone()),
+    }
+}
+
+fn merge_parts(row: &mut Map<String, Value>, field: &str, parts: Map<String, Value>) {
+    if parts.is_empty() {
+        return;
+    }
+    let kept = row
+        .entry(field)
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !kept.is_object() {
+        *kept = Value::Object(Map::new());
+    }
+    if let Some(kept) = kept.as_object_mut() {
+        merge(kept, parts);
+    }
 }
 
 fn update_hue(state: &mut Map<String, Value>, fields: &Map<String, Value>) -> Result<(), Refusal> {

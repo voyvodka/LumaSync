@@ -566,9 +566,10 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
     if kind == LightingModeKind::Off {
         return None;
     }
-    let intent = app.state::<LightingRuntimeState>().outputs.intent();
+    let state = app.state::<LightingRuntimeState>();
+    let intent = state.outputs.intent();
     let persisted = shell_state::persisted(app);
-    if intent.has_no_light() {
+    if state.outputs.has_no_light(&intent) {
         return Some(no_light_for(app, &intent, persisted.as_ref()));
     }
     let targets = intent.targets;
@@ -576,6 +577,9 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
     if on_strip {
         let laid_out = persisted.and_then(|saved| saved.led_calibration());
         return laid_out.is_none().then_some(NoOutput::NoLayout);
+    }
+    if state.outputs.driven.any_on() {
+        return None;
     }
     let paired = persisted.is_some_and(|saved| hue_is_paired(&saved));
     let on_hue = targets.contains(&OutputTarget::Hue)

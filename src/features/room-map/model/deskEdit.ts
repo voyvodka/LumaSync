@@ -27,6 +27,7 @@ import { takenAlong } from "./carryLanding";
 import { fromBack, standsOnTop, withoutWing } from "./furnitureKinds";
 import { pieceStopped } from "./innerStop";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { lightHeightMetres, SITTING_METRES } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { coveredHalf, keepEditedInside, roomBoxOf } from "./pieceGeometry";
@@ -280,7 +281,7 @@ function slidOnto(config: RoomMapConfig, desk: FurniturePlacement, tops: readonl
 /** Whether a Hue light stands on `top` where `desk` has nothing. A light is put where the real one is, so it is
  *  not slid along as a speaker is. */
 function strandsLight(config: RoomMapConfig, top: FurniturePlacement, desk: FurniturePlacement): boolean {
-  return config.hueChannels.some((channel) => {
+  return everySegment(config).some((channel) => {
     const { widthMeters, depthMeters } = config.dimensions;
     const { x, y } = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
     const above = lightHeightMetres(channel, config) - topOf(top);

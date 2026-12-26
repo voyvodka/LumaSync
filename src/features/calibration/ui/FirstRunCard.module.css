@@ -8,7 +8,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    width: min(300px, 62%);
+    width: min(320px, 68%);
     padding: 18px;
     border: 1px solid var(--lm-line-2);
     border-radius: 16px;
@@ -19,26 +19,11 @@
   }
   .leaving { animation: card-out var(--lm-dur-base) var(--lm-ease-leave) forwards; }
   .question { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--lm-ink); }
-  .row { display: flex; gap: 8px; }
-  .input {
-    width: 100%;
-    min-width: 0;
-    padding: 6px 10px;
-    border: 1px solid var(--lm-line-2);
-    border-radius: 9px;
-    background: var(--lm-bg);
-    font: 600 22px/1.2 var(--lm-sans);
-    font-variant-numeric: tabular-nums;
-    color: var(--lm-ink);
-    outline: none;
-    transition: border-color var(--lm-dur-quick);
-  }
-  .input:focus { border-color: var(--lm-amber); }
-  .input:focus-visible { box-shadow: var(--lm-focus-ring); }
-  .input[aria-invalid="true"] { border-color: color-mix(in srgb, var(--lm-red) 70%, transparent); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .primary {
     flex-shrink: 0;
-    padding: 0 14px;
+    height: 34px;
+    padding: 0 16px;
     border-radius: 9px;
     background: var(--lm-amber);
     font-size: 12.5px;
@@ -48,16 +33,17 @@
   }
   .primary:disabled { opacity: 0.4; cursor: not-allowed; }
   .primary:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
-  .note { margin: 0; font-size: 11px; line-height: 1.45; color: var(--lm-ink-faint); }
+  /* Its line is kept while it says nothing, so the buttons stay where they are. */
+  .note { min-height: 16px; margin: 0; font-size: 11px; line-height: 1.45; color: var(--lm-ink-faint); }
   /* 32 px to the pointer, its words on the card's left edge. */
-  .skip { align-self: flex-start; min-height: 32px; margin: -6px; padding: 0 6px; border-radius: 6px; font-size: 11.5px; color: var(--lm-ink-dim); }
+  .skip { min-height: 32px; margin-left: -6px; padding: 0 6px; border-radius: 6px; font-size: 11.5px; color: var(--lm-ink-dim); }
   .skip:hover { color: var(--lm-ink); text-decoration: underline; }
   .skip:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
 
   @keyframes card-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); } }
   @keyframes card-out { to { opacity: 0; transform: translate(-50%, calc(-50% - 6px)); } }
 
-  :global(:root[data-reduced-motion]) :is(.input, .primary) { transition: none; }
+  :global(:root[data-reduced-motion]) .primary { transition: none; }
   :global(:root[data-reduced-motion]) .card,
   :global(:root[data-reduced-motion]) .leaving { animation: none; }
 }

@@ -1,0 +1,213 @@
+{
+ "about": "Things put in one change: the second stands on the first, which it calls by the name in `as`; the third stands under the desk that is there. Then a light of the house. Then a field that nobody knows, which must not be passed over.",
+ "steps": [
+  {"ask": {"type": "ask", "id": 1, "call": "room", "with": {"room": "room-2"}}},
+  {
+   "answer": {
+    "type": "answer",
+    "id": 1,
+    "ok": {
+     "id": "room-2",
+     "name": "Study",
+     "seen": "$seen-1",
+     "height": 2.5,
+     "corners": [[0, 0], [5.2, 0], [5.2, 2.6], [3, 2.6], [3, 4.4], [0, 4.4]],
+     "floor": "carpet",
+     "walls": "warmWhite",
+     "openings": [{"id": "o-1", "kind": "door", "wall": 2, "from": 0.4, "to": 1.25, "bottom": 0, "top": 2.05, "hinge": "left", "opens": "out"}],
+     "pieces": [
+      {
+       "id": "p-1",
+       "kind": "desk",
+       "at": [1.5, 0.35],
+       "size": [1.4, 0.7, 0.755],
+       "turn": 0,
+       "colour": "birch",
+       "shape": "straight",
+       "legs": "frame",
+       "covers": [{"outline": [[0.8, 0], [2.2, 0], [2.2, 0.7], [0.8, 0.7]], "from": 0, "to": 0.755}]
+      },
+      {
+       "id": "p-2",
+       "kind": "bed",
+       "at": [1.1, 3.37],
+       "size": [1.6, 2.05, 0.99],
+       "turn": 180,
+       "colour": "slate",
+       "covers": [{"outline": [[0.3, 2.345], [1.9, 2.345], [1.9, 4.395], [0.3, 4.395]], "from": 0, "to": 0.99}]
+      },
+      {
+       "id": "p-3",
+       "kind": "armchair",
+       "at": [4.4, 1.6],
+       "size": [0.85, 0.85, 0.84],
+       "turn": 30,
+       "colour": "brick",
+       "covers": [{"outline": [[4.556, 2.181], [3.819, 1.756], [4.244, 1.019], [4.981, 1.444]], "from": 0, "to": 0.84}]
+      }
+     ],
+     "screens": [
+      {
+       "id": "screen",
+       "kind": "monitor",
+       "inches": 27,
+       "aspect": "16:9",
+       "held_by": "column",
+       "at": [1.5, 0.2],
+       "turn": 0,
+       "on": "p-1",
+       "covers": [{"outline": [[1.201, 0.175], [1.799, 0.175], [1.799, 0.225], [1.201, 0.225]], "from": 0.855, "to": 1.191}]
+      }
+     ],
+     "lamps": [],
+     "strips": []
+    }
+   }
+  },
+  {
+   "ask": {
+    "type": "ask",
+    "id": 2,
+    "call": "change",
+    "with": {
+     "room": "room-2",
+     "seen": "$seen-1",
+     "trial": false,
+     "changes": [
+      {"do": "put", "kind": "side_table", "as": "new-1", "at": [2.55, 0.25], "turn": 0, "colour": "oak"},
+      {"do": "put", "kind": "speaker", "at": [2.55, 0.2], "turn": 0, "colour": "black", "on": "new-1"},
+      {"do": "put", "kind": "computer", "at": [1, 0.3], "turn": 0, "colour": "black", "under": "p-1"},
+      {"do": "lamp", "looks": "pendant", "at": [1.5, 2.2], "height": 1.9}
+     ]
+    }
+   }
+  },
+  {
+   "answer": {
+    "type": "answer",
+    "id": 2,
+    "ok": {
+     "room": {
+      "id": "room-2",
+      "name": "Study",
+      "seen": "$seen-2",
+      "height": 2.5,
+      "corners": [[0, 0], [5.2, 0], [5.2, 2.6], [3, 2.6], [3, 4.4], [0, 4.4]],
+      "floor": "carpet",
+      "walls": "warmWhite",
+      "openings": [{"id": "o-1", "kind": "door", "wall": 2, "from": 0.4, "to": 1.25, "bottom": 0, "top": 2.05, "hinge": "left", "opens": "out"}],
+      "pieces": [
+       {
+        "id": "p-1",
+        "kind": "desk",
+        "at": [1.5, 0.35],
+        "size": [1.4, 0.7, 0.755],
+        "turn": 0,
+        "colour": "birch",
+        "shape": "straight",
+        "legs": "frame",
+        "covers": [{"outline": [[0.8, 0], [2.2, 0], [2.2, 0.7], [0.8, 0.7]], "from": 0, "to": 0.755}]
+       },
+       {
+        "id": "p-2",
+        "kind": "bed",
+        "at": [1.1, 3.37],
+        "size": [1.6, 2.05, 0.99],
+        "turn": 180,
+        "colour": "slate",
+        "covers": [{"outline": [[0.3, 2.345], [1.9, 2.345], [1.9, 4.395], [0.3, 4.395]], "from": 0, "to": 0.99}]
+       },
+       {
+        "id": "p-3",
+        "kind": "armchair",
+        "at": [4.4, 1.6],
+        "size": [0.85, 0.85, 0.84],
+        "turn": 30,
+        "colour": "brick",
+        "covers": [{"outline": [[4.556, 2.181], [3.819, 1.756], [4.244, 1.019], [4.981, 1.444]], "from": 0, "to": 0.84}]
+       },
+       {
+        "id": "$made-1",
+        "kind": "side_table",
+        "at": [2.55, 0.25],
+        "size": [0.5, 0.5, 0.55],
+        "turn": 0,
+        "colour": "oak",
+        "covers": [
+         {
+          "outline": [
+           [2.8, 0.25],
+           [2.781, 0.346],
+           [2.727, 0.427],
+           [2.646, 0.481],
+           [2.55, 0.5],
+           [2.454, 0.481],
+           [2.373, 0.427],
+           [2.319, 0.346],
+           [2.3, 0.25],
+           [2.319, 0.154],
+           [2.373, 0.073],
+           [2.454, 0.019],
+           [2.55, 0],
+           [2.646, 0.019],
+           [2.727, 0.073],
+           [2.781, 0.154]
+          ],
+          "from": 0,
+          "to": 0.55
+         }
+        ]
+       },
+       {
+        "id": "$made-2",
+        "kind": "speaker",
+        "at": [2.55, 0.2],
+        "size": [0.17, 0.2, 0.27],
+        "turn": 0,
+        "colour": "black",
+        "on": "$made-1",
+        "covers": [{"outline": [[2.635, 0.3], [2.465, 0.3], [2.465, 0.1], [2.635, 0.1]], "from": 0.55, "to": 0.82}]
+       },
+       {
+        "id": "$made-3",
+        "kind": "computer",
+        "at": [1, 0.3],
+        "size": [0.22, 0.45, 0.46],
+        "turn": 0,
+        "colour": "black",
+        "under": "p-1",
+        "covers": [{"outline": [[1.11, 0.525], [0.89, 0.525], [0.89, 0.075], [1.11, 0.075]], "from": 0, "to": 0.46}]
+       }
+      ],
+      "screens": [
+       {
+        "id": "screen",
+        "kind": "monitor",
+        "inches": 27,
+        "aspect": "16:9",
+        "held_by": "column",
+        "at": [1.5, 0.2],
+        "turn": 0,
+        "on": "p-1",
+        "covers": [{"outline": [[1.201, 0.175], [1.799, 0.175], [1.799, 0.225], [1.201, 0.225]], "from": 0.855, "to": 1.191}]
+       }
+      ],
+      "lamps": [{"id": "$made-4", "looks": "pendant", "at": [1.5, 2.2], "height": 1.9}],
+      "strips": []
+     },
+     "made": ["$made-1", "$made-2", "$made-3", "$made-4"],
+     "along": []
+    }
+   }
+  },
+  {
+   "ask": {
+    "type": "ask",
+    "id": 3,
+    "call": "change",
+    "with": {"room": "room-2", "seen": "$seen-2", "trial": false, "changes": [{"do": "set", "id": "p-1", "colour": "white", "shine": 0.4}]}
+   }
+  },
+  {"answer": {"type": "answer", "id": 3, "no": {"code": "not_understood", "about": "changes.0.shine"}}}
+ ]
+}

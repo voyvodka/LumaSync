@@ -22,6 +22,8 @@ export const cardActions = () => ({
   onMoveObject: vi.fn<CardActions["onMoveObject"]>(),
   onHueChannelHeightChange: vi.fn<CardActions["onHueChannelHeightChange"]>(),
   onUpdateHueChannel: vi.fn<CardActions["onUpdateHueChannel"]>(),
+  onTurnHueLamp: vi.fn<CardActions["onTurnHueLamp"]>(),
+  onBringLampTogether: vi.fn<CardActions["onBringLampTogether"]>(),
   onUpdateDecorLight: vi.fn<CardActions["onUpdateDecorLight"]>(),
   onDecorLightHeightChange: vi.fn<CardActions["onDecorLightHeightChange"]>(),
   onDriveDecorWithHue: vi.fn<CardActions["onDriveDecorWithHue"]>(),

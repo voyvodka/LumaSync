@@ -28,6 +28,7 @@ import type { ShellState } from "../../src/shared/contracts/shell";
 import type { LedStrip } from "../../src/shared/contracts/strips";
 import { wledAddressError } from "../../src/features/device/model/wledStatus";
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
+import { withBrandRow } from "../brandRows";
 import { foundById, foundLights, movedOnto, searchEnd, searchState, troubleOf } from "../found";
 import { forgetWhatItSays, isReachable, lightRows, lightsSnapshot } from "../lights";
 import { getWorld, mutate } from "../state";
@@ -44,6 +45,9 @@ import { patchShellStateAsRust, removeShellStateKeys } from "./shell";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
 import { isScenePlaying } from "./windowless";
+
+/** Of a brand the app drives no light of. */
+const isBrandRow = ({ id, brand }: LightRow) => brand !== LIGHT_BRAND.HUE && !strips().some((strip) => strip.id === id);
 
 const row = (id: string): LightRow | undefined => lightRows().find((light) => light.id === id);
 
@@ -66,6 +70,11 @@ function changed(strip: LedStrip, change: LightChange): LedStrip {
   };
   if (change.name !== undefined) next.name = change.name?.trim().slice(0, 40).trimEnd() || undefined;
   if (change.layout !== undefined) next.layout = change.layout ?? undefined;
+  if (change.tape !== undefined) {
+    const tape = merged(strip.tape ?? {}, change.tape);
+    // One that says nothing any more is none, as in the file.
+    next.tape = Object.keys(tape).length > 0 ? tape : undefined;
+  }
   return next;
 }
 
@@ -137,7 +146,7 @@ function replace(id: string, foundId: string, brand?: UsbLightBrand) {
   const light = row(id);
   if (light === undefined) return deviceAnswer(REPLACE_LIGHT_STATUS.NOT_FOUND, "There is no such light.");
   const strip = strips().find((saved) => saved.id === id);
-  if (strip === undefined) return deviceAnswer(REPLACE_LIGHT_STATUS.UNSUPPORTED, "The Hue Bridge is paired on its own page.");
+  if (strip === undefined) return deviceAnswer(REPLACE_LIGHT_STATUS.UNSUPPORTED, "What this light is on is not changed here.");
   const found = refusalOf(foundId);
   if ("status" in found) return found;
   letGo(strip);
@@ -204,9 +213,12 @@ export const lightsHandlers = {
     const light = row(id);
     if (light === undefined) return answer(UPDATE_LIGHT_STATUS.NOT_FOUND, "There is no such light.");
     const isHue = light.brand === LIGHT_BRAND.HUE;
-    const stray = Object.keys(change).find((field) => (field === "afterOff") !== isHue);
+    const ofBrand = isBrandRow(light);
+    const stray = Object.keys(change).find((field) => (ofBrand ? field !== "name" : (field === "afterOff") !== isHue));
     if (stray !== undefined) return answer(UPDATE_LIGHT_STATUS.INVALID, "Not a field of this light.", stray);
-    if (!isHue) {
+    if (ofBrand) {
+      if (change.name !== undefined) patchShellStateAsRust({ lights: withBrandRow(getWorld().shellState, id, change.name) });
+    } else if (!isHue) {
       patchShellStateAsRust({ ledStrips: strips().map((strip) => (strip.id === id ? changed(strip, change) : strip)) });
     } else if (change.afterOff === null) {
       removeShellStateKeys(["hueOffBehavior"]);
@@ -249,6 +261,10 @@ export const lightsHandlers = {
   [LIGHTS_COMMANDS.FORGET_LIGHT]: ({ id }) => {
     const light = row(id);
     if (light === undefined) return answer(FORGET_LIGHT_STATUS.NOT_FOUND, "There is no such light.");
+    if (isBrandRow(light)) {
+      patchShellStateAsRust({ lights: withBrandRow(getWorld().shellState, id, undefined) });
+      return answer(FORGET_LIGHT_STATUS.FORGOTTEN, "The light was forgotten.");
+    }
     const strip = strips().find((saved) => saved.id === id);
     if (strip === undefined) return answer(FORGET_LIGHT_STATUS.UNSUPPORTED, "The Hue Bridge is forgotten on its own page.");
     const left = strips().filter((saved) => saved.id !== id);

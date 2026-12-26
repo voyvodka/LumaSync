@@ -9,9 +9,9 @@ const BASE: DiagnosticsInput = {
   channel: "stable",
   mode: "ambilight",
   lights: [
-    { kind: "usb", on: true, state: "lit" },
-    { kind: "usb", on: false, state: "off" },
-    { kind: "hue", on: true, state: "silent" },
+    { kind: "usb", brand: "lumasync", on: true, state: "lit", reason: null },
+    { kind: "usb", brand: "adalight", on: false, state: "off", reason: null },
+    { kind: "hue", brand: "hue", on: true, state: "silent", reason: null },
   ],
   localSink: { transport: "serial", id: "/dev/cu.usbserial-1420", product: "CH340" },
   calibration: {
@@ -42,6 +42,26 @@ describe("buildDiagnostics", () => {
         "Interface: 110% · motion: system · language: tr",
       ].join("\n"),
     );
+  });
+
+  // "brand off" sent whoever read it looking for a switch there is none of.
+  it("says which brand a light it does not drive is, and why", () => {
+    const { lights } = BASE;
+    const brand = { kind: "brand", on: false, state: "blocked" } as const;
+    const text = buildDiagnostics({
+      ...BASE,
+      lights: [lights[0]!, { ...brand, brand: "govee", reason: "notOffered" }, { ...brand, brand: null, reason: "newerVersion" }],
+    });
+    expect(text).toContain("lights: usb lit, govee notOffered, unknown brand newerVersion\n");
+  });
+
+  it("says how many LEDs the strip has where some are left over, and how close they are where that is known", () => {
+    const line = (tape: DiagnosticsInput["tape"]) => buildDiagnostics({ ...BASE, tape }).split("\n")[4];
+    const edges = "LED layout: 164 LEDs (top 60, right 22, bottom 60, left 22)";
+    expect(line({ leds: 240, ledsPerMeter: 60 })).toBe(`${edges} · strip: 240 LEDs, 60 per metre`);
+    expect(line({ leds: 240 })).toBe(`${edges} · strip: 240 LEDs`);
+    expect(line({ ledsPerMeter: 60 })).toBe(`${edges} · strip: 164 LEDs, 60 per metre`);
+    expect([line({}), line(null)]).toEqual([edges, edges]);
   });
 
   // A WLED panel's only identity is its LAN address; it has no place in a public issue.

@@ -1,0 +1,7 @@
+{
+ "about": "A room that is not there.",
+ "steps": [
+  {"ask": {"type": "ask", "id": 1, "call": "room", "with": {"room": "room-99"}}},
+  {"answer": {"type": "answer", "id": 1, "no": {"code": "not_found", "about": "room-99"}}}
+ ]
+}
