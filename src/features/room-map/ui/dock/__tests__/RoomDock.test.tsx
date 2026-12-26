@@ -366,11 +366,8 @@ describe("RoomDock", () => {
       expect(screen.queryByTestId("dock-more")).toBeNull();
     });
 
-    it("turns and copies them by the icons a single piece has, side by side in the same order", () => {
+    it("turns and copies them by the icons a single piece has, side by side", () => {
       const icons = () => ["roomMap:contextMenu.rotate", "roomMap:contextMenu.duplicate"].map((name) => screen.getByRole("button", { name }));
-      const { unmount } = render(<Harness initial="furniture-sofa" />);
-      expect(icons()[0]!.nextElementSibling).toBe(icons()[1]);
-      unmount();
       const all = group();
       const { unmount: close } = render(<Harness initial="furniture-sofa" group={all} />);
       const [turn, copy] = icons();

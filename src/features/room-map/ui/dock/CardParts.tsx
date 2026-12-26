@@ -91,6 +91,7 @@ function Control({ field, describedBy }: { field: Field; describedBy?: string })
         unit: field.unit,
         prefix: field.prefix,
         unitSwitch: field.unitSwitch,
+        action: field.action,
         min: field.min,
         max: field.max,
         step: field.step,

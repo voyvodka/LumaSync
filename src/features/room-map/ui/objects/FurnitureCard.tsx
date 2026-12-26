@@ -152,7 +152,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
           },
         ];
   const depthField = side("height", t("roomMap:inspector.depthLabel"));
-  const angle = angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held));
+  const angle = angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held), desk ? undefined : actions.onRotate);
 
   return children({
     id,
@@ -226,7 +226,8 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       ...positionFields(t, item, locked, (to, held) => actions.onMoveObject(id, to.x ?? item.x, to.y ?? item.y, held)),
     ],
     verbs: [
-      rotateVerb(t, actions.onRotate, locked),
+      // A desk's angle is under More, and its turn stays at hand.
+      ...(desk ? [rotateVerb(t, actions.onRotate, locked)] : []),
       duplicateVerb(t, () => actions.onDuplicate(id)),
       deleteVerb(t, () => actions.onDelete(id), locked),
     ],

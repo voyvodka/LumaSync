@@ -55,6 +55,8 @@ export interface NumberField extends FieldPlace {
   decimals?: number;
   normalize?: (value: number) => number;
   unitSwitch?: { label: string; onPress: () => void };
+  /** A button at the end of its box, for what steps the value. */
+  action?: { label: string; title?: string; icon: ReactNode; onPress: () => void };
   disabled?: boolean;
   testId?: string;
   onCommit: (next: number | undefined, held?: boolean) => void;

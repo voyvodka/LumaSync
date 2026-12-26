@@ -30,7 +30,7 @@ import { screenOwnName } from "../../model/screenName";
 import { hangsAsTv, ownsItsAngle, staysOnKey } from "../../model/screenTurned";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import type { CardRender, Field } from "../dock/card";
-import { angleField, deleteVerb, lockParts, nextWallVerb, positionFields, rotateVerb } from "../dock/cardFields";
+import { angleField, deleteVerb, lockParts, nextWallVerb, positionFields } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
 import { STYLE_UNSEEN, useScreenFields } from "./screenFields";
@@ -63,7 +63,8 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
   const style = resolveScreenStyle(tv.screenStyle, kind ?? autoKind);
   const hold = screenHold(config);
   const unseen = hold && screenStyleUnseen(hold);
-  const turnVerb = hangsAsTv(config) ? nextWallVerb(t, actions.onRotate, locked, !staysOnKey(config)) : rotateVerb(t, actions.onRotate, locked);
+  // One that stands is turned in the box of its angle.
+  const hangs = hangsAsTv(config);
 
   const strips = config.usbStrips;
   const stripLabel = (strip: UsbStripPlacement) =>
@@ -140,7 +141,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         : []),
       shape,
       // One that hangs faces out of its wall, and stands nowhere else.
-      ...(!ownsItsAngle(config) ? [] : [{ ...angleField(t, resolveScreenRotation(tv), locked, (rotation, held) => update({ rotation }, held)), rank: 2 as const }]),
+      ...(!ownsItsAngle(config) ? [] : [{ ...angleField(t, resolveScreenRotation(tv), locked, (rotation, held) => update({ rotation }, held), hangs ? undefined : actions.onRotate), rank: 2 as const }]),
     ],
     more: [
       {
@@ -174,7 +175,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
       },
       ...positionFields(t, tv, locked, (to, held) => actions.onMoveObject(TV_ANCHOR_OBJECT_ID, to.x ?? tv.x, to.y ?? tv.y, held)),
     ],
-    verbs: [turnVerb, deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],
+    verbs: [...(hangs ? [nextWallVerb(t, actions.onRotate, locked, !staysOnKey(config))] : []), deleteVerb(t, () => actions.onDelete(TV_ANCHOR_OBJECT_ID), locked)],
     moreVerbs: lock.verbs,
   });
 }

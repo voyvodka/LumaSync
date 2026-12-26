@@ -175,9 +175,11 @@ describe("FurnitureCard — name and actions", () => {
     expect(onRename).toHaveBeenCalledTimes(1);
   });
 
-  it("turns, duplicates and deletes from the row, and locks from More", () => {
+  it("turns in the box of its angle, duplicates and deletes from the row, and locks from More", () => {
     const actions = show();
-    fireEvent.click(screen.getByRole("button", { name: "roomMap:contextMenu.rotate" }));
+    const turn = screen.getByRole("button", { name: "roomMap:contextMenu.rotate" });
+    expect(turn.parentElement).toContainElement(screen.getByRole("spinbutton", { name: "roomMap:inspector.rotationLabel" }));
+    fireEvent.click(turn);
     fireEvent.click(screen.getByRole("button", { name: "roomMap:contextMenu.duplicate" }));
     fireEvent.click(screen.getByRole("button", { name: "roomMap:objectPanel.delete" }));
     openMore();
