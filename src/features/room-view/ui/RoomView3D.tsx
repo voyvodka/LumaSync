@@ -2652,9 +2652,9 @@ export interface RoomView3DProps {
   mood?: RoomMood;
   /** The strips that cannot be lit, by object id. */
   unlit?: ReadonlySet<string>;
-  /** The strips' own colours as they are now, for a face that shows them. */
   /** What the room is edited with, from the face that does. */
   tools?: typeof editTools;
+  /** The strips' and the lamps' own colours as they are now, for a face that shows them. */
   live?: LiveLights;
   /** A piece carried to a new place on the floor: its centre there, in the scene frame. False puts it
    *  back, and so does a `config` left as it was. */

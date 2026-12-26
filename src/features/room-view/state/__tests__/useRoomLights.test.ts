@@ -112,6 +112,29 @@ describe("useRoomLights", () => {
     expect(drawn).toHaveLength(1);
   });
 
+  // Hue switched off beside a light of another brand: no frame comes to say so.
+  it("lets go of the last picture with a layout that names nothing", async () => {
+    const { result, drawn } = open();
+    await waitFor(() => expect(result.current.driven).not.toBeNull());
+    act(() => rust.frame(frame(1, 7)));
+    act(() => rust.layout(layout(2)));
+    expect(drawn).toEqual([{ desk: 7 }, null]);
+    const late = vi.fn<(colours: RoomColours | null) => void>();
+    result.current.listen(late);
+    expect(late).not.toHaveBeenCalled();
+  });
+
+  // The stream of the lamps is away, and no strip runs beside them.
+  it("hands on a frame with colours for nothing as none", async () => {
+    const { result, drawn } = open();
+    await waitFor(() => expect(result.current.driven).not.toBeNull());
+    act(() => rust.frame(frame(1, 7)));
+    act(() => rust.layout({ ...layout(2), lamps: [4] }));
+    expect(drawn).toEqual([{ desk: 7 }]);
+    act(() => rust.frame(frame(2)));
+    expect(drawn).toEqual([{ desk: 7 }, null]);
+  });
+
   // The room builds a lighter view over a still picture, which sends no other frame.
   it("hands whoever listens later the last picture at once", async () => {
     const { result } = open();

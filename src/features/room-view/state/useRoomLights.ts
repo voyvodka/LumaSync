@@ -39,16 +39,20 @@ export function useRoomLights(on: boolean): RoomLights {
     // Rust sends a mode that has no worker its one frame before the answer brings the layout.
     let held: ArrayBuffer | null = null;
 
-    const draw = (frame: ArrayBuffer, of: RoomLightsLayout) => {
-      const colours = readRoomLights(frame, of);
-      if (!colours) return;
+    const hand = (colours: RoomColours | null) => {
       last.current = colours;
       for (const listener of listeners) listener(colours);
+    };
+    const draw = (frame: ArrayBuffer, of: RoomLightsLayout) => {
+      const colours = readRoomLights(frame, of);
+      if (colours) hand(colours.strips.size + colours.lamps.size > 0 ? colours : null);
     };
     const adopt = (next: RoomLightsLayout) => {
       if (!alive || (layout && next.layoutRevision <= layout.layoutRevision)) return;
       layout = next;
       setDriven(new Set(next.strips.flatMap(({ id }) => id ?? [])));
+      // No frame need follow one that names nothing.
+      if (next.strips.length + next.lamps.length === 0) hand(null);
       const waiting = held;
       held = null;
       if (waiting) draw(waiting, next);

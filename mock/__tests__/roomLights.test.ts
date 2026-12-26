@@ -119,6 +119,23 @@ describe("the strips' own colours", () => {
     expect(frames).toHaveLength(sent);
   });
 
+  it("tells of a run that has neither strip nor lamp, and sends it no frame", () => {
+    const told: RoomLightsLayout[] = [];
+    vi.spyOn(events, "emitMockEvent").mockImplementation((name, payload) => {
+      if (name === ROOM_LIGHTS_EVENTS.LAYOUT) told.push(payload as RoomLightsLayout);
+      return Promise.resolve();
+    });
+    open();
+    vi.advanceTimersByTime(ROOM_FRAME_MS);
+    mutate((world) => {
+      world.lightsSay = {};
+      world.lighting = { ...world.lighting, mode: { kind: "ambilight", targets: ["hue"] } };
+    });
+    vi.advanceTimersByTime(1000);
+    expect(told).toMatchObject([{ strips: [], lamps: [] }]);
+    expect(frames).toHaveLength(1);
+  });
+
   it("ends with the feed it names, and leaves a newer one alone", () => {
     const old = open().subscription;
     const { subscription } = open();
