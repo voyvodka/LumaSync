@@ -164,7 +164,7 @@ fn a_key_has_its_name_in_the_file_before_it_is_in_the_keychain() {
 fn without_a_keychain_a_light_is_not_paired_again_and_no_name_is_forgotten() {
     let (rig, fake, _) = home(json!([panels("own")]));
     rig.app.manage(KeysHandle(Arc::new(NoopStore)));
-    let answer = fake.last("panels").0.key.read();
+    let answer = crate::lights::keys::key(Arc::new(NoopStore), "own".into()).read();
     assert_eq!(answer, Err(Trouble::Refused(KEYS_LOCKED)));
     let light = fake.last("panels").1;
     let app = rig.handle();
