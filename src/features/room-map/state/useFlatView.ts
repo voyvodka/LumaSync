@@ -1,7 +1,7 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { CameraCommand } from "@/features/room-view/ui/RoomView3D";
-import type { RoomDimensions } from "@/shared/contracts/roomMap";
+import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { type FitInsets, type FlatView, wholeRoom, zoomedAt } from "../model/flatRoom";
 
@@ -23,11 +23,11 @@ export function __resetFlatViewForTests(): void {
 }
 
 /** Where the flat picture lies in `hostRef`, answering the corner's buttons and the arrows as the 3D camera does. */
-export function useFlatView(hostRef: RefObject<HTMLElement | null>, dimensions: RoomDimensions, insets: FitInsets, command: CameraCommand | undefined, previewing = false) {
+export function useFlatView(hostRef: RefObject<HTMLElement | null>, config: RoomMapConfig, insets: FitInsets, command: CameraCommand | undefined, previewing = false) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [seen, setSeen] = useState<Seen | null>(null);
   const left = useRef(new Map<string, Seen>());
-  const { widthMeters, depthMeters } = dimensions;
+  const { widthMeters, depthMeters } = config.dimensions;
   const { top, bottom, left: from, right } = insets;
   const room = `${widthMeters}x${depthMeters}`;
 
@@ -44,25 +44,32 @@ export function useFlatView(hostRef: RefObject<HTMLElement | null>, dimensions: 
   const fit = useCallback((): Seen => ({ room, whole: true, view: wholeRoom(size, { top, bottom, left: from, right }, { widthMeters, depthMeters, heightMeters: 0 }) }), [room, size, top, bottom, from, right, widthMeters, depthMeters]);
   const shown = useRef(seen);
   shown.current = seen;
-  /** How the room was being seen, while a template stands in its place. */
-  const before = useRef<Seen | null>(null);
+  /** The room a template stands in the place of, and how it was being seen. */
+  const before = useRef<{ of: RoomMapConfig; seen: Seen | null } | null>(null);
+  const now = useRef(config);
+  now.current = config;
+  const own = useRef(config);
   // A template is shown whole, and the room it was shown over comes back as it was being seen.
   useLayoutEffect(() => {
     if (size.width === 0) return;
     if (previewing) {
-      before.current ??= shown.current;
+      before.current ??= { of: own.current, seen: shown.current };
       setSeen(fit());
       return;
     }
-    const back = before.current;
+    // The template picked is the room now, whatever its size: it is seen as it was tried.
+    const back = before.current?.of === now.current ? before.current.seen : null;
     before.current = null;
     setSeen((was) => {
-      const now = back ?? was ?? session;
-      if (now && now.room !== room) left.current.set(now.room, now);
-      const kept = now?.room === room ? now : left.current.get(room);
+      const last = back ?? was ?? session;
+      if (last && last.room !== room) left.current.set(last.room, last);
+      const kept = last?.room === room ? last : left.current.get(room);
       return kept && !kept.whole ? kept : fit();
     });
   }, [fit, room, size, previewing]);
+  useLayoutEffect(() => {
+    if (!previewing) own.current = config;
+  }, [config, previewing]);
   useEffect(() => {
     if (seen) session = seen;
   }, [seen]);

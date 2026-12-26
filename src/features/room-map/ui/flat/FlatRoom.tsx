@@ -112,7 +112,7 @@ export function FlatRoom(props: FlatRoomProps) {
   const { config, corners, models, hold, marks, zones, nameOf, lost, label, selectedId, group, shaped, gridStep, insets, previewing, panning, command, dropRef, onSpot, children } = props;
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const { view, pan, zoom } = useFlatView(hostRef, config.dimensions, insets, command, previewing);
+  const { view, pan, zoom } = useFlatView(hostRef, config, insets, command, previewing);
   const snaps = usePreference("roomMapSnapToObjects");
   const pieces = useMemo(() => piecesByHeight(config.furniture, models), [config.furniture, models]);
   const press = useRef<Press | null>(null);

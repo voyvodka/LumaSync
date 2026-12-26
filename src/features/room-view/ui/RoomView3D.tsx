@@ -68,6 +68,7 @@ import { clamp } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 import { nextTurn, SLICE_MS } from "@/shared/lib/nextTurn";
 import { pressedLetter } from "@/shared/lib/pressedLetter";
+import { watchHand } from "@/shared/lib/watchHand";
 
 import { createLiveFade } from "./liveFade";
 import { buildRoomScene, disposeScene, type LiveLightColours, type RoomScene, roomSteps } from "./roomScene";
@@ -220,7 +221,9 @@ interface RoomView extends RoomDropTarget {
    *  the piece or zone back. */
   landed(): void;
   /** Pixels at the foot and the head something floats over; the room is fitted between them. */
-  setInsets(bottom: number, top: number, left?: number, right?: number): void;
+  /** `fitsNext`: a `show` that comes or goes with a template follows and fits the room by them: fitted here as well, the
+   *  room that stands was framed for the cards of a template it never became. */
+  setInsets(bottom: number, top: number, left?: number, right?: number, fitsNext?: boolean): void;
   /** The camera's own controls, beside the drag and the wheel. */
   camera(command: CameraCommand): void;
   setMood(mood: RoomMood): void;
@@ -1822,14 +1825,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     };
     // A drag across a field rests on the way, and a room built then held up its next step.
     let handIsDown = false;
-    for (const [type, down] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]] as const) {
-      window.addEventListener(type, () => (handIsDown = down), { capture: true, signal: listening.signal });
-    }
+    closeHooks.push(watchHand({ down: () => (handIsDown = true), up: () => (handIsDown = false) }));
     const settleLater = (ms = SETTLE_MS) => {
       unsettle();
       settle = setTimeout(() => {
         settle = null;
-        if (handIsDown) settleLater();
+        // What could not be stepped in place is still to be seen, and a hand at rest is looking at it.
+        if (handIsDown && drawnConfig === shownConfig) settleLater();
         else buildShown(true);
       }, ms);
     };
@@ -2402,11 +2404,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         from.phi = clamp(from.phi + (kind === "down" ? TURN : kind === "up" ? -TURN : 0), orbit.minPolarAngle, orbit.maxPolarAngle);
         moveCamera({ zoom: camera.zoom, position: new Vector3().setFromSpherical(from).add(orbit.target) });
       },
-      setInsets(bottom, top, left = 0, right = 0) {
+      setInsets(bottom, top, left = 0, right = 0, fitsNext = false) {
         if (bottom === bottomInset && top === topInset && left === leftInset && right === rightInset) return;
         [bottomInset, topInset, leftInset, rightInset] = [bottom, top, left, right];
-        // A template on its way is fitted as it comes, or the room it takes the place of shrank first.
-        if (making === null || !room) fit();
+        if (!fitsNext) fit();
       },
       select(objectId) {
         const previous = selected;
@@ -2987,7 +2988,15 @@ export default function RoomView3D(props: RoomView3DProps) {
     };
   }, [dropRef]);
 
+  // Before `show`, which frames a template, and the room after it, by them.
+  const shownPreviewing = useRef(previewing);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a template that comes or goes with the same insets is `show`'s alone.
   useEffect(() => {
+    viewRef.current?.setInsets(bottomInset, topInset, leftInset, rightInset, previewing !== shownPreviewing.current);
+  }, [bottomInset, topInset, leftInset, rightInset]);
+
+  useEffect(() => {
+    shownPreviewing.current = previewing;
     const morphing = morphKey !== shownMorph.current;
     shownMorph.current = morphKey;
     viewRef.current?.show(config, { lampFamilies, strips }, morphing, previewing);
@@ -2999,10 +3008,6 @@ export default function RoomView3D(props: RoomView3DProps) {
   useEffect(() => {
     viewRef.current?.landed();
   }, [landings]);
-
-  useEffect(() => {
-    viewRef.current?.setInsets(bottomInset, topInset, leftInset, rightInset);
-  }, [bottomInset, topInset, leftInset, rightInset]);
 
   // A command is a press, not a state: the one standing when the view mounts was for the view before.
   const cameraSeq = useRef(cameraCommand?.seq);

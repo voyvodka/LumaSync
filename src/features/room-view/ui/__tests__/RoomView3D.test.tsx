@@ -395,6 +395,27 @@ describe("RoomView3D", () => {
       unmount();
     });
 
+    // Held off for as long as the hand was down, a room typed smaller stayed as large as it had been.
+    it("builds what it could not step in place as the hand rests, though it is still down", async () => {
+      const { rerender, unmount, view } = await open();
+      window.dispatchEvent(new PointerEvent("pointerdown"));
+      const wide = (widthMeters: number): RoomMapConfig => ({ ...room(1), dimensions: { ...DEFAULT_ROOM_MAP.dimensions, widthMeters } });
+      const small = wide(4.7);
+      for (const config of [wide(4.9), wide(4.8), small]) rerender(view(config));
+      await rest();
+      expect((builds.last as RoomMapConfig).dimensions.widthMeters).toBe(4.7);
+      // A piece slid is where it was put already, and waits.
+      builds.count = 0;
+      rerender(view({ ...small, furniture: [{ ...sofa, x: 1.3 }] }));
+      await rest();
+      expect(builds.count).toBe(0);
+      // Let go of where the page never heard it.
+      window.dispatchEvent(new PointerEvent("pointermove", { buttons: 0 }));
+      await rest();
+      expect(builds.count).toBe(1);
+      unmount();
+    });
+
     // Each step built the room again: a few pictures a second, and the wall item stood still between them.
     it("draws a window resized step by step in place, and builds the latest room once the steps rest", async () => {
       const pane = { id: "w", kind: "window" as const, x: 0, y: 2, width: 1, sillMeters: 0.9, heightMeters: 0.8 };

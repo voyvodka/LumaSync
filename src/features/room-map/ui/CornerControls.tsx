@@ -13,7 +13,7 @@ import styles from "./CornerControls.module.css";
 import { IS_MAC } from "./keyCaps";
 import { RoomAwareIndicator } from "./RoomAwareIndicator";
 import { NoDaylight, RoomDaylight } from "./RoomDaylight";
-import { ShortcutsHelp } from "./ShortcutsHelp";
+import { LOOKING, ShortcutsHelp } from "./ShortcutsHelp";
 import { RoomLights } from "./view/RoomLights";
 
 export interface CornerHistoryControls {
@@ -123,11 +123,13 @@ export function CornerControls({
               <span className={styles.rule} data-own="" aria-hidden="true" />
               <span className={styles.group} data-own="">
                 <SnapSwitch />
-                <ShortcutsHelp buttonClassName={styles.button} from={view?.from} />
               </span>
-              {view && <span className={styles.rule} data-own="" aria-hidden="true" />}
             </>
           )}
+          <span className={styles.group}>
+            <ShortcutsHelp buttonClassName={styles.button} from={history ? view?.from : LOOKING} />
+          </span>
+          {view && <span className={styles.rule} aria-hidden="true" />}
           {view && <CameraButtons view={view} resetKey={view.carries ? `${mod}0` : undefined} />}
         </div>
       )}
