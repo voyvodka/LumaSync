@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { outOfDate, packIcns, readPng } from "../icons.mjs";
+import { outOfDate, packIcns, readPng, withDot } from "../icons.mjs";
 
 const icon = (name: string) => readFileSync(`src-tauri/icons/${name}`);
 
@@ -53,12 +53,6 @@ describe("the committed icons", () => {
       expect(alpha(0, 0) + alpha(named - 1, 0) + alpha(0, named - 1) + alpha(named - 1, named - 1)).toBe(0);
     }
   });
-
-  it("give the menu bar the same pixels raw as in the PNG", () => {
-    for (const name of ["tray-icon@2x", "tray-icon-off@2x"]) {
-      expect(icon(`${name}.rgba`).equals(readPng(icon(`${name}.png`)).rgba)).toBe(true);
-    }
-  });
 });
 
 describe("packIcns", () => {
@@ -72,6 +66,18 @@ describe("packIcns", () => {
     expect(colours).toHaveLength(3 * (256 + 2));
     expect([colours[0], colours[1 + 40], colours[258 + 1 + 40]]).toEqual([127, rgba[40 * 4], rgba[40 * 4 + 1]]);
     expect(blocks.get("s8mk")?.[40]).toBe(rgba[40 * 4 + 3]);
+  });
+});
+
+describe("withDot", () => {
+  it("colours the last circle alone, not the one that cuts the gap", () => {
+    const svg = '<svg><mask><circle r="4.75" fill="#000"/></mask><circle r="3.5" fill="#7c828b"/>\n</svg>\n';
+
+    expect(withDot(svg, "#ffffff")).toBe('<svg><mask><circle r="4.75" fill="#000"/></mask><circle r="3.5" fill="#ffffff"/>\n</svg>\n');
+  });
+
+  it("refuses a drawing without a dot", () => {
+    expect(() => withDot('<svg><mask><circle fill="#000"/></mask><path fill="#7c828b"/></svg>', "#ffffff")).toThrow("dot");
   });
 });
 

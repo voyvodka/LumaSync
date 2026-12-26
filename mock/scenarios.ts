@@ -13,7 +13,12 @@
 import type { LedCalibrationConfig } from "../src/shared/contracts/calibration";
 import { SHELL_STATE_SCHEMA_VERSION } from "../src/shared/contracts/shell";
 import type { LedStrip } from "../src/shared/contracts/strips";
+import { readStoredScenes } from "../src/features/scenes/model/sceneLibrary";
+import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
+import type { StoredScene } from "../src/shared/contracts/scenes";
+import { NO_APPS } from "./apps";
 import { areaOf, HOUSEHOLD } from "./hueAreas";
+import { ROOM_MAP_PRESETS } from "./roomMaps";
 import type { MockDisplay, MockHueArea, MockLightStanding, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
@@ -39,7 +44,14 @@ export const SCENARIO_IDS = [
   "two-strips",
   "strip-did-not-start",
   "three-lights",
+  "light-off",
+  "all-off",
+  "usb-or-wled",
+  "room-strips",
   "twelve-lights",
+  "apps",
+  "apps-in-trouble",
+  "apps-unsupported",
 ] as const;
 
 export type ScenarioId = (typeof SCENARIO_IDS)[number];
@@ -315,6 +327,20 @@ const blockedFor = (reason: MockLightStanding["reason"], detail: string | null =
   detail,
 });
 
+/** Two cables, both plugged in, and Hue: what a choice of lights is made of. */
+function deskShelfAndHue(...off: string[]): MockWorld {
+  const cable = (id: string, port: string, name: string) => ({ ...usbStrip(id, port, name), enabled: !off.includes(id) });
+  const w = withHue(strips([cable("desk", "COM10", "Desk"), cable("shelf", "COM11", "Shelf")]));
+  const targets = (["usb", "hue"] as const).filter((target) => (target === "hue" ? !off.includes("hue") : off.length < 3));
+  w.shellState = { ...w.shellState, lastOutputTargets: targets };
+  // As Rust does: a strip that is off has no port.
+  const held = ["desk", "shelf"].filter((id) => !off.includes(id)).map((id) => (id === "desk" ? "COM10" : "COM11"));
+  w.serial = { ...w.serial, connectedPort: held[0] ?? null, beside: held.slice(1) };
+  if (targets.length > 0) return w;
+  const mode = { kind: "off" } as const;
+  return { ...w, hue: { ...w.hue, streaming: false, everActive: false }, lighting: { mode }, shellState: { ...w.shellState, lightingMode: mode } };
+}
+
 /** Every state a light can have, once at least, in one list. */
 function twelveLights(): MockWorld {
   const { layout: _layout, ...unmeasured } = usbStrip("stairs", "COM17", "Stairs");
@@ -350,6 +376,31 @@ function twelveLights(): MockWorld {
   return w;
 }
 
+const GAME: OpenApp = { match: { file: "eldenring.exe", folder: "Game" }, name: "Elden Ring" };
+const PLAYER: OpenApp = { match: { file: "vlc.exe", folder: "VLC" }, name: "VLC media player" };
+const SHOOTER: OpenApp = { match: { file: "cs2.exe", folder: "win64" }, name: "Counter-Strike 2" };
+const OPEN_APPS: OpenApp[] = [
+  GAME,
+  { match: { appId: "Mozilla.Firefox" }, name: "Firefox" },
+  PLAYER,
+  { match: { file: "steam.exe", folder: "Steam" }, name: "Steam" },
+  { match: { package: "SpotifyAB.SpotifyMusic_zpdnekdrzrea0" }, name: "Spotify" },
+  { match: { file: "photoshop.exe", folder: "Adobe Photoshop" }, name: "A program whose own name is a good deal longer than the list is wide" },
+];
+
+/** Three apps with a light, before any of them is in front. The furnished world, on its strip alone. */
+function withApps(): MockWorld {
+  const w = furnished();
+  const appRules: StoredAppRule[] = [
+    { id: "game", ...GAME, sceneId: "seed-game" },
+    { id: "player", ...PLAYER, sceneId: "seed-movie" },
+    { id: "shooter", ...SHOOTER, kind: "off" },
+  ];
+  w.apps = { ...NO_APPS, open: OPEN_APPS };
+  w.shellState = { ...w.shellState, scenes: readStoredScenes(undefined), appRules };
+  return w;
+}
+
 /** A paired bridge with a household of its own, no strip, and these areas on it. */
 function hueAreas(
   areas: MockHueArea[],
@@ -373,6 +424,62 @@ function hueAreas(
 }
 
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
+  apps: {
+    id: "apps",
+    label: "Apps: three with a light",
+    summary: "Open and close them from the panel. What is changed while one is open is gone once it closes.",
+    build: () => ({ ...withApps(), scenario: "apps" }),
+  },
+  "apps-in-trouble": {
+    id: "apps-in-trouble",
+    label: "Apps: a light that did not start",
+    summary: "One was refused for a missing strip, one's scene was deleted, and a newer build set the third.",
+    build: () => {
+      const w = withApps();
+      const newer = { id: "newer", name: "Karaoke", kind: "karaoke" } as unknown as StoredScene;
+      const [game, player, shooter] = w.shellState.appRules!;
+      w.serial = { ...w.serial, connectedPort: null };
+      w.hue = { ...w.hue, streaming: false, everActive: false };
+      w.lighting = { mode: { kind: "off" } };
+      const scenes = w.shellState.scenes!.filter(({ id }) => id !== "seed-movie");
+      w.shellState = {
+        ...w.shellState,
+        lastOutputTargets: ["usb"],
+        scenes: [...scenes, newer],
+        appRules: [game!, player!, { id: shooter!.id, match: shooter!.match, name: shooter!.name, sceneId: "newer" }],
+      };
+      const applyStatus = { code: "DEVICE_NOT_CONNECTED", message: "", details: null } as const;
+      w.apps = {
+        ...w.apps!,
+        refused: {
+          row: "game",
+          why: {
+            requestId: 0,
+            origin: "boot",
+            kind: "ambilight",
+            status: { code: "OUTPUTS_REFUSED", message: "", details: "DEVICE_NOT_CONNECTED" },
+            outcome: {
+              hueStartCode: null,
+              hueLeftOut: null,
+              hueNotStarted: null,
+              applyStatus,
+              stopFailed: [],
+              droppedTargets: [],
+              modeEnded: false,
+              wledAdvisory: null,
+            },
+          },
+        },
+      };
+      return { ...w, scenario: "apps-in-trouble" };
+    },
+  },
+  "apps-unsupported": {
+    id: "apps-unsupported",
+    label: "Apps: on Wayland",
+    summary: "The desktop does not say which app is in front, so there is one line and nothing to add.",
+    build: () => ({ ...furnished(), apps: { ...NO_APPS, supported: false }, scenario: "apps-unsupported" }),
+  },
   "one-strip": {
     id: "one-strip",
     label: "Lights: one strip",
@@ -409,6 +516,36 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       const w = withHue(strips([usbStrip("desk", "COM10", "Desk"), wledStrip("panel", "192.168.1.42")], { panel: LIT }));
       w.wled = { ...furnished().wled, connectedHost: "192.168.1.42" };
       return { ...w, scenario: "three-lights" };
+    },
+  },
+  "light-off": {
+    id: "light-off",
+    label: "Lights: one of three off",
+    summary: "Two USB strips and Hue. One strip is switched off.",
+    build: () => ({ ...deskShelfAndHue("shelf"), scenario: "light-off" }),
+  },
+  "all-off": {
+    id: "all-off",
+    label: "Lights: every light off",
+    summary: "Two USB strips and Hue, each switched off. There is nothing for a mode to run on.",
+    build: () => ({ ...deskShelfAndHue("desk", "shelf", "hue"), scenario: "all-off" }),
+  },
+  "usb-or-wled": {
+    id: "usb-or-wled",
+    label: "Lights: USB on, WLED off",
+    summary: "A USB strip that is on and a WLED device that is off. Switching one on switches the other off.",
+    build: () => {
+      const w = strips([usbStrip("desk", "COM10", "Desk"), { ...wledStrip("panel", "192.168.1.42", "Panel"), enabled: false }]);
+      return { ...w, wled: { ...furnished().wled, connectedHost: null }, scenario: "usb-or-wled" };
+    },
+  },
+  "room-strips": {
+    id: "room-strips",
+    label: "Room: strips in their own colours",
+    summary: "Three strips in the room, two of them lit by a film and one switched off.",
+    build: () => {
+      const w = strips([usbStrip("tv", "COM10", "TV"), usbStrip("desk", "COM11", "Desk"), { ...usbStrip("shelf", "COM12", "Shelf"), enabled: false }], { desk: LIT });
+      return { ...w, shellState: { ...w.shellState, roomMap: ROOM_MAP_PRESETS.strips.build() }, scenario: "room-strips" };
     },
   },
   "twelve-lights": {

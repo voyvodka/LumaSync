@@ -947,6 +947,7 @@ mod tests {
         use super::super::ambilight_capture::target::{CaptureTarget, TargetCell};
         use super::super::ambilight_capture::{
             open_live_source, AmbilightCaptureError, CapturePlan, CapturedFrame, OpenCapture,
+            SourceState,
         };
         const LOST: &str = "AMBILIGHT_CAPTURE_DEVICE_LOST";
         let secs = Duration::from_secs_f64;
@@ -979,17 +980,16 @@ mod tests {
             window.flush_if_due(at, &metrics).expect("flush");
         };
         let mut lose = || {
+            // One whose open has not landed yet is not heard to fail by this read, and there is no other.
+            crate::test_wait::wait_until("it is not live", || source.state() == SourceState::Live);
             screen
                 .newest_session()
                 .fail(AmbilightCaptureError::InvalidFrame(LOST));
             let _ = source.capture_frame();
+            assert_ne!(source.state(), SourceState::Live);
         };
         let back = || {
-            let deadline = Instant::now() + Duration::from_secs(20);
-            while screen.running() == 0 {
-                assert!(Instant::now() < deadline, "not opened again");
-                thread::sleep(Duration::from_millis(1));
-            }
+            crate::test_wait::wait_until("it is opened again", || screen.running() > 0);
         };
 
         flush(false);
@@ -1009,14 +1009,15 @@ mod tests {
         flush(true);
         flush(true);
         screen.refuse(None);
-        time.advance(secs(60.0));
-        back();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while published_so_far(&published).len() < 3 {
-            assert!(Instant::now() < deadline, "the loss is told for ever");
+        // A try that was refused just now counts its pause from after this, so the clock goes on.
+        crate::test_wait::wait_until("it is opened again", || {
+            time.advance(secs(60.0));
+            screen.running() > 0
+        });
+        crate::test_wait::wait_until("the loss is over", || {
             flush(false);
-            thread::sleep(Duration::from_millis(1));
-        }
+            published_so_far(&published).len() >= 3
+        });
         assert_eq!(
             published_so_far(&published),
             vec![

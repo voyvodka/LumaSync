@@ -94,6 +94,7 @@ describe("SettingsPage", () => {
       const items = SETTINGS_PAGE_IDS.map((id) => screen.getByTestId(`settings-page-${id}`));
       expect(items.map((item) => item.textContent)).toEqual([
         "settings:pages.general",
+        "settings:pages.apps",
         "settings:pages.appearance",
         "settings:pages.updates",
         "settings:pages.help",
@@ -210,6 +211,22 @@ describe("SettingsPage", () => {
 
       expect(screen.getByTestId("startup-error")).toHaveTextContent("settings:startupTray.readError");
       expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("[LumaSync]"), expect.any(Error));
+    });
+  });
+
+  describe("the notice that a strip is off", () => {
+    it("reads as off once hidden, and comes back from here", async () => {
+      loadShellStoreMock.mockResolvedValue({ hideStripOffNotice: true });
+      await renderPage("general");
+      const toggle = screen.getByTestId("strip-off-notice-toggle");
+      expect(toggle).toHaveAttribute("aria-checked", "false");
+
+      await act(async () => {
+        toggle.click();
+      });
+
+      expect(saveShellStoreMock).toHaveBeenCalledWith({ hideStripOffNotice: false });
+      expect(toggle).toHaveAttribute("aria-checked", "true");
     });
   });
 

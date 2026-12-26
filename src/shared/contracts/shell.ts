@@ -1,3 +1,4 @@
+import type { AppLight, StoredAppRule } from "./appLight";
 import type { ColorCorrectionConfig } from "./device";
 import type { EffectId } from "./effects";
 import type { DisplayId, SavedDisplay } from "./display";
@@ -12,6 +13,7 @@ import type {
   HueRuntimeTarget,
 } from "./hue";
 import type { LightingSmoothingPreset } from "./lighting";
+import type { LightId } from "./lights";
 import type { RoomMapConfig } from "./roomMap";
 import type { StoredRoomLayouts } from "./roomLayouts";
 import type { ColourName, StoredScene } from "./scenes";
@@ -34,6 +36,11 @@ import type { LedStrip } from "./strips";
 export const SHELL_COMMANDS = {
   UPDATE_TRAY_LABELS: "update_tray_labels",
   UPDATE_TRAY_SCENES: "update_tray_scenes",
+  /** The page's answers to {@link SHELL_BESIDE_EVENT}. `false`: that visit is over. Never rejects. */
+  ANSWER_BESIDE: "answer_beside",
+  /** The window beside the tray icon goes back to its own place, on screen, because the page leaves compact.
+   *  `false` where it is not beside the icon. Never rejects. */
+  LEAVE_BESIDE: "leave_beside",
   /** How this process was launched; read once before the window is first shown. */
   GET_LAUNCH_CONTEXT: "get_launch_context",
   /** The persisted state and its revision. See docs/architecture/contracts-and-state.md,
@@ -63,11 +70,8 @@ export type ShellCommand = (typeof SHELL_COMMANDS)[keyof typeof SHELL_COMMANDS];
  */
 export interface TrayTexts {
   openSettings: string;
-  /** The status line while nothing runs, for a menu opened before the page has said another. */
-  statusOff: string;
-  /** The status line and the tooltip while a test picture has the lights, in the mode's place. */
-  statusPicture: string;
-  tooltipPicture: string;
+  /** The same line once a check has found a newer version. */
+  openUpdate: string;
   /** The one on/off line, by what a press does. */
   turnOff: string;
   turnOn: string;
@@ -86,18 +90,64 @@ export interface TrayTexts {
   quit: string;
   /** Over the icon, where the system shows one: `{{mode}}`, `{{percent}}`. */
   tooltip: string;
+  /** The same while an app's light runs: what is changed under it is that run's alone. */
+  tooltipForApp: string;
   tooltipOff: string;
+  /** While a test picture has the lights, in the mode's place. */
+  tooltipPicture: string;
+  /** What is wrong, with nothing lit: `{{what}}`. */
+  tooltipTrouble: string;
+  /** The line that says what is wrong and leads there: `{{what}}`, `{{way}}`. */
+  troubleLine: string;
+  /** Its `{{what}}`: a light by `{{name}}` and `{{word}}`, and the rest. */
+  lightTrouble: string;
+  ledsNeeded: string;
+  captureStopped: string;
+  /** `{{count}}` of them. */
+  severalTroubles: string;
+  screenAwaited: string;
+  noLight: string;
+  /** Its `{{way}}`. */
+  toDevice: string;
+  toLights: string;
+  toSetup: string;
+  chooseScreen: string;
+  addLight: string;
+  /** The system message once the last light went out by itself: `{{what}}` in its body. */
+  darkTitle: string;
+  darkBody: string;
+  /** A light without a name of its own, until the page has said what it calls it. */
+  strip: string;
+  wled: string;
+  hue: string;
+  lightWords: Record<TrayLightWord, string>;
   /** A white by its temperature: `{{kelvin}}`. */
   white: string;
   colours: Record<ColourName, string>;
   effects: Record<EffectId, string>;
 }
 
+/**
+ * What the tray says of a light with something wrong: the word the windows have for it (`lightViewOf`), but
+ * for one that is not reached, which is "not connected" here. That stays true while nobody asks it. Rust
+ * handoff: `Word` in `tray/trouble.rs`, held to it by `trayWords.parity.json`.
+ */
+export const TRAY_LIGHT_WORDS = [
+  "notConnected",
+  "openFailed",
+  "repair",
+  "noLights",
+  "usedElsewhere",
+  "needsUpdate",
+  "stopped",
+  "streamStopped",
+] as const;
+
+export type TrayLightWord = (typeof TRAY_LIGHT_WORDS)[number];
+
 /** `update_tray_labels` — what the main window has to say about the tray menu. Rust knows the rest. */
 export interface TrayLabels {
   texts: TrayTexts;
-  /** The disabled status line — the running mode and its outputs. */
-  status: string;
   /**
    * The modes the main window's own mode buttons have disabled right now — no
    * layout for a bound strip, no output, a choice in flight. The tray greys
@@ -106,7 +156,21 @@ export interface TrayLabels {
   lockedModes: LightingModeKind[];
   /** Whether there is a light to show on the screen; without one that item is greyed, unless it is on. */
   previewAvailable: boolean;
+  /** Each light by the name the windows give it, for the line that says what is wrong with one. */
+  lightNames: Record<LightId, string>;
+  /** The light whose page is on screen. With nothing running, that is where its line goes. */
+  openLight: LightId | null;
 }
+
+/** Payload of `SHELL_EVENTS.GO_TO`: the tray's line that says what is wrong was pressed, and the window is
+ *  on its way to the screen. */
+export type TrayPlace =
+  /** Where this light is put right (`openLight`). */
+  | { place: "light"; id: LightId }
+  /** LED Setup, on the strip a layout with no strip named applies to. The screen is chosen there too. */
+  | { place: "ledSetup" }
+  | { place: "lights" }
+  | { place: "addLight" };
 
 /**
  * `update_tray_scenes` — one of the user's scenes as the tray lists it, ready to play. The name and the
@@ -151,7 +215,8 @@ export interface LaunchContext {
 /** Canonical identifiers for tray menu items */
 export const TRAY_MENU_IDS = {
   OPEN_SETTINGS: "open-settings",
-  STATUS_INDICATOR: "status-indicator",
+  /** What is wrong, and the way there. In the menu only while something is. */
+  TROUBLE: "tray-trouble",
   /** Off, or the last mode back on: whichever it said when the menu opened. */
   POWER: "tray-power",
   /** The mode check group. Each runs the lighting transaction with origin `tray`. */
@@ -248,7 +313,8 @@ export const SECTION_ORDER: SectionId[] = [
 export const SHELL_STATE_SCHEMA_VERSION = 13 as const;
 
 /**
- * The level of the scene the saved mode was playing at, for the next launch. An older build carries
+ * The level of the last scene that lit, for the next launch, and for turning the light on again once it was
+ * switched off. An older build carries
  * the key along while it changes the mode around it, so it holds the look it belongs to: Rust drops it
  * where `lightingMode` has another by now. Rust handoff: `SavedSceneLevel` in `shell_state.rs`.
  */
@@ -261,7 +327,8 @@ export interface SavedSceneLevel {
 
 /** `ShellState.lightingMode`. Written by Rust alone. */
 export interface SavedLightingMode extends LightingModeConfig {
-  /** Present while a scene with a level of its own runs. Additive, no schema bump. */
+  /** Present while a scene with a level of its own runs, and once it was switched off. Additive, no
+   *  schema bump. */
   sceneLevel?: SavedSceneLevel;
 }
 
@@ -301,7 +368,7 @@ export interface ShellState {
   /** The tray menu's last words. Written and read by Rust alone. Additive, no schema bump. */
   trayMenu?: KeptTrayMenu;
   /**
-   * Language code ("en", "tr"): the user's, or the one the first launch took from the system.
+   * Language code ("de", "en", "fr", "tr"): the user's, or the one the first launch took from the system.
    * Absent where nobody chose and the system's is none of ours, and in an older install that never
    * chose: both run in English (`languagePolicy.ts`).
    */
@@ -319,12 +386,22 @@ export interface ShellState {
    */
   lightingMode?: SavedLightingMode;
   /**
-   * The user's scenes, in the order shown. Rust carries it without reading: what the tray plays is
-   * handed to it ready (`TrayScene`). Kept out
+   * The user's scenes, in the order shown. Rust reads the ids alone, for `appRules`: what the tray
+   * plays is handed to it ready (`TrayScene`). Kept out
    * of `DEFAULT_SHELL_STATE` — absent reads as the seeded list, `[]` as every scene deleted.
    * Additive, no schema bump.
    */
   scenes?: StoredScene[];
+  /**
+   * The apps the user gave a light, in the order they were added. Written by the window, read by Rust.
+   * Kept out of `DEFAULT_SHELL_STATE`: absent reads as none. Additive, no schema bump.
+   */
+  appRules?: StoredAppRule[];
+  /**
+   * The light of any other app in full screen. Absent, as at first, such an app changes nothing.
+   * Additive, no schema bump.
+   */
+  fullScreenRule?: AppLight;
   /**
    * The rooms besides the one the lights follow, which stays `roomMap`. Frontend-owned; Rust reads it
    * only for the image paths its startup prune keeps. Kept out of `DEFAULT_SHELL_STATE`: absent reads
@@ -641,10 +718,42 @@ export interface CloseToTray {
  */
 export const SHELL_MAIN_WINDOW_VISIBILITY_EVENT = "shell://main-window-visibility" as const;
 
+/** Emitted to the main window with a {@link TrayPlace}. */
+export const SHELL_GO_TO_EVENT = "shell://go-to" as const;
+
+/**
+ * Emitted to the main window with a {@link BesideNews}: a left click on the tray icon opens it as compact beside
+ * the icon, on Windows. Rust owns the frame and puts it back; the page lays itself out and goes back to what it
+ * was. Rust handoff: `src-tauri/src/tray/beside.rs`.
+ */
+export const SHELL_BESIDE_EVENT = "shell://beside" as const;
+
+export interface BesideNews {
+  /** Which visit it is about. An answer carries it back. */
+  turn: number;
+  state:
+    /** Lay out compact and answer, or say that something is unfinished. The window is hidden. */
+    | "asked"
+    /** It is over: the window has its own place and size again. */
+    | "over"
+    /** The user moved it, and it stays, an ordinary compact window from now on. */
+    | "kept";
+}
+
+export type BesideAnswer =
+  /** Something in the window is unfinished: it comes back as it is. */
+  | { kind: "asIs" }
+  /** Compact's size and floor in logical pixels, the interface size included. */
+  | { kind: "place"; width: number; height: number; minWidth: number; minHeight: number }
+  /** The page is laid out at that size. */
+  | { kind: "show" };
+
 export const SHELL_EVENTS = {
   STATE_CHANGED: SHELL_STATE_CHANGED_EVENT,
   CLOSE_TO_TRAY: SHELL_CLOSE_TO_TRAY_EVENT,
   MAIN_WINDOW_VISIBILITY: SHELL_MAIN_WINDOW_VISIBILITY_EVENT,
+  GO_TO: SHELL_GO_TO_EVENT,
+  BESIDE: SHELL_BESIDE_EVENT,
 } as const;
 
 /** `get_main_window_visibility` response and `SHELL_EVENTS.MAIN_WINDOW_VISIBILITY`

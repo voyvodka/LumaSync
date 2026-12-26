@@ -26,4 +26,5 @@ export const KNOWN_DYNAMIC_PREFIXES = [
   "roomMap:surfaces.walls",
   "settings:nav.sections",
   "telemetry:queueHealth",
+  "tray:trouble.words",
 ];

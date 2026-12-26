@@ -25,12 +25,14 @@ in an area needs both.
 | Changing when an output is sent to, the capture rate, or the measured delay | [`output-timing.md`](output-timing.md) |
 | Changing how a mode choice reaches the outputs — order, Hue start/stop, retunes, the runtime snapshot | [`lighting-transaction.md`](lighting-transaction.md) |
 | Adding or changing a Tauri command, a status code, persisted state, or an i18n key | [`contracts-and-state.md`](contracts-and-state.md) |
+| Changing when a listed game or player starts or ends its light, or how an app is recognised | [`app-light.md`](app-light.md) |
 | Building for the first time, or changing CI or the release workflow | [`build-and-release.md`](build-and-release.md) |
 | Cutting a release, or trying its installers before a tag exists | [`release-checklist.md`](release-checklist.md) |
 | Writing a test, or trusting one, and what is left to look at by hand | [`testing-and-verification.md`](testing-and-verification.md) |
 | Reproducing a state without the hardware for it, or checking hover in a real browser | [`testing-and-verification.md`](testing-and-verification.md) — the dev mock |
 | Working on the window, the tray, or compact mode | [`ui-and-shell.md`](ui-and-shell.md) |
 | Styling a component — tokens, colour, focus, motion, dialogs, a11y | [`design-language.md`](design-language.md) |
+| Writing or translating a text, or adding a language | [`languages.md`](languages.md) |
 | Looking up a protocol spec or a reference project | [`references.md`](references.md) |
 | Calling a Tauri plugin or core API from the frontend, or adding a window | [`ui-and-shell.md`](ui-and-shell.md#capabilities) |
 | Working on the room-map editor, zone geometry, or channel placement | [`room-map.md`](room-map.md) |

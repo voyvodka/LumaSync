@@ -40,6 +40,10 @@ export const LIGHT_VIEW = {
   streamStopped: { word: "lights:state.streamStopped", tone: "fault" },
 } as const satisfies Record<string, LightView>;
 
+/** Of a Hue that is off and has no key, where it is the light to put right (`lightToFix`): its own row says
+ *  "Off". */
+export const NOT_SET_UP: LightView = { word: "lights:state.notSetUp", tone: "fault" };
+
 /** One row per state: a new one fails to compile until it has a word. A blocked light has its reason's. */
 const STATE_VIEW = {
   [LIGHT_STATE.OFF]: LIGHT_VIEW.off,

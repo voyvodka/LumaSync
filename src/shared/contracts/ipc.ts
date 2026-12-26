@@ -20,6 +20,7 @@
  * table would make every window look like it invokes every command.
  */
 
+import type { APP_LIGHT_COMMANDS, AppLightsSnapshot, OpenAppList } from "./appLight";
 import type {
   CAPTURE_COMMANDS,
   ScreenCapturePermissionResult,
@@ -87,7 +88,6 @@ import type {
   LIGHTING_RUNTIME_COMMANDS,
   LightingRuntimeSnapshot,
   LightingTuning,
-  ReleaseHueTrigger,
   RetuneLightingResult,
 } from "./lightingRuntime";
 import type {
@@ -118,6 +118,12 @@ import type {
   TwinSubscribeResult,
 } from "./preview";
 import type {
+  ROOM_LIGHTS_COMMANDS,
+  RoomLightsSubscribeResult,
+  RoomLightsUnsubscribeResult,
+  SubscribeRoomLightsArgs,
+} from "./roomLights";
+import type {
   HueChannelPlacement,
   ROOM_MAP_COMMANDS,
 } from "./roomMap";
@@ -131,6 +137,7 @@ import type {
   ShellStateWriteResult,
   TrayLabels,
   TrayScene,
+  BesideAnswer,
 } from "./shell";
 import type { CommandStatusOf } from "./status";
 import type { FullTelemetrySnapshot, RuntimeTelemetryHistory } from "./telemetry";
@@ -254,8 +261,6 @@ export interface CommandMap {
   // --- lighting transaction -----------------------------------------------
   apply_outputs: Command<{ request: ApplyOutputsRequest }, ApplyOutputsResult>;
   retune_lighting: Command<{ tuning: LightingTuning }, RetuneLightingResult>;
-  release_hue_output: Command<{ triggerSource: ReleaseHueTrigger }, ApplyOutputsResult>;
-  restart_hue_output: NoArgs<ApplyOutputsResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 
   // --- lights by id -------------------------------------------------------
@@ -264,6 +269,11 @@ export interface CommandMap {
   blink_light: Command<{ id: LightId }, LightCommandResult<BlinkLightStatusCode>>;
   retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;
   forget_light: Command<{ id: LightId }, LightCommandResult<ForgetLightStatusCode>>;
+
+  // --- the light of an app ------------------------------------------------
+  hold_app_lights: Command<{ held: boolean }, null>;
+  list_open_apps: NoArgs<OpenAppList>;
+  get_app_lights: NoArgs<AppLightsSnapshot>;
 
   // --- platform -----------------------------------------------------------
   show_notification: Command<{ payload: NotificationPayload }, NotificationResult>;
@@ -285,9 +295,15 @@ export interface CommandMap {
   set_preview_scene_black_borders: Command<{ payload: SetPreviewSceneBlackBordersPayload }, PreviewSessionResult>;
   subscribe_twin_frames: Command<{ onFrame: TwinFrameChannel }, TwinSubscribeResult>;
 
+  // --- the 3D room's own colours --------------------------------------------
+  subscribe_room_lights: Command<SubscribeRoomLightsArgs, RoomLightsSubscribeResult>;
+  unsubscribe_room_lights: Command<{ subscription: number }, RoomLightsUnsubscribeResult>;
+
   // --- shell --------------------------------------------------------------
   update_tray_labels: Command<{ labels: TrayLabels }, null>;
   update_tray_scenes: Command<{ scenes: TrayScene[] }, null>;
+  answer_beside: Command<{ turn: number; answer: BesideAnswer }, boolean>;
+  leave_beside: NoArgs<boolean>;
   get_launch_context: NoArgs<LaunchContext>;
   get_main_window_visibility: NoArgs<MainWindowVisibility>;
   start_window_drag: NoArgs<null>;
@@ -330,6 +346,7 @@ type ValuesOf<T> = T[keyof T];
 
 /** Every command name the `*_COMMANDS` maps declare. */
 export type ContractCommandName =
+  | ValuesOf<typeof APP_LIGHT_COMMANDS>
   | ValuesOf<typeof CAPTURE_COMMANDS>
   | ValuesOf<typeof DEVICE_COMMANDS>
   | ValuesOf<typeof DISPLAY_COMMANDS>
@@ -342,6 +359,7 @@ export type ContractCommandName =
   | ValuesOf<typeof LIGHTS_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
   | ValuesOf<typeof PREVIEW_COMMANDS>
+  | ValuesOf<typeof ROOM_LIGHTS_COMMANDS>
   | ValuesOf<typeof ROOM_MAP_COMMANDS>
   | ValuesOf<typeof SHELL_COMMANDS>
   | ValuesOf<typeof UPDATER_COMMANDS>;

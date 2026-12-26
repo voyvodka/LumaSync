@@ -22,6 +22,7 @@ use crate::commands::lighting_mode::{
     calibration_for_tests, LightingModeConfig, LightingModeKind, Rig, RigSetup, TEST_PORT,
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::test_wait::{wait_until, FAR_OFF};
 
 pub(super) const SECOND: &str = "COM-B";
 
@@ -108,6 +109,7 @@ pub(super) fn choose(rig: &Rig, kind: LightingModeKind) -> String {
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     };
@@ -132,14 +134,6 @@ pub(super) fn says(rig: &Rig) -> Vec<String> {
             said.trim_end().to_string()
         })
         .collect()
-}
-
-pub(super) fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 /// A test delivers the snapshots itself.
@@ -211,6 +205,55 @@ fn a_solid_lights_the_modes_strip_alone() {
     assert_eq!(says(&rig), ["desk: lit", "shelf: ready"]);
 }
 
+/// For the tray, and for a window that does not have the list.
+#[test]
+fn the_lighting_snapshot_counts_the_lights_that_are_on_and_those_that_are_lit() {
+    let mut off = strip("spare", "COM-C");
+    off["enabled"] = json!(false);
+    let mut bare = strip("wall", "");
+    bare["transport"] = Value::Null;
+    let (rig, ports) = rig_with(json!([
+        strip("desk", TEST_PORT),
+        strip("shelf", SECOND),
+        off,
+        bare
+    ]));
+    let counted = || {
+        let shown = rig.state().snapshot.read();
+        (shown.lights_on, shown.lights_lit)
+    };
+    // With the answer, not a moment after it.
+    choose(&rig, LightingModeKind::Solid);
+    assert_eq!(counted(), (2, 1));
+    choose(&rig, LightingModeKind::Ambilight);
+    assert_eq!(counted(), (2, 2));
+
+    // By itself, with no turn at the lights to say so.
+    ports.dead.lock().unwrap().insert(SECOND.to_string());
+    wait_until("the writes fail", || says(&rig)[1].contains("silent"));
+    note_changed(&rig.handle());
+    wait_until("the tray never heard of it", || counted() == (2, 1));
+    ports.dead.lock().unwrap().clear();
+    wait_until("the writes land", || says(&rig)[1].contains("lit"));
+    note_changed(&rig.handle());
+    wait_until("nor that it came back", || counted() == (2, 2));
+
+    choose(&rig, LightingModeKind::Off);
+    assert_eq!(counted(), (2, 0));
+    let request = ApplyOutputsRequest {
+        lights: Some([("shelf".to_string(), false), ("hue".to_string(), true)].into()),
+        mode: None,
+        targets: None,
+        origin: LightingOrigin::User,
+        scene: None,
+    };
+    let answer = block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
+    assert_eq!(
+        (answer.snapshot.lights_on, answer.snapshot.lights_lit),
+        (2, 0)
+    );
+}
+
 /// Its port stays listed and open: only the writes say so.
 #[test]
 fn a_strip_whose_frames_stop_arriving_is_not_called_lit() {
@@ -257,7 +300,7 @@ fn a_snapshot_delivered_late_hides_no_later_news() {
         heard.lock().unwrap().last() == Some(&json!("ready"))
     });
     // Past any look that is still on its way.
-    std::thread::sleep(Duration::from_millis(600));
+    rig.wait_for_rest();
 
     let start_again = publish(LightingPhase::StartingHue);
     note_lighting(&rig.handle(), &start_again);
@@ -276,7 +319,7 @@ fn the_list_answers_while_a_mode_change_holds_the_lights() {
     let handle = rig.handle();
     let (send, answer) = std::sync::mpsc::channel();
     std::thread::spawn(move || send.send(snapshot(&handle).lights.len()));
-    assert_eq!(answer.recv_timeout(Duration::from_secs(5)), Ok(3));
+    assert_eq!(answer.recv_timeout(FAR_OFF / 2), Ok(3));
 }
 
 #[test]
@@ -289,6 +332,8 @@ fn the_revision_moves_with_the_list_and_a_burst_is_one_event() {
             let payload = serde_json::from_str(event.payload()).unwrap();
             sink.lock().unwrap().push((Instant::now(), payload));
         });
+    // Before the first of them: an event is noted some time after it was announced.
+    let before = Instant::now();
     let first = snapshot(&rig.handle());
     assert_eq!(first.revision, 1);
     assert_eq!(snapshot(&rig.handle()).revision, 1, "nothing changed");
@@ -307,11 +352,11 @@ fn the_revision_moves_with_the_list_and_a_burst_is_one_event() {
     wait_until("the change was never announced", || {
         heard.lock().unwrap().len() == 2
     });
-    std::thread::sleep(Duration::from_millis(600));
+    rig.wait_for_rest();
 
     let heard = heard.lock().unwrap();
     assert_eq!(heard.len(), 2, "a burst is one event, and no news is none");
-    assert!(heard[1].0 - heard[0].0 >= Duration::from_millis(200));
+    assert!(heard[1].0 - before >= Duration::from_millis(200));
     assert_eq!(heard[1].1["revision"], 2);
     assert_eq!(heard[1].1["lights"][1]["state"], "unplugged");
 }

@@ -2,10 +2,12 @@ import { useTranslation } from "react-i18next";
 
 import { usePresence } from "@/shared/lib/usePresence";
 import { IconPlus, IconPower } from "@/shared/ui/icons";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
 
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
 import type { TranslationKey } from "@/features/i18n/catalogue";
+import { useRunsForApp } from "@/features/mode/state/lightingControl";
 import { useSceneEdit } from "@/features/scenes/state/scenesStore";
 
 import { AmbilightStage } from "@/features/mode/ui/ambilight/AmbilightStage";
@@ -50,6 +52,8 @@ interface ModeStageProps {
   trouble?: { name: string; word: string; onOpen: () => void };
   /** A strip has no layout and holds every mode back: laying it out is offered instead of a turn-on. */
   onSetUpLeds?: () => void;
+  /** Every light is switched off, which their switches beside the stage put right: there is nothing to press here. */
+  noneIsOn?: boolean;
 }
 
 /**
@@ -69,6 +73,7 @@ export function ModeStage({
   missingArea = null,
   trouble,
   onSetUpLeds,
+  noneIsOn = false,
 }: ModeStageProps) {
   const { t } = useTranslation();
   const off = mode.kind === LIGHTING_MODE_KIND.OFF;
@@ -78,6 +83,14 @@ export function ModeStage({
   // A scene being made or edited is shaped with its settings, not its choice of effect.
   const editingScene = useSceneEdit() !== null;
   const LitIcon = modeKind(lastLit).Icon;
+  const forApp = useRunsForApp();
+  const why = onAddLight
+    ? NOTHING_TO_LIGHT[missingArea ?? "none"].text
+    : onSetUpLeds
+      ? "lights:stage.noLeds"
+      : noneIsOn
+        ? "lights:stage.noneOn"
+        : "lights:stage.dormant";
 
   const stage = (() => {
     switch (kind) {
@@ -113,7 +126,7 @@ export function ModeStage({
     }
   })();
 
-  return (
+  const swap = (
     <StageSwap stageKey={kind} order={MODE_KIND_ORDER.indexOf(kind)}>
       <div className={styles.holder} data-dormant={off || undefined} data-testid={off ? "off-stage" : undefined}>
         <div className={styles.stage} inert={off || undefined}>
@@ -131,9 +144,7 @@ export function ModeStage({
                 <IconPower />
               </span>
               <span className={styles.dormantText}>
-                {trouble
-                  ? t("lights:stage.trouble", { name: trouble.name, word: trouble.word })
-                  : t(onAddLight ? NOTHING_TO_LIGHT[missingArea ?? "none"].text : onSetUpLeds ? "lights:stage.noLeds" : "lights:stage.dormant")}
+                {trouble ? t("lights:stage.trouble", { name: trouble.name, word: trouble.word }) : t(why)}
               </span>
               {trouble ? (
                 <button type="button" className={styles.turnOn} data-plain="" onClick={trouble.onOpen} data-testid="stage-open-light">
@@ -148,9 +159,9 @@ export function ModeStage({
                 <button type="button" className={styles.turnOn} data-plain="" onClick={onSetUpLeds} data-testid="stage-set-up-leds">
                   {t("lights:stage.setUpLeds")}
                 </button>
-              ) : (
-                /* Always there, disabled while it cannot: a button that went away mid-press read as a
-                   stall and moved what was under the pointer. */
+              ) : noneIsOn ? null : (
+                /* There with a light on, disabled while it cannot: a button that went away mid-press read as
+                   a stall and moved what was under the pointer. */
                 <button
                   type="button"
                   className={styles.turnOn}
@@ -174,5 +185,16 @@ export function ModeStage({
         ) : null}
       </div>
     </StageSwap>
+  );
+  return (
+    <div>
+      {swap}
+      {/* Not beside an edit: Save keeps what is changed there. */}
+      <Reveal open={forApp && !editingScene}>
+        <p className={styles.forApp} data-dense={dense || undefined} data-testid="stage-for-app">
+          {t("lights:stage.forApp")}
+        </p>
+      </Reveal>
+    </div>
   );
 }

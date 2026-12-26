@@ -146,9 +146,11 @@ struct WriterSlot {
     failure: Option<LedOutputError>,
     closing: bool,
     exited: bool,
-    /// The writer's waits so far.
+    /// The writer's waits so far, and those of them with a packet in hand that may not go yet.
     #[cfg(test)]
     waits: usize,
+    #[cfg(test)]
+    held_back: usize,
 }
 
 impl WriterSlot {
@@ -167,6 +169,8 @@ impl WriterSlot {
             exited: false,
             #[cfg(test)]
             waits: 0,
+            #[cfg(test)]
+            held_back: 0,
         }
     }
 }
@@ -284,7 +288,7 @@ impl WriterSession {
     #[cfg(test)]
     fn wait_idle(&self) {
         let seq = self.shared.lock().queued;
-        let _ = self.shared.wait_written(seq, Duration::from_secs(5));
+        let _ = self.shared.wait_written(seq, crate::test_wait::FAR_OFF);
     }
 }
 
@@ -347,6 +351,7 @@ fn run_writer(mut port: Box<dyn Write + Send>, shared: &WriterShared, link: Link
                 #[cfg(test)]
                 {
                     slot.waits += 1;
+                    slot.held_back += usize::from(slot.pending);
                 }
                 slot = if slot.pending {
                     let wire_free_in = slot.wire_free_at - now;
@@ -508,6 +513,20 @@ impl SerialLedPacketSender {
         let sessions = self.sessions.lock().expect("sessions lock");
         let waits = sessions.live[port_name].shared.lock().waits;
         waits
+    }
+
+    /// How often `port_name`'s writer had a packet in hand and had to wait before it.
+    #[cfg(test)]
+    pub(super) fn writer_held_back(&self, port_name: &str) -> usize {
+        let sessions = self.sessions.lock().expect("sessions lock");
+        let held_back = sessions.live[port_name].shared.lock().held_back;
+        held_back
+    }
+
+    /// What the ports opened from here on take to settle.
+    #[cfg(test)]
+    pub(super) fn settle_for_tests(&mut self, settle: Duration) {
+        self.settle = settle;
     }
 
     fn lock_sessions(&self) -> Result<std::sync::MutexGuard<'_, Sessions>, LedOutputError> {

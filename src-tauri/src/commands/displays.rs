@@ -540,7 +540,13 @@ fn wake_capture<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// What the main window was told last; `None` until the displays could be listed.
+pub(crate) fn last_told<R: Runtime>(app: &AppHandle<R>) -> Option<DisplaySnapshot> {
+    app.try_state::<DisplayState>()?.known().told.clone()
+}
+
 fn announce<R: Runtime>(app: &AppHandle<R>, snapshot: &DisplaySnapshot) {
+    crate::tray::follow_displays(app, snapshot);
     if let Err(error) = app.emit_to(crate::MAIN_WINDOW_LABEL, DISPLAYS_CHANGED_EVENT, snapshot) {
         warn!("[displays] could not announce the change: {error}");
     }
@@ -1372,11 +1378,9 @@ mod tests {
         desk.connect(vec![monitor("D1", "p1", "a", 1)]);
         assert_eq!(desk.look().state, CaptureDisplayState::Waiting);
         // Nothing asks again.
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while desk.told().state != CaptureDisplayState::Missing {
-            assert!(Instant::now() < deadline, "nobody is ever told");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        crate::test_wait::wait_until("the wait ends", || {
+            desk.told().state == CaptureDisplayState::Missing
+        });
         assert_eq!(desk.target(), CaptureTarget::Waiting);
     }
 

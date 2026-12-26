@@ -29,8 +29,9 @@ import { Popover } from "@/shared/ui/Popover/Popover";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StageSwap } from "@/shared/ui/StageSwap/StageSwap";
+import { ValueList } from "@/shared/ui/ValueList/ValueList";
+import { useUnfinishedWork } from "@/shared/lib/unfinishedWork";
 
-import { StripValueList } from "./StripValueList";
 import styles from "./StripPage.module.css";
 
 const PROFILES = Object.values(FIRMWARE_PROFILE);
@@ -245,6 +246,7 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
   });
   const { state } = identify;
   const flowOpen = state.step !== "idle";
+  useUnfinishedWork(flowOpen);
 
   return (
     <SettingRow
@@ -264,12 +266,12 @@ export function ColorOrderRow({ stripId, order, canIdentify, onChange, identifyD
               {t("device:strip.action.identify")}
             </RowButton>
           )}
-          <StripValueList
+          <ValueList
             label={t("device:strip.row.colorOrder")}
             valueLabel={t("lights:led.colorOrder.currentAria", { order: code(order) })}
             value={order}
             items={ORDERS}
-            text={code}
+            render={code}
             disabled={flowOpen}
             onPick={(next) => {
               setSaveFailed(false);

@@ -27,6 +27,9 @@ const mac = (size) => [[16, 32, 64].includes(size) ? `mac-${size}` : "mac", size
 const ICO = [16, 20, 24, 30, 32, 36, 40, 48, 64, 128, 256];
 /** Two PNG types can hold one size: the plain icon and the @2x of the size below it. */
 const ICNS = { is32: 16, il32: 32, ic11: 32, ic12: 64, ic07: 128, ic13: 256, ic08: 256, ic14: 512, ic09: 512, ic10: 1024 };
+/** The dot in a tray picture is seen on one bar in white and on the other in black. The drawings have it in
+ *  the grey that both show, and every other pixel stays theirs. */
+const DOTS = { white: "#ffffff", black: "#14171c" };
 const PNG = {
   ...Object.fromEntries([16, 24, 32, 48, 64, 128].map((size) => [`${size}x${size}`, app(size)])),
   "128x128@2x": app(256),
@@ -34,15 +37,24 @@ const PNG = {
   ...Object.fromEntries([30, 44, 71, 89, 107, 142, 150, 284, 310].map((size) => [`Square${size}x${size}Logo`, app(size)])),
   StoreLogo: app(50),
   ...Object.fromEntries(
-    ["on", "off"].flatMap((lights) => [16, 20, 24, 32].map((size) => [`tray-${lights}-${size}`, [`tray-${lights}-${size}`, size]])),
+    ["on", "off"].flatMap((sign) =>
+      [16, 20, 24, 32].flatMap((size) => [
+        [`tray-${sign}-${size}`, [`tray-${sign}-${size}`, size]],
+        ...Object.keys(DOTS).map((dot) => [`tray-${sign}-dot-${dot}-${size}`, [`tray-${sign}-dot-${size}`, size, dot]]),
+      ]),
+    ),
   ),
+  "tray-on-dot-32": ["tray-on-dot-32", 32],
+  "tray-off-dot-32": ["tray-off-dot-32", 32],
   "tray-icon": ["menubar-on-22", 22],
   "tray-icon@2x": ["menubar-on-44", 44],
   "tray-icon-off": ["menubar-off-22", 22],
   "tray-icon-off@2x": ["menubar-off-44", 44],
+  "tray-icon-dot": ["menubar-on-dot-22", 22],
+  "tray-icon-dot@2x": ["menubar-on-dot-44", 44],
+  "tray-icon-off-dot": ["menubar-off-dot-22", 22],
+  "tray-icon-off-dot@2x": ["menubar-off-dot-44", 44],
 };
-/** The same picture without a PNG around it, for `Image::new`. */
-const RAW = ["tray-icon@2x", "tray-icon-off@2x"];
 
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 
@@ -127,17 +139,33 @@ function literalRuns(bytes) {
   return Buffer.concat(parts);
 }
 
+/** The drawing with its last circle, the dot, in another colour. */
+export function withDot(svg, colour) {
+  const last = /(<circle [^>]*fill=")[^"]+("\/>\s*<\/svg>\s*)$/;
+  if (!last.test(svg)) throw new Error("the drawing does not end in a dot");
+  return svg.replace(last, `$1${colour}$2`);
+}
+
+const drawing = ([master, , dot]) => (dot ? `${master}-${dot}` : master);
+
 /** Every PNG the files need, drawn from its master at its own size. */
 async function draw(wanted) {
-  const sizes = Map.groupBy(wanted, ([master]) => master);
+  const drawings = Map.groupBy(wanted, drawing);
   const temp = mkdtempSync(join(tmpdir(), "lumasync-icons-"));
   try {
     const drawn = await Promise.all(
-      [...sizes].map(async ([master, uses]) => {
+      [...drawings].map(async ([name, uses]) => {
+        const [master, , dot] = uses[0];
         const list = [...new Set(uses.map(([, size]) => size))];
-        const out = join(temp, master);
-        await promisify(execFile)(process.execPath, [TAURI, "icon", join(MASTERS, `${master}.svg`), "--png", list.join(","), "-o", out], { cwd: ROOT });
-        return list.map((size) => [`${master}@${size}`, readFileSync(join(out, `${size}x${size}.png`))]);
+        const out = join(temp, name);
+        let svg = join(MASTERS, `${master}.svg`);
+        if (dot) {
+          const coloured = withDot(readFileSync(svg, "utf8"), DOTS[dot]);
+          svg = join(temp, `${name}.svg`);
+          writeFileSync(svg, coloured);
+        }
+        await promisify(execFile)(process.execPath, [TAURI, "icon", svg, "--png", list.join(","), "-o", out], { cwd: ROOT });
+        return list.map((size) => [`${name}@${size}`, readFileSync(join(out, `${size}x${size}.png`))]);
       }),
     );
     return new Map(drawn.flat());
@@ -149,12 +177,11 @@ async function draw(wanted) {
 async function make() {
   const wanted = [...ICO.map(app), ...Object.values(ICNS).map(mac), ...Object.values(PNG)];
   const drawn = await draw(wanted);
-  const picture = ([master, size]) => drawn.get(`${master}@${size}`);
+  const picture = (use) => drawn.get(`${drawing(use)}@${use[1]}`);
   const files = {
     "icon.ico": packIco(ICO.map((size) => picture(app(size)))),
     "icon.icns": packIcns(Object.entries(ICNS).map(([type, size]) => [type, picture(mac(size))])),
     ...Object.fromEntries(Object.entries(PNG).map(([name, use]) => [`${name}.png`, picture(use)])),
-    ...Object.fromEntries(RAW.map((name) => [`${name}.rgba`, readPng(picture(PNG[name])).rgba])),
   };
   for (const [name, data] of Object.entries(files)) writeFileSync(join(ICONS, name), data);
   const record = { from: sourceDigest(), files: Object.fromEntries(Object.entries(files).map(([name, data]) => [name, digest(data)])) };

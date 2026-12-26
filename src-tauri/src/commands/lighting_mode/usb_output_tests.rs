@@ -11,14 +11,15 @@ use crate::commands::led_output::{
     StripWire,
 };
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+use crate::test_wait::{wait_until as until, FAR_OFF};
 
 const TICK: Duration = Duration::from_millis(20);
+/// More resends than can have piled up in the socket while this thread stood still.
+const MANY: usize = 1_000;
 
 fn receiver() -> (UdpSocket, WledSinkConfig) {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket
-        .set_read_timeout(Some(Duration::from_millis(500)))
-        .unwrap();
+    socket.set_read_timeout(Some(FAR_OFF)).unwrap();
     let config = WledSinkConfig {
         ip: "127.0.0.1".parse().unwrap(),
         port: socket.local_addr().unwrap().port(),
@@ -88,10 +89,10 @@ fn a_published_colour_is_what_the_next_resend_carries() {
     hold.handle()
         .publish(&colour(0, 0, 255), &ColorCorrectionConfig::default());
 
-    let blue = (0..10)
-        .map(|_| next(&socket))
+    let blue = std::iter::repeat_with(|| next(&socket))
+        .take(MANY)
         .find(|frame| *frame != red)
-        .expect("the published colour within a few ticks");
+        .expect("the published colour");
     assert_eq!(next(&socket), blue, "the new colour keeps being resent");
 }
 
@@ -112,9 +113,9 @@ fn a_published_correction_is_what_the_next_resend_carries() {
     };
     hold.handle().publish(&grey, &linear);
 
-    (0..10)
+    (0..MANY)
         .find(|_| next(&socket)[2..] == [128; 12])
-        .expect("the published correction within a few resends");
+        .expect("the published correction");
     assert_eq!(next(&socket)[2..], [128; 12], "and it stays");
 }
 
@@ -214,14 +215,6 @@ fn held_on_a_port() -> (Arc<Ports>, LedOutputBridge, SolidHold) {
     output.send(&red, &correction).unwrap();
     let hold = SolidHold::start_at(&output, correction, &red, TICK).unwrap();
     (ports, bridge, hold)
-}
-
-fn until(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done() {
-        assert!(Instant::now() < deadline, "{what}");
-        std::thread::sleep(Duration::from_millis(1));
-    }
 }
 
 /// Until `count` has gone up by three: long enough for a tick that would have done something else.

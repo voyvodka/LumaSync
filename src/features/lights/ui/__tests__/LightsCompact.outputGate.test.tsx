@@ -42,7 +42,7 @@ async function renderCompact(
     renderWithShellStores(<SettingsLayout />, {
       hue: { configured: hue.configured, reachable: hue.reachable, probeVerdict: hue.verdict },
       navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-      lighting: { lightingMode: { kind: "off" }, outputTargets: ["hue"], localSink: null, bootstrapDone },
+      lighting: { lightingMode: { kind: "off" }, localSink: null, bootstrapDone },
     });
   });
 }
@@ -92,7 +92,6 @@ describe("LightsCompact output gate", () => {
         lights: [stripLight("noLeds")],
         lighting: {
           lightingMode: { kind: "off" },
-          outputTargets: ["usb"],
           localSink: { transport: "serial", id: "COM-TEST" },
           bootstrapDone: true,
           modeLockReason: "CALIBRATION_REQUIRED",
@@ -105,6 +104,28 @@ describe("LightsCompact output gate", () => {
     expect(openLedSetup).toHaveBeenCalledWith("strip-1");
   });
 
+  it("only says that no light is on while each is switched off, and has the button back with one", async () => {
+    const show = async (light: Light) => {
+      let result: ReturnType<typeof renderWithShellStores> | undefined;
+      await act(async () => {
+        result = renderWithShellStores(<SettingsLayout />, {
+          navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
+          lights: [light],
+          lighting: { lightingMode: { kind: "off" }, localSink: { transport: "serial", id: "COM-TEST" }, bootstrapDone: true },
+        });
+      });
+      return result!;
+    };
+    const { unmount } = await show(stripLight("off"));
+    expect(screen.getByText("lights:stage.noneOn")).toBeInTheDocument();
+    expect(screen.queryByTestId("stage-turn-on")).toBeNull();
+    unmount();
+
+    await show(stripLight("ready"));
+    expect(screen.getByText("lights:stage.dormant")).toBeInTheDocument();
+    expect(screen.getByTestId("stage-turn-on")).toBeEnabled();
+  });
+
   // "No lights connected yet · Add a light", to someone whose only strip was pulled out.
   it("names the user's own light in trouble, and offers a light only to one without any", async () => {
     const show = async (lights: readonly Light[]) => {
@@ -114,7 +135,7 @@ describe("LightsCompact output gate", () => {
           hue: { configured: false, reachable: false, probeVerdict: null },
           navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
           lights,
-          lighting: { lightingMode: { kind: "off" }, outputTargets: ["usb"], localSink: null, bootstrapDone: true },
+          lighting: { lightingMode: { kind: "off" }, localSink: null, bootstrapDone: true },
         });
       });
       return result!;
@@ -144,7 +165,7 @@ describe("LightsCompact output gate", () => {
         hue: { configured: false, reachable: false, probeVerdict: null },
         navigation: { uiMode, activeSection: SECTION_IDS.LIGHTS },
         lights: lightsOf([hueRow("noLights")], [], missing),
-        lighting: { lightingMode: { kind: "off" }, outputTargets: ["hue"], localSink: null, bootstrapDone: true },
+        lighting: { lightingMode: { kind: "off" }, localSink: null, bootstrapDone: true },
       }).navigationActions.goToSection;
     });
     expect(screen.getByText(`lights:stage.${text}`)).toBeInTheDocument();

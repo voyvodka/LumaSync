@@ -61,8 +61,8 @@ impl StripFacts<'_> {
     }
 }
 
-/// `off` is only said of a light nothing is sent to: a mode can still drive a strip that is switched
-/// off when it is the only one connected (`StripSet::payload_index`).
+/// `off` is only said of a light nothing is sent to: the mode goes on with a strip that was just switched
+/// off until its turn moves it.
 pub(super) fn of_strip(strip: &Strip, facts: &StripFacts) -> Standing {
     let local = facts.local;
     match &strip.device {

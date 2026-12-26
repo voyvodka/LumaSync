@@ -20,6 +20,7 @@ use openssl::ssl::{SslAcceptor, SslMethod, SslVersion};
 use serde_json::{json, Value};
 
 use super::bridge_identity::tests::{self_signed, TestCert};
+use crate::test_wait::{Gate, FAR_OFF};
 
 pub(crate) mod areas;
 
@@ -51,6 +52,8 @@ pub(crate) struct Reply {
     /// Held before answering, to stand in for a slow or silent bridge.
     pub(crate) delay: Duration,
     pub(crate) headers: Vec<(&'static str, String)>,
+    /// The connection ends without an answer.
+    pub(crate) hangs_up: bool,
 }
 
 impl Reply {
@@ -65,6 +68,7 @@ impl Reply {
             body,
             delay: Duration::ZERO,
             headers: Vec::new(),
+            hangs_up: false,
         }
     }
 
@@ -75,6 +79,14 @@ impl Reply {
     pub(crate) fn after(mut self, delay: Duration) -> Self {
         self.delay = delay;
         self
+    }
+
+    /// To the caller as good as no answer, and there at once.
+    pub(crate) fn never(self) -> Self {
+        Self {
+            hangs_up: true,
+            ..self
+        }
     }
 
     pub(crate) fn with_header(mut self, name: &'static str, value: &str) -> Self {
@@ -161,7 +173,6 @@ impl TestBridge {
         F: Fn(&str, &str, &str) -> Reply + Send + Sync + 'static,
     {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
         let authority = listener.local_addr().unwrap().to_string();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
@@ -173,9 +184,11 @@ impl TestBridge {
             Arc::clone(&connections),
         );
         let handle = std::thread::spawn(move || {
-            while !thread_stop.load(Ordering::SeqCst) {
-                let Ok((stream, _)) = listener.accept() else {
-                    std::thread::sleep(Duration::from_millis(2));
+            for stream in listener.incoming() {
+                if thread_stop.load(Ordering::SeqCst) {
+                    return;
+                }
+                let Ok(stream) = stream else {
                     continue;
                 };
                 let connected_at = Instant::now();
@@ -219,6 +232,8 @@ impl TestBridge {
 impl Drop for TestBridge {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        // It waits for a connection, and looks after each.
+        let _ = TcpStream::connect(&self.authority);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
@@ -251,8 +266,7 @@ fn serve(
     seen: &Mutex<Vec<Recorded>>,
     route: &Router,
 ) {
-    let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_read_timeout(Some(FAR_OFF));
     let Ok(tls) = acceptor.accept(stream) else {
         return;
     };
@@ -294,6 +308,9 @@ fn serve(
 
     let reply = route(&method, &path, &body);
     std::thread::sleep(reply.delay);
+    if reply.hangs_up {
+        return;
+    }
     let mut tls = reader.into_inner();
     let headers = reply
         .headers
@@ -345,7 +362,7 @@ struct PostStream {
 
 /// How long a post-stream write held for our writes waits for them before
 /// landing anyway.
-const POST_STREAM_WAIT_FOR_OUR_WRITES: Duration = Duration::from_secs(5);
+const POST_STREAM_WAIT_FOR_OUR_WRITES: Duration = FAR_OFF;
 
 #[derive(Default)]
 struct FakeHueState {
@@ -357,8 +374,10 @@ struct FakeHueState {
     written_since_stop: HashSet<String>,
     /// Devices that answer a PUT with 404, as one removed from the bridge does.
     removed_devices: HashSet<String>,
+    /// Its own writes after a stream that are still to come.
+    post_streams_due: usize,
     /// Held before answering a read of every light at once.
-    bulk_read_delay: Duration,
+    bulk_read_behind: Option<Gate>,
 }
 
 pub(crate) struct FakeHue {
@@ -459,9 +478,14 @@ impl FakeHue {
     }
 
     /// From now on, a read of every light at once (the restore's watch) is
-    /// answered only after `delay`.
-    pub(crate) fn answer_bulk_light_reads_after(&self, delay: Duration) {
-        self.state.lock().unwrap().bulk_read_delay = delay;
+    /// answered only once `gate` opens.
+    pub(crate) fn answer_bulk_light_reads_behind(&self, gate: &Gate) {
+        self.state.lock().unwrap().bulk_read_behind = Some(gate.clone());
+    }
+
+    /// It has put its own state on the lights after every stream that ended so far.
+    pub(crate) fn is_done(&self) -> bool {
+        self.state.lock().unwrap().post_streams_due == 0
     }
 
     /// Another app streams to `area`: the area reads active and these lights
@@ -576,13 +600,16 @@ fn route(
         })),
         ("GET", "light") if id.is_empty() => {
             let held = state.lock().unwrap();
-            let delay = held.bulk_read_delay;
+            let behind = held.bulk_read_behind.clone();
             let mut all: Vec<(String, Value)> = held
                 .lights
                 .iter()
                 .map(|(id, light)| (id.clone(), light.clone()))
                 .collect();
             drop(held);
+            if let Some(gate) = behind {
+                gate.pass();
+            }
             all.sort_by(|a, b| a.0.cmp(&b.0));
             let all: Vec<Value> = all
                 .into_iter()
@@ -593,7 +620,7 @@ fn route(
                     light
                 })
                 .collect();
-            Reply::json(200, json!({ "errors": [], "data": all })).after(delay)
+            Reply::json(200, json!({ "errors": [], "data": all }))
         }
         ("GET", "light") => match state.lock().unwrap().lights.get(id) {
             Some(light) => data(light.clone()),
@@ -612,6 +639,7 @@ fn route(
                     held.active.remove(id);
                     held.written_since_stop.clear();
                     if let Some(post) = held.post_stream.clone() {
+                        held.post_streams_due += 1;
                         let later = Arc::clone(state);
                         std::thread::spawn(move || {
                             std::thread::sleep(post.delay);
@@ -630,6 +658,7 @@ fn route(
                             for (light, value) in post.lights {
                                 held.lights.insert(light, value);
                             }
+                            held.post_streams_due -= 1;
                         });
                     }
                 }

@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setSceneEdit } from "@/features/scenes/state/scenesStore";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 
+import { renderWithShellStores } from "@/test/shellProviders";
+
 import { ModeStage } from "../ModeStage";
 
 vi.mock("react-i18next", () => ({
@@ -35,16 +37,48 @@ describe("ModeStage while a scene is edited", () => {
   it("folds the effect gallery to one row, so the settings being shaped sit near the top", () => {
     renderStage();
     expect(galleryBox()).not.toHaveAttribute("data-row");
-    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate" } }));
+    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate", forApp: false } }));
     expect(galleryBox()).toHaveAttribute("data-row");
     act(() => setSceneEdit(null));
     expect(galleryBox()).not.toHaveAttribute("data-row");
   });
 
   it("leaves the compact window's picker as it is", () => {
-    setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate" } });
+    setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate", forApp: false } });
     renderStage(true);
     expect(screen.getByTestId("effect-picker")).toBeInTheDocument();
     expect(screen.queryByTestId("effect-wave")).toBeNull();
+  });
+});
+
+describe("ModeStage under the light of an app", () => {
+  it.each([false, true])("says that the light and its changes are for the app alone (compact: %s)", (dense) => {
+    const { setLighting } = renderWithShellStores(
+      <ModeStage mode={WAVE} dense={dense} disabled={false} onModeChange={() => {}} lastLit="effect" />,
+      { lighting: { lightingMode: WAVE, forApp: true } },
+    );
+    expect(screen.getByTestId("stage-for-app").closest("[inert]")).toBeNull();
+    setLighting({ forApp: false });
+    expect(screen.getByTestId("stage-for-app").closest("[inert]")).not.toBeNull();
+  });
+
+  it("says nothing while a scene is edited, which Save keeps", () => {
+    renderWithShellStores(
+      <ModeStage mode={WAVE} disabled={false} onModeChange={() => {}} lastLit="effect" />,
+      { lighting: { lightingMode: WAVE, forApp: true } },
+    );
+    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode: WAVE, smoothing: "moderate", forApp: true } }));
+    expect(screen.getByTestId("stage-for-app").closest("[inert]")).not.toBeNull();
+    act(() => setSceneEdit(null));
+    expect(screen.getByTestId("stage-for-app").closest("[inert]")).toBeNull();
+  });
+
+  it("says nothing where the app's light is no light", () => {
+    const off: LightingModeConfig = { kind: "off" };
+    renderWithShellStores(
+      <ModeStage mode={off} disabled={false} onModeChange={() => {}} lastLit="effect" />,
+      { lighting: { lightingMode: off, forApp: true } },
+    );
+    expect(screen.queryByTestId("stage-for-app")).toBeNull();
   });
 });

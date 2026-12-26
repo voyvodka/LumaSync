@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { SECTION_IDS, type SectionId } from "@/shared/contracts/shell";
-import { OUTPUT_TARGETS, normalizeOutputTargets } from "@/shared/contracts/mode";
-import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import type { Equals } from "@/test/typeEquals";
 
 vi.mock("@/features/hue/useHueOnboarding", () => ({ useHueOnboarding: () => ({}) }));
@@ -21,20 +19,5 @@ describe("SECTION_REGISTRY", () => {
     // @ts-expect-error — the room map would have no panel.
     const incomplete = withoutRoomMap satisfies Record<SectionId, SectionEntry>;
     expect(Object.keys(incomplete)).not.toContain(SECTION_IDS.ROOM_MAP);
-  });
-});
-
-describe("OUTPUT_TARGETS", () => {
-  it("lists every output target once, in the order a normalised list keeps", () => {
-    const covered: Equals<(typeof OUTPUT_TARGETS)[number], HueRuntimeTarget> = true;
-    expect(covered).toBe(true);
-    expect(OUTPUT_TARGETS).toEqual(["usb", "hue"]);
-    expect(normalizeOutputTargets(["hue", "bogus", "usb", "hue"])).toEqual(["usb", "hue"]);
-  });
-
-  it("does not compile with a target missing a rank", () => {
-    // @ts-expect-error — Hue would have no place in the list.
-    const incomplete = { usb: 0 } satisfies Record<HueRuntimeTarget, number>;
-    expect(incomplete).toEqual({ usb: 0 });
   });
 });

@@ -729,11 +729,15 @@ nothing.
   size be (`fitsSized`), the other side staying: past a wall the piece was pushed back in as it was let go. Turned beside a
   wall it is shown where it lands. The scene's own mark stays off it, since the two
   doubled every line. Its distances (`model/pieceGaps.ts`) are to the wall or the piece it faces on each side,
-  past rugs and what it lies over; typing one moves the piece across that way alone.
+  past rugs and what it lies over; typing one moves the piece across that way alone. The screen's to its two sides stand close by it,
+  between it and its height stick.
   Words keep clear of the view's foot, where the key hint and the dock lie over the room (`ROOM_MAP_FOOT_PX`, given down as
   `WordsFloorContext`): with no room under the piece its name goes over it, past the knob, and the distance under it into it, and
-  the height of a strip on the front wall stands in the room. The room itself is fitted as before: smaller, it would lose a
-  seventh of its size to a line that is there while something is picked.
+  the height of a strip on the front wall stands in the room. The word of the strip behind the screen stands before the screen, or
+  behind it where a handle of its desk or the picked piece's name or distances would lie over it (`placeScreenWord`): a desk turned
+  by a quarter has its middle handles there. By the back wall the name is behind the screen itself, so the word asks where name and
+  distances go (`placeName`, `placeGap`, the same the picked piece draws them by) and goes past them. The room itself is fitted
+  as before: smaller, it would lose a seventh of its size to a line that is there while something is picked.
 - *The few marks that take the pointer give the room the rest of what is the room's.* The handles, the knob, the distances and
   the notch's marks lie beside the canvas, not in it, so `AboveOverlay` hands it the wheel, opens the piece's own menu, lets
   a drag through while Space is held, and counts as the room for a library card let go. None of them is a button:
@@ -772,11 +776,11 @@ high contrast colours, for whom it is a third segment beside 3D and Top, since a
 colours cannot reach. The lines, the numbers and the selection are drawn in them, and each light is a Tab stop
 under its name, which no light in a 3D canvas can be.
 
-- *Pieces, lights, windows and doors move here, and nothing else ever does* (`movesFlat`). That is the rule that keeps it from growing into a second
+- *Pieces, lights, windows, doors and pictures move here, and nothing else ever does* (`movesFlat`). That is the rule that keeps it from growing into a second
   plan. It has no size handles or turn knob, no walls to pull, no notch, no strip points, no zone to draw or carry
   and no floor plan image; each has the cards, the room's panel or the keys, and the 3D room. What the panel, the camera button
   and a strip's card say of dragging is said for this picture where it is all there is. A strip's points are drawn only once the
-  keys are on one, as marks that take no press. A strip or a picture picked together
+  keys are on one, as marks that take no press. A strip picked together
   with pieces goes with them, as it does with the arrows. Something new for the room is added to the 3D room, and here only as far as
   it must be seen.
 - *It is made of what is there.* The pieces are the library's drawings, everything over them is the marks from above
@@ -844,11 +848,11 @@ bridge refuses, is said after the press, whole: beside the name in View, over th
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
 credential; a strip, or the screen through its backlight strip, blinks as the saved light on its port, by its
 id. How each strip stands is that light's word (`useUsbStripStatus`), the one Lights has for it; of two saved
-on one port it is the first. A strip's card has that word for every state, and one that cannot be lit, for want of a port, an answer or its LEDs' setup, says it in Edit too (`awayWordOf`): after its height from above
+on one port it is the first. A strip's card has that word for every state, and one that cannot be lit, switched off or for want of a port, an answer or its LEDs' setup, says it in Edit too (`awayWordOf`): after its height from above
 and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs, but for one
 linked to no port, which glows with the mode: a room can be planned before its strips are there;
-and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. Until the live feed reaches the view, the
-lamps' colours are placeholders.
+and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. The lamps' colours are placeholders;
+the strips have their own ("The room shows the strips' own colours", below).
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
 `roomMap.footprint` holds 4, 6 or 8 corners of an orthogonal outline (an L, U or T) in plan metres,
@@ -1060,7 +1064,84 @@ GPU, 0.7 and 0.8 s with one.
 **A turn let go settles in the same time at any frame rate.** three damps by the frame, not by the
 clock, so at ten frames a second a turn drifted on, and the still room kept drawing, for some ten
 seconds. The damping is raised to the time gone since the last frame (`DAMPING`); a display faster than
-60 Hz keeps three's own rate. A still room draws nothing: no frame is asked for unless something moved.
+60 Hz keeps three's own rate. A still room draws nothing: no frame is asked for unless something moved,
+the strips' colours among it.
+
+**The room shows the strips' own colours.** In View, while a mode runs, each strip that is linked to a
+light has the colours that light is sent, 15 times a second: its LEDs and its line, and for the strip
+behind the screen the wall and the glass. The page asks with `subscribe_room_lights` and gets raw frames
+on a channel (`src/shared/contracts/roomLights.ts`); `RoomFeed` (`commands/room_feed.rs`) sends them. How the
+worker finds the time is in [`output-timing.md`](output-timing.md), "The 3D room has a beat of its own and
+no wake".
+
+*A layout says whose colours a frame has.* It names every strip the run drives, by its light's id and with
+its LEDs, then the lamps' channels, and carries a number that only grows. The worker of a new mode sends
+before that mode's layout is made, so each frame also carries what it was cut for (`Cut`: the outputs, their
+LEDs, the Hue stream). One that does not match goes nowhere and asks for the layout, once. The page drops a
+frame of another number, or holds it for the layout on its way: a mode without a worker (Solid) sends its one
+frame before the answer that brings the layout. A light the layout leaves out is drawn dark. An Off makes no
+layout: one that names no strip would reach the page before the mode does, and the strips would be dark at once
+instead of going out.
+
+*What the room draws while there are none.*
+
+| Case | The strips |
+|---|---|
+| Not one frame yet | The mode's still colours; the first frame fades in over 200 ms |
+| Frames stop while the mode runs | The last colours stay. A picture that does not change sends none |
+| A strip is off, unplugged or silent, or the run leaves it out | Dark, whatever comes for it |
+| A strip is linked to no light | The mode's still colour |
+| The call fails | The still colours, one line in the log, nothing on screen |
+| The lights go off | They go out with the strip's light, in their own colours; one the run left out stays dark |
+| They come on again before that is through | From the light that is left: the old colours fade at it, new ones bring the rest back over 200 ms |
+
+Which strips a run leaves out is said by the layout. Where the room asks for none (reduced motion, under the
+preview, on a computer too slow for it) it is read off the list of lights: a strip that is not lit while some light is.
+A list with nothing lit says nothing, since it and the mode reach the page one after the other, and what was known
+last holds. Edit does not ask: a strip that could be lit has the mode's colour there.
+
+*What stops it.* Leaving View, Off, a covered window (at once, while the room itself is kept 30 s), a
+hidden one, and the preview, which has the same colours over the screen (`useLiveRoom`). Rust ends it by
+itself when the main window hides, minimises or loads its page anew and when the channel is gone, so a page
+that forgot cannot keep it open. Reduced motion keeps the still colours. Edit does too: the room is arranged
+there, and a picture that moves under the hand is in the way.
+
+*A frame is one write of one small texture* (`scene/liveColours.ts`): a row for each strip, 512 places
+wide, which the strip's materials read by where along the strip a vertex or an LED is (`lmRun`). Nothing is
+built again and React renders nothing. The glass and the wall read a second one of 16 × 9 points, each the
+mean of the strip's LEDs with the near ones first, taken as light and not as bytes: red beside green met in
+mud. It is a soft picture and never the screen's: the strip has no more to say. Neither asks which mode runs, so a
+breath darkens the wall with the strip and a scanner's dot lights the part of it that it passes. Where the soft
+picture is a sheet of one colour the glass has it in the drawn picture's folds, since a plain sheet read as an
+empty panel; not under Ambilight, whose screen may well be one. The folds come with how near to one colour the
+picture is (`ONE_COLOUR`) and with the mode's ease, never at a limit: at one, the drawn film flashed up halfway
+between Ambilight and a solid colour. A dim colour is lifted on the way in (`asSeen`), its
+hue kept: a light at 5 % is seen in a dark room, and here it read as off.
+
+*A computer that draws it too slowly gets less.* One picture 15 times a second leaves the page's own frames
+on time however long each takes, so the watch above does not see it. The room asks the GPU for a fence after
+each such picture instead. It is slow when it is not done after 40 ms, or when the thread was held past 25,
+as it is where the processor draws. Eighteen of the last 24 make the room lean and the pace 5 a second; if
+that is too slow as well, the still picture stays for as long as the app runs (`livePace.ts`). 40 and not 20,
+because a strong GPU that is half asleep takes 20 ms for a large window.
+
+Measured on 2026-12-25 on the machine and in the browser of the table above, the built page, 1200 × 860. The shares
+are of one core; "page" is the time between frames of something else that moves on the page, median / 99th
+percentile in ms:
+
+| | Drawn a second | Page process | GPU process | GPU | Page |
+|---|---|---|---|---|---|
+| GPU, at rest, either room | 0 | 0.4 % | 0 % | 0 % | 6.1 / 6.2 |
+| GPU, small room, 5.2 × 4.1 m | 15 | 3.6 % | 3.7 % | 7 % | 6.1 / 6.2 |
+| GPU, Showroom | 15 | 4.1 % | 3.9 % | 9 % | 6.1 / 6.2 |
+| GPU, either room | 5 | 1.6 % | 1.5 % | 3 % | 6.1 / 6.2 |
+| No GPU, full, small room / Showroom | 15 | 9 % | 385 / 550 % | – | 16.7 / 33–50 |
+| No GPU, full, on 4 threads, small room / Showroom | 14 / 10 | 7 % | 350 % | – | 50 / 67 and 83 / 100 |
+| No GPU, lean, small room / Showroom | 5 | 2 % | 20 / 31 % | – | 16.7 / 16.8 |
+
+So a computer without a GPU is on the full room's 15 a second for the first two seconds or so of a start, and then on the
+last row, on 4 threads and on 2 alike; the Showroom on 2 threads goes on to the still picture. Over ten minutes the
+memory of the page and of the GPU process stays where it was, with 9 000 frames drawn.
 
 **One rule says which strip lights the screen, `backlightOf` (`model/backlight.ts`).** The 3D room, what
 is drawn over it, the cards and the density fit all ask it. The screen can name the strip
@@ -1708,7 +1789,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   Duplicate look for a free stretch of wall by one search (`model/wallSpace.ts`): the one nearest the screen
   or the original on its wall, where a copy hangs as near as it can and a new one in the stretch's middle,
   out of the strip's glow, then the next walls, the left one first because the room is seen from the
-  other two. Doors, windows with their curtains, niches, other pictures, the screen, lights and pieces
+  other two. Doors, windows with their curtains, niches, other pictures, the screen, lights, strips on the wall and pieces
   that reach its height count as taken. The walls stand over it as they do over a window, and one
   stored higher than they can is drawn lower, whole. It has its own spans in the merged meshes, apart
   from the rest of its wall's, so it can be lifted alone and still goes with a cut wall. From above it is a line on its wall.
@@ -1773,12 +1854,33 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     a door's casing and the board under a window (`openingOn`). Under the pointer it stops at its neighbour, and past the
     middle of that goes to its other side; where the wall under the pointer has no stretch as wide, it is shown back at its own place and
     lands there. A width typed stops there too (`widenedOpening`). One an older room has over another stays as it is until it is moved. A
-    picture may still hang over anything.
+    picture may still be hung over anything by hand.
+  - *A picture makes way for one* (`model/makeWay.ts`). Where a window or a door comes to lie over it, the picture goes to the
+    nearest free place along the same wall, else on the next one round, in the same step to undo; it stayed, and hung in the open
+    doorway. That holds however the opening comes there: carried, stepped, added, copied, made wider, taller or higher, given curtains.
+    A window wholly over or under it disturbs nothing, but its curtains hang to the floor. Where no wall has room, or the picture
+    is locked, the opening stops beside it, or as far on as it can still be pushed, and a size typed stops there too. The screen, a
+    strip and a Hue light are where the light is, so nothing moves those by itself: the opening goes there all the same. One
+    an older room has in a doorway stays until either of the two is moved; a size typed or curtains given to the opening move
+    neither, and send aside only what they come to reach.
+  - *It goes by what is seen.* A picture stored higher than the walls stand, in a room typed lower since, is taken as high as it
+    is drawn (`pictureDrawn`, which the 3D room builds it by), or it was left in the doorway. What is on a wall looks for its place
+    among the lights on show (`roomToPlaceIn`): another area's, which the room does not draw, took the place a picture was
+    shown at, and the drop put it on the other side of the door.
+  - *Until the drop it is only shown there*, and is back once the opening is past. Each step asks from where the
+    picture hangs in the map, not from the last step, and a held key from the map it was pressed in (`sinceBegun`). By the nearest
+    place alone it jumped to and fro under a hand that trembled over its middle or where the room beside it ran out. So
+    it leaves the place it is shown at only for one that is clearly nearer and has some room to spare (`shown` in `freeWallSpot`),
+    and the drop is handed that place, or it could land on the other side.
   - *A wall that changes keeps them apart* (`laidOnWalls` in `wallRow.ts`), pulled, typed or given another outline: each stays
     where it was, and makes way for the next only as far as it must, by what lay between the two and 10 cm at the most. On a wall too
     short for them all the widest is made narrower first, and stored so: held at its width, a window's glass hung in the open
     doorway. One alone on a wall keeps the width it is stored with and is drawn as wide as the wall. A picture makes
-    way where there is room, and takes none from a door.
+    way where there is room, and takes none from a door: where the door has the last of the wall, it goes to another
+    (`clearedWalls`), and stays over the door only where none has room.
+  - *A strip laid round one goes with it* (`goneWithOpening`), by the press or by hand: up one side, across and down the
+    other within 25 cm of its edges, on the face of its wall. It was left standing beside the door that made way. That it is laid round one
+    is read from where it lies before the wall moves, so nothing is stored; one that narrows takes its strip in by as much.
   - *The wall under the pointer is the one it goes to* (`wallSpot`, `gripOn`), whatever its middle is nearest, and the
     spot it was gripped at stays under the hand, as seen from the room. By its middle, a wide window taken by the
     end near a corner stayed on its old wall with the pointer on the next. In 3D the pointer is read at the
@@ -1817,16 +1919,15 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   stops' mean, and the dock's discs draw the palette (the mean of a rainbow is a grey that read as
   off) — one middle colour for every lamp had made Effect indistinguishable from Solid white, and
   with no effect chosen yet the room plays the default one, as the contract reads it; Ambilight dims the room to a cinema violet, its lamps low and cool — what a screen throws
-  into a dark room — until the live colours reach the view. Three levels move apart: the lamps, the
+  into a dark room. Three levels move apart: the lamps, the
   room's own light, and the strips with the screen's backlight. The room's light followed the lamps
   once, and every mode washed the whole room in its colour; now an effect lights the room at about
   half its lamps, Ambilight at a quarter, while the strips and the backlight — what carries the
   picture — stay at the brightness the user set. The backlight throws a rim around the screen, not
   a round pool. The sky is two registered custom
   properties on the stage (`--lm-room-sky-top`, `--lm-room-sky-mid`), so a change eases the CSS
-  gradient, and the lamps ease over 900 ms without rebuilding the scene (`RoomScene.setMood`). The
-  colours stay placeholders where the live feed is the truth (Ambilight, an effect's motion) until it
-  reaches the view.
+  gradient, and the lamps ease over 900 ms without rebuilding the scene (`RoomScene.setMood`). These
+  are the lamps' colours, and a strip's until its own come or where it has none.
 - **How lit the unlit room is is the user's** — the value beside a sun on the horizon, in the corner over the 3D room, in
   View and on Edit's 3D stage (`RoomDaylight`), night (0) to day (100); it sat in Room settings at
   first, which View cannot open, and was not found there. Stored as `roomMapAmbient`, a whole percent (default 35). An unlit room has no one right

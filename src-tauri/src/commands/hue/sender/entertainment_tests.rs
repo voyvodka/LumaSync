@@ -11,6 +11,7 @@ use super::entertainment::{
     activate_entertainment_config, deactivate_with_token, new_shutdown_signal, settle_deactivate,
     signal_shutdown_complete, wait_for_shutdown, DeactivateToken,
 };
+use crate::test_wait::FAR_OFF;
 
 /// Both halves of the area switch name a refused key the way every other
 /// bridge call does, and neither keeps the token after a PUT that failed.
@@ -59,8 +60,8 @@ fn shutdown_signal_fires_when_sender_thread_exits() {
         signal_shutdown_complete(&signal_clone);
     });
 
-    let completed = wait_for_shutdown(&signal, Duration::from_secs(2));
-    assert!(completed, "shutdown signal should have fired within 2s");
+    let completed = wait_for_shutdown(&signal, FAR_OFF / 2);
+    assert!(completed, "the shutdown signal never came");
 }
 
 #[test]

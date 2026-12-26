@@ -20,6 +20,7 @@ const lights: Catalogue<typeof enLights> = {
   stage: {
     dormant: "Işıklar kapalı",
     noLights: "Henüz bağlı ışık yok",
+    noneOn: "Açık ışık yok",
     addLight: "Işık ekle",
     noArea: "Hue eşleşti, alan yok",
     createArea: "Alan oluştur",
@@ -28,6 +29,7 @@ const lights: Catalogue<typeof enLights> = {
     trouble: "{{name}}: {{word}}",
     openLight: "Sayfasını aç",
     noLeds: "Şeridin LED'leri kurulmadı",
+    forApp: "Bu ışık ve görünümündeki değişiklikler yalnızca açık uygulama için",
     setUpLeds: "LED'leri kur",
   },
   bar: {
@@ -247,6 +249,7 @@ const lights: Catalogue<typeof enLights> = {
     needsUpdate: "Güncelleme gerekir",
     stopped: "Durdu",
     streamStopped: "Yayın durdu",
+    notSetUp: "Kurulmadı",
   },
   why: {
     noAnswer: "Yanıt vermiyor. Açık ve bu ağda olduğunu kontrol et.",
@@ -260,8 +263,8 @@ const lights: Catalogue<typeof enLights> = {
     fault: "LumaSync bu ışığı çalıştıramadı. Tekrar dene.",
   },
   dock: {
-    outputs: "Çıkışlar",
-    addAria: "Çıkış ekle",
+    title: "Işıklar",
+    count: "{{on}}/{{total}} açık",
     rows: {
       usbType: "USB",
       sub: "{{what}} · <b>{{word}}</b>",

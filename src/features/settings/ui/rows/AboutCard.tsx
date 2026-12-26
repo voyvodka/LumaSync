@@ -1,15 +1,12 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { APP_NAME, APP_VERSION } from "@/shared/constants/app";
+import { useCopyText } from "@/shared/lib/useCopyText";
 import { IconCheck, IconOpenExternal } from "@/shared/ui/icons";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import mark from "../../../../../src-tauri/icons/masters/app.svg";
 import { detectOsName, licenseUrl, releaseNotesUrl, REPO_URL, SITE_URL } from "../helpLinks";
 import styles from "./AboutCard.module.css";
-
-/** How long "Copied" stays on the version before it reads as the version again. */
-const COPIED_MS = 1_800;
 
 function CopyGlyph() {
   return (
@@ -27,23 +24,9 @@ function CopyGlyph() {
  */
 export function AboutCard() {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), COPIED_MS);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-
-  async function copyVersion() {
-    const os = detectOsName();
-    try {
-      await navigator.clipboard.writeText(`${APP_NAME} ${APP_VERSION}${os ? ` · ${os}` : ""}`);
-      setCopied(true);
-    } catch (err) {
-      console.error("[LumaSync] copying the version failed:", err);
-    }
-  }
+  const { state, copy } = useCopyText("the version");
+  const os = detectOsName();
+  const said = state === "copied" ? t("settings:about.copied") : state === "failed" ? t("settings:about.copyFailed") : null;
 
   const links = [
     { href: SITE_URL, label: t("settings:about.site") },
@@ -59,13 +42,13 @@ export function AboutCard() {
       <button
         type="button"
         className={styles.version}
-        onClick={() => void copyVersion()}
-        aria-label={copied ? t("settings:about.copied") : `${t("settings:about.copyVersion")} v${APP_VERSION}`}
+        onClick={() => void copy(`${APP_NAME} ${APP_VERSION}${os ? ` · ${os}` : ""}`)}
+        aria-label={said ?? `${t("settings:about.copyVersion")} v${APP_VERSION}`}
         data-testid="about-version"
       >
         <StateSwap
           fit
-          state={copied ? "copied" : "idle"}
+          state={state}
           faces={{
             idle: (
               <>
@@ -73,6 +56,7 @@ export function AboutCard() {
                 <CopyGlyph />
               </>
             ),
+            failed: t("settings:about.copyFailed"),
             copied: (
               <>
                 <span className={styles.ok}>
@@ -85,7 +69,7 @@ export function AboutCard() {
         />
       </button>
       <p className="sr-only" role="status" aria-live="polite">
-        {copied ? t("settings:about.copied") : ""}
+        {said}
       </p>
       <p className={styles.tagline}>{t("settings:about.tagline")}</p>
       <p className={styles.local}>{t("settings:about.local")}</p>

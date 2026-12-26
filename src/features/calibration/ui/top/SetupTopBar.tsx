@@ -8,6 +8,7 @@ import { IconInfo } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { DisplayMenu } from "@/shared/ui/DisplayMenu/DisplayMenu";
 import type { MissingChoice } from "@/shared/ui/DisplayMenu/missingChoice";
+import type { TestPatternMode } from "../../state/testPatternFlow";
 import styles from "./SetupTopBar.module.css";
 
 interface SetupTopBarProps {
@@ -20,9 +21,16 @@ interface SetupTopBarProps {
   switching: boolean;
   /** `null` follows the main display. */
   onSelectDisplay: (display: DisplayInfo | null) => void;
-  /** Where a running test goes: the strip, or only the on-screen twin. Null while none runs. */
-  testTarget: "strip" | "preview" | null;
+  /** Where a running test goes. Null while none runs. */
+  testTarget: TestPatternMode | null;
 }
+
+const TEST_TARGET = {
+  sending: "calibration:overlay.outputActive",
+  "preview-only": "calibration:overlay.previewOnly",
+  "strip-off": "calibration:overlay.stripOff",
+  "strip-away": "calibration:overlay.stripAway",
+} as const satisfies Record<TestPatternMode, string>;
 
 /** The captured display on the left; where a test goes and help on the right. */
 export function SetupTopBar({
@@ -71,11 +79,11 @@ export function SetupTopBar({
       <span className={styles.spacer} />
       {status.mounted && (
         <span
-          className={[styles.status, shownTarget === "preview" && styles.isPreview, status.leaving && styles.leaving]
+          className={[styles.status, shownTarget !== "sending" && styles.isPreview, status.leaving && styles.leaving]
             .filter(Boolean)
             .join(" ")}
         >
-          {shownTarget === "preview" ? t("calibration:overlay.previewOnly") : t("calibration:overlay.outputActive")}
+          {shownTarget && t(TEST_TARGET[shownTarget])}
         </span>
       )}
       <Help label={t("calibration:setup.help")}>

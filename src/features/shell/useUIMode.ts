@@ -6,8 +6,9 @@
 import { useState, useCallback, useRef } from "react";
 import type { UIMode, UiZoom } from "@/shared/contracts/shell";
 import { prefersReducedMotion } from "@/shared/lib/motion";
-import { noteErrand } from "./windowErrand";
-import { framedUiZoom, resizeToMode, windowLifecycleSettled } from "./windowLifecycle";
+import { leaveBeside } from "./besideApi";
+import { noteErrand, noteKeptCompact } from "./windowErrand";
+import { framedUiZoom, keepFrame, lendFrame, resizeToMode, takeFrameBack, windowLifecycleSettled, type LentFrame } from "./windowLifecycle";
 import { waitForFrames } from "./frameWait";
 import { applyChromeScale } from "./useUiZoom";
 import { setCurrentWebviewZoom } from "./windowApi";
@@ -70,9 +71,37 @@ export function useUIMode() {
 
   /** The window as the page finds it at boot. */
   const openIn = useCallback((mode: UIMode, errand: boolean) => {
+    // Written here too: what waits for no render, a visit beside the tray icon, reads them at once.
+    currentModeRef.current = mode;
+    onErrandRef.current = errand;
     setCurrentMode(mode);
     setOnErrand(errand);
   }, []);
+
+  // Compact beside the tray icon: Rust has the frame, and this is what the page goes back to.
+  const visitRef = useRef<{ frame: LentFrame; errand: boolean } | null>(null);
+
+  /** Lays compact out for the frame beside the icon, with the window hidden: no fade and no resize. */
+  const beginVisit = useCallback(async (): Promise<void> => {
+    // The window can be closed over a switch, which then ends unseen.
+    while (zoomPassRef.current !== null || inFlightRef.current !== null) await (zoomPassRef.current ?? inFlightRef.current);
+    visitRef.current ??= { frame: lendFrame(), errand: onErrandRef.current };
+    openIn("compact", false);
+  }, [openIn]);
+
+  /** The visit is over, and Rust has put the frame back; or the user moved it and compact stays. */
+  const endVisit = useCallback(async (kept: boolean): Promise<void> => {
+    const visit = visitRef.current;
+    visitRef.current = null;
+    if (visit === null) return;
+    if (kept) {
+      noteKeptCompact();
+      keepFrame();
+      return;
+    }
+    openIn(visit.frame.mode, visit.errand);
+    await takeFrameBack(visit.frame);
+  }, [openIn]);
 
   // The one owner of the window's compact/full size: every caller comes through
   // here, and a caller arriving mid-transition awaits the running one instead of
@@ -92,10 +121,18 @@ export function useUIMode() {
 
         // Phase 2: resize the Tauri window while the backdrop is the only
         // thing visible, so reflow of either layout is invisible to the user.
-        const errand = nextMode === "full" && opts?.errand === true;
+        // From beside the tray icon it goes back to its own place first, and is the window it was there.
+        const visit = visitRef.current;
+        visitRef.current = null;
+        if (visit !== null) {
+          await leaveBeside();
+          await takeFrameBack(visit.frame);
+        }
+        const isThere = visit?.frame.mode === nextMode;
+        const errand = isThere ? visit.errand : nextMode === "full" && opts?.errand === true;
         // Neither the errand nor the way back chooses what the next launch opens.
         const passing = errand || onErrandRef.current ? { remember: false } : {};
-        await resizeToMode(nextMode, { ...passing, ...stillResize() });
+        if (!isThere) await resizeToMode(nextMode, { ...passing, ...stillResize() });
         noteErrand(errand);
 
         // Phase 3: swap the mode so the new layout mounts at the final
@@ -199,5 +236,7 @@ export function useUIMode() {
     switchUIMode,
     applyUiZoom,
     openIn,
+    beginVisit,
+    endVisit,
   } as const;
 }

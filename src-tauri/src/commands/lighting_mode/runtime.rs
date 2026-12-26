@@ -21,7 +21,7 @@ use super::live::{AmbilightLiveSettings, ColorCorrectionLive, RoomGeometryLive};
 use super::outputs;
 use super::preview::PreviewRuntime;
 use super::snapshot::LightingSnapshotCell;
-use super::strip_records::StripRecords;
+use super::strip_records::{StripRecords, StripState};
 use super::tuning::TuningCell;
 use super::usb_output::{SolidHold, UsbOutputPlan};
 use super::worker::LeftOut;
@@ -33,6 +33,7 @@ use crate::commands::ambilight_capture::{
 use crate::commands::hue::state_store::HueSolidHold;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{ColorCorrectionConfig, LedOutputBridge};
+use crate::commands::room_feed::RoomFeed;
 use crate::commands::runtime_telemetry::{clear_worker_stopped, SharedRuntimeTelemetry};
 use crate::commands::test_pattern::{
     create_synthetic_frame_source, TestPatternConfig, TestPatternLiveSlot,
@@ -196,6 +197,8 @@ pub(crate) struct LightingRuntimeOwner {
     pub(super) frame_source_factory: Arc<AmbilightFrameSourceFactory>,
     /// The LED preview: the test pattern or scene that has the lights.
     pub(super) preview: PreviewRuntime,
+    /// The colours the 3D room asks for; every worker started here reads whether anybody does.
+    pub(super) room: Arc<RoomFeed>,
     /// `LightingRuntimeState::closing`, read under the runtime lock.
     pub(super) closing: Arc<AtomicBool>,
 }
@@ -218,6 +221,7 @@ impl Default for LightingRuntimeOwner {
             capture_target: TargetCell::new(CaptureTarget::Saved(None)),
             capture_watch: Arc::default(),
             frame_source_factory: frame_sources_over(platform_capture()),
+            room: Arc::default(),
             closing: Arc::default(),
         }
     }
@@ -248,6 +252,8 @@ pub struct LightingRuntimeState {
     pub(crate) capture_target: Arc<TargetCell>,
     /// The owner's, for whoever must not wait for `runtime`.
     pub(crate) capture_watch: Arc<CaptureWatch>,
+    /// The owner's, for the page that asks for them and lets go.
+    pub(crate) room: Arc<RoomFeed>,
     /// The mode commands' turn order — see `run_mode_transition`.
     pub(super) transitions: tokio::sync::Mutex<()>,
     /// What waits for the turn, and what goes on in the background (`later`).
@@ -278,6 +284,7 @@ impl LightingRuntimeState {
             serial: Mutex::new(owner.output_bridge.clone()),
             capture_target: Arc::clone(&owner.capture_target),
             capture_watch: Arc::clone(&owner.capture_watch),
+            room: Arc::clone(&owner.room),
             runtime: Mutex::new(owner),
             transitions: tokio::sync::Mutex::new(()),
             #[cfg(test)]
@@ -339,6 +346,14 @@ impl LightingRuntimeState {
             .any(|strip| matches!(&strip.plan, UsbOutputPlan::Wled(config) if config.ip == ip))
     }
 
+    /// The run that ended lit `output`, and nothing has painted it black since.
+    pub fn left_lit(&self, output: &UsbOutputPlan) -> bool {
+        self.lock_owner_recovered()
+            .strips
+            .in_state(StripState::Ended)
+            .any(|strip| strip.plan.is_same_output(output))
+    }
+
     /// The running mode's worker has nothing to show, so choosing the mode again is a restart.
     pub(super) fn worker_dead(&self) -> bool {
         self.lock_owner_recovered()
@@ -393,9 +408,7 @@ pub(crate) fn later<R: Runtime>(
     work: impl Future<Output = ()> + Send + 'static,
 ) {
     #[cfg(test)]
-    let under_way = app
-        .try_state::<LightingRuntimeState>()
-        .map(|state| Counted::one_more(Arc::clone(&state.under_way)));
+    let under_way = one_more_under_way(app);
     #[cfg(not(test))]
     let _ = app;
     tauri::async_runtime::spawn(async move {
@@ -403,6 +416,13 @@ pub(crate) fn later<R: Runtime>(
         #[cfg(test)]
         drop(under_way);
     });
+}
+
+/// Work on the lights that `has_work_under_way` sees until this is dropped.
+#[cfg(test)]
+pub(super) fn one_more_under_way<R: Runtime>(app: &AppHandle<R>) -> Option<impl Send + 'static> {
+    app.try_state::<LightingRuntimeState>()
+        .map(|state| Counted::one_more(Arc::clone(&state.under_way)))
 }
 
 /// One more until it is dropped.

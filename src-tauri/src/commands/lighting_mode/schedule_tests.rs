@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use super::pacing::StripPace;
-use super::schedule::OutputSchedule;
+use super::schedule::{OutputSchedule, Turn};
 use super::usb_output::UsbOutputPlan;
 use crate::commands::led_output::StripWire;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
@@ -95,6 +95,29 @@ fn outputs_at_rest_are_refreshed_in_one_step() {
         let finals = run[..quiet].iter().filter(|(_, on)| on.contains(&strip));
         assert_eq!(finals.count(), 3, "strip {strip}");
     }
+}
+
+/// The lights stop between two of the room's turns: the step that found them at rest was too early for
+/// it, and the outputs have none for half a second.
+#[test]
+fn the_room_is_told_once_where_the_lights_came_to_rest() {
+    let every = ms(66);
+    let start = Instant::now();
+    let mut schedule = OutputSchedule::new(true);
+    let moving = schedule.begin(start, false);
+    assert!(schedule.take_room_turn(start, moving, every));
+    assert_eq!(schedule.room_due(|| start), None, "the next step serves it");
+
+    let rests = schedule.begin(start + ms(45), true);
+    assert!(!schedule.take_room_turn(start + ms(45), rests, every));
+    let due = schedule
+        .room_due(|| start + ms(45))
+        .expect("it is owed one");
+    assert_eq!(due, start + every);
+
+    assert!(schedule.take_room_turn(due, Turn::AT_REST, every));
+    assert_eq!(schedule.room_due(|| due), None);
+    assert!(!schedule.take_room_turn(due + every, Turn::AT_REST, every));
 }
 
 #[test]

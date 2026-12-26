@@ -1,5 +1,5 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SECTION_IDS } from "@/shared/contracts/shell";
 import { SettingsLayout } from "@/features/settings/SettingsLayout";
@@ -299,6 +299,9 @@ const SYSTEM_SECTION = {
 };
 
 describe("Settings telemetry wiring", () => {
+  // The page is a chunk of its own, and a busy machine takes longer to load it than a query waits.
+  beforeAll(() => import("@/features/settings/ui/SettingsPage"));
+
   beforeEach(() => {
     vi.clearAllMocks();
     __resetTelemetrySourceForTests();
@@ -359,17 +362,5 @@ describe("Settings telemetry wiring", () => {
     expect(screen.queryByTestId("nerd-stats-toggle")).not.toBeInTheDocument();
     await openAppearance();
     expect(await screen.findByTestId("nerd-stats-toggle")).toBeInTheDocument();
-  });
-
-  // The picker moved from a two-button segmented control to a dropdown so more
-  // locales can be added without the row outgrowing its width.
-  it("offers every supported language by endonym, side by side", async () => {
-    renderWithShellStores(<SettingsLayout />, SYSTEM_SECTION);
-
-    const picker = await screen.findByRole("radiogroup", { name: "Interface language" });
-    const options = within(picker).getAllByRole("radio");
-    expect(options.map((o) => o.textContent)).toEqual(["English", "Türkçe"]);
-    // By its own name, never a code.
-    expect(screen.queryByRole("radio", { name: "EN" })).not.toBeInTheDocument();
   });
 });

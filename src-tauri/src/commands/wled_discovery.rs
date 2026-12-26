@@ -956,6 +956,7 @@ fn test_wled_bridge_blocking(request: WledTestRequest) -> WledTestResponse {
 #[cfg(test)]
 mod tests {
     use super::{default_port_for, parse_protocol, WledProtocol};
+    use crate::test_wait::{Gate, FAR_OFF};
 
     #[test]
     fn parse_protocol_ddp_is_default() {
@@ -1198,10 +1199,10 @@ mod tests {
     // ── switching a device off ─────────────────────────────────────────
 
     /// A WLED stand-in on 127.0.0.1 that answers one request with `reply`
-    /// after `delay` and hands back the request it read.
+    /// once `answers` opens and hands back the request it read.
     fn device_once(
         reply: &'static str,
-        delay: std::time::Duration,
+        answers: Gate,
     ) -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1209,7 +1210,6 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(500)));
             let mut request = Vec::new();
             let mut buf = [0u8; 1024];
             while let Ok(n) = stream.read(&mut buf) {
@@ -1223,7 +1223,7 @@ mod tests {
                 }
             }
             let _ = tx.send(String::from_utf8_lossy(&request).into_owned());
-            std::thread::sleep(delay);
+            answers.pass();
             let _ = stream.write_all(reply.as_bytes());
         });
         (url, rx)
@@ -1236,21 +1236,22 @@ mod tests {
         )
     }
 
+    fn opened() -> Gate {
+        let gate = Gate::default();
+        gate.open();
+        gate
+    }
+
     fn leak(reply: String) -> &'static str {
         Box::leak(reply.into_boxed_str())
     }
 
     #[test]
     fn a_switch_off_posts_on_false_to_the_state_endpoint() {
-        let (url, request) = device_once(
-            leak(json_reply("200 OK", r#"{"success":true}"#)),
-            std::time::Duration::ZERO,
-        );
+        let (url, request) =
+            device_once(leak(json_reply("200 OK", r#"{"success":true}"#)), opened());
 
-        assert_eq!(
-            super::post_power_off(&url, super::WLED_POWER_OFF_TIMEOUT),
-            Ok(())
-        );
+        assert_eq!(super::post_power_off(&url, FAR_OFF), Ok(()));
         let request = request.recv().unwrap();
         assert!(request.starts_with("POST /json/state "), "{request}");
         let body = request.split("\r\n\r\n").nth(1).unwrap_or_default();
@@ -1267,8 +1268,8 @@ mod tests {
             json_reply("500 Internal Server Error", r#"{"success":true}"#),
             "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/json/state\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
         ] {
-            let (url, _request) = device_once(leak(reply.clone()), std::time::Duration::ZERO);
-            let error = super::post_power_off(&url, super::WLED_POWER_OFF_TIMEOUT).unwrap_err();
+            let (url, _request) = device_once(leak(reply.clone()), opened());
+            let error = super::post_power_off(&url, FAR_OFF).unwrap_err();
             assert!(
                 matches!(error, super::WledPowerOffError::Refused(_)),
                 "{reply}: {error:?}"
@@ -1280,16 +1281,16 @@ mod tests {
     /// the Off it runs beside.
     #[test]
     fn a_silent_device_ends_the_switch_off_at_its_timeout() {
+        let silent = Gate::default();
         let (url, _request) = device_once(
             leak(json_reply("200 OK", r#"{"success":true}"#)),
-            std::time::Duration::from_secs(3),
+            silent.clone(),
         );
-        let started = std::time::Instant::now();
 
-        let error = super::post_power_off(&url, std::time::Duration::from_millis(300)).unwrap_err();
+        let error = super::post_power_off(&url, std::time::Duration::from_millis(50)).unwrap_err();
 
         assert_eq!(error, super::WledPowerOffError::Timeout);
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        silent.open();
     }
 
     #[test]
@@ -1363,6 +1364,7 @@ mod disconnect_tests {
                     ..LightingModeConfig::default()
                 }),
                 targets: Some(vec!["usb".to_string()]),
+                lights: None,
                 origin: LightingOrigin::User,
                 scene: None,
             },
@@ -1445,6 +1447,7 @@ mod disconnect_tests {
 #[cfg(test)]
 mod probe_tests {
     use super::{probe_answers, wled_probe_verdict};
+    use crate::test_wait::FAR_OFF;
     use std::io::{Read, Write};
     use std::time::Duration;
 
@@ -1472,19 +1475,19 @@ mod probe_tests {
         let busy = answering(
             "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         );
-        assert!(probe_answers(&busy, Duration::from_secs(2)));
+        assert!(probe_answers(&busy, FAR_OFF));
 
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/json/info", closed.local_addr().unwrap());
         drop(closed);
-        assert!(!probe_answers(&url, Duration::from_secs(2)));
+        assert!(!probe_answers(&url, FAR_OFF));
     }
 
     #[test]
     fn a_device_that_accepts_but_never_answers_is_a_miss() {
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/json/info", silent.local_addr().unwrap());
-        assert!(!probe_answers(&url, Duration::from_millis(300)));
+        assert!(!probe_answers(&url, Duration::from_millis(50)));
         drop(silent);
     }
 

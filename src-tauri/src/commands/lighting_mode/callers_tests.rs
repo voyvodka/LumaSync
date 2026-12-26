@@ -3,7 +3,6 @@
 //! and the coded refusals for a request or a config nothing should run.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tauri::async_runtime::block_on;
@@ -34,6 +33,7 @@ use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
 use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
+use crate::test_wait::wait_until;
 use tauri::Manager;
 
 fn kind_only(kind: LightingModeKind) -> LightingModeConfig {
@@ -51,6 +51,7 @@ fn request(
     ApplyOutputsRequest {
         mode,
         targets: targets.map(|names| names.iter().map(|n| n.to_string()).collect()),
+        lights: None,
         origin,
         scene: None,
     }
@@ -104,14 +105,6 @@ fn mode_applies(rig: &Rig) -> usize {
         .iter()
         .filter(|e| e.starts_with("mode:"))
         .count()
-}
-
-fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -432,10 +425,12 @@ fn a_save_the_mode_does_not_read_refreshes_nothing() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, ambilight(), &["usb"]);
 
+    let asked_for = rig.state().outputs.refreshes_asked_for();
     note_settings_saved(&rig.handle(), ["lastSection", "ledPreviewPopupCenterX"]);
+    assert_eq!(rig.state().outputs.refreshes_asked_for(), asked_for);
 
-    std::thread::sleep(SETTINGS_REFRESH_DEBOUNCE * 2);
-    assert_eq!(mode_applies(&rig), 0, "{:?}", rig.log.events());
+    note_settings_saved(&rig.handle(), ["roomMap"]);
+    assert_eq!(rig.state().outputs.refreshes_asked_for(), asked_for + 1);
 }
 
 /// LED Setup's save used to reach only a test pattern: the running mode kept
@@ -1129,6 +1124,14 @@ fn running_on_pushed_capture() -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
 
 fn running_on_pushed_capture_to(targets: &[&str]) -> (Rig, Arc<Mutex<Vec<Arc<LatestFrame>>>>) {
     let rig = Rig::new(RigSetup::default());
+    let opened = pushes_its_captures(&rig);
+    running(&rig, ambilight(), targets);
+    assert_eq!(opened.lock().unwrap().len(), 1);
+    (rig, opened)
+}
+
+/// Every capture opened from here on, for `fail_last`.
+pub(super) fn pushes_its_captures(rig: &Rig) -> Arc<Mutex<Vec<Arc<LatestFrame>>>> {
     let opened: Arc<Mutex<Vec<Arc<LatestFrame>>>> = Arc::default();
     let slots = Arc::clone(&opened);
     rig.capture_from(move || {
@@ -1136,16 +1139,14 @@ fn running_on_pushed_capture_to(targets: &[&str]) -> (Rig, Arc<Mutex<Vec<Arc<Lat
         slots.lock().unwrap().push(Arc::clone(&source.slot));
         Box::new(source)
     });
-    running(&rig, ambilight(), targets);
-    assert_eq!(opened.lock().unwrap().len(), 1);
-    (rig, opened)
+    opened
 }
 
 fn again(origin: LightingOrigin) -> ApplyOutputsRequest {
     request(origin, Some(kind_only(LightingModeKind::Ambilight)), None)
 }
 
-fn fail_last(opened: &Mutex<Vec<Arc<LatestFrame>>>) {
+pub(super) fn fail_last(opened: &Mutex<Vec<Arc<LatestFrame>>>) {
     let opened = opened.lock().unwrap();
     opened
         .last()
@@ -1323,7 +1324,7 @@ fn choose_display(rig: &Rig, id: Option<&str>) {
 fn the_trays_running_mode_restarts_a_dead_capture_and_is_otherwise_no_choice() {
     let (rig, opened) = running_on_pushed_capture();
     rerun_tray_lighting(&rig.handle(), LightingModeKind::Ambilight);
-    std::thread::sleep(Duration::from_millis(100));
+    rig.wait_for_rest();
     assert!(rig.state().snapshot.read().last_outcome.unwrap().origin == LightingOrigin::User);
 
     fail_last(&opened);
@@ -1382,7 +1383,7 @@ fn running_a_worker_that_panicked(targets: &[&str], scene: Option<ScenePlay>) ->
     rig
 }
 
-fn breaks_after_the_first_frame(rig: &Rig) {
+pub(super) fn breaks_after_the_first_frame(rig: &Rig) {
     rig.capture_from(|| {
         Box::new(ServesOnce::new(
             CapturedFrame::new(2, 2, vec![[10, 20, 30]; 4]),
@@ -1391,7 +1392,7 @@ fn breaks_after_the_first_frame(rig: &Rig) {
     });
 }
 
-fn has_a_still_screen(rig: &Rig) {
+pub(super) fn has_a_still_screen(rig: &Rig) {
     rig.capture_from(|| {
         Box::new(PushSource::holding(CapturedFrame::new(
             2,
@@ -1415,7 +1416,7 @@ fn choosing_the_running_mode_again_restarts_a_worker_that_panicked() {
 #[test]
 fn a_light_whose_worker_panicked_says_so_and_a_try_brings_it_back() {
     for (targets, id) in [(["usb"], "strip-1"), (["hue"], "hue")] {
-        let scene = ScenePlay { level: Some(0.25) };
+        let scene = ScenePlay::at(Some(0.25));
         let rig = running_a_worker_that_panicked(&targets, Some(scene));
         let levels = || {
             let snapshot = rig.state().snapshot.read();
@@ -1556,7 +1557,7 @@ fn a_connect_that_adds_nothing_leaves_the_run_alone() {
     );
     output_connected(&rig.handle(), &stray, ConnectedBy::User);
 
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(mode_applies(&rig), 0, "{:?}", rig.log.events());
 }
 
@@ -1607,7 +1608,7 @@ fn a_second_strip_that_binds_during_a_scene_joins_once_the_scene_ends() {
 
     let second = plug_in_second(&rig);
     output_connected(&rig.handle(), &second, ConnectedBy::User);
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(driven_lengths(&rig), vec![59], "the scene keeps its strip");
     assert!(rig.state().scene_active());
 
@@ -1631,7 +1632,7 @@ fn a_second_strip_that_binds_during_a_test_pattern_joins_once_it_stops() {
 
     let second = plug_in_second(&rig);
     output_connected(&rig.handle(), &second, ConnectedBy::User);
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(driven_lengths(&rig), vec![59], "the test keeps its strip");
 
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
@@ -1794,7 +1795,11 @@ fn fast_adalight(port: &str, baud: u32) -> serde_json::Value {
 #[test]
 fn a_strip_with_a_speed_plugged_in_beside_a_mode_on_hue_alone_restarts_nothing() {
     let (rig, opened) = running_on_pushed_capture_to(&["hue"]);
-    rig.seed(json!({ "ledStrips": fast_adalight("COM9", 500_000) }));
+    // Switched on, and out of this session.
+    rig.seed(json!({
+        "ledStrips": fast_adalight("COM9", 500_000),
+        "lastOutputTargets": ["usb", "hue"],
+    }));
     // The strip's profile and layout reach the mode whether or not it is there.
     block_on(refresh_running_with(&rig.handle())).expect("refreshes");
     let before = opened.lock().unwrap().len();

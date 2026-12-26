@@ -4,13 +4,14 @@ use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
 use tauri::Manager;
 
-use super::run_tests::{choose, says, strip, two_strips, wait_until, Ports, SECOND};
+use super::run_tests::{choose, says, strip, two_strips, Ports, SECOND};
 use super::tests::wled_at;
 use crate::commands::lighting_mode::outputs::{output_connected, ConnectedBy};
 use crate::commands::lighting_mode::{
     start_led_test_pattern, stop_led_test_pattern, LightingModeKind, Rig, TEST_PORT,
 };
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
+use crate::test_wait::wait_until;
 
 const GREEN: [u8; 3] = [0, 255, 0];
 
@@ -111,14 +112,21 @@ fn a_named_strip_never_borrows_another_strips_setup() {
     assert!(ports.shown(TEST_PORT).is_empty());
 }
 
+/// A test that names it alone runs on the screen, as with nothing connected.
 #[test]
-fn a_strip_that_is_switched_off_is_lit_beside_another_it_is_named_with() {
+fn a_strip_that_is_switched_off_is_not_lit_by_a_test_that_names_it() {
     let (rig, ports) = two_strips();
     let mut off = strip("shelf", SECOND);
     off["enabled"] = json!(false);
     rig.seed(json!({ "ledStrips": [strip("desk", TEST_PORT), off] }));
     test(&rig, json!({ "lights": ["desk", "shelf"] }));
-    assert!(green(&ports, TEST_PORT) && green(&ports, SECOND));
+    assert!(green(&ports, TEST_PORT));
+    stop(&rig);
+    assert_eq!(
+        test(&rig, json!({ "lights": ["shelf"] })),
+        "LED_TEST_PATTERN_PREVIEW_ONLY"
+    );
+    assert!(!ports.lit(TEST_PORT) && ports.taken(SECOND).is_empty());
 }
 
 #[test]
@@ -179,7 +187,7 @@ fn a_strip_that_connects_does_not_end_a_test_of_another() {
     test(&rig, json!({ "lights": ["shelf"] }));
     let desk = UsbOutputPlan::Serial(TEST_PORT.to_string());
     output_connected(&rig.handle(), &desk, ConnectedBy::User);
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    rig.wait_for_rest();
     assert!(rig.state().test_pattern_active());
     assert!(green(&ports, SECOND) && !ports.lit(TEST_PORT));
 }

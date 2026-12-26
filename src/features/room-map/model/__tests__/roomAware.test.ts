@@ -6,18 +6,16 @@ const tv = { x: 1, y: 0, width: 1.2, height: 0.1 };
 
 describe("isRoomAwareActive", () => {
   it("is on with a TV anchor and a Hue output", () => {
-    expect(isRoomAwareActive(tv, ["hue"])).toBe(true);
-    expect(isRoomAwareActive(tv, ["usb", "hue"])).toBe(true);
+    expect(isRoomAwareActive(tv, true)).toBe(true);
   });
 
   it("is off without a TV anchor", () => {
-    expect(isRoomAwareActive(undefined, ["hue"])).toBe(false);
-    expect(isRoomAwareActive(null, ["hue"])).toBe(false);
+    expect(isRoomAwareActive(undefined, true)).toBe(false);
+    expect(isRoomAwareActive(null, true)).toBe(false);
   });
 
   it("is off when Hue is not an output", () => {
-    expect(isRoomAwareActive(tv, ["usb"])).toBe(false);
-    expect(isRoomAwareActive(tv, [])).toBe(false);
+    expect(isRoomAwareActive(tv, false)).toBe(false);
   });
 });
 
@@ -25,30 +23,30 @@ describe("roomAwareStatus", () => {
   const usable = { configured: true, reachable: true, verdict: "reachable" } as const;
 
   it("is active only while Hue is usable", () => {
-    expect(roomAwareStatus(tv, ["hue"], usable)).toEqual({ state: "active" });
+    expect(roomAwareStatus(tv, true, usable)).toEqual({ state: "active" });
   });
 
   it("is paused, with the Hue row's reason, when the paired bridge cannot stream", () => {
     expect(
-      roomAwareStatus(tv, ["hue"], { configured: true, reachable: false, verdict: "credentialRejected" }),
+      roomAwareStatus(tv, true, { configured: true, reachable: false, verdict: "credentialRejected" }),
     ).toEqual({ state: "paused", reason: "keyRejected" });
     expect(
-      roomAwareStatus(tv, ["hue"], { configured: true, reachable: false, verdict: "unreachable" }),
+      roomAwareStatus(tv, true, { configured: true, reachable: false, verdict: "unreachable" }),
     ).toEqual({ state: "paused", reason: "unreachable" });
     expect(
-      roomAwareStatus(tv, ["hue"], { configured: true, reachable: false, verdict: null }),
+      roomAwareStatus(tv, true, { configured: true, reachable: false, verdict: null }),
     ).toEqual({ state: "paused", reason: "checking" });
   });
 
   it("is hidden when no bridge is paired", () => {
     expect(
-      roomAwareStatus(tv, ["hue"], { configured: false, reachable: false, verdict: null }),
+      roomAwareStatus(tv, true, { configured: false, reachable: false, verdict: null }),
     ).toBeNull();
   });
 
   it("is hidden without the TV + Hue-output gate, however usable Hue is", () => {
-    expect(roomAwareStatus(null, ["hue"], usable)).toBeNull();
-    expect(roomAwareStatus(tv, ["usb"], usable)).toBeNull();
+    expect(roomAwareStatus(null, true, usable)).toBeNull();
+    expect(roomAwareStatus(tv, false, usable)).toBeNull();
   });
 });
 

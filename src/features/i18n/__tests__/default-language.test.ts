@@ -1,7 +1,7 @@
 /**
  * default-language.test.ts
  *
- * A first launch follows the system when it is Turkish or English; after that only the user moves it.
+ * A first launch follows the system when it speaks one of our languages; after that only the user moves it.
  *
  * Tests mock the shell store so they need no Tauri runtime.
  */
@@ -41,6 +41,8 @@ describe("resolveInitialLanguage()", () => {
     ["tr-TR", "tr"],
     ["tr", "tr"],
     ["en-GB", "en"],
+    ["de-AT", "de"],
+    ["fr-CA", "fr"],
   ])("starts a first launch on a %s system in %s, and keeps it", async (tag, expected) => {
     system(tag);
     vi.mocked(shellStore.load).mockResolvedValue({ ...DEFAULT_SHELL_STATE });
@@ -55,7 +57,7 @@ describe("resolveInitialLanguage()", () => {
   });
 
   // A saved "en" says English was the system's or the user's: a language added later is offered only without it.
-  it.each(["de-DE", "fr", ""])("starts a first launch on a system in no language of ours (%j) in English, and names none", async (tag) => {
+  it.each(["es-ES", "nl", ""])("starts a first launch on a system in no language of ours (%j) in English, and names none", async (tag) => {
     system(tag);
     vi.mocked(shellStore.load).mockResolvedValue({ ...DEFAULT_SHELL_STATE });
     vi.mocked(shellStore.isFirstLaunch).mockResolvedValue(true);

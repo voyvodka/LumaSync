@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_COLOR_CORRECTION, type DrivenOutputRef, type LocalOutputsSnapshot } from "@/shared/contracts/device";
 import { HUE_RUNTIME_TRIGGER_SOURCE } from "@/shared/contracts/hue";
 import type {
-  LightingOutputsStatusCode,
   LightingTuning,
   RetuneLightingResult,
 } from "@/shared/contracts/lightingRuntime";
@@ -15,15 +14,15 @@ import type { LightRow } from "@/shared/contracts/lights";
 import type { ShellState } from "@/shared/contracts/shell";
 import { hueRow, lightsNow, stripRow } from "@/test/lights";
 import { shellStore } from "@/features/persistence/shellStore";
-import { DevicesPage } from "../DevicesPage";
+import { DevicesPage, type DevicesPageProps } from "../DevicesPage";
 import type * as wledApiModule from "@/features/device/wledApi";
 
 const stopHueMock = vi.fn();
-const stopHueOutputMock = vi.fn(async () => {});
-const restartHueOutputMock = vi.fn<() => Promise<LightingOutputsStatusCode | null>>(async () => "OUTPUTS_APPLIED");
-const hueProps = {
-  onStopHueOutput: stopHueOutputMock,
-  onRestartHueOutput: restartHueOutputMock,
+const switchHueOffMock = vi.fn(async () => {});
+const switchLightMock = vi.fn<DevicesPageProps["onSwitchLight"]>(async () => {});
+const switches = {
+  onStopHue: switchHueOffMock,
+  onSwitchLight: switchLightMock,
 };
 const useHueOnboardingMock = vi.fn();
 // Mutable so individual tests can override port list without re-declaring the mock.
@@ -96,8 +95,11 @@ vi.mock("@/features/hue/useHueOnboarding", () => ({
   useHueOnboarding: () => useHueOnboardingMock(),
 }));
 
-const updateLight = vi.hoisted(() => vi.fn<typeof lightsApi.updateLight>());
-vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}), updateLight }));
+const { updateLight, retryLight } = vi.hoisted(() => ({
+  updateLight: vi.fn<typeof lightsApi.updateLight>(),
+  retryLight: vi.fn<typeof lightsApi.retryLight>(),
+}));
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}), updateLight, retryLight }));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
 // The flash's own timing and IPC are covered in stripFlash.test.ts; here it only has to light.
@@ -218,7 +220,7 @@ function createHueHookState(overrides: Record<string, unknown> = {}) {
 async function renderHueTab(state: ReturnType<typeof createHueHookState>) {
   const user = userEvent.setup();
   useHueOnboardingMock.mockReturnValue(state);
-  render(<DevicesPage {...hueProps} />);
+  render(<DevicesPage {...switches} />);
   await user.click(await screen.findByTestId("device-entry-hue"));
 }
 
@@ -395,7 +397,12 @@ describe("DevicesPage — Hue page states", () => {
 describe("DevicesPage hue runtime controls", () => {
   beforeEach(() => {
     stopHueMock.mockReset();
-    stopHueOutputMock.mockClear();
+    switchHueOffMock.mockClear();
+    switchLightMock.mockClear();
+    retryLight.mockReset().mockImplementation(async () => ({
+      status: { code: "LIGHT_RETRYING", message: "", details: null },
+      snapshot: lightsNow(hueRow("connecting")),
+    }));
     useDeviceConnectionMock.mockReturnValue(defaultDeviceConnectionState());
     useHueOnboardingMock.mockReturnValue(createHueHookState());
   });
@@ -414,9 +421,9 @@ describe("DevicesPage hue runtime controls", () => {
     expect(screen.queryByRole("button", { name: "hue:page.startAgain" })).toBeNull();
   });
 
-  // Through the mode orchestrator, never `stopHue` itself: a running mode that
+  // Through its switch, never `stopHue` itself: a running mode that
   // names Hue has to let go of it before the stream stops.
-  it("routes stop action to the orchestrator's Hue stop when stream is reconnecting", async () => {
+  it("switches Hue off for Stop retrying", async () => {
     const user = userEvent.setup();
     await renderHueTab(createHueHookState({
       runtimeStatus: {
@@ -432,13 +439,13 @@ describe("DevicesPage hue runtime controls", () => {
     });
     await user.click(screen.getByRole("button", { name: "hue:page.stopRetrying" }));
 
-    expect(stopHueOutputMock).toHaveBeenCalledWith(HUE_RUNTIME_TRIGGER_SOURCE.DEVICE_SURFACE);
+    expect(switchHueOffMock).toHaveBeenCalledOnce();
     expect(stopHueMock).not.toHaveBeenCalled();
   });
 
-  it("routes reconnect, behind …, to a restart while streaming", async () => {
+  it("tries Hue again for Reconnect, behind …, while it streams", async () => {
     const user = userEvent.setup();
-    restartHueOutputMock.mockClear();
+    retryLight.mockClear();
     await renderHueTab(createHueHookState({
       runtimeStatus: {
         state: "Running",
@@ -451,14 +458,12 @@ describe("DevicesPage hue runtime controls", () => {
     await user.click(await screen.findByRole("button", { name: "hue:page.more" }));
     await user.click(screen.getByRole("button", { name: "hue:page.reconnectNow" }));
 
-    // A start is a no-op on a running stream; only a restart reconnects it.
-    expect(restartHueOutputMock).toHaveBeenCalledOnce();
+    expect(retryLight).toHaveBeenCalledExactlyOnceWith("hue");
   });
 
-  // Through the transaction, so the running mode takes the new stream up.
-  it("routes reconnect to the orchestrator's Hue restart while reconnecting", async () => {
+  it("tries Hue again for Reconnect while it reconnects", async () => {
     const user = userEvent.setup();
-    restartHueOutputMock.mockClear();
+    retryLight.mockClear();
 
     await renderHueTab(createHueHookState({
       runtimeStatus: {
@@ -474,7 +479,26 @@ describe("DevicesPage hue runtime controls", () => {
     });
     await user.click(screen.getByRole("button", { name: "hue:page.reconnectNow" }));
 
-    expect(restartHueOutputMock).toHaveBeenCalledOnce();
+    expect(retryLight).toHaveBeenCalledExactlyOnceWith("hue");
+  });
+
+  // `retry_light` has nothing to try there, and the button would have done nothing.
+  it("switches a Hue that is off on for Start again", async () => {
+    const user = userEvent.setup();
+    listed(hueRow("off"));
+    await renderHueTab(createHueHookState({
+      runtimeStatus: {
+        state: "Failed",
+        code: "TRANSIENT_RETRY_EXHAUSTED",
+        message: "",
+        triggerSource: HUE_RUNTIME_TRIGGER_SOURCE.SYSTEM,
+      },
+    }));
+
+    await user.click(await screen.findByRole("button", { name: "hue:page.startAgain" }));
+
+    expect(switchLightMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "hue" }), true);
+    expect(retryLight).not.toHaveBeenCalled();
   });
 });
 
@@ -578,7 +602,7 @@ describe("DevicesPage — a Hue channel save that fails", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const user = userEvent.setup();
-    render(<DevicesPage {...hueProps} />);
+    render(<DevicesPage {...switches} />);
     await user.click(await screen.findByText("stub:moveChannel"));
 
     await waitFor(() => {
@@ -613,7 +637,7 @@ describe("DevicesPage — a Hue channel save beside another room-map writer", ()
 
     try {
       const user = userEvent.setup();
-      render(<DevicesPage {...hueProps} />);
+      render(<DevicesPage {...switches} />);
       await user.click(await screen.findByText("stub:moveChannel"));
 
       await waitFor(() => expect(written).toHaveLength(1));
@@ -698,7 +722,7 @@ describe("DevicesPage — what Off does to the Hue lights", () => {
 // The page reads the room map from the store on mount; settling it inside act keeps those updates
 // from landing after the assertion.
 async function renderSettled(props: Partial<React.ComponentProps<typeof DevicesPage>> = {}) {
-  const view = render(<DevicesPage {...hueProps} {...props} />);
+  const view = render(<DevicesPage {...switches} {...props} />);
   await act(async () => {});
   return view;
 }
@@ -800,7 +824,7 @@ describe("DevicesPage — the rail lists the devices", () => {
     });
     expect(screen.getByRole("navigation", { name: "device:page.rail.label", hidden: true })).not.toBeVisible();
 
-    view.rerender(<DevicesPage {...hueProps} ledSetup={null} renderLedSetup={renderLedSetup} />);
+    view.rerender(<DevicesPage {...switches} ledSetup={null} renderLedSetup={renderLedSetup} />);
     expect(screen.queryByTestId("led-setup-editor")).toBeNull();
     expect(screen.getAllByTestId("device-entry-strip")[1]).toHaveAttribute("aria-current", "page");
   });
@@ -883,7 +907,7 @@ describe("DevicesPage — the rail lists the devices", () => {
     useHueOnboardingMock.mockReturnValue(
       createHueHookState({ bridges, selectedBridgeId: office.id, selectedBridge: office, credentials: { username: "u", clientKey: "k" } }),
     );
-    view.rerender(<DevicesPage {...hueProps} />);
+    view.rerender(<DevicesPage {...switches} />);
 
     // One found bridge still: the one it replaced. The paired one closes out of the found group
     // (hidden from assistive tech while it goes), then leaves.
@@ -1034,7 +1058,7 @@ describe("DevicesPage — a failed store read is logged", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(shellStore.load).mockRejectedValue(new Error("store unreadable"));
     try {
-      render(<DevicesPage {...hueProps} />);
+      render(<DevicesPage {...switches} />);
       await waitFor(() => {
         expect(errorSpy).toHaveBeenCalledWith(
           "[LumaSync] Devices: loading room-map placements failed:",

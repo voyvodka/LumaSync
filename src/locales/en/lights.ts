@@ -17,6 +17,7 @@ export default {
   stage: {
     dormant: "The lights are off",
     noLights: "No lights connected yet",
+    noneOn: "No light is switched on",
     addLight: "Add a light",
     noArea: "Hue is paired but has no area",
     createArea: "Create area",
@@ -26,6 +27,7 @@ export default {
     openLight: "Open its page",
     noLeds: "The strip's LEDs are not set up",
     setUpLeds: "Set up LEDs",
+    forApp: "This light, and any change to its look, is only for the open app",
   },
   bar: {
     title: "Lights",
@@ -245,6 +247,7 @@ export default {
     needsUpdate: "Needs an update",
     stopped: "Stopped",
     streamStopped: "Stream stopped",
+    notSetUp: "Not set up",
   },
   // Why it is that, on the light's own page.
   why: {
@@ -259,8 +262,8 @@ export default {
     fault: "LumaSync could not drive it. Try again.",
   },
   dock: {
-    outputs: "Outputs",
-    addAria: "Add output",
+    title: "Lights",
+    count: "{{on}} of {{total}} on",
     rows: {
       usbType: "USB",
       sub: "{{what}} · <b>{{word}}</b>",

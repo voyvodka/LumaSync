@@ -200,9 +200,13 @@ const checkedPairs = nullabilityPairs.filter(
 // 94 → 95: `PreviewLights`.
 // 95 → 99: `LightRow`, `LightHardware`, `LightsSnapshot`, `LightCommandResult`.
 // 99 → 103: `CloseToTray`, `TrayTexts`, `KeptTrayMenu`, `TrayScene`.
-// 103 → 110: `HueAreaPoint`, `HueAreaLight`, `HueAreaChannelPlace`, `HueAreaState`, `HueAreaReadResult`,
+// 103 → 105: `OpenApp`, `OpenAppList`.
+// 105 → 107: `AppLightsSnapshot`, `RefusedAppLight`.
+// 107 → 114: `HueAreaPoint`, `HueAreaLight`, `HueAreaChannelPlace`, `HueAreaState`, `HueAreaReadResult`,
 // `HueAreaUndo`, `HueAreaChangeResult`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 110;
+// 114 → 115: `BesideNews`.
+// 115 → 119: `RoomLightsLayout`, `RoomLightsStrip`, `RoomLightsSubscribeResult`, `RoomLightsUnsubscribeResult`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 119;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

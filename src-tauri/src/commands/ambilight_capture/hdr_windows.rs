@@ -166,9 +166,10 @@ impl Answer for SystemAnswer {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use super::*;
+    use crate::test_wait::FAR_OFF;
 
     #[derive(Clone, Copy)]
     struct Display {
@@ -268,7 +269,7 @@ mod tests {
             if watch.asking.is_none() {
                 return found;
             }
-            assert!(since.elapsed() < Duration::from_secs(20), "never answered");
+            assert!(since.elapsed() < FAR_OFF, "never answered");
             thread::yield_now();
         }
     }
@@ -366,7 +367,7 @@ mod tests {
         drop(go_on);
         let since = Instant::now();
         while watch.look() != Some(Change::Mode) {
-            assert!(since.elapsed() < Duration::from_secs(20), "never answered");
+            assert!(since.elapsed() < FAR_OFF, "never answered");
             thread::yield_now();
         }
     }

@@ -230,14 +230,14 @@ describe("SettingsLayout render boundaries", () => {
     const before = renders.system;
 
     act(() => {
-      shell.setLighting({ outputTargets: ["hue"] });
+      shell.setLighting({ lightingMode: { kind: "solid" } });
     });
     // Reachable but not streaming: nothing the panel draws (it shows only an active session).
     shell.setHue({ configured: true, reachable: true });
 
     expect(renders.system).toBe(before);
     const text = diagnostics.read?.() ?? "";
-    expect(text).toContain("outputs: hue");
+    expect(text).toContain("Mode: solid · lights: usb lit, hue lit");
     expect(text).toContain("Hue: reachable, idle");
   });
 

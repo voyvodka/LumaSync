@@ -7,7 +7,6 @@ import {
   type ApplyOutputsResult,
   type LightingRuntimeSnapshot,
   type LightingTuning,
-  type ReleaseHueTrigger,
   type RetuneLightingResult,
 } from "@/shared/contracts/lightingRuntime";
 import { parseCommandError } from "@/shared/contracts/status";
@@ -84,31 +83,6 @@ export async function retuneLighting(
     });
   } catch (error) {
     throw mapModeApiError(LIGHTING_RUNTIME_COMMANDS.RETUNE_LIGHTING, error);
-  }
-}
-
-/** Take Hue out of the running mode and stop its stream, attributed to `triggerSource`. */
-export async function releaseHueOutput(
-  triggerSource: ReleaseHueTrigger,
-  invoker: CommandInvoker = invokeCommand,
-): Promise<ApplyOutputsResult> {
-  try {
-    return await invoker(LIGHTING_RUNTIME_COMMANDS.RELEASE_HUE_OUTPUT, {
-      triggerSource,
-    });
-  } catch (error) {
-    throw mapModeApiError(LIGHTING_RUNTIME_COMMANDS.RELEASE_HUE_OUTPUT, error);
-  }
-}
-
-/** A fresh Hue stream, with Hue in the running mode; saved among the outputs. */
-export async function restartHueOutput(
-  invoker: CommandInvoker = invokeCommand,
-): Promise<ApplyOutputsResult> {
-  try {
-    return await invoker(LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT);
-  } catch (error) {
-    throw mapModeApiError(LIGHTING_RUNTIME_COMMANDS.RESTART_HUE_OUTPUT, error);
   }
 }
 

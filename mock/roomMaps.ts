@@ -24,7 +24,7 @@ import {
   type TvAnchorPlacement,
 } from "../src/shared/contracts/roomMap";
 
-export const ROOM_MAP_PRESET_IDS = ["none", "simple", "zoned", "legacy-gapped", "tv-anchored", "studio", "dressed"] as const;
+export const ROOM_MAP_PRESET_IDS = ["none", "simple", "zoned", "legacy-gapped", "tv-anchored", "studio", "dressed", "strips"] as const;
 
 export type RoomMapPresetId = (typeof ROOM_MAP_PRESET_IDS)[number];
 
@@ -293,6 +293,25 @@ function dressed(): RoomMapConfig {
   };
 }
 
+/** One strip behind the screen, one round the desk's edge and one along a wall, each on a port of the
+ *  scenario `room-strips`. */
+function strips(): RoomMapConfig {
+  const strip = { ledCount: 60, locked: false };
+  return {
+    dimensions: DIMENSIONS,
+    hueChannels: [],
+    usbStrips: [
+      { ...strip, stripId: "tv-strip", startX: 1.9, startY: 0.05, endX: 3.3, endY: 0.05, portName: "COM10" },
+      { ...strip, stripId: "desk-strip", startX: 0.02, startY: 1.6, endX: 0.02, endY: 3.3, mountHeightMeters: 1.5, portName: "COM11" },
+      { ...strip, stripId: "shelf-strip", startX: 1.4, startY: 3.2, endX: 3.8, endY: 3.2, mountHeightMeters: 0.05, portName: "COM12" },
+    ],
+    furniture: FURNITURE,
+    tvAnchor: { ...TV_ANCHOR_MOUNTED, backlightStripId: "tv-strip" },
+    zones: [],
+    imageLayers: [],
+  };
+}
+
 export const ROOM_MAP_PRESETS: Record<RoomMapPresetId, RoomMapPreset> = {
   none: {
     id: "none",
@@ -335,5 +354,11 @@ export const ROOM_MAP_PRESETS: Record<RoomMapPresetId, RoomMapPreset> = {
     label: "Curtains, picture, computer",
     summary: "The tv-anchored room with curtained windows, a picture, a computer, a speaker and a framed TV: the 3D room's lazy models.",
     build: dressed,
+  },
+  strips: {
+    id: "strips",
+    label: "Three strips",
+    summary: "One behind the screen, one on a wall and one on the floor, each on a port of its own.",
+    build: strips,
   },
 };

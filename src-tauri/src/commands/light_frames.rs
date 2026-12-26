@@ -1,0 +1,111 @@
+//! The frames the app draws the lights by: a page asks for them with a `Channel` and gets raw bytes.
+//! One encoding and one way to send them, for the twin of the preview (`preview::feed`) and for the
+//! room (`room_feed`), each with a layout of its own that says whose colours they are.
+//!
+//! A 16-byte little-endian header — seq, layout revision, LED count, lamp count, each a u32 — then
+//! packed RGB for every LED and every Hue lamp. Mirrors `TWIN_FRAME` in
+//! `src/shared/contracts/preview.ts`.
+
+use tauri::ipc::{Channel, InvokeResponseBody};
+
+use super::led_output::{scale_brightness, EncoderPlan};
+use super::lighting_mode::{LightingModeConfig, LightingModeKind};
+
+const HEADER_BYTES: usize = 16;
+
+/// A light an output makes, 0 to 1, as a page draws it. What a strip or a lamp
+/// is given is linear in the light it makes, while a screen's light is its value
+/// to the 2.2: drawing the wire value would show every colour darker and more
+/// saturated than the wall. The 2.2 is the screen's, not the strip's — the
+/// user's LED gamma is in the light already. Encoded from the float: rounding to
+/// a byte first leaves the dark end a handful of steps, stretched into bands.
+pub fn twin_colour_linear(linear: [f32; 3]) -> [u8; 3] {
+    linear.map(|v| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8)
+}
+
+/// The frame a mode with no worker shows: Solid's colour on every LED, black
+/// for Off and for a mode whose worker did not start.
+pub fn static_frame(mode: &LightingModeConfig) -> [u8; 3] {
+    match (&mode.kind, &mode.solid) {
+        (LightingModeKind::Solid, Some(solid)) => {
+            let plan = EncoderPlan::new(&mode.color_correction.clone().unwrap_or_default());
+            let light = plan.correct_precise([solid.r, solid.g, solid.b].map(f32::from));
+            twin_colour_linear(scale_brightness(light, solid.brightness))
+        }
+        _ => [0, 0, 0],
+    }
+}
+
+pub(super) fn encode_into(
+    bytes: &mut Vec<u8>,
+    seq: u32,
+    revision: u32,
+    leds: &[[u8; 3]],
+    lamps: &[[u8; 3]],
+) {
+    bytes.clear();
+    bytes.reserve(HEADER_BYTES + (leds.len() + lamps.len()) * 3);
+    for field in [seq, revision, leds.len() as u32, lamps.len() as u32] {
+        bytes.extend_from_slice(&field.to_le_bytes());
+    }
+    for rgb in leds.iter().chain(lamps) {
+        bytes.extend_from_slice(rgb);
+    }
+}
+
+/// What became of a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sent {
+    /// It repeats the last one.
+    Repeats,
+    /// With its number, counted from 1.
+    Frame(u32),
+    /// Nobody is at the other end any more.
+    Closed,
+}
+
+/// A page's channel and what it was last sent.
+pub struct FrameStream {
+    channel: Channel,
+    /// The last frame sent, header included but seq zeroed, for the
+    /// unchanged-frame check.
+    last: Vec<u8>,
+    /// Where the next frame is encoded before the check, so an unchanged frame
+    /// costs no allocation; it swaps with `last` when one is sent.
+    scratch: Vec<u8>,
+    seq: u32,
+}
+
+impl FrameStream {
+    pub fn new(channel: Channel) -> Self {
+        Self {
+            channel,
+            last: Vec::new(),
+            scratch: Vec::new(),
+            seq: 0,
+        }
+    }
+
+    /// Sends the frame unless it repeats the last one and is not `asked_for`.
+    pub fn send(
+        &mut self,
+        revision: u32,
+        asked_for: bool,
+        leds: &[[u8; 3]],
+        lamps: &[[u8; 3]],
+    ) -> Sent {
+        encode_into(&mut self.scratch, 0, revision, leds, lamps);
+        if !asked_for && self.scratch == self.last {
+            return Sent::Repeats;
+        }
+        std::mem::swap(&mut self.scratch, &mut self.last);
+        self.seq = self.seq.wrapping_add(1);
+        // The channel takes the body by value: the one allocation a sent frame costs.
+        let mut bytes = self.last.clone();
+        bytes[..4].copy_from_slice(&self.seq.to_le_bytes());
+        match self.channel.send(InvokeResponseBody::Raw(bytes)) {
+            Ok(()) => Sent::Frame(self.seq),
+            Err(_) => Sent::Closed,
+        }
+    }
+}

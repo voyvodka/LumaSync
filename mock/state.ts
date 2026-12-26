@@ -25,6 +25,7 @@ import type { LightRow } from "../src/shared/contracts/lights";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
+import type { MockApps } from "./apps";
 import type { ScenarioId } from "./scenarios";
 
 export interface MockSerialPort {
@@ -125,6 +126,8 @@ export interface MockWorld {
   serial: {
     ports: MockSerialPort[];
     connectedPort: string | null;
+    /** The ports of the other strips that were switched on beside it. */
+    beside?: string[];
     /** The last port that stopped being connected, or failed to connect, and the code its registry
      *  entry says: `PORT_NOT_FOUND` for an unplug, `DISCONNECTED` for a release. Rust keeps such an
      *  entry, and the app tells an unplug from a release by it. */
@@ -195,6 +198,8 @@ export interface MockWorld {
   lighting: { mode: LightingModeConfig };
   /** Light id → what the list says of it, whatever the world would make of it. */
   lightsSay?: Record<string, MockLightStanding>;
+  /** The apps open now and whose light is on. Absent, none is. */
+  apps?: MockApps;
   /** The lights a running test named; it lights these and no other. */
   testLights?: string[] | null;
   /**

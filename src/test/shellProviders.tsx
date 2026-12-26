@@ -36,15 +36,14 @@ import { hueLight, stripLight } from "./lights";
 
 export const DEFAULT_LIGHTING_STATE: LightingControlState = {
   lightingMode: { kind: "off" },
-  outputTargets: ["usb"],
   isModeTransitioning: false,
   modeLockReason: null,
   hueHeldOutReason: null,
+  forApp: false,
   endedTestRun: 0,
   calibration: undefined,
   localSink: null,
   bootstrapDone: true,
-  lightingRestored: true,
 };
 
 /** A paired, reachable bridge with nothing streaming. */
@@ -105,9 +104,8 @@ export function renderWithShellStores(
   });
   const lightingActions: LightingControlActions = {
     changeMode: vi.fn(),
-    changeOutputTargets: vi.fn(),
-    stopHueOutput: vi.fn(async () => {}),
-    restartHueOutput: vi.fn<LightingControlActions["restartHueOutput"]>(async () => "OUTPUTS_APPLIED"),
+    switchLight: vi.fn<LightingControlActions["switchLight"]>(async () => {}),
+    stopHue: vi.fn<LightingControlActions["stopHue"]>(async () => {}),
     ...options.lightingActions,
   };
   const navigationActions: NavigationActions = {

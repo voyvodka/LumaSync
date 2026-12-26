@@ -11,7 +11,9 @@ import { useState, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsLayout } from "./features/settings/SettingsLayout";
 import { SECTION_PANEL_ID, TitleBar } from "./features/shell/TitleBar";
-import { useTrayIntegration, type TrayOutput } from "./features/shell/useTrayIntegration";
+import { useTrayIntegration } from "./features/shell/useTrayIntegration";
+import { lightOnScreen, useTrayPlace } from "./features/shell/useTrayPlace";
+import { useBesideIcon } from "./features/shell/useBesideIcon";
 import { useTrayFailureNotification } from "./features/shell/useTrayFailureNotification";
 import { useShellBootstrap } from "./features/shell/useShellBootstrap";
 import { openScreenCaptureSettings } from "./features/mode/captureApi";
@@ -22,10 +24,11 @@ import { chooseCaptureDisplay } from "./features/calibration/calibrationApi";
 import { useRuntimeHealth } from "./features/telemetry/runtimeHealthSource";
 import type { RuntimeHealth } from "./shared/contracts/telemetry";
 import { useHueSolidColorNotice } from "./features/mode/state/useHueSolidColorNotice";
-import { useHueTargetAutoAdd } from "./features/mode/state/useHueTargetAutoAdd";
-import { useUsbTargetAutoAdd } from "./features/mode/state/useUsbTargetAutoAdd";
+import { useConnectedStripOn } from "./features/mode/state/useConnectedStripOn";
+import { useFinishedHueOn } from "./features/mode/state/useFinishedHueOn";
 import { useFollowPreviewSession, usePreviewOn } from "./features/preview/state/previewSessionStore";
 import { useHoldPreview } from "./features/preview/state/useHoldPreview";
+import { useHoldAppLights } from "./features/scenes/state/useHoldAppLights";
 import { usePreviewOpenNotice } from "./features/preview/state/usePreviewOpenNotice";
 import { ScreenSwitch } from "./features/preview/ui/ScreenSwitch";
 import { useLightingModeOrchestrator } from "./features/mode/state/useLightingModeOrchestrator";
@@ -40,11 +43,13 @@ import {
 import { LightsProvider, openLight } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
 import { isThere } from "./features/lights/model/lightState";
-import { primaryStripRow, stripRows } from "./features/lights/model/stripRows";
+import { isHueOn, isStripOnItsWay, noneIsOn, type Light } from "./features/lights/model/lights";
+import { portOf, primaryStripRow, stripRows } from "./features/lights/model/stripRows";
+import { useLightSwitches } from "./features/lights/state/useLightSwitches";
 import { useShellLights } from "./features/lights/state/useShellLights";
 import { sameRows, useLightRows } from "./features/lights/state/lightsStore";
 import { normalizeLedCalibrationConfig } from "./features/calibration/model/contracts";
-import type { LightRow } from "./shared/contracts/lights";
+import { HUE_LIGHT_ID, LIGHT_BRAND, LIGHT_STATE, type LightRow } from "./shared/contracts/lights";
 import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/notices/buildShellNotices";
 import { currentNoticeView, saidOnView } from "./features/shell/notices/noticeModel";
 import { useShellNoticeQueue } from "./features/shell/notices/useShellNoticeQueue";
@@ -74,7 +79,6 @@ import { useCapturePermissionRecheck } from "./features/mode/state/useCapturePer
 import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import { useHeldFlag, useLateFlag } from "@/shared/lib/useHeldFlag";
 import { CAPTURE_FAILURE_BUCKET } from "./shared/contracts/capture";
-import { HUE_RUNTIME_TRIGGER_SOURCE } from "./shared/contracts/hue";
 import { useLedSetupPrompt } from "./features/calibration/state/useLedSetupPrompt";
 import { useDeviceConnection } from "./features/device/useDeviceConnection";
 import { localSinkOf, sameDriven } from "./features/device/model/localOutputs";
@@ -89,7 +93,6 @@ import {
   LIGHTING_MODE_KIND,
   type LightingModeConfig,
   type LightingModeKind,
-  normalizeOutputTargets,
 } from "@/shared/contracts/mode";
 import { setPreference, usePreference } from "./features/persistence/preferences";
 import { useStableHueStartConfig } from "./features/hue/state/useStableHueStartConfig";
@@ -116,6 +119,7 @@ import {
 } from "./features/shell/navigationStore";
 import { prefersReducedMotion } from "./shared/lib/motion";
 import { isModalOpen, useModalOpen } from "./shared/lib/modalOpen";
+import { isWorkUnfinished } from "./shared/lib/unfinishedWork";
 import { shallowEqual, useStoreSelector } from "./shared/lib/store";
 import { useStableHandlers } from "./shared/lib/useStableCallback";
 import {
@@ -129,14 +133,14 @@ const selectActiveSection = (state: NavigationState) => state.activeSection;
 const selectLedSetupOpen = (state: NavigationState) => state.ledSetup !== null;
 const selectNoticeView = (state: NavigationState) => currentNoticeView(state);
 const selectSaidOnView = (state: NavigationState) => saidOnView(state);
+const selectHueSwitch = (rows: readonly LightRow[] | null) => rows?.some(({ brand, on }) => brand === LIGHT_BRAND.HUE && on) ?? false;
 const selectUpdaterStatus = (snapshot: UpdaterSnapshot) => snapshot.state.status;
 const selectCalibration = (rows: readonly LightRow[] | null) =>
   normalizeLedCalibrationConfig(primaryStripRow(rows ?? [])?.layout ?? undefined);
-/** Whether there is a strip, connected or not, and one whose LEDs are set up. */
-const selectStripFacts = (rows: readonly LightRow[] | null) => {
-  const strips = stripRows(rows ?? []);
-  return { known: strips.some(({ address }) => address !== null), measured: strips.some(({ layout }) => layout !== null) };
-};
+const selectOffStrips = (rows: readonly LightRow[] | null) =>
+  (rows ?? []).filter(({ on }) => !on).flatMap((row) => (portOf(row) === null ? [] : [{ id: row.id, port: portOf(row) }]));
+/** There is a strip whose LEDs are set up. */
+const selectMeasured = (rows: readonly LightRow[] | null) => stripRows(rows ?? []).some(({ layout }) => layout !== null);
 const selectOutputHealth = (health: RuntimeHealth) => ({
   outputFailureCode: health.outputFailureCode,
   workerStopped: health.workerStopped,
@@ -180,8 +184,15 @@ function Shell() {
     switchUIMode,
     applyUiZoom,
     openIn,
+    beginVisit,
+    endVisit,
   } = useUIMode();
   const [navigation] = useState(createNavigationStore);
+  useBesideIcon({
+    holdsWork: () => isModalOpen() || navigation.get().ledSetup !== null || isWorkUnfinished(),
+    beginVisit,
+    endVisit,
+  });
   const activeSection = useStoreSelector(navigation, selectActiveSection);
   const ledSetupOpen = useStoreSelector(navigation, selectLedSetupOpen);
   const noticeView = useStoreSelector(navigation, selectNoticeView);
@@ -192,7 +203,7 @@ function Shell() {
   }, [navigation, currentMode]);
   // The layout the mode gate reads: that of the strip the lighting takes first.
   const savedCalibration = useLightRows(selectCalibration, sameRows);
-  const strips = useLightRows(selectStripFacts, shallowEqual);
+  const stripMeasured = useLightRows(selectMeasured);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
   const { isConnected, ports } = useDeviceConnection();
   // The Lights screen needs to know whether *any* local output is bound, not
@@ -233,22 +244,20 @@ function Shell() {
   });
   const {
     lightingMode,
-    selectedOutputTargets,
     activeOutputTargets,
     missingOutputTargets,
     isModeTransitioning,
     handleLightingModeChange,
-    handleOutputTargetsChange,
   } = mode;
+  const { switchLights, switchedOff, notSaved: switchNotSaved } = useLightSwitches(mode.chooseLights);
 
-  const lights = useShellLights({
-    localSink,
-    selectedTargets: selectedOutputTargets,
-    missingTargets: missingOutputTargets,
-  });
+  const lights = useShellLights({ localSink, missingTargets: missingOutputTargets, hueConfigured: hueStartConfig !== null });
+  const hueIsOn = isHueOn(lights);
+  // What the light's own switch says; `hueIsOn` is false as well for a Hue the session went on without.
+  const hueSwitchedOn = useLightRows(selectHueSwitch);
   // Latched: a strip unplugged this session is an outage, not "never set up".
   const [stripSeen, setStripSeen] = useState(false);
-  if (!stripSeen && lights.some((light) => light.target === "usb" && isThere(light))) setStripSeen(true);
+  if (!stripSeen && lights.some((light) => light.kind !== "hue" && isThere(light))) setStripSeen(true);
 
   // Deliberately outside `bootstrap()` — behind shellStore, Hue, USB and DTLS the
   // release probe landed well past the user's first frame. A failure here is a
@@ -257,7 +266,7 @@ function Shell() {
   useBackgroundUpdateChecks(checkForUpdatesInBackground);
 
   const { runtimeState: hueRuntimeState } = useHueStreamHealth({
-    hueTargetSelected: selectedOutputTargets.includes("hue"),
+    hueIsOn: hueSwitchedOn,
   });
 
   // Membership means the app owns a Hue session, not that frames reach the
@@ -291,28 +300,18 @@ function Shell() {
     restoreLighting: mode.restoreAtBoot,
   });
 
-  // Both write a selection from the one they read, which the restore sets.
-  useUsbTargetAutoAdd({
-    ready: bootstrapDone && lightingRestored,
-    selectedOutputTargets,
-    onSelectTargets: handleOutputTargetsChange,
-  });
-  useHueTargetAutoAdd({
+  useConnectedStripOn(switchLights);
+  useFinishedHueOn({
     ready: bootstrapDone && lightingRestored,
     hueConfigured: hueStartConfig !== null,
-    selectedOutputTargets,
-    stripKnown: stripSeen || strips.known,
-    onSelectTargets: handleOutputTargetsChange,
+    hueSwitchedOn,
+    hueStreaming,
+    switchLights,
   });
 
   useHueStartConfigSync(setHueStartConfig);
   useFollowMissingHueArea();
   const missingHueArea = useMissingHueArea();
-  const trayOutputs: TrayOutput[] = [];
-  if (activeOutputTargets.includes("usb") && localSink !== null) {
-    trayOutputs.push(localSink.transport === "wled" ? "wled" : "usb");
-  }
-  if (hueSessionActive) trayOutputs.push("hue");
 
   // The page is set by now. The link that asked for it goes with compact, and focus with it.
   const openFullPage = useCallback(async () => {
@@ -394,7 +393,8 @@ function Shell() {
     onLedSetup: ledSetupOpen,
   });
 
-  const modeGuard = canEnableLedMode(savedCalibration, selectedOutputTargets, localSink !== null);
+  const stripIsOn = lights.some((light) => light.kind !== "hue" && light.on);
+  const modeGuard = canEnableLedMode(savedCalibration, stripIsOn && localSink !== null);
 
   const captureStalledNotice = useCaptureStallNotice(
     lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT,
@@ -408,27 +408,28 @@ function Shell() {
   // lighting store. Each section selects its own slice of it.
   const lightingControlState = {
     lightingMode,
-    outputTargets: selectedOutputTargets,
     isModeTransitioning,
     modeLockReason:
       modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED
         ? modeGuard.reason
         : null,
     hueHeldOutReason: mode.hueHeldOutReason,
+    forApp: mode.forApp,
     endedTestRun: mode.endedTestRun,
     calibration: savedCalibration,
     localSink,
     bootstrapDone,
-    lightingRestored,
   };
   // Fresh closures are fine: the provider hands the sections stable wrappers.
+  const lightsOff = lightingMode.kind === LIGHTING_MODE_KIND.OFF;
   const lightingControlActions = {
     changeMode: (next: LightingModeConfig, scene?: ScenePlay) => {
       void handleLightingModeChange(next, scene);
     },
-    changeOutputTargets: handleOutputTargetsChange,
-    stopHueOutput: mode.stopHueOutput,
-    restartHueOutput: mode.restartHueOutput,
+    switchLight: ({ id }: Pick<Light, "id">, on: boolean) => switchLights({ [id]: on }),
+    // Off with nothing running, the stream is one that an Off did not end: that is asked for again, and the
+    // user's own word on Hue stays.
+    stopHue: () => (lightsOff ? handleLightingModeChange({ kind: LIGHTING_MODE_KIND.OFF }) : switchLights({ [HUE_LIGHT_ID]: false })),
   };
   const navigationActions = {
     goToSection: handleSectionChange,
@@ -446,11 +447,12 @@ function Shell() {
     });
   }, []);
 
-  const lightingRunning = lightingMode.kind !== LIGHTING_MODE_KIND.OFF && activeOutputTargets.length > 0;
+  const lightingRunning = !lightsOff && lights.some(({ state }) => state === LIGHT_STATE.LIT);
   const onboardingGuards: OnboardingGuardSnapshot = {
-    hasReachableOutput: localSink !== null || hueReachable || hueSessionActive,
+    // One that is switched off is there: nothing has to be added.
+    hasReachableOutput: localSink !== null || hueReachable || hueSessionActive || noneIsOn(lights),
     hasLocalOutput: stripSeen,
-    hasSavedCalibration: strips.measured,
+    hasSavedCalibration: stripMeasured,
     hasLightingRun: onboardingBoot.hasRunLighting || lightingRunning,
   };
   const onboarding = useOnboardingStep({
@@ -479,13 +481,15 @@ function Shell() {
   // The same inputs the layouts gate the mode buttons on, so the notice that
   // explains a dim button can never disagree with it.
   const availability = outputAvailability({
+    lights,
     localOutputConnected: localSink !== null,
     hueConfigured: hueStartConfig !== null,
     hueReachable: hueReachable || hueSessionActive,
     hueProbeVerdict: hueProbe.verdict,
     bootstrapDone,
   });
-  const outputCheckingDue = useLateFlag(availability === "checking", 800);
+  // A strip that opens says so in its own row, and is there before a line about it could be read.
+  const outputCheckingDue = useLateFlag(availability === "checking" && !isStripOnItsWay(lights), 800);
 
   // Global keyboard shortcuts — the behaviour behind every `<kbd>` badge in
   // `KEYBIND_REGISTRY`. The hook is disabled during a UI-mode fade: firing
@@ -519,7 +523,8 @@ function Shell() {
   // just because a handler closure did.
   const noticeHandlers = useStableHandlers<ShellNoticeHandlers>({
     openCaptureSettings: () => void openScreenCaptureSettings(),
-    restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }),
+    // What runs can be an app's light: chosen, its mode would be saved as the user's.
+    restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }, { level: null, adjusts: true }),
     useDisplay: (id) =>
       void chooseCaptureDisplay(id).catch((err) => {
         console.error("[LumaSync] the notice could not choose the capture display:", err);
@@ -529,13 +534,12 @@ function Shell() {
     openLedSetup: () => void handleOpenLedSetup(null),
     openLights: () => void handleSectionChange(SECTION_IDS.LIGHTS),
     retryHueProbe: hueProbe.retry,
-    retryHueStop: () => void mode.stopHueOutput(HUE_RUNTIME_TRIGGER_SOURCE.MODE_CONTROL),
+    retryHueStop: () => void lightingControlActions.stopHue(),
     completeOnboarding: handleOnboardingComplete,
     // The kind alone, as ⌥2 does: Rust keeps the last Ambilight settings.
     turnOnAmbilight: () => lightingControlActions.changeMode(modeKind(LIGHTING_MODE_KIND.AMBILIGHT).config({})),
     retryUpdateCheck: () => void checkForUpdates(),
-    turnOnStrip: () => void handleOutputTargetsChange(normalizeOutputTargets([...selectedOutputTargets, "usb"])),
-    turnOnHue: () => void handleOutputTargetsChange(normalizeOutputTargets([...selectedOutputTargets, "hue"])),
+    turnOnLight: (id) => void switchLights({ [id]: true }),
     hideStripOffNotice: () => void setPreference("hideStripOffNotice", true),
   });
   // Bound, not merely selected: every fresh install starts with `usb` selected.
@@ -543,21 +547,20 @@ function Shell() {
   const localTransport = localSink?.transport ?? null;
   const settingsWriteFailing = useShellStateWriteFailing();
   const stripOffHidden = usePreference("hideStripOffNotice");
+  const offStrips = useLightRows(selectOffStrips, sameRows);
+  // Rust says that such a port is there, and not which light it is. One left unnamed is no news.
+  const stripOffLight =
+    mode.stripOffNotice && !stripOffHidden
+      ? (offStrips.find(({ port }) => ports.some(({ portName }) => portName === port))?.id ?? null)
+      : null;
   const hasLight = lights.length > 0;
-  // The tray's mode group greys the modes these buttons hold back.
-  useTrayIntegration({
-    status: { mode: lightingMode.kind, outputs: trayOutputs },
-    lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
-    previewAvailable: hasLight,
-  });
   const hueReadyNotice = useHueReadyNotice({
     lights,
-    leftOut: lightingMode.kind === LIGHTING_MODE_KIND.OFF ? null : mode.hueHeldOutReason,
+    leftOut: lightsOff ? null : mode.hueHeldOutReason,
     changing: mode.isChanging,
   });
   // A strip reads as gone until its port is listed, and the event that says more comes a moment after.
   const lightFaultsDue = useLateFlag(lights.some(({ tone }) => tone === "fault"), 800);
-  const lightsOff = lightingMode.kind === LIGHTING_MODE_KIND.OFF;
   const noticeCandidates = useMemo(
     () =>
       buildShellNotices(
@@ -586,8 +589,11 @@ function Shell() {
           usbLeftOut: mode.usbLeftOutNotice,
           hueBootRetry: mode.bootHueRetryNotice,
           usbHeldOut: mode.usbHeldOutNotice,
-          stripOff: mode.stripOffNotice && !stripOffHidden,
-          hueSelected: selectedOutputTargets.includes("hue"),
+          stripOff: stripOffLight,
+          switchedOff,
+          switchNotSaved,
+          noLightOn: mode.noLightOnNotice,
+          hueSelected: hueIsOn,
           hueColorNotice,
           lights,
           lightFaultsDue,
@@ -631,9 +637,11 @@ function Shell() {
       mode.usbLeftOutNotice,
       mode.bootHueRetryNotice,
       mode.usbHeldOutNotice,
-      mode.stripOffNotice,
-      stripOffHidden,
-      selectedOutputTargets,
+      stripOffLight,
+      switchedOff,
+      switchNotSaved,
+      mode.noLightOnNotice,
+      hueIsOn,
       hueColorNotice,
       lights,
       lightFaultsDue,
@@ -658,6 +666,16 @@ function Shell() {
   const windowVisible = useWindowVisible();
   // Closed to the tray, LED Setup is on no screen and draws nothing.
   useHoldPreview(ledSetupOpen && windowVisible);
+  useHoldAppLights(windowVisible && currentMode === "full" && activeSection === SECTION_IDS.LIGHTS);
+  const pageOfLight = useStoreSelector(navigation, (state) => lightOnScreen(state, lights));
+  // The tray's mode group greys the modes these buttons hold back.
+  useTrayIntegration({
+    lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
+    previewAvailable: hasLight,
+    lights,
+    openLight: windowVisible ? pageOfLight : null,
+  });
+  useTrayPlace(navigationActions, lights);
   const noticeQueue = useShellNoticeQueue(noticeCandidates, {
     suppressed: updateModalShown || !windowVisible,
     view: noticeView,

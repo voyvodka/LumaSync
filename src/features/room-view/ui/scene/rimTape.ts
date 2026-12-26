@@ -53,16 +53,20 @@ export function rimTape(shape: StripShape, { width, height, bend }: RimPanel, li
   const lengthOf = ({ x0, y0, x1, y1 }: ShapeRun) => Math.hypot(x1 - x0, y1 - y0);
   const pitch = Math.min(...shape.runs.map((run) => lengthOf(run) / run.leds));
   let detailed = false;
+  const leds = shape.leds.length;
+  let before = 0;
 
   const tapes: LedTape[] = shape.runs.flatMap((run) => {
+    const part = [before / leds, (before + run.leds) / leds] as const;
+    before += run.leds;
     const [dx, dy] = [run.x1 - run.x0, run.y1 - run.y0];
     const length = lengthOf(run);
     const [cx, cy, cos, sin] = [(run.x0 + run.x1) / 2, (run.y0 + run.y1) / 2, dx / length, dy / length];
     const across = Math.abs(cos) > 0.5;
     const curve = bend && across ? (along: number) => bend(cx + cos * along) : undefined;
     const on: TapeOn = { pitch, place: (along) => placeOf(cx + cos * along, cy + sin * along), ...(curve ? { bend: curve } : {}) };
-    const own = ledTape(length, run.leds, false, lit, on);
-    const over = ledTape(length, run.leds, false, seen, { ...on, minPx: THROUGH_PX });
+    const own = ledTape(length, run.leds, false, lit, on, part);
+    const over = ledTape(length, run.leds, false, seen, { ...on, minPx: THROUGH_PX }, part);
     const strip = new PlaneGeometry(length + TAPE_WIDTH, 1, curve ? 16 : 1, 1);
     const at = strip.getAttribute("position");
     if (curve) for (let i = 0; i < at.count; i++) at.setZ(i, curve(at.getX(i)));

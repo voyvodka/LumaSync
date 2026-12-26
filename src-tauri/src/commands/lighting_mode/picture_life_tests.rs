@@ -13,8 +13,7 @@ use super::outputs::{
     ApplyOutputsRequest, LightingOrigin,
 };
 use super::picture_press_tests::{
-    choose_outputs, given_back, play, previewing, screen_goes, start, strip_is_dark, wait_for_rest,
-    wait_in_the_queue,
+    choose_outputs, given_back, play, previewing, screen_goes, start, strip_is_dark,
 };
 use super::test_support::Rig;
 use super::tuning::ScenePlay;
@@ -122,6 +121,7 @@ fn apply(rig: &Rig, kind: LightingModeKind, targets: Option<&[&str]>, scene: Opt
             ..LightingModeConfig::default()
         }),
         targets: targets.map(|names| names.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene,
     };
@@ -138,7 +138,7 @@ fn set_up(over: Over) -> Rig {
         }
         Over::Mode(kind, targets) => apply(&rig, kind, Some(targets), None),
         Over::Level => {
-            let level = Some(ScenePlay { level: Some(0.35) });
+            let level = Some(ScenePlay::at(Some(0.35)));
             apply(&rig, LightingModeKind::Solid, Some(STRIP), level);
         }
         Over::Test | Over::Picture => apply(&rig, LightingModeKind::Off, Some(BOTH), None),
@@ -176,16 +176,16 @@ fn end(rig: &Rig, end: End) {
         End::Locked => away_changes(rig, true),
         End::LockedAndBack => {
             away_changes(rig, true);
-            wait_for_rest(rig);
+            rig.wait_for_rest();
             away_changes(rig, false);
         }
         End::LockedForAMoment => {
             let state = rig.state();
             let turn = state.hold_transition_for_tests();
             away_changes(rig, true);
-            wait_in_the_queue(rig, 1);
+            rig.wait_in_the_queue(1);
             away_changes(rig, false);
-            wait_in_the_queue(rig, 2);
+            rig.wait_in_the_queue(2);
             drop(turn);
         }
         End::Quit => {
@@ -270,13 +270,16 @@ pub(crate) fn facts(rig: &Rig) -> Value {
     })
 }
 
-fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
+pub(crate) fn last_packet(rig: &Rig) -> Option<Vec<u8>> {
     rig.log.packets().pop().map(|(_, packet)| packet)
 }
 
 /// The facts once nothing can change them any more.
-fn settled(rig: &Rig) -> Value {
-    wait_for_rest(rig);
+pub(crate) fn settled(rig: &Rig) -> Value {
+    rig.wait_for_rest();
+    // A setting saved a moment ago is still applied anew, and that turn is not read halfway.
+    let state = rig.state();
+    let _turn = state.hold_transition_for_tests();
     facts(rig)
 }
 

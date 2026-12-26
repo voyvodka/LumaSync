@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use tauri::async_runtime::block_on;
@@ -45,6 +45,7 @@ pub(crate) fn choose(rig: &Rig, kind: LightingModeKind, targets: &[&str]) {
             ..LightingModeConfig::default()
         }),
         targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+        lights: None,
         origin: LightingOrigin::User,
         scene: None,
     };
@@ -132,13 +133,7 @@ pub(crate) fn unplug(rig: &Rig) {
     follow_lost_ports(&rig.handle(), &[TEST_PORT.to_string()], true);
 }
 
-pub(crate) fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
+pub(crate) use crate::test_wait::wait_until;
 
 /// The test went on, opened the port again the moment it was back, and every reconnect was refused by
 /// the app's own handle.
@@ -360,7 +355,7 @@ fn a_lock_ends_a_test_or_a_scene_over_off_and_leaves_the_strip_dark() {
 
         // It was no mode of the user's, so nothing comes back.
         away_changes(&rig, false);
-        std::thread::sleep(Duration::from_millis(100));
+        rig.wait_for_rest();
         assert_eq!(rig.running().kind, LightingModeKind::Off);
     }
 }
@@ -370,6 +365,7 @@ pub(crate) fn open_hue_for_a_test(rig: &Rig) {
     let lease = ApplyOutputsRequest {
         mode: None,
         targets: Some(vec!["usb".to_string(), "hue".to_string()]),
+        lights: None,
         origin: LightingOrigin::LeaseHue,
         scene: None,
     };
@@ -428,7 +424,7 @@ fn a_test_over_off_goes_on_when_the_lights_are_kept_on_while_away() {
 
     away_changes(&rig, true);
 
-    std::thread::sleep(Duration::from_millis(100));
+    rig.wait_for_rest();
     assert!(rig.worker_running() && rig.state().test_pattern_active());
 }
 

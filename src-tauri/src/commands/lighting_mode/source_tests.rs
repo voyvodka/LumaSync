@@ -931,6 +931,7 @@ fn off_does_not_wait_for_a_press_that_hangs() {
                 ..LightingModeConfig::default()
             }),
             targets: None,
+            lights: None,
             origin: LightingOrigin::User,
             scene: None,
         };
@@ -981,6 +982,7 @@ fn launch(rig: &Rig) -> ApplyOutputsResult {
     let request = ApplyOutputsRequest {
         mode: None,
         targets: None,
+        lights: None,
         origin: LightingOrigin::Boot,
         scene: None,
     };
@@ -1198,6 +1200,7 @@ fn a_launch_that_is_carried_on_is_asked_about_by_one_task() {
         let request = ApplyOutputsRequest {
             mode: None,
             targets: Some(targets.iter().map(|name| name.to_string()).collect()),
+            lights: None,
             origin: LightingOrigin::User,
             scene: None,
         };

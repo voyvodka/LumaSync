@@ -25,10 +25,19 @@ export function LightsProvider({ lights, children }: { lights: readonly Light[];
 
 const everyLight = (lights: readonly Light[]) => lights;
 
-export function useLights(): readonly Light[] {
+function useLightsStore(): Store<readonly Light[]> {
   const store = useContext(LightsContext);
   if (store === null) throw new Error("useLights used outside LightsProvider");
-  return useStoreSelector(store, everyLight);
+  return store;
+}
+
+export function useLights(): readonly Light[] {
+  return useStoreSelector(useLightsStore(), everyLight);
+}
+
+/** The lights as they are now, for a one-off read; subscribes to nothing. */
+export function useLightsReader(): () => readonly Light[] {
+  return useLightsStore().get;
 }
 
 /** Goes where this very light is put right: its layout in LED Setup, anything else on its page. */

@@ -39,6 +39,7 @@ const device: Catalogue<typeof enDevice> = {
       ledCount: "LED sayısı",
     },
     hint: {
+      switch: "Kapalıyken LumaSync onu bırakır; başka bir uygulama kullanabilir.",
       firmware: "Denetleyicinin belleniminin konuştuğu protokol. Hazır denetleyicilerin ve Arduino yazılımlarının çoğu Adalight çalıştırır. LumaSync v1, LumaSync için yazılmış bellenim içindir; bağlanınca kendini tanıtır.",
       chip: "SK6812 RGBW'yi yalnızca ayrı bir beyaz LED'i olan şerit için seç. WS2812B, WS2811 ve diğer üç renkli şeritler WS2812B kullanır.",
       speed: "Adalight yazılımının derlendiği baud hızı; çoğunda {{usual}}. Şerit başka bir hızda karanlık kalır. Yazılım daha hızlısını destekliyorsa gecikme kısalır, en çok da uzun şeritte.",
@@ -54,7 +55,6 @@ const device: Catalogue<typeof enDevice> = {
       flash: "Yanıp söndür",
       flashing: "Yanıp sönüyor…",
       settings: "Ayarla",
-      disconnect: "Bağlantıyı kes",
       openInMap: "Oda haritasında aç",
       addToMap: "Oda haritasına ekle",
       edit: "Düzenle",
@@ -137,7 +137,6 @@ const device: Catalogue<typeof enDevice> = {
     forgetConfirm: "{{name}} unutulsun mu? Düzeni ve ayarları da gider; LumaSync açılışta ona bir daha bağlanmaz.",
     forgetFailed: "Şerit unutulmadı. Hiçbir şey değişmedi.",
     hardwareFailed: "Değişiklik kaydedilmedi; şerit önceki ayarında kalıyor.",
-    disconnectFailed: "Şeridin bağlantısı kesilmedi: çalışan mod onu bırakmadı.",
   },
   healthCheck: {
     failTitle: "Sağlık kontrolü başarısız",

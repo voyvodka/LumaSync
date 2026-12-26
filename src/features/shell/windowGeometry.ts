@@ -411,6 +411,7 @@ function isMinimizedCenter(x: number, y: number): boolean {
 export async function persistWindowState(
   opts?: { captureSize?: boolean },
 ): Promise<void> {
+  if (isBesideIcon) return;
   const win = getCurrentWindow();
   // A zoomed window's frame is the screen's, not the user's: recording it opened the next launch
   // at screen size as an ordinary window, with nothing to zoom back to. A minimized one's is
@@ -466,13 +467,21 @@ let geometryPersistTimer: ReturnType<typeof setTimeout> | null = null;
  */
 let isAnimatingMode = false;
 
+/** True while the window stands beside the tray icon: that place and size are Rust's, and nobody's choice. */
+let isBesideIcon = false;
+
+export function setBesideIcon(beside: boolean): void {
+  isBesideIcon = beside;
+  if (beside) cancelPendingGeometryPersist();
+}
+
 /** Raised and lowered by `resizeToMode` around its animation. */
 export function setModeAnimationActive(active: boolean): void {
   isAnimatingMode = active;
 }
 
 export function schedulePersistWindowState(): void {
-  if (isAnimatingMode) return;
+  if (isAnimatingMode || isBesideIcon) return;
 
   if (geometryPersistTimer) {
     clearTimeout(geometryPersistTimer);

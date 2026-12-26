@@ -847,7 +847,7 @@ mod tests {
         let write = std::thread::spawn(move || {
             shell_state::update_from_rust(&handle, |_| {
                 writing.send(()).unwrap();
-                let _ = finished.recv_timeout(Duration::from_secs(10));
+                let _ = finished.recv();
                 false
             })
         });
@@ -858,7 +858,7 @@ mod tests {
             during(&handle);
             done.send(()).unwrap();
         });
-        let in_time = answered.recv_timeout(Duration::from_secs(2)).is_ok();
+        let in_time = answered.recv_timeout(crate::test_wait::FAR_OFF / 2).is_ok();
         finish.send(()).unwrap();
         write.join().unwrap().unwrap();
         beside.join().unwrap();
@@ -902,6 +902,8 @@ mod tests {
         let app = previewing();
         beside_a_slow_settings_write(&app, |app| {
             let handle = app.clone();
+            let settings = app.state::<shell_state::ShellStateStore>();
+            let before = settings.came();
             std::thread::spawn(move || {
                 let seen = DisplaySnapshot {
                     revision: 1,
@@ -917,7 +919,7 @@ mod tests {
                 };
                 crate::commands::preview::follow_displays(&handle, &seen);
             });
-            std::thread::sleep(Duration::from_millis(100));
+            crate::test_wait::wait_until("it asks for the settings", || settings.came() > before);
             let _ = app.state::<PreviewSessionState>().listeners_and_session();
         });
     }

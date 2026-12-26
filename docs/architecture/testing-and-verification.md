@@ -29,11 +29,55 @@ first — so test it as a unit test on the validator.
 A test asserts an observable end state, not a call count read right after an async `act()`: the
 count couples the test to how much async work has drained by then.
 
+## How a Rust test waits
+
+**For the thing itself, never for a time.** A test may stand still at any line for as long as the
+machine likes, and three machines with two or three slow cores run this suite on every pull request.
+`src-tauri/src/test_wait.rs` holds what is needed:
+
+- **`wait_until`, and `eventually` in async code,** look until something is true. What ends a wait that
+  never comes true is a number of looks, not a time: a machine that stands still looks no more often.
+- **A `Gate`** holds a fake up until the test opens it. "Off does not wait for the bridge" is then an
+  order: Off answers while the bridge still stands at the gate.
+- **`FAR_OFF`** is for a bound that must not be what ends a wait: a `recv_timeout`, a device's timeout
+  the test is not about. It ends only a test whose code has come to wait it out.
+- **Work that goes on after its caller has the answer** goes through `later`, which tests count, with the
+  save of a drag that still moves. `Rig::wait_for_rest` waits until none is left, `Rig::wait_for_the_settings`
+  until what runs was given what a window saved, `Rig::let_it_look` until something that finds the lights
+  taken has looked and waits, `Rig::wait_in_the_queue` until so many stand in line for
+  the turn, `Rig::let_the_worker_run` until the capture was read so many times. "Nothing more happens" is
+  asserted after that.
+- **Where the code takes a clock, the test moves it:** `SteppedTime` for the capture worker, tokio's
+  paused one for the launch's waits, `ManualTime` for the capture's recovery, `AppLights::hurry` for the
+  seconds an app is in front or gone, `RestorePace` and `Listening` for windows that are values.
+- **A bridge that does not answer** hangs up at once (`Meets::Silence`): to the caller that is the same as
+  its time running out. One test (`Meets::Stalls`) waits for the real time.
+
+**A lower bound counts from before the first event.** A busy machine notes an event late, and one noted
+late looks closer to the next than it was. The n-th request is therefore held to its slot from a moment
+before the first, not to the one ahead of it.
+
+**What a test must not do:** sleep and then assert; hold how long something took to an upper bound;
+count what arrives within a time; measure between two arrivals; leave a worker, a thread or a static as
+the next test should not find it. `Rig` fails the test that leaves a worker running. One that falls on a
+slow machine is not given a longer sleep, a wider limit, a second try or `#[ignore]`. If the time is the
+subject, the code gets it as a value.
+
+**A guard that waits is proved both ways:** it holds on one core shared with a program that takes it in
+bursts, and it fails once the line it guards is taken out. An assertion that nothing came passes for
+nothing where the test does not know that it could have come.
+
+Tests run one at a time, so one that only computes shares its cases out over the cores
+(`side_by_side`). The crate is not optimised for tests: with `opt-level = 1` the picture tests took a
+quarter of the time, and a fresh build of the tests, which every CI run makes, 172 seconds instead of 75.
+`aws-lc-sys` alone is optimised, in the dev profile: every request to a fake bridge begins with a TLS
+handshake, and the tables of the Hue areas make thousands. That costs a build without a cache 25 seconds.
+
 ## The recording of what the lights are sent
 
 **A change that says it changes nothing for the lights has to leave every line of the recording as it
 is.** `lighting_mode/recording_tests/recorded/` holds one file per set of outputs, with a line for each
-packet, and `cargo test` plays the same scripts again and compares. A changed line is a fault, or it is
+packet, and `cargo test` plays the same scripts again and compares, once more with the 3D room looked at. A changed line is a fault, or it is
 the change: then it is recorded again, and the pull request says why each of its lines is right.
 
 ```bash
@@ -87,7 +131,7 @@ cd src-tauri && cargo test --release --lib -- --ignored --nocapture --test-threa
 
 - **`steps`** runs the production loop on a clock that jumps from wake to wake and times what lies
   between two waits: a frame's step for 164 and 300 LEDs over six drawn clips, the output step between
-  frames, Hue's, an effect's. It also times the shrink at five screen sizes, and on Linux the X11 grab.
+  frames, Hue's, an effect's, and a frame's with the 3D room looking on, apart for the steps that feed it. It also times the shrink at five screen sizes, and on Linux the X11 grab.
   The clips come from a seed (`clips.rs`), so no film and no desktop is kept in the repository.
 - **`sends`** runs it on the machine's clock, with the real serial writer over a port as slow as a wire,
   the real WLED output to a socket on this machine and the real Hue loop without its DTLS. The picture
@@ -219,7 +263,7 @@ being made. It is the source and not the bundle, so it does not replace the look
 | A state that needs hardware you do not have | the dev mock |
 | What the backend actually did | the Rust log — `docs/debugging.md` and the patterns it lists |
 | A second window | a manual run, or the dev mock with `?window=<label>`, which opens the preview its windows belong to |
-| Window geometry, tray, native chrome | a manual run |
+| Window geometry, tray, native chrome | a manual run; `cargo test --lib -- --ignored a_real_window` puts a real frame beside the icon and back |
 
 ## The dev mock
 
@@ -248,7 +292,9 @@ Four things about it are not obvious and each cost a cycle:
 - **Events are a third of the surface and none of them is an `invoke`.** The twin overlay, the
   tray menu, the update bar and the cross-window mode sync are all pushed from Rust.
   `mock/events.ts` drives them, sizing each frame from the live calibration rather than a constant
-  so the twin cannot render a believable lie.
+  so the twin cannot render a believable lie. The strips' colours in the 3D room come the other way, on
+  the page's own channel (`mock/roomLights.ts`): a moving film for Ambilight, the effect along each strip
+  (Breathe, Candle and Scanner in how lit each LED is), Solid once, for every strip that is lit. The panel's "Room colours", or `?picture=still`, holds the film.
 - **`shouldMockEvents` from `@tauri-apps/api/mocks` cannot unsubscribe.** `_unlisten` sends
   `{ event, eventId }` (`event.js:42`) while the mock's remover reads `args.id` (`mocks.js:120`),
   so `indexOf(undefined)` never matches and no listener is ever removed. The callback itself *was*

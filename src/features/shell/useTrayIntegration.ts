@@ -2,60 +2,44 @@ import { useEffect } from "react";
 import type { TFunction } from "i18next";
 
 import { i18next } from "@/features/i18n/i18n";
-import { modeKind } from "@/features/mode/model/modeKinds";
-import { LIGHTING_MODE_KIND, type LightingModeKind } from "@/shared/contracts/mode";
+import { lightName, type Light } from "@/features/lights/model/lights";
+import type { LightId } from "@/shared/contracts/lights";
+import type { LightingModeKind } from "@/shared/contracts/mode";
 import type { StoredScene } from "@/shared/contracts/scenes";
 import { followScenes } from "@/features/scenes/state/scenesStore";
 import { updateTrayLabels, updateTrayScenes } from "@/features/tray/trayApi";
 import { trayScene } from "@/features/tray/trayScenes";
 import { trayTexts } from "@/features/tray/trayTexts";
 
-/** An output as the tray names it: the `usb` target is WLED when a panel drives it. */
-export type TrayOutput = "usb" | "wled" | "hue";
-
-/** What the tray's status line says: the running mode and what it reaches. */
-export interface TrayStatus {
-  mode: LightingModeKind;
-  outputs: readonly TrayOutput[];
-}
-
-const TRAY_OUTPUT_LABEL = {
-  usb: "common:hotplug.targetLabel.usb",
-  wled: "common:hotplug.wledLabel",
-  hue: "common:hotplug.targetLabel.hue",
-} as const satisfies Record<TrayOutput, string>;
-
-/** The tray's status line, e.g. "● Ambilight · USB + Hue". Pure, for tests. */
-export function trayStatusLabel(status: TrayStatus, t: TFunction): string {
-  if (status.mode === LIGHTING_MODE_KIND.OFF) return t("tray:status.off");
-  const mode = t(modeKind(status.mode).labelKey);
-  if (status.outputs.length === 0) return t("tray:status.runningNoOutputs", { mode });
-  const outputs = status.outputs.map((output) => t(TRAY_OUTPUT_LABEL[output])).join(" + ");
-  return t("tray:status.running", { mode, outputs });
-}
+/** What a light's name is made of. */
+type LightNaming = Pick<Light, "id" | "name" | "kind" | "ordinal">;
 
 export interface TrayIntegrationInput {
-  /** What the tray's status line reports; pushed whenever it changes. */
-  status?: TrayStatus;
   /** The modes the main window's own mode buttons have disabled; the tray greys the same. */
   lockedModes?: readonly LightingModeKind[];
   /** There is a light, so the preview has something to show. */
   previewAvailable?: boolean;
+  /** The lights, for their names. */
+  lights?: readonly LightNaming[];
+  /** The light whose page is on screen. */
+  openLight?: LightId | null;
 }
 
-// Module state because the boot path pushes the labels too, before any mode
-// is known; that push must not reset a status a render already set.
-let trayStatus: TrayStatus = { mode: LIGHTING_MODE_KIND.OFF, outputs: [] };
+// Module state because the boot path pushes the labels too, before a render has said any of it; that
+// push must not reset what one already set.
 let trayLockedModes: LightingModeKind[] = [];
 let trayPreviewAvailable = true;
+let trayLights: readonly LightNaming[] = [];
+let trayOpenLight: LightId | null = null;
 
 function pushTrayLabels() {
   const t = i18next.t.bind(i18next) as TFunction;
   updateTrayLabels({
     texts: trayTexts(t),
-    status: trayStatusLabel(trayStatus, t),
     lockedModes: trayLockedModes,
     previewAvailable: trayPreviewAvailable,
+    lightNames: Object.fromEntries(trayLights.map((light) => [light.id, lightName(light, t)])),
+    openLight: trayOpenLight,
   }).catch((err: unknown) => {
     console.error("[LumaSync] pushing the tray labels failed:", err);
   });
@@ -69,28 +53,24 @@ function pushTrayScenes(scenes: readonly StoredScene[]) {
 }
 
 /**
- * The tray's words, its scenes and its status line. Rust owns the menu: every line runs there and never
- * reaches a window, so the menu works with this one unloaded; Rust reads what runs and the preview
- * itself, and greys what this window says it has locked.
+ * The tray's words, its scenes and what the windows call each light. Rust owns the menu: every line runs
+ * there and never reaches a window, so the menu works with this one unloaded; Rust reads what runs, the
+ * lights and the preview itself, and greys what this window says it has locked.
  */
-export function useTrayIntegration({ status, lockedModes, previewAvailable }: TrayIntegrationInput): void {
-  const statusMode = status?.mode ?? null;
-  const statusOutputs = status?.outputs.join(",") ?? "";
+export function useTrayIntegration({ lockedModes, previewAvailable, lights, openLight }: TrayIntegrationInput): void {
   const locked = lockedModes?.join(",") ?? null;
+  // Their names alone: how a light is changes many times a minute, and Rust knows that itself.
+  const naming = lights === undefined ? null : JSON.stringify(lights.map(({ id, name, kind, ordinal }) => ({ id, name, kind, ordinal })));
   useEffect(() => {
-    if (statusMode === null && locked === null && previewAvailable === undefined) return;
-    if (statusMode !== null) {
-      trayStatus = {
-        mode: statusMode,
-        outputs: statusOutputs === "" ? [] : (statusOutputs.split(",") as TrayOutput[]),
-      };
-    }
+    if (locked === null && previewAvailable === undefined && naming === null && openLight === undefined) return;
     if (locked !== null) {
       trayLockedModes = locked === "" ? [] : (locked.split(",") as LightingModeKind[]);
     }
     if (previewAvailable !== undefined) trayPreviewAvailable = previewAvailable;
+    if (naming !== null) trayLights = JSON.parse(naming) as LightNaming[];
+    if (openLight !== undefined) trayOpenLight = openLight;
     pushTrayLabels();
-  }, [statusMode, statusOutputs, locked, previewAvailable]);
+  }, [locked, previewAvailable, naming, openLight]);
 
   // Every edit, new order and deletion, and all of it again in another language.
   useEffect(() => {

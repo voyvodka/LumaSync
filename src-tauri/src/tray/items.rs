@@ -3,16 +3,22 @@
 
 use std::sync::{Mutex, MutexGuard};
 
+use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Runtime};
 
+use super::bar::Shade;
 use super::menu::{Change, Line, MenuView, Slot, BRIGHTNESS_STEPS, LIT_MODES};
+use super::sign::{self, Sign};
 use super::TRAY_ICON_ID;
 
 pub(super) struct NativeItems<R: Runtime> {
     pub(super) menu: Menu<R>,
     open: MenuItem<R>,
-    status: MenuItem<R>,
+    /// In the menu only while it says something, as is the rule under it.
+    trouble: MenuItem<R>,
+    trouble_rule: PredefinedMenuItem<R>,
     power: MenuItem<R>,
     modes: Vec<CheckMenuItem<R>>,
     scenes: Submenu<R>,
@@ -44,6 +50,31 @@ fn check<R: Runtime>(
     )
 }
 
+/// Linux scales the largest one to its panel. The bar of Windows is on the main display.
+fn coloured<R: Runtime>(app: &AppHandle<R>, sign: Sign, bar: Option<Shade>) -> Image<'static> {
+    let scale = if cfg!(target_os = "windows") {
+        let main = app.primary_monitor().ok().flatten();
+        main.map_or(1.0, |monitor| monitor.scale_factor())
+    } else {
+        f64::INFINITY
+    };
+    sign::in_colour(sign, sign::side_at(scale), bar)
+}
+
+/// The icon as it is first shown.
+pub(super) fn with_sign<R: Runtime>(
+    tray: TrayIconBuilder<R>,
+    app: &AppHandle<R>,
+    sign: Sign,
+    bar: Option<Shade>,
+) -> TrayIconBuilder<R> {
+    if cfg!(target_os = "macos") {
+        tray.icon_templated(sign::as_template(sign))
+    } else {
+        tray.icon(coloured(app, sign, bar))
+    }
+}
+
 impl<R: Runtime> NativeItems<R> {
     pub(super) fn build(app: &AppHandle<R>, view: &MenuView) -> tauri::Result<Self> {
         let line = |slot: Slot| &view.lines[&slot];
@@ -62,7 +93,8 @@ impl<R: Runtime> NativeItems<R> {
         let items = Self {
             menu: Menu::new(app)?,
             open: plain(Slot::Open)?,
-            status: plain(Slot::Status)?,
+            trouble: MenuItem::with_id(app, Slot::Trouble.id(), "", true, None::<&str>)?,
+            trouble_rule: PredefinedMenuItem::separator(app)?,
             power: plain(Slot::Power)?,
             modes: checks((0..LIT_MODES.len()).map(Slot::Mode).collect())?,
             scenes: submenu(Slot::Scenes)?,
@@ -82,8 +114,6 @@ impl<R: Runtime> NativeItems<R> {
         let rule = || PredefinedMenuItem::separator(app);
         items.menu.append(&items.open)?;
         items.menu.append(&rule()?)?;
-        items.menu.append(&items.status)?;
-        items.menu.append(&rule()?)?;
         items.menu.append(&items.power)?;
         for mode in &items.modes {
             items.menu.append(mode)?;
@@ -97,6 +127,13 @@ impl<R: Runtime> NativeItems<R> {
         items.menu.append(&rule()?)?;
         items.menu.append(&items.quit)?;
         Ok(items)
+    }
+
+    /// Under the first line and its rule.
+    fn show_trouble(&self, line: &Line) -> tauri::Result<()> {
+        self.trouble.set_text(&line.text)?;
+        self.menu
+            .insert_items(&[&self.trouble, &self.trouble_rule], 2)
     }
 
     fn scene_items(&self) -> MutexGuard<'_, Vec<CheckMenuItem<R>>> {
@@ -117,7 +154,7 @@ impl<R: Runtime> NativeItems<R> {
         match change {
             Change::Text(slot, text) => match slot {
                 Slot::Open => self.open.set_text(text),
-                Slot::Status => self.status.set_text(text),
+                Slot::Trouble => self.trouble.set_text(text),
                 Slot::Power => self.power.set_text(text),
                 Slot::Mode(at) => self.modes[*at].set_text(text),
                 Slot::Scenes => self.scenes.set_text(text),
@@ -130,7 +167,7 @@ impl<R: Runtime> NativeItems<R> {
             },
             Change::Enabled(slot, enabled) => match slot {
                 Slot::Open => self.open.set_enabled(*enabled),
-                Slot::Status => self.status.set_enabled(*enabled),
+                Slot::Trouble => self.trouble.set_enabled(*enabled),
                 Slot::Power => self.power.set_enabled(*enabled),
                 Slot::Mode(at) => self.modes[*at].set_enabled(*enabled),
                 Slot::Scenes => self.scenes.set_enabled(*enabled),
@@ -154,6 +191,18 @@ impl<R: Runtime> NativeItems<R> {
                 Some(icon) => icon.set_tooltip(Some(text)),
                 None => Ok(()),
             },
+            Change::Sign(sign, bar) => match app.tray_by_id(TRAY_ICON_ID) {
+                Some(icon) if cfg!(target_os = "macos") => {
+                    icon.set_icon_templated(Some(sign::as_template(*sign)))
+                }
+                Some(icon) => icon.set_icon(Some(coloured(app, *sign, *bar))),
+                None => Ok(()),
+            },
+            Change::Shown(line) => self.show_trouble(line),
+            Change::Hidden => {
+                self.menu.remove(&self.trouble)?;
+                self.menu.remove(&self.trouble_rule)
+            }
             Change::Added(at, line) => {
                 let item = check(app, Slot::Scene(*at), line)?;
                 self.scenes.append(&item)?;

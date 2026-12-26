@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <mask id="corner">
+    <rect x="0" y="0" width="24" height="24" fill="#fff"/>
+    <circle cx="19.5" cy="19.5" r="6.25" fill="#000"/>
+  </mask>
+  <g mask="url(#corner)">
+    <rect x="0" y="0" width="24" height="24" rx="5" fill="#14171c"/>
+    <path d="M12.23 5H16.43L11.77 19H7.57Z" fill="#ffb020"/>
+    <path fill-rule="evenodd" d="M5 0H19A5 5 0 0 1 24 5V19A5 5 0 0 1 19 24H5A5 5 0 0 1 0 19V5A5 5 0 0 1 5 0ZM5 1H19A4 4 0 0 1 23 5V19A4 4 0 0 1 19 23H5A4 4 0 0 1 1 19V5A4 4 0 0 1 5 1Z" fill="#7c828b"/>
+  </g>
+  <circle cx="19.5" cy="19.5" r="4.5" fill="#7c828b"/>
+</svg>

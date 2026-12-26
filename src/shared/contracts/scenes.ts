@@ -1,7 +1,7 @@
 /**
  * Scenes: whole looks the user keeps under the mode strip, one press each. The frontend's — stored
- * in `ShellState.scenes`, which Rust carries through without reading (the tray is handed them ready to
- * play, `TrayScene`); applying one is an ordinary
+ * in `ShellState.scenes`, of which Rust reads the ids alone (`appLight.ts`; the tray is handed them
+ * ready to play, `TrayScene`); applying one is an ordinary
  * `apply_outputs` with the scene's mode, saying that it is one (`ScenePlay`). A scene's brightness is
  * its level when the user made or changed it; a ready-made one left as it came plays at theirs.
  */

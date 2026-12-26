@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { SetupGuideRestartResult } from "@/features/onboarding/state/setupGuideControl";
 import { openLogDir } from "@/features/platform/platformApi";
 import { zoomBadges } from "@/features/shell/zoomKeybinds";
 import { APP_VERSION } from "@/shared/constants/app";
+import { useCopyText } from "@/shared/lib/useCopyText";
 import { IconCheck } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
@@ -108,15 +109,16 @@ export function ShortcutsRow() {
   const { t } = useTranslation();
   const platform = resolveKeybindPlatform();
   const zoom = zoomBadges(platform);
+  const printed = (caps: readonly string[]) => caps.map((cap) => (cap === "Ctrl" ? t("common:keys.ctrl") : cap));
   const items = [
     { id: "off", label: t("shell:keybind.modeOff"), keys: getKeybindDefinition(KEYBIND_ACTIONS.MODE_OFF, platform).badge },
     { id: "ambilight", label: t("shell:keybind.modeAmbilight"), keys: getKeybindDefinition(KEYBIND_ACTIONS.MODE_AMBILIGHT, platform).badge },
     { id: "solid", label: t("shell:keybind.modeSolid"), keys: getKeybindDefinition(KEYBIND_ACTIONS.MODE_SOLID, platform).badge },
     { id: "effect", label: t("shell:keybind.modeEffect"), keys: getKeybindDefinition(KEYBIND_ACTIONS.MODE_EFFECT, platform).badge },
-    { id: "settings", label: t("shell:keybind.openSettings"), keys: getKeybindDefinition(KEYBIND_ACTIONS.OPEN_SETTINGS, platform).badge },
-    { id: "zoom-in", label: t("settings:help.shortcuts.zoomIn"), keys: zoom.in },
-    { id: "zoom-out", label: t("settings:help.shortcuts.zoomOut"), keys: zoom.out },
-    { id: "zoom-reset", label: t("settings:help.shortcuts.zoomReset"), keys: zoom.reset },
+    { id: "settings", label: t("shell:keybind.openSettings"), keys: printed(getKeybindDefinition(KEYBIND_ACTIONS.OPEN_SETTINGS, platform).badge) },
+    { id: "zoom-in", label: t("settings:help.shortcuts.zoomIn"), keys: printed(zoom.in) },
+    { id: "zoom-out", label: t("settings:help.shortcuts.zoomOut"), keys: printed(zoom.out) },
+    { id: "zoom-reset", label: t("settings:help.shortcuts.zoomReset"), keys: printed(zoom.reset) },
   ];
   // A list, not a setting: it floats over the page when asked for rather than lengthening it.
   const [open, setOpen] = useState(false);
@@ -155,48 +157,29 @@ export function ShortcutsRow() {
   );
 }
 
-/** How long "Copied" stays on the button before it reads as the action again. */
-const COPIED_MS = 1_800;
-
 /**
  * The install's state as plain text for a bug report, copied at a press — never sent anywhere.
  * The shell reads it at the press, so it says what is true then.
  */
 export function DiagnosticsRow({ readDiagnostics }: SettingsEnv) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return undefined;
-    const timer = window.setTimeout(() => setCopied(false), COPIED_MS);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-
+  const { state, copy } = useCopyText("the diagnostics");
   if (!readDiagnostics) return null;
   const read = readDiagnostics;
-
-  async function copy() {
-    const text = read();
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch (err) {
-      console.error("[LumaSync] copying the diagnostics failed:", err);
-    }
-  }
 
   return (
     <SettingRow
       label={t("settings:help.diagnostics.label")}
       hint={t("settings:help.diagnostics.description")}
       control={
-        <RowButton onClick={() => void copy()} data-testid="copy-diagnostics">
+        <RowButton onClick={() => void copy(read())} data-testid="copy-diagnostics">
           <StateSwap
-            state={copied ? "done" : "idle"}
+            state={state}
             fit
             faces={{
               idle: t("settings:help.diagnostics.action"),
-              done: (
+              failed: t("settings:help.diagnostics.failed"),
+              copied: (
                 <>
                   <span className={styles.ok} aria-hidden="true">
                     <IconCheck />
@@ -210,7 +193,7 @@ export function DiagnosticsRow({ readDiagnostics }: SettingsEnv) {
       }
     >
       <p className="sr-only" role="status" aria-live="polite">
-        {copied ? t("settings:help.diagnostics.copied") : ""}
+        {state === "idle" ? "" : t(`settings:help.diagnostics.${state}`)}
       </p>
     </SettingRow>
   );

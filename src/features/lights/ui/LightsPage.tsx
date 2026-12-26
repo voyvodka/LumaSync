@@ -13,7 +13,6 @@ import { roomAwareStatus } from "@/features/room-map/model/roomAware";
 import { Scenes } from "@/features/scenes/ui/Scenes";
 import { useRuntimeHealth } from "@/features/telemetry/runtimeHealthSource";
 import { DEFAULT_SERIAL_BAUD } from "@/shared/contracts/device";
-import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import {
   DEFAULT_SOLID_COLOR,
@@ -27,7 +26,7 @@ import { rgbToHex } from "@/shared/lib/color";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
 import { needsLeds } from "../model/lightState";
-import { isWithoutArea, lightName, lightToFix, type Light } from "../model/lights";
+import { isHueOn, isWithoutArea, lightName, lightToFix, type Light } from "../model/lights";
 import { useStageChange } from "../state/useStageChange";
 import { OutputsRail } from "./OutputsRail";
 import { useTvAnchor } from "./useTvAnchor";
@@ -43,7 +42,6 @@ export interface LightsPageProps {
   mode: LightingModeConfig;
   /** The user's lights and how each is; the outputs column shows them. */
   lights: readonly Light[];
-  outputTargets: HueRuntimeTarget[];
   /** Any local output — serial strip or WLED panel — is bound. */
   localOutputConnected: boolean;
   hueConfigured: boolean;
@@ -55,7 +53,7 @@ export interface LightsPageProps {
   modeLockReason: ModeGuardReason | null;
   isModeTransitioning?: boolean;
   onModeChange: (nextMode: LightingModeConfig, scene?: ScenePlay) => void;
-  onOutputTargetsChange: (targets: HueRuntimeTarget[]) => void;
+  onSwitchLight: (light: Light, on: boolean) => void;
   /** The rail's "+": lights are added on Devices. */
   onAddOutput?: () => void;
   /** The Hue page, where the area a paired bridge lacks is made or chosen. */
@@ -70,7 +68,6 @@ export interface LightsPageProps {
 export function LightsPage({
   mode,
   lights,
-  outputTargets,
   localOutputConnected,
   hueConfigured,
   bootstrapDone = true,
@@ -79,14 +76,14 @@ export function LightsPage({
   modeLockReason,
   isModeTransitioning = false,
   onModeChange,
-  onOutputTargetsChange,
+  onSwitchLight,
   onAddOutput,
   onOpenHue,
   onOpenLight,
 }: LightsPageProps) {
   const { t, i18n } = useTranslation();
   const tvAnchor = useTvAnchor();
-  const changeStage = useStageChange(onModeChange);
+  const changeStage = useStageChange(onModeChange, mode.kind !== LIGHTING_MODE_KIND.OFF);
   const lastLit = usePreference("lastLitKind");
   const picture = usePlayingPicture();
   // Why the mode buttons are dim — calibration, no output, still checking — is said by the shell
@@ -95,6 +92,7 @@ export function LightsPage({
   // Without a reachable sink an activated mode starts a worker with nowhere to send frames; a
   // bridge still being checked is not one yet either, but it is not "missing".
   const availability = outputAvailability({
+    lights,
     localOutputConnected,
     hueConfigured,
     hueReachable,
@@ -117,7 +115,7 @@ export function LightsPage({
   const linkBudget = useRuntimeHealth(selectLinkBudget, shallowEqual);
   const linkNote =
     kind === LIGHTING_MODE_KIND.AMBILIGHT &&
-    outputTargets.includes("usb") &&
+    lights.some((light) => light.kind === "usb" && light.on) &&
     hasSerialLinkBudget(linkBudget) &&
     linkBudget.linkConstrained
       ? `${t("lights:signal.linkBudget.constrained", {
@@ -126,7 +124,7 @@ export function LightsPage({
         })} ${t("lights:signal.linkBudget.hint")}`
       : null;
 
-  const roomAware = roomAwareStatus(tvAnchor, outputTargets, {
+  const roomAware = roomAwareStatus(tvAnchor, isHueOn(lights), {
     configured: hueConfigured,
     reachable: hueReachable,
     verdict: hueProbeVerdict,
@@ -156,7 +154,7 @@ export function LightsPage({
               [LIGHTING_MODE_KIND.EFFECT]: { key: effect.id, text: t(`lights:effect.names.${effect.id}`) },
             }}
             // The kind alone: Rust keeps each mode's last settings.
-            onSelect={(next) => onModeChange(MODE_KINDS[next].config({}))}
+            onSelect={(next) => changeStage(MODE_KINDS[next].config({}))}
           />
           <Scenes mode={normalized} showsMode={picture === null} disabled={nonOffLocked} busy={isModeTransitioning} onApply={onModeChange} />
           {picture !== null ? (
@@ -172,6 +170,7 @@ export function LightsPage({
               onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
               onAddLight={availability === "none" ? (missingArea === null ? onAddOutput : onOpenHue) : undefined}
               missingArea={missingArea}
+              noneIsOn={availability === "off"}
               onSetUpLeds={unlaid && onOpenLight ? () => onOpenLight(unlaid) : undefined}
               trouble={
                 fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
@@ -182,11 +181,10 @@ export function LightsPage({
       </div>
       <OutputsRail
         lights={lights}
-        outputTargets={outputTargets}
         mode={kind}
         roomAware={roomAware}
         isModeTransitioning={isModeTransitioning}
-        onOutputTargetsChange={onOutputTargetsChange}
+        onSwitchLight={onSwitchLight}
         onOpenLight={onOpenLight}
         onAddOutput={onAddOutput}
       />

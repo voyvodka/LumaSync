@@ -47,6 +47,7 @@ fn try_mode(rig: &Rig, kind: LightingModeKind) -> String {
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         origin: LightingOrigin::Tray,
         scene: None,
     };
@@ -202,4 +203,20 @@ fn a_mode_chosen_after_a_failed_restart_outlasts_the_tests_stop() {
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
 
     assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+}
+
+/// The mode is on the Hue lights alone, so nothing of it covers what the test left on the strip.
+#[test]
+fn a_strip_that_only_a_test_lit_is_dark_after_it() {
+    let rig = Rig::new(RigSetup::default());
+    choose(&rig, LightingModeKind::Solid, &["hue"]);
+    light_a_test(&rig);
+    wait_until("the test never lit the strip", || {
+        !rig.log.packets().is_empty()
+    });
+
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+
+    assert_eq!(rig.running().targets, Some(vec!["hue".to_string()]));
+    assert!(super::picture_press_tests::strip_is_dark(&rig));
 }

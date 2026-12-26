@@ -40,7 +40,7 @@ import { useForcedColors } from "@/shared/lib/useForcedColors";
 
 import { driveDecorWithHue, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
-import { zonesOnShow } from "../model/hueChannelScope";
+import { roomOnShow, zonesOnShow } from "../model/hueChannelScope";
 import { planMetresToHue, setHueChannelWorldZ } from "../model/hueChannelPosition";
 import { onPlan, PLAN_PX_PER_METRE, planPatch, type PlanRect } from "../model/floorPlan";
 import { movedLights } from "../model/movedLights";
@@ -67,7 +67,7 @@ import { clampZoneCenter, ZONE_CENTER_KEY_STEP, ZONE_CENTER_KEY_STEP_LARGE } fro
 import { getZoneColor, zoneToken } from "../model/zoneColor";
 import { rectToZone, type ZoneRect } from "../model/zoneRect";
 import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
-import { updateWallItem, wallItemOf } from "../model/wallItems";
+import { wallItemEdited, wallItemOf } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
 import { useLandCarried } from "../state/useLandCarried";
@@ -456,9 +456,9 @@ export function RoomMapEditor({
     handleArrowNudge,
     handleUpdatePosition,
     handleRename,
-  } = useRoomMapObjects({ config: docConfig, hueAreaId, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall });
+  } = useRoomMapObjects({ config: docConfig, hueAreaId, hueBridgeConfigured, apply, selectedId: docSelectedId, select, onNoWall: sayNoWall });
 
-  const { handleAddImage, imageError, imageErrorCode } = useRoomMapImageLayers({ apply, select: selectImage });
+  const { handleAddImage, imageError, imageErrorCode } = useRoomMapImageLayers({ apply, select: selectImage, roomSeq });
 
   const { widthMeters, depthMeters, heightMeters } = config.dimensions;
   const gridStepM = gridStepMetres(widthMeters);
@@ -877,7 +877,7 @@ export function RoomMapEditor({
     if (many ? groupCopies : adapter?.duplicate) {
       actions.push({
         label: t("roomMap:contextMenu.duplicate"),
-        shortcut: IS_MAC ? "⌘D" : "Ctrl+D",
+        shortcut: IS_MAC ? "⌘D" : `${t("common:keys.ctrl")}+D`,
         onClick: () => (many ? duplicate() : handleDuplicate(id)),
       });
     }
@@ -893,7 +893,7 @@ export function RoomMapEditor({
       });
       actions.push(
         turn(t("roomMap:contextMenu.rotate"), "R", TURN_DEG),
-        turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : "Shift+R", QUARTER_TURN_DEG),
+        turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : `${t("common:keys.shift")}+R`, QUARTER_TURN_DEG),
       );
     }
 
@@ -984,8 +984,8 @@ export function RoomMapEditor({
       if (next) apply(next, fieldGesture(`decor:${structureId}`, patch));
     },
     onUpdateWallItem: (item, patch, held) => {
-      const next = updateWallItem(docConfig, item, patch);
-      if (next) apply(next, fieldGesture(`wall:${item.id}`, patch, held));
+      const shown = (map: RoomMapConfig) => roomOnShow(map, hueAreaId, hueBridgeConfigured);
+      apply((cfg, base) => wallItemEdited(shown(cfg), item, patch, shown(base)) ?? {}, fieldGesture(`wall:${item.id}`, patch, held));
     },
     onDecorLightHeightChange: (structureId, height, held) => {
       const next =

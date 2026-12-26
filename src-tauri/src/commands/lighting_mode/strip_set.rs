@@ -7,6 +7,7 @@
 use std::net::Ipv4Addr;
 
 use serde_json::Value;
+use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::SavedHardware;
 use super::usb_output::UsbOutputPlan;
@@ -15,7 +16,7 @@ use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, StripWire,
 };
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::shell_state::{decode_strip, PersistedShellState};
+use crate::commands::shell_state::{self, decode_strip, PersistedShellState};
 use crate::models::led_strips::{LedStrip, StripTransport};
 
 /// One strip as the ambilight worker drives it: the output it writes, and what it needs to sample
@@ -48,7 +49,6 @@ pub(crate) struct DrivenStrip {
 /// What a saved strip says about itself, decoded the way the primary strip's readers decode it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SavedSetup {
-    pub enabled: bool,
     /// `None` when absent or in a shape this build cannot read.
     pub layout: Option<LedCalibrationConfig>,
     pub profile: FirmwareProfile,
@@ -70,7 +70,6 @@ impl SavedSetup {
     fn of(strip: &LedStrip) -> Self {
         let decoded = decode_strip(strip);
         Self {
-            enabled: strip.enabled,
             layout: decoded.layout,
             profile: decoded.firmware_profile.unwrap_or_default(),
             chip: decoded.chip_type.unwrap_or_default(),
@@ -98,7 +97,7 @@ pub(crate) enum LeftOutReason {
     NotConnected,
     /// An earlier strip in the saved order already takes the same port or device.
     DuplicateTransport,
-    /// Connected, beside the strip the mode is for, but switched off.
+    /// Connected and switched off: neither the mode's strip nor one beside it.
     Disabled,
     /// Connected beside the mode's strip with no layout of its own, or one this build cannot read.
     NoLayout,
@@ -132,8 +131,7 @@ pub(crate) struct StripSet {
     /// Earliest connected first.
     pub driven: Vec<DrivenStrip>,
     pub left_out: Vec<LeftOutStrip>,
-    /// The saved strip a setting with no strip named applies to (`primary_strip`), whether or not
-    /// it is connected.
+    /// The first saved strip that is on, whether or not it is connected.
     pub primary_saved: Option<String>,
     /// A test asked for these strips by id (`only`).
     pub named: bool,
@@ -146,8 +144,8 @@ impl StripSet {
         self
     }
 
-    /// The strips named by `ids` alone, in that order: the first that is connected is the one a test is
-    /// sized for, and the others run beside it, switched on or not.
+    /// The strips named by `ids` alone, in that order: the first that is there and on is the one a test is
+    /// sized for, and the others run beside it.
     pub fn only(mut self, ids: &[String]) -> Self {
         let place = |strip: &DrivenStrip| {
             let id = strip.strip_id.as_ref()?;
@@ -211,7 +209,7 @@ impl StripSet {
     }
 
     /// Who is driven beside the payload strip. The payload keeps every rule it has today — its
-    /// layout comes from the mode, enabled or not — and each other strip must be saved, enabled,
+    /// layout comes from the mode — and each other strip must be saved,
     /// laid out with more than one LED and the same kind of output as the payload's, checked in
     /// that order.
     pub fn fan_out(&self) -> FanOut {
@@ -231,9 +229,7 @@ impl StripSet {
                 fan.unsaved.push(index);
                 continue;
             };
-            let reason = if !setup.enabled && !self.named {
-                Some(LeftOutReason::Disabled)
-            } else if setup.layout.is_none() {
+            let reason = if setup.layout.is_none() {
                 Some(LeftOutReason::NoLayout)
             } else if setup.usable_layout().is_none() {
                 Some(LeftOutReason::InvalidLayout)
@@ -300,9 +296,29 @@ pub(crate) fn strips_from(
     registry: &LocalOutputRegistry,
     saved: Option<&PersistedShellState>,
 ) -> Result<StripSet, String> {
-    let connected = registry.connected_outputs_checked()?;
-    let strips = saved.map(PersistedShellState::strips).unwrap_or_default();
-    Ok(resolve_strips(&strips, connected))
+    Ok(strips_among(registry.connected_outputs_checked()?, saved))
+}
+
+pub(super) fn strips_among(
+    connected: Vec<UsbOutputPlan>,
+    saved: Option<&PersistedShellState>,
+) -> StripSet {
+    let mut strips = saved.map(PersistedShellState::strips).unwrap_or_default();
+    if saved.is_some_and(|saved| !saved.strips_chosen()) {
+        strips.iter_mut().for_each(|strip| strip.enabled = false);
+    }
+    resolve_strips(&strips, connected)
+}
+
+/// The output the "usb" channel would drive now: that of a strip that is connected and on. Every question
+/// whether there is a strip to light asks this, and none the registry, which also holds a strip that is off.
+pub(crate) fn strip_to_drive<R: Runtime>(app: &AppHandle<R>) -> Option<UsbOutputPlan> {
+    let connected = app.state::<LocalOutputRegistry>().connected_outputs();
+    if connected.is_empty() {
+        return None;
+    }
+    let strips = strips_among(connected, shell_state::persisted(app).as_ref());
+    strips.primary().cloned()
 }
 
 fn wled_ip(sink: &Value) -> Option<Ipv4Addr> {
@@ -322,10 +338,11 @@ fn same_transport(transport: &StripTransport, output: &UsbOutputPlan) -> bool {
 }
 
 /// `connected` in connect order (`LocalOutputRegistry::connected_outputs`), `saved` in the order
-/// the file holds them. Every connected output is driven; a saved strip that matches none is left
-/// out. Whether a strip is enabled or has a layout decides only `fan_out`.
+/// the file holds them. Every connected output is driven but that of a strip that is off; a saved strip
+/// that matches none is left out. Whether a strip has a layout decides only `fan_out`.
 pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) -> StripSet {
     let mut matched: Vec<Option<&LedStrip>> = vec![None; connected.len()];
+    let mut switched_off = vec![false; connected.len()];
     let mut left_out = Vec::new();
     for strip in saved {
         let at = strip.transport.as_ref().and_then(|transport| {
@@ -335,6 +352,10 @@ pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) 
         });
         let reason = match at {
             None => LeftOutReason::NotConnected,
+            Some(index) if !strip.enabled => {
+                switched_off[index] = true;
+                LeftOutReason::Disabled
+            }
             Some(index) if matched[index].is_some() => LeftOutReason::DuplicateTransport,
             Some(index) => {
                 matched[index] = Some(strip);
@@ -349,7 +370,9 @@ pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) 
     let driven = connected
         .into_iter()
         .zip(matched)
-        .map(|(output, strip)| DrivenStrip {
+        .zip(switched_off)
+        .filter(|((_, strip), off)| strip.is_some() || !off)
+        .map(|((output, strip), _)| DrivenStrip {
             output,
             strip_id: strip.map(|strip| strip.id.clone()),
             saved: strip.map(SavedSetup::of),
@@ -358,7 +381,7 @@ pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) 
     StripSet {
         driven,
         left_out,
-        // `primary_strip`'s rule: the first enabled strip in the saved order.
+        // `primary_strip`'s rule, but no strip that is off: those are not driven.
         primary_saved: saved
             .iter()
             .find(|strip| strip.enabled)

@@ -21,6 +21,7 @@ mod commands {
     pub mod led_calibration;
     pub mod led_output;
     pub mod led_sink;
+    pub mod light_frames;
     pub mod lighting_mode;
     pub mod local_outputs;
     pub mod local_reconnect;
@@ -31,6 +32,7 @@ mod commands {
     mod port_gate;
     pub mod preview;
     pub mod room_affinity;
+    pub mod room_feed;
     pub mod room_map;
     pub mod runtime_quality;
     pub mod runtime_telemetry;
@@ -49,6 +51,8 @@ mod commands {
 #[cfg(target_os = "macos")]
 mod macos_window;
 
+// A listed game or player and its light.
+mod app_light;
 mod autostart;
 // Lights off while the user is away, and back when they return.
 mod away;
@@ -80,8 +84,11 @@ mod network;
 // Lives in-crate rather than under `tests/` because `mod commands` is private.
 #[cfg(test)]
 mod ipc_tests;
+#[cfg(test)]
+mod test_wait;
 
 use self::lights::{blink_light, forget_light, get_lights, retry_light, update_light, LightsState};
+use app_light::{get_app_lights, hold_app_lights, list_open_apps};
 use commands::device_connection::{
     connect_serial_port, list_serial_ports, run_serial_health_check, SerialPortAccess,
 };
@@ -101,9 +108,7 @@ use commands::hue_onboarding::{
     migrate_hue_credentials, pair_hue_bridge, validate_hue_credentials, verify_hue_bridge_ip,
 };
 use commands::launch::{get_launch_context, launched_to_tray, AUTOSTART_TRAY_ARG};
-use commands::lighting_mode::outputs::{
-    apply_outputs, get_lighting_runtime, release_hue_output, restart_hue_output,
-};
+use commands::lighting_mode::outputs::{apply_outputs, get_lighting_runtime};
 use commands::lighting_mode::tuning::retune_lighting;
 use commands::lighting_mode::{
     start_led_test_pattern, stop_led_test_pattern, LightingRuntimeState,
@@ -124,6 +129,7 @@ use commands::preview::scene::{
 use commands::preview::session::{
     close_preview, get_preview_session, hold_preview, open_preview, PreviewSessionState,
 };
+use commands::room_feed::{subscribe_room_lights, unsubscribe_room_lights};
 use commands::room_map::save_load::{copy_background_image, update_hue_channel_positions};
 use commands::runtime_telemetry::{
     get_runtime_telemetry, get_runtime_telemetry_history, register_runtime_health_sink,
@@ -145,6 +151,7 @@ use commands::wled_discovery::{
     test_wled_bridge,
 };
 use events::SHELL_CLOSE_TO_TRAY_EVENT;
+use tray::beside::{answer_beside, leave_beside, Beside};
 use tray::{update_tray_labels, update_tray_scenes};
 
 /// Label of the primary settings webview window. Defined in
@@ -157,6 +164,13 @@ pub const MAIN_WINDOW_LABEL: &str = "main";
 // Helper: show-and-focus the main settings window
 // ---------------------------------------------------------------------------
 pub(crate) fn show_and_focus_settings<R: Runtime>(app: &AppHandle<R>) {
+    // As the user left it: compact beside the tray icon is only a visit.
+    tray::beside::end(app);
+    bring_forward(app);
+}
+
+/// The main window as it stands.
+pub(crate) fn bring_forward<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = commands::window_visibility::show_page(&window);
@@ -212,6 +226,7 @@ fn register_runtime_health_emitter<R: Runtime>(app: &AppHandle<R>) {
             log::warn!("[runtime-health] emit failed: {error}");
         }
         crate::lights::note_changed(&app);
+        tray::follow_health(&app, health);
     }));
 }
 
@@ -232,6 +247,13 @@ fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
     });
 }
 
+/// The page that held these went without a word.
+fn main_page_loads_anew<R: Runtime>(app: &AppHandle<R>) {
+    tray::page_leaves(app);
+    app_light::page_leaves(app);
+    commands::room_feed::page_leaves(app, "the page is loaded anew");
+}
+
 /// Hides the window behind its tray icon, or minimises it where there is none to bring it back.
 fn put_away<R: Runtime>(window: &tauri::Window<R>, has_tray: bool) {
     if !has_tray {
@@ -240,6 +262,7 @@ fn put_away<R: Runtime>(window: &tauri::Window<R>, has_tray: bool) {
         let _ = commands::window_visibility::hide_page(&page);
     }
     commands::window_visibility::refresh(window.app_handle());
+    app_light::page_leaves(window.app_handle());
     // Target the main shell webview only — overlay windows must not receive
     // tray/shell lifecycle events. The `Window` here is already the main
     // window (filtered in the on_window_event handler) so a window-scoped
@@ -540,6 +563,7 @@ pub fn run() {
             app.manage(DisplayState::default());
             app.manage(LightingRuntimeState::default());
             app.manage(away::AwayWatch::default());
+            app_light::install(app.handle());
             app.manage(PreviewSessionState::default());
             commands::preview::exclusion::install(app.handle());
             commands::preview::watch_front_app(app.handle());
@@ -549,6 +573,7 @@ pub fn run() {
             app.manage(PendingUpdate::default());
             app.manage(MainWindowVisibilityState::default());
             app.manage(PageRest::default());
+            app.manage(Beside::default());
             // Most computers start the app this way, and many never open its window.
             if launched_to_tray(&app.env().args_os) {
                 if let Some(main) = app.get_webview_window(MAIN_WINDOW_LABEL) {
@@ -584,6 +609,8 @@ pub fn run() {
             smoke_bench::spawn_routes_probe();
 
             tray::install(app.handle())?;
+            // Last of all: the lights it would start read everything above.
+            app_light::begin(app.handle());
 
             // Dev-only: catch SIGINT (Ctrl+C in the terminal that ran
             // `bun run tauri dev`) and run the same orderly shutdown path
@@ -626,7 +653,9 @@ pub fn run() {
                 return;
             }
             match payload.event() {
-                tauri::webview::PageLoadEvent::Started => tray::page_leaves(webview.app_handle()),
+                tauri::webview::PageLoadEvent::Started => {
+                    main_page_loads_anew(webview.app_handle());
+                }
                 tauri::webview::PageLoadEvent::Finished => startup_timing::mark_page_loaded(),
             }
         })
@@ -647,9 +676,13 @@ pub fn run() {
                                 shutdown::ShutdownTrigger::WindowClose,
                                 false,
                             );
-                        } else {
+                        } else if !tray::beside::close(window.app_handle()) {
                             hide_to_tray(window);
                         }
+                    }
+                    tauri::WindowEvent::Moved(at) => {
+                        let to = tray::beside::Moved::To((at.x, at.y));
+                        tray::beside::moved(window.app_handle(), to);
                     }
                     // Nothing reports show, hide or minimise as such; a
                     // minimise or restore resizes (Windows) and a window
@@ -657,6 +690,16 @@ pub fn run() {
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
                         if matches!(event, tauri::WindowEvent::Focused(_)) {
                             commands::preview::bar::follow_front(window.app_handle());
+                        }
+                        match event {
+                            tauri::WindowEvent::Focused(false) => {
+                                tray::beside::lost_focus(window.app_handle());
+                            }
+                            tauri::WindowEvent::Resized(size) => {
+                                let sized = tray::beside::Moved::Sized((size.width, size.height));
+                                tray::beside::moved(window.app_handle(), sized);
+                            }
+                            _ => {}
                         }
                         #[cfg(all(target_os = "macos", debug_assertions))]
                         if matches!(event, tauri::WindowEvent::Focused(true)) {
@@ -687,6 +730,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             update_tray_labels,
             update_tray_scenes,
+            answer_beside,
+            leave_beside,
             list_serial_ports,
             connect_serial_port,
             run_serial_health_check,
@@ -724,6 +769,9 @@ pub fn run() {
             close_preview,
             get_preview_session,
             hold_preview,
+            hold_app_lights,
+            list_open_apps,
+            get_app_lights,
             fit_preview_bar,
             expand_preview_bar,
             subscribe_twin_frames,
@@ -739,8 +787,6 @@ pub fn run() {
             replace_shell_state,
             apply_outputs,
             retune_lighting,
-            release_hue_output,
-            restart_hue_output,
             get_lighting_runtime,
             get_hue_health,
             watch_hue_health,
@@ -754,6 +800,8 @@ pub fn run() {
             get_local_outputs,
             disconnect_serial_port,
             get_lights,
+            subscribe_room_lights,
+            unsubscribe_room_lights,
             update_light,
             blink_light,
             retry_light,

@@ -28,6 +28,18 @@ impl AwayTurn {
     }
 }
 
+#[cfg(test)]
+impl OutputsState {
+    /// The last thing a return writes. While this is held it has its ticket and gets no further.
+    pub(crate) fn hold_the_return_for_tests(&self) -> impl Drop + '_ {
+        locked(&self.returned_until)
+    }
+
+    pub(crate) fn is_away_for_tests(&self) -> bool {
+        locked(&self.away).is_some()
+    }
+}
+
 /// Records an away edge at once, on the thread that heard it, so a quick lock
 /// and unlock take their tickets in the order they happened; only the lights
 /// wait for a turn. `None` when there is nothing to do: the setting keeps the
@@ -79,15 +91,14 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
         }
         AwayEdge::Return => {
             // The mode only: an output unplugged while away stays out of it.
-            let back = locked(&outputs.away).take()?;
+            let (back, ticket) = outputs.admit_return()?;
             locked(&outputs.returned_until).replace(Instant::now() + RETURN_SINK_WAIT_WINDOW);
-            if back.launching {
-                let ticket = outputs.admit_mode(|intent| intent.launch(back.kind));
-                (ticket, TxKind::Boot)
+            let kind = if back.launching {
+                TxKind::Boot
             } else {
-                let ticket = outputs.admit_mode(|intent| intent.run(back.kind));
-                (ticket, TxKind::Away { resume: true })
-            }
+                TxKind::Away { resume: true }
+            };
+            (ticket, kind)
         }
     };
     Some(AwayTurn { ticket, kind })
@@ -241,6 +252,7 @@ pub(crate) fn tray_request(kind: LightingModeKind) -> ApplyOutputsRequest {
             ..LightingModeConfig::default()
         }),
         targets: None,
+        lights: None,
         origin: LightingOrigin::Tray,
         scene: None,
     }
@@ -329,7 +341,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
         }
     }
     let mut mode = play.mode;
-    let scene = Some(ScenePlay { level: play.level });
+    let scene = Some(ScenePlay::at(play.level));
     if goes_on_in(app, mode.kind).await? {
         if let (Some(ambilight), Some(smoothing)) = (mode.ambilight.as_mut(), play.smoothing) {
             ambilight.lighting_smoothing_preset = Some(smoothing);
@@ -347,6 +359,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
     let request = ApplyOutputsRequest {
         mode: Some(mode),
         targets: None,
+        lights: None,
         origin: LightingOrigin::Tray,
         scene,
     };
@@ -361,16 +374,21 @@ async fn goes_on_in<R: Runtime>(
     kind: LightingModeKind,
 ) -> Result<bool, String> {
     let state = app.state::<LightingRuntimeState>();
+    if let Some(users) = state.outputs.before_app_light() {
+        // The scene is played over the user's own light, and ends the app's.
+        return Ok(users.kind == kind && state.snapshot.read().mode.kind == kind);
+    }
     if state.outputs.intent().kind != kind || state.snapshot.read().mode.kind != kind {
         return Ok(false);
     }
+
     blocking(app, |app| {
         Ok(!worker_dead(app)? && !preview_owns_lights(app)? && !picture_takes_lights(app))
     })
     .await
 }
 
-fn save_smoothing<R: Runtime>(
+pub(super) fn save_smoothing<R: Runtime>(
     app: &AppHandle<R>,
     smoothing: LightingSmoothingPreset,
 ) -> Result<(), String> {
@@ -401,8 +419,8 @@ pub(crate) fn play_scene_from_tray<R: Runtime>(app: &AppHandle<R>, play: TrayPla
     });
 }
 
-/// What the tray names beside what runs: the user's brightness, and what a press on Solid and on Effect
-/// brings back. `None` where this session has not said, before the launch restore.
+/// What the tray names beside what runs: the brightness, and what a press on Solid and on Effect brings
+/// back, which under the light of an app is the user's own still. `None` where this session has not said, before the launch restore.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct TrayLooks {
     pub(crate) brightness: Option<f32>,
@@ -411,17 +429,22 @@ pub(crate) struct TrayLooks {
 }
 
 pub(crate) fn tray_looks<R: Runtime>(app: &AppHandle<R>) -> TrayLooks {
-    let stored = app.state::<LightingRuntimeState>().tuning.stored();
+    let state = app.state::<LightingRuntimeState>();
+    let runs = state.tuning.stored();
+    let brightness = runs.brightness;
+    let users = state.outputs.before_app_light();
+    let users = users.map_or(runs, |before| before.looks);
     TrayLooks {
-        brightness: stored.brightness,
-        solid: stored.solid,
-        effect: stored.effect,
+        brightness,
+        solid: users.solid,
+        effect: users.effect,
     }
 }
 
 /// The slider's own way: what runs, or is coming up, at `brightness`. A scene that plays at a level of
 /// its own is dimmed for this run, and the user's brightness stays. Nothing takes a retune while a
-/// picture has the lights, so there it is a choice, as the slider's is, and the mode comes back dimmed.
+/// picture has the lights, so there it is a request that ends the picture, as the slider's is, and the
+/// mode comes back dimmed.
 pub(crate) async fn dim_from_tray<R: Runtime>(
     app: &AppHandle<R>,
     brightness: f32,
@@ -445,12 +468,14 @@ pub(crate) async fn dim_from_tray<R: Runtime>(
                 ..LightingModeConfig::default()
             }),
             targets: None,
+            lights: None,
             origin: LightingOrigin::Tray,
             scene: stored.level.map(|_| ScenePlay {
                 level: Some(brightness),
+                adjusts: true,
             }),
         };
-        let applied = apply_outputs_with(app, request).await?;
+        let applied = adjust_outputs_with(app, request).await?;
         return Ok(Some(applied.status));
     }
     let tuning = LightingTuning {
@@ -475,16 +500,39 @@ pub fn set_tray_brightness<R: Runtime>(app: &AppHandle<R>, brightness: f32) {
     });
 }
 
-/// The body of `release_hue_output`.
+/// Takes Hue out of the running mode and stops its stream, for a bridge that is forgotten. With nothing else
+/// selected the mode ends, the way Off does; nothing is saved either way.
 pub(crate) async fn release_hue_with<R: Runtime>(
     app: &AppHandle<R>,
     trigger: HueRuntimeTriggerSource,
+) -> Result<ApplyOutputsResult, String> {
+    take_hue_out(app, trigger, |intent| intent.give_up(OutputTarget::Hue)).await
+}
+
+/// The same for an area that is deleted. Hue is still switched on, so it is only missing from here on: it is one
+/// press, or one more try, from joining an area that is made again.
+pub(crate) async fn release_hue_of_its_area<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<ApplyOutputsResult, String> {
+    let state = app.state::<LightingRuntimeState>();
+    let trigger = HueRuntimeTriggerSource::DeviceSurface;
+    take_hue_out(app, trigger, |intent| {
+        intent.miss(OutputTarget::Hue);
+        state.outputs.app_light_lost(OutputTarget::Hue);
+    })
+    .await
+}
+
+async fn take_hue_out<R: Runtime>(
+    app: &AppHandle<R>,
+    trigger: HueRuntimeTriggerSource,
+    leave: impl FnOnce(&mut LightingIntent),
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let mut previous = OutputTargets::new();
     let ticket = state.outputs.admit(|intent| {
         previous.clone_from(&intent.targets);
-        intent.give_up(OutputTarget::Hue);
+        leave(intent);
     });
     let picture = choice_pressed(app);
     cancel_boot_retry(app, "Hue was stopped");
@@ -493,13 +541,18 @@ pub(crate) async fn release_hue_with<R: Runtime>(
     released
 }
 
-/// The body of `restart_hue_output`.
+/// Opens a fresh Hue stream for the running mode. While Off there is none to join: a Hue that was missing is
+/// in the session again, and nothing else is touched.
 pub(crate) async fn restart_hue_with<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let Some(ticket) = state.outputs.admit_hue_restart() else {
         info!("[outputs] Hue restart: lighting is off, nothing to join");
+        let intent = state.outputs.intent();
+        state
+            .snapshot
+            .publish(app, |snapshot| snapshot.select(&intent));
         return Ok(ApplyOutputsResult {
             status: nothing_running_status(),
             request_id: state.outputs.lease_id(),

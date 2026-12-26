@@ -46,7 +46,7 @@ pub(crate) async fn change_area_with_hue_let_go<R: Runtime, T>(
     drop(turn);
     if !is_area_left {
         // As for one that is deleted here: Hue leaves the mode.
-        let released = release_hue_with(app, HueRuntimeTriggerSource::DeviceSurface).await;
+        let released = release_hue_of_its_area(app).await;
         if let Err(error) = released {
             warn!("[outputs] Hue did not leave the mode with its area: {error}");
         }
@@ -101,6 +101,7 @@ async fn bring_hue_back<R: Runtime>(app: &AppHandle<R>, driver: &dyn HueDriver) 
         if let Err(error) = run_in_turn(app, newest, TxKind::AreaChange).await {
             warn!("[outputs] Hue was not brought back after its area's change: {error}");
         }
+        note_end_of_app_light(app);
         return true;
     }
     // A test or a picture goes on as it is, and a request that waits has the rest to say.

@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use super::credential_store::REDACTED;
 use super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueRgb, HueSolidColor};
-use super::light_restore::HueLightRestore;
+use super::light_restore::{HueLightRestore, RestorePace};
 use super::sender::{is_shutdown_signaled, DeactivateToken, ShutdownSignal};
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 
@@ -274,6 +274,8 @@ pub(crate) struct HueRuntimeOwner {
     /// Survives reconnects, restarts of the same area and a `Failed` runtime;
     /// only a stop (or a start onto another area) takes it. See `light_restore`.
     pub(crate) light_restore: Option<HueLightRestore>,
+    /// What a new session's restores take. Only a test changes it.
+    pub(crate) restore_pace: RestorePace,
     /// The area's lights may have changed since `light_restore` was read (`let_go_of_hue_stream_on`):
     /// the next start puts those back and reads the area anew.
     pub(crate) restore_is_outdated: bool,
@@ -535,6 +537,7 @@ impl Default for HueRuntimeOwner {
             packet_rate_sampled_at: None,
             packet_rate_last_count: 0,
             light_restore: None,
+            restore_pace: RestorePace::default(),
             restore_is_outdated: false,
             output_live: HueOutputLive::new(),
         }
@@ -554,6 +557,8 @@ pub struct HueRuntimeStateStore {
     area_writes: tokio::sync::Mutex<()>,
     /// The areas starts are at work on. A session has its area only once readiness has answered.
     opening: Mutex<Vec<String>>,
+    #[cfg(test)]
+    held_off: std::sync::atomic::AtomicUsize,
 }
 
 /// No start reads its area until this is dropped (`hold_starts_off`).
@@ -589,6 +594,8 @@ impl HueRuntimeStateStore {
             output_live,
             area_writes: tokio::sync::Mutex::default(),
             opening: Mutex::default(),
+            #[cfg(test)]
+            held_off: Default::default(),
         }
     }
 
@@ -599,7 +606,11 @@ impl HueRuntimeStateStore {
     /// The first step of a start, before it reads the area: waits for a write that is changing or
     /// deleting one, and lets none begin on this one until the guard goes.
     pub(crate) async fn open_area(&self, area_id: &str) -> OpeningArea<'_> {
+        #[cfg(test)]
+        self.held_off.fetch_add(1, Ordering::SeqCst);
         let _no_write = self.area_writes.lock().await;
+        #[cfg(test)]
+        self.held_off.fetch_sub(1, Ordering::SeqCst);
         self.opening().push(area_id.to_string());
         OpeningArea {
             store: self,
@@ -609,6 +620,12 @@ impl HueRuntimeStateStore {
 
     pub(crate) fn is_opening(&self, area_id: &str) -> bool {
         self.opening().iter().any(|id| id == area_id)
+    }
+
+    /// How many starts wait for a write to be over.
+    #[cfg(test)]
+    pub(crate) fn starts_held_off(&self) -> usize {
+        self.held_off.load(Ordering::SeqCst)
     }
 
     /// While this is held no start reads its area. Whoever holds it looks first whether one is
@@ -952,6 +969,7 @@ mod tests {
             username: "secret-app-key".to_string(),
             area_id: "area".to_string(),
             lights: Vec::new(),
+            pace: RestorePace::default(),
         };
         for printed in [
             format!("{request:?}"),

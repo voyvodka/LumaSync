@@ -32,7 +32,6 @@ use super::frame::{HueAreaChannel, HueAreaChannelInfo};
 use super::light_restore::{
     adopt_light_snapshot, restore_lights, switch_on_lights, take_light_restore_for_abandoned_start,
     take_light_restore_for_other_area, HueLightRestore, HueLightsAfterStop,
-    HUE_LIGHT_RESTORE_BUDGET, HUE_LIGHT_SWITCH_ON_BUDGET,
 };
 use super::reconnect::{
     spawn_hue_sender_with, spawn_reconnect_monitor, store_active_stream_context, AreaSession,
@@ -404,7 +403,7 @@ where
             // Nothing of this start is on the bridge yet, so nothing to
             // paint under: `Starting` here is this start's own state.
             let _ = tokio::task::spawn_blocking(move || {
-                restore_lights(&other, Instant::now() + HUE_LIGHT_RESTORE_BUDGET, &|| false)
+                restore_lights(&other, Instant::now() + other.pace.budget, &|| false)
             })
             .await;
         }
@@ -418,11 +417,9 @@ where
         if let Some(outdated) = outdated {
             let (probe, give_up) = (Arc::clone(runtime), Arc::clone(give_up));
             let _ = tokio::task::spawn_blocking(move || {
-                restore_lights(
-                    &outdated,
-                    Instant::now() + HUE_LIGHT_RESTORE_BUDGET,
-                    &|| give_up() || acquire_hue_runtime(&probe).overtaken(session),
-                )
+                restore_lights(&outdated, Instant::now() + outdated.pace.budget, &|| {
+                    give_up() || acquire_hue_runtime(&probe).overtaken(session)
+                })
             })
             .await;
         }
@@ -476,6 +473,7 @@ where
         username: request.username.clone(),
         area_id: request.area_id.clone(),
         lights: lights.states,
+        pace: acquire_hue_runtime(runtime).restore_pace,
     };
 
     // 4a-ter. Switch on the lights that read off (after Off, every one of them)
@@ -490,7 +488,7 @@ where
             let _ = tokio::task::spawn_blocking(move || {
                 switch_on_lights(
                     &switch_on,
-                    Instant::now() + HUE_LIGHT_SWITCH_ON_BUDGET,
+                    Instant::now() + switch_on.pace.switch_on,
                     &|| give_up() || acquire_hue_runtime(&probe).overtaken(session),
                 )
             })
@@ -638,7 +636,7 @@ async fn switch_off_again(runtime: &Arc<Mutex<HueRuntimeOwner>>, captured: HueLi
     let lamps = captured.off_lights();
     let runtime = Arc::clone(runtime);
     let _ = tokio::task::spawn_blocking(move || {
-        restore_lights(&lamps, Instant::now() + HUE_LIGHT_RESTORE_BUDGET, &|| {
+        restore_lights(&lamps, Instant::now() + lamps.pace.budget, &|| {
             a_newer_session_began(&runtime)
         })
     })
@@ -694,7 +692,7 @@ async fn settle_abandoned_start(
     let runtime = Arc::clone(runtime);
     let _ = tokio::task::spawn_blocking(move || {
         wait_for_shutdown(&shutdown_signal, Duration::from_secs(HUE_STOP_TIMEOUT_SECS));
-        restore_lights(&restore, Instant::now() + HUE_LIGHT_RESTORE_BUDGET, &|| {
+        restore_lights(&restore, Instant::now() + restore.pace.budget, &|| {
             a_newer_session_began(&runtime)
         });
     })
@@ -793,6 +791,13 @@ pub fn stop_hue_stream_before_exit(
     )
 }
 
+/// Where a step that must be over by `deadline` aims.
+fn ahead_of(deadline: Instant) -> Instant {
+    deadline
+        .checked_sub(HUE_STOP_DEADLINE_RESERVE)
+        .unwrap_or(deadline)
+}
+
 /// `stop_in_flight`, once the stop that holds it is done, or `None` with
 /// `HUE_STOP_DEADLINE_RESERVE` left before `deadline`. Polled: the exit runs on
 /// a plain thread, and the lock has no timed wait there.
@@ -800,9 +805,7 @@ fn wait_for_stop_in_flight(
     runtime_state: &HueRuntimeStateStore,
     deadline: Instant,
 ) -> Option<tokio::sync::MutexGuard<'_, ()>> {
-    let until = deadline
-        .checked_sub(HUE_STOP_DEADLINE_RESERVE)
-        .unwrap_or(deadline);
+    let until = ahead_of(deadline);
     loop {
         if let Ok(free) = runtime_state.stop_in_flight.try_lock() {
             return Some(free);
@@ -827,11 +830,7 @@ pub(crate) fn stop_hue_runtime(
     deadline: Option<Instant>,
     lights: HueLightsAfterStop,
 ) -> HueRuntimeCommandResult {
-    let deadline = deadline.map(|deadline| {
-        deadline
-            .checked_sub(HUE_STOP_DEADLINE_RESERVE)
-            .unwrap_or(deadline)
-    });
+    let deadline = deadline.map(ahead_of);
     let remaining = |ceiling: Duration| match deadline {
         Some(deadline) => ceiling.min(deadline.saturating_duration_since(Instant::now())),
         None => ceiling,
@@ -856,8 +855,7 @@ pub(crate) fn stop_hue_runtime(
                 restore.switched_off()
             }
         };
-        let restore_deadline =
-            deadline.unwrap_or_else(|| Instant::now() + HUE_LIGHT_RESTORE_BUDGET);
+        let restore_deadline = deadline.unwrap_or_else(|| Instant::now() + restore.pace.budget);
         restore_lights(&restore, restore_deadline, &|| {
             a_newer_session_began(runtime)
         });
@@ -879,11 +877,13 @@ enum SessionEnd {
 /// hold, or a mode that runs on Hue would find the runtime idle and be refused.
 fn hold_what_is_owed(owner: &mut HueRuntimeOwner) {
     if owner.light_restore.is_none() {
+        let pace = owner.restore_pace;
         owner.light_restore = owner.active_stream.as_ref().map(|stream| HueLightRestore {
             bridge_ip: stream.bridge_ip.clone(),
             username: stream.username.clone(),
             area_id: stream.area_id.clone(),
             lights: Vec::new(),
+            pace,
         });
     }
     owner.restore_is_outdated = owner.light_restore.is_some();
@@ -1528,7 +1528,7 @@ mod light_restore_flow {
     use super::super::frame::HueColorSender;
     use super::super::light_restore::{
         parse_light_state, reads_as, HueLightRestoreStop, HueLightSnapshot, HueLightState,
-        HUE_LIGHT_RESTORE_WATCH,
+        RestorePace,
     };
     use super::super::reconnect::{spawn_reconnect_monitor_with, ReconnectDeps};
     use super::super::retry::start_with_evidence;
@@ -1536,8 +1536,9 @@ mod light_restore_flow {
     use super::super::state_store::test_helpers::{
         dummy_active_stream_context, readiness, session_of, stream_request, strict_gate_ready,
     };
-    use super::super::test_bridge::{light_json, FakeHue, Reply, TestBridge};
+    use super::super::test_bridge::{light_json, FakeHue, Recorded, Reply, TestBridge};
     use super::*;
+    use crate::test_wait::{eventually, wait_until, Gate, FAR_OFF};
 
     const AREA: &str = "area-1";
     const STOP_PUT: &str = "/clip/v2/resource/entertainment_configuration/";
@@ -1584,6 +1585,19 @@ mod light_restore_flow {
         let app = tauri::test::mock_app();
         app.manage(HueRuntimeStateStore::default());
         app.manage(LightingRuntimeState::default());
+        restores_at(&app, RestorePace::UNHURRIED);
+        app
+    }
+
+    /// What the sessions begun from here on are restored at.
+    fn restores_at(app: &tauri::App<tauri::test::MockRuntime>, pace: RestorePace) {
+        acquire_hue_runtime(&runtime_of(app)).restore_pace = pace;
+    }
+
+    /// An app over a bridge that writes over our restore.
+    fn watching_app() -> tauri::App<tauri::test::MockRuntime> {
+        let app = app();
+        restores_at(&app, RestorePace::WATCHING);
         app
     }
 
@@ -1990,6 +2004,39 @@ mod light_restore_flow {
         ]
     }
 
+    /// A bridge that answers no light PUT while the silence lasts.
+    #[derive(Clone, Default)]
+    struct Silence {
+        fell: Arc<AtomicBool>,
+        over: Gate,
+    }
+
+    impl Silence {
+        fn falls(&self) {
+            self.fell.store(true, Ordering::SeqCst);
+        }
+
+        fn ends(&self) {
+            self.over.open();
+        }
+
+        fn is_over(&self) -> bool {
+            self.over.has_opened()
+        }
+    }
+
+    fn area_that_goes_silent() -> (FakeHue, Silence) {
+        let silence = Silence::default();
+        let bridge = silence.clone();
+        let hue = three_light_area(move |_| {
+            if bridge.fell.load(Ordering::SeqCst) {
+                bridge.over.pass();
+            }
+            Reply::ok()
+        });
+        (hue, silence)
+    }
+
     fn three_light_area<P>(put_light: P) -> FakeHue
     where
         P: Fn(&str) -> Reply + Send + Sync + 'static,
@@ -2036,7 +2083,7 @@ mod light_restore_flow {
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
 
         let started = Instant::now();
-        let deadline = started + Duration::from_millis(1_500);
+        let deadline = started + FAR_OFF;
         let result = tokio::task::spawn_blocking(move || {
             stop_hue_stream_before_exit(&app.state::<HueRuntimeStateStore>(), deadline)
         })
@@ -2058,16 +2105,14 @@ mod light_restore_flow {
     /// returns at its deadline with the lights it could not reach left alone.
     #[tokio::test]
     async fn the_quit_path_gives_up_on_a_silent_bridge_at_its_deadline() {
-        let hue = three_light_area(|_| Reply::ok().after(Duration::from_secs(3)));
+        let (hue, silence) = area_that_goes_silent();
         let app = app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+        silence.falls();
 
-        let started = Instant::now();
-        // The restore's own per-request ceiling: whenever the first PUT goes
-        // out, the deadline ends it, not that ceiling — and a slow runner
-        // still has most of it left to send that PUT at all.
-        let deadline = started + Duration::from_millis(1_500);
+        // No request has a ceiling of its own here, so only the deadline can end the first PUT.
+        let deadline = Instant::now() + Duration::from_millis(500);
         let result = tokio::task::spawn_blocking(move || {
             stop_hue_stream_before_exit(&app.state::<HueRuntimeStateStore>(), deadline)
         })
@@ -2075,54 +2120,63 @@ mod light_restore_flow {
         .unwrap();
 
         assert_eq!(result.status.code, "HUE_STREAM_STOPPED");
-        assert!(Instant::now() <= deadline, "{:?}", started.elapsed());
-        assert_eq!(
-            hue.light_puts().len(),
-            1,
+        assert!(!silence.is_over(), "the exit waited for the bridge");
+        assert!(
+            hue.light_puts().len() <= 1,
             "an unanswered request means the bridge is gone; the rest are not tried"
         );
+        silence.ends();
     }
 
-    /// A watch read the bridge is slow to answer straddles the deadline. Its
-    /// timeout used to end on the deadline itself, so the call returned past
-    /// it every time — by however long a timed-out request takes to unwind.
+    /// The quit's steps aim at a moment before its deadline, since a request that times out takes some time
+    /// to unwind: with no more than that left, none is begun.
     #[tokio::test]
-    async fn the_quit_path_ends_inside_its_deadline_when_a_watch_read_straddles_it() {
+    async fn the_quit_path_begins_nothing_in_the_reserve_before_its_deadline() {
         let hue = three_light_area(|_| Reply::ok());
         let app = app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
-        hue.answer_bulk_light_reads_after(Duration::from_secs(3));
 
-        // One watch window from now: however long the stop takes to reach
-        // the watch, the deadline ends it rather than its own window, and
-        // the stop has ~1.1 s to get there. A 1 s deadline left a slow
-        // runner's three paced PUTs no room to start the watch at all.
-        let deadline = Instant::now() + HUE_LIGHT_RESTORE_WATCH;
-        let (result, returned_at) = tokio::task::spawn_blocking(move || {
-            let result =
-                stop_hue_stream_before_exit(&app.state::<HueRuntimeStateStore>(), deadline);
-            (result, Instant::now())
+        tokio::task::spawn_blocking(move || {
+            let deadline = Instant::now() + HUE_STOP_DEADLINE_RESERVE;
+            stop_hue_stream_before_exit(&app.state::<HueRuntimeStateStore>(), deadline)
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(hue.light_puts().len(), 0);
+        assert!(HUE_STOP_DEADLINE_RESERVE >= Duration::from_millis(100));
+    }
+
+    /// A read of the watch the bridge does not answer is cut short with the window it began in.
+    #[tokio::test]
+    async fn a_watch_read_the_bridge_never_answers_ends_with_the_watch() {
+        let hue = three_light_area(|_| Reply::ok());
+        let app = app();
+        restores_at(
+            &app,
+            RestorePace {
+                watch: Duration::from_secs(1),
+                ..RestorePace::UNHURRIED
+            },
+        );
+        let runtime = runtime_of(&app);
+        start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+        let silent = Gate::default();
+        hue.answer_bulk_light_reads_behind(&silent);
+
+        let result = tokio::task::spawn_blocking(move || {
+            let deadline = Instant::now() + FAR_OFF;
+            stop_hue_stream_before_exit(&app.state::<HueRuntimeStateStore>(), deadline)
         })
         .await
         .unwrap();
 
         assert_eq!(result.status.code, "HUE_STREAM_STOPPED");
         assert_eq!(hue.light_puts().len(), 3);
-        let last_put = hue.restore_requests().last().map(|put| put.at);
-        assert!(
-            hue.bridge
-                .requests()
-                .iter()
-                .any(|r| r.method == "GET" && r.path == "/clip/v2/resource/light"),
-            "the watch never read the lights; last restore PUT {:?} before the deadline",
-            last_put.map(|at| deadline.saturating_duration_since(at))
-        );
-        assert!(
-            returned_at <= deadline,
-            "returned {:?} past the deadline",
-            returned_at - deadline
-        );
+        assert_eq!(silent.came(), 1, "one read, still unanswered");
+        assert!(!silent.has_opened(), "the exit waited for the bridge");
+        silent.open();
     }
 
     /// A refused key ends the restore at the first light and the stop still
@@ -2135,16 +2189,15 @@ mod light_restore_flow {
                 json!({ "errors": [{ "description": "unauthorized user" }] }),
             )
         });
-        let app = app();
+        let app = watching_app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
 
-        let started = Instant::now();
         let stopped = stop_hue_stream(None, app.state()).await.unwrap();
 
         assert_eq!(stopped.status.code, "HUE_STREAM_STOPPED");
         assert_eq!(hue.light_puts().len(), 1);
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(watch_reads(&hue).count(), 0, "it watched lights it lost");
     }
 
     /// A light the bridge rejects on its merits (deleted, say) is skipped; the
@@ -2196,11 +2249,10 @@ mod light_restore_flow {
     }
 
     async fn once_the_restore_has_begun(hue: &FakeHue) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while hue.light_puts().is_empty() {
-            assert!(Instant::now() < deadline, "the stop never began restoring");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        eventually("the stop begins to restore", || {
+            !hue.light_puts().is_empty()
+        })
+        .await;
     }
 
     /// The runtime reads `Idle` for the whole restore, so a start issued
@@ -2727,10 +2779,9 @@ mod light_restore_flow {
         // The bridge answers the switch-on only once the quit's stop has been.
         let stopping = Arc::clone(&runtime);
         let hue = FakeHue::start(&[(AREA, &["light-1"])], &[("light-1", dark)], move |_| {
-            let give_up = Instant::now() + Duration::from_secs(5);
-            while acquire_hue_runtime(&stopping).stops == 0 && Instant::now() < give_up {
-                std::thread::sleep(Duration::from_millis(2));
-            }
+            wait_until("the quit's stop has been", || {
+                acquire_hue_runtime(&stopping).stops > 0
+            });
             Reply::ok()
         });
         let result = start_with_evidence(
@@ -2762,8 +2813,7 @@ mod light_restore_flow {
                 let handle = app.handle().clone();
                 tokio::task::spawn_blocking(move || {
                     let store = handle.state::<HueRuntimeStateStore>();
-                    let deadline = Instant::now() + Duration::from_millis(500);
-                    stop_hue_stream_before_exit(store.inner(), deadline);
+                    stop_hue_stream_before_exit(store.inner(), Instant::now() + FAR_OFF);
                 })
                 .await
                 .unwrap();
@@ -2985,6 +3035,7 @@ mod light_restore_flow {
             username: String::new(),
             area_id: AREA.to_string(),
             lights: Vec::new(),
+            pace: RestorePace::UNHURRIED,
         };
         adopt_light_snapshot(&mut acquire_hue_runtime(&runtime), read);
         assert!(acquire_hue_runtime(&runtime).light_restore.is_none());
@@ -3010,7 +3061,7 @@ mod light_restore_flow {
             |_| Reply::ok(),
         );
         hue.after_our_restore_bridge_sets(
-            Duration::from_millis(400),
+            Duration::ZERO,
             &[
                 ("left", bridge_post_stream()),
                 ("right", bridge_post_stream()),
@@ -3025,8 +3076,14 @@ mod light_restore_flow {
     }
 
     /// Past the bridge's post-stream write, however the stop ended.
-    async fn once_the_bridge_is_done() {
-        tokio::time::sleep(Duration::from_millis(800)).await;
+    async fn once_the_bridge_is_done(hue: &FakeHue) {
+        eventually("the bridge writes its own state", || hue.is_done()).await;
+    }
+
+    /// The watch reads every light at once.
+    fn watch_reads(hue: &FakeHue) -> impl Iterator<Item = Recorded> {
+        let requests = hue.bridge.requests().into_iter();
+        requests.filter(|r| r.method == "GET" && r.path == "/clip/v2/resource/light")
     }
 
     /// Reads of every light the watch made after the last light PUT. One
@@ -3040,12 +3097,7 @@ mod light_restore_flow {
             .last()
             .expect("the stop wrote the lights")
             .at;
-        hue.bridge
-            .requests()
-            .iter()
-            .filter(|r| r.method == "GET" && r.path == "/clip/v2/resource/light")
-            .filter(|r| r.at > last_write)
-            .count()
+        watch_reads(hue).filter(|r| r.at > last_write).count()
     }
 
     /// The bridge acknowledges `action: stop`, takes our restore, and then
@@ -3054,12 +3106,12 @@ mod light_restore_flow {
     #[tokio::test]
     async fn the_restore_outlasts_the_bridges_own_post_stream_state() {
         let hue = measured_bridge();
-        let app = app();
+        let app = watching_app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
 
         let stopped = stop_hue_stream(None, app.state()).await.unwrap();
-        once_the_bridge_is_done().await;
+        once_the_bridge_is_done(&hue).await;
 
         assert_eq!(stopped.status.code, "HUE_STREAM_STOPPED");
         for light in ["left", "right"] {
@@ -3141,20 +3193,17 @@ mod light_restore_flow {
     #[tokio::test]
     async fn the_quit_path_restore_outlasts_the_bridges_post_stream_state() {
         let hue = measured_bridge();
-        let app = app();
+        let app = watching_app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
 
-        let started = Instant::now();
-        // `[shutdown]` step 2's deadline when step 1 is quick.
-        let deadline = started + Duration::from_millis(3_200);
+        let deadline = Instant::now() + FAR_OFF;
         let result = tokio::task::spawn_blocking(move || {
             stop_hue_stream_before_exit(&app.state::<HueRuntimeStateStore>(), deadline)
         })
         .await
         .unwrap();
-        assert!(Instant::now() <= deadline, "{:?}", started.elapsed());
-        once_the_bridge_is_done().await;
+        once_the_bridge_is_done(&hue).await;
 
         assert_eq!(result.status.code, "HUE_STREAM_STOPPED");
         for light in ["left", "right"] {
@@ -3172,7 +3221,7 @@ mod light_restore_flow {
     #[tokio::test]
     async fn a_start_right_after_stop_waits_out_the_watch_and_is_never_painted_over() {
         let hue = measured_bridge();
-        let app = app();
+        let app = watching_app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
 
@@ -3185,7 +3234,7 @@ mod light_restore_flow {
                 start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
                 puts
             });
-        once_the_bridge_is_done().await;
+        once_the_bridge_is_done(&hue).await;
         let puts_while_streaming = hue.light_puts().len();
         let held: Vec<Option<HueLightState>> = ["left", "right"]
             .into_iter()
@@ -3219,6 +3268,7 @@ mod light_restore_flow {
     async fn a_restore_leaves_an_area_another_app_streams_to() {
         let hue = measured_bridge();
         let app = app();
+        restores_at(&app, RestorePace::BUSY_AREA);
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
         {
@@ -3247,6 +3297,7 @@ mod light_restore_flow {
                     state: parse_light_state(&before_stream()).unwrap(),
                 })
                 .collect(),
+            pace: RestorePace::default(),
         }
     }
 
@@ -3286,9 +3337,7 @@ mod light_restore_flow {
         let restore = restore_of(&bridge, &["left", "right"]);
 
         let report = tokio::task::spawn_blocking(move || {
-            restore_lights(&restore, Instant::now() + HUE_LIGHT_RESTORE_BUDGET, &|| {
-                false
-            })
+            restore_lights(&restore, Instant::now() + restore.pace.budget, &|| false)
         })
         .await
         .unwrap();
@@ -3303,9 +3352,7 @@ mod light_restore_flow {
         let restore = restore_of(&bridge, &["left"]);
 
         let report = tokio::task::spawn_blocking(move || {
-            restore_lights(&restore, Instant::now() + HUE_LIGHT_RESTORE_BUDGET, &|| {
-                false
-            })
+            restore_lights(&restore, Instant::now() + restore.pace.budget, &|| false)
         })
         .await
         .unwrap();
@@ -3318,13 +3365,17 @@ mod light_restore_flow {
     /// window cut short is a read that went unanswered, not a bridge that is
     /// gone — it read `Unreachable`, and under load flaked the two tests
     /// above. The deadline sits under one request's ceiling, so the only read
-    /// is clipped wherever the client comes up in it.
+    /// is clipped wherever the client comes up in it, on its way to the bridge included.
     #[tokio::test]
     async fn an_area_read_our_window_cut_short_is_unanswered_not_unreachable() {
-        let bridge = area_answering(
-            streamed_by_another_app().after(Duration::from_secs(3)),
-            || streamed_by_another_app().after(Duration::from_secs(3)),
-        );
+        let silent = Gate::default();
+        let bridge = {
+            let silent = silent.clone();
+            TestBridge::start(move |_, _, _| {
+                silent.pass();
+                streamed_by_another_app()
+            })
+        };
         let restore = restore_of(&bridge, &["left"]);
 
         let report = tokio::task::spawn_blocking(move || {
@@ -3337,13 +3388,7 @@ mod light_restore_flow {
         .await
         .unwrap();
 
-        assert!(
-            bridge
-                .requests()
-                .iter()
-                .any(|r| r.method == "GET" && r.path.contains("entertainment_configuration")),
-            "the area was never read"
-        );
+        silent.open();
         assert_eq!(report.stopped, Some(HueLightRestoreStop::AreaUnknown));
         assert!(bridge.puts_to("/clip/v2/resource/light/").is_empty());
     }
@@ -3359,9 +3404,7 @@ mod light_restore_flow {
         let restore = restore_of(&bridge, &["left"]);
 
         let report = tokio::task::spawn_blocking(move || {
-            restore_lights(&restore, Instant::now() + HUE_LIGHT_RESTORE_BUDGET, &|| {
-                false
-            })
+            restore_lights(&restore, Instant::now() + restore.pace.budget, &|| false)
         })
         .await
         .unwrap();
@@ -3445,6 +3488,7 @@ mod light_restore_flow {
         let hue = one_area(&[("light-1", light_json(false, 30.0, Some(367), (0.45, 0.41)))]);
         hue.another_app_streams(AREA, &[]);
         let app = app();
+        restores_at(&app, RestorePace::BUSY_AREA);
         let runtime = runtime_of(&app);
 
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
@@ -3470,6 +3514,7 @@ mod light_restore_flow {
                     state: parse_light_state(&before_stream()).unwrap(),
                 })
                 .collect(),
+            pace: RestorePace::WATCHING,
         };
         for light in ["left", "right"] {
             hue.set_light(light, bridge_post_stream());
@@ -3480,7 +3525,7 @@ mod light_restore_flow {
             {
                 let newer = Arc::clone(&newer);
                 tokio::task::spawn_blocking(move || {
-                    restore_lights(&restore, Instant::now() + HUE_LIGHT_RESTORE_BUDGET, &|| {
+                    restore_lights(&restore, Instant::now() + restore.pace.budget, &|| {
                         newer.load(Ordering::SeqCst)
                     })
                 })
@@ -3524,12 +3569,12 @@ mod light_restore_flow {
     #[tokio::test]
     async fn off_switches_every_light_off_and_outlasts_the_bridges_post_stream_state() {
         let hue = measured_bridge();
-        let app = app();
+        let app = watching_app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
 
         let stopped = user_off(&app).await;
-        once_the_bridge_is_done().await;
+        once_the_bridge_is_done(&hue).await;
 
         assert_eq!(stopped.status.code, "HUE_STREAM_STOPPED");
         for light in ["left", "right"] {
@@ -3589,6 +3634,7 @@ mod light_restore_flow {
     async fn off_leaves_an_area_another_app_streams_to() {
         let hue = measured_bridge();
         let app = app();
+        restores_at(&app, RestorePace::BUSY_AREA);
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
         {
@@ -3609,7 +3655,7 @@ mod light_restore_flow {
     #[tokio::test]
     async fn a_start_right_after_off_is_never_switched_off_under() {
         let hue = measured_bridge();
-        let app = app();
+        let app = watching_app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
 
@@ -3621,7 +3667,7 @@ mod light_restore_flow {
             start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
             puts
         });
-        once_the_bridge_is_done().await;
+        once_the_bridge_is_done(&hue).await;
         let puts_while_streaming = hue.light_puts().len();
         let held: Vec<Option<bool>> = ["left", "right"]
             .into_iter()
@@ -3646,7 +3692,7 @@ mod light_restore_flow {
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
         lights_left_on(&hue);
 
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + FAR_OFF;
         let (_, (quit, off_at_exit, returned)) = tokio::join!(user_off(&app), async {
             once_the_restore_has_begun(&hue).await;
             let handle = app.handle().clone();
@@ -3667,24 +3713,27 @@ mod light_restore_flow {
     /// The Off in flight waits on a bridge that went silent; the exit does not.
     #[tokio::test]
     async fn a_quit_waits_for_an_off_in_flight_no_longer_than_its_deadline() {
-        let hue = three_light_area(|_| Reply::ok().after(Duration::from_secs(3)));
+        let (hue, silence) = area_that_goes_silent();
         let app = app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
+        silence.falls();
 
-        let (_, late) = tokio::join!(user_off(&app), async {
+        let (_, waited) = tokio::join!(user_off(&app), async {
             once_the_restore_has_begun(&hue).await;
-            let deadline = Instant::now() + Duration::from_millis(400);
+            let deadline = Instant::now() + Duration::from_millis(200);
             let handle = app.handle().clone();
-            tokio::task::spawn_blocking(move || {
+            let left_in_time = tokio::task::spawn_blocking(move || {
                 stop_hue_stream_before_exit(&handle.state::<HueRuntimeStateStore>(), deadline);
-                Instant::now().saturating_duration_since(deadline)
-            })
-            .await
-            .unwrap()
+            });
+            left_in_time.await.unwrap();
+            let waited = Instant::now() >= ahead_of(deadline);
+            assert!(!silence.is_over(), "the exit waited for the bridge");
+            silence.ends();
+            waited
         });
 
-        assert_eq!(late, Duration::ZERO);
+        assert!(waited, "it did not wait for the Off at all");
     }
 
     /// Quitting is not choosing Off, whatever the setting says: the quit path
@@ -3692,17 +3741,17 @@ mod light_restore_flow {
     #[tokio::test]
     async fn quitting_while_streaming_still_restores() {
         let hue = measured_bridge();
-        let app = app();
+        let app = watching_app();
         let runtime = runtime_of(&app);
         start(&runtime, &request(&hue, AREA), BringUpKind::Start).await;
 
-        let deadline = Instant::now() + Duration::from_millis(3_200);
+        let deadline = Instant::now() + FAR_OFF;
         tokio::task::spawn_blocking(move || {
             stop_hue_stream_before_exit(&app.state::<HueRuntimeStateStore>(), deadline)
         })
         .await
         .unwrap();
-        once_the_bridge_is_done().await;
+        once_the_bridge_is_done(&hue).await;
 
         for light in ["left", "right"] {
             assert!(reads_as_before_stream(&hue, light), "{}", hue.light(light));

@@ -5,8 +5,8 @@
 //! docs/architecture/capture-and-pipeline.md.
 //!
 //! The loop and its waits are here. `start` brings it up, `strips` opens the
-//! strips' outputs, `hue_push` hands Hue its targets, `twin` feeds the preview,
-//! and `source_watch` handles a source that fails.
+//! strips' outputs, `hue_push` hands Hue its targets, `twin` feeds the preview
+//! and the 3D room, and `source_watch` handles a source that fails.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,6 +27,7 @@ use crate::commands::ambilight_capture::{
 };
 use crate::commands::hue::frame::HueMotion;
 use crate::commands::led_output::EncoderPlan;
+use crate::commands::room_feed::Cut;
 use crate::commands::runtime_quality::SendBeat;
 use crate::commands::runtime_telemetry::{RuntimeTelemetryWindow, SharedRuntimeTelemetry};
 use crate::commands::thread_priority;
@@ -190,6 +191,8 @@ struct WorkerLoop {
     hue_motion: HueMotion,
     hue_send_count: u32,
     twin: TwinOutput,
+    /// Which lights a frame for the 3D room is of.
+    room_cut: Cut,
     latency_meter: Option<LatencyMeter>,
     /// The output, by its place in `outputs`, whose link still carries the flip being measured.
     flip_on: Option<usize>,
@@ -236,6 +239,13 @@ impl WorkerLoop {
             telemetry_window,
         } = parts;
         let measuring = pacing.latency.is_some();
+        let room_cut = Cut {
+            strips: outputs
+                .iter()
+                .map(|output| (output.plan.clone(), output.leds))
+                .collect(),
+            hue: hue_output.as_ref().map(HueOutputFollower::seen),
+        };
         Self {
             cancel,
             frame_source,
@@ -255,6 +265,7 @@ impl WorkerLoop {
             },
             hue_send_count: 0,
             twin,
+            room_cut,
             latency_meter: measuring.then(LatencyMeter::default),
             flip_on: None,
             source_watch,
@@ -291,7 +302,9 @@ impl WorkerLoop {
             self.follow_hue_stream();
             self.watch_source(self.time.now());
             let next_step = self.next_step();
-            let frame_ready = self.wait_for_frame(next_step, pokes);
+            let room_due = self.room_due();
+            let wakes = room_due.map_or(next_step, |due| due.min(next_step));
+            let frame_ready = self.wait_for_frame(wakes, pokes);
             if self.cancelled() {
                 break;
             }
@@ -300,6 +313,9 @@ impl WorkerLoop {
 
             let now = self.time.now();
             if capture_ms.is_none() && !retuned && now < next_step {
+                if room_due.is_some_and(|due| now >= due) {
+                    self.serve_room(now, Turn::AT_REST);
+                }
                 continue;
             }
             self.step_outputs(now, capture_ms, retuned);
@@ -525,6 +541,7 @@ impl WorkerLoop {
         if twin_subscribed && self.schedule.take_twin_turn(self.time.now(), step.turn) {
             self.feed_twin(&step);
         }
+        self.serve_room(step.now, step.turn);
     }
 
     /// Takes over a correction that moved, for every strip, Hue and the preview between the same two

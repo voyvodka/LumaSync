@@ -188,7 +188,10 @@ function renderRoot(Root: ComponentType) {
         <Root />
       </TwinErrorBoundary>
     ) : (
-      <GlobalErrorBoundaryWithI18n onCaught={windowKind === WINDOW_KIND.MAIN ? showCrashedMainWindow : undefined}>
+      <GlobalErrorBoundaryWithI18n
+        onCaught={windowKind === WINDOW_KIND.MAIN ? showCrashedMainWindow : undefined}
+        ownTitleBar={windowKind === WINDOW_KIND.MAIN}
+      >
         <Root />
       </GlobalErrorBoundaryWithI18n>
     );
@@ -215,10 +218,14 @@ async function bootstrap() {
 
   const root = await windowRoot;
   markStartup("root module in");
-  // The scenes row opens on the stored list, not the seeded one sliding to it.
+  // The scenes row and the list of apps open on what is stored, not on a default sliding to it.
   if (windowKind === WINDOW_KIND.MAIN) {
-    const { hydrateScenes } = await import("./features/scenes/state/scenesStore");
+    const [{ hydrateScenes }, { hydrateAppRules }] = await Promise.all([
+      import("./features/scenes/state/scenesStore"),
+      import("./features/app-light/state/appRulesStore"),
+    ]);
     await state.then(hydrateScenes, () => hydrateScenes());
+    await state.then(hydrateAppRules, () => hydrateAppRules({}));
   }
   renderRoot(root);
 }

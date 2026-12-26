@@ -21,6 +21,8 @@ interface DeviceStateRowProps {
   stateTestId: string;
   /** The buttons between the word and "…". */
   actions?: ReactNode;
+  /** Its switch, at the row's end. Outside what passes over, or a press would lose the keyboard's place. */
+  power?: ReactNode;
   /** The "…" button; with no items it is not drawn. */
   menu: { label: string; testId: string; items: readonly MenuItem[] };
   /** Why an action is off; the caller points the button's `aria-describedby` at `id`. A row that
@@ -41,6 +43,7 @@ export function DeviceStateRow({
   tone,
   stateTestId,
   actions,
+  power,
   menu,
   reason,
   children,
@@ -53,13 +56,16 @@ export function DeviceStateRow({
       testId={testId}
       controlFills
       control={
-        <PageSwap id={stateKey} way="fade" className={pageStyles.swap}>
-          <StateWord tone={tone} live={false}>
-            {word}
-          </StateWord>
-          {actions}
-          <Menu label={menu.label} testId={menu.testId} items={menu.items} />
-        </PageSwap>
+        <>
+          <PageSwap id={stateKey} way="fade" className={pageStyles.swap}>
+            <StateWord tone={tone} live={false}>
+              {word}
+            </StateWord>
+            {actions}
+            <Menu label={menu.label} testId={menu.testId} items={menu.items} />
+          </PageSwap>
+          {power}
+        </>
       }
     >
       {/* Outside the swap: a live region mounted with its text is not read out. */}

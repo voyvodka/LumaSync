@@ -2,13 +2,15 @@
 //! ends without light the user hears it once, in the words a tray choice that failed at once has; a
 //! launch nobody pressed anything for stays as quiet as it was.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
 
+use super::app_light_life_tests::{closes, starts, with_the_rule};
 use super::gone_output_tests::wait_until;
 use super::hue_driver::HueAreaVerdict;
+use super::outputs::park_tests::give_up_on_the_bridge;
 use super::outputs::{
     apply_outputs_with, away_with, drop_local_output, lapse_strip_wait, note_hue_reachable,
     release_hue_with, tray_request, AwayEdge, Gone, LightingOrigin, LightingOutcome,
@@ -22,7 +24,9 @@ use super::tray_launch_tests::{
     before_the_strip, saved_kind, send, strip_connects, GATE, LATE, TAKEN,
 };
 use super::LightingModeKind;
+use crate::app_light::saved::AppLight;
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
+use crate::test_wait::eventually_by;
 
 const KEY_REFUSED: &str = "AUTH_INVALID_CREDENTIALS";
 
@@ -49,6 +53,9 @@ fn told_once(rig: &Rig) -> LightingOutcome {
         let snapshot = snapshot(rig);
         snapshot.last_outcome.is_some() && snapshot.phase == LightingPhase::Idle
     });
+    // Told after it is written, so the snapshot can be ahead of the windows.
+    wait_until("no window was told", || !answers(rig).is_empty());
+    rig.wait_for_rest();
     let answers = answers(rig);
     assert_eq!(answers.len(), 1, "{answers:?}");
     let snapshot = snapshot(rig);
@@ -171,11 +178,10 @@ fn a_scene_whose_area_stays_held_is_told_in_place_of_the_launchs_notice() {
         for request in [night_from_the_tray(), boot()] {
             apply_outputs_with(&handle, request).await.unwrap();
         }
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while snapshot(&rig).last_outcome.is_none() {
-            assert!(Instant::now() < deadline, "nobody said it");
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+        eventually_by(Duration::from_millis(500), "somebody says it", || {
+            snapshot(&rig).last_outcome.is_some()
+        })
+        .await;
     });
 
     hue_did_not_start(&rig, HueLeftOutReason::InUse);
@@ -243,7 +249,7 @@ fn a_scene_whose_strip_never_comes_is_told() {
     the_scene_stays_saved(&rig);
     // Plugged in later, it stays dark: nobody expects the light any more.
     strip_connects(&rig);
-    std::thread::sleep(Duration::from_millis(200));
+    rig.wait_for_rest();
     assert_eq!(rig.running().kind, LightingModeKind::Off);
 }
 
@@ -381,8 +387,6 @@ fn a_scene_that_one_light_brought_up_is_not_called_failed() {
         Duration::from_secs(20),
     );
     let rig = before_the_strip(saved_ambilight(), &["usb", "hue"]);
-    let window = Duration::from_millis(600);
-    rig.state().outputs.set_boot_hue_park_window(window);
     rig.hue.script_starts(&[LATE; 6]);
     chosen_before_the_page(&rig);
 
@@ -390,9 +394,11 @@ fn a_scene_that_one_light_brought_up_is_not_called_failed() {
     wait_until("the scene never came up", || {
         snapshot(&rig).active_targets == [OutputTarget::Usb]
     });
-    wait_until("the bridge was never given up on", || {
-        snapshot(&rig).boot_hue_retry == Some(BootHueRetryState::GaveUp)
-    });
+    block_on(give_up_on_the_bridge(&rig.handle()));
+    assert_eq!(
+        snapshot(&rig).boot_hue_retry,
+        Some(BootHueRetryState::GaveUp)
+    );
 
     assert_eq!(answers(&rig), Vec::<Value>::new());
 }
@@ -421,6 +427,90 @@ fn a_scene_whose_wait_was_set_anew_is_told_all_the_same() {
 
         no_strip_is_connected(&rig);
     }
+}
+
+/// An app has the lights for a while, and its light is nobody's answer to the press.
+#[test]
+fn a_scene_whose_wait_was_held_for_an_app_is_told_all_the_same() {
+    for reload in [false, true] {
+        let rig = before_the_strip(saved_ambilight(), &["usb"]);
+        with_the_rule(&rig);
+        chosen_before_the_page(&rig);
+
+        starts(&rig, &AppLight::Kind(LightingModeKind::Off)).unwrap();
+        assert!(!rig.state().outputs.waits_for_a_strip());
+        if reload {
+            send(&rig, boot());
+        }
+        closes(&rig);
+        assert_eq!(answers(&rig), Vec::<Value>::new());
+
+        no_strip_came(&rig);
+
+        no_strip_is_connected(&rig);
+        the_scene_stays_saved(&rig);
+    }
+}
+
+#[test]
+fn a_scene_whose_held_area_refused_an_app_too_is_told_all_the_same() {
+    let _watchdog = Watchdog::arm(
+        "a_scene_whose_held_area_refused_an_app_too_is_told_all_the_same",
+        Duration::from_secs(20),
+    );
+    let rig = at_login(saved_ambilight(), &["hue"]);
+    with_the_rule(&rig);
+    rig.hue.rescript_starts(&[(GATE, Some(TAKEN)); 6]);
+    rig.hue.script_probes(&[HueAreaVerdict::Other; 4]);
+    let looks = rig.hue.hold_probes();
+    chosen_before_the_page(&rig);
+
+    starts(&rig, &AppLight::Scene("campfire".into())).unwrap_err();
+    assert_eq!(answers(&rig), Vec::<Value>::new());
+    looks.add_permits(8);
+
+    hue_did_not_start(&rig, HueLeftOutReason::InUse);
+    the_scene_stays_saved(&rig);
+}
+
+/// The app closes behind a lock, so its end sets no wait and the return does.
+#[test]
+fn a_scene_given_back_behind_a_lock_is_told_all_the_same() {
+    let rig = before_the_strip(saved_ambilight(), &["usb"]);
+    with_the_rule(&rig);
+    chosen_before_the_page(&rig);
+    starts(&rig, &AppLight::Kind(LightingModeKind::Off)).unwrap();
+    block_on(away_with(&rig.handle(), AwayEdge::Leave)).unwrap();
+    closes(&rig);
+    block_on(away_with(&rig.handle(), AwayEdge::Return)).unwrap();
+    assert_eq!(answers(&rig), Vec::<Value>::new());
+
+    no_strip_came(&rig);
+
+    no_strip_is_connected(&rig);
+}
+
+/// The app's light could not come back after a lock and waits for the strip. That wait is the scene's once
+/// the app has closed.
+#[test]
+fn a_scene_that_takes_over_the_wait_of_an_app_is_told_all_the_same() {
+    let rig = before_the_strip(saved_ambilight(), &["usb", "hue"]);
+    with_the_rule(&rig);
+    rig.hue.script_starts(&[LATE; 2]);
+    chosen_before_the_page(&rig);
+    assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Off);
+    starts(&rig, &AppLight::Scene("campfire".into())).unwrap();
+    block_on(away_with(&rig.handle(), AwayEdge::Leave)).unwrap();
+    rig.hue.rescript_starts(&[(LATE, None); 4]);
+    block_on(away_with(&rig.handle(), AwayEdge::Return)).unwrap();
+    assert!(rig.state().outputs.holds_app_light());
+    assert!(rig.state().outputs.waits_for_a_strip());
+
+    closes(&rig);
+    assert_eq!(answers(&rig), Vec::<Value>::new());
+    no_strip_came(&rig);
+
+    no_strip_is_connected(&rig);
 }
 
 /// Whoever says what should run, or takes the light out, is looking at the lights.
@@ -500,21 +590,25 @@ fn a_launch_nobody_pressed_anything_for_ends_its_waits_as_quietly_as_ever() {
 
 #[test]
 fn a_scene_that_still_waits_is_not_told() {
+    let _watchdog = Watchdog::arm(
+        "a_scene_that_still_waits_is_not_told",
+        Duration::from_secs(20),
+    );
     let rig = at_login(saved_ambilight(), &["hue"]);
     rig.hue.rescript_starts(&[(GATE, Some(TAKEN)); 4]);
-    rig.hue.script_probes(&[HueAreaVerdict::Busy; 4]);
+    rig.hue.script_probes(&[HueAreaVerdict::Busy]);
+    // The second look is never answered: the paused clock runs on while a turn waits for another thread, and
+    // the whole wait could be over by the time it is read.
+    rig.hue.hold_probes().add_permits(1);
     let handle = rig.handle();
     paused(async {
         for request in [night_from_the_tray(), boot()] {
             apply_outputs_with(&handle, request).await.unwrap();
         }
-        while rig.hue.probes_made() == 0 {
+        // Said after the look at the area that it follows from.
+        while snapshot(&rig).boot_hue_retry != Some(BootHueRetryState::Waiting) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     });
-    assert_eq!(
-        snapshot(&rig).boot_hue_retry,
-        Some(BootHueRetryState::Waiting)
-    );
     assert_eq!(answers(&rig), Vec::<Value>::new());
 }

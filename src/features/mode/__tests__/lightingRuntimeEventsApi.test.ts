@@ -27,13 +27,16 @@ function snapshot(revision: number): LightingRuntimeSnapshot {
     activeTargets: [],
     selectedTargets: [],
     missingTargets: [],
+    lightsOn: 0,
+    lightsLit: 0,
     phase: "idle",
     requestId: null,
     hueHeldOutReason: null,
     usbHeldOutReason: null,
     bootHueRetry: null,
     lastOutcome: null,
-    endedTestRun: 0,
+    forApp: false,
+  endedTestRun: 0,
   };
 }
 

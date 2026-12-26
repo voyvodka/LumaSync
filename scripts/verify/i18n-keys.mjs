@@ -3,11 +3,15 @@
 // — some keys are read as bare data) for missing keys (fatal) and orphans (ratcheted),
 // and checks the namespace registry against the EN/TR locale barrels. Tests do
 // not count as usage: an asserted key that nothing renders is still an orphan.
+//
+// Of the other languages it fails on a wrong text and only lists what is missing or was translated
+// from an English text that changed since. `--translated` takes them as brought up to date.
 
-import { readFileSync, readdirSync, existsSync } from "fs";
+import { readFileSync, readdirSync, existsSync, writeFileSync } from "fs";
 import { resolve, dirname } from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
+import { fingerprint, flattenTexts, readAddedLanguage } from "./lib/addedLanguages.mjs";
 import { KNOWN_DYNAMIC_PREFIXES } from "./lib/i18nDynamicPrefixes.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -17,6 +21,7 @@ const SRC_DIR = resolve(ROOT, "src");
 const LOCALES_DIR = resolve(ROOT, "src/locales");
 const TEST_SUPPORT_DIR = resolve(ROOT, "src/test");
 const ORPHAN_BASELINE_FILE = resolve(__dirname, "i18n-orphan-baseline.txt");
+const TRANSLATED_FROM_FILE = resolve(__dirname, "i18n-translated-from.json");
 const NAMESPACE_REGISTRY_FILE = resolve(ROOT, "src/features/i18n/namespaces.ts");
 
 const CONTRACTS_DIR = resolve(ROOT, "src/shared/contracts");
@@ -69,6 +74,7 @@ const DYNAMIC_PREFIX_DOMAINS = {
   "roomMap:surfaces.walls": { sources: ["roomMap.ts WALL_COLORS"] },
   "settings:nav.sections": { sources: ["shell.ts SECTION_IDS"] },
   "telemetry:queueHealth": { sources: ["telemetry.ts TELEMETRY_QUEUE_HEALTH"] },
+  "tray:trouble.words": { sources: ["shell.ts TRAY_LIGHT_WORDS"] },
 };
 
 // ---------------------------------------------------------------------------
@@ -514,7 +520,8 @@ const moduleNamespaces = (lang) =>
   );
 
 const registered = new Set(I18N_NAMESPACES);
-for (const lang of ["en", "tr"]) {
+const PAIR = ["en", "tr"];
+for (const lang of PAIR) {
   const modules = moduleNamespaces(lang);
   const unregistered = [...modules].filter((ns) => !registered.has(ns)).sort();
   const unbacked = [...registered].filter((ns) => !modules.has(ns)).sort();
@@ -537,6 +544,37 @@ check(
   "no catalogue key is a bare kebab-case segment (keeps it distinguishable from a Tauri event name)",
   `catalogue keys indistinguishable from Tauri event names: [${kebabRootKeys}] — rename or nest them`
 );
+
+// ---------------------------------------------------------------------------
+// The languages beside the pair
+// ---------------------------------------------------------------------------
+async function textsOf(lang) {
+  const namespaces = {};
+  for (const ns of moduleNamespaces(lang)) {
+    namespaces[ns] = (await import(pathToFileURL(resolve(LOCALES_DIR, lang, `${ns}.ts`)).href)).default;
+  }
+  return flattenTexts(namespaces);
+}
+
+const english = await textsOf("en");
+if (process.argv.includes("--translated")) {
+  const from = Object.fromEntries([...english].map(([key, text]) => [key, fingerprint(text)]).sort(([a], [b]) => (a < b ? -1 : 1)));
+  writeFileSync(TRANSLATED_FROM_FILE, `${JSON.stringify(from, null, 2)}\n`);
+}
+const translatedFrom = JSON.parse(readOrEmpty(TRANSLATED_FROM_FILE, "translated-from list") || "{}");
+
+const addedLanguages = readdirSync(LOCALES_DIR, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && !PAIR.includes(entry.name))
+  .map((entry) => entry.name);
+for (const lang of addedLanguages) {
+  console.log(`\n[ ${lang}: what is wrong fails, what is missing reads in English ]`);
+  const { problems, missing, outdated } = readAddedLanguage(lang, english, await textsOf(lang), translatedFrom);
+  for (const problem of problems) fail(`${lang} ${problem}`);
+  if (problems.length === 0) pass(`every ${lang} text belongs to the app and keeps its placeholders`);
+  note(`${missing.length} of ${english.size} texts missing, ${outdated.length} from an English text that changed since`);
+  for (const key of missing) note(`missing in ${lang}: ${key}`);
+  for (const key of outdated) note(`English changed since ${lang}: ${key}`);
+}
 
 // ---------------------------------------------------------------------------
 // Summary

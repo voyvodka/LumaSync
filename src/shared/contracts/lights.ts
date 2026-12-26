@@ -22,9 +22,10 @@ export const LIGHTS_COMMANDS = {
   /** Three beats of white on this light alone, over whatever runs. Answers once they are over. */
   BLINK_LIGHT: "blink_light",
   /** One try now, also for a light that waits for the user, or that the running mode asked and did not
-   *  get. Answers before it is over: the list says what comes of it. */
+   *  get. Hue gets a fresh stream, also in place of one that is up. Answers before it is over: the list says
+   *  what comes of it. */
   RETRY_LIGHT: "retry_light",
-  /** Off the light and out of the list. What the room map drew of it stays. */
+  /** Off the light and out of the list. The others keep their switch; what the room map drew of it stays. */
   FORGET_LIGHT: "forget_light",
 } as const;
 
@@ -36,6 +37,9 @@ export const LIGHTS_EVENTS = {
 
 /** Opaque and stable. The Hue area is `"hue"`; tell it by its brand, not by this. */
 export type LightId = string;
+
+/** The Hue area's, for what is said to it before or without its row. */
+export const HUE_LIGHT_ID: LightId = "hue";
 
 /** The brands a saved light can be of today. All but Hue have these names in the driver crate too. */
 export const LIGHT_BRAND = {
@@ -120,8 +124,7 @@ export interface LightRow {
   /** Its switch, as it is saved: `enabled`, and its output among the saved ones. */
   on: boolean;
   /** Its own half of that, whatever the outputs are. The first strip that has it is the one a setting
-   *  with no strip named applies to, and one without it is connected by the user alone. Always true for
-   *  Hue, whose output is its own. */
+   *  with no strip named applies to. Always true for Hue, whose output is its own. */
   enabled: boolean;
   state: LightState;
   reason: LightReason | null;
@@ -174,7 +177,8 @@ export const UPDATE_LIGHT_STATUS = {
 
 export const BLINK_LIGHT_STATUS = {
   BLINKED: "LIGHT_BLINKED",
-  /** It is not connected, does not answer, or never took the picture. What ran before goes on. */
+  /** It is switched off, not connected, does not answer, or never took the picture. What ran before goes
+   *  on. */
   NOT_REACHED: "LIGHT_NOT_REACHED",
   /** A test or a preview scene has the lights. */
   BUSY: "LIGHT_BUSY",

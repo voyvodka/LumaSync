@@ -6,7 +6,7 @@ import { source, calibrationSource, platformSource } from "./sources.mjs";
 
 const REQUIRED_TRAY_IDS = [
   "open-settings",
-  "status-indicator",
+  "tray-trouble",
   "tray-power",
   "tray-mode-ambilight",
   "tray-mode-solid",

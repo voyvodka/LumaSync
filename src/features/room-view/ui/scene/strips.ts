@@ -232,8 +232,15 @@ export function drawStrip(
   const lay = layTape(legs, strip.ledCount, isShapedStrip(strip) ? resolveStripDensity(strip) : undefined);
   const picked: PickLeg[] = [];
   const onWalls: DrawnStrip["onWalls"] = [];
+  let before = 0;
+  /** The next `leds` of the strip, as the part of it they are. */
+  const next = (leds: number) => {
+    const from = before / strip.ledCount;
+    before += leds;
+    return [from, before / strip.ledCount] as const;
+  };
   lay.taped.forEach(({ leg, leds }, i) => {
-    if (leds >= 1) put(ledTape(leg.length, leds, lies(leg), lit), leg, i);
+    if (leds >= 1) put(ledTape(leg.length, leds, lies(leg), lit, undefined, next(leds)), leg, i);
   });
   lay.bare.forEach((leg, i) => put(dashes(leg.length, lies(leg)), leg, legs.length - lay.bare.length + i));
   legs.forEach((leg, i) => {
@@ -289,7 +296,9 @@ export function drawStrip(
     const side = lost(away) > lost(toward) + 1e-6 ? toward : away;
     for (let r = 0; r < rows; r++) {
       const leds = Math.min(perRow, lay.spare.leds - r * perRow);
-      const tape = ledTape(leds * pitch, leds, lying, lit);
+      const [from, to] = next(leds);
+      // To and fro: the first row comes back from the strip's end.
+      const tape = ledTape(leds * pitch, leds, lying, lit, undefined, r % 2 === 0 ? [to, from] : [from, to]);
       tape.group.position.set((-leds * pitch) / 2, lying ? 0 : side * (r + 1) * FOLD_STEP, lying ? side * (r + 1) * FOLD_STEP : 0);
       fold.add(tape.group);
       tapes.push(tape);

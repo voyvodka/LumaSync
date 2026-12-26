@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 
+import { AppLights } from "@/features/app-light/ui/AppLights";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { PreferenceKey } from "@/features/persistence/preferences";
 import type { SettingsEnv } from "./settingsEnv";
@@ -65,6 +66,15 @@ export const SETTING_ROWS = {
     hintKey: "settings:notifications.hint",
     testId: "notifications-toggle",
   },
+  stripOffNotice: {
+    kind: "switch",
+    pref: "hideStripOffNotice",
+    on: false,
+    off: true,
+    labelKey: "settings:stripOffNotice.label",
+    hintKey: "settings:stripOffNotice.hint",
+    testId: "strip-off-notice-toggle",
+  },
   uiZoom: {
     kind: "choice",
     pref: "uiZoom",
@@ -98,20 +108,24 @@ export const SETTING_ROWS = {
   shortcuts: { kind: "custom", Row: ShortcutsRow },
   diagnostics: { kind: "custom", Row: DiagnosticsRow },
   about: { kind: "custom", Row: AboutCard },
+  apps: { kind: "custom", Row: AppLights },
 } satisfies Record<string, SettingRowDef>;
 
 export type SettingRowId = keyof typeof SETTING_ROWS;
 
-export type SettingsPageId = "general" | "appearance" | "updates" | "help" | "about";
+export type SettingsPageId = "general" | "apps" | "appearance" | "updates" | "help" | "about";
 
 interface SettingsPageDef {
   labelKey: TranslationKey;
+  /** What the page is about, behind an ⓘ beside its name. */
+  hintKey?: TranslationKey;
   rows: readonly SettingRowId[];
 }
 
 /** The rail in order: a new page fails to compile until it has a row here. */
 export const SETTINGS_PAGES = {
-  general: { labelKey: "settings:pages.general", rows: ["language", "launchAtLogin", "launchLights", "awayLights", "closeAction", "notifications"] },
+  general: { labelKey: "settings:pages.general", rows: ["language", "launchAtLogin", "launchLights", "awayLights", "closeAction", "notifications", "stripOffNotice"] },
+  apps: { labelKey: "settings:pages.apps", hintKey: "settings:apps.hint", rows: ["apps"] },
   appearance: { labelKey: "settings:pages.appearance", rows: ["uiZoom", "reduceMotion", "nerdStats"] },
   updates: { labelKey: "settings:pages.updates", rows: ["updateCheck", "betaChannel"] },
   help: { labelKey: "settings:pages.help", rows: ["setupGuide", "guides", "shortcuts", "logFolder", "diagnostics", "reportIssue", "discussions"] },

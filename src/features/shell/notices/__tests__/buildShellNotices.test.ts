@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { lightsOf, type Light } from "@/features/lights/model/lights";
+import type { SwitchedOff } from "@/features/lights/model/switchedOff";
 import { ONBOARDING_STEPS } from "@/features/onboarding/state/onboardingState";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
 import { CAPTURE_DISPLAY_STATE } from "@/shared/contracts/display";
@@ -187,7 +188,7 @@ describe("buildShellNotices", () => {
     const notice = byId(back, SHELL_NOTICE_IDS.HUE_READY, handlers);
     expect(notice).toMatchObject({ message: "shell:notices.messages.hueReady", kind: "event", dismissible: true });
     notice.action?.onClick();
-    expect(handlers.turnOnHue).toHaveBeenCalledOnce();
+    expect(handlers.turnOnLight).toHaveBeenCalledExactlyOnceWith("hue");
   });
 
   describe("capture", () => {
@@ -555,29 +556,52 @@ describe("buildShellNotices", () => {
   });
 
   describe("USB", () => {
-    it("says lighting is off, not that it continues, when the unplugged strip was the only output", () => {
-      const notice = byId({ usbHeldOut: "unpluggedLightsOff" }, SHELL_NOTICE_IDS.USB_DISCONNECTED);
-      expect(notice.message).toBe("shell:notices.messages.usbDisconnectedLightingOff");
-      expect(notice.testId).toBe("usb-disconnect-notice");
+    it("names the strip that was unplugged, and says what became of the lights", () => {
+      const gone = stripLight("notConnected", { name: "Desk" });
+      const message = (usbHeldOut: "unplugged" | "unpluggedLightsOff", ...lights: Light[]) =>
+        byId({ usbHeldOut, lights }, SHELL_NOTICE_IDS.USB_DISCONNECTED).message;
+      expect(message("unplugged", gone, hueLight("lit"))).toBe("shell:notices.messages.unplugged.one[name=Desk]");
+      // A strip that is off was not what went.
+      const off = stripLight("off", { id: "shelf", name: "Shelf" });
+      expect(message("unpluggedLightsOff", off, gone)).toBe("shell:notices.messages.unpluggedLightsOff.one[name=Desk]");
+      // Nothing says which of two went last.
+      const other = stripLight("notConnected", { id: "shelf", name: "Shelf" });
+      expect(message("unpluggedLightsOff", gone, other)).toBe("shell:notices.messages.unpluggedLightsOff.several");
     });
 
-    it("says a strip that came back is off, turns it on, and can be told to stop saying so", () => {
+    it("says a strip that came back is off, turns that one on, and can be told to stop saying so", () => {
       const handlers = makeHandlers();
-      const notice = byId({ stripOff: true }, SHELL_NOTICE_IDS.STRIP_OFF, handlers);
-      expect(notice.message).toBe("shell:notices.messages.stripOff.usb");
-      expect(notice.action?.label).toBe("shell:notices.actions.turnOnUsb");
+      const lights = [stripLight("lit"), stripLight("off", { id: "shelf", name: "Shelf" })];
+      const notice = byId({ stripOff: "shelf", lights }, SHELL_NOTICE_IDS.STRIP_OFF, handlers);
+      expect(notice.message).toBe("shell:notices.messages.lightOff[name=Shelf]");
+      expect(notice.action?.label).toBe("shell:notices.actions.turnOn");
       notice.action?.onClick();
-      expect(handlers.turnOnStrip).toHaveBeenCalledOnce();
+      expect(handlers.turnOnLight).toHaveBeenCalledExactlyOnceWith("shelf");
       expect(notice.secondaryAction?.label).toBe("shell:notices.actions.dontShowAgain");
       notice.secondaryAction?.onClick();
       expect(handlers.hideStripOffNotice).toHaveBeenCalledOnce();
       expect(notice.dismissible).toBe(true);
     });
 
-    it("names WLED when a WLED device is what came back", () => {
-      const notice = byId({ stripOff: true, localTransport: "wled" }, SHELL_NOTICE_IDS.STRIP_OFF);
-      expect(notice.message).toBe("shell:notices.messages.stripOff.wled");
-      expect(notice.action?.label).toBe("shell:notices.actions.turnOnWled");
+    // The row went off by itself: without a line it read as a fault.
+    it("says in one line what went off with a press on another light", () => {
+      const desk = stripLight("off", { name: "Desk" });
+      const shelf = stripLight("off", { id: "shelf", name: "Shelf" });
+      const panel = stripLight("off", { id: "panel", brand: "wled", address: "10.0.0.5" });
+      const message = (ids: string[], why: SwitchedOff["why"]) =>
+        byId({ switchedOff: { ids, why }, lights: [desk, shelf, panel] }, SHELL_NOTICE_IDS.SWITCHED_OFF).message;
+      expect(message(["panel"], "usbOrWled")).toBe("shell:notices.messages.switchedOff.usbOrWled[name=lights:light.wled]");
+      expect(message(["strip-1"], "usbOrWled")).toBe("shell:notices.messages.switchedOff.usbOrWled[name=Desk]");
+      expect(message(["strip-1", "shelf"], "usbOrWled")).toBe("shell:notices.messages.switchedOff.strips");
+      expect(message(["panel"], "oneWled")).toBe("shell:notices.messages.switchedOff.oneWled[name=lights:light.wled]");
+    });
+
+    it("says that a switch could not be saved", () => {
+      expect(byId({ switchNotSaved: true }, SHELL_NOTICE_IDS.SWITCH_NOT_SAVED)).toMatchObject({
+        message: "shell:notices.messages.switchNotSaved",
+        severity: "error",
+        kind: "event",
+      });
     });
 
     it("says the strip was left out of a choice that runs on Hue, and opens the USB devices", () => {
@@ -604,6 +628,27 @@ describe("buildShellNotices", () => {
       expect(notice.message).toBe("shell:notices.messages.usbUnsupportedNoFallback");
       notice.action?.onClick();
       expect(handlers.openDevices).toHaveBeenCalledWith("strips");
+    });
+  });
+
+  describe("with every light off", () => {
+    const off = { availability: "off" as const, lights: [stripLight("off"), hueLight("off")] };
+
+    // It read "No lights connected — add a USB strip" to a user who has two.
+    it("says that none is on, and never that one is missing", () => {
+      const [notice, ...others] = build(off);
+      expect(others).toEqual([]);
+      expect(notice).toMatchObject({ message: "shell:notices.messages.noLightOn", kind: "condition", saidOn: "lights", dismissible: false });
+      expect(notice?.action).toBeUndefined();
+      expect(build({ ...off, uiMode: "full", activeSection: "devices" })).toEqual([]);
+    });
+
+    it("tells a page without the switches of a mode the tray could not light, and leads there", () => {
+      const handlers = makeHandlers();
+      const notice = byId({ ...off, noLightOn: true, uiMode: "full", activeSection: "devices" }, SHELL_NOTICE_IDS.NO_LIGHT_ON, handlers);
+      expect(notice).toMatchObject({ kind: "event", dismissible: true });
+      notice.action?.onClick();
+      expect(handlers.openLights).toHaveBeenCalledOnce();
     });
   });
 

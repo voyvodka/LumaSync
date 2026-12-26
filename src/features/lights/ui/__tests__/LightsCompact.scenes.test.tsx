@@ -1,5 +1,5 @@
 // The compact window shows the same scenes as Lights: the running look is the checked chip, and a
-// press applies the whole scene, Solid carrying the saved targets like every Solid choice there.
+// press applies the whole scene.
 
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +31,7 @@ async function renderCompact(lightingMode: LightingModeConfig) {
     renderWithShellStores(<SettingsLayout />, {
       hue: { configured: true, reachable: true, probeVerdict: "reachable" },
       navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-      lighting: { lightingMode, outputTargets: ["hue"], localSink: null, bootstrapDone: true },
+      lighting: { lightingMode, localSink: null, bootstrapDone: true },
       lightingActions: { changeMode },
     });
   });
@@ -58,7 +58,7 @@ describe("LightsCompact scenes", () => {
     }
   });
 
-  it("applies a Solid scene with the saved targets", async () => {
+  it("applies a Solid scene with its look", async () => {
     const changeMode = await renderCompact({ kind: "off" });
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: WARM_EVENING }));
@@ -66,27 +66,26 @@ describe("LightsCompact scenes", () => {
     expect(changeMode).toHaveBeenCalledWith({
       kind: "solid",
       solid: expect.objectContaining({ kelvin: 2700, brightness: 0.55 }),
-      targets: ["hue"],
     }, { level: null });
   });
 
   // The edit's bar is in the full window: here the slider looks like the user's own, and it is.
   it("dims the user's brightness while an edit is left open in the full window", async () => {
     const mode: LightingModeConfig = { kind: "ambilight", ambilight: { brightness: 0.35 } };
-    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode, smoothing: "moderate" } }));
+    act(() => setSceneEdit({ sceneId: null, name: "", before: { mode, smoothing: "moderate", forApp: false } }));
     const changeMode = await renderCompact(mode);
     fireEvent.change(screen.getByRole("slider"), { target: { value: "15" } });
     expect(changeMode).toHaveBeenCalled();
-    expect(changeMode.mock.lastCall).toEqual([expect.objectContaining({ kind: "ambilight", ambilight: expect.objectContaining({ brightness: 0.15 }) }), undefined]);
+    expect(changeMode.mock.lastCall).toEqual([expect.objectContaining({ kind: "ambilight", ambilight: expect.objectContaining({ brightness: 0.15 }) })]);
   });
 
   // A mode press is the kind alone: Rust keeps each mode's last settings. The scene above is a
   // whole look, so it carries its payload.
-  it("sends a mode press as the kind alone, Solid with the saved targets", async () => {
+  it("sends a mode press as the kind alone", async () => {
     const changeMode = await renderCompact({ kind: "ambilight", ambilight: { brightness: 0.3 } });
     await act(async () => {
       fireEvent.click(screen.getByTestId("mode-button-solid"));
     });
-    expect(changeMode).toHaveBeenCalledWith({ kind: "solid", targets: ["hue"] });
+    expect(changeMode).toHaveBeenCalledWith({ kind: "solid" });
   });
 });

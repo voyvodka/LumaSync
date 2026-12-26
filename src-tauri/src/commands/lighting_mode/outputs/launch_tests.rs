@@ -23,12 +23,18 @@ fn a_launch_that_carries_a_choice_on_asks_the_outputs_it_went_without() {
     let launch = Request {
         mode: None,
         targets: None,
+        lights: None,
         origin: LightingOrigin::Boot,
         scene: None,
     };
 
-    let arrival =
-        outputs.record_arrival(&launch, LightingModeKind::Solid, None, SaveTargets::Changes);
+    let arrival = outputs.record_arrival(
+        &launch,
+        LightingModeKind::Solid,
+        None,
+        SaveTargets::Changes,
+        || None,
+    );
 
     assert!(arrival.carries_choice);
     let intent = outputs.intent();

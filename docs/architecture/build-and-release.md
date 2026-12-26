@@ -104,9 +104,23 @@ fails when a drawing, the script or a made file changed on its own.
   icon. The other PNGs there are what a Linux desktop picks from.
 - **The tray has two pictures, one for lights on and one for lights off**, for dark and light bars alike:
   `tray-on-*` and `tray-off-*` in colour, `tray-icon*` (on) and `tray-icon-off*` in one colour for the
-  Mac's menu bar, where the 16 pt box stands in a 22 pt picture. Only `tray-icon@2x.rgba` is used so far;
-  Windows and Linux show the app's icon in the tray. `tauri::include_image!` reads the PNGs at compile
-  time, so a new one needs no `.rgba`.
+  Mac's menu bar, where the 16 pt box stands in a 22 pt picture. `tray/sign.rs` picks one: on Windows by the
+  scale of the main display, whose taskbar it stands in, the largest on Linux, the 44 px one on a Mac. Its
+  tests hold the edge to 3:1 against a dark and a light taskbar, and on to a filled shape and off to a
+  hollow one. `tauri::include_image!` reads the PNGs at compile time and Cargo is not told: a build that is
+  there already keeps the old pictures until `sign.rs` is touched.
+- **Each is there again with a dot in its corner** (`*-dot*`), for something the user has to do, with a gap
+  around it that shows the bar. In the edge's grey it was seen everywhere and stood out nowhere, so on Windows
+  it is white on a dark taskbar (`*-dot-white-*`) and the body's near black on a light one (`*-dot-black-*`).
+  The drawing has it in grey, and the script colours that one circle, so nothing else can differ. The grey is
+  what Linux gets (`tray-on-dot-32`, `tray-off-dot-32`), where no one place says which colour the panel has.
+- **`tray/bar.rs` asks Windows for the taskbar's own theme**, `SystemUsesLightTheme`, which can be the other one
+  than the apps'. No such value, or none that can be read, is a dark taskbar. The accent colour on the taskbar
+  can only be had with the dark one, and Windows writes on it in white. A contrast theme names no theme for the
+  taskbar in its file, so that value can be an old one, and what counts is the background it gives windows:
+  white or black, whichever stands out more, which is over 3:1 on any colour. All of it is read at each draw of
+  the tray, and `open.rs` asks for one when Windows says that a colour has changed; nothing is polled. The icon is
+  handed over again only where it has a dot and the bar turned from dark to light or back.
 - The check compares digests instead of drawing again, because a newer `tauri icon` may write other bytes
   for the same picture.
 - The `Square*` and `StoreLogo` files are for the Microsoft Store, which has no build here.

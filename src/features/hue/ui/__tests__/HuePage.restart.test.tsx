@@ -4,6 +4,8 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { LIGHT_VIEW } from "@/features/lights/model/lightState";
+
 import type { HuePageProps } from "../HuePage";
 import { HuePage } from "../HuePage";
 import { hueState, renderPage, runtime, shownByTestId } from "./hueFixture";
@@ -32,7 +34,7 @@ const page = (hue: HuePageProps["hue"], props: Partial<HuePageProps>) => (
     persistError={false}
     zones={[]}
     onStopHue={async () => {}}
-    onRestartHue={async () => "OUTPUTS_APPLIED"}
+    onRestartHue={async () => {}}
     lightingOff={false}
     leftOutReason={null}
     {...props}
@@ -44,7 +46,7 @@ describe("HuePage — restarting Hue", () => {
     ["a stream that stopped", failed],
     ["a start the bridge has answered since", cleared],
   ])("while lighting is off, disables the button on %s and says why", (_name, hue) => {
-    const onRestartHue = vi.fn<Restart>(async () => "OUTPUTS_APPLIED");
+    const onRestartHue = vi.fn<Restart>(async () => {});
     renderPage(hue, { lightingOff: true, onRestartHue });
 
     const button = startAgain();
@@ -64,23 +66,23 @@ describe("HuePage — restarting Hue", () => {
   // The refusal ends in a stop that puts the lights back, so the runtime reads
   // "stopped" and the row used to go to a plain Ready with nothing to press.
   it("still offers it, with the reason, after a refusal the strip outlived", async () => {
-    let answer: (code: "OUTPUTS_APPLIED_PARTIAL") => void = () => {};
+    let answer = () => {};
     const onRestartHue = vi.fn<Restart>(() => new Promise((resolve) => (answer = resolve)));
     const view = renderPage(failed, { onRestartHue });
     fireEvent.click(startAgain());
 
     view.rerender(page(stopped, { onRestartHue, leftOutReason: "inUse" }));
     expect(startAgain(), "the pressed button stays while it runs").toHaveAttribute("aria-busy", "true");
-    await act(async () => answer("OUTPUTS_APPLIED_PARTIAL"));
+    await act(async () => answer());
 
-    expect(screen.getByTestId("hue-left-out")).toHaveTextContent("hue:runtime.leftOut.inUse");
+    expect(await screen.findByTestId("hue-left-out")).toHaveTextContent("hue:runtime.leftOut.inUse");
     await waitFor(() => expect(startAgain()).toBeEnabled());
     fireEvent.click(startAgain());
     expect(onRestartHue).toHaveBeenCalledTimes(2);
   });
 
   it("shows an error, with its code, when the request itself fails", async () => {
-    renderPage(failed, { onRestartHue: vi.fn<Restart>(async () => null) });
+    renderPage(failed, { onRestartHue: vi.fn<Restart>(async () => Promise.reject(new Error("not allowed by ACL"))) });
 
     fireEvent.click(startAgain());
 
@@ -90,16 +92,21 @@ describe("HuePage — restarting Hue", () => {
     expect(await screen.findByText("HUE_STREAM_RECOVERY_FAILED")).toBeInTheDocument();
   });
 
-  it("says lighting went off when the mode ended just before the press", async () => {
-    const onRestartHue = vi.fn<Restart>(async () => "OUTPUTS_NOTHING_RUNNING");
-    const view = renderPage(failed, { onRestartHue });
+  // The answer comes before the try is over: the button would have come back, and been pressed twice.
+  it("keeps the button busy while the light is being tried", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const props = { onRestartHue: vi.fn<Restart>(async () => {}) };
+      const view = renderPage(failed, props);
+      await act(async () => fireEvent.click(startAgain()));
+      view.rerender(page(stopped, { ...props, light: LIGHT_VIEW.connecting }));
+      await act(async () => vi.advanceTimersByTime(20_000));
+      expect(startAgain()).toHaveAttribute("aria-busy", "true");
 
-    fireEvent.click(startAgain());
-    expect(await screen.findByTestId("hue-restart-failed")).toHaveTextContent("hue:page.lightingOff");
-
-    // The snapshot catches up: the button's own reason says it now, once.
-    view.rerender(page(failed, { onRestartHue, lightingOff: true }));
-    expect(shownByTestId("hue-restart-failed")).toBeNull();
-    expect(startAgain()).toHaveAccessibleDescription("hue:page.lightingOff");
+      view.rerender(page(hueState({ runtimeStatus: runtime("Running", "HUE_STREAM_RUNNING") }), { ...props, light: LIGHT_VIEW.lit }));
+      await waitFor(() => expect(shownByTestId("hue-state")).toHaveTextContent(LIGHT_VIEW.lit.word));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

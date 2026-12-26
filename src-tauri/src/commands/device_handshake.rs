@@ -539,6 +539,7 @@ pub fn probe_until_answered<T: SerialRoundTrip + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_wait::FAR_OFF;
     use std::collections::VecDeque;
     use std::io::{Read, Write};
 
@@ -619,6 +620,8 @@ mod tests {
     struct ScriptedSerial {
         script: VecDeque<(Duration, Vec<u8>)>,
         written_at: Option<Instant>,
+        /// The last chunk is out: whoever reads on waits for nothing.
+        said_all: bool,
     }
 
     impl ScriptedSerial {
@@ -626,6 +629,7 @@ mod tests {
             Self {
                 script: VecDeque::from(script),
                 written_at: None,
+                said_all: false,
             }
         }
     }
@@ -643,6 +647,7 @@ mod tests {
 
     impl Read for ScriptedSerial {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            assert!(!self.said_all, "read on after the whole answer");
             let ready = match (self.written_at, self.script.front()) {
                 (Some(at), Some((after, _))) => at.elapsed() >= *after,
                 _ => false,
@@ -657,6 +662,7 @@ mod tests {
             if n < chunk.len() {
                 self.script.push_front((after, chunk.split_off(n)));
             }
+            self.said_all = self.script.is_empty();
             Ok(n)
         }
     }
@@ -964,28 +970,20 @@ mod tests {
 
     // Timing is asserted through `TimedSerialPort` over a real-clock port,
     // because that is the layer that used to wait for a full 16-byte buffer.
-    const REAL_TIMEOUT: Duration = Duration::from_millis(1_500);
-    const PROMPT_BOUND: Duration = Duration::from_millis(500);
+    // `ScriptedSerial` fails the read that would wait on after the answer.
 
     #[test]
     fn timed_port_returns_as_soon_as_a_one_chunk_pong_arrives() {
         let reply_after = Duration::from_millis(40);
         let mut port = TimedSerialPort::new(ScriptedSerial::new(vec![(reply_after, pong_v1())]));
 
-        let started = Instant::now();
         let (response, round_trip_ms) =
-            perform_handshake(&mut port, REAL_TIMEOUT).expect("PONG should be read");
-        let wall = started.elapsed();
+            perform_handshake(&mut port, FAR_OFF).expect("PONG should be read");
 
         assert_eq!(response.firmware_version, 0x0104);
         assert!(
-            wall < PROMPT_BOUND,
-            "handshake took {wall:?}; it must not wait out the {REAL_TIMEOUT:?} timeout"
-        );
-        assert!(
-            u128::from(round_trip_ms) >= reply_after.as_millis()
-                && u128::from(round_trip_ms) < PROMPT_BOUND.as_millis(),
-            "roundTripMs {round_trip_ms} must reflect the ~40 ms reply, not the timeout"
+            u128::from(round_trip_ms) >= reply_after.as_millis(),
+            "roundTripMs {round_trip_ms} must reflect the ~40 ms reply"
         );
     }
 
@@ -998,12 +996,10 @@ mod tests {
             (Duration::from_millis(30), pong[3..].to_vec()),
         ]));
 
-        let started = Instant::now();
         let (response, round_trip_ms) =
-            perform_handshake(&mut port, REAL_TIMEOUT).expect("split PONG should be read");
+            perform_handshake(&mut port, FAR_OFF).expect("split PONG should be read");
 
         assert_eq!(response.firmware_profile, FirmwareProfile::LumaSyncV1);
-        assert!(started.elapsed() < PROMPT_BOUND);
         assert!(
             round_trip_ms >= 30,
             "roundTripMs {round_trip_ms} ends at the last chunk"

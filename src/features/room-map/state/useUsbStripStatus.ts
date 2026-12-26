@@ -23,10 +23,10 @@ export interface LightNow {
   lit: boolean;
   /** The word Lights has for it, unless it is lit; `null` where no light says anything. */
   word: TranslationKey | null;
-  /** Nothing the running mode sends can light it: it is not there, or its LEDs are not set up. */
+  /** Nothing the running mode sends can light it: it is switched off or not there, or its LEDs are not set up. */
   away: boolean;
-  /** A blink may reach it: one that is switched off is held all the same. */
-  blinks: boolean;
+  /** Switched off by the user: LumaSync holds no port of it, so nothing reaches it, a blink neither. */
+  off: boolean;
 }
 
 /** What is said of one that cannot be lit; null where it can, or nothing is known yet. */
@@ -66,7 +66,7 @@ const standings = (rows: readonly LightRow[] | null): Standing[] | null =>
   rows && rows.map(({ id, brand, address, on, state, reason }) => ({ id, brand, address, on, state, reason }));
 
 function nowOf(row: Standing | undefined, port: string | null): LightNow {
-  if (row === undefined) return { status: "disconnected", port, id: null, lit: false, word: null, away: true, blinks: false };
+  if (row === undefined) return { status: "disconnected", port, id: null, lit: false, word: null, away: true, off: false };
   const lit = row.state === LIGHT_STATE.LIT;
   const there = isThere(row);
   return {
@@ -76,11 +76,11 @@ function nowOf(row: Standing | undefined, port: string | null): LightNow {
     lit,
     word: lit ? null : lightViewOf(row).word,
     away: !there || needsLeds(row),
-    blinks: there || (row.state === LIGHT_STATE.OFF && !row.on),
+    off: !row.on,
   };
 }
 
-const UNKNOWN = { id: null, lit: false, word: null, away: false, blinks: false };
+const UNKNOWN = { id: null, lit: false, word: null, away: false, off: false };
 
 /** How each strip and the bridge read right now, for either face of the room map. */
 export function useUsbStripStatus(hueReachable: boolean | undefined): UsbStripStatus {
