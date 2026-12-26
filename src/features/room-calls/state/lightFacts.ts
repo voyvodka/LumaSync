@@ -12,7 +12,7 @@ import type { ShellState } from "@/shared/contracts/shell";
 import { parseCommandError } from "@/shared/contracts/status";
 
 import { wholeRoom } from "../model/describe";
-import { lampId, type LampFact, type LightFacts } from "../model/things";
+import { type LampChannel, type LampFact, lampsOf, type LightFacts } from "../model/things";
 
 /** A bridge that is away holds no call up longer: the lamps then go by the names the room has for them. */
 const WAIT_MS = 3000;
@@ -57,10 +57,12 @@ async function lampsOfArea(ip: string, key: string, areaId: string): Promise<Are
   // The bridge gives a light a channel for each of its colours.
   const zones = new Map<string, number>();
   for (const id of channels.flatMap((channel) => channel.lightIds)) zones.set(id, (zones.get(id) ?? 0) + 1);
-  const lamps = channels.map(({ index, channelId, lightKey, lightIds }): LampFact => {
-    const channel = { channelIndex: index, channelId, entertainmentAreaId: areaId, ...(lightKey !== undefined && { lightKey }) };
+  const asKept = channels.map((channel) => ({ ...channel, channelIndex: channel.index, entertainmentAreaId: areaId }));
+  const lamps = lampsOf(asKept, (own) => {
+    const { lightIds } = own[0]!;
     const names = lights.filter((light) => lightIds.includes(light.id)).map((light) => light.name);
-    return { light: lampId(channel), channel, name: names.join(", ") || null, family: names.length > 0 ? channelLampFamily(lightIds, archetypes, zones) : null };
+    const places = own.map(({ positionX: x, positionY: y, positionZ: z }) => ({ x, y, z }));
+    return { name: names.join(", ") || null, family: names.length > 0 ? channelLampFamily(lightIds, archetypes, zones) : null, places };
   });
   return { read: { areaId, channels }, lamps };
 }
@@ -97,10 +99,10 @@ export async function readLightFacts({ stored, rooms }: RoomsRead, isForWrite = 
   const areaId = stored.lastHueAreaId ?? null;
   const bridgeConfigured = bridgeOf(stored) !== null;
   const inOpenRoom = () =>
-    lightsOnShow(wholeRoom(rooms.open).hueChannels, areaId, bridgeConfigured).map(({ channelIndex, channelId, lightKey, entertainmentAreaId }): LampFact => {
-      const channel = { channelIndex, channelId, lightKey, entertainmentAreaId: entertainmentAreaId ?? areaId };
-      return { light: lampId(channel), channel, name: null, family: null };
-    });
+    lampsOf(
+      lightsOnShow(wholeRoom(rooms.open).hueChannels, areaId, bridgeConfigured).map((light): LampChannel => ({ ...light, entertainmentAreaId: light.entertainmentAreaId ?? areaId })),
+      () => ({ name: null, family: null, places: null }),
+    );
   const answer = await readArea(stored, isForWrite);
   const read = isForWrite && answer?.isAway ? null : (answer?.area?.read ?? null);
   return { areaId, bridgeConfigured, read, lamps: answer?.area?.lamps ?? inOpenRoom(), strips: stripsOf(stored) };

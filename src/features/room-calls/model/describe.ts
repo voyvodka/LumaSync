@@ -5,6 +5,7 @@ import { backTurn } from "@/features/room-map/model/furnitureKinds";
 import { furnitureOwnName } from "@/features/room-map/model/furnitureName";
 import { hueToPlanMetres, resolveHueChannelWorld } from "@/features/room-map/model/hueChannelPosition";
 import { autoHueFacing } from "@/features/room-map/model/hueFacing";
+import { turnAngle } from "@/features/room-map/model/hueLamps";
 import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
 import { FOOT } from "@/features/room-map/model/monitorSpot";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
@@ -265,6 +266,7 @@ export const drawnAs = (channel: HueChannelPlacement, family: LampFamily | null 
 function describeLamp({ id, item, fact }: ThingOf<"lamp">, config: RoomMapConfig): CalledLamp {
   const { widthMeters, depthMeters } = config.dimensions;
   const looks = drawnAs(item, fact?.family);
+  const lies = turnAngle(item, looks, config);
   const name = item.label || fact?.name;
   return {
     id,
@@ -273,6 +275,8 @@ function describeLamp({ id, item, fact }: ThingOf<"lamp">, config: RoomMapConfig
     looks: lampWord(looks),
     at: at(hueToPlanMetres(resolveHueChannelWorld(item, config.zones), widthMeters, depthMeters)),
     height: mm(lightHeightMetres(item, config)),
+    // The way it lies, first zone to last, as a beam has it.
+    ...(lies !== null && { turn: upTo360(lies) }),
     // Its facing is counted from the front wall.
     ...(ONE_SIDED.has(looks) && { turn: upTo360((resolveHueFacing(item) ?? autoHueFacing(item, config)) + 180) }),
     ...(item.locked && { locked: true }),

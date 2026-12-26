@@ -344,3 +344,21 @@ describe("lampZRange", () => {
     expect(signe(-1, 0.4, -0.7, 0.3)).toMatchObject({ min: expect.closeTo(-0.3), max: expect.closeTo(-0.3) });
   });
 });
+
+describe("a lamp longer than the room is wide the other way", () => {
+  // Turned there it stood past the walls, where a place is none, and was read in the middle of the room, all of it.
+  const across = [-0.9, -0.3, 0.3, 0.9].map((x, i): HueChannelPlacement => ({ channelIndex: i, lightKey: `strip:${i}`, x, y: 0.8, z: 0 }));
+  const narrow = inLamps({ ...DEFAULT_ROOM_MAP, dimensions: { widthMeters: 6, depthMeters: 3, heightMeters: 2.5 }, hueChannels: across });
+
+  it("is not turned, by itself or in a group", () => {
+    const turned = ROOM_OBJECT_KINDS.hue.rotateBy!(narrow, { kind: "hue", channelIndex: 0 }, 90)!;
+    expect(withSegments({ ...narrow, hueChannels: across }, turned).hueChannels).toEqual(across);
+    const only = new Set([hueChannelObjectId(0)]);
+    expect(turnGroup(narrow, only, only, null, 90)).toBeNull();
+  });
+
+  it("is turned as far as it fits", () => {
+    const turned = ROOM_OBJECT_KINDS.hue.rotateBy!(narrow, { kind: "hue", channelIndex: 0 }, 30)!.hueChannels![0]!;
+    expect(lampAngle(turned, narrow)).toBeCloseTo(30);
+  });
+});
