@@ -42,6 +42,8 @@ struct Fake {
     /// What a press on a light's button comes to, and how often a pairing was stopped.
     gives: Mutex<Outcome<Secret>>,
     stops: AtomicUsize,
+    /// Nobody presses one while this is held.
+    press: Mutex<()>,
     /// No light says how it is while this is held.
     holds: Mutex<()>,
 }
@@ -57,6 +59,7 @@ impl Default for Fake {
             parts: Mutex::default(),
             gives: Mutex::new(Err(Trouble::Silent)),
             stops: AtomicUsize::default(),
+            press: Mutex::default(),
             holds: Mutex::default(),
         }
     }
@@ -93,8 +96,13 @@ impl Threads for Arc<Fake> {
         Ok(self.parts.lock().unwrap().clone())
     }
 
-    fn pairs_with(&self, light: LightSpec) -> Outcome<Secret> {
+    fn begins_pairing(&self) -> u64 {
+        0
+    }
+
+    fn pairs_with(&self, light: LightSpec, _: u64) -> Outcome<Secret> {
         self.asked.lock().unwrap().push(light);
+        drop(self.press.lock().unwrap());
         self.gives.lock().unwrap().clone()
     }
 
@@ -497,7 +505,11 @@ fn a_thread_that_asks_the_store_while_the_rows_are_followed_ends() {
             Err(Trouble::Unsupported)
         }
 
-        fn pairs_with(&self, _: LightSpec) -> Outcome<Secret> {
+        fn begins_pairing(&self) -> u64 {
+            0
+        }
+
+        fn pairs_with(&self, _: LightSpec, _: u64) -> Outcome<Secret> {
             Err(Trouble::Unsupported)
         }
 

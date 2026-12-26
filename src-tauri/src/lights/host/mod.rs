@@ -471,8 +471,16 @@ pub(crate) struct Host {
     /// Lights that are out of the list and still being put back, by the id they had. Locked after
     /// `lights`.
     leaving: Mutex<Vec<(String, Running)>>,
-    /// The pairing under way: closed, it stops.
-    pairing: Mutex<Option<Arc<Slot>>>,
+    pairing: Mutex<Pairing>,
+}
+
+/// The pairing under way.
+#[derive(Default)]
+struct Pairing {
+    /// The number of the last that began or was stopped.
+    turn: u64,
+    /// Closed, it stops.
+    slot: Option<Arc<Slot>>,
 }
 
 impl Host {
@@ -512,7 +520,7 @@ impl Host {
         self.leaving.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn pairing(&self) -> MutexGuard<'_, Option<Arc<Slot>>> {
+    fn pairing(&self) -> MutexGuard<'_, Pairing> {
         self.pairing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

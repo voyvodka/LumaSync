@@ -7,7 +7,7 @@ use log::info;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::adding::{asks, new_row};
-use super::brand_rows::{self, SavedBrand};
+use super::brand_rows::{self, HasKey, SavedBrand};
 use super::commands::off_the_workers;
 use super::keys;
 use super::list::{snapshot, strips_now};
@@ -90,9 +90,11 @@ pub async fn pair_light<R: Runtime>(
     found_id: Option<String>,
     id: Option<String>,
 ) -> LightCommandResult {
+    // First of all, so that a stop from here on is one of this pairing.
+    let turn = (app.try_state::<Roster>()).map_or(0, |roster| roster.begins_pairing());
     let paired = match (&found_id, &id) {
-        (Some(found_id), None) => pair_found(&app, found_id).await,
-        (None, Some(id)) => pair_a_light(&app, id).await,
+        (Some(found_id), None) => pair_found(&app, found_id, turn).await,
+        (None, Some(id)) => pair_a_light(&app, id, turn).await,
         _ => Pair::NotFound,
     };
     info!("[lights] to be paired: {paired:?}");
@@ -114,7 +116,7 @@ pub(super) fn stops_pairing<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-async fn pair_found<R: Runtime>(app: &AppHandle<R>, found_id: &str) -> Pair {
+async fn pair_found<R: Runtime>(app: &AppHandle<R>, found_id: &str, turn: u64) -> Pair {
     let (_, local) = strips_now(app);
     let found = match search::candidate(app, &local, found_id, false) {
         Some((Candidate::Other(found), _)) => found,
@@ -125,7 +127,11 @@ async fn pair_found<R: Runtime>(app: &AppHandle<R>, found_id: &str) -> Pair {
         return Pair::Unsupported;
     }
     let row = new_row(&found, found.said);
-    match asks(app, &row, |threads, light| threads.pairs_with(light)).await {
+    match asks(app, &row, move |threads, light| {
+        threads.pairs_with(light, turn)
+    })
+    .await
+    {
         Ok(key) => match search::has_key(app, found_id, key) {
             true => Pair::Paired,
             false => Pair::Gone,
@@ -134,7 +140,7 @@ async fn pair_found<R: Runtime>(app: &AppHandle<R>, found_id: &str) -> Pair {
     }
 }
 
-async fn pair_a_light<R: Runtime>(app: &AppHandle<R>, id: &str) -> Pair {
+async fn pair_a_light<R: Runtime>(app: &AppHandle<R>, id: &str, turn: u64) -> Pair {
     let (saved, _) = strips_now(app);
     let Some(light) = saved.brands.iter().find(|row| row.id == id) else {
         let is_hue = id == HUE_LIGHT_ID && saved.hue.is_some();
@@ -156,27 +162,34 @@ async fn pair_a_light<R: Runtime>(app: &AppHandle<R>, id: &str) -> Pair {
     };
     // It is asked for a new one because the old one is no good, or in a keychain that is locked.
     row.remove("keyRef");
-    let key = match asks(app, &row, |threads, light| threads.pairs_with(light)).await {
+    let before = light.key.clone();
+    let key = match asks(app, &row, move |threads, light| {
+        threads.pairs_with(light, turn)
+    })
+    .await
+    {
         Ok(key) => key,
         Err(trouble) => return Pair::of(trouble),
     };
     let of = id.to_string();
     let kept = off_the_workers(app, move |app| {
         let name = keys::keep(app, &key)?;
-        let mut has = false;
+        let mut has = HasKey::NoLight;
         let written = update_from_rust(app, |state| {
-            has = brand_rows::has_key(state, &of, &name);
-            has
+            has = brand_rows::has_key(state, &of, before.as_deref(), &name);
+            has == HasKey::Yes
         });
-        if !has || written.is_err() {
+        if has != HasKey::Yes || written.is_err() {
             keys::take_back(app, &name);
         }
         written.map(|_| has)
     });
     match kept.await {
-        Ok(true) => Pair::Paired,
+        Ok(HasKey::Yes) => Pair::Paired,
+        // It has another device or a newer key by now, and this one is of no use to it.
+        Ok(HasKey::NotAsItWas) => Pair::Stopped,
         // It was forgotten meanwhile.
-        Ok(false) => Pair::NotFound,
+        Ok(HasKey::NoLight) => Pair::NotFound,
         Err(error) => Pair::KeyNotSaved(error),
     }
 }

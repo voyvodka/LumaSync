@@ -154,24 +154,42 @@ impl Host {
         self.sends(spec, Arc::default(), PATIENCE, Counts, runs)
     }
 
-    /// Asks the light for a login until somebody has pressed its button, for a minute. The pairing before
-    /// this one ends. [`Trouble::Cancelled`]: it was stopped.
-    pub(crate) fn pair(&self, spec: LightSpec) -> Errand<Secret> {
-        self.pair_by(spec, by_brand)
+    /// The pairing before ends. What comes back is this one's turn, for [`Self::pair`]: a stop that comes between
+    /// the two counts as well.
+    pub(crate) fn begins_pairing(&self) -> u64 {
+        let mut pairing = self.pairing();
+        pairing.turn += 1;
+        if let Some(slot) = pairing.slot.take() {
+            slot.close(Duration::ZERO, true);
+        }
+        pairing.turn
     }
 
-    pub(super) fn pair_by(&self, spec: LightSpec, runs: Runs<Pairs>) -> Errand<Secret> {
+    /// Asks the light for a login until somebody has pressed its button, for a minute.
+    /// [`Trouble::Cancelled`]: it was stopped, or its turn is over.
+    pub(crate) fn pair(&self, spec: LightSpec, turn: u64) -> Errand<Secret> {
+        self.pair_by(spec, turn, by_brand)
+    }
+
+    pub(super) fn pair_by(&self, spec: LightSpec, turn: u64, runs: Runs<Pairs>) -> Errand<Secret> {
         let slot = Arc::<Slot>::default();
-        if let Some(before) = self.pairing().replace(Arc::clone(&slot)) {
-            before.close(Duration::ZERO, true);
+        {
+            let mut pairing = self.pairing();
+            if pairing.turn != turn {
+                let (tells, answer) = channel();
+                let _ = tells.send(Err(Trouble::Cancelled));
+                return Errand {
+                    answer,
+                    patience: PATIENCE,
+                };
+            }
+            pairing.slot = Some(Arc::clone(&slot));
         }
         self.sends(spec, slot, PAIRING + PATIENCE, Pairs, runs)
     }
 
     pub(crate) fn stop_pairing(&self) {
-        if let Some(slot) = self.pairing().take() {
-            slot.close(Duration::ZERO, true);
-        }
+        self.begins_pairing();
     }
 
     fn sends<A: Ask>(

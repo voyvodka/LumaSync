@@ -69,7 +69,7 @@ impl Key {
         Self(Some(Arc::new(reads)))
     }
 
-    pub(super) fn read(&self) -> Outcome<Option<Secret>> {
+    pub(in crate::lights) fn read(&self) -> Outcome<Option<Secret>> {
         let Some(reads) = &self.0 else {
             return Ok(None);
         };

@@ -57,9 +57,11 @@ pub(super) trait Threads: Send + Sync {
     fn looks_at(&self, light: LightSpec) -> Outcome<Looked>;
     /// The lights behind its connection. Blocks as well.
     fn parts_of(&self, light: LightSpec) -> Outcome<Vec<Part>>;
-    /// Asks the light for a key until somebody pressed its button, for a minute. Blocks as well. The pairing before
-    /// this one ends.
-    fn pairs_with(&self, light: LightSpec) -> Outcome<Secret>;
+    /// The pairing before ends. The turn of this one.
+    fn begins_pairing(&self) -> u64;
+    /// Asks the light for a key until somebody pressed its button, for a minute. Blocks as well. Nothing where another
+    /// one or a stop came after `turn`.
+    fn pairs_with(&self, light: LightSpec, turn: u64) -> Outcome<Secret>;
     fn stops_pairing(&self);
 }
 
@@ -84,8 +86,12 @@ impl Threads for Host {
         self.parts(light).waits()
     }
 
-    fn pairs_with(&self, light: LightSpec) -> Outcome<Secret> {
-        self.pair(light).waits()
+    fn begins_pairing(&self) -> u64 {
+        Host::begins_pairing(self)
+    }
+
+    fn pairs_with(&self, light: LightSpec, turn: u64) -> Outcome<Secret> {
+        self.pair(light, turn).waits()
     }
 
     fn stops_pairing(&self) {
@@ -191,6 +197,10 @@ impl Roster {
     pub(super) fn light(&self, id: &str) -> Option<Arc<Hosted>> {
         let kept = locked(&self.kept);
         kept.get(id).map(|kept| Arc::clone(&kept.light))
+    }
+
+    pub(super) fn begins_pairing(&self) -> u64 {
+        self.threads.begins_pairing()
     }
 
     pub(super) fn stops_pairing(&self) {

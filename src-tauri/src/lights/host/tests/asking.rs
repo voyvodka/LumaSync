@@ -61,7 +61,8 @@ fn a_probe_of_nobody_is_silent_and_one_of_a_later_brand_unsupported() {
     let errand = home.host.probe(home.spec::<Toy>(at(7)));
     home.clock.run_for(secs(1));
     assert_eq!(errand.waits(), Err(Trouble::Unsupported));
-    let errand: Errand<Secret> = home.host.pair(home.spec::<Toy>(at(7)));
+    let errand: Errand<Secret> =
+        (home.host).pair(home.spec::<Toy>(at(7)), home.host.begins_pairing());
     home.clock.run_for(secs(1));
     assert_eq!(errand.waits(), Err(Trouble::Unsupported));
 }
@@ -250,9 +251,11 @@ fn the_parts_of_a_board_are_named_and_nothing_is_written_to_it() {
 fn a_light_is_asked_for_a_login_every_second_until_its_button_is_pressed() {
     let home = Home::new();
     let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
-    let errand = home
-        .host
-        .pair_by(home.spec::<Paired>(at(7)), with::<Paired, _>);
+    let errand = home.host.pair_by(
+        home.spec::<Paired>(at(7)),
+        home.host.begins_pairing(),
+        with::<Paired, _>,
+    );
     home.clock.run_for(ms(9_500));
     lamp.lock().unwrap().is_pressed = true;
     home.clock.run_for(secs(1));
@@ -267,8 +270,11 @@ fn a_button_nobody_presses_is_waited_for_a_minute() {
     let home = Home::new();
     let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
     let pairs = || {
-        home.host
-            .pair_by(home.spec::<Paired>(at(7)), with::<Paired, _>)
+        home.host.pair_by(
+            home.spec::<Paired>(at(7)),
+            home.host.begins_pairing(),
+            with::<Paired, _>,
+        )
     };
     let errand = pairs();
     home.clock.run_until(secs(59));
@@ -294,9 +300,11 @@ fn a_light_without_a_button_asks_for_its_own_step() {
     let home = Home::new();
     let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
     lamp.lock().unwrap().has_no_button = true;
-    let errand = home
-        .host
-        .pair_by(home.spec::<Paired>(at(7)), with::<Paired, _>);
+    let errand = home.host.pair_by(
+        home.spec::<Paired>(at(7)),
+        home.host.begins_pairing(),
+        with::<Paired, _>,
+    );
     home.clock.run_for(secs(61));
     let step = Trouble::NeedsUser(UserStep::AllowLocalControl);
     assert_eq!(errand.waits(), Err(step));
@@ -307,8 +315,11 @@ fn a_pairing_stops_within_fifty_milliseconds() {
     let home = Home::new();
     let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
     let pairs = || {
-        home.host
-            .pair_by(home.spec::<Paired>(at(7)), with::<Paired, _>)
+        home.host.pair_by(
+            home.spec::<Paired>(at(7)),
+            home.host.begins_pairing(),
+            with::<Paired, _>,
+        )
     };
     // Between two questions, and in the middle of one that hangs.
     for has_power in [true, false] {
@@ -329,6 +340,27 @@ fn a_pairing_stops_within_fifty_milliseconds() {
     lamp.lock().unwrap().is_pressed = true;
     home.clock.run_for(secs(2));
     assert!(second.waits().is_ok());
+}
+
+/// The page can be left before the light is asked for the first time.
+#[test]
+fn a_stop_that_comes_before_the_light_is_asked_counts_too() {
+    let home = Home::new();
+    let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
+    lamp.lock().unwrap().is_pressed = true;
+    let pairs = |turn| (home.host).pair_by(home.spec::<Paired>(at(7)), turn, with::<Paired, _>);
+    let turn = home.host.begins_pairing();
+    home.host.stop_pairing();
+    let stopped = pairs(turn);
+    assert_eq!(home.clock.threads(), 0);
+    assert_eq!(stopped.waits(), Err(Trouble::Cancelled));
+    assert!(lamp.lock().unwrap().pairs.is_empty());
+    // Nor does one that comes late end the one after it.
+    let (late, next) = (home.host.begins_pairing(), home.host.begins_pairing());
+    let next = pairs(next);
+    assert_eq!(pairs(late).waits(), Err(Trouble::Cancelled));
+    home.clock.run_for(secs(2));
+    assert!(next.waits().is_ok());
 }
 
 /// A light whose key is kept where `reads` says.

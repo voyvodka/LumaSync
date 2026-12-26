@@ -223,7 +223,14 @@ pub(super) fn add(state: &mut Map<String, Value>, row: Map<String, Value>, own: 
         lights.insert("me".into(), own.into());
     }
     if let Some(rows) = lights.get_mut("rows").and_then(Value::as_array_mut) {
-        rows.push(row.into());
+        rows.push(row.clone().into());
+    }
+    uses_its_key(state, &row);
+}
+
+fn uses_its_key(state: &mut Map<String, Value>, row: &Map<String, Value>) {
+    if let Some(key) = row.get("keyRef").and_then(trimmed) {
+        forget_old_keys(state, &[&key.to_string()]);
     }
 }
 
@@ -411,10 +418,22 @@ pub(super) fn forget_old_keys(state: &mut Map<String, Value>, gone: &[&String]) 
     old.len() != before
 }
 
-fn leaves_its_key(lights: &mut Map<String, Value>, row: &Map<String, Value>) {
-    let Some(key) = row.get("keyRef").and_then(trimmed) else {
-        return;
+/// `name` is among the old ones until a row has it.
+pub(super) fn names_key(state: &mut Map<String, Value>, name: &str) -> bool {
+    let Some(lights) = to_edit(state) else {
+        return false;
     };
+    leaves_key(lights, name);
+    true
+}
+
+fn leaves_its_key(lights: &mut Map<String, Value>, row: &Map<String, Value>) {
+    if let Some(key) = row.get("keyRef").and_then(trimmed) {
+        leaves_key(lights, key);
+    }
+}
+
+fn leaves_key(lights: &mut Map<String, Value>, key: &str) {
     let old = lights.entry("oldKeys").or_insert_with(|| json!([]));
     if !old.is_array() {
         *old = json!([]);
@@ -470,22 +489,40 @@ pub(super) fn moves_onto(
     });
     if let Some(lights) = to_edit(state).filter(|_| moved) {
         leaves_its_key(lights, &before);
+        uses_its_key(state, new);
     }
     moved
 }
 
-/// Light `id` has a new key. False where there is no such light.
-pub(super) fn has_key(state: &mut Map<String, Value>, id: &str, name: &str) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HasKey {
+    Yes,
+    NoLight,
+    /// Its key is another one than when the light was asked: it was paired or given another device since.
+    NotAsItWas,
+}
+
+/// Light `id` has a new key, in place of `was`.
+pub(super) fn has_key(
+    state: &mut Map<String, Value>,
+    id: &str,
+    was: Option<&str>,
+    name: &str,
+) -> HasKey {
     let Some(before) = stored(state, id) else {
-        return false;
+        return HasKey::NoLight;
     };
-    let has = edit(state, id, |row| {
+    if before.get("keyRef").and_then(trimmed) != was {
+        return HasKey::NotAsItWas;
+    }
+    edit(state, id, |row| {
         row.insert("keyRef".into(), name.into());
     });
-    if let Some(lights) = to_edit(state).filter(|_| has) {
+    if let Some(lights) = to_edit(state) {
         leaves_its_key(lights, &before);
     }
-    has
+    forget_old_keys(state, &[&name.to_string()]);
+    HasKey::Yes
 }
 
 /// Takes light `id` out; false where there is none. The name of its key is left among the old ones (`keys.rs`).
