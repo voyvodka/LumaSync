@@ -38,6 +38,7 @@ mod commands {
     pub mod runtime_quality;
     pub mod runtime_telemetry;
     pub mod screen_capture_permission;
+    pub mod secret_store;
     pub mod shell_state;
     pub mod status;
     pub mod test_pattern;

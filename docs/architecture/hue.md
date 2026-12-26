@@ -160,7 +160,8 @@ that precede the handshake already went through a client bound to the owner. A p
 no bridge id in hand (the boot migration) clears the previous owner instead of inheriting it.
 
 **Credentials live in the OS keychain, not in the state file.** macOS Keychain, Windows CredMan,
-Linux Secret Service, via `commands/hue/credential_store.rs`. `shell-state.json` holds neither the
+Linux Secret Service, via `commands/hue/credential_store.rs` over the one
+store of `commands/secret_store.rs`. `shell-state.json` holds neither the
 DTLS pre-shared key nor the application key — on a platform where the keychain works. Where it does
 not (a Linux box with no D-Bus), `default_store()` degrades to `NoopStore` and both keys stay on
 disk, because the alternative is an app that cannot pair. A new secret goes the same way, never
