@@ -45,8 +45,8 @@ use super::retry::{
 use super::sender::signal_shutdown_complete;
 use super::sender::{
     apply_channel_placements, build_hue_sender, fetch_area_channels, fetch_lights_for_channels,
-    is_shutdown_signaled, wait_for_shutdown, HueLightFetch, HueLightMetadata, ShutdownSignal,
-    SpawnedHueSender,
+    is_shutdown_signaled, name_fixtures, wait_for_shutdown, HueLightFetch, HueLightMetadata,
+    ShutdownSignal, SpawnedHueSender,
 };
 use super::state_store::{
     acquire_hue_runtime, channels_to_info_via_owner, make_result, status_with,
@@ -467,6 +467,7 @@ where
     } else {
         HueLightFetch::default()
     };
+    name_fixtures(&mut channels, &lights.metadata);
     let light_metadata = Arc::new(lights.metadata);
     let captured = HueLightRestore {
         bridge_ip: request.bridge_ip.clone(),

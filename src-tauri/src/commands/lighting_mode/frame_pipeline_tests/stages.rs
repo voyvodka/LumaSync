@@ -15,8 +15,8 @@ fn panels(across: u16, down: u16) -> StageConfig {
         topology: LightTopology::at(points.clone()),
         reads: Reads::Points {
             affinity: vec![1.0; points.len()],
+            reach: vec![0.1; points.len()],
             points,
-            size: 0.1,
         },
         send_interval: Duration::from_millis(33),
     }
@@ -118,7 +118,7 @@ fn each_light_runs_as_it_would_alone() {
     }
 }
 
-/// Hue has no path of its own: a light with Hue's places, windows and pace is given Hue's colours,
+/// Hue has no path of its own: a light with Hue's places, reach and pace is given Hue's colours,
 /// also when the screen shows the picture later.
 #[test]
 fn a_light_at_hue_s_places_shows_what_hue_shows() {

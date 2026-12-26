@@ -847,8 +847,11 @@ the answer for the session (`hueLightCache`, which the names and the 3D room's l
 nothing polls, and Revalidate drops it for both. The
 stream-start metadata fetch is per light and carries no name, so the same bulk read serves a running
 stream too. Each name carries the light's `metadata.archetype` as the bridge spells it (`null` when
-it names none): an open set, so it stays a string on the wire, and Rust reads it for one thing, the place an
-area's light is guessed at (`areas/place.rs`). The 3D
+it names none): an open set, so it stays a string on the wire. Rust reads it for the place an
+area's light is guessed at (`areas/place.rs`), and at stream start from the same answer that brings the light's
+gamut (`name_fixtures`), for how much of the picture the lamp takes (`picture-quality.md`, "A light judges its
+side as a whole"). The user's own word in the room, `HueChannelPlacementOverride.fixture`, goes over it live, with the
+places; taken back, the bridge's stands again. The 3D
 room maps it to a fixture — a Play bar, a floor or table lamp, a pendant, a lightstrip — in
 `room-view/model/lampFamily.ts`, where a word it does not know draws as a bulb, and reads it only
 while the room is open (`useHueLampFamilies`).

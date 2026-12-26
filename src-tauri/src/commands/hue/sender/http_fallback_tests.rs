@@ -232,6 +232,7 @@ fn channel_with_lights(channel_id: u8, light_ids: &[&str]) -> HueAreaChannel {
         position_x: 0.0,
         position_y: 0.0,
         position_z: None,
+        fixture: None,
     }
 }
 

@@ -281,6 +281,7 @@ pub(super) fn lamps() -> Vec<HueAreaChannel> {
             position_x,
             position_y,
             position_z: None,
+            fixture: None,
         })
         .to_vec()
 }

@@ -465,6 +465,7 @@ fn lamp() -> HueAreaChannel {
         position_x: -0.8,
         position_y: 0.9,
         position_z: None,
+        fixture: None,
     }
 }
 

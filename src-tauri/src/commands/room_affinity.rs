@@ -192,6 +192,7 @@ mod tests {
             position_x: x,
             position_y: y,
             position_z: z,
+            fixture: None,
         }
     }
 
@@ -355,6 +356,7 @@ mod tests {
             .push(HueChannelPlacementOverride {
                 channel_id: 0,
                 light_key: None,
+                fixture: None,
                 standing: Default::default(),
                 position_x: f32::NAN,
                 position_y: 0.0,

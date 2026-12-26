@@ -118,12 +118,6 @@ fn depths(length: usize, step: usize) -> impl Iterator<Item = (usize, f32)> + Cl
         .take_while(|&(_, weight)| weight > 0.0)
 }
 
-/// The rows of a picture `rows` long that its bottom edge is read from.
-pub(super) fn bottom_rows(rows: &std::ops::Range<usize>) -> std::ops::Range<usize> {
-    let deepest = depths(rows.len(), 1).last().map_or(0, |(at, _)| at);
-    rows.end.saturating_sub(deepest + 1)..rows.end
-}
-
 /// The four edges of the newest frame.
 #[derive(Default)]
 pub(super) struct Edges {
@@ -315,7 +309,7 @@ mod tests {
         shape: &StripShape,
     ) -> Vec<[f32; 3]> {
         let mut text = TextGuard::default();
-        text.read(frame, &content, H * 3 / 4);
+        text.read(frame, &content);
         let (mut edges, mut out) = (Edges::default(), Vec::new());
         edges.read(frame, &content, &text, |_| true);
         edges.strip(leds, shape, &mut out);

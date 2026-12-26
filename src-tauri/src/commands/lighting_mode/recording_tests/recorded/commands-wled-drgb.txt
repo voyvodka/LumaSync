@@ -19,20 +19,20 @@ wled 179 1f4e06b2 30232
 # and the test ends
 wled 179 ea8a4fea 1650
 # the screen is followed
-wled 179 a58cad30 21613
+wled 179 f9de1b72 21236
 # a test over the followed screen
 wled 179 1f4e06b2 30232
 # and the test ends
-wled 179 a58cad30 21613
+wled 179 f9de1b72 21236
 # the screen locks while it is followed
 wled 179 8301a25f 6
 wled:off:127.0.0.1
 # and is unlocked again
-wled 179 a58cad30 21613
+wled 179 f9de1b72 21236
 # an effect
 wled 179 8301a25f 6
 # the screen again
-wled 179 a58cad30 21613
+wled 179 f9de1b72 21236
 # a solid colour after it
 wled 179 aa527126 22073
 # off
@@ -48,7 +48,7 @@ wled 179 8301a25f 6
 hue:stop:mode_control
 wled:off:127.0.0.1
 # the screen from the dark
-wled 179 a58cad30 21613
+wled 179 f9de1b72 21236
 # off from the screen
 wled 179 8301a25f 6
 hue:stop:mode_control
@@ -62,5 +62,5 @@ wled:off:127.0.0.1
 wled 179 04d7b6eb 33631
 # the app quits
 # another day begins
-wled 179 9f825cad 27482
+wled 179 835c7aff 27044
 # the app quits

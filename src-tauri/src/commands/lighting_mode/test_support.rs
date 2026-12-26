@@ -718,6 +718,7 @@ impl FakeHue {
                 position_x: 0.0,
                 position_y: 0.5,
                 position_z: None,
+                fixture: None,
             }],
             color_sender,
         }));
