@@ -1,0 +1,304 @@
+{
+ "about": "All there is to put in a room.",
+ "steps": [
+  {"ask": {"type": "ask", "id": 1, "call": "catalogue", "with": {}}},
+  {
+   "answer": {
+    "type": "answer",
+    "id": 1,
+    "ok": {
+     "kinds": [
+      {
+       "kind": "sofa",
+       "name": "Sofa",
+       "size": {"usual": [2, 0.9, 0.84], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "corner_sofa_left",
+       "name": "Corner sofa, left",
+       "size": {"usual": [2.6, 1.6, 0.84], "least": [1.6, 1.3, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "corner_sofa_right",
+       "name": "Corner sofa, right",
+       "size": {"usual": [2.6, 1.6, 0.84], "least": [1.6, 1.3, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "armchair",
+       "name": "Armchair",
+       "size": {"usual": [0.85, 0.85, 0.84], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "beanbag",
+       "name": "Beanbag",
+       "size": {"usual": [0.9, 0.9, 0.62], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "dining_chair",
+       "name": "Dining chair",
+       "size": {"usual": [0.5, 0.5, 0.89], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "office_chair",
+       "name": "Office chair",
+       "size": {"usual": [0.6, 0.6, 1], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "bench",
+       "name": "Bench",
+       "size": {"usual": [1.2, 0.4, 0.5], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "bar_stool",
+       "name": "Bar stool",
+       "size": {"usual": [0.4, 0.4, 0.75], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "desk",
+       "name": "Desk",
+       "size": {"usual": [1.4, 0.7, 0.755], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "birch", "walnut", "white", "grey", "black"],
+       "stands": ["floor"],
+       "back": true,
+       "shapes": ["straight", "curved", "cornerLeft", "cornerRight"],
+       "legs": ["frame", "wood", "lift", "drawers", "wall"],
+       "legs_colours": ["white", "black"]
+      },
+      {
+       "kind": "dining_table",
+       "name": "Dining table",
+       "size": {"usual": [1.6, 0.9, 0.75], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "birch", "walnut", "white", "grey", "black"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "coffee_table",
+       "name": "Coffee table",
+       "size": {"usual": [1.1, 0.6, 0.43], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "birch", "walnut", "white", "grey", "black"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "side_table",
+       "name": "Side table",
+       "size": {"usual": [0.5, 0.5, 0.55], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "birch", "walnut", "white", "grey", "black"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "bed",
+       "name": "Bed",
+       "size": {"usual": [1.6, 2.05, 0.99], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "nightstand",
+       "name": "Nightstand",
+       "size": {"usual": [0.45, 0.4, 0.55], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "wardrobe",
+       "name": "Wardrobe",
+       "size": {"usual": [1.5, 0.6, 2], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "chest_of_drawers",
+       "name": "Chest of drawers",
+       "size": {"usual": [1.1, 0.5, 0.92], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "sideboard",
+       "name": "Sideboard",
+       "size": {"usual": [1.6, 0.45, 0.805], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "bookshelf",
+       "name": "Bookshelf",
+       "size": {"usual": [0.9, 0.32, 1.8], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "tv_unit",
+       "name": "TV unit",
+       "size": {"usual": [1.8, 0.42, 0.46], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "kitchen_counter",
+       "name": "Kitchen counter",
+       "size": {"usual": [2.4, 0.62, 0.92], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "kitchen_island",
+       "name": "Kitchen island",
+       "size": {"usual": [1.8, 0.9, 0.92], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "fridge",
+       "name": "Fridge",
+       "size": {"usual": [0.7, 0.68, 1.85], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "rug",
+       "name": "Rug",
+       "size": {"usual": [2, 1.4, 0.012], "least": [0.1, 0.1, 0.012], "most": [30, 30, 0.012]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "round_rug",
+       "name": "Round rug",
+       "size": {"usual": [1.6, 1.6, 0.012], "least": [0.1, 0.1, 0.012], "most": [30, 30, 0.012]},
+       "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "plant_round",
+       "name": "Round plant",
+       "size": {"usual": [0.5, 0.5, 1.15], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["cream", "brick", "charcoal", "white"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "plant_bushy",
+       "name": "Leafy plant",
+       "size": {"usual": [0.6, 0.6, 0.9], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["cream", "brick", "charcoal", "white"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "plant_palm",
+       "name": "Palm",
+       "size": {"usual": [0.7, 0.7, 1.6], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["cream", "brick", "charcoal", "white"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "computer",
+       "name": "Computer",
+       "size": {"usual": [0.22, 0.45, 0.46], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor", "on", "under"],
+       "back": true
+      },
+      {
+       "kind": "speaker",
+       "name": "Speaker",
+       "size": {"usual": [0.17, 0.2, 0.27], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor", "on"],
+       "back": true
+      },
+      {
+       "kind": "monitor",
+       "name": "Monitor",
+       "size": {"usual": [0.598, 0.2, 0.436], "least": [0.221, 0.2, 0.1], "most": [3.321, 0.2, 3]},
+       "colours": [],
+       "stands": ["floor", "on"],
+       "back": true,
+       "shapes": ["16:9", "16:10", "21:9", "32:9", "4:3", "9:16"],
+       "legs": ["column", "disc", "arm"]
+      },
+      {
+       "kind": "box",
+       "name": "Box",
+       "size": {"usual": [0.6, 0.6, 0.75], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": false
+      },
+      {
+       "kind": "column",
+       "name": "Column",
+       "size": {"usual": [0.4, 0.4, 2.5], "least": [0.1, 0.1, 1.5], "most": [6, 6, 8]},
+       "colours": [],
+       "stands": ["floor"],
+       "back": false,
+       "shapes": ["square", "round"]
+      },
+      {
+       "kind": "beam",
+       "name": "Beam",
+       "size": {"usual": [2, 0.3, 0.3], "least": [0.2, 0.1, 0.1], "most": [30, 2, 1]},
+       "colours": [],
+       "stands": ["floor"],
+       "back": false
+      }
+     ],
+     "openings": ["window", "door", "picture", "niche"],
+     "floors": ["oak", "walnut", "ash", "herringbone", "carpet", "tileLight", "tileDark", "checker", "terracotta", "concrete"],
+     "walls": ["warmWhite", "coolWhite", "greige", "blush", "sage", "clay", "ochre", "forest", "navy", "charcoal"],
+     "lamps": ["floor_lamp", "signe", "play_bar", "table_lamp", "go", "iris", "bloom", "pendant", "ceiling", "spot", "wall", "lightstrip", "tube", "bulb"],
+     "house_lights": ["pendant", "ceiling", "spot", "bulb"],
+     "screens": {"tv": ["feet", "plate", "frame"], "monitor": ["column", "disc", "arm"]},
+     "aspects": ["16:9", "16:10", "21:9", "32:9", "4:3", "9:16"],
+     "curtain_colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
+     "picture_colours": ["oak", "walnut", "white", "black"],
+     "limits": {"rooms": 12, "removed": 6, "changes": 100, "things": 300}
+    }
+   }
+  }
+ ]
+}

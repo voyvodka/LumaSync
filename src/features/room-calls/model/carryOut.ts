@@ -1,0 +1,96 @@
+// The changes of one call on one room, all of them or none.
+import type { RoomMapConfig } from "@/shared/contracts/roomMap";
+import { withReadableScreenAngle } from "@/shared/contracts/roomMap";
+
+import { OPENING_KINDS } from "./catalogue";
+import type { Change } from "./changes";
+import { describeRoom, wholeRoom } from "./describe";
+import { Hands, roomAfter } from "./hands";
+import { BEAM, COLUMN, PIECE_KINDS } from "./kinds";
+import { putBuild, setBuild } from "./putBuild";
+import { putOpening, setOpening } from "./putOpening";
+import { putPiece, setPiece } from "./putPiece";
+import { setLight, setStrip } from "./setLights";
+import { clearRoom, setFinish, setSize, takeOut } from "./setRoom";
+import { setScreen } from "./setScreen";
+import type { LightFacts } from "./things";
+import { type CalledRoom, refuse, Refused } from "./wire";
+
+function put(h: Hands, change: Extract<Change, { do: "put" }>): void {
+  const { kind } = change;
+  const piece = PIECE_KINDS.find((one) => one.kind === kind);
+  if (piece) return putPiece(h, change, piece);
+  if (kind === COLUMN || kind === BEAM) return putBuild(h, change, kind);
+  putOpening(h, change, OPENING_KINDS.find((one) => one === kind) ?? refuse("does_not_fit"));
+}
+
+function set(h: Hands, change: Extract<Change, { do: "set" }>): void {
+  const thing = h.take(change.id);
+  if (thing.sort === "piece") return setPiece(h, thing, change);
+  if (thing.sort === "opening") return setOpening(h, thing, change);
+  if (thing.sort === "build") return setBuild(h, thing, change);
+  // The screen and the lights have changes of their own.
+  refuse("not_understood", { about: `${change.where}.id` });
+}
+
+function perform(h: Hands, change: Change): void {
+  switch (change.do) {
+    case "size":
+      return setSize(h, change);
+    case "finish":
+      return setFinish(h, change);
+    case "clear":
+      return clearRoom(h);
+    case "put":
+      return put(h, change);
+    case "set":
+      return set(h, change);
+    case "take_out":
+      return takeOut(h, change);
+    case "screen":
+      return setScreen(h, change);
+    case "lamp":
+      return setLight(h, change);
+    case "strip":
+      return setStrip(h, change);
+  }
+}
+
+const PLACE = ["wall", "from", "to", "bottom", "top", "at", "turn", "height", "covers", "points"];
+const placeOf = (thing: object) => JSON.stringify(PLACE.map((key) => (thing as Record<string, unknown>)[key]));
+const thingsOf = ({ openings, pieces, screens, lamps, strips }: CalledRoom) => [...openings, ...pieces, ...screens, ...lamps, ...strips];
+
+/** What stands elsewhere than before and was named by no change. */
+function wentAlong(before: CalledRoom, after: CalledRoom, asked: ReadonlySet<string>): string[] {
+  const was = new Map(thingsOf(before).map((thing) => [thing.id, placeOf(thing)]));
+  return thingsOf(after).flatMap((thing) => (was.has(thing.id) && was.get(thing.id) !== placeOf(thing) && !asked.has(thing.id) ? [thing.id] : []));
+}
+
+export interface CarriedOut {
+  /** What the write puts in the room, and the room once it has. */
+  patch: Partial<RoomMapConfig>;
+  after: RoomMapConfig;
+  made: string[];
+  along: string[];
+}
+
+/** `seed` names the new things: the same one, the same ids. Throws `Refused`, with the change's place where the thing
+ *  itself is not named, and then nothing is done. */
+export function carryOut(stored: RoomMapConfig, changes: readonly Change[], facts: LightFacts, seed: string): CarriedOut {
+  const room = wholeRoom(withReadableScreenAngle(stored));
+  const hands = new Hands(room, facts, seed);
+  for (const change of changes) {
+    try {
+      perform(hands, change);
+    } catch (error) {
+      if (error instanceof Refused && error.refusal.about === undefined) refuse(error.refusal.code, { ...error.refusal, about: change.where });
+      throw error;
+    }
+  }
+  const keys = new Set([...Object.keys(stored), ...Object.keys(hands.room)]) as Set<keyof RoomMapConfig>;
+  const patch = Object.fromEntries([...keys].filter((key) => stored[key] !== hands.room[key]).map((key) => [key, hands.room[key]])) as Partial<RoomMapConfig>;
+  // Once more as the one edit it is written as, and the answer is about what comes of that.
+  const after = roomAfter(stored, patch);
+  const named = { id: "room", name: "" };
+  return { patch, after, made: hands.made, along: wentAlong(describeRoom(named, stored, facts), describeRoom(named, after, facts), hands.asked) };
+}

@@ -1,0 +1,17 @@
+{
+ "about": "The list of rooms.",
+ "steps": [
+  {"ask": {"type": "ask", "id": 1, "call": "rooms", "with": {}}},
+  {
+   "answer": {
+    "type": "answer",
+    "id": 1,
+    "ok": {
+     "open": "room-1",
+     "rooms": [{"id": "room-1", "name": "Living room"}, {"id": "room-2", "name": "Study"}],
+     "removed": [{"id": "room-5", "name": "Old living room"}]
+    }
+   }
+  }
+ ]
+}

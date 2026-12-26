@@ -1,0 +1,44 @@
+# The rooms, for a program outside the editor
+
+`src/features/room-calls/` answers one call at a time, as JSON in and JSON out: it reads the rooms, tries a change of
+them, and makes it. `answerCall` is the only way in. Nothing in the app imports it yet, so it is in no bundle; what comes
+to call it loads it with `import()`, so that neither the start of the app nor the 3D room carries it.
+
+## What a room is called by
+
+- **In metres of the room, and never in the units it is stored in.** `x` runs right along the front wall, `y` away from
+  it, a place is the middle of a thing, and a `turn` is where its front looks: 0 to the back wall, 90 to the left. A
+  stored rotation means a different front for a desk than for a sofa (`backTurn`), a third for the screen and a fourth for
+  a Hue lamp, and none of that leaves `describe.ts`.
+- **A room is described as it is drawn,** from the models the 3D view reads (`classifyFurniture`, `screenHold`,
+  `drawnStripPath`, `pictureDrawn`). A piece that names no model is the one it looks like, and a height nobody set is the
+  model's own.
+- **`seen` is `roomVersion`.** A change carries the one it was worked out from, and is refused as `changed` for another.
+- **Ids say nothing of the machine.** A lamp's is a hash of the bridge's key for it, a strip's light is the saved strip.
+  Ports, addresses, the area and floor plans are left out, and so is a strip that is only drawn: it is of no light.
+- **One table has the words** (`kinds.ts`): sizes, tones and what stands on what are the library's own, and a test fails
+  when the library gains a model with no word.
+
+## A change
+
+- **A trial and the change are one piece of code** (`carryOut`). The changes of a call are done in order on a copy of
+  the room, each settled by the editor's own reducer; what differs in the end is written as one patch, so a call is one
+  step to undo. The answer is read from that patch laid over the room once, as the writer does it.
+- **New ids come from what was asked** (`idFrom`): from `seen`, or from the caller's own word for a new room. The trial so
+  gives the ids that the change will, and the same word again finds the room it made instead of making a second one.
+- **All or nothing.** A refusal is thrown and names the change it was in, or the thing.
+- **The editor's rules, and its corrections.** What does not fit is refused where the editor would refuse it. Where the
+  editor puts it right, so does the call, and the answer has where it came to be: a piece past a wall stands at the wall,
+  a picture under a new window hangs elsewhere, two windows keep their distance.
+- **What goes along** is what stands elsewhere in the answer than before and was named by no change.
+- **It waits for a person's hand** like every write from outside (`room-map.md`), for half a minute at most. Then it is
+  `busy`, and the write finds itself late and does nothing.
+- **An unknown field is passed over, but not inside a change.** There it would be to say done for what was not.
+
+## Where a call and the editor differ
+
+- A room made smaller takes its pieces in with it. The editor leaves them outside and says so on their cards, which
+  nobody reads here.
+- A TV on its unit goes along when the unit is moved. By hand it stays, and is moved by hand.
+- A Hue lamp cannot be taken out of a room. It is the bridge's, and the next read of the area would bring it back.
+- A field that nothing sets is read and passed over: the height of a rug, the depth of a monitor's foot.

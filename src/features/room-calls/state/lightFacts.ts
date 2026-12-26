@@ -1,0 +1,94 @@
+// The Hue lamps by their names, as the bridge tells them. Reads alone: unlike the room's page it puts nothing into the
+// rooms.
+import { getHueAreaChannels, getHueLightNames } from "@/features/hue/hueOnboardingApi";
+import { cachedHueLights, hueLightCacheKey, storeHueLights } from "@/features/hue/state/hueLightCache";
+import { lightsOnShow } from "@/features/room-map/model/hueChannelScope";
+import type { RoomsRead } from "@/features/room-map/state/roomWriter";
+import { channelLampFamily } from "@/features/room-view/model/lampFamily";
+import { stripsOf } from "@/features/strips/model/stripSelectors";
+import { HUE_AREA_CHANNELS_STATUS, HUE_LIGHT_NAMES_STATUS, type HueAreaChannelInfo, type HueLightName } from "@/shared/contracts/hue";
+import type { ShellState } from "@/shared/contracts/shell";
+import { parseCommandError } from "@/shared/contracts/status";
+
+import { wholeRoom } from "../model/describe";
+import { lampId, type LampFact, type LightFacts } from "../model/things";
+
+/** A bridge that is away holds no call up longer: the lamps then go by the names the room has for them. */
+const WAIT_MS = 3000;
+/** For the calls that come one after another, and for as long as a bridge does not answer. */
+const KEPT_MS = 60_000;
+const AGAIN_MS = 15_000;
+
+interface Known {
+  of: string;
+  at: number;
+  lamps: readonly LampFact[] | null;
+}
+let known: Known | null = null;
+
+/** Test seam: what was read is module state. */
+export function __forgetLamps(): void {
+  known = null;
+}
+
+async function namesOf(ip: string, key: string, channels: readonly HueAreaChannelInfo[]): Promise<readonly HueLightName[]> {
+  const ids = [...new Set(channels.flatMap((channel) => channel.lightIds))].sort();
+  if (ids.length === 0) return [];
+  const kept = cachedHueLights(hueLightCacheKey(ip, ids));
+  if (kept) return kept;
+  const { status, lights } = await getHueLightNames(ip, key, ids);
+  if (status.code !== HUE_LIGHT_NAMES_STATUS.OK) return [];
+  storeHueLights(hueLightCacheKey(ip, ids), lights);
+  return lights;
+}
+
+async function lampsOfArea(ip: string, key: string, areaId: string): Promise<LampFact[] | null> {
+  const { status, channels } = await getHueAreaChannels(ip, key, areaId);
+  if (status.code !== HUE_AREA_CHANNELS_STATUS.OK && status.code !== HUE_AREA_CHANNELS_STATUS.EMPTY) return null;
+  const lights = await namesOf(ip, key, channels);
+  const archetypes = Object.fromEntries(lights.map((light) => [light.id, light.archetype]));
+  // The bridge gives a light a channel for each of its colours.
+  const zones = new Map<string, number>();
+  for (const id of channels.flatMap((channel) => channel.lightIds)) zones.set(id, (zones.get(id) ?? 0) + 1);
+  return channels.map(({ index, channelId, lightKey, lightIds }): LampFact => {
+    const channel = { channelIndex: index, channelId, entertainmentAreaId: areaId, ...(lightKey !== undefined && { lightKey }) };
+    const names = lights.filter((light) => lightIds.includes(light.id)).map((light) => light.name);
+    return { light: lampId(channel), channel, name: names.join(", ") || null, family: names.length > 0 ? channelLampFamily(lightIds, archetypes, zones) : null };
+  });
+}
+
+function bridgeOf(stored: ShellState): { ip: string; key: string } | null {
+  const ip = stored.lastHueBridge?.ip;
+  // An empty app key is the keychain's signal; the commands resolve it there.
+  return ip && (stored.credentialStorageBackend === "keychain" || stored.hueAppKey) ? { ip, key: stored.hueAppKey ?? "" } : null;
+}
+
+async function readLamps(stored: ShellState): Promise<readonly LampFact[] | null> {
+  const [bridge, areaId] = [bridgeOf(stored), stored.lastHueAreaId];
+  if (!bridge || !areaId) return null;
+  const of = `${bridge.ip}|${areaId}`;
+  if (known?.of === of && Date.now() - known.at < (known.lamps ? KEPT_MS : AGAIN_MS)) return known.lamps;
+  let waited: ReturnType<typeof setTimeout> | undefined;
+  const lamps = await Promise.race([
+    lampsOfArea(bridge.ip, bridge.key, areaId).catch((error: unknown) => {
+      console.warn(`[LumaSync] Hue lamps not read for a call: ${parseCommandError(error).message}`);
+      return null;
+    }),
+    new Promise<null>((resolve) => (waited = setTimeout(() => resolve(null), WAIT_MS))),
+  ]);
+  clearTimeout(waited);
+  known = { of, at: Date.now(), lamps };
+  return lamps;
+}
+
+/** What of the lights the rooms are read with. */
+export async function readLightFacts({ stored, rooms }: RoomsRead): Promise<LightFacts> {
+  const areaId = stored.lastHueAreaId ?? null;
+  const bridgeConfigured = bridgeOf(stored) !== null;
+  const inOpenRoom = () =>
+    lightsOnShow(wholeRoom(rooms.open).hueChannels, areaId, bridgeConfigured).map(({ channelIndex, channelId, lightKey, entertainmentAreaId }): LampFact => {
+      const channel = { channelIndex, channelId, lightKey, entertainmentAreaId: entertainmentAreaId ?? areaId };
+      return { light: lampId(channel), channel, name: null, family: null };
+    });
+  return { areaId, bridgeConfigured, lamps: (await readLamps(stored)) ?? inOpenRoom(), strips: stripsOf(stored) };
+}
