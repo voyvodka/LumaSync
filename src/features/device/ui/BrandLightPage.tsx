@@ -231,7 +231,8 @@ function OwnRows({ light, adding }: Pick<BrandLightPageProps, "light" | "adding"
   const { asks, hardware, way, byAddress } = infoOf(light.brand);
   const [isChipFailed, setIsChipFailed] = useState(false);
   const count = countAsked(light);
-  const inSections = (count?.choices.length ?? 0) > 0;
+  // Whatever takes a colour order is made of LEDs; the rest has parts of its maker's own.
+  const inSections = hardware.length === 0;
   const trying = light.state === LIGHT_STATE.OPENING;
   // The others are found again where they went.
   const asksAddress = byAddress && way === "address";
