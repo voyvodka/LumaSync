@@ -43,6 +43,11 @@ export interface Lamp {
   beam?: { aim: Vector3; spread: number };
   back?: { aim: Vector3; spread: number };
   color: number;
+  /** The first of the bridge's channels it shines by, in the order of the room's list, and how many: it is their
+   *  colours' mean. Absent ⇒ the one with its own index. */
+  zones?: readonly [number, number];
+  /** Its part of the light its lamp throws on the floor; absent ⇒ all of it. */
+  share?: number;
   /** One of the house's own lights: its own white at its own level, whatever mode runs. */
   own?: boolean;
 }
@@ -73,6 +78,8 @@ const LINE_SOURCE_M = 0.2;
 const LINE_ACROSS = 0.45;
 const LINE_SPREAD = 1.6;
 const LINE_MIN_M = 0.35;
+/** The pieces of a lamp wash the wall between them as one: each of them this long is a whole wash. */
+const WASH_PIECE_M = 0.5;
 /** A line source under a real light keeps its stripe this bright: the light alone leaves a round spot. */
 const LIT_WASH_SHARE = 1.35;
 
@@ -182,6 +189,16 @@ export interface Glow {
   setCutWalls(cut: readonly boolean[]): boolean;
   /** `null` keeps each lamp's own colour; a palette gives lamp i stop i mod n. */
   paint(lampColour: number | null, level: number, palette?: readonly number[]): void;
+}
+
+const one = new Color();
+/** A lamp's colour under a mode's one, or its palette's stops. */
+export function lampHue(into: Color, lamp: Lamp, index: number, lampColour: number | null, palette?: readonly number[]): Color {
+  if (lamp.own) return into.set(lamp.color);
+  const [first, count] = lamp.zones ?? [index, 1];
+  into.setRGB(0, 0, 0);
+  for (let i = first; i < first + count; i++) into.add(one.set(paletteColour(palette, i) ?? lampColour ?? lamp.color));
+  return into.multiplyScalar(1 / count);
 }
 
 const POOL_STOPS: ReadonlyArray<readonly [number, number]> = [
@@ -310,7 +327,7 @@ export function buildGlow(
       else onWall.z = Math.min(Math.max(onWall.z, wall.centre - reach), wall.centre + reach);
       const facing = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), wall.normal);
       washes.push({ wall: wallIndex, matrix: new Matrix4().compose(onWall, facing, new Vector3(wide, tall, 1)) });
-      washLamps.push({ lamp: lampIndex, fade: fade * (lamp.litByLight ? LIT_WASH_SHARE : 1) });
+      washLamps.push({ lamp: lampIndex, fade: fade * (lamp.litByLight ? LIT_WASH_SHARE : 1) * (lamp.share === undefined ? 1 : Math.min(1, (2 * long) / WASH_PIECE_M)) });
     });
   });
   const washMesh = washes.length > 0 ? new InstancedMesh(new PlaneGeometry(1, 1), additive(surface, 0.55), washes.length) : null;
@@ -319,20 +336,19 @@ export function buildGlow(
   }
 
   const paint = (lampColour: number | null, level: number, palette?: readonly number[]) => {
-    const hue = (lamp: Lamp | undefined, i: number) => (lamp?.own ? lamp.color : (paletteColour(palette, i) ?? lampColour ?? lamp?.color ?? 0));
     const levelOf = (lamp: Lamp | undefined) => (lamp?.own ? OWN_LEVEL : level);
     lamps.forEach((lamp, i) => {
       const at = levelOf(lamp);
       light(lamp, i, at > LIT_FROM);
       const gain = lamp.shape === "drum" || lamp.shape === "flare" ? SHADE_BRIGHTNESS : BULB_BRIGHTNESS;
       // Steeper than the level: a dimmed bulb still blew out at a third and bloomed like a full one.
-      const burning = colour.set(hue(lamp, i)).lerp(WHITE, 0.2).multiplyScalar(gain * at ** 1.5);
+      const burning = lampHue(colour, lamp, i, lampColour, palette).lerp(WHITE, 0.2).multiplyScalar(gain * at ** 1.5);
       for (const { mesh } of shapes) mesh.setColorAt(i, burning);
       const sideways = lamp.beam !== undefined && lamp.beam.aim.y > -0.9;
-      pools.setColorAt(i, colour.set(hue(lamp, i)).multiplyScalar(at * (lamp.litByLight ? LIT_POOL_SHARE : 1) * (sideways ? SIDEWAYS_POOL_SHARE : 1)));
+      pools.setColorAt(i, lampHue(colour, lamp, i, lampColour, palette).multiplyScalar(at * (lamp.share ?? 1) * (lamp.litByLight ? LIT_POOL_SHARE : 1) * (sideways ? SIDEWAYS_POOL_SHARE : 1)));
     });
     washLamps.forEach(({ lamp, fade }, i) => {
-      washMesh?.setColorAt(i, colour.set(hue(lamps[lamp], lamp)).multiplyScalar(fade * levelOf(lamps[lamp])));
+      washMesh?.setColorAt(i, lampHue(colour, lamps[lamp]!, lamp, lampColour, palette).multiplyScalar(fade * levelOf(lamps[lamp])));
     });
     for (const mesh of [...shapes.map((entry) => entry.mesh), pools, washMesh]) if (mesh?.instanceColor) mesh.instanceColor.needsUpdate = true;
   };

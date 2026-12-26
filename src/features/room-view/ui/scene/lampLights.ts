@@ -2,8 +2,7 @@
 // followed the lamps recompiled the room on every added lamp.
 import { Color, type Light, type Object3D, PointLight, SpotLight } from "three";
 
-import { paletteColour } from "../../model/roomMood";
-import type { Lamp, WallPlane } from "./glow";
+import { type Lamp, lampHue, type WallPlane } from "./glow";
 
 export const LAMP_LIGHTS = 6;
 /** One-sided fixtures (a Play bar, an Iris) throw a cone; past these they fall back to a point. */
@@ -118,7 +117,7 @@ export function lampLights(lamps: Lamp[], roomReach: number, shadows: boolean, w
 
   const paint = (lampColour: number | null, level: number, palette?: readonly number[]) => {
     const light = (target: Light, lamp: Lamp, intensity: number) => {
-      target.color.copy(colour.set(paletteColour(palette, order.get(lamp) ?? 0) ?? lampColour ?? lamp.color));
+      target.color.copy(lampHue(colour, lamp, order.get(lamp) ?? 0, lampColour, palette));
       target.intensity = intensity * level;
     };
     round.forEach((lamp, i) => points[i] && light(points[i], lamp, INTENSITY));

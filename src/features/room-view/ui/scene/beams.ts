@@ -3,10 +3,9 @@
 // reads by its glow.
 import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from "three";
 
-import { paletteColour } from "../../model/roomMood";
 import type { ScenePoint } from "../../model/roomSpace";
 import { OVERLAY } from "./bloom";
-import { extent, type Lamp } from "./glow";
+import { extent, type Lamp, lampHue } from "./glow";
 
 /** It reaches the wall, ceiling or floor its aim meets, within these: one stopping short hung in mid-air. */
 const REACH_M = { min: 0.3, max: 2.4 };
@@ -132,7 +131,7 @@ export function buildBeams(lamps: readonly Lamp[], room: { w: number; d: number;
       const view = VIEW_THROW_SHARE * Math.min(1, level / LIT_LEVEL);
       const opacity = OPACITY * (OFF_SHARE + (1 - OFF_SHARE) * level) * (view + (1 - view) * editing);
       for (const { mesh, lamp, index } of cones) {
-        mesh.material.color.copy(colour.set(paletteColour(palette, index) ?? lampColour ?? lamp.color));
+        mesh.material.color.copy(lampHue(colour, lamp, index, lampColour, palette));
         mesh.material.opacity = opacity;
       }
     },
