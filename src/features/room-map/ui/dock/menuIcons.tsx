@@ -23,6 +23,9 @@ export const IconLeave = mark(<path d="M6.5 3.5H3.8a.8.8 0 0 0-.8.8v7.9a.8.8 0 0
 /** A lamp on its cord. */
 export const IconHang = mark(<path d="M3 2.5h10M8 2.5V7M4.5 11.5a3.5 3.5 0 0 1 7 0zM7 13.6h2" />);
 
+/** Zones that stood apart, on one lamp. */
+export const IconTogether = mark(<path d="M2 8h3.4M3.8 6.2 5.6 8 3.8 9.8M14 8h-3.4M12.2 6.2 10.4 8l1.8 1.8M8 3v10" />);
+
 /** The tape round a piece. */
 export const IconAround = mark(
   <>

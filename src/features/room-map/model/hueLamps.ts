@@ -294,6 +294,30 @@ export function turnedLamp(light: HueChannelPlacement, degrees: number, room: Ro
   return next;
 }
 
+/** A lamp with each of its zones put somewhere else, in the bridge's cube. Heights nobody knows of any of them stay
+ *  unknown, and a zone that is no longer in its cube is out of it: `left` has those. */
+export function relaidLamp(light: HueChannelPlacement, room: Room, places: readonly Point[]): { light: HueChannelPlacement; left: number[] } {
+  const left: number[] = [];
+  const own = segmentsOf(light, room);
+  const isKnown = own.some((one) => one.zOrigin);
+  const list = own.map((one, i): HueChannelPlacement => {
+    const high = resolveHueChannelWorldZ(one, room.zones);
+    const goesUp = isKnown && (!one.zOrigin || Math.abs(places[i]!.z - high) > STILL);
+    const at = { ...places[i]!, z: goesUp ? places[i]!.z : high, ...(goesUp ? { zOrigin: HUE_CHANNEL_HEIGHT_ORIGIN.USER } : {}) };
+    const cube = boundTo(one, room.zones);
+    if (!cube) return { ...one, ...at };
+    const { centre, scale } = frameOf(cube);
+    if (AXES.some((axis) => Math.abs(at[axis] - centre[axis]) > Math.abs(scale[axis]) + STILL)) {
+      left.push(one.channelIndex);
+      return { ...detachHueChannel(one, room.zones), ...at };
+    }
+    const rel = (axis: Axis) => (scale[axis] === 0 ? 0 : (at[axis] - centre[axis]) / scale[axis]);
+    return { ...one, ...at, zoneRelativePosition: { x: rel("x"), y: rel("y"), z: rel("z") } };
+  });
+  const next: Lamp = { ...middleOf(list, room.zones), [SEGMENTS]: { list, zones: room.zones, dimensions: room.dimensions } };
+  return { light: next, left };
+}
+
 const shownFor = new WeakMap<RoomMapConfig, RoomMapConfig>();
 const storedFor = new WeakMap<RoomMapConfig, RoomMapConfig>();
 const lists = new WeakMap<readonly HueChannelPlacement[], Room & { lights: HueChannelPlacement[] }>();

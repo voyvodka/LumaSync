@@ -1,11 +1,13 @@
 import { type InstancedMesh, LineSegments, type Object3D, type PointLight, type SpotLight, Matrix4, Vector3 } from "three";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { inLamps } from "@/features/room-map/model/hueLamps";
+import { everySegment, inLamps, storedRoom, withSegments } from "@/features/room-map/model/hueLamps";
+import { broughtTogether } from "@/features/room-map/model/lampTogether";
 import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type HueFixture, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { pickObject } from "../../model/picking";
 import { pieceNudges } from "../../model/pieceNudge";
+import { hueChannelScenePoint } from "../../model/roomSpace";
 import { buildRoomScene, disposeScene, type RoomScene } from "../roomScene";
 
 const OPTIONS = { shadows: false, lambert: true };
@@ -130,5 +132,21 @@ describe("pieceNudges — a lamp of several zones", () => {
     const nudge = { dx: expect.closeTo(-0.25), dy: expect.closeTo(0) };
     expect(pieceNudges(room, moved(TUBE.map(([x, y, z]) => [x - 0.1, y, z] as const)))).toEqual([{ objectId: "hue-0", ...nudge }, { objectId: "hue-3", ...nudge }]);
     expect(pieceNudges(room, moved([[0.3, 0, 0], [0.4, 0, 0], [0.5, 0, 0]]))).toBeNull();
+  });
+});
+
+describe("a lamp brought together", () => {
+  // What is sent for each zone is where that part of the lamp is seen.
+  it.each([
+    ["tube", [[0.5, -0.2, 0], [0.5, 0, 0], [-0.8, -0.8, 0]]],
+    ["signe", [[0.3, 0.5, -0.9], [0.3, 0.5, -0.3], [-0.5, -0.5, 0.2]]],
+    ["playBar", [[0.3, 0.5, -0.4], [0.3, 0.5, 0], [-0.5, -0.5, 0.2]]],
+  ] as const)("has the zones of a %s where its lit part is drawn", (family, places) => {
+    const torn = roomOf(lamp("lamp", family, places));
+    const room = inLamps({ ...torn, ...withSegments(storedRoom(torn), broughtTogether(torn, 0, family, null)!) });
+    const spots = everySegment(room).map((one) => hueChannelScenePoint(one, room.zones, room.dimensions, 0));
+    const bars = litBars(build(room));
+    expect(bars).toHaveLength(3);
+    bars.forEach(({ at }, i) => expect(Math.hypot(at.x - spots[i]!.x, at.y - spots[i]!.y, at.z - spots[i]!.z)).toBeLessThan(0.03));
   });
 });

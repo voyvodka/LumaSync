@@ -498,3 +498,23 @@ describe("HueChannelCard — a lamp with part of it in a zone", () => {
     expect(actions.onAssignChannelToZone).toHaveBeenLastCalledWith(0, "a");
   });
 });
+
+describe("HueChannelCard — a lamp whose zones were carried apart", () => {
+  const show = (x: number, over: Partial<HueChannelPlacement> = {}) => {
+    const hueChannels = [-0.5, -0.3, x].map((at, i): HueChannelPlacement => ({ ...CHANNEL, ...over, fixture: "tube", channelIndex: i, channelId: i, lightKey: `lamp:${i}`, x: at }));
+    const config = inLamps({ ...ROOM, hueChannels, zones: [] });
+    const { actions } = renderCard({ kind: "hueChannel", channel: config.hueChannels[0]! }, { config, channels: config.hueChannels });
+    openMore();
+    return { actions, verb: screen.queryByRole("button", { name: "roomMap:inspector.hueTogether" }) };
+  };
+
+  it("offers to bring them together, and only for such a one", () => {
+    expect(show(-0.1).verb).toBeNull();
+    cleanup();
+    const { actions, verb } = show(0.9);
+    fireEvent.click(verb!);
+    expect(actions.onBringLampTogether).toHaveBeenCalledExactlyOnceWith(0, "tube");
+    cleanup();
+    expect(show(0.9, { locked: true }).verb).toBeDisabled();
+  });
+});

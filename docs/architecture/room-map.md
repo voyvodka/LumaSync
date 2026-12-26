@@ -69,7 +69,11 @@ lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
 - **Zones someone carried apart are left where they are**, since that is where their light is taken from. A strip
   is drawn through them, bend and all, as the bridge itself places one round a screen. A rigid lamp is drawn whole
   in their middle, with a line through the places they are at (`astray`), and from above and in the flat picture
-  every lamp has that line. A move takes them all along as they stand. `everySegment` gives the records to what
+  every lamp has that line. A move takes them all along as they stand. "Bring together", under "More" of such a
+  lamp alone, lays them along the body again (`model/lampTogether.ts`), where the scene draws each one's part of it:
+  round their middle, or on a Signe's pole. A strip keeps the longest stretch that is whole, and the rest goes on from
+  there; it is known for torn by a gap much wider than the others, in height too, since the bridge itself lays one up,
+  over and down round a screen. A zone that is then out of its cube is out of it. `everySegment` gives the records to what
   asks where light really is: whether a speaker or a picture is in a lamp's way.
 
 `one_lamp.json` holds an area with a strip, a Signe, a tube and two bulbs as it stood and as it stood once each was

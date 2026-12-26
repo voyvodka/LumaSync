@@ -2,17 +2,13 @@
 import { Quaternion, Vector3 } from "three";
 
 import { runOf } from "@/features/room-map/model/hueLamps";
+import { isLampApart } from "@/features/room-map/model/lampTogether";
 
-import { FIXTURE_LIGHT } from "../../model/fixtureLight";
 import type { LampFamily } from "../../model/lampFamily";
 import type { PickLeg } from "../../model/picking";
 import type { ScenePoint } from "../../model/roomSpace";
 import type { LampGlow } from "./lamps";
 
-/** A zone this far off the straight line of its lamp was put there by hand. */
-const ASTRAY_M = 0.3;
-/** How much further apart the bridge may say a lamp's ends are than the product is long. */
-const LOOSE_M = 1;
 const LEG_HALF = 0.03;
 /** A strip goes on past the middle of its last zone, but not far where a zone was carried off. */
 const PAST_END_M = 0.3;
@@ -79,9 +75,7 @@ export function cutAlong(glow: LampGlow, points: readonly ScenePoint[]): LampGlo
 /** The lines that say where the zones of a lamp stand that is not drawn there: one of them was carried off by itself
  *  before the room knew them for one lamp. */
 export function astray(points: readonly ScenePoint[], family: LampFamily): number[] {
-  const run = runOf(plan(points));
-  const long = family === "tube" ? (FIXTURE_LIGHT.tube.length ?? 0) : 0;
-  if (family === "lightstrip" || !run || (run.off <= ASTRAY_M && run.length <= long + LOOSE_M)) return [];
+  if (family === "lightstrip" || !isLampApart(points.map(({ x, y, z }) => ({ x, y: z, z: y })), family)) return [];
   const tick = 0.05;
   return points.flatMap(({ x, y, z }, i) => {
     const next = points[i + 1];

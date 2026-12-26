@@ -21,6 +21,7 @@ import { autoHueFacing } from "../../model/hueFacing";
 import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
 import { cubesOf, isPartlyIn, lampZRange, reachDown, turnAngle } from "../../model/hueLamps";
 import { lightStopped } from "../../model/innerStop";
+import { isLampApart, lampSpots } from "../../model/lampTogether";
 import { lightHeightMetres, pieceUnder, SITTING_METRES } from "../../model/lightSeat";
 import { hueChannelObjectId } from "../../model/objectId";
 import { getZoneColor } from "../../model/zoneColor";
@@ -30,7 +31,7 @@ import { angleField, lockParts, positionFields, rotateVerb } from "../dock/cardF
 import styles from "../dock/CardParts.module.css";
 import type { CardSource } from "../dock/DockCard";
 import { IconIdentify } from "../dock/dockIcons";
-import { IconHang } from "../dock/menuIcons";
+import { IconHang, IconTogether } from "../dock/menuIcons";
 import { Disc } from "../dock/DockParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { blinkMain, blinkStatus } from "../view/hueBlink";
@@ -269,6 +270,9 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     ],
     verbs: lies === null ? [] : [rotateVerb(t, actions.onRotate, locked)],
     moreVerbs: [
+      ...(isLampApart(lampSpots(channel, config), drawnAs)
+        ? [{ key: "together", label: t("roomMap:inspector.hueTogether"), icon: <IconTogether />, disabled: locked, onPress: () => actions.onBringLampTogether(channelIndex, drawnAs) }]
+        : []),
       ...(seat && !hung && hangsAt !== null
         ? [{ key: "hang", label: t("roomMap:inspector.hueHang"), icon: <IconHang />, disabled: locked, onPress: () => setHeight(hangsAt) }]
         : []),

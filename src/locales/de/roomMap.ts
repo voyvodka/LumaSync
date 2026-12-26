@@ -532,6 +532,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     tvAboveCeilingShort: "Über der Decke",
     zoneChipElsewhere: "In {{zone}}. Drücken, um sie hierher zu verschieben.",
     zonePartly: "Teilweise in {{zone}}",
+    hueTogether: "Zusammenführen",
     xLabel: "Von links",
     yLabel: "Von der TV-Wand",
     imageScaleLabel: "Größe",

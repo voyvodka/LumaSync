@@ -1439,6 +1439,19 @@ describe("RoomMapEditor in 3D — a Hue lamp of several zones", () => {
     expect(screen.getByRole("button", { name: "roomMap:toolbar.undo" })).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("brings zones that were carried apart together again, in one step to undo", async () => {
+    await openEdit({ furniture: [{ ...SOFA, x: 0.1, y: 3 }], hueChannels: lamp("tube", [[-0.6, 0.5, 0], [-0.4, 0.5, 0], [0.7, 0.5, 0]]) });
+    act(() => room.props!.onPick?.(hueChannelObjectId(0)));
+    const before = stored();
+    await act(async () => void fireEvent.click(screen.getByTestId("dock-more"), { detail: 1 }));
+    await act(async () => screen.getByRole("button", { name: "roomMap:inspector.hueTogether" }).click());
+    await vi.waitFor(() => expect(stored()).toEqual([[-0.284, 0.5], [-0.1, 0.5], [0.084, 0.5]]));
+    expect(screen.queryByRole("button", { name: "roomMap:inspector.hueTogether" })).toBeNull();
+    await act(async () => screen.getByRole("button", { name: "roomMap:toolbar.undo" }).click());
+    await vi.waitFor(() => expect(stored()).toEqual(before));
+    expect(screen.getByRole("button", { name: "roomMap:toolbar.undo" })).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("puts each of its channels where the room's new size has a light of its own", async () => {
     const cube = { ...zone("a", [0, 1]), scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4 };
     const inCube = { zoneId: "a" };

@@ -11,6 +11,7 @@ import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { hueOverhead } from "../model/hueHang";
 import { inLamps, storedRoom, turnAngle } from "../model/hueLamps";
+import { broughtTogether } from "../model/lampTogether";
 import type { AboveHeld } from "@/features/room-view/ui/aboveView";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import type { CardTarget, GroupMembers, RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
@@ -1010,6 +1011,7 @@ export function RoomMapEditor({
     onTurnHueLamp: (channelIndex, angle, held) =>
       // From where the scrub began: stepped one from another, what a wall pushed it in by on the way stayed.
       apply((_cfg, base) => lampTurnedTo(base, channelIndex, angle, { hueAreaId }) ?? {}, fieldGesture(`hue:${channelIndex}`, { angle }, held)),
+    onBringLampTogether: (channelIndex, family) => apply((cfg) => broughtTogether(cfg, channelIndex, family, hueAreaId) ?? {}),
     onUpdateHueChannel: (channelIndex, patch, worldZ, held) => {
       // The shown area's channel: the same index names another light in every other area.
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);

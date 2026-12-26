@@ -529,6 +529,7 @@ export default {
     tvAboveCeilingShort: "Above the ceiling",
     zoneChipElsewhere: "In {{zone}}. Press to move it here.",
     zonePartly: "Partly in {{zone}}",
+    hueTogether: "Bring together",
     xLabel: "From the left",
     yLabel: "From the TV wall",
     imageScaleLabel: "Scale",

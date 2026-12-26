@@ -532,6 +532,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     tvAboveCeilingShort: "Tavanın üstünde",
     zoneChipElsewhere: "{{zone}} içinde. Buraya taşımak için bas.",
     zonePartly: "Bir kısmı {{zone}} içinde",
+    hueTogether: "Parçalarını topla",
     xLabel: "Soldan",
     yLabel: "TV duvarından",
     imageScaleLabel: "Ölçek",
