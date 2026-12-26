@@ -266,7 +266,8 @@ export function runOf(spots: readonly RoomCorner[]): { along: RoomCorner; length
   return { along: each < STILL ? { x: 1, y: 0 } : { x: dx / each, y: dy / each }, length: each * (spots.length - 1), off };
 }
 
-/** A lamp turned on its spot: its zones go round its middle, which comes in from a wall one of them would pass. */
+/** A lamp turned on its spot: its zones go round its middle, which comes in from a wall one of them would pass. As it is
+ *  where the room is too narrow for it so. */
 export function turnedLamp(light: HueChannelPlacement, degrees: number, room: Room): HueChannelPlacement {
   if (!(light as Lamp)[SEGMENTS]) return light;
   const { widthMeters: w, depthMeters: d } = room.dimensions;
@@ -279,6 +280,7 @@ export function turnedLamp(light: HueChannelPlacement, degrees: number, room: Ro
     const [dx, dy] = [(at.x - about.x) * w, (about.y - at.y) * d];
     return { x: about.x + (dx * c - dy * s) / w, y: about.y - (dx * s + dy * c) / d };
   });
+  if ((["x", "y"] as const).some((axis) => Math.max(...spots.map((at) => at[axis])) - Math.min(...spots.map((at) => at[axis])) > 2 + STILL)) return light;
   // A place past a wall is no place, so they come in before they are written.
   const [byX, byY] = (["x", "y"] as const).map((axis) => backIn(spots.map((at) => at[axis]), spots.map(() => IN_ROOM))) as [number, number];
   const round = list.map((one, i): HueChannelPlacement => {

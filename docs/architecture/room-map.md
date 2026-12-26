@@ -50,7 +50,8 @@ lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
   stepped, raised, put by a number, in a group. A wall, the floor, the ceiling or the edge of its cube stops them all
   where it stops the first; one longer than there stands with its middle in the middle. A turn takes them round
   their middle and then in from a wall by one step, and each step of a scrubbed angle starts from where the scrub
-  began, or what a wall pushed it in by on the way out stayed on the way back. An inner wall counts for the zones in no
+  began, or what a wall pushed it in by on the way out stayed on the way back. Where the room is too narrow for it turned
+  so it is not turned: past the walls a place is none, and all its zones were read in the room's middle. An inner wall counts for the zones in no
   cube, as it does for any light. What was not changed is not rewritten, so a room that is only
   opened stays as it is on disk.
 - **A lamp can be in a cube with some of its zones**, dragged there before the room knew of lamps. The cube's card
