@@ -22,8 +22,8 @@ pub(super) struct Script<'a> {
     pub(super) slot: &'a Arc<Slot>,
     pub(super) place: &'a Place,
     pub(super) secret: Option<&'a Secret>,
-    /// What the light was wanted to be when this began.
-    pub(super) want: Want,
+    /// What the light was wanted to be when this began. `None`: nobody has said.
+    pub(super) want: Option<Want>,
     pub(super) number: &'a mut u8,
     /// When its time is over.
     pub(super) end: Duration,
@@ -73,7 +73,7 @@ impl Script<'_> {
 
     /// `TimedOut` once the light's thread is to be over, also in the middle of putting it back.
     fn is_wanted(&self) -> Outcome<()> {
-        if self.slot.wants() != Some(self.want) {
+        if self.slot.wants() != self.want {
             return Err(Trouble::Cancelled);
         }
         match self.slot.closing() {

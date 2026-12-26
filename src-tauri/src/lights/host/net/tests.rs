@@ -43,7 +43,7 @@ fn net(port: u16) -> Net {
 
 fn open(net: &Net, card: &'static Card) -> (Box<dyn Way>, Arc<Slot>) {
     let slot = Arc::default();
-    let way = net.open(card, &Place::Here, &Setup::default(), &slot);
+    let way = net.open(card, &Place::Here, None, &Setup::default(), &slot);
     (way.expect("a way"), slot)
 }
 
@@ -240,7 +240,7 @@ fn a_program_that_does_not_run_is_silent() {
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let slot = Arc::default();
-    let opened = net(port).open(&TCP, &Place::Here, &Setup::default(), &slot);
+    let opened = net(port).open(&TCP, &Place::Here, None, &Setup::default(), &slot);
     assert_eq!(opened.err(), Some(Trouble::Silent));
 }
 
@@ -265,7 +265,7 @@ fn lights_of_a_program_that_does_not_answer_share_one_try_and_hear_an_off_meanwh
         pressed: false,
     };
     let opens = |slot: &Arc<Slot>| {
-        let opened = net.open(&TCP, &Place::Here, &Setup::default(), slot);
+        let opened = net.open(&TCP, &Place::Here, None, &Setup::default(), slot);
         opened.err()
     };
     let waiting = || {
@@ -303,6 +303,6 @@ fn a_hid_device_has_no_way_yet() {
         apart: ms(0),
     };
     let slot = Arc::default();
-    let opened = net(9).open(&HID, &Place::Here, &Setup::default(), &slot);
+    let opened = net(9).open(&HID, &Place::Here, None, &Setup::default(), &slot);
     assert_eq!(opened.err(), Some(Trouble::Unsupported));
 }

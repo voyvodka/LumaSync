@@ -22,6 +22,7 @@ worker ──► StripOutput (serial, WLED) ........ the sinks and the writer th
 | `way.rs` | The way to a light behind one trait, and what several lights of one connection share |
 | `net.rs`, `cable.rs` | The ways there are: UDP, TCP, HTTP and lines of JSON; a serial port |
 | `sockets.rs` | The UDP sockets, whom a question goes to, and where anything may be sent at all |
+| `asked.rs` | A light that is only asked something: how it is, its parts, a login |
 | `finder.rs` | Looking for lights that are in no list, with no `Host` around it |
 | `limits.rs` | How much a device may say of itself |
 | `journal.rs` | `lights-before.json` |
@@ -96,6 +97,41 @@ nothing locked, and not for a picture that goes out: it may read reports, and wr
   could be another light's. It is done where an answer is read, before anything is kept.
 - The last forty lines are a closed set of events, with numbers and no text of the device's.
 
+### Asked by itself
+
+`Host::probe`, `Host::parts` and `Host::pair` open a light, run one script and let go, each on a thread of its own
+with no `Life`, no journal and no picture. The light need not be in the list. What they give back is waited for
+with `Errand::waits`, which blocks.
+
+- **A probe changes nothing for anybody.** The crate's `probe` runs `look`, and for a driver that says `SIGNS_IN`
+  it only searches for the light: a login to a Twinkly string ends the session of the phone's app, and a line of
+  status is not worth that. Its count comes with the first picture. `conform` counts the logins of each fake, so a
+  driver that signs in and does not say so fails.
+- **A light that has a thread is asked through it** (`Slot::ask_look`). A kit keeps its port open after an Off, and
+  another open would be refused, or reset the board. The thread reads the light only while nobody wants it lit and
+  it is owed nothing; else it says what it knows, and brings the next try of a missing light forward. `Life` is not
+  told what came of it: a refusal then would block the light for the next scene, which presses nothing.
+- A light that has just left the list is asked once its end is through.
+- **A pairing asks once a second for a minute** and stops at once: whoever stops it closes its slot, on which every
+  wait is. There is one at a time.
+- **`Hosted::when_over` says when a light's thread is gone**, at once when it is already. Until then a removed light
+  may still be put back, for up to 30 s, and needs its key for that.
+
+### The login
+
+**A key is asked for by the light's own thread**, when it first connects, and kept while the thread lives. A
+keychain that waits for a password holds that light and no other, and one that is locked again later does not keep
+a lamp from being put back.
+
+| The keychain says | The light |
+|---|---|
+| a key | goes on |
+| there is none | `NeedsPairing`, blocked |
+| it cannot say, locked or absent | `Refused(KEYS_LOCKED)`: tried again up the ladder like any refusal, never blocked |
+
+The last two must not be mixed up. After an automatic start the app is there before the keychain is open, and a
+person would pair again for nothing.
+
 ### A connection that several lights share
 
 `Turns` says who writes, `Parts` which parts of the device the app holds. On a cable a script has the turn for
@@ -163,6 +199,19 @@ a strip is connected first and its row is written after that, or not at all.
   `LED_OUTPUT_PORT_OPEN_FAILED`).
 - **A kit opens a port only through its own card's USB ids.** `1A86:7523` is on the boards of our strips too, and
   other ids are on things that are no light.
+- **And only the device it was** (`Plug`, `found_again`). The same chip is in label printers, and some kits ask
+  nothing before they send. It is looked at before the port is held and before every open, so after a replug too.
+
+| What is known of the kit | Its port is |
+|---|---|
+| a serial number | the only one with the same chip and number, under any name |
+| that number is on two ports | the one of them with the same name in the same socket |
+| no serial number, or one that says nothing | the same name, chip and socket, with no serial number either |
+
+  A number says nothing under six characters or when it is one character over and over: CP2102 boards say `0001`, and
+  Windows makes up a digit for a board without one. The socket is the place in the USB tree, which `serialport` tells
+  with `usbportinfo-location`. **A stranger with the same chip and no number, put into the same socket, cannot be told
+  from the kit.** A strip has that today.
 
 A cable is listened to by polling what has arrived. A read that waits would hold up the writes: on Windows both
 ends of a port share one synchronous handle. So it is listened to only during a script and under a stream whose

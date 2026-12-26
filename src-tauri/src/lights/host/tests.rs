@@ -13,6 +13,7 @@ use super::slot::{Drawn, Found, Wish};
 use super::*;
 use crate::commands::lighting_mode::alloc_count;
 
+mod asking;
 mod clock;
 mod fakes;
 mod finding;
@@ -190,7 +191,8 @@ fn report_waits_on_real_threads() {
             brand: "ddp".to_string(),
             place: Place::Net(Ipv4Addr::LOCALHOST),
             identity: None,
-            secret: None,
+            plug: None,
+            key: Key::none(),
             setup,
         })
         .unwrap();
@@ -278,7 +280,8 @@ fn a_stranger_at_a_lights_address_is_asked_who_it_is_and_nothing_more() {
         brand: "toy".to_string(),
         place: at(7),
         identity: Some("a".to_string()),
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup: Setup::default(),
     };
     let light = home.host.start::<Toy>(spec).unwrap();
@@ -628,7 +631,8 @@ fn what_another_device_was_is_not_put_on_this_one() {
         brand: "toy".to_string(),
         place: at(7),
         identity: Some("a".to_string()),
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup: Setup::default(),
     };
     home.host.start::<Toy>(spec).unwrap();
@@ -663,7 +667,8 @@ fn a_steady_picture_costs_no_allocation() {
         brand: "ddp".to_string(),
         place: at(7),
         identity: None,
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup,
     };
     // On this thread, which the clock then waits for.
@@ -731,7 +736,8 @@ fn a_light_of_the_list_comes_by_its_brand_and_goes_by_its_id() {
         brand: brand.to_string(),
         place: Place::Net([192, 0, 2, 1].into()),
         identity: None,
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup: Setup::default(),
     };
     let host = Host::new(

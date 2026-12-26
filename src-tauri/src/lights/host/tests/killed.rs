@@ -14,7 +14,9 @@ use lights::light::Rgb8;
 
 use super::super::slot::Wish;
 use super::super::time::RealTime;
-use super::super::{Cables, Host, Hosted, Journal, LightSpec, Net, Place, Sockets, JOURNAL_FILE};
+use super::super::{
+    Cables, Host, Hosted, Journal, Key, LightSpec, Net, Place, Sockets, JOURNAL_FILE,
+};
 use super::fakes::{picture, Lamp, Toy};
 use crate::test_wait::wait_until;
 
@@ -87,7 +89,8 @@ fn lights_the_lamp(folder: PathBuf, want: Want) -> (Host, Arc<Hosted>) {
             brand: "toy".to_string(),
             place: Place::Net(Ipv4Addr::LOCALHOST),
             identity: None,
-            secret: None,
+            plug: None,
+            key: Key::none(),
             setup: Setup::default(),
         })
         .expect("a thread");

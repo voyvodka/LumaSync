@@ -41,6 +41,73 @@ impl std::fmt::Debug for Secret {
     }
 }
 
+/// Where a light's login is asked for. The light's own thread asks, when it first connects: a keychain that
+/// waits for a password holds that light and no other.
+#[derive(Clone)]
+pub(crate) struct Key(Option<Reads>);
+
+type Reads = Arc<dyn Fn() -> Result<Option<Secret>, String> + Send + Sync>;
+
+impl Key {
+    /// The light needs none, or has none yet.
+    pub(crate) fn none() -> Self {
+        Self(None)
+    }
+
+    /// One that is in no keychain yet.
+    pub(crate) fn held(secret: Secret) -> Self {
+        Self::kept(move || Ok(Some(secret.clone())))
+    }
+
+    /// `Ok(None)`: there is none, and only a new pairing helps. `Err`: nobody can tell now, because the
+    /// keychain is locked or absent. The two must not be mixed up, or a person pairs again for nothing.
+    pub(crate) fn kept(
+        reads: impl Fn() -> Result<Option<Secret>, String> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Some(Arc::new(reads)))
+    }
+
+    pub(super) fn read(&self) -> Outcome<Option<Secret>> {
+        let Some(reads) = &self.0 else {
+            return Ok(None);
+        };
+        reads().map_err(|error| {
+            log::debug!("[lights] a key cannot be read now: {error}");
+            Trouble::Refused(KEYS_LOCKED)
+        })
+    }
+}
+
+impl std::fmt::Debug for Key {
+    fn fmt(&self, out: &mut std::fmt::Formatter) -> std::fmt::Result {
+        out.write_str("Key")
+    }
+}
+
+/// In [`Trouble::Refused`]: the keychain cannot be read now. Tried again by itself, like any refusal. No
+/// device says this number.
+pub(crate) const KEYS_LOCKED: i64 = i64::MIN;
+
+/// A USB device, as far as the system tells one from another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Plug {
+    pub vid: u16,
+    pub pid: u16,
+    pub serial: Option<String>,
+    /// The socket it is in, by its place in the USB tree.
+    pub location: Option<String>,
+}
+
+impl Plug {
+    pub(super) fn device(&self) -> UsbDevice {
+        UsbDevice {
+            vid: self.vid,
+            pid: self.pid,
+            serial: self.serial.clone(),
+        }
+    }
+}
+
 /// Whom a search asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Asked {
@@ -62,11 +129,13 @@ pub(super) trait Seeks: Send + Sync {
 }
 
 pub(super) trait Ways: Seeks {
-    /// The way to the light at `place`. What comes from it from now on is told to `slot`.
+    /// The way to the light at `place`. What comes from it from now on is told to `slot`. `plug`: the USB
+    /// device it is, and none but that one is opened, wherever it is by now.
     fn open(
         &self,
         card: &'static Card,
         place: &Place,
+        plug: Option<&Plug>,
         setup: &Setup,
         slot: &Arc<Slot>,
     ) -> Outcome<Box<dyn Way>>;
@@ -93,7 +162,8 @@ pub(super) trait Way: Send {
         Err(Trouble::Unsupported)
     }
 
-    fn usb(&self) -> Option<UsbDevice> {
+    /// The port it is at, which need not be the one that was asked for, and the device there.
+    fn plug(&self) -> Option<(Place, Plug)> {
         None
     }
 

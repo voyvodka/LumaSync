@@ -10,7 +10,7 @@ Monitor strips with a serial cable, 115 200 baud.
 - `Moni-A` is answered with `SK`, the model, a comma, seven raw bytes and a line end. The raw bytes can
   hold a line end too, so the answer is never read by lines.
 - `1A86:7523` is also the chip of 3D printers and most Arduino clones. Only a port the user chose is
-  asked.
+  asked, and later only the same device there (`light-host.md`, "Who owns a port").
 
 - **It says its model, and that brings the count:** `SK0124` has 54 LEDs. The table is the one in the maker's
   program, as three projects read it ([skydimo-rs](https://github.com/AirboZH/skydimo-rs), MIT, has 13 of

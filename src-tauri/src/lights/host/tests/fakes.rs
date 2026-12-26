@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use lights::driver::{
     ask, ms, secs, Before, Card, Driver, Duration, End, Frame, Heard, Held, Link, Look, Met, News,
-    Out, Outcome, Pace, Request, Seek, Setup, To, Trouble, Wire,
+    Out, Outcome, Pace, Part, Request, Seek, Setup, To, Trouble, UserStep, Wire,
 };
 use lights::life::Want;
 use lights::light::{Profile, Rgb8};
@@ -18,8 +18,8 @@ use super::super::journal::Journal;
 use super::super::slot::{Drawn, Slot, Wish};
 use super::super::sockets::Sockets;
 use super::super::time::HostTime;
-use super::super::way::{Asked, Parts, Place, Secret, Seeks, Turns, Way, Ways};
-use super::super::{Changed, Host, Hosted, LightSpec};
+use super::super::way::{Asked, Key, Parts, Place, Plug, Secret, Seeks, Turns, Way, Ways};
+use super::super::{Changed, Host, Hosted, LightSpec, TAKEN};
 use super::clock::Clock;
 
 /// A lamp, of two zones where nothing else is said. `?` asks who it is and what it shows, `E` starts a stream, `F` is a frame, `C`
@@ -43,6 +43,11 @@ pub(super) struct Lamp {
     pub(super) is_out: bool,
     /// Somebody listens to its cable.
     pub(super) is_heard: bool,
+    /// The login it gives while its button is pressed, and wants to see.
+    pub(super) login: &'static str,
+    pub(super) is_pressed: bool,
+    /// When it was asked for a login.
+    pub(super) pairs: Vec<Duration>,
 }
 
 impl Lamp {
@@ -61,6 +66,9 @@ impl Lamp {
             pulled: 0,
             is_out: false,
             is_heard: false,
+            login: "t0k3n",
+            is_pressed: false,
+            pairs: vec![],
         }
     }
 
@@ -91,6 +99,21 @@ impl Lamp {
                 Some(b"l".to_vec())
             }
             _ => None,
+        }
+    }
+
+    fn asked(&mut self, now: Duration, request: &Request, secret: Option<&Secret>) -> (u16, Value) {
+        if request.path == NEW {
+            self.pairs.push(now);
+            if self.is_pressed {
+                (200, json!(self.login))
+            } else {
+                (403, Value::Null)
+            }
+        } else if secret.is_some_and(|secret| secret.0 == self.login) {
+            (200, Value::Null)
+        } else {
+            (401, Value::Null)
         }
     }
 
@@ -223,6 +246,81 @@ impl Driver for Sought {
     }
 }
 
+const NEW: &str = "/new";
+
+/// [`Lamp`] that wants a login before it says anything.
+pub(super) struct Paired;
+
+impl Driver for Paired {
+    const CARD: Card = Card {
+        brand: "paired",
+        ..Toy::CARD
+    };
+    type Light = Rgb8;
+    type Session = ();
+
+    fn pair(link: &mut dyn Link) -> Outcome<String> {
+        match link.request(Request::get(80, NEW))? {
+            (200, login) => Ok(login.as_str().unwrap_or_default().to_string()),
+            _ => Err(Trouble::NeedsUser(UserStep::PressButton)),
+        }
+    }
+
+    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
+        match link.request(Request::get(80, "/{token}/state"))? {
+            (200, _) => Toy::look(link, setup),
+            _ => Err(Trouble::NeedsPairing),
+        }
+    }
+
+    fn enter(link: &mut dyn Link, now: Option<&Before>, session: &mut ()) -> Outcome<()> {
+        Toy::enter(link, now, session)
+    }
+
+    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
+        Toy::frame(session, frame, out);
+    }
+
+    fn leave(
+        link: &mut dyn Link,
+        before: Option<&Before>,
+        session: Option<&mut ()>,
+        end: End,
+    ) -> Outcome<()> {
+        // As a real one: it is not put back without its login.
+        match link.request(Request::get(80, "/{token}/state"))? {
+            (200, _) => Toy::leave(link, before, session, end),
+            _ => Err(Trouble::NeedsPairing),
+        }
+    }
+}
+
+/// [`Lamp`] whose `look` would throw its owner's app out.
+pub(super) struct SignsOut;
+
+impl Driver for SignsOut {
+    const CARD: Card = Card {
+        brand: "signs out",
+        ..Toy::CARD
+    };
+    const SIGNS_IN: bool = true;
+    type Light = Rgb8;
+    type Session = ();
+
+    fn met(answer: &[u8]) -> Option<Met> {
+        Toy::met(answer)
+    }
+
+    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
+        link.send(b"signed in")?;
+        Toy::look(link, setup)
+    }
+
+    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
+        Toy::frame(session, frame, out);
+    }
+}
+
 /// [`Lamp`] on a serial port, which stays open after an Off.
 pub(super) struct Kit;
 
@@ -297,6 +395,16 @@ impl Driver for Board {
     type Light = Rgb8;
     /// Its header, and how many of the board are lit.
     type Session = (u16, usize);
+
+    fn parts(link: &mut dyn Link, _: &Setup) -> Outcome<Vec<Part>> {
+        let register = Self::register(link)?;
+        let part = |part| Part {
+            part: part as u16,
+            identity: None,
+            name: Some("h".repeat(1000)),
+        };
+        Ok((0..register.len()).map(part).collect())
+    }
 
     fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<Self::Session>> {
         let register = Self::register(link)?;
@@ -380,6 +488,8 @@ struct Heads {
     devices: Vec<(Place, Device)>,
     ears: BTreeMap<u64, (Option<Place>, Arc<Slot>)>,
     number: u64,
+    /// Ports that somebody has open.
+    ports: Vec<Place>,
 }
 
 #[derive(Clone)]
@@ -388,6 +498,8 @@ pub(super) struct FakeNet {
     heads: Shared<Heads>,
     /// Every question of a search.
     pub(super) asked: Shared<Vec<Asked>>,
+    /// Every way that was opened.
+    pub(super) opened: Shared<Vec<Place>>,
 }
 
 pub(super) fn at(last: u8) -> Place {
@@ -408,6 +520,7 @@ impl FakeNet {
             clock: Arc::clone(clock),
             heads: Shared::default(),
             asked: Shared::default(),
+            opened: Shared::default(),
         }
     }
 
@@ -520,6 +633,13 @@ struct FakeWay {
     _ear: FakeEar,
 }
 
+impl Drop for FakeWay {
+    fn drop(&mut self) {
+        let ports = &mut self.net.heads.lock().unwrap().ports;
+        ports.retain(|port| *port != self.place);
+    }
+}
+
 impl Way for FakeWay {
     fn turns(&self) -> &Arc<Turns> {
         &self.turns
@@ -543,7 +663,18 @@ impl Way for FakeWay {
         Ok(())
     }
 
-    fn ask(&mut self, _: &Request, _: Option<&Secret>, question: u64) {
+    fn ask(&mut self, request: &Request, secret: Option<&Secret>, question: u64) {
+        if let Some(Device::Lamp(lamp)) = self.net.device(&self.place) {
+            let (slot, now) = (Arc::clone(&self.slot), self.net.clock.now());
+            let mut lamp = lamp.lock().unwrap();
+            // One without power lets the question hang.
+            if lamp.has_power {
+                let (status, body) = lamp.asked(now, request, secret);
+                self.net.clock.at(now + ms(5), move || {
+                    slot.answers(question, Ok((status, Some(body))));
+                });
+            }
+        }
         if let Some(Device::Wled(_, zones)) = self.net.device(&self.place) {
             let answer: Value =
                 json!({ "leds": { "count": zones }, "live": true, "success": true });
@@ -560,15 +691,26 @@ impl Ways for FakeNet {
         &self,
         card: &'static Card,
         place: &Place,
+        _: Option<&Plug>,
         _: &Setup,
         slot: &Arc<Slot>,
     ) -> Outcome<Box<dyn Way>> {
+        self.opened.lock().unwrap().push(place.clone());
+        if matches!((card.wire, place), (Wire::Serial { .. }, Place::Port(_))) {
+            let ports = &mut self.heads.lock().unwrap().ports;
+            if ports.contains(place) {
+                return Err(Trouble::Refused(TAKEN));
+            }
+        }
         let (turns, parts) = match self.device(place) {
             Some(Device::Board(_, turns, parts)) => (turns, parts),
             _ => (Turns::new(card.apart, false), Parts::of(None, vec![])),
         };
         let pulled = self.pulled(place).ok_or(Trouble::Gone)?;
         parts.joins(slot);
+        if matches!(place, Place::Port(_)) {
+            self.heads.lock().unwrap().ports.push(place.clone());
+        }
         Ok(Box::new(FakeWay {
             net: self.clone(),
             place: place.clone(),
@@ -672,10 +814,24 @@ impl Home {
             brand: D::CARD.brand.to_string(),
             place,
             identity: None,
-            secret: None,
+            plug: None,
+            key: Key::none(),
             setup,
         };
         self.host.start::<D>(spec).expect("a thread")
+    }
+
+    /// A light in no list.
+    pub(super) fn spec<D: Driver>(&self, place: Place) -> LightSpec {
+        LightSpec {
+            id: "not one yet".to_string(),
+            brand: D::CARD.brand.to_string(),
+            place,
+            identity: None,
+            plug: None,
+            key: Key::none(),
+            setup: Setup::default(),
+        }
     }
 
     pub(super) fn wishes(&self, ids: &[&str], want: Want) {
