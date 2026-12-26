@@ -10,7 +10,7 @@ use crate::commands::ambilight_capture::borders::{read_bars, scan_step, BarRead}
 use crate::commands::ambilight_capture::{
     BlackBorderInsets, CapturedFrame, BLACK_BORDER_THRESHOLD,
 };
-use crate::commands::ambilight_scene::{hue_default_screen_affinity, luminance, LightTopology};
+use crate::commands::ambilight_scene::hue_default_screen_affinity;
 use crate::commands::led_calibration::{
     build_led_sequence, LedCalibrationConfig, LedSegment, LedSegmentCounts, LedSequenceItem,
     StripShape,
@@ -19,9 +19,11 @@ use crate::commands::led_output::correction::light_of_bytes;
 use crate::commands::room_affinity::{room_aware_hue_samples, room_geometry_rejection};
 use crate::models::room_map::RoomSampling;
 use edges::Edges;
-use text::{one_in, Region, TextGuard, BEHIND};
+use soft::{reaches, Grid};
+use text::TextGuard;
 
 mod edges;
+pub(super) mod soft;
 mod text;
 
 #[cfg(test)]
@@ -197,9 +199,6 @@ impl BlackBorderCache {
 /// ranges — what [`BlackBorderInsets::content_bounds`] returns.
 pub(crate) type ContentBounds = (Range<usize>, Range<usize>);
 
-/// Reads along the longer edge of a frame for a lamp's window: every fourth pixel of 640.
-const LAMP_READS: usize = 160;
-
 /// What a frame shows at each light: the light of a part of the picture, meant as light and not as
 /// codes, unrounded. A tenth of white in black is a tenth of the light, and its mean code says a
 /// two-hundredth.
@@ -207,12 +206,17 @@ const LAMP_READS: usize = 160;
 pub(super) struct FrameSampler {
     text: TextGuard,
     edges: Edges,
-    scratch: Vec<f32>,
+    grid: Grid,
+    /// The strips take a part of their light from further in.
+    is_deep: bool,
+    /// Where the picture lies in a frame that is painted for the lights.
+    painted: Option<ContentBounds>,
 }
 
 impl FrameSampler {
     /// Reads what the lights below ask for of the picture inside `content`: the edges `used` by strips,
-    /// and where letters stand under the lamps. `painted` for the lights, there are no letters in it.
+    /// the whole of it small, and where letters stand. `painted` for the lights, there are no letters in
+    /// it, an LED has its edge alone and a lamp the box round its place.
     pub(super) fn read(
         &mut self,
         frame: &CapturedFrame,
@@ -222,21 +226,21 @@ impl FrameSampler {
         used: impl Fn(LedSegment) -> bool,
     ) {
         let strips = LedSegment::ORDER.into_iter().any(&used);
-        let under_lamps = text::guarded_from(frame.height as usize);
-        let from_row = if lamps {
-            under_lamps
-        } else {
-            // A line's height above what the strip reads: the paper above it says that it is on paper.
-            let deepest = edges::bottom_rows(&content.0).start;
-            (deepest - deepest.min(frame.height as usize / 14)).max(under_lamps)
-        };
-        if painted || !(lamps || used(LedSegment::Bottom)) {
+        let low = LedSegment::ORDER
+            .into_iter()
+            .any(|edge| edge != LedSegment::Top && used(edge));
+        if painted || !(lamps || low) {
             self.text.clear();
         } else {
-            self.text.read(frame, content, from_row);
+            self.text.read(frame, content);
         }
         if strips {
             self.edges.read(frame, content, &self.text, used);
+        }
+        self.painted = painted.then(|| content.clone());
+        self.is_deep = strips && !painted;
+        if !painted && (lamps || strips) {
+            self.grid.read(frame, content, &self.text);
         }
     }
 
@@ -248,67 +252,59 @@ impl FrameSampler {
         out: &mut Vec<[f32; 3]>,
     ) {
         self.edges.strip(sequence, shape, out);
+        if self.is_deep {
+            self.grid.deepen(sequence, shape, out);
+        }
     }
 
-    /// The light of the picture round a place on it, `read` before. Lights at different
-    /// places always sample different areas, even when they are close together.
-    ///
-    /// Coordinate system:
-    ///   x: -1.0 (left edge) ... +1.0 (right edge)
-    ///   y: -1.0 (bottom edge) ... +1.0 (top edge)
-    ///
-    /// The window is `size` of the content's width and height, centred on the position.
-    ///
-    /// `content` is [`BlackBorderInsets::content_bounds`] for this frame. The
-    /// caller computes it once per frame and hands it to every light, rather
-    /// than each light re-deriving the same rectangle from the insets.
-    pub(super) fn lamp(
-        &mut self,
-        frame: &CapturedFrame,
-        (pos_x, pos_y): (f32, f32),
-        size: f32,
-        content: &ContentBounds,
-    ) -> [f32; 3] {
-        let (w, h) = (frame.width as usize, frame.height as usize);
-        if w == 0 || h == 0 || frame.pixels_rgb.len() < w * h {
-            return [0.0; 3];
+    /// What a lamp sees that looks `reach` of the picture's width far round a place on it, `read` before.
+    /// The light that runs through a painted test has to pass a lamp and not dawn on it: `frame` is read
+    /// in a box for that.
+    pub(super) fn lamp(&self, frame: &CapturedFrame, place: (f32, f32), reach: f32) -> [f32; 3] {
+        match &self.painted {
+            Some(content) => painted_box(frame, content, place),
+            None => self.grid.lamp(place, reach),
         }
-
-        let step = ((w.max(h) + LAMP_READS / 2) / LAMP_READS).max(1);
-
-        // Map the position [-1, +1] to the content area.
-        // x: -1 → left edge, +1 → right edge
-        // y: +1 → top edge (screen row 0), -1 → bottom edge
-        let window = |range: &Range<usize>, at: f32| {
-            let (start, end) = (range.start as f32, range.end as f32);
-            let middle = start + at * range.len() as f32;
-            let half = (range.len() as f32 * size / 2.0).max(1.0);
-            (middle - half).max(start) as usize..(middle + half).min(end) as usize
-        };
-        let rows = window(&content.0, (1.0 - pos_y.clamp(-1.0, 1.0)) / 2.0);
-        let cols = window(&content.1, (pos_x.clamp(-1.0, 1.0) + 1.0) / 2.0);
-
-        let light_of = light_of_bytes();
-        let letters = self.text.found();
-        let mut region = Region::default();
-        for row in rows.clone().step_by(step) {
-            for col in cols.clone().step_by(step) {
-                let light = frame.pixels_rgb[row * w + col].map(|code| light_of[code as usize]);
-                let under = letters.then(|| self.text.at(row, col)).flatten();
-                region.add(light, 1.0, under);
-            }
-        }
-        region.light(|| {
-            self.scratch.clear();
-            for row in rows.step_by(step) {
-                let pixels = cols.clone().step_by(step).map(|col| {
-                    luminance(frame.pixels_rgb[row * w + col].map(|code| light_of[code as usize]))
-                });
-                self.scratch.extend(pixels);
-            }
-            one_in(BEHIND, &mut self.scratch)
-        })
     }
+}
+
+/// How much of a painted picture a lamp takes, each way.
+const PAINTED_WINDOW: f32 = 0.30;
+/// Reads along the longer edge of one for that: every fourth pixel of 640.
+const PAINTED_READS: usize = 160;
+
+fn painted_box(
+    frame: &CapturedFrame,
+    content: &ContentBounds,
+    (pos_x, pos_y): (f32, f32),
+) -> [f32; 3] {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    if w == 0 || h == 0 || frame.pixels_rgb.len() < w * h {
+        return [0.0; 3];
+    }
+    let step = ((w.max(h) + PAINTED_READS / 2) / PAINTED_READS).max(1);
+    let window = |range: &Range<usize>, at: f32| {
+        let (start, end) = (range.start as f32, range.end as f32);
+        let middle = start + at * range.len() as f32;
+        let half = (range.len() as f32 * PAINTED_WINDOW / 2.0).max(1.0);
+        (middle - half).max(start) as usize..(middle + half).min(end) as usize
+    };
+    let rows = window(&content.0, (1.0 - pos_y.clamp(-1.0, 1.0)) / 2.0);
+    let cols = window(&content.1, (pos_x.clamp(-1.0, 1.0) + 1.0) / 2.0);
+    let light_of = light_of_bytes();
+    let (mut sum, mut reads) = ([0.0; 3], 0.0f32);
+    for row in rows.step_by(step) {
+        for px in frame.pixels_rgb[row * w..][cols.clone()]
+            .iter()
+            .step_by(step)
+        {
+            for c in 0..3 {
+                sum[c] += light_of[px[c] as usize];
+            }
+            reads += 1.0;
+        }
+    }
+    sum.map(|v| v / reads.max(1.0))
 }
 
 /// What part of a frame one LED of a strip takes.
@@ -320,8 +316,6 @@ pub(crate) enum SampleWindow {
     Box(f32),
 }
 
-/// How much of the picture a Hue channel takes, each way.
-pub(super) const HUE_SAMPLE_WINDOW: f32 = 0.30;
 /// Sampling box for synthetic test frames. Must stay NARROWER than one LED's
 /// pitch or neighbouring LEDs blend into each other and no LED can reach the
 /// intensity the pattern asked for.
@@ -386,22 +380,13 @@ pub(super) fn sample_window_for(
 }
 
 /// Per-channel Hue inputs the worker holds between frames: where each channel
-/// samples the screen, and what the scene stage relates it by. Rebuilt only when
-/// the room geometry generation moves, never per frame.
+/// looks at the screen, how far round there, and how much of the whole picture's ambience it takes.
+/// Rebuilt only when the room geometry generation moves, never per frame.
+#[derive(Default)]
 pub(super) struct HueSampleTable {
-    pub(super) topology: LightTopology,
     pub(super) affinity: Vec<f32>,
     pub(super) sample_points: Vec<(f32, f32)>,
-}
-
-impl HueSampleTable {
-    pub(super) fn empty() -> Self {
-        Self {
-            topology: LightTopology::Points(Vec::new()),
-            affinity: Vec::new(),
-            sample_points: Vec::new(),
-        }
-    }
+    pub(super) reach: Vec<f32>,
 }
 
 /// The room map's placements are overlaid onto the stream's channels by
@@ -435,9 +420,8 @@ pub(super) fn hue_sample_table(
                 "assumed"
             }
         );
-        let (topology, _) = hue_topology_and_affinity(&placed);
         return HueSampleTable {
-            topology,
+            reach: reaches(&placed),
             affinity: samples.iter().map(|s| s.affinity).collect(),
             sample_points: samples.iter().map(|s| (s.sample_x, s.sample_y)).collect(),
         };
@@ -449,38 +433,21 @@ pub(super) fn hue_sample_table(
     legacy_sample_table(channels)
 }
 
+/// From `x`/`y` alone: depth stands in for screen vertical and a channel's height is not read.
 pub(super) fn legacy_sample_table(
     channels: &[crate::commands::hue::frame::HueAreaChannel],
 ) -> HueSampleTable {
-    let (topology, affinity) = hue_topology_and_affinity(channels);
     HueSampleTable {
-        topology,
-        affinity,
+        affinity: channels
+            .iter()
+            .map(|ch| hue_default_screen_affinity(ch.position_y))
+            .collect(),
         sample_points: channels
             .iter()
             .map(|ch| (ch.position_x, ch.position_y))
             .collect(),
+        reach: reaches(channels),
     }
-}
-
-/// Legacy scene-stage inputs for the Hue set, from `x`/`y` alone: depth stands
-/// in for screen vertical and a channel's height is not read. `hue_sample_table`
-/// takes the topology from here and the rest from the room.
-pub(super) fn hue_topology_and_affinity(
-    channels: &[crate::commands::hue::frame::HueAreaChannel],
-) -> (LightTopology, Vec<f32>) {
-    (
-        LightTopology::at(
-            channels
-                .iter()
-                .map(|ch| (ch.position_x, ch.position_y))
-                .collect(),
-        ),
-        channels
-            .iter()
-            .map(|ch| hue_default_screen_affinity(ch.position_y))
-            .collect(),
-    )
 }
 
 #[cfg(test)]
@@ -507,6 +474,27 @@ mod tests {
             bottom: rows,
             ..Default::default()
         }
+    }
+
+    /// The light that runs through a test, and the scene that measures the delay: beside a lamp's box it
+    /// lights the lamp not at all, and in the middle of it in full.
+    #[test]
+    fn a_painted_light_passes_a_lamp() {
+        let (w, h) = (640u32, 360u32);
+        let block = |from: u32| {
+            let lit = move |i: u32| (from..from + 96).contains(&(i % w));
+            let pixels = (0..w * h).map(|i| if lit(i) { [255; 3] } else { [0; 3] });
+            CapturedFrame::new(w, h, pixels.collect())
+        };
+        let lamp = |from: u32, painted: bool| {
+            let (frame, mut sampler) = (block(from), FrameSampler::default());
+            sampler.read(&frame, &(0..360, 0..640), painted, true, |_| false);
+            sampler.lamp(&frame, (0.0, 0.0), soft::BULB)[1]
+        };
+        assert_eq!(lamp(120, true), 0.0);
+        assert_eq!(lamp(424, true), 0.0);
+        assert!((lamp(272, true) - 0.5).abs() < 0.01);
+        assert!(lamp(120, false) > 0.02 && lamp(272, false) < 0.35);
     }
 
     #[test]

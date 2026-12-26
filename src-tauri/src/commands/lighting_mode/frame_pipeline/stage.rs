@@ -5,9 +5,7 @@
 
 use std::time::Duration;
 
-use super::super::sampling::{
-    ContentBounds, FrameSampler, HueSampleTable, SampleWindow, HUE_SAMPLE_WINDOW,
-};
+use super::super::sampling::{FrameSampler, HueSampleTable, SampleWindow};
 use super::super::smoothing::{Pace, TimeSmoother};
 use crate::commands::ambilight_capture::{BlackBorderInsets, CapturedFrame};
 use crate::commands::ambilight_scene::{LightSetState, LightTopology, SceneAnalyzer};
@@ -23,14 +21,14 @@ pub(in super::super) enum Reads {
         shape: StripShape,
         window: SampleWindow,
     },
-    /// A window at a place of its own for each zone.
+    /// The picture round a place of its own for each zone, the near part counting most.
     Points {
         /// From -1 at the left and at the bottom edge to 1 at the right and at the top one.
         points: Vec<(f32, f32)>,
         /// What the scene stage takes of the whole picture for each: 1 for one beside the screen.
         affinity: Vec<f32>,
-        /// The window's share of the picture each way.
-        size: f32,
+        /// How far each looks round there, as a share of the picture's width.
+        reach: Vec<f32>,
     },
 }
 
@@ -48,9 +46,10 @@ impl From<HueSampleTable> for StageConfig {
             reads: Reads::Points {
                 points: table.sample_points,
                 affinity: table.affinity,
-                size: HUE_SAMPLE_WINDOW,
+                reach: table.reach,
             },
-            topology: table.topology,
+            // What they look at overlaps already, and mixed once more they would be one grey.
+            topology: LightTopology::Apart,
             send_interval: Duration::ZERO,
         }
     }
@@ -128,20 +127,16 @@ impl Stage {
         }
     }
 
-    /// The lights of `frame` become the stage's: a strip's from `read`, those at points now, inside a
-    /// crop that may have been switched off since.
-    pub(super) fn take(
-        &mut self,
-        sampler: &mut FrameSampler,
-        frame: &CapturedFrame,
-        content: &ContentBounds,
-    ) {
+    /// The lights of `frame`, which `sampler` read last, become the stage's: a strip's from `read`, those at
+    /// points now.
+    pub(super) fn take(&mut self, sampler: &FrameSampler, frame: &CapturedFrame) {
         match &self.reads {
             Reads::Strip { .. } => std::mem::swap(&mut self.sampled, &mut self.fresh),
-            Reads::Points { points, size, .. } => {
+            Reads::Points { points, reach, .. } => {
                 self.sampled.clear();
-                let light = |&(x, y): &(f32, f32)| sampler.lamp(frame, (x, y), *size, content);
-                self.sampled.extend(points.iter().map(light));
+                let lamps = points.iter().zip(reach);
+                self.sampled
+                    .extend(lamps.map(|(&place, &reach)| sampler.lamp(frame, place, reach)));
             }
         }
     }

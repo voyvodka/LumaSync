@@ -142,7 +142,7 @@ impl AmbilightFramePipeline {
         let hue_table = config
             .hue_channels
             .as_ref()
-            .map_or_else(HueSampleTable::empty, |channels| {
+            .map_or_else(HueSampleTable::default, |channels| {
                 hue_sample_table(channels, initial_geometry.as_ref())
             });
         let hue = config.stages.len();
@@ -210,7 +210,7 @@ impl AmbilightFramePipeline {
                 self.room_generation = seen;
                 hue_sample_table(channels, geometry.as_ref())
             }
-            None => HueSampleTable::empty(),
+            None => HueSampleTable::default(),
         };
         self.stages[self.hue].place(table.into());
     }
@@ -285,9 +285,9 @@ impl AmbilightFramePipeline {
             self.draw_effect(now);
             return;
         }
-        // The setting is read after capture, so a toggle reaches the strip at
+        // The setting is read after capture, so a toggle reaches the lights at
         // the next `sample`. Switching off clears the insets here, which
-        // lets the lights at points and the scene stage drop the crop one frame before the strip.
+        // lets the scene stage drop the crop one frame before them.
         self.border_cache
             .set_enabled(settings.black_border_detection);
         if self.border_cache.take_changed() {
@@ -312,12 +312,8 @@ impl AmbilightFramePipeline {
         if self.hue_resample_due() {
             self.place_hue();
         }
-        let content = self
-            .border_cache
-            .insets()
-            .content_bounds(raw_frame.width as usize, raw_frame.height as usize);
         for stage in &mut self.stages {
-            stage.take(&mut self.sampler, raw_frame, &content);
+            stage.take(&self.sampler, raw_frame);
         }
         // The preset is the speed of a cut; the scene stage says how much of one this
         // frame is, every sink reads the same answer, and a light far from its target may
@@ -373,7 +369,7 @@ impl AmbilightFramePipeline {
             stage.reads_edge(edge)
         });
         stage.read(sampler, frame, insets);
-        stage.take(sampler, frame, &content);
+        stage.take(sampler, frame);
         stage.relate(self.scene_enabled.then_some(&mut self.scene));
         let how = (self.pace, 0.0, Duration::ZERO);
         aim(

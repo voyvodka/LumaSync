@@ -19,20 +19,20 @@ wled 187 dab2fa27 30323
 # and the test ends
 wled 187 f6a7201f 2247
 # the screen is followed
-wled 187 6801bd69 22204
+wled 187 9955caef 21984
 # a test over the followed screen
 wled 187 dab2fa27 30323
 # and the test ends
-wled 187 6801bd69 22204
+wled 187 9955caef 21984
 # the screen locks while it is followed
 wled 187 f33fcaea 605
 wled:off:127.0.0.1
 # and is unlocked again
-wled 187 6801bd69 22204
+wled 187 9955caef 21984
 # an effect
 wled 187 f33fcaea 605
 # the screen again
-wled 187 6801bd69 22204
+wled 187 9955caef 21984
 # a solid colour after it
 wled 187 5b222593 22355
 # off
@@ -48,7 +48,7 @@ wled 187 f33fcaea 605
 hue:stop:mode_control
 wled:off:127.0.0.1
 # the screen from the dark
-wled 187 6801bd69 22204
+wled 187 9955caef 21984
 # off from the screen
 wled 187 f33fcaea 605
 hue:stop:mode_control
@@ -62,5 +62,5 @@ wled:off:127.0.0.1
 wled 187 3ae940be 33795
 # the app quits
 # another day begins
-wled 187 8ba23f24 27866
+wled 187 55e3130a 27603
 # the app quits

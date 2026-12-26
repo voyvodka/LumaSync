@@ -255,6 +255,7 @@ fn hue_context_with_channels(channel_count: usize) -> HueActiveOutputContext {
                 position_x: 0.0,
                 position_y: 0.0,
                 position_z: None,
+                fixture: None,
             })
             .collect(),
         color_sender: HueColorSender::with_mailbox(channel_count.max(1)).0,
@@ -267,7 +268,7 @@ fn live(context: HueActiveOutputContext) -> Option<Arc<HueOutputLive>> {
 }
 
 #[test]
-fn a_channel_height_does_not_move_the_scene_stages_topology() {
+fn a_channel_height_does_not_move_a_light_without_a_room() {
     let at_height = |position_z: Option<f32>| {
         vec![
             HueAreaChannel {
@@ -279,6 +280,7 @@ fn a_channel_height_does_not_move_the_scene_stages_topology() {
                 position_x: -0.7,
                 position_y: 0.4,
                 position_z,
+                fixture: None,
             },
             HueAreaChannel {
                 channel_id: 3,
@@ -289,31 +291,17 @@ fn a_channel_height_does_not_move_the_scene_stages_topology() {
                 position_x: 0.1,
                 position_y: -0.9,
                 position_z: position_z.map(|z| -z),
+                fixture: None,
             },
         ]
     };
-    let points = |topology: crate::commands::ambilight_scene::LightTopology| match topology {
-        crate::commands::ambilight_scene::LightTopology::Points(points) => points,
-        other => panic!("expected points, got {other:?}"),
-    };
-
-    let (flat_topology, flat_affinity) =
-        super::sampling::hue_topology_and_affinity(&at_height(None));
+    // The table for geometry that cannot be used samples at the bridge's (x, y) whatever the height.
+    let flat = super::sampling::legacy_sample_table(&at_height(None));
     for z in [Some(0.0), Some(1.0), Some(-1.0)] {
-        let (topology, affinity) = super::sampling::hue_topology_and_affinity(&at_height(z));
-        assert_eq!(points(topology), points(flat_topology.clone()));
-        assert_eq!(affinity, flat_affinity);
-        // The table for geometry that cannot be used samples at the bridge's
-        // (x, y) whatever the height.
         let table = super::sampling::legacy_sample_table(&at_height(z));
-        assert_eq!(points(table.topology), points(flat_topology.clone()));
-        assert_eq!(table.affinity, flat_affinity);
+        assert_eq!(table.affinity, flat.affinity);
         assert_eq!(table.sample_points, vec![(-0.7, 0.4), (0.1, -0.9)]);
-        // How the scene stage relates the lights does not move with height either.
-        let worker = super::sampling::hue_sample_table(&at_height(z), None);
-        assert_eq!(points(worker.topology), points(flat_topology.clone()));
     }
-    assert_eq!(points(flat_topology), vec![(-0.7, 0.4), (0.1, -0.9)]);
 }
 
 /// 4 × 5 × 2.5 m room, 1.2 m TV centred on the TV wall, default mount (1.0 m).
@@ -348,6 +336,7 @@ fn placement(
     crate::commands::hue::state_store::HueChannelPlacementOverride {
         channel_id,
         light_key: None,
+        fixture: None,
         standing: Default::default(),
         position_x: x,
         position_y: y,
@@ -365,6 +354,7 @@ fn channel(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel {
         position_x: x,
         position_y: y,
         position_z: z,
+        fixture: None,
     }
 }
 

@@ -2,6 +2,8 @@
 //! metadata parser — the read-only helpers `channels.rs` builds a stream
 //! from.
 
+use std::collections::HashMap;
+
 use serde_json::json;
 
 use super::super::super::hue_onboarding::AreaListError;
@@ -12,11 +14,12 @@ use super::super::state_store::HueChannelPlacementOverride;
 use super::super::test_bridge::{light_json, Reply, TestBridge};
 use super::super::transport::async_client_for_key;
 use super::channels::{
-    apply_channel_placements, fetch_area_channels, fetch_lights_for_channels,
+    apply_channel_placements, fetch_area_channels, fetch_lights_for_channels, name_fixtures,
     parse_channel_position, parse_light_metadata, resolve_to_light_ids, unique_light_ids,
     HueGamutType,
 };
 use super::test_support::bridge_channel;
+use crate::models::room_map::HueFixture;
 
 /// Two channels, one member each; the bridge fails the first member's read.
 fn bridge_failing_the_first_member() -> TestBridge {
@@ -90,6 +93,7 @@ fn placements_are_matched_by_bridge_id_not_by_list_position() {
     let placements = vec![HueChannelPlacementOverride {
         channel_id: 5,
         light_key: None,
+        fixture: None,
         standing: Default::default(),
         position_x: -0.9,
         position_y: 0.0,
@@ -115,6 +119,7 @@ fn place_of(light: Option<&str>, id: u8, x: f32) -> HueChannelPlacementOverride 
     HueChannelPlacementOverride {
         channel_id: id,
         light_key: light.map(|light| format!("{light}:0")),
+        fixture: None,
         standing: Default::default(),
         position_x: x,
         position_y: 0.0,
@@ -330,6 +335,7 @@ fn the_region_is_re_derived_from_the_placed_position() {
         &[HueChannelPlacementOverride {
             channel_id: 0,
             light_key: None,
+            fixture: None,
             standing: Default::default(),
             position_x: -0.9,
             position_y: 0.0,
@@ -348,6 +354,7 @@ fn an_unknown_channel_id_is_skipped_rather_than_failing_the_start() {
         &[HueChannelPlacementOverride {
             channel_id: 9,
             light_key: None,
+            fixture: None,
             standing: Default::default(),
             position_x: 1.0,
             position_y: 1.0,
@@ -366,6 +373,7 @@ fn a_position_outside_the_cube_is_clamped() {
         &[HueChannelPlacementOverride {
             channel_id: 0,
             light_key: None,
+            fixture: None,
             standing: Default::default(),
             position_x: 4.0,
             position_y: -7.5,
@@ -387,6 +395,7 @@ fn a_placed_height_changes_nothing_but_the_height() {
             &[HueChannelPlacementOverride {
                 channel_id: 0,
                 light_key: None,
+                fixture: None,
                 standing: Default::default(),
                 position_x: 0.7,
                 position_y: -0.5,
@@ -533,6 +542,7 @@ fn unique_light_ids_dedupes_across_channels() {
             position_x: 0.0,
             position_y: 0.0,
             position_z: None,
+            fixture: None,
         },
         HueAreaChannel {
             channel_id: 1,
@@ -543,8 +553,43 @@ fn unique_light_ids_dedupes_across_channels() {
             position_x: 0.0,
             position_y: 0.0,
             position_z: None,
+            fixture: None,
         },
     ];
     let ids = unique_light_ids(&channels);
     assert_eq!(ids, vec!["a".to_string(), "b".to_string(), "c".to_string()]);
+}
+
+/// What a channel is comes from its lamps, and the user's word over it can be taken back.
+#[tokio::test]
+async fn a_channel_is_what_the_bridge_or_the_user_says_its_lamps_are() {
+    let bridge = TestBridge::start(|_, path, _| {
+        let archetype = match path.rsplit('/').next() {
+            Some("light-1") => "classic_bulb",
+            Some("light-2") => "hue_iris",
+            _ => "ceiling_round",
+        };
+        let light = json!({ "metadata": { "archetype": archetype } });
+        Reply::json(200, json!({ "errors": [], "data": [light] }))
+    });
+    let mut channels = [bridge_channel(1), bridge_channel(2), bridge_channel(3)];
+    channels[0].light_ids.push("light-2".to_string());
+    channels[1].fixture = Some(HueFixture::Bloom);
+    let read = fetch_lights_for_channels(&bridge.authority, "app-key", &channels).await;
+
+    name_fixtures(&mut channels, &read.metadata);
+    let are = |channels: &[HueAreaChannel]| channels.iter().map(|c| c.fixture).collect::<Vec<_>>();
+    let (iris, ceiling) = (Some(HueFixture::Iris), Some(HueFixture::Ceiling));
+    assert_eq!(are(&channels), [iris, iris, ceiling]);
+
+    let mut placed = channels.to_vec();
+    let place = HueChannelPlacementOverride {
+        fixture: Some(HueFixture::Bulb),
+        ..place_of(None, 3, 0.2)
+    };
+    apply_channel_placements(&mut placed, &[place, place_of(None, 1, 0.1)]);
+    assert_eq!(are(&placed), [iris, iris, Some(HueFixture::Bulb)]);
+
+    name_fixtures(&mut channels, &HashMap::new());
+    assert_eq!(are(&channels), [None; 3]);
 }

@@ -15,8 +15,8 @@ use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::StripPace;
 use super::sampling::{
     border_detections_on_this_thread, hue_sample_table, sample_window_for, strip_for_worker,
-    BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow, HUE_SAMPLE_WINDOW,
-    SYNTHETIC_SAMPLE_WINDOW, WHOLE_FRAME_SAMPLE_WINDOW,
+    BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow, SYNTHETIC_SAMPLE_WINDOW,
+    WHOLE_FRAME_SAMPLE_WINDOW,
 };
 use super::smoothing::{decay, smoothstep, Pace, TimeSmoother, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
@@ -152,6 +152,7 @@ fn hue_channel(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel
         position_x: x,
         position_y: y,
         position_z: z,
+        fixture: None,
     }
 }
 
@@ -166,6 +167,7 @@ fn placement(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueChannelPlacem
     HueChannelPlacementOverride {
         channel_id,
         light_key: None,
+        fixture: None,
         standing: Default::default(),
         position_x: x,
         position_y: y,
@@ -397,17 +399,19 @@ fn boxed(
     lights
 }
 
-/// The light at each of Hue's sample points, the crop given.
+/// The light each lamp of Hue's table sees, the crop given.
 fn lamps_within(
     frame: &CapturedFrame,
-    points: &[(f32, f32)],
+    table: &HueSampleTable,
     insets: &BlackBorderInsets,
 ) -> Vec<[f32; 3]> {
     let content = insets.content_bounds(frame.width as usize, frame.height as usize);
     let mut sampler = FrameSampler::default();
     sampler.read(frame, &content, false, true, |_| false);
-    let lamp = |&point: &(f32, f32)| sampler.lamp(frame, point, HUE_SAMPLE_WINDOW, &content);
-    points.iter().map(lamp).collect()
+    let lamps = table.sample_points.iter().zip(&table.reach);
+    lamps
+        .map(|(&point, &reach)| sampler.lamp(frame, point, reach))
+        .collect()
 }
 
 fn in_oklab(lights: &[[f32; 3]]) -> Vec<Oklab> {
@@ -548,6 +552,7 @@ impl ReferenceLoop {
             &self.strip_shape,
             self.border_cache.insets(),
         );
+        let crop = self.border_cache.insets().clone();
         self.border_cache
             .set_enabled(live_settings.read_black_border_detection());
         let brightness = live_settings.read_brightness();
@@ -584,15 +589,11 @@ impl ReferenceLoop {
                 self.room_generation = seen;
                 self.hue_table = hue_sample_table(&self.hue_channels, geometry.as_ref());
             }
-            self.hue_scene_scratch = lamps_within(
-                raw_frame,
-                &self.hue_table.sample_points,
-                self.border_cache.insets(),
-            );
+            self.hue_scene_scratch = lamps_within(raw_frame, &self.hue_table, &crop);
             if self.scene_enabled {
                 self.scene.process(
                     &mut self.hue_scene_scratch,
-                    &self.hue_table.topology,
+                    &LightTopology::Apart,
                     &self.hue_table.affinity,
                     &mut self.hue_scene_state,
                 );
@@ -1298,13 +1299,13 @@ const PICTURE_MIDDLE: [u8; 3] = [60, 160, 60];
 const PICTURE_BOTTOM: [u8; 3] = [40, 40, 200];
 
 /// A 2.39:1 picture letterboxed into a 640×360 frame — 46-row bars — whose
-/// top quarter is red and bottom quarter blue. A top LED that samples the
+/// top third is red and bottom third blue. A top LED that samples the
 /// picture reads red; one that samples the bar reads black.
 fn letterboxed_frame() -> CapturedFrame {
     let (w, h) = (FRAME_W as usize, FRAME_H as usize);
     let picture_h = (w as f32 / 2.39).round() as usize;
     let bar = (h - picture_h) / 2;
-    let band = picture_h / 4;
+    let band = picture_h / 3;
     let mut pixels_rgb = Vec::with_capacity(w * h);
     for y in 0..h {
         let pixel = if y < bar || y >= h - bar {
@@ -1418,14 +1419,14 @@ fn letterboxed_strip_takes_the_picture_edge_not_the_bars() {
             "bottom LEDs must take the picture's bottom edge: {bottom:?}"
         );
 
-        // The same frame without detection: the bars are what the top and
+        // The same frame without detection: the bars are most of what the top and
         // bottom LEDs see, which is what makes the assertion above mean anything.
         let uncropped = first_strip_frame(&led_calibration, false, &frame);
         for segment in [LedSegment::Top, LedSegment::Bottom] {
             assert!(
                 colors_on(&led_calibration, &uncropped, segment)
                     .iter()
-                    .all(|&color| color == [0, 0, 0]),
+                    .all(|&color| color != PICTURE_TOP && color != PICTURE_BOTTOM),
                 "{segment:?} LEDs sample the bar with detection off"
             );
         }
@@ -1575,7 +1576,7 @@ fn live_saturation_reaches_hue() {
     let plan = EncoderPlan::new(&color_correction());
     let table = hue_sample_table(&hue_channels(), None);
     let expected = |saturation: f32| -> Vec<HueRgb> {
-        lamps_within(&frame, &table.sample_points, &BlackBorderInsets::default())
+        lamps_within(&frame, &table, &BlackBorderInsets::default())
             .into_iter()
             .map(|light| plan.light(Oklab::of_light(light), saturation))
             .collect()
@@ -2201,8 +2202,8 @@ fn report_scenario(
     print_timing(
         "  Hue sampling (room-aware sample points)",
         &time_calls(ITERATIONS, |i| {
-            for &point in &table.sample_points {
-                std::hint::black_box(sampler.lamp(frame_at(i), point, HUE_SAMPLE_WINDOW, &content));
+            for (&point, &reach) in table.sample_points.iter().zip(&table.reach) {
+                std::hint::black_box(sampler.lamp(frame_at(i), point, reach));
             }
         }),
     );
@@ -2284,6 +2285,7 @@ fn a_few_bulbs_never_go_dark_on_the_wire() {
             position_x: x,
             position_y: 1.0,
             position_z: Some(-0.5),
+            fixture: None,
         })
         .collect();
     let brightness = 0.61f32;
@@ -2360,6 +2362,7 @@ fn a_steady_effect_step_allocates_nothing() {
             position_x: -0.9 + 0.36 * f32::from(i),
             position_y: 0.6,
             position_z: Some(0.2),
+            fixture: None,
         })
         .collect();
     for &(_, id) in super::config::EffectId::TAGS {
@@ -2534,7 +2537,11 @@ fn a_whole_frame_window_from_the_lone_led_takes_the_picture_mean() {
     close(&inside, share(0.5)); // The bars stay out of the mean.
 
     let edge = sampled_within(&frame, &sequence, &shape, &BlackBorderInsets::default());
-    assert_eq!(edge, vec![[0.0; 3]], "the top edge is only the bar");
+    let most = edge[0].iter().fold(0.0, |most: f32, &v| most.max(v));
+    assert!(
+        most < 0.01,
+        "the top edge is hardly more than the bar: {most}"
+    );
 }
 
 #[test]

@@ -419,7 +419,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     modelAuto: "Auto · {{model}}",
     modelInfo: "Auto déduit le modèle de la taille du meuble et de ce qui l’entoure. Choisissez-en un pour le garder.",
     hueModelAutoUnknown: "Auto",
-    hueModelInfo: "Auto dessine la lampe telle que le Bridge la nomme. Choisissez-en une si le Bridge ne connaît que l’ampoule de votre luminaire.",
+    hueModelInfo: "Auto dessine la lampe telle que le Bridge la nomme ; le modèle décide aussi de la part de l’écran qu’elle suit. Choisissez-en une si le Bridge ne connaît que l’ampoule de votre luminaire.",
     lampSearch: "Chercher par nom ou modèle",
     lampSearchNone: "Aucune lampe à ce nom. Choisissez celle qui ressemble le plus à la vôtre.",
     hueSeatOn: "Poser sur {{name}}",
@@ -557,7 +557,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
   roomAware: {
     label: "Adapté à la pièce",
     ariaLabel: "Adaptation à la pièce : fonctionnement",
-    body: "Chaque lampe Hue prend sa couleur dans la partie de l’écran la plus proche d’elle. Sa hauteur décide du niveau sur l’écran, du bord inférieur près du sol au bord supérieur près du plafond ; sa distance au téléviseur décide si elle suit plutôt cet endroit ou l’ambiance générale.",
+    body: "Chaque lampe Hue prend sa couleur de son côté de l’écran, surtout dans la partie la plus proche d’elle. Sa hauteur décide du niveau sur l’écran, du bord inférieur près du sol au bord supérieur près du plafond ; sa distance au téléviseur décide si elle suit plutôt cet endroit ou l’ambiance générale.",
     why: "L’écran est là où le plan place le téléviseur. Sans téléviseur, il compte au milieu du mur avant.",
     pausedLabel: "Adapté à la pièce · en pause",
     pausedAriaLabel: "Adaptation à la pièce en pause : pourquoi",

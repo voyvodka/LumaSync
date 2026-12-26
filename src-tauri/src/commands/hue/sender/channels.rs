@@ -12,6 +12,7 @@ use super::super::frame::{channel_position_to_screen_region, HueAreaChannel};
 use super::super::light_restore::{parse_light_state, HueLightSnapshot};
 use super::super::state_store::{HueChannelPlacementOverride, PlaceStanding};
 use super::super::transport::{async_client_for_key, clip_url, read_body, send_clip};
+use crate::models::room_map::HueFixture;
 
 // ---------------------------------------------------------------------------
 // Channel resolution from the bridge
@@ -69,6 +70,7 @@ pub(crate) async fn fetch_area_channels(
                 position_x: pos_x,
                 position_y: pos_y,
                 position_z: pos_z,
+                fixture: None,
             });
             continue;
         };
@@ -106,6 +108,7 @@ pub(crate) async fn fetch_area_channels(
             position_x: pos_x,
             position_y: pos_y,
             position_z: pos_z,
+            fixture: None,
         });
     }
 
@@ -261,6 +264,7 @@ pub(crate) fn apply_channel_placements(
         if let Some(z) = placement.position_z {
             channel.position_z = Some(z.clamp(-1.0, 1.0));
         }
+        channel.fixture = placement.fixture.or(channel.fixture);
         // Always re-derived, never carried on the wire — that is what keeps the
         // region a label rather than a second writable source.
         channel.screen_region =
@@ -414,9 +418,30 @@ pub struct HueLightMetadata {
     /// Gamut triangle this bulb supports — read by the frame builder hot
     /// path for per-bulb CIE xy clipping.
     pub gamut_type: HueGamutType,
+    /// `None` when the bridge names no archetype.
+    pub fixture: Option<HueFixture>,
 }
 
-/// The gamut of one CLIP v2 light item (`data[0]` of `/resource/light/{id}`).
+/// Every channel is what the bridge says its lamps are, whatever stood there: the first that is no bare
+/// bulb, as `channelLampFamily` in `lampFamily.ts`. The user's own word is laid over the stream's
+/// channels again with each room (`apply_channel_placements`), and one kept here could not be taken back.
+pub(crate) fn name_fixtures(
+    channels: &mut [HueAreaChannel],
+    lights: &HashMap<String, HueLightMetadata>,
+) {
+    for channel in channels {
+        let of_lamps = channel
+            .light_ids
+            .iter()
+            .filter_map(|id| lights.get(id)?.fixture);
+        channel.fixture = of_lamps.reduce(|first, next| match first {
+            HueFixture::Bulb => next,
+            _ => first,
+        });
+    }
+}
+
+/// The gamut and the kind of one CLIP v2 light item (`data[0]` of `/resource/light/{id}`).
 pub(super) fn parse_light_metadata(light_id: &str, item: &Value) -> HueLightMetadata {
     let gamut_type = item
         .get("color")
@@ -427,6 +452,10 @@ pub(super) fn parse_light_metadata(light_id: &str, item: &Value) -> HueLightMeta
     HueLightMetadata {
         light_id: light_id.to_string(),
         gamut_type,
+        fixture: item
+            .pointer("/metadata/archetype")
+            .and_then(Value::as_str)
+            .map(HueFixture::of_archetype),
     }
 }
 

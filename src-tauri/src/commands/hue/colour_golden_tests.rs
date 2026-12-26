@@ -53,6 +53,7 @@ fn channel() -> HueAreaChannel {
         position_x: 0.0,
         position_y: 0.0,
         position_z: None,
+        fixture: None,
     }
 }
 
@@ -71,6 +72,7 @@ fn wire(srgb: [u8; 3], gamut: Option<HueGamutType>) -> [u16; 3] {
             HueLightMetadata {
                 light_id: "bulb".to_string(),
                 gamut_type,
+                fixture: None,
             },
         );
     }

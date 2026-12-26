@@ -402,6 +402,7 @@ fn lamps() -> Vec<HueAreaChannel> {
             position_z: None,
             bridge_position: None,
             light_key: None,
+            fixture: None,
         },
     )
     .collect()

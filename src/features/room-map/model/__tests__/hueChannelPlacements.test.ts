@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type HueChannelPlacement, type HueZone, hueChannelsForArea } from "@/shared/contracts/roomMap";
+import { type HueChannelPlacement, type HueZone, hueChannelsForArea, resolveHueFixture } from "@/shared/contracts/roomMap";
 
 // The case file `hue_config.rs` runs its own copy of this arithmetic over.
 import fixture from "../../../../../src-tauri/src/commands/hue/fixtures/channel_placements.json";
@@ -11,6 +11,7 @@ interface Placement {
   positionX: number;
   positionY: number;
   positionZ?: number;
+  fixture?: string;
 }
 
 interface Fixture {
@@ -51,6 +52,7 @@ describe("where a light stands, against the cases the Rust side is held to", () 
       expect(channel.zOrigin ? resolveHueChannelWorldZ(channel, zones) : undefined).toEqual(
         want.positionZ === undefined ? undefined : expect.closeTo(want.positionZ, 6),
       );
+      expect(resolveHueFixture(channel)).toBe(want.fixture);
     }
 
     // On purpose not the same: the stream leaves such a light to the bridge, the room draws it in the middle.
