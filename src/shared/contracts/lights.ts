@@ -27,13 +27,22 @@ export const LIGHTS_COMMANDS = {
    *  and the first that does has it. What answers joins `found`. A brand that never answers has to be named, with
    *  what it cannot say (`settings`), and joins as it was typed. */
   FIND_LIGHT_AT: "find_light_at",
+  /** Every brand there is: whether this build adds lights of it, whether this computer can reach one, and what the
+   *  user has to do for it. Never changes while the app runs. */
+  GET_LIGHT_BRANDS: "get_light_brands",
+  /** Wait for somebody to press the button of a found light (`foundId`) or of one in the list (`id`), for a minute.
+   *  A found light then `needs` nothing more, until the search ends; one in the list takes its new key at once. The
+   *  pairing before this one stops, and so does this one when the search or the page ends. */
+  PAIR_LIGHT: "pair_light",
+  /** The pairing under way answers with `LIGHT_PAIR_STOPPED`. */
+  STOP_PAIRING: "stop_pairing",
   /** Make a found device a light of its own, switched on. The others keep their rows; what cannot run
    *  beside it is switched off. A light of another brand is asked how it is before it is saved, with nothing
    *  changed on it. Of `settings`, `zones` and `universe` count, and what was said with its address does too. */
   ADD_LIGHT: "add_light",
   /** Give a light another device: a new controller, port or address. It keeps its id, name, layout and
    *  hardware, and its USB brand when the new controller says nothing of itself. One without a device is
-   *  switched on by it. */
+   *  switched on by it. A light of another brand takes a device of that brand alone. */
   REPLACE_LIGHT: "replace_light",
   /** Everything the user sets on a light, except whether it is on: that is `apply_outputs`. */
   UPDATE_LIGHT: "update_light",
@@ -46,6 +55,9 @@ export const LIGHTS_COMMANDS = {
   /** Off the light and out of the list. The others keep their switch; what the room map drew of it stays. A light
    *  of another brand is put back to what it was, which is waited for up to 3 s. */
   FORGET_LIGHT: "forget_light",
+  /** The text a user can send us of a light of another brand: what they see, what the light is and says, and its last
+   *  steps. Nothing in it tells one home or device from another, and the app sends it nowhere. */
+  REPORT_LIGHT: "report_light",
 } as const;
 
 export const LIGHTS_EVENTS = {
@@ -96,6 +108,17 @@ export interface LightBrandInfo {
 
 /** The two framings of a USB strip. */
 export type UsbLightBrand = typeof LIGHT_BRAND.LUMASYNC | typeof LIGHT_BRAND.ADALIGHT;
+
+/** `get_light_brands`: one brand on this computer. */
+export interface LightBrandOffer {
+  brand: LightBrand;
+  /** This build adds lights of it: as in `offered` of the list. */
+  offered: boolean;
+  /** This system can reach one, whether this build offers it or not. */
+  reachable: boolean;
+  /** `button`: it gives its key to whoever presses it (`pair_light`). `address`: no search finds it. */
+  way: LightBrandInfo["way"];
+}
 
 /** What a light cannot say of itself, or says wrongly. Which of these a brand takes is in its `asks`. */
 export interface LightSettings {
@@ -222,7 +245,48 @@ export interface LightRow {
   afterOff: HueOffBehavior | null;
   /** What a LumaSync firmware said of itself at the last connect. */
   firmware: SerialFirmwareInfo | null;
+  /** `null` for a strip, a WLED device and Hue, which have pages of their own, and for a brand this build does not
+   *  drive. */
+  device: LightDevice | null;
 }
+
+export type LightSide = "left" | "top" | "right" | "bottom";
+
+export interface LightPlaceSide {
+  side: LightSide;
+  /** Its zones run the other way round the screen. */
+  turned?: boolean;
+}
+
+/** Who says how many zones it has: itself, a table of its models, or the user. */
+export const LIGHT_COUNT_FROM = {
+  DEVICE: "device",
+  TABLE: "table",
+  USER: "user",
+} as const;
+
+export type LightCountFrom = (typeof LIGHT_COUNT_FROM)[keyof typeof LIGHT_COUNT_FROM];
+
+/** What only a light of another brand has: what it says of itself, now or when it was last open, and what was set on
+ *  it. */
+export interface LightDevice {
+  model: string | null;
+  /** One lamp, a row of zones, or panels that know their places. */
+  shape: "point" | "chain" | "surface" | null;
+  /** Where it runs, unless the row's `layout` says it. With none it shows the whole picture. */
+  sides: LightPlaceSide[] | null;
+  settings: LightSettings;
+  /** The numbers of zones it can have, where it offers a choice. */
+  counts: number[];
+  countFrom: LightCountFrom | null;
+  /** It is lit, and this would make it better. */
+  hint: LightReason | null;
+  /** It says when a picture arrived. Of one that never does the page says "sent", and not "on". */
+  confirmed: boolean;
+}
+
+/** What stands between a found device and an add: its button (`pair_light`), or how many zones it has (`settings`). */
+export type LightNeeds = "pairing" | "zones";
 
 /** A device a light can be made of: a USB adapter LumaSync opens, what answered on the network or on this
  *  computer, or a USB device that is no serial port. */
@@ -239,6 +303,7 @@ export interface FoundLight {
   /** Which light of its device, for one that has several. Known once the device was added: it answers with
    *  `LIGHT_HAS_PARTS`, and its lights stand here in its place. */
   part: number | null;
+  needs: LightNeeds | null;
   /** How many LEDs it says it has, or the user said with its address. */
   deviceZones: number | null;
   /** The light this is already, switched on or not. */
@@ -277,8 +342,9 @@ type Clearable<T> = { [K in keyof T]?: T[K] | null };
 
 /**
  * What {@link LIGHTS_COMMANDS.UPDATE_LIGHT} changes. Absent leaves a field, `null` clears it.
- * `hardware` and `tape` are merged field by field, `layout` is replaced whole. A strip takes all but `afterOff`;
- * the Hue area takes that alone, and a brand this build does not drive the name alone.
+ * `hardware`, `tape` and `settings` are merged field by field, the rest is replaced whole. A strip takes the first
+ * five; the Hue area `afterOff` alone, and a brand this build does not drive the name alone. A light of another brand
+ * takes `name`, its places, `afterOff` where it has something to go back to, and what its brand's entry names.
  */
 export interface LightChange {
   /** Trimmed, and cut after 40 characters. */
@@ -289,6 +355,9 @@ export interface LightChange {
   hardware?: Clearable<LightHardware>;
   tape?: Clearable<StripTape>;
   afterOff?: HueOffBehavior | null;
+  /** Of `layout` and `sides` one is said, and clears the other. A lamp or panels take one side. */
+  sides?: LightPlaceSide[] | null;
+  settings?: Clearable<LightSettings>;
 }
 
 // One union per command, each exactly what its Rust constructor puts on `status.code`.
@@ -320,6 +389,8 @@ export const ADD_LIGHT_STATUS = {
   NEEDS_SETTING: "LIGHT_NEEDS_SETTING",
   /** Its lights are in `found` now, to be added one by one. */
   HAS_PARTS: "LIGHT_HAS_PARTS",
+  /** The system's keychain did not take its key, which is kept nowhere else. Nothing was saved. */
+  SECRET_NOT_SAVED: "LIGHT_SECRET_NOT_SAVED",
 } as const;
 
 export const REPLACE_LIGHT_STATUS = {
@@ -330,9 +401,31 @@ export const REPLACE_LIGHT_STATUS = {
   /** As for an add. The light keeps the device it had. */
   NOT_OPENED: "LIGHT_NOT_OPENED",
   NOT_FOUND: "LIGHT_NOT_FOUND",
-  /** The Hue area, whose bridge page pairs and forgets, or a light this build does not drive. */
+  /** The Hue area, whose bridge page pairs and forgets, a light this build does not drive, or a device of another
+   *  brand than the light's. */
   UNSUPPORTED: "LIGHT_UNSUPPORTED",
   NOT_SAVED: "LIGHT_NOT_SAVED",
+  /** These three as for an add. */
+  NEEDS_SETTING: "LIGHT_NEEDS_SETTING",
+  HAS_PARTS: "LIGHT_HAS_PARTS",
+  SECRET_NOT_SAVED: "LIGHT_SECRET_NOT_SAVED",
+} as const;
+
+export const PAIR_LIGHT_STATUS = {
+  PAIRED: "LIGHT_PAIRED",
+  /** The minute is over. `details`: `pressButton` or `allowLocalControl`, which is what the light waited for. */
+  BUTTON_NOT_SEEN: "LIGHT_BUTTON_NOT_SEEN",
+  /** It gives no key, whoever asks. */
+  REFUSED: "LIGHT_PAIR_REFUSED",
+  STOPPED: "LIGHT_PAIR_STOPPED",
+  NO_ANSWER: "LIGHT_NO_ANSWER",
+  /** No longer among the search's answers. */
+  GONE: "LIGHT_GONE",
+  NOT_FOUND: "LIGHT_NOT_FOUND",
+  /** Such a light has no key. The Hue Bridge is paired on its own page. */
+  UNSUPPORTED: "LIGHT_UNSUPPORTED",
+  /** The keychain or the settings did not take it, and the light keeps the key it had. */
+  SECRET_NOT_SAVED: "LIGHT_SECRET_NOT_SAVED",
 } as const;
 
 export const UPDATE_LIGHT_STATUS = {
@@ -373,6 +466,23 @@ export const FORGET_LIGHT_STATUS = {
   PARTIAL: "LIGHT_FORGET_PARTIAL",
 } as const;
 
+export const REPORT_LIGHT_STATUS = {
+  REPORTED: "LIGHT_REPORTED",
+  /** No light of another brand has this id. */
+  NOT_FOUND: "LIGHT_NOT_FOUND",
+} as const;
+
+/** What the user sees of a light that does not do what it should. */
+export const LIGHT_SEEN = {
+  DARK: "dark",
+  COLOURS: "colours",
+  LATE: "late",
+  STOPS: "stops",
+  OTHER: "other",
+} as const;
+
+export type LightSeen = (typeof LIGHT_SEEN)[keyof typeof LIGHT_SEEN];
+
 type Code<T> = T[keyof T];
 export type FindLightStatusCode = Code<typeof FIND_LIGHT_STATUS>;
 export type AddLightStatusCode = Code<typeof ADD_LIGHT_STATUS>;
@@ -381,6 +491,8 @@ export type UpdateLightStatusCode = Code<typeof UPDATE_LIGHT_STATUS>;
 export type BlinkLightStatusCode = Code<typeof BLINK_LIGHT_STATUS>;
 export type RetryLightStatusCode = Code<typeof RETRY_LIGHT_STATUS>;
 export type ForgetLightStatusCode = Code<typeof FORGET_LIGHT_STATUS>;
+export type PairLightStatusCode = Code<typeof PAIR_LIGHT_STATUS>;
+export type ReportLightStatusCode = Code<typeof REPORT_LIGHT_STATUS>;
 
 /** None of the commands rejects. */
 export interface LightCommandResult<TCode extends string> {
@@ -394,6 +506,14 @@ export interface FindLightResult {
   status: CommandStatusOf<FindLightStatusCode>;
   /** What to hand to `add_light` or `replace_light`; `null` unless one was found. */
   foundId: string | null;
+  snapshot: LightsSnapshot;
+}
+
+/** `report_light`. */
+export interface LightReportResult {
+  status: CommandStatusOf<ReportLightStatusCode>;
+  /** English, some thousand characters at most, for the user to read and to copy. */
+  text: string | null;
   snapshot: LightsSnapshot;
 }
 

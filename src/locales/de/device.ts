@@ -109,6 +109,7 @@ const device: AddedCatalogue<typeof enDevice> = {
       notSaved: "Die Änderung wurde nicht gespeichert. Es wurde nichts geändert.",
       needsSetting: "LumaSync braucht dazu erst noch eine Angabe. Es wurde nichts geändert.",
       hasParts: "Es hat mehrere Lichter. Bitte einzeln aus der Liste hinzufügen.",
+      keyNotSaved: "Der Schlüssel ließ sich nicht speichern. Schlüsselbund entsperren und erneut versuchen.",
       failed: "Hinzufügen fehlgeschlagen. Erneut versuchen.",
     },
     ledCountValue: "{{count}} · laut Gerät",

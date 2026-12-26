@@ -21,7 +21,7 @@ import type {
 } from "../src/shared/contracts/device";
 import type { CaptureDisplayState } from "../src/shared/contracts/display";
 import type { HueAreaPlaceFrom, HueAreaPoint, HueAreaUndoOf } from "../src/shared/contracts/hueAreas";
-import type { LightRow, LightSearchState } from "../src/shared/contracts/lights";
+import type { LightBrand, LightReason, LightRow, LightSearchState } from "../src/shared/contracts/lights";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
@@ -118,6 +118,41 @@ export interface MockDisplay {
 /** How a light is, for a state the rest of the world cannot produce. */
 export type MockLightStanding = Pick<LightRow, "state" | "reason" | "detail">;
 
+/** A light of another brand that is there to be found, as its driver would tell of it. */
+export interface MockBrandDevice {
+  /** The one it stands under in what is found. */
+  id: string;
+  brand: LightBrand;
+  name: string | null;
+  model: string | null;
+  /** Empty for one that has none. */
+  address: string;
+  shape: "point" | "chain" | "surface";
+  /** `null`: it cannot say, and the user has to. */
+  zones: number | null;
+  /** The numbers it can be told to have. */
+  counts?: number[];
+  hasState?: boolean;
+  /** Its lights, where it has several. */
+  parts?: string[];
+  /** What a press on its button comes to. It is waited for some seconds. */
+  button?: "pressed" | "never" | "refused";
+  /** Why it cannot be opened. */
+  trouble?: LightReason;
+}
+
+/** The other brands of the world. */
+export interface MockBrands {
+  offered: LightBrand[];
+  devices: MockBrandDevice[];
+  /** Found ones whose button was pressed, until the search ends. */
+  paired: string[];
+  /** Found ones whose parts are listed, until the search ends. */
+  opened: string[];
+  /** Added ones, by the id of the light: what its driver says of it. */
+  lights: Record<string, { device: string; part: number | null }>;
+}
+
 export interface MockWorld {
   scenario: ScenarioId;
   /** Bumped on every scenario change. A response that lands under a different
@@ -199,6 +234,8 @@ export interface MockWorld {
   lighting: { mode: LightingModeConfig };
   /** Light id → what the list says of it, whatever the world would make of it. */
   lightsSay?: Record<string, MockLightStanding>;
+  /** Absent, this build offers no other brand, as the shipped one. */
+  brands?: MockBrands;
   /** The search on the add page. Absent, none runs. */
   lightSearch?: LightSearchState;
   /** Hosts a typed address found, listed until the search ends. */

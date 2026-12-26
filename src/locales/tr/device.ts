@@ -108,6 +108,7 @@ const device: Catalogue<typeof enDevice> = {
       notSaved: "Değişiklik kaydedilemedi. Hiçbir şey değişmedi.",
       needsSetting: "Önce onunla ilgili bir bilgi daha gerekiyor. Hiçbir şey değişmedi.",
       hasParts: "Birden çok ışığı var. Onları listeden tek tek ekle.",
+      keyNotSaved: "Anahtarı kaydedilemedi. Anahtarlığın kilidini açıp tekrar dene.",
       failed: "Eklenemedi. Tekrar dene.",
     },
     ledCountValue: "{{count}} · cihazdan",

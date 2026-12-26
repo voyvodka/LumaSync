@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-light-brands"
+description = "Enables the get_light_brands command without any pre-configured scope."
+commands.allow = ["get_light_brands"]
+
+[[permission]]
+identifier = "deny-get-light-brands"
+description = "Denies the get_light_brands command without any pre-configured scope."
+commands.deny = ["get_light_brands"]

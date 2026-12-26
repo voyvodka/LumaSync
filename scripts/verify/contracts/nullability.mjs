@@ -30,6 +30,8 @@ const NULLABILITY_NAME_ALIASES = {
   Content: "PictureContent",
   OverlayPreviewCountsPayload: "OverlayPreviewCounts",
   OverlayPreviewSequenceItemPayload: "OverlayPreviewSequenceItem",
+  // `lights/wire.rs` has a `LightSettings` of its own, for what a window says before an add.
+  SavedLightSettings: "LightSettings",
 };
 
 /**
@@ -218,7 +220,8 @@ const checkedPairs = nullabilityPairs.filter(
 // 122 → 119: `PreviewSessionResult`, `PreviewBar`, `LedPreviewBarPlace`, `PreviewLights`, `TwinLayout`, `TwinLamp` and
 // `TwinSubscribeResult` left; `OnScreenLamp`, `OnScreenResult` came.
 // 119 → 120: `Stretch`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 120;
+// 120 → 125: `LightPlaceSide`, `SavedLightSettings`, `LightDevice`, `LightBrandOffer`, `LightReportResult`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 125;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

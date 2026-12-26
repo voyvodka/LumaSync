@@ -109,6 +109,7 @@ const device: AddedCatalogue<typeof enDevice> = {
       notSaved: "La modification n’a pas été enregistrée. Rien n’a changé.",
       needsSetting: "LumaSync a d’abord besoin d’une précision de plus. Rien n’a changé.",
       hasParts: "L’appareil a plusieurs lumières. Ajoutez-les une par une depuis la liste.",
+      keyNotSaved: "La clé n’a pas pu être enregistrée. Déverrouillez le trousseau et réessayez.",
       failed: "L’ajout a échoué. Réessayez.",
     },
     ledCountValue: "{{count}} · selon l’appareil",

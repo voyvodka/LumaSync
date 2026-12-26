@@ -24,5 +24,5 @@ export type Handler = (args?: Record<string, unknown>) => unknown;
  * through it.
  */
 export type TypedHandlers = {
-  [K in CommandName]?: (...args: CommandArgsTuple<K>) => CommandResult<K>;
+  [K in CommandName]?: (...args: CommandArgsTuple<K>) => CommandResult<K> | Promise<CommandResult<K>>;
 };
