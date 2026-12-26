@@ -3,7 +3,7 @@
 
 use super::super::runtime::later;
 use super::*;
-use crate::commands::preview::{choice_answered, choice_pressed, PreviewSessionState};
+use crate::commands::on_screen::{choice_answered, choice_pressed, OnScreenState};
 
 /// Which way the user went: away (locked, asleep, display off) or back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,28 +25,6 @@ impl AwayTurn {
         app: &AppHandle<R>,
     ) -> Result<ApplyOutputsResult, String> {
         run_ticketed(app, self.ticket, self.kind).await
-    }
-}
-
-#[cfg(test)]
-impl OutputsState {
-    /// The last thing a return writes. While this is held it has its ticket and gets no further.
-    pub(crate) fn hold_the_return_for_tests(&self) -> impl Drop + '_ {
-        locked(&self.returned_until)
-    }
-
-    pub(crate) fn is_away_for_tests(&self) -> bool {
-        locked(&self.away).is_some()
-    }
-
-    /// Whoever takes what was put out gets no further while this is held.
-    pub(crate) fn hold_what_was_put_out_for_tests(&self) -> impl Drop + '_ {
-        locked(&self.away)
-    }
-
-    /// Somebody is writing down what should run, and nobody else gets in between.
-    pub(crate) fn intent_is_held_for_tests(&self) -> bool {
-        self.intent.try_lock().is_err()
     }
 }
 
@@ -322,10 +300,10 @@ pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKin
     });
 }
 
-/// A picture of the preview has the lights, is on its way to them, or is not off them yet.
+/// A picture on the screen has the lights, is on its way to them, or is not off them yet.
 pub(super) fn picture_takes_lights<R: Runtime>(app: &AppHandle<R>) -> bool {
     let on_screen = app
-        .try_state::<PreviewSessionState>()
+        .try_state::<OnScreenState>()
         .is_some_and(|preview| preview.has_scene());
     on_screen || app.state::<LightingRuntimeState>().scene_active()
 }
@@ -376,6 +354,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
         }
     }
     let mut mode = play.mode;
+    mode.solid = mode.solid.map(SolidColorPayload::said_in_full);
     let scene = Some(ScenePlay::at(play.level));
     if goes_on_in(app, mode.kind).await? {
         if let (Some(ambilight), Some(smoothing)) = (mode.ambilight.as_mut(), play.smoothing) {

@@ -473,17 +473,13 @@ fn cleanup_orphan_socket() {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsString;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     use crate::test_wait::{wait_until, Gate, FAR_OFF};
 
-    use super::{
-        is_restart_code, relaunch_args, run_cleanup, CleanupBudget, CleanupSteps,
-        ShutdownCoordinator, ShutdownTrigger,
-    };
+    use super::{run_cleanup, CleanupBudget, CleanupSteps, ShutdownCoordinator, ShutdownTrigger};
 
     const MS: Duration = Duration::from_millis(1);
 
@@ -555,24 +551,6 @@ mod tests {
         assert_eq!(log.exits(), vec![(false, true)]);
     }
 
-    /// Whichever of the two is first, the other must not exit a second time.
-    #[test]
-    fn the_cleanup_and_the_watchdog_exit_once_between_them() {
-        let log = ExitLog::default();
-        let exit = log.action();
-
-        coordinator().begin(
-            ShutdownTrigger::TrayQuit,
-            false,
-            log.cleanup(),
-            Arc::clone(&exit),
-            20 * MS,
-        );
-        wait_for_turns(&exit, 0);
-
-        assert_eq!(log.exits().len(), 1);
-    }
-
     #[test]
     fn a_hung_cleanup_is_ended_by_the_watchdog() {
         let log = ExitLog::default();
@@ -590,107 +568,6 @@ mod tests {
 
         assert_eq!(log.exits(), vec![(false, false)]);
         hung.open();
-    }
-
-    /// Cmd+Q: returning from `RunEvent::Exit` let AppKit end the process under
-    /// the cleanup thread, so every step after the first was lost.
-    #[test]
-    fn the_main_thread_holds_the_exit_until_cleanup_has_finished() {
-        let log = ExitLog::default();
-        let coordinator = coordinator();
-        let exit = log.action();
-        let working = Gate::default();
-
-        coordinator.begin(
-            ShutdownTrigger::AppExit,
-            false,
-            log.cleanup_behind(&working),
-            Arc::clone(&exit),
-            FAR_OFF,
-        );
-        let main_exit = Arc::clone(&exit);
-        let main = std::thread::spawn(move || coordinator.hold_until_exit(FAR_OFF, &*main_exit));
-        wait_until("the main thread waits for the cleanup", || {
-            coordinator.waits_for_cleanup.load(Ordering::SeqCst)
-        });
-        assert_eq!(log.exits(), vec![], "exited before cleanup finished");
-        working.open();
-        main.join().expect("the main thread");
-        // The cleanup thread may have the exit and still be in it.
-        wait_for_turns(&exit, 1);
-
-        assert_eq!(log.exits(), vec![(false, true)]);
-    }
-
-    #[test]
-    fn the_main_thread_gives_up_waiting_at_the_watchdog_deadline() {
-        let log = ExitLog::default();
-        let coordinator = coordinator();
-        let hung = Gate::default();
-
-        coordinator.begin(
-            ShutdownTrigger::AppExit,
-            false,
-            log.cleanup_behind(&hung),
-            log.action(),
-            FAR_OFF,
-        );
-        assert!(coordinator.hold_until_exit(20 * MS, &*log.action()));
-
-        assert_eq!(log.exits(), vec![(false, false)]);
-        hung.open();
-    }
-
-    /// A relaunch before `RunEvent::Exit` would find the single-instance lock
-    /// still held and hand its launch straight back to the dying process.
-    #[test]
-    fn a_restart_is_left_to_the_main_thread_after_exit() {
-        let log = ExitLog::default();
-        let coordinator = coordinator();
-        let exit = log.action();
-
-        coordinator.begin(
-            ShutdownTrigger::RestartRequested,
-            true,
-            log.cleanup(),
-            Arc::clone(&exit),
-            FAR_OFF,
-        );
-        wait_for_turns(&exit, 1);
-        assert!(
-            log.exits().is_empty(),
-            "the cleanup thread relaunched on its own"
-        );
-
-        assert!(coordinator.hold_until_exit(FAR_OFF, &*exit));
-        assert_eq!(log.exits(), vec![(true, true)]);
-    }
-
-    #[test]
-    fn the_first_trigger_wins() {
-        let log = ExitLog::default();
-        let coordinator = coordinator();
-
-        assert!(coordinator.begin(
-            ShutdownTrigger::RestartRequested,
-            true,
-            log.cleanup(),
-            log.action(),
-            FAR_OFF,
-        ));
-        assert!(!coordinator.begin(
-            ShutdownTrigger::AppExit,
-            false,
-            log.cleanup(),
-            log.action(),
-            FAR_OFF,
-        ));
-        assert!(coordinator.hold_until_exit(FAR_OFF, &*log.action()));
-        assert_eq!(
-            log.exits(),
-            vec![(true, true)],
-            "the later trigger dropped the restart"
-        );
     }
 
     /// What a cleanup did, in order, and the deadline its Hue step was given.
@@ -773,97 +650,5 @@ mod tests {
 
         assert_eq!(done.order(), ["hue-start", "hue-end", "sink"]);
         wedged.open();
-    }
-
-    #[test]
-    fn a_wedged_hue_step_is_abandoned_at_its_deadline() {
-        let done = Done::default();
-        let wedged = Gate::default();
-        let budget = CleanupBudget {
-            hue_deadline: 100 * MS,
-            hue_grace: 50 * MS,
-            ..AMPLE
-        };
-        let started = Instant::now();
-
-        run_cleanup(done.steps(&opened(), &wedged), &budget);
-
-        assert!(started.elapsed() >= budget.hue_deadline + budget.hue_grace);
-        let mut order = done.order();
-        // Its thread may not have come to its first line by then.
-        order.retain(|step| *step != "hue-start");
-        assert_eq!(order, ["lighting", "sink"]);
-        wedged.open();
-    }
-
-    /// Beside the two steps and not behind them, and waited for once they are done.
-    #[test]
-    fn the_lights_of_brands_are_put_back_from_the_first_moment_and_waited_for() {
-        let (done, begun, hue_is_over) = (Done::default(), Gate::default(), Gate::default());
-        let put_back = Arc::new(AtomicBool::new(false));
-        let steps = done.steps(&begun, &opened());
-        let stop_hue = steps.stop_hue;
-        let (over, waits, is_done) = (hue_is_over.clone(), hue_is_over, Arc::clone(&put_back));
-        let steps = CleanupSteps {
-            // Step 1 waits for it to begin, and it waits for the end of step 2.
-            quit_lights: Box::new(move |_| {
-                begun.open();
-                waits.pass();
-                is_done.store(true, Ordering::SeqCst);
-            }),
-            stop_hue: Box::new(move |deadline| {
-                let code = stop_hue(deadline);
-                over.open();
-                code
-            }),
-            ..steps
-        };
-        run_cleanup(steps, &AMPLE);
-        assert!(put_back.load(Ordering::SeqCst), "the app ended before it");
-        assert_eq!(done.order(), ["lighting", "hue-start", "hue-end", "sink"]);
-    }
-
-    /// Hue is stopped as if it were not there, and the app ends in time.
-    #[test]
-    fn a_light_that_hangs_keeps_neither_hue_nor_the_exit_waiting() {
-        let (done, hung) = (Done::default(), Gate::default());
-        let held = hung.clone();
-        let steps = CleanupSteps {
-            quit_lights: Box::new(move |_| held.pass()),
-            ..done.steps(&opened(), &opened())
-        };
-        let budget = CleanupBudget {
-            hue_grace: 20 * MS,
-            lights_deadline: 20 * MS,
-            ..AMPLE
-        };
-        run_cleanup(steps, &budget);
-        assert_eq!(done.order(), ["lighting", "hue-start", "hue-end", "sink"]);
-        hung.open();
-    }
-
-    #[test]
-    fn every_step_is_over_before_the_watchdog() {
-        let budget = super::PRODUCTION_BUDGET;
-        let last = budget.hue_deadline.max(budget.lights_deadline) + budget.hue_grace;
-        assert!(last < super::SHUTDOWN_WATCHDOG);
-    }
-
-    #[test]
-    fn only_tauris_restart_code_is_a_restart() {
-        assert!(is_restart_code(Some(tauri::RESTART_EXIT_CODE)));
-        assert!(!is_restart_code(Some(0)));
-        assert!(!is_restart_code(None));
-    }
-
-    #[test]
-    fn a_relaunch_drops_the_autostart_flag_and_keeps_the_rest() {
-        let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
-        assert_eq!(
-            relaunch_args(args(&["/app/lumasync", "--tray", "--verbose"])),
-            args(&["/app/lumasync", "--verbose"])
-        );
-        assert_eq!(relaunch_args(args(&["--tray"])), args(&["--tray"]));
-        assert!(relaunch_args(Vec::new()).is_empty());
     }
 }

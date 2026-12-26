@@ -7,8 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { LED_COLOR_ORDER, type LedColorOrder } from "@/shared/contracts/device";
 import type { LightId } from "@/shared/contracts/lights";
-import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/preview";
-import { startLedTestPattern, stopLedTestPattern } from "@/features/preview/previewApi";
+import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/ledTest";
+import { startLedTestPattern, stopLedTestPattern } from "@/features/calibration/ledTestApi";
 import { parseCommandError } from "@/shared/contracts/status";
 
 export type ProbeSlot = 0 | 1 | 2;
@@ -18,7 +18,7 @@ export type ProbeAnswer = ProbeColor | "other";
 export type IdentifyFailure =
   /** The user saw something other than pure red, green or blue, or nothing. */
   | "other"
-  /** The probe rendered to the preview only — no strip received it. */
+  /** No strip received the probe. */
   | "notSending"
   | "noCalibration"
   /** Rust ended the probe while it asked: a lock, an unplug, a mode or a test picture chosen elsewhere. */

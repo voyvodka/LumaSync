@@ -57,7 +57,7 @@ import { needsAccents } from "../model/accentNeed";
 import { needsLooks } from "../model/lampLooks";
 import { CARRIED_KINDS, draggedFrom, pressStartsCarry } from "../model/carryIntent";
 import { lightPickHalf, type Pickable, type PickKind, pickObject, rayBoxDistance } from "../model/picking";
-import { classifyFurniture, type FurnitureModel } from "../model/furnitureModel";
+import { baseOf, classifyFurniture, type FurnitureModel, isStood } from "../model/furnitureModel";
 import { hueChannelScenePoint, roomToScene, tvMountHeight, zoneSceneBox } from "../model/roomSpace";
 import { planMorph } from "../model/templateMorph";
 import { GRIP_CURSOR, gripAt, insideRect, moveZoneRect, type PlanPoint, sameRect, sceneToPlan, zoneAtFloor, zoneGrips } from "../model/zoneGesture";
@@ -78,6 +78,7 @@ import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
 import { compileScene } from "./scene/compile";
 import { EDIT_KIT } from "./scene/editKit";
 import { finishMaterial } from "./scene/finishes";
+import type { FloorLaying } from "./scene/floorLaying";
 import type { FloorPlans } from "./scene/floorPlans";
 import { furnitureParts } from "./scene/furniture";
 import { firstSurfaceHit } from "./scene/surfaceHit";
@@ -220,10 +221,12 @@ interface RoomView extends RoomDropTarget {
   /** Called once the room that answers a landing has been handed over: one that changed nothing puts
    *  the piece or zone back. */
   landed(): void;
-  /** Pixels at the foot and the head something floats over; the room is fitted between them. */
-  /** `fitsNext`: a `show` that comes or goes with a template follows and fits the room by them: fitted here as well, the
-   *  room that stands was framed for the cards of a template it never became. */
+  /** Pixels at the foot, the head and the sides something floats over; the room is fitted between them. `fitsNext`: a
+   *  `show` that comes or goes with a template follows and fits the room by them: fitted here as well, the room that
+   *  stands was framed for the cards of a template it never became. */
   setInsets(bottom: number, top: number, left?: number, right?: number, fitsNext?: boolean): void;
+  /** Rings this one as well, as one of a group is: what the pointer is on in a list beside the room. */
+  hint(objectId: string | null): void;
   /** The camera's own controls, beside the drag and the wheel. */
   camera(command: CameraCommand): void;
   setMood(mood: RoomMood): void;
@@ -241,6 +244,8 @@ interface RoomView extends RoomDropTarget {
   adopt(host: HTMLElement): void;
   close(): void;
 }
+
+export type Project = (at: { x: number; y: number; z: number }) => { x: number; y: number };
 
 /** A press on the view's corner controls, or an arrow key that turns the room; `seq` makes the same press twice two commands. */
 export interface CameraCommand {
@@ -329,6 +334,10 @@ const DAMPING = 0.05;
 /** A frame after a rest is not a long one. */
 const MAX_DAMPED_MS = 200;
 const TURN = Math.PI / 12;
+/** How far beside straight ahead a faced strip is seen from at most, how high from, and what is left round it. */
+const FACED_ASIDE = 0.45;
+const FACED_POLAR = 1.05;
+const FACED_ROOM_M = 0.6;
 /** A zone's grip is a 10 px mark taken anywhere within a 32 px target. */
 const GRIP_HIT_PX = 16;
 
@@ -367,8 +376,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
   const edit = () => (made ??= handlers.tools()?.(EDIT_KIT) ?? null);
   let bottomInset = 0;
   let topInset = 0;
+  /** Where the left one is going, and how far it is. */
   let leftInset = 0;
+  let leftNow = 0;
+  let stopLeft = () => {};
   let rightInset = 0;
+  let hinted: string | null = null;
   const listening = new AbortController();
   const closeHooks: (() => void)[] = [];
 
@@ -527,6 +540,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         else at(LIVE_DONE_MS, () => judge(!isDone()));
       });
     };
+    const render = ({ scene }: RoomScene) => (bloom && !calm ? bloom.render(scene, camera) : renderer.render(scene, camera));
     const draw = (now: number) => {
       frame = 0;
       if (!room || lost || compiling > 0) return;
@@ -537,6 +551,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       // Damping moves the camera a little on every update; keep drawing only while it does.
       const moving = orbit.update();
       cut(room, performance.now());
+      const laying = floorLaying?.step(now);
       pixelsPerMetre = host.clientHeight / ((camera.top - camera.bottom) / camera.zoom);
       room.setPixelsPerMetre(pixelsPerMetre);
       room.faceCamera(camera.quaternion, camera);
@@ -545,11 +560,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         carry.guides.setPixelsPerMetre(pixelsPerMetre);
         carry.guides.orient(camera.quaternion);
       }
-      if (bloom && !calm) bloom.render(room.scene, camera);
-      else renderer.render(room.scene, camera);
+      render(room);
       shapes?.drawOver(renderer, !(above && calm));
       disposeReplaced();
       handlers.spot()?.(spotOf(selected));
+      handlers.project()?.(project);
       const arrived = above && calm && !turning;
       if (arrived) sessionAbove = { target: orbit.target.clone(), share: camera.zoom / wholeRoom, room: shownRoom };
       handlers.frame()?.(arrived ? frameNow() : null);
@@ -558,10 +573,15 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         host.setAttribute("data-ready", "");
         handlers.drawn();
       }
-      if (moving || room.settling()) request();
+      if (moving || room.settling() || laying) request();
       if (watch) timeFrame(now);
       if (isLive) timeLive(began);
       isLive = false;
+    };
+    const projected = new Vector3();
+    const project: Project = ({ x, y, z }) => {
+      projected.set(x, y, z).project(camera);
+      return { x: ((projected.x + 1) / 2) * host.clientWidth, y: ((1 - projected.y) / 2) * host.clientHeight };
     };
     /** Where a light, a picture or a screen stands on screen; null for anything else, and for one in the hand. */
     const spotOf = (objectId: string | null) => {
@@ -644,7 +664,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     /** A template stands in the room's place. */
     let previewing = false;
     /** The room it does so for, and where that was looked at from. */
-    let before: { of: RoomMapConfig; above: boolean; pose: Pose } | null = null;
+    let ownView: { of: RoomMapConfig; above: boolean; pose: Pose } | null = null;
     const moodNow = { colour: new Color(LAMP_COLOURS[0]), level: 1, ambient: 1, strip: 1, daylight: DUSK_AT };
     let stopMood = () => {};
     let moodTarget: RoomMood | null = null;
@@ -773,14 +793,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     const remember = (of: RoomMapConfig) => {
       const at = seen();
       const pose = above ? { ...at, zoom: at.zoom / wholeRoom } : at;
-      before = { of, above, pose };
+      ownView = { of, above, pose };
       views.set((above ? "above:" : "") + shownRoom, pose);
     };
     /** Where the room is looked at from as a template comes or goes with `config`; null where that is not its doing. */
     const previewPose = (current: RoomScene, config: RoomMapConfig, same: boolean): Pose | null => {
       if (previewing) return whole(current);
-      const was = before;
-      before = null;
+      const was = ownView;
+      ownView = null;
       // The template picked is the room now: it is seen as it was tried.
       if (!was || was.above !== above || (config !== was.of && (same || !sameRoom(config, was.of)))) return null;
       return above ? { ...was.pose, zoom: was.pose.zoom * wholeRoom } : was.pose;
@@ -834,7 +854,19 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       // On the light itself: stopping short of it, toward the room's middle, centred the view on neither.
       const target = new Vector3(item.centre.x, item.centre.y, item.centre.z);
       const position = camera.position.clone().add(target.clone().sub(orbit.target));
-      const zoom = Math.min(Math.max(home.zoom * DOLLY_ZOOM, camera.zoom), orbit.maxZoom);
+      let zoom = Math.min(Math.max(home.zoom * DOLLY_ZOOM, camera.zoom), orbit.maxZoom);
+      const faces = handlers.faces(item.id);
+      if (faces !== null) {
+        // Round to before it, a little to the side it was seen from, and no closer than all of it fits.
+        const seen = new Spherical().setFromVector3(position.clone().sub(target));
+        const aside = Math.atan2(Math.sin(seen.theta - faces), Math.cos(seen.theta - faces));
+        seen.theta = faces + clamp(aside, -FACED_ASIDE, FACED_ASIDE);
+        seen.phi = Math.max(seen.phi, FACED_POLAR);
+        position.setFromSpherical(seen).add(target);
+        const [wide, high] = [host.clientWidth - leftInset, host.clientHeight - bottomInset - topInset];
+        const fits = Math.min(wide / (2 * Math.hypot(item.half[0], item.half[2]) + FACED_ROOM_M), high / (2 * item.half[1] + FACED_ROOM_M));
+        if (host.clientHeight > 0) zoom = clamp((fits * (camera.top - camera.bottom)) / host.clientHeight, orbit.minZoom, zoom);
+      }
       moveCamera({ zoom, target, position }, DOLLY_MS, easeOutExpo);
     };
 
@@ -1491,8 +1523,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const { widthMeters: w, depthMeters: d } = cfg.dimensions;
       const over = item && { ...item, x: c.ghost.position.x + (w - item.width) / 2, y: c.ghost.position.z + (d - item.height) / 2 };
       const model = over && classifyFurniture({ ...cfg, furniture: cfg.furniture.map((f) => (f === item ? over : f)) }).get(id);
-      if (!model || !("base" in model)) return;
-      c.seat = model.base + c.halfY - c.fromY;
+      if (!model || !isStood(model)) return;
+      c.seat = baseOf(model) + c.halfY - c.fromY;
       standAt(c);
     };
     const standAt = (c: NonNullable<typeof carry>) => {
@@ -1707,16 +1739,21 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (width === 0 || height === 0 || !room) return;
       renderer.setSize(width, height);
       bloom?.setSize(width, height);
+      frameRoom(width, height);
+    };
+    const frameRoom = (width: number, height: number) => {
+      if (!room || width === 0 || height === 0) return;
       const aspect = width / height;
       // The room fits the part the dock and the face switch leave free and is centred in it: the
       // frustum grows by both insets and the view slides by half their difference.
       const bottom = Math.min(bottomInset, height * (previewing ? 0.7 : 0.4));
       const top = Math.min(topInset, height * 0.2);
       const inset = bottom + top;
-      const wide = width - leftInset - rightInset;
+      const left = Math.min(leftNow, width * (previewing ? 1 : 0.6));
+      const wide = width - left - rightInset;
       // Framed on the room as seen from the opening corner, not on its whole bounding sphere: the
       // sphere left more than half the width empty; turning far from that corner may crop a corner.
-      // Beside a drawer it is the width that is short, and from its corner a room is wider than it is tall.
+      // Beside a panel or a drawer it is the width that is short, and from its corner a room is wider than it is tall.
       const extent = room.radius * height * Math.max(0.92 / (height - inset), wide < width ? 1.05 / wide : 0);
       camera.left = -extent * aspect;
       camera.right = extent * aspect;
@@ -1729,7 +1766,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         if (above && !turning) camera.zoom = share * wholeRoom;
         holdOrbit();
       }
-      if (inset > 0 || wide < width) camera.setViewOffset(width, height, (rightInset - leftInset) / 2, (bottom - top) / 2, width, height);
+      if (inset > 0 || wide < width) camera.setViewOffset(width, height, (rightInset - left) / 2, (bottom - top) / 2, width, height);
       else camera.clearViewOffset();
       camera.updateProjectionMatrix();
       request();
@@ -1751,7 +1788,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       return kind === "furniture" || kind === "tv" ? null : selected;
     };
     const markGroup = () => {
-      const others = [...(group?.keys() ?? [])].filter((id) => id !== selected);
+      const others = [...(group?.keys() ?? []), ...(hinted && !group?.has(hinted) ? [hinted] : [])].filter((id) => id !== selected);
       const changed = room?.selectGroup(others) ?? false;
       for (const id of others) room?.shiftMark(slid.of(id)?.dx ?? 0, slid.of(id)?.dz ?? 0, id, slid.of(id));
       return changed;
@@ -1806,6 +1843,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     };
     closeHooks.push(endMorph);
     let floorPlans: FloorPlans | null = null;
+    let floorLaying: FloorLaying | null = null;
+    /** Just taken out of the park: what changed meanwhile was seen to change in the other look. */
+    let missed = false;
     closeHooks.push(() => floorPlans?.dispose());
     let plansNow: { plans: readonly FloorPlan[]; faded: boolean } = { plans: [], faded: false };
     /** They lie there from above alone, where the calm room is drawn. */
@@ -1857,7 +1897,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (closed) return;
       const wasPreviewing = previewing;
       previewing = preview;
-      if (preview && !before && room && shownConfig) remember(shownConfig);
+      if (preview && !ownView && room && shownConfig) remember(shownConfig);
       /** For a room that stands already, which is not built and framed anew. */
       const reframe = () => {
         if (preview === wasPreviewing || !room || turning) return;
@@ -1873,6 +1913,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         if (builtConfig === shownConfig) builtConfig = config;
         if (making) making.config = config;
         shownConfig = config;
+        if (builtConfig === config) missed = false;
         if (drawnConfig === config) reframe();
         request();
         return;
@@ -1884,6 +1925,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       // Back before the other room was there: the one that stands is it.
       if (room && builtConfig && builtBy && sameDrawn(by, builtBy) && sameRoom(config, builtConfig) && !slid.any() && redrawn === null && !rehung) {
         morphNext = false;
+        missed = false;
         builtConfig = config;
         drawnConfig = config;
         reframe();
@@ -2012,7 +2054,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       paintMood();
       live.again();
       // The zoom from above is a share of one the fit has still to find.
-      if (!first && (previewing || before)) fit();
+      if (!first && (previewing || ownView)) fit();
       const tried = first ? null : previewPose(room, config, false);
       if (first) {
         const kept = sessionCamera;
@@ -2060,7 +2102,18 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         morph = startMorph(plan, (objectId) => current.lift(objectId, false), leaving);
       }
       stopPaint();
-      const paint = before && !plan && ready && !prefersReducedMotion() ? room.repaintFrom(before) : null;
+      const eases = before && was && !plan && ready && !missed && !prefersReducedMotion();
+      missed = false;
+      const drawOld = () => {
+        // The floor plans went over into the new room, and are in the old one's picture too.
+        floorPlans?.lay(before!.scene, was!.dimensions);
+        render(before!);
+        floorPlans?.lay(next.scene, config.dimensions);
+      };
+      if (eases && sameSize) morph = edit()?.settleNewModel({ was, config, before, after: room, camera, canvas, drawOld }) ?? null;
+      if (eases && sameSize) (floorLaying ??= edit()?.createFloorLaying() ?? null)?.take(before.scene, room.scene, was, config, camera);
+      else floorLaying?.end();
+      const paint = eases ? room.repaintFrom(before) : null;
       if (paint) {
         stopPaint = play(PAINT_MS, (t) => {
           paint(easeOut(t));
@@ -2071,10 +2124,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       builtAt = performance.now();
       // Before it can draw: opened over a slower view it already takes the pointer, at the size and camera shown.
       fit();
-      const drawable = readyToDraw(room, plan !== null);
+      const drawable = readyToDraw(room);
       if (first) opening = drawable;
     };
-    const readyToDraw = async (current: RoomScene, morphs: boolean) => {
+    const readyToDraw = async (current: RoomScene) => {
       compiling++;
       try {
         await (bloom && !calm ? bloom.compile(current.scene, camera) : compileScene(renderer, current.scene, camera));
@@ -2092,7 +2145,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       ready = true;
       if (opens) fit();
       else request();
-      if (morphs && morph && room === current) morphFrame = requestAnimationFrame(playMorph);
+      if (morph && room === current) morphFrame = requestAnimationFrame(playMorph);
     };
     const playMorph = () => {
       if (!morph || closed) return;
@@ -2406,8 +2459,23 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       },
       setInsets(bottom, top, left = 0, right = 0, fitsNext = false) {
         if (bottom === bottomInset && top === topInset && left === leftInset && right === rightInset) return;
+        const from = leftNow;
+        // A list opens beside the room, which moves over; for a template's cards it is framed anew at once.
+        const slides = left !== leftInset && ready && !fitsNext && !previewing && !prefersReducedMotion();
         [bottomInset, topInset, leftInset, rightInset] = [bottom, top, left, right];
+        stopLeft();
+        if (!slides) leftNow = left;
         if (!fitsNext) fit();
+        if (!slides) return;
+        stopLeft = play(CAMERA_MOVE_MS, (t) => {
+          leftNow = from + (left - from) * easeOut(t);
+          frameRoom(host.clientWidth, host.clientHeight);
+        });
+      },
+      hint(objectId) {
+        if (objectId === hinted) return;
+        hinted = objectId;
+        if (markGroup()) request();
       },
       select(objectId) {
         const previous = selected;
@@ -2420,7 +2488,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         if (markGroup()) request();
         // Told the same again, as an adopted view is, it goes on coming in.
         if (objectId !== previous) stopThrough();
-        if (objectId !== previous && ready && !prefersReducedMotion() && room?.showThrough(0)) {
+        // Ringed already as it is pointed at, it does not come in again.
+        if (objectId !== previous && objectId !== hinted && ready && !prefersReducedMotion() && room?.showThrough(0)) {
           stopThrough = play(THROUGH_MS, (t) => {
             room?.showThrough(t);
             request();
@@ -2429,9 +2498,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         if (ready) focusOn(objectId, previous);
       },
       group(members) {
+        const letGo = group !== null && members === null;
         group = members;
         const changed = room?.select(carry?.lifted || handled ? null : marked());
         if (markGroup() || changed) request();
+        // One of them picked alone is still what was selected, so its pick moves nothing by itself.
+        if (letGo && selected && ready && !handlers.carries()) focusOn(selected, null);
       },
       shape(strip) {
         // Another strip picked under the pointer: the square held goes back, and the view turns again.
@@ -2477,6 +2549,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       park() {
         away = true;
         stopThrowEase();
+        stopLeft();
+        leftNow = leftInset;
+        hinted = null;
         // The next face finds it where it was going, not half way.
         goal?.reach();
         endTurn();
@@ -2497,6 +2572,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       },
       adopt(next) {
         away = false;
+        missed = true;
         host = next;
         host.appendChild(renderer.domElement);
         easeThrows();
@@ -2574,6 +2650,10 @@ interface Handlers {
   spot: () => ((spot: StandingSpot | null) => void) | undefined;
   /** Told where the plan lies after each frame from above, and null while the view is on its way there or back. */
   frame: () => ((frame: AboveFrame | null) => void) | undefined;
+  /** After each frame: where a point of the room is on screen, in the view's own px. */
+  project: () => ((project: Project) => void) | undefined;
+  /** Which side to look at it from as it is picked, in radians round the room; null leaves the camera's own. */
+  faces: (objectId: string) => number | null;
   /** What the marks drawn over the view from above answer a press with. */
   aim: () => ((at: PlanPoint, pxPerMetre: number) => Aimed | null) | undefined;
   /** What is dragged from above beside the pieces. */
@@ -2603,6 +2683,8 @@ const IDLE: Handlers = {
   locked: () => false,
   spot: () => undefined,
   frame: () => undefined,
+  project: () => undefined,
+  faces: () => null,
   aim: () => undefined,
   ground: () => undefined,
   movable: () => false,
@@ -2707,9 +2789,11 @@ export interface RoomView3DProps {
   bottomInset?: number;
   /** Pixels at the view's head that something floats over (the View/Edit switch). */
   topInset?: number;
-  /** Pixels at its sides that a drawer covers while a template is tried. */
+  /** Pixels at the view's sides that a panel stands over, or the drawer a template is tried from; the room moves beside it. */
   leftInset?: number;
   rightInset?: number;
+  /** Ringed as one of a group is, with nothing picked by it. */
+  hintedId?: string | null;
   cameraCommand?: CameraCommand;
   mood?: RoomMood;
   /** The strips that cannot be lit, by object id. */
@@ -2750,6 +2834,10 @@ export interface RoomView3DProps {
   dropRef?: MutableRefObject<RoomDropTarget | null>;
   /** After each frame drawn: where the selected light or screen stands, null for any other selection. */
   onSpot?: (spot: StandingSpot | null) => void;
+  /** After each frame drawn: where any point of the room is on screen, in the view's own px, for what is drawn over it. */
+  onProject?: (project: Project) => void;
+  /** Which side the camera goes round to as this is picked, in radians from the plan's foot; null where it only comes closer. */
+  facesOf?: (objectId: string) => number | null;
   /** Changed with a room it should become piece by piece, as a template does. */
   morphKey?: number;
   /** `config` is a template tried in the room's place: seen whole, and the room as before once it is back. */
@@ -2757,7 +2845,7 @@ export interface RoomView3DProps {
 }
 
 export default function RoomView3D(props: RoomView3DProps) {
-  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, group = null, zones = null, shaped = null, bottomInset = 0, topInset = 0, leftInset = 0, rightInset = 0, cameraCommand, mood, dropRef, morphKey, above = false, gridStep = 0, floorPlans = NO_PLANS, fadedForPlan = false, unlit = NONE_UNLIT, live, previewing = false } = props;
+  const { config, lampFamilies = NO_FAMILIES, strips = NO_STRIPS, label, selectedId = null, group = null, zones = null, shaped = null, bottomInset = 0, topInset = 0, leftInset = 0, rightInset = 0, hintedId = null, cameraCommand, mood, dropRef, morphKey, above = false, gridStep = 0, floorPlans = NO_PLANS, fadedForPlan = false, unlit = NONE_UNLIT, live, previewing = false } = props;
   const shownMorph = useRef(morphKey);
   // Set in the same batch as the edit a landing makes, so the render that carries its room carries this.
   const [landings, setLandings] = useState(0);
@@ -2813,6 +2901,8 @@ export default function RoomView3D(props: RoomView3DProps) {
       locked: () => latest.current.selectedLocked === true,
       spot: () => latest.current.onSpot,
       frame: () => latest.current.onFrame,
+      project: () => latest.current.onProject,
+      faces: (objectId) => latest.current.facesOf?.(objectId) ?? null,
       aim: () => latest.current.onAim,
       ground: () => latest.current.ground,
       movable: (objectId) => latest.current.canCarry?.(objectId) ?? false,
@@ -3008,6 +3098,10 @@ export default function RoomView3D(props: RoomView3DProps) {
   useEffect(() => {
     viewRef.current?.landed();
   }, [landings]);
+
+  useEffect(() => {
+    viewRef.current?.hint(hintedId);
+  }, [hintedId]);
 
   // A command is a press, not a state: the one standing when the view mounts was for the view before.
   const cameraSeq = useRef(cameraCommand?.seq);

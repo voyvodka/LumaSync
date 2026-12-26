@@ -2,7 +2,7 @@
 // `inLamps` shows one light for all of them, `withSegments` writes an edit of it back to every one.
 // See docs/architecture/room-map.md.
 import { type LampFamily, ONE_SIDED } from "@/features/room-view/model/lampFamily";
-import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, type HueZone, isSameHueChannel, type RoomCorner, type RoomDimensions, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, type HueZone, isSameHueChannel, type RoomCorner, type RoomDimensions, type RoomMapConfig, resolveHueLookAt } from "@/shared/contracts/roomMap";
 
 import { detachHueChannel, findBoundZone, hueChannelZRange, hueToPlanMetres, isOutsideRoom, resolveHueChannelWorld, resolveHueChannelWorldZ } from "./hueChannelPosition";
 
@@ -22,7 +22,7 @@ const SEGMENTS = Symbol("segments");
 type Lamp = HueChannelPlacement & { [SEGMENTS]?: Segments };
 
 const AXES = ["x", "y", "z"] as const;
-const FLAT_FIELDS = ["label", "locked", "facing", "fixture"] as const;
+const FLAT_FIELDS = ["label", "locked", "facing", "lying", "fixture", "lookAt"] as const;
 const STILL = 1e-9;
 /** Further apart than this on the plan, a lamp's zones say which way it lies. */
 const LIES_M = 0.05;
@@ -70,12 +70,19 @@ function middleOf(list: readonly HueChannelPlacement[], zones: readonly HueZone[
   };
 }
 
+/** By what they say: a look is an object, and one read anew from the file is another. */
+function isSame(field: "zoneId" | "zOrigin" | (typeof FLAT_FIELDS)[number], was: HueChannelPlacement, now: HueChannelPlacement): boolean {
+  if (field !== "lookAt") return (was[field] ?? null) === (now[field] ?? null);
+  const [a, b] = [resolveHueLookAt(was), resolveHueLookAt(now)];
+  return a?.dx === b?.dx && a?.dy === b?.dy && a?.reach === b?.reach;
+}
+
 function isStill(was: HueChannelPlacement, now: HueChannelPlacement): boolean {
   const near = (a: Point | null | undefined, b: Point | null | undefined) => (a && b ? AXES.every((axis) => Math.abs(a[axis] - b[axis]) < STILL) : !a && !b);
   return (
     near(was, now) &&
     near(was.zoneRelativePosition, now.zoneRelativePosition) &&
-    (["zoneId", "zOrigin", ...FLAT_FIELDS] as const).every((field) => (was[field] ?? null) === (now[field] ?? null))
+    (["zoneId", "zOrigin", ...FLAT_FIELDS] as const).every((field) => isSame(field, was, now))
   );
 }
 
@@ -157,7 +164,7 @@ export function segmentsOf(light: HueChannelPlacement, room: Room): readonly Hue
       next.zoneRelativePosition = { x: now("x"), y: now("y"), z: now("z") };
     } else if (!joins && !freed && rel) next.zoneRelativePosition = rel;
     for (const field of FLAT_FIELDS) {
-      if ((light[field] ?? null) === (was[field] ?? null)) continue;
+      if (isSame(field, was, light)) continue;
       if (light[field] == null) delete next[field];
       else Object.assign(next, { [field]: light[field] });
     }

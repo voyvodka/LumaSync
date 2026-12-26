@@ -105,7 +105,7 @@ async function readShellState(): Promise<ShellState> {
       });
       if (result.applied) return migrated;
     } catch (error) {
-      // Not fatal: the twin has no grant for the write-back, and the migrated
+      // Not fatal: a window over the real screen has no grant for the write-back, and the migrated
       // shape is correct in memory either way. The next load retries.
       console.warn(
         "[LumaSync] migration: write-back failed; using the migrated shape unsaved",
@@ -220,8 +220,8 @@ const UPDATE_WRITE_ATTEMPTS = 5;
  * a field another writer (another window, or Rust) changed in between. `update`
  * returns the partial to apply, or `null` to write nothing; it is re-run on a
  * fresh read after a conflict, so it must be pure. Resolves with the state the
- * update was applied to, as written. Main window only: the twin overlay has no
- * grant for `replace_shell_state`.
+ * update was applied to, as written. Main window only: a window over the
+ * real screen has no grant for `replace_shell_state`.
  */
 export async function updateShellState(
   update: (current: ShellState) => Partial<ShellState> | null,

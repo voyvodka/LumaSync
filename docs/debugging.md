@@ -70,7 +70,7 @@ node scripts/perf/app-load.mjs --nobody-here   # about half an hour, Windows onl
 It builds the release program and holds each load for a minute, once a page in the tray has been asked
 for its memory: lights off in the compact window, the full window, the 3D room, the tray, and the tray
 after the full window was closed; Ambilight over a still screen, a scrolling page and a film; an effect; a solid
-colour; the LED preview open, beside the app's window since it no longer hides it, and closed again. For each it prints the processor time, graphics time,
+colour; Ambilight after something was set on the real screen and closed again. For each it prints the processor time, graphics time,
 context switches, private memory and handles of the program and of its page, and the packets a second
 the strip got. `--only ambilight-film` runs one. A `+` behind the context switches says that a thread
 ended meanwhile and took its count along, so there were at least that many.
@@ -84,7 +84,7 @@ stood still for ten seconds is no row but a failure.
 was held, its row says `NOISY`, the table ends in `NOISY, no verdict`, and the script ends with 1. Those
 numbers settle nothing: run it again with no build beside it.
 
-**Start it from an ordinary terminal.** The 3D room, the closed window and both preview loads are brought
+**Start it from an ordinary terminal.** The 3D room, the closed window and that last load are brought
 about in the app's page, and a WebView2 with administrator rights opens no port to it, so there the script
 refuses them before it builds.
 

@@ -22,12 +22,6 @@ export function withStripOn(state: ShellState, device: StripTransport): Pick<She
   return { ledStrips: strips.map((strip, index) => (index !== at && leaves(strip) ? { ...strip, enabled: false } : strip)) };
 }
 
-/** The first saved port, whether or not its strip is on. */
-export function savedPort(state: ShellState): string | undefined {
-  for (const { transport } of stripsOf(state)) if (transport?.kind === "serial") return transport.portName;
-  return undefined;
-}
-
 /** `true` when it was connected and nothing else is. */
 export function letGo({ transport }: LedStrip): boolean {
   const { serial, wled } = getWorld();

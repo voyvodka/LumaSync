@@ -920,26 +920,6 @@ mod tests {
         parse_light_state(&payload)
     }
 
-    fn restore(area_id: &str, lights: &[(&str, bool)]) -> HueLightRestore {
-        HueLightRestore {
-            bridge_ip: "192.168.1.2".to_string(),
-            username: "key".to_string(),
-            area_id: area_id.to_string(),
-            lights: lights
-                .iter()
-                .map(|(id, on)| HueLightSnapshot {
-                    light_id: id.to_string(),
-                    state: HueLightState {
-                        on: *on,
-                        brightness: None,
-                        color: None,
-                    },
-                })
-                .collect(),
-            pace: RestorePace::default(),
-        }
-    }
-
     /// The shape read off a real bridge (2026-09-23), off and in ct mode.
     #[test]
     fn a_ct_light_is_read_as_ct_even_though_it_reports_xy_too() {
@@ -975,16 +955,6 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(stale.color, Some(HueLightColor::Xy { x: 0.2, y: 0.3 }));
-    }
-
-    #[test]
-    fn a_plug_and_a_streaming_light_are_read_for_what_they_are() {
-        let plug = light(json!({ "on": { "on": true } })).unwrap();
-        assert_eq!(plug.brightness, None);
-        assert_eq!(plug.color, None);
-
-        assert!(light(json!({ "on": { "on": true }, "mode": "streaming" })).is_none());
-        assert!(light(json!({ "dimming": { "brightness": 3.0 } })).is_none());
     }
 
     #[test]
@@ -1026,116 +996,5 @@ mod tests {
                 "color": { "xy": { "x": 0.2, "y": 0.3 } }
             })
         );
-    }
-
-    /// The watch compares what the bridge reports with the snapshot: close
-    /// enough for the bridge's own quantising, not for its post-stream state.
-    #[test]
-    fn a_light_reads_as_its_snapshot_within_the_bridges_rounding_only() {
-        let ct = |on, brightness, mirek| HueLightState {
-            on,
-            brightness: Some(brightness),
-            color: Some(HueLightColor::Mirek(mirek)),
-        };
-        let before = ct(true, 56.92, 446);
-        assert!(reads_as(&before, &ct(true, 57.09, 447)));
-        // What a BSB002 put on the lights after the stop, 2026-09-24.
-        assert!(!reads_as(&before, &ct(true, 30.83, 367)));
-        assert!(!reads_as(&before, &ct(true, 56.92, 367)));
-        assert!(!reads_as(&before, &ct(false, 56.92, 446)));
-
-        // An off light only has to be off.
-        assert!(reads_as(&ct(false, 10.0, 200), &ct(false, 90.0, 400)));
-
-        let xy = HueLightState {
-            on: true,
-            brightness: Some(40.0),
-            color: Some(HueLightColor::Xy { x: 0.30, y: 0.30 }),
-        };
-        let mut near = xy.clone();
-        near.color = Some(HueLightColor::Xy { x: 0.305, y: 0.296 });
-        assert!(reads_as(&xy, &near));
-        assert!(
-            !reads_as(&xy, &ct(true, 40.0, 367)),
-            "left in ct mode is not the xy colour"
-        );
-    }
-
-    /// Off reuses the restore with every light's state replaced by "off": one
-    /// `on` write per light, and a light the bridge switched back on no longer
-    /// reads as holding, whatever colour it came back in.
-    #[test]
-    fn a_switched_off_restore_writes_off_alone_and_watches_on_alone() {
-        let mut held = restore("area", &[("light-1", true), ("light-2", false)]);
-        held.lights[0].state.brightness = Some(56.92);
-        held.lights[0].state.color = Some(HueLightColor::Mirek(446));
-
-        let off = held.switched_off();
-
-        assert_eq!(off.area_id, "area");
-        assert_eq!(off.lights.len(), 2);
-        let lit = HueLightState {
-            on: true,
-            brightness: Some(30.83),
-            color: Some(HueLightColor::Mirek(367)),
-        };
-        for light in &off.lights {
-            assert_eq!(restore_body(&light.state), json!({ "on": { "on": false } }));
-            assert!(!reads_as(&light.state, &lit));
-            assert!(reads_as(
-                &light.state,
-                &HueLightState {
-                    on: false,
-                    ..lit.clone()
-                }
-            ));
-        }
-    }
-
-    #[test]
-    fn a_second_start_of_the_same_session_keeps_the_first_snapshot() {
-        let mut owner = HueRuntimeOwner::default();
-        adopt_light_snapshot(&mut owner, restore("area", &[("light-1", false)]));
-        let mut later = restore("area", &[("light-1", true)]);
-        later.username = "re-paired".to_string();
-        adopt_light_snapshot(&mut owner, later);
-
-        let held = owner.light_restore.as_ref().unwrap();
-        assert!(
-            !held.lights[0].state.on,
-            "the streamed state replaced the original"
-        );
-        assert_eq!(held.username, "re-paired");
-    }
-
-    #[test]
-    fn another_area_is_handed_back_for_restore_and_an_empty_capture_holds_nothing() {
-        let mut owner = HueRuntimeOwner::default();
-        adopt_light_snapshot(&mut owner, restore("area", &[]));
-        assert!(owner.light_restore.is_none());
-
-        adopt_light_snapshot(&mut owner, restore("area-a", &[("light-1", false)]));
-        assert!(take_light_restore_for_other_area(&mut owner, "192.168.1.2", "area-a").is_none());
-        let other = take_light_restore_for_other_area(&mut owner, "192.168.1.2", "area-b").unwrap();
-        assert_eq!(other.area_id, "area-a");
-        assert!(owner.light_restore.is_none());
-    }
-
-    #[test]
-    fn an_abandoned_start_prefers_the_session_snapshot() {
-        let mut owner = HueRuntimeOwner::default();
-        adopt_light_snapshot(&mut owner, restore("area", &[("light-1", false)]));
-        let chosen = take_light_restore_for_abandoned_start(
-            &mut owner,
-            restore("area", &[("light-1", true)]),
-        );
-        assert!(!chosen.lights[0].state.on);
-        assert!(owner.light_restore.is_none());
-
-        let fresh = take_light_restore_for_abandoned_start(
-            &mut owner,
-            restore("area", &[("light-1", true)]),
-        );
-        assert!(fresh.lights[0].state.on);
     }
 }

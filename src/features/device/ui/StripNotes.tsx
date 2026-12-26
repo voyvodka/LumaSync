@@ -14,16 +14,18 @@ export function LightWhyNote({
   code,
   details = null,
   testId = "strip-why",
+  tone = "error",
 }: {
   why: TranslationKey;
   code: string | null;
   details?: string | null;
   testId?: string;
+  tone?: "status" | "error";
 }) {
   const { t } = useTranslation();
   const line = code === null ? null : wledStatusKey(code);
   return (
-    <RowNote tone="error" testId={testId}>
+    <RowNote tone={tone} testId={testId}>
       {t(line ?? why)}
       {code === null ? null : (
         <>

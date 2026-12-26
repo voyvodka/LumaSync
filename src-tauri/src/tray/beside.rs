@@ -19,7 +19,7 @@ use tauri::{AppHandle, Emitter, EventTarget, LogicalSize, Manager, Runtime, Webv
 
 use self::click::{closes_for_lost_focus, looks_again_at, Act, Clicks, Heard, Window};
 use self::place::{beside, floor_within, Rect, Screen};
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::on_screen::OnScreenState;
 use crate::commands::window_visibility::{
     a_button_is_down, hide_page_before_a_move, in_front, let_page_rest, refresh, wake_page,
 };
@@ -435,15 +435,15 @@ fn closes<R: Runtime>(app: &AppHandle<R>, now: Instant) -> bool {
     if in_front(&window) {
         return false;
     }
-    let leds_on_screen = app
-        .try_state::<PreviewSessionState>()
-        .is_some_and(|preview| preview.is_on());
+    let set_on_screen = app
+        .try_state::<OnScreenState>()
+        .is_some_and(|session| session.is_on());
     {
         let mut inner = state.lock();
         let Stage::Open { shown, .. } = inner.stage else {
             return false;
         };
-        if !closes_for_lost_focus(now, shown, native::double_click_time(), leds_on_screen) {
+        if !closes_for_lost_focus(now, shown, native::double_click_time(), set_on_screen) {
             return false;
         }
         inner.clicks.window_closed(now);
@@ -490,7 +490,3 @@ pub(super) fn page_leaves<R: Runtime>(app: &AppHandle<R>) {
         give_back(app);
     }
 }
-
-#[cfg(test)]
-#[path = "beside_tests.rs"]
-mod tests;

@@ -1,0 +1,19 @@
+@layer components {
+  .back {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin-left: -10px;
+    border-radius: 8px;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--lm-ink-dim);
+  }
+  .back:hover { color: var(--lm-ink); background: var(--lm-panel); }
+  .back:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  @media (forced-colors: active) {
+    .back:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  }
+}

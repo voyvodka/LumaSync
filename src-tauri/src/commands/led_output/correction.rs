@@ -157,11 +157,6 @@ thread_local! {
     static GAMMA_LUT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
-pub(crate) fn gamma_lut_builds_on_this_thread() -> usize {
-    GAMMA_LUT_BUILDS.with(|n| n.get())
-}
-
 // ---------------------------------------------------------------------------
 // Kelvin white-balance
 // ---------------------------------------------------------------------------
@@ -223,7 +218,7 @@ pub(crate) fn saturate_light(light: [f32; 3], factor: f32) -> [f32; 3] {
 }
 
 /// Host-side brightness, for the outputs whose wire has no brightness field:
-/// Adalight, WLED, and the twin overlay's copy of the strip. On light, so
+/// Adalight, WLED, and the room's copy of the strip. On light, so
 /// nothing of a dark scene is rounded away before it is dimmed.
 #[inline(always)]
 pub fn scale_brightness(light: [f32; 3], brightness: f32) -> [f32; 3] {
@@ -266,7 +261,7 @@ pub(crate) fn white_led_light(tone: LedWhiteTone) -> Option<[f32; 3]> {
 // ---------------------------------------------------------------------------
 
 /// Every colour correction an output applies, derived from a `ColorCorrectionConfig` once: the
-/// strips' output stages, the Hue channels and the twin overlay all go through one. See
+/// strips' output stages, the Hue channels and what the pages draw all go through one. See
 /// docs/architecture/picture-quality.md, "One colour pipeline".
 ///
 /// Build it when the corrections change — sink or worker construction, or once per Solid write —
@@ -409,11 +404,6 @@ impl EncoderPlan {
     pub fn correct(&self, pixel: [u8; 3]) -> [u8; 3] {
         self.correct_precise(pixel.map(f32::from))
             .map(|v| (v * 255.0).round() as u8)
-    }
-
-    #[cfg(test)]
-    pub(super) fn curves_ptr(&self) -> Option<*const [GammaCurve; 3]> {
-        self.curves.as_ref().map(Arc::as_ptr)
     }
 }
 

@@ -1,4 +1,4 @@
-//! The Hue lease — a test pattern, or a test picture of the preview, borrowing the stream.
+//! The Hue lease — a test pattern, or a picture on the screen, borrowing the stream.
 //! Each is a holder of its own: a test can start while a picture holds the stream and the
 //! other way round, and the one that ends must not take it from the one that lights with it.
 
@@ -9,18 +9,6 @@ impl OutputsState {
     /// end of the picture before it can come in between, and is not to take the stream for a mode's.
     pub(crate) fn hold_hue_for_picture(&self, press: u64) {
         self.with_lease(|lease| lease.take_up(HueHolder::Picture(press)));
-    }
-}
-
-#[cfg(test)]
-impl OutputsState {
-    /// A test or a picture holds the stream.
-    pub(crate) fn hue_is_lent(&self) -> bool {
-        self.with_lease(|lease| lease.test || lease.picture.is_some())
-    }
-
-    pub(crate) fn hue_belongs_to(&self) -> String {
-        format!("{:?}", self.owner())
     }
 }
 

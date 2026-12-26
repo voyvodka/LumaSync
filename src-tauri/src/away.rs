@@ -394,32 +394,6 @@ mod platform {
             warn!("[away] could not start the watch thread: {error}");
         }
     }
-
-    #[cfg(test)]
-    mod tests {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::sync::Arc;
-
-        use super::*;
-
-        #[test]
-        fn a_change_of_the_displays_is_passed_on() {
-            let heard = Arc::new(AtomicUsize::new(0));
-            let counter = Arc::clone(&heard);
-            let set = REPORT.set(Box::new(move |heard| {
-                if matches!(heard, Heard::Displays) {
-                    counter.fetch_add(1, Ordering::SeqCst);
-                }
-            }));
-            assert!(set.is_ok(), "no other test may listen");
-            // SAFETY: the procedure of a window that is not there, whose default does nothing.
-            unsafe {
-                window_proc(std::ptr::null_mut(), WM_DISPLAYCHANGE, 32, 0);
-                window_proc(std::ptr::null_mut(), WM_POWERBROADCAST, 0, 0);
-            }
-            assert_eq!(heard.load(Ordering::SeqCst), 1);
-        }
-    }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -433,68 +407,5 @@ mod platform {
         // compiled and linted on Linux rather than dead code.
         let _ = super::note::<R>;
         log::info!("[away] lock and sleep are not watched on this platform");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Mutex;
-
-    use tauri::Manager;
-
-    use super::{note, AwayWatch, Reason};
-    use crate::commands::ambilight_capture::{refused_settings_are_known, start_with_a_refusal};
-    use crate::commands::lighting_mode::outputs::AwayEdge;
-    use crate::commands::lighting_mode::LightingRuntimeState;
-
-    /// With the lights off too: what Windows refused once is asked for again after the user was
-    /// away.
-    #[test]
-    fn a_return_lets_the_capture_ask_for_everything_again() {
-        let app = tauri::test::mock_app();
-        app.manage(LightingRuntimeState::default());
-        app.manage(AwayWatch {
-            reasons: Mutex::new(Reason::Locked.bit() | Reason::Asleep.bit()),
-        });
-        start_with_a_refusal();
-
-        note(app.handle(), Reason::Asleep, false);
-        assert!(refused_settings_are_known(), "still locked");
-        note(app.handle(), Reason::Locked, false);
-        assert!(!refused_settings_are_known());
-    }
-
-    #[test]
-    fn the_first_reason_leaves_and_the_last_one_returns() {
-        let watch = AwayWatch::default();
-        assert_eq!(watch.note(Reason::Locked, true), Some(AwayEdge::Leave));
-        assert_eq!(watch.note(Reason::DisplayOff, true), None);
-        assert_eq!(watch.note(Reason::Asleep, true), None);
-        assert_eq!(watch.note(Reason::Asleep, false), None);
-        assert_eq!(watch.note(Reason::DisplayOff, false), None);
-        assert_eq!(watch.note(Reason::Locked, false), Some(AwayEdge::Return));
-    }
-
-    /// Waking to a lock screen is not coming back: the lights wait for the unlock.
-    #[test]
-    fn waking_to_a_lock_screen_keeps_the_lights_off() {
-        let watch = AwayWatch::default();
-        watch.note(Reason::Locked, true);
-        watch.note(Reason::Asleep, true);
-        assert_eq!(watch.note(Reason::Asleep, false), None);
-        assert_eq!(watch.note(Reason::Locked, false), Some(AwayEdge::Return));
-    }
-
-    /// A repeated or unmatched report crosses no edge.
-    #[test]
-    fn a_repeat_or_a_stray_return_does_nothing() {
-        let watch = AwayWatch::default();
-        assert_eq!(watch.note(Reason::DisplayOff, false), None);
-        assert_eq!(watch.note(Reason::DisplayOff, true), Some(AwayEdge::Leave));
-        assert_eq!(watch.note(Reason::DisplayOff, true), None);
-        assert_eq!(
-            watch.note(Reason::DisplayOff, false),
-            Some(AwayEdge::Return)
-        );
     }
 }

@@ -36,8 +36,8 @@
       background var(--lm-dur-base);
   }
   .mark[data-none] { opacity: 0; }
-  /* Off: the mark rests, grey, on what the power button would bring back. */
-  .strip[data-off] .mark { background: transparent; box-shadow: inset 0 0 0 1px var(--lm-line-2); }
+  .mark[data-lands] { animation: mark-in var(--lm-dur-quick) var(--lm-ease-out); }
+  @keyframes mark-in { from { opacity: 0; } }
 
   /* Round and grey at rest; the one control that is about on or off, not which light. */
   .power {
@@ -121,7 +121,8 @@
   }
   .sub[data-swapped] { animation: sub-in var(--lm-dur-base) var(--lm-ease-out); }
   @keyframes sub-in { from { opacity: 0; transform: translateY(3px); } }
-  :global(:root[data-reduced-motion]) .sub[data-swapped] { animation: none; }
+  :global(:root[data-reduced-motion]) .sub[data-swapped],
+  :global(:root[data-reduced-motion]) .mark { animation: none; }
   /* 480, not 600: the full window's 800 floor leaves the strip ~510 px, room enough for the line. */
   @container mstrip (max-width: 480px) { .sub { display: none; } }
   @container mstrip (max-width: 420px) {
@@ -138,6 +139,5 @@
   @media (forced-colors: active) {
     .mark { box-shadow: none; outline: 2px solid Highlight; outline-offset: -2px; }
     .tile:focus-visible, .power:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
-    .strip[data-off] .mark { outline-color: GrayText; }
   }
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-firewall-settings"
+description = "Enables the open_firewall_settings command without any pre-configured scope."
+commands.allow = ["open_firewall_settings"]
+
+[[permission]]
+identifier = "deny-open-firewall-settings"
+description = "Denies the open_firewall_settings command without any pre-configured scope."
+commands.deny = ["open_firewall_settings"]

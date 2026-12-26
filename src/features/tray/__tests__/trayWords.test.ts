@@ -18,6 +18,8 @@ function inTheWindow(row: Row): string | null {
   // "Connecting…" can go on for hours over a stream that dropped, and "unreachable" is only known while the
   // bridge is asked: from the tray both are a light that is not connected.
   if (view === LIGHT_VIEW.unreachable || (row.state === LIGHT_STATE.SILENT && view === LIGHT_VIEW.connecting)) return "notConnected";
+  // The menu has one line and no page behind it, so it says what comes of a missing permission and not whose it is.
+  if (view === LIGHT_VIEW.needsPermission) return row.reason === LIGHT_REASON.UNHEARD ? "notConnected" : "openFailed";
   if (view === LIGHT_VIEW.noLeds) return "leds";
   // A layout with no strip to it: Devices alone lists that.
   // Nor one of a brand this build does not offer, about which the user can do nothing.

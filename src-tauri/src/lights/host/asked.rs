@@ -15,7 +15,7 @@ use lights::shape::CountFrom;
 use super::script::{Script, NAME};
 use super::slot::Slot;
 use super::time::HostTime;
-use super::way::{Asked, Plug, Secret, Way, Ways};
+use super::way::{by_the_firewall, Asked, Plug, Secret, Way, Ways};
 use super::{limits, Facts, Host, Hosted, LightSpec, Report, Running, Target};
 
 /// How long somebody has to press the button on the light, and how often it is asked for meanwhile.
@@ -61,6 +61,7 @@ impl Looked {
                 shape: look.shape.clone(),
                 to_scale: look.to_scale,
                 pace: look.pace,
+                order: look.profile.order,
             })),
             hint: look.hint,
             counts: look.counts.clone(),
@@ -418,6 +419,7 @@ impl Alone {
             end: Duration::MAX,
         }
         .run(script)
+        .map_err(|trouble| by_the_firewall(trouble, card, &*self.ways))
     }
 
     /// The name in the mDNS record of whoever is at this address, for a brand whose lights say it nowhere

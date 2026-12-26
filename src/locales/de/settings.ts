@@ -14,7 +14,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
   help: {
     guides: {
       label: "Anleitungen",
-      description: "LumaSync installieren, jede Art von Licht einrichten und häufige Probleme lösen, auf GitHub (Englisch).",
+      description: "Einrichtung und häufige Probleme, auf GitHub (Englisch).",
       action: "Lesen",
     },
     logs: {
@@ -39,7 +39,6 @@ const settings: AddedCatalogue<typeof enSettings> = {
     },
     discussions: {
       label: "Fragen und Ideen",
-      description: "In den GitHub Discussions fragen, etwas vorschlagen oder den eigenen Aufbau zeigen.",
       action: "Diskussionen",
     },
     shortcuts: {
@@ -77,35 +76,34 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   startupTray: {
     launchAtLogin: "Bei der Anmeldung starten",
-    readError: "Ob LumaSync bei der Anmeldung startet, war nicht lesbar",
-    writeError: "Der Start bei der Anmeldung ließ sich nicht ändern – erneut versuchen",
+    readError: "Diese Einstellung war nicht lesbar",
+    writeError: "Änderung fehlgeschlagen, erneut versuchen",
   },
   launchLights: {
     label: "Beim Start von LumaSync",
-    hint: "Was die Lichter tun, wenn LumaSync startet, auch bei der Anmeldung.",
     resume: "Letzter Modus",
     off: "Lichter aus",
   },
   awayLights: {
     label: "Aus bei Sperre und Standby",
-    hint: "Beim Sperren des Computers, im Standby oder bei ausgeschaltetem Bildschirm gehen die Lichter aus; danach kommt zurück, was vorher lief.",
+    hint: "Auch bei ausgeschaltetem Bildschirm. Danach kommt der vorherige Modus zurück.",
   },
   closeAction: {
     label: "Schließen-Schaltfläche",
-    hint: "Was beim Schließen des Fensters geschieht. Im Hintergrund bleibt das Symbol in der Menüleiste (unter Windows im Infobereich); beim Beenden gehen die Lichter aus.",
+    hint: "Läuft LumaSync weiter, ist das Symbol in der Menüleiste, unter Windows im Infobereich.",
     tray: "Weiterlaufen",
     quit: "Beenden",
   },
   notifications: {
     label: "Benachrichtigungen",
-    hint: "Benachrichtigungen des Systems, etwa wenn eine Auswahl im Menü des Symbols nicht klappte, während das Fenster ausgeblendet war.",
+    hint: "Zeigt eine Systembenachrichtigung, wenn bei ausgeblendetem Fenster etwas nicht klappt.",
   },
   stripOffNotice: {
     label: "Melden, wenn ein Streifen aus ist",
-    hint: "Kurzer Hinweis, wenn sich ein Streifen oder WLED-Gerät verbindet, das ausgeschaltet ist.",
+    hint: "Zeigt einen kurzen Hinweis, wenn sich ein ausgeschalteter Streifen verbindet.",
   },
   apps: {
-    hint: "Das gewählte Licht startet, wenn die App in den Vordergrund kommt. Wird die App geschlossen, kommt das vorherige Licht mit seiner Helligkeit und seinem Aussehen zurück. Gespeichert werden nur die Apps dieser Liste, auf diesem Computer; gesendet wird nichts.",
+    hint: "Das gewählte Licht startet, wenn die App in den Vordergrund kommt; wird sie geschlossen, kommt das vorherige zurück. Gespeichert werden nur die Apps dieser Liste, auf diesem Computer; gesendet wird nichts.",
     empty: "Das Spiel oder den Player öffnen, dann hier hinzufügen.",
     add: "App hinzufügen",
     open: "Offene Apps",
@@ -121,15 +119,14 @@ const settings: AddedCatalogue<typeof enSettings> = {
     removed: "{{name}} entfernt",
     undo: "Rückgängig",
     saveFailed: "Die Änderung ließ sich nicht speichern. Die Liste ist wie vorher",
-    notStarted: "Das Licht ließ sich nicht starten. Die Lichter sind wie vorher",
+    notStarted: "Das Licht ließ sich nicht starten",
     others: "Andere Vollbild-Apps",
-    othersHint: "Jede App, die nicht in der Liste steht und den Bildschirm füllt: ein Film im Browser, aber auch eine Präsentation. Ihr Licht endet, wenn das Fenster geschlossen wird oder das Vollbild verlässt.",
+    othersHint: "Jede Vollbild-App, die nicht in der Liste steht: ein Film im Browser, aber auch eine Präsentation.",
     othersNone: "Keine Änderung",
-    unsupported: "Dieser Desktop (Wayland) verrät nicht, welche App vorn ist. Daher kann kein Licht von selbst starten.",
+    unsupported: "Licht je nach App funktioniert auf diesem Desktop (Wayland) nicht.",
   },
   uiZoom: {
     label: "Größe der Oberfläche",
-    hint: "Skaliert das Hauptfenster und die Leiste der Testbilder. Das kompakte Fenster wächst mit; das große nur, wenn es sonst zu klein wäre. Auch ⌘/Strg mit + − 0 ändert sie.",
     p90: "90 %",
     p100: "100 %",
     p110: "110 %",
@@ -137,11 +134,11 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   motion: {
     label: "Bewegung reduzieren",
-    hint: "Reduziert Animationen in allen Fenstern von LumaSync. Ist dies aus, gilt die Einstellung des Systems.",
+    hint: "Ist dies aus, gilt die Einstellung des Systems.",
   },
   nerdStats: {
     label: "Live-Werte",
-    description: "Zeigt die Bildrate neben den Lichtern und hier die Werte der Ausgabe. Ist dies aus, spart das etwas Rechenarbeit.",
+    description: "Zeigt die Bildrate neben den Lichtern und hier die Einzelheiten.",
   },
 };
 

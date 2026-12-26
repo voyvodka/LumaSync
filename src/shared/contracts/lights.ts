@@ -48,6 +48,9 @@ export const LIGHTS_COMMANDS = {
   UPDATE_LIGHT: "update_light",
   /** Three beats of white on this light alone, over whatever runs. Answers once they are over. */
   BLINK_LIGHT: "blink_light",
+  /** The same on a light of another brand that was found and is not in the list yet: which of two that are called the
+   *  same it is. Answers once it is as it was. */
+  BLINK_FOUND: "blink_found",
   /** One try now, also for a light that waits for the user, or that the running mode asked and did not
    *  get. Hue gets a fresh stream, also in place of one that is up. Answers before it is over: the list says
    *  what comes of it. */
@@ -58,6 +61,8 @@ export const LIGHTS_COMMANDS = {
   /** The text a user can send us of a light of another brand: what they see, what the light is and says, and its last
    *  steps. Nothing in it tells one home or device from another, and the app sends it nowhere. */
   REPORT_LIGHT: "report_light",
+  /** The page of Windows on which an app is let through its firewall, for `allowInFirewall`. */
+  OPEN_FIREWALL_SETTINGS: "open_firewall_settings",
 } as const;
 
 export const LIGHTS_EVENTS = {
@@ -88,6 +93,8 @@ export const LIGHT_BRAND = {
 export interface LightBrandInfo {
   /** As its maker writes it, in every language. */
   label: string;
+  /** What a light of it is called instead, by what the user says it runs. */
+  variants?: Partial<Record<LightVariant, string>>;
   /** What it looks like, for its drawing. */
   form: "strip" | "bars" | "bulb" | "panels" | "box" | "keyboard" | "board";
   /** Where it is reached. */
@@ -120,14 +127,17 @@ export interface LightBrandOffer {
   way: LightBrandInfo["way"];
 }
 
+/** `drgb`: ESPHome, which takes the older of two protocols. */
+export type LightVariant = "drgb" | "tasmota";
+
 /** What a light cannot say of itself, or says wrongly. Which of these a brand takes is in its `asks`. */
 export interface LightSettings {
   /** How many it has, one by one or in groups. */
   zones?: number;
   /** The first DMX universe. */
   universe?: number;
-  /** The older of a device's two protocols. */
-  variant?: "drgb";
+  /** What the controller runs. */
+  variant?: LightVariant;
   /** It shows colours between its zones. */
   blend?: boolean;
 }
@@ -180,8 +190,11 @@ export const LIGHT_REASON = {
   NEWER_VERSION: "newerVersion",
   /** This build knows its brand and does not drive it. */
   NOT_OFFERED: "notOffered",
-  /** A search finds it, and its answers to questions never arrive: a firewall, or another program that has them. */
+  /** A search finds it, and its answers to questions never arrive: another program has them, or a firewall that
+   *  nobody can ask. */
   UNHEARD: "unheard",
+  /** The same, and Windows says that its firewall lets nothing in for LumaSync. It is tried again once it does. */
+  ALLOW_IN_FIREWALL: "allowInFirewall",
   PRESS_BUTTON: "pressButton",
   ALLOW_LOCAL_CONTROL: "allowLocalControl",
   UPDATE_FIRMWARE: "updateFirmware",
@@ -267,9 +280,24 @@ export const LIGHT_COUNT_FROM = {
 
 export type LightCountFrom = (typeof LIGHT_COUNT_FROM)[keyof typeof LIGHT_COUNT_FROM];
 
+/** What one of several lights on a device is, where that says so: each has a drawing. */
+export const LIGHT_PART_KIND = {
+  KEYBOARD: "keyboard",
+  MOUSE: "mouse",
+  GRAPHICS_CARD: "graphicsCard",
+  MEMORY: "memory",
+  MOTHERBOARD: "motherboard",
+} as const;
+
+export type LightPartKind = (typeof LIGHT_PART_KIND)[keyof typeof LIGHT_PART_KIND];
+
 /** What only a light of another brand has: what it says of itself, now or when it was last open, and what was set on
  *  it. */
 export interface LightDevice {
+  /** Its name until the user gives it one: one of several on a device by its own, any other by its maker. Two that are
+   *  called the same are told apart by a number. */
+  called: string;
+  partKind: LightPartKind | null;
   model: string | null;
   /** One lamp, a row of zones, or panels that know their places. */
   shape: "point" | "chain" | "surface" | null;
@@ -283,6 +311,8 @@ export interface LightDevice {
   hint: LightReason | null;
   /** It says when a picture arrived. Of one that never does the page says "sent", and not "on". */
   confirmed: boolean;
+  /** The order it takes its colours in by itself, now or when it was last open, while `hardware` sets none. */
+  colorOrder: LedColorOrder | null;
 }
 
 /** What stands between a found device and an add: its button (`pair_light`), or how many zones it has (`settings`). */
@@ -298,11 +328,14 @@ export interface FoundLight {
   deviceName: string | null;
   /** What the device says it is. WLED and USB adapters say none. */
   model: string | null;
+  /** What the user said it runs, with its address. */
+  variant: LightVariant | null;
   /** The port or the IP address. Empty for a device that has neither: it is named by its brand. */
   address: string;
   /** Which light of its device, for one that has several. Known once the device was added: it answers with
    *  `LIGHT_HAS_PARTS`, and its lights stand here in its place. */
   part: number | null;
+  partKind: LightPartKind | null;
   needs: LightNeeds | null;
   /** How many LEDs it says it has, or the user said with its address. */
   deviceZones: number | null;
@@ -444,8 +477,17 @@ export const BLINK_LIGHT_STATUS = {
   /** A test or a preview scene has the lights. */
   BUSY: "LIGHT_BUSY",
   NOT_FOUND: "LIGHT_NOT_FOUND",
-  /** The Hue area: its lights blink one by one, `identify_hue_lights`. */
+  /** The Hue area: its lights blink one by one, `identify_hue_lights`. Of what was found: a strip, a light of the
+   *  list, or a device whose lights are not told one by one yet. */
   UNSUPPORTED: "LIGHT_UNSUPPORTED",
+} as const;
+
+export const FIREWALL_SETTINGS_STATUS = {
+  /** Windows was asked for the page. A policy can keep it shut all the same, and nothing says so. */
+  OPENED: "FIREWALL_SETTINGS_OPENED",
+  /** Not on Windows. */
+  UNSUPPORTED: "FIREWALL_SETTINGS_UNSUPPORTED",
+  FAILED: "FIREWALL_SETTINGS_FAILED",
 } as const;
 
 export const RETRY_LIGHT_STATUS = {
@@ -489,6 +531,7 @@ export type AddLightStatusCode = Code<typeof ADD_LIGHT_STATUS>;
 export type ReplaceLightStatusCode = Code<typeof REPLACE_LIGHT_STATUS>;
 export type UpdateLightStatusCode = Code<typeof UPDATE_LIGHT_STATUS>;
 export type BlinkLightStatusCode = Code<typeof BLINK_LIGHT_STATUS>;
+export type FirewallSettingsStatusCode = Code<typeof FIREWALL_SETTINGS_STATUS>;
 export type RetryLightStatusCode = Code<typeof RETRY_LIGHT_STATUS>;
 export type ForgetLightStatusCode = Code<typeof FORGET_LIGHT_STATUS>;
 export type PairLightStatusCode = Code<typeof PAIR_LIGHT_STATUS>;

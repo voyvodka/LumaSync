@@ -18,30 +18,27 @@ use tauri::{Manager, WebviewWindowBuilder};
 use super::invoke;
 
 const MAIN: &str = "main";
-const POPUP: &str = "led-control-popup-0";
-const TWIN: &str = "led-twin-overlay-0";
+const AREA: &str = "on-screen-area-0";
+const PICTURE: &str = "on-screen-picture-0";
 const CALIBRATION: &str = "calibration-overlay-00000000000000ff-0";
-const SCENE: &str = "led-preview-scene-0";
-const WINDOWS: [&str; 5] = [MAIN, POPUP, TWIN, CALIBRATION, SCENE];
+const WINDOWS: [&str; 4] = [MAIN, AREA, PICTURE, CALIBRATION];
 
-/// Columns are `[main, popup, twin, calibration, scene]`.
-const BUNDLE_WINDOWS: [bool; 5] = [true, true, true, false, true];
-const MAIN_AND_POPUP: [bool; 5] = [true, true, false, false, false];
-const MAIN_ONLY: [bool; 5] = [true, false, false, false, false];
-const POPUP_ONLY: [bool; 5] = [false, true, false, false, false];
-const ALL_BUT_THE_TWIN: [bool; 5] = [true, true, false, false, true];
-const TWIN_ONLY: [bool; 5] = [false, false, true, false, false];
-const NO_WINDOW: [bool; 5] = [false; 5];
+/// Columns are `[main, area, picture, calibration]`.
+const BUNDLE_WINDOWS: [bool; 4] = [true, true, true, false];
+const MAIN_AND_AREA: [bool; 4] = [true, true, false, false];
+const MAIN_ONLY: [bool; 4] = [true, false, false, false];
+const AREA_ONLY: [bool; 4] = [false, true, false, false];
+const NO_WINDOW: [bool; 4] = [false; 4];
 
-const POLICY: &[(&str, [bool; 5])] = &[
+const POLICY: &[(&str, [bool; 4])] = &[
     // Every window with the app bundle loaded
     ("plugin:event|listen", BUNDLE_WINDOWS),
     ("plugin:event|unlisten", BUNDLE_WINDOWS),
     ("plugin:log|log", BUNDLE_WINDOWS),
-    // Main and the bar: drag regions, debug devtools shortcut
-    ("plugin:window|start_dragging", MAIN_AND_POPUP),
-    ("plugin:webview|internal_toggle_devtools", MAIN_AND_POPUP),
-    // Main only. Rust places and sizes the bar.
+    // Drag regions, debug devtools shortcut
+    ("plugin:window|start_dragging", MAIN_ONLY),
+    ("plugin:webview|internal_toggle_devtools", MAIN_ONLY),
+    // Main only.
     ("plugin:window|scale_factor", MAIN_ONLY),
     ("plugin:window|inner_size", MAIN_ONLY),
     ("plugin:window|outer_position", MAIN_ONLY),
@@ -115,7 +112,7 @@ const POLICY: &[(&str, [bool; 5])] = &[
 /// Every app command, with the windows whose frontend invokes it. Derived from
 /// the `*Api.ts` bridges each window's entry mounts — the table in
 /// docs/architecture/ui-and-shell.md says which caller justifies each row.
-const APP_POLICY: &[(&str, [bool; 5])] = &[
+const APP_POLICY: &[(&str, [bool; 4])] = &[
     // Shell state: every bundle window reads it, and only the main window writes.
     ("get_shell_state", BUNDLE_WINDOWS),
     ("patch_shell_state", MAIN_ONLY),
@@ -126,24 +123,21 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("set_lights_from_outside", NO_WINDOW),
     ("retune_lighting", MAIN_ONLY),
     ("get_lighting_runtime", MAIN_ONLY),
-    // GlobalErrorBoundary's "Show logs", mounted in both.
-    ("open_log_dir", MAIN_AND_POPUP),
-    // The switch in the title bar and the bar's ×.
-    ("close_preview", MAIN_AND_POPUP),
-    // Only the bar's own controls call these.
-    ("start_preview_scene", POPUP_ONLY),
-    ("fit_preview_bar", POPUP_ONLY),
-    ("expand_preview_bar", POPUP_ONLY),
-    ("set_preview_scene_brightness", POPUP_ONLY),
-    ("set_preview_scene_black_borders", POPUP_ONLY),
-    // A press on the scene itself, on its tile, and on the app's card.
-    ("stop_preview_scene", ALL_BUT_THE_TWIN),
-    // The switch says whether the session is on, the scene draws what it names.
-    ("get_preview_session", ALL_BUT_THE_TWIN),
-    // The twin's one command: its frames.
-    ("subscribe_twin_frames", TWIN_ONLY),
-    // A macOS press on a drag region: the title bar and the bar's grip.
-    ("start_window_drag", MAIN_AND_POPUP),
+    // GlobalErrorBoundary's "Show logs".
+    ("open_log_dir", MAIN_ONLY),
+    // The page of a lamp and the overlay, which goes on with another lamp.
+    ("open_on_screen", MAIN_AND_AREA),
+    ("close_on_screen", AREA_ONLY),
+    ("get_on_screen", BUNDLE_WINDOWS),
+    // Only the overlay's own controls call these.
+    ("touch_on_screen", AREA_ONLY),
+    ("set_on_screen_delay", AREA_ONLY),
+    ("set_on_screen_look", AREA_ONLY),
+    ("set_on_screen_picture", AREA_ONLY),
+    ("subscribe_on_screen_colors", AREA_ONLY),
+    ("read_light_areas", MAIN_AND_AREA),
+    // A macOS press on a drag region: the title bar.
+    ("start_window_drag", MAIN_ONLY),
     // The main window only.
     ("update_tray_labels", MAIN_ONLY),
     ("update_tray_scenes", MAIN_ONLY),
@@ -172,6 +166,7 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("get_runtime_telemetry", MAIN_ONLY),
     ("get_runtime_telemetry_history", MAIN_ONLY),
     ("get_screen_capture_permission", MAIN_ONLY),
+    ("open_firewall_settings", MAIN_ONLY),
     ("open_screen_capture_settings", MAIN_ONLY),
     ("get_displays", MAIN_ONLY),
     ("choose_capture_display", MAIN_ONLY),
@@ -183,9 +178,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     // The dev mock's panel passes it through to Rust from the main window.
     ("simulate_hue_fault", MAIN_ONLY),
     // The switch opens the session, LED Setup takes it off the screen, and LED
-    // Setup and Devices run the test patterns.
-    ("open_preview", MAIN_ONLY),
-    ("hold_preview", MAIN_ONLY),
     // An edit of a scene holds the lights of apps off.
     ("hold_app_lights", MAIN_ONLY),
     // Settings lists the apps with a light, and offers the ones open now.
@@ -208,14 +200,15 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("add_light", MAIN_ONLY),
     ("replace_light", MAIN_ONLY),
     ("update_light", MAIN_ONLY),
+    ("blink_found", MAIN_ONLY),
     ("blink_light", MAIN_ONLY),
     ("retry_light", MAIN_ONLY),
     ("forget_light", MAIN_ONLY),
     // Each is granted with the first screen that calls it.
-    ("pair_light", NO_WINDOW),
-    ("stop_pairing", NO_WINDOW),
-    ("report_light", NO_WINDOW),
-    ("get_light_brands", NO_WINDOW),
+    ("pair_light", MAIN_ONLY),
+    ("stop_pairing", MAIN_ONLY),
+    ("report_light", MAIN_ONLY),
+    ("get_light_brands", MAIN_ONLY),
     // The 3D room's own colours: nobody else has a room to draw.
     ("subscribe_room_lights", MAIN_ONLY),
     ("unsubscribe_room_lights", MAIN_ONLY),
@@ -240,6 +233,7 @@ const MAIN_WINDOW_PRIVILEGES: &[&str] = &[
     "copy_background_image",
     // They reach an address, open a port, or take a setup away.
     "find_light_at",
+    "pair_light",
     "add_light",
     "replace_light",
     "forget_light",
@@ -266,7 +260,7 @@ fn overlays_and_the_popup_cannot_reach_main_window_privileges() {
                 .is_some(),
             "{command} must stay reachable from the main window"
         );
-        for window in [POPUP, TWIN, CALIBRATION, SCENE] {
+        for window in [AREA, PICTURE, CALIBRATION] {
             assert!(
                 authority
                     .resolve_access(command, window, window, &Origin::Local)
@@ -275,8 +269,8 @@ fn overlays_and_the_popup_cannot_reach_main_window_privileges() {
             );
         }
     }
-    // The preview's windows read, never write; the calibration overlay has no IPC.
-    for window in [POPUP, TWIN, CALIBRATION, SCENE] {
+    // The windows over the screen read, never write; the calibration overlay has no IPC.
+    for window in [AREA, PICTURE, CALIBRATION] {
         assert!(authority
             .resolve_access("patch_shell_state", window, window, &Origin::Local)
             .is_none());
@@ -305,7 +299,7 @@ fn the_app_policy_names_every_command_in_the_manifest() {
     );
 }
 
-fn assert_policy(policy: &[(&str, [bool; 5])]) {
+fn assert_policy(policy: &[(&str, [bool; 4])]) {
     let mut context = crate::app_context::<MockRuntime>();
     let authority = context.runtime_authority_mut();
 

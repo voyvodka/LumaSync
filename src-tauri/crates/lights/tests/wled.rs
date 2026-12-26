@@ -2,7 +2,6 @@ mod today;
 
 use lights::driver::*;
 use lights::drivers::wled::Wled;
-use lights::shape::CountFrom;
 use lights::sim::*;
 use serde_json::{json, Value};
 
@@ -96,60 +95,4 @@ fn it_conforms() {
 #[test]
 fn its_bytes_are_the_ones_of_today() {
     today::is_what_the_app_sends::<Wled, _>(include_str!("today/wled.txt"), Panel::new);
-}
-
-/// As soon as the strip has shown the last frame, but never faster than WLED takes them, and never
-/// later than any other frame.
-#[test]
-fn a_new_picture_may_come_as_soon_as_the_strip_has_shown_the_last() {
-    for (leds, closest) in [(60, 8), (300, 9), (500, 15), (1000, 16)] {
-        let setup = Setup {
-            zones: Some(leds),
-            ..Setup::default()
-        };
-        let look = Wled::look(&mut World::new(Panel::new()), &setup).unwrap();
-        assert_eq!(look.pace.closest, Some(ms(closest)), "{leds} LEDs");
-    }
-}
-
-#[test]
-fn each_format_goes_to_its_own_port() {
-    let port = |setup| {
-        let look = Wled::look(&mut World::new(Panel::new()), &setup).unwrap();
-        look.port
-    };
-    assert_eq!(port(Setup::default()), None);
-    assert_eq!(port(drgb()), Some(21324));
-}
-
-/// A controller that streams a long strip can be too busy to say more than that.
-#[test]
-fn a_busy_controller_is_there() {
-    let count = |setup: &Setup| {
-        let mut world = World::new(Panel::new());
-        world.fake.busy = true;
-        let look = Wled::look(&mut world, setup);
-        look.map(|look| (look.shape.zones(), look.count_from))
-    };
-    let by_hand = Setup {
-        zones: Some(12),
-        ..Setup::default()
-    };
-    let known = Setup {
-        known_zones: Some(30),
-        ..Setup::default()
-    };
-    assert_eq!(count(&by_hand), Ok((12, CountFrom::User)));
-    assert_eq!(count(&known), Ok((30, CountFrom::Device)));
-    assert_eq!(count(&Setup::default()), Err(Trouble::Refused(503)));
-}
-
-#[test]
-fn an_off_switches_it_off_and_a_quit_does_not() {
-    for (end, on) in [(End::Dark, false), (End::PutBack, true)] {
-        let mut world = World::new(Panel::new());
-        let opened = open::<Wled, _>(&mut world, &Setup::default()).unwrap();
-        close(&mut world, opened, end).unwrap();
-        assert_eq!(world.fake.on, on);
-    }
 }

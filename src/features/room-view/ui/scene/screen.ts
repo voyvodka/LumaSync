@@ -243,7 +243,7 @@ export function buildScreen(
     footprints.push({ x: centre.x, z: unitZ, hw: unit.width / 2, hd: unit.depth / 2, shade: 0.4 });
   }
 
-  const curve = screenBend(kind, resolveScreenAspect(tv.screenAspect), width);
+  const curve = screenBend(kind, resolveScreenAspect(tv.screenAspect), width, tv.screenCurve);
   const body = screenBody(hold, curve);
   const { rear, depth } = body;
   put(body.parts);
@@ -358,6 +358,13 @@ export function buildScreen(
     ? rimTape(shape, { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, ...row, lmLed }), ledMaterial({ ...uniforms, ...row, lmLed }, true))
     : null;
   for (const part of rim ? [rim.group, rim.through] : []) part.position.set(centre.x, mount, centre.z - depth / 2);
+
+  if (hold.tilt) {
+    const [cy, lean] = [mount, new Matrix4().makeRotationX((-hold.tilt * Math.PI) / 180)];
+    const leaned = new Matrix4().makeTranslation(centre.x, cy, centre.z).multiply(lean).multiply(new Matrix4().makeTranslation(-centre.x, -cy, -centre.z));
+    for (const part of body.parts) part.geometry.applyMatrix4(leaned);
+    for (const object of [panel, ...(rim ? [rim.group, rim.through] : [])]) object.applyMatrix4(leaned);
+  }
 
   const angle = hold.turn === undefined ? 0 : (-hold.turn * Math.PI) / 180;
   const turned = angle === 0 ? null : { by: angle, place: new Matrix4().makeTranslation(centre.x, 0, centre.z).multiply(new Matrix4().makeRotationY(angle)).multiply(new Matrix4().makeTranslation(-centre.x, 0, -centre.z)) };

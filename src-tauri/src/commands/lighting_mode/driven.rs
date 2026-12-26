@@ -12,10 +12,11 @@ use lights::life::Want;
 use lights::rounding::Rounding;
 
 use super::config::SolidColorPayload;
+use super::painting::lights_of;
 use super::worker::{Area, HostedSpec};
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
-use crate::lights::host::{Drawn, Hosted, Wish};
+use crate::lights::host::{Drawn, Hosted, Parts, Wish};
 
 /// What a write of the lights' rows names when it changed anything a light is driven by, for
 /// `note_settings_saved`. Never for a name, or for what a light said of itself.
@@ -84,13 +85,24 @@ impl Still {
         }
     }
 
-    /// Every light has the one colour, as every strip and Hue have. The correction is worked out here, so that
-    /// a drag costs nothing where there is no such light.
-    fn of(&self, _light: &DrivenLight) -> Drawn {
+    /// The colour of all, or the light's own, as the strips and Hue have it. The correction is worked out here, so
+    /// that a drag costs nothing where there is no such light. Its own are laid out by the light: how many zones it
+    /// has may not be known yet, and it can come on long after the colour was chosen.
+    fn of(&self, light: &DrivenLight) -> Drawn {
         let SolidColorPayload { r, g, b, .. } = self.payload;
         let plan = EncoderPlan::new(&self.correction);
         let colour = plan.correct_precise([r, g, b].map(f32::from));
-        plain(colour, self.payload.brightness.clamp(0.0, 1.0))
+        let parts = self.payload.paints(&light.id).then(|| {
+            let (payload, id) = (self.payload.clone(), light.id.clone());
+            Parts(Arc::new(move |zones| {
+                let parts = payload.colours(&id, zones).unwrap_or_default();
+                lights_of(&parts, |rgb| plan.correct_precise(rgb.map(f32::from)))
+            }))
+        });
+        Drawn {
+            parts,
+            ..plain(colour, self.payload.brightness.clamp(0.0, 1.0))
+        }
     }
 }
 
@@ -128,7 +140,7 @@ pub(crate) enum Shown {
 pub(crate) struct Run {
     pub source: u64,
     pub shown: Shown,
-    /// Nobody chose it for the lights: a test, a scene of the preview, or the light of an app over lights
+    /// Nobody chose it for the lights: a test, what is set on the screen, or the light of an app over lights
     /// that were off.
     pub borrowed: bool,
     /// Solid: nobody draws for the lights, and one that is lit is given this.
@@ -165,6 +177,15 @@ const BLINKS: u64 = 1 << 63;
 /// How bright a blink is, as one of a strip.
 const BLINK_LEVEL: f32 = 0.5;
 
+/// What a light is given while it blinks, white or dark.
+pub(crate) fn blink_picture(white: bool) -> Drawn {
+    Drawn {
+        cut: true,
+        ahead: true,
+        ..plain([f32::from(u8::from(white)); 3], BLINK_LEVEL)
+    }
+}
+
 /// Why a light does not blink.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoBlink {
@@ -189,12 +210,8 @@ impl Blinking {
         if told.blinks_at(self).is_none() {
             return false;
         }
-        let mut picture = Drawn {
-            cut: true,
-            ahead: true,
-            ..plain([f32::from(u8::from(white)); 3], BLINK_LEVEL)
-        };
-        self.light.slot.put(self.source, &mut picture);
+        let slot = &self.light.slot;
+        slot.put(self.source, &mut blink_picture(white));
         true
     }
 }
@@ -674,53 +691,3 @@ impl Driven {
         self.lock().rows.is_empty()
     }
 }
-
-#[cfg(test)]
-impl Driven {
-    /// The light `id` is there from here on, switched `on` or off, with a thread that stands still.
-    pub(crate) fn put_for_tests(&self, id: &str, on: bool) {
-        let light = self.light(id).unwrap_or_else(|| DrivenLight {
-            id: id.to_string(),
-            on,
-            restores: false,
-            light: Arc::default(),
-            area: Area::Screen {
-                left: -1.0,
-                bottom: -1.0,
-                right: 1.0,
-                top: 1.0,
-            },
-        });
-        self.put(DrivenLight { on, ..light });
-    }
-
-    pub(crate) fn light_for_tests(&self, id: &str) -> Option<DrivenLight> {
-        self.light(id)
-    }
-
-    /// The last word of the light, and the run it was told.
-    pub(crate) fn word_for_tests(&self, id: &str) -> (Option<Want>, u64) {
-        let told = self.lock();
-        let row = told.rows.iter().find(|row| row.light.id == id).unwrap();
-        (row.want, row.source)
-    }
-
-    /// Every thread has done what it was told.
-    pub(crate) fn hear_for_tests(&self) {
-        for row in &self.lock().rows {
-            row.light.light.says(|report| report.at_rest = true);
-        }
-    }
-
-    pub(crate) fn log(&self) -> Vec<Word> {
-        self.lock().log.clone()
-    }
-
-    pub(crate) fn run(&self) -> Option<Run> {
-        self.lock().run.clone()
-    }
-}
-
-#[cfg(test)]
-#[path = "driven_said_tests.rs"]
-mod tests;

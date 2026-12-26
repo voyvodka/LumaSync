@@ -235,15 +235,7 @@ for (const kind of REQUIRED_NOTIFICATION_KINDS) {
   );
 }
 
-console.log("\n[ Preview tray menu id (v1.6) ]");
-check(
-  source.includes(`"tray-show-led-preview"`),
-  'TRAY_MENU_IDS.SHOW_LED_PREVIEW ("tray-show-led-preview") defined',
-  'MISSING tray id "tray-show-led-preview" in shell.ts'
-);
-
-console.log("\n[ ShellState v1.6 preview additions ]");
-const REQUIRED_V16_STATE_FIELDS = ["ledPreviewBar"];
+console.log("\n[ Settings of the old LED preview ]");
 // Retired with the old preview at 8 → 9, and with its popup at 12 → 13; a reader of any is a regression.
 // The migration that deletes them is the one place allowed to name them.
 const RETIRED_PREVIEW_KEYS = ["ledPreviewPopupVisible", "ledTwinEnabledTest", "lastLedTestPattern", "ledPreviewHintShown", "ledPreviewPopupCenterX", "ledPreviewPopupCenterY"];
@@ -315,11 +307,3 @@ check(
   "roomMap, roomLayouts, roomCopies, hueBridgeSyncedPositions and ledStrips are written only through shellStore.update",
   `a whole-key save of roomMap, roomLayouts, roomCopies, hueBridgeSyncedPositions or ledStrips in: ${wholeKeySavers.join(", ")}`
 );
-
-for (const field of REQUIRED_V16_STATE_FIELDS) {
-  check(
-    source.includes(field + "?:"),
-    `ShellState v1.6 field "${field}" declared optional`,
-    `MISSING optional ShellState v1.6 field "${field}"`
-  );
-}

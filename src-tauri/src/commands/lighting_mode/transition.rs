@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use log::{info, warn};
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::borrowed::{build_lamp_sink, build_preview_emit_context, LampGate, LampSink};
 use super::config::{
     normalize_mode_config, wled_frame_advisory, LightingModeCommandResult, LightingModeConfig,
     LightingModeKind, SavedHardware, WledLiveFrameAdvisory, DEFAULT_EFFECT, DEFAULT_SOLID,
@@ -21,7 +22,6 @@ use super::latency::LatencySink;
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
 use super::outputs::{is_gate_code, note_borrowed, LeftWled};
 use super::pacing::{capture_interval_for, StripRate};
-use super::preview::{build_preview_emit_context, build_twin_sink, TwinFrameSink, TwinGate};
 use super::runtime::{AmbilightCaptureRequest, LightingRuntimeOwner, LightingRuntimeState};
 use super::snapshot;
 use super::strip_records::Beside;
@@ -38,7 +38,7 @@ use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING};
 use crate::commands::led_output::{apply_color_correction_rgb, Late, LedOutputBridge};
 use crate::commands::local_outputs::{LocalOutputRegistry, NotStarted};
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::on_screen::{EndedBy, OnScreenState};
 use crate::commands::runtime_telemetry::{
     watch_capture, RuntimeTelemetryState, SharedRuntimeTelemetry,
 };
@@ -99,6 +99,7 @@ fn planned_extras(
             let uncounted = || uncounted_leds(&strip.output);
             let leds = layout.as_ref().map_or_else(uncounted, |l| l.total_leds);
             Some(ActiveStrip {
+                id: strip.strip_id.clone(),
                 plan: strip.output.clone(),
                 led_count: usize::from(leds),
                 layout,
@@ -154,16 +155,22 @@ fn close_late_ports(
 }
 
 /// The running mode writes the strips an apply of it on `strips` would: the same one for itself,
-/// and the same ones beside it with the same setup. A mode that drives none reads none.
+/// and the same ones beside it with the same setup. A mode that drives none reads none. Solid lays its colours out
+/// by the strips' ids, so there each has to be the light it was: of two rows on one port the first can be forgotten.
 pub(super) fn drives_strips_of(owner: &LightingRuntimeOwner, strips: &StripSet) -> bool {
     let Some(running) = owner.strips.mode_plan() else {
         return true;
     };
     let borrowed = owner.preview.has_the_lights();
+    let beside = planned_extras(strips, &owner.active_mode, Some(running), borrowed);
+    let is_painted_by_the_same = || {
+        let asked = owner.strips.asked_beside().map(|strip| &strip.id);
+        owner.active_mode.strip_id == strips.payload_id()
+            && beside.iter().map(|strip| &strip.id).eq(asked)
+    };
     strips.primary() == Some(running)
-        && planned_extras(strips, &owner.active_mode, Some(running), borrowed)
-            .iter()
-            .eq(owner.strips.asked_beside())
+        && beside.iter().eq(owner.strips.asked_beside())
+        && (owner.active_mode.kind != LightingModeKind::Solid || is_painted_by_the_same())
 }
 
 /// What a running worker was built from: a change to any of it restarts the worker. Destructured
@@ -197,6 +204,8 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         with_lights: _,
         // Said by the layout that is not there.
         unplaced: _,
+        // Solid alone reads it, which has no worker.
+        strip_id: _,
     } = mode;
     // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
     // alone must not restart it. The speed is the one sent at, not the one saved.
@@ -329,10 +338,10 @@ pub(super) struct ApplyRequest {
     /// Where the latency scene's measurement goes.
     pub(super) latency_sink: Option<LatencySink>,
     pub(super) telemetry: SharedRuntimeTelemetry,
-    pub(super) twin_sink: Option<TwinFrameSink>,
-    /// The session's `twin_open` flag. Cloned into each worker so a twin
+    pub(super) lamp_sink: Option<LampSink>,
+    /// The session's `lamp_gate` flag. Cloned into each worker so an overlay
     /// opened *after* the worker starts turns the feed on without a restart.
-    pub(super) preview_gate: Option<Arc<TwinGate>>,
+    pub(super) preview_gate: Option<Arc<LampGate>>,
 }
 
 impl ApplyRequest {
@@ -352,7 +361,7 @@ impl ApplyRequest {
             preview_scene: false,
             latency_sink: None,
             telemetry: SharedRuntimeTelemetry::default(),
-            twin_sink: None,
+            lamp_sink: None,
             preview_gate: None,
         }
     }
@@ -449,7 +458,7 @@ fn apply_mode_change_inner(
         preview_scene,
         latency_sink,
         telemetry,
-        twin_sink,
+        lamp_sink,
         preview_gate,
     } = request;
     let mut normalized_next = normalize_mode_config(mode);
@@ -518,8 +527,8 @@ fn apply_mode_change_inner(
     // names Hue gets it. See docs/architecture/hue.md.
     let hue_output = hue_output.filter(|_| needs_hue);
     let hue_context = hue_output.as_ref().and_then(|live| live.current());
-    // A synthetic test request (the LED preview) bypasses the device/Hue
-    // gates so it can run preview-only (twin + edge stream) with no sink.
+    // A synthetic test request (LED Setup) bypasses the device/Hue
+    // gates so it can run with no sink.
     let is_test = test_pattern.is_some();
 
     // Resolve the "usb" channel once. A serial plan needs a port that is
@@ -807,15 +816,11 @@ fn apply_mode_change_inner(
                 let sent = match hue_output.as_ref() {
                     Some(live) => {
                         owner.hue_solid_hold = Some(HueSolidHold::over(live));
-                        live.hold_solid(HueSolidColor::corrected(
-                            [payload.r, payload.g, payload.b],
-                            payload.brightness,
-                            &correction,
-                        ))
+                        live.hold_solid(HueSolidColor::of(&payload, &correction))
                     }
                     None => Err(HUE_OUTPUT_CONTEXT_MISSING),
                 };
-                // A missing context is only reachable on the preview/test path
+                // A missing context is only reachable on the test path
                 // and a settings refresh during a reconnect; the Hue gate above
                 // rejects one for every other real mode.
                 if let Err(reason) = sent {
@@ -973,7 +978,7 @@ fn apply_mode_change_inner(
             }
 
             // The mode's strip first — the one the "usb" channel drives, or a layout sampled for
-            // the preview with no output — then every strip beside it that opened.
+            // a test with no output — then every strip beside it that opened.
             let mut strips = vec![StripSpec {
                 plan: usb_plan_for_worker.clone(),
                 layout: normalized_next.led_calibration.clone(),
@@ -999,6 +1004,7 @@ fn apply_mode_change_inner(
                 // A test pattern paints its frames too.
                 None => WorkerPacing {
                     synthetic: is_test,
+                    pattern: pattern_live.clone(),
                     preview_scene,
                     latency: latency_sink.clone(),
                     ..WorkerPacing::live(capture_interval)
@@ -1011,7 +1017,7 @@ fn apply_mode_change_inner(
                 frame_source,
                 telemetry,
                 hue_output,
-                twin_sink,
+                lamp_sink,
                 preview_ctx,
                 Arc::clone(&room_geometry_live),
                 WorkerPacing {
@@ -1068,17 +1074,6 @@ fn apply_mode_change_inner(
     }
 }
 
-/// A bare mode apply in the transition queue, with no output reconciling or
-/// saving. Tests only: every production caller goes through the lighting
-/// transaction (docs/architecture/lighting-transaction.md).
-#[cfg(test)]
-pub(crate) async fn set_lighting_mode<R: Runtime>(
-    app: AppHandle<R>,
-    payload: LightingModeConfig,
-) -> Result<LightingModeCommandResult, String> {
-    run_mode_transition(app, move |app| set_lighting_mode_blocking(app, payload)).await
-}
-
 #[cfg(test)]
 pub(super) fn set_lighting_mode_blocking<R: Runtime>(
     app: &AppHandle<R>,
@@ -1119,7 +1114,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
     let runtime_state = app.state::<LightingRuntimeState>();
     let local_outputs = app.state::<LocalOutputRegistry>();
     let telemetry_state = app.state::<RuntimeTelemetryState>();
-    let preview_session = app.state::<PreviewSessionState>();
+    let preview_session = app.state::<OnScreenState>();
     let t_cmd = std::time::Instant::now();
     let incoming_total_leds = payload
         .led_calibration
@@ -1172,8 +1167,8 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
             preview_scene: false,
             latency_sink: None,
             telemetry: telemetry_state.shared_snapshot(),
-            twin_sink: Some(build_twin_sink(app)),
-            preview_gate: Some(preview_session.twin_open()),
+            lamp_sink: Some(build_lamp_sink(app)),
+            preview_gate: Some(preview_session.lamp_gate()),
         },
     );
     // In the same critical section as the change itself, so a late or racing
@@ -1201,7 +1196,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
             .note_shown(result.mode.kind != LightingModeKind::Off);
     note_applied_mode(app, &result.mode);
     if let Some(scene) = superseded_scene {
-        crate::commands::preview::scene_superseded(app, scene);
+        crate::commands::on_screen::scene_superseded(app, scene, EndedBy::ModeChosen);
     }
     if gave_way {
         // A strip the choice does not drive is not to stay on the test's or the scene's last frame.
@@ -1214,15 +1209,6 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         t_cmd.elapsed().as_millis()
     );
     Ok(result)
-}
-
-/// `stop_lighting_blocking` in the transition queue. Tests only, like
-/// `set_lighting_mode`.
-#[cfg(test)]
-pub(crate) async fn stop_lighting<R: Runtime>(
-    app: AppHandle<R>,
-) -> Result<LightingModeCommandResult, String> {
-    run_mode_transition(app, |app| stop_lighting_blocking(app)).await
 }
 
 /// Force the lighting mode to `Off`, stopping any running worker, for the app
@@ -1272,7 +1258,7 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
     note_applied_mode(app, &result.mode);
     snapshot::publish_running(app, &result.mode);
     if let Some(scene) = superseded_scene {
-        crate::commands::preview::scene_superseded(app, scene);
+        crate::commands::on_screen::scene_superseded(app, scene, EndedBy::ModeChosen);
     }
     let wled = darken.then(|| blank_usb_after_off(app, &ended)).flatten();
     if !darken && (was_an_apps || hands_back) {
@@ -1431,7 +1417,6 @@ pub(super) fn note_applied_mode<R: Runtime>(app: &AppHandle<R>, mode: &LightingM
     note_borrowed_lights(app);
     // Every apply passes here with the runtime lock released, which is the
     // order the feed takes its locks in.
-    crate::commands::preview::feed::refresh(app);
     crate::commands::room_feed::refresh(app);
 }
 

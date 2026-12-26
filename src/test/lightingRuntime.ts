@@ -6,7 +6,7 @@ import type {
 } from "@/shared/contracts/lightingRuntime";
 
 /** A whole `LightingRuntimeSnapshot`, idle on USB unless overridden. */
-export function runtimeSnapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): LightingRuntimeSnapshot {
+function runtimeSnapshot(overrides: Partial<LightingRuntimeSnapshot> = {}): LightingRuntimeSnapshot {
   return {
     revision: 1,
     mode: { kind: "off" },

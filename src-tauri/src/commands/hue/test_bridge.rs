@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -21,8 +21,6 @@ use serde_json::{json, Value};
 
 use super::bridge_identity::tests::{self_signed, TestCert};
 use crate::test_wait::{Gate, FAR_OFF};
-
-pub(crate) mod areas;
 
 /// The bridge id every `TestBridge` presents.
 pub(crate) const TEST_BRIDGE_ID: &str = "001788fffe7e57b1";
@@ -76,19 +74,6 @@ impl Reply {
         Self::json(200, serde_json::json!({ "data": [], "errors": [] }))
     }
 
-    pub(crate) fn after(mut self, delay: Duration) -> Self {
-        self.delay = delay;
-        self
-    }
-
-    /// To the caller as good as no answer, and there at once.
-    pub(crate) fn never(self) -> Self {
-        Self {
-            hangs_up: true,
-            ..self
-        }
-    }
-
     pub(crate) fn with_header(mut self, name: &'static str, value: &str) -> Self {
         self.headers.push((name, value.to_string()));
         self
@@ -131,8 +116,6 @@ pub(crate) struct TestBridge {
     /// Pass this as `bridge_ip`.
     pub(crate) authority: String,
     seen: Arc<Mutex<Vec<Recorded>>>,
-    /// TCP connections accepted, whether or not TLS then completed.
-    connections: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
@@ -156,18 +139,6 @@ impl TestBridge {
         Self::serving(Arc::new(acceptor_for(leaf, chain, None)), route)
     }
 
-    /// Same, but refusing anything above TLS 1.2, as a bridge on older
-    /// firmware may — the handshake signature then takes the TLS 1.2 path.
-    pub(crate) fn presenting_tls12<F>(leaf: &TestCert, route: F) -> Self
-    where
-        F: Fn(&str, &str, &str) -> Reply + Send + Sync + 'static,
-    {
-        Self::serving(
-            Arc::new(acceptor_for(leaf, &[], Some(SslVersion::TLS1_2))),
-            route,
-        )
-    }
-
     fn serving<F>(acceptor: Arc<SslAcceptor>, route: F) -> Self
     where
         F: Fn(&str, &str, &str) -> Reply + Send + Sync + 'static,
@@ -175,14 +146,9 @@ impl TestBridge {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let authority = listener.local_addr().unwrap().to_string();
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let connections = Arc::new(AtomicUsize::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let route: Arc<Router> = Arc::new(route);
-        let (thread_seen, thread_stop, thread_connections) = (
-            Arc::clone(&seen),
-            Arc::clone(&stop),
-            Arc::clone(&connections),
-        );
+        let (thread_seen, thread_stop) = (Arc::clone(&seen), Arc::clone(&stop));
         let handle = std::thread::spawn(move || {
             for stream in listener.incoming() {
                 if thread_stop.load(Ordering::SeqCst) {
@@ -192,7 +158,6 @@ impl TestBridge {
                     continue;
                 };
                 let connected_at = Instant::now();
-                thread_connections.fetch_add(1, Ordering::SeqCst);
                 let (seen, route, acceptor) = (
                     Arc::clone(&thread_seen),
                     Arc::clone(&route),
@@ -206,7 +171,6 @@ impl TestBridge {
         Self {
             authority,
             seen,
-            connections,
             stop,
             handle: Some(handle),
         }
@@ -214,10 +178,6 @@ impl TestBridge {
 
     pub(crate) fn requests(&self) -> Vec<Recorded> {
         self.seen.lock().unwrap().clone()
-    }
-
-    pub(crate) fn connections(&self) -> usize {
-        self.connections.load(Ordering::SeqCst)
     }
 
     /// Every PUT whose path starts with `prefix`, in arrival order.
@@ -385,7 +345,6 @@ pub(crate) struct FakeHue {
     /// What the bridge reports; a test edits it to play the stream, the
     /// bridge's post-stream restore, or another app taking the area.
     state: Arc<Mutex<FakeHueState>>,
-    areas: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
 impl FakeHue {
@@ -411,7 +370,6 @@ impl FakeHue {
                 )
             })
             .collect();
-        let areas = Arc::new(Mutex::new(areas));
         let state = Arc::new(Mutex::new(FakeHueState {
             lights: lights
                 .iter()
@@ -421,22 +379,10 @@ impl FakeHue {
         }));
         let put_light: Arc<LightPutRoute> = Arc::new(put_light);
         let route_state = Arc::clone(&state);
-        let route_areas = Arc::clone(&areas);
         let bridge = TestBridge::start(move |method, path, body| {
-            let areas = route_areas.lock().unwrap().clone();
             route(&route_state, &areas, put_light.as_ref(), method, path, body)
         });
-        Self {
-            bridge,
-            state,
-            areas,
-        }
-    }
-
-    /// The area has these lights from now on.
-    pub(crate) fn set_area(&self, area: &str, lights: &[&str]) {
-        let lights = lights.iter().map(|id| id.to_string()).collect();
-        self.areas.lock().unwrap().insert(area.to_string(), lights);
+        Self { bridge, state }
     }
 
     pub(crate) fn set_light(&self, id: &str, state: Value) {
@@ -451,13 +397,7 @@ impl FakeHue {
         self.state.lock().unwrap().lights[id].clone()
     }
 
-    /// From now on, every `action: stop` makes the bridge put `lights` on
-    /// after `delay`, the way a BSB002 was measured doing.
-    pub(crate) fn after_stop_bridge_sets(&self, delay: Duration, lights: &[(&str, Value)]) {
-        self.post_stream(delay, lights, false);
-    }
-
-    /// As [`Self::after_stop_bridge_sets`], but never before each of `lights`
+    /// The bridge puts these on `lights` after a stop, but never before each
     /// has taken a write since that stop: the order the BSB002 showed, its
     /// write landing on top of a restore it had acknowledged. Pinned, because
     /// on a slow runner our restore could otherwise land after it — and the
@@ -477,12 +417,6 @@ impl FakeHue {
         });
     }
 
-    /// From now on, a read of every light at once (the restore's watch) is
-    /// answered only once `gate` opens.
-    pub(crate) fn answer_bulk_light_reads_behind(&self, gate: &Gate) {
-        self.state.lock().unwrap().bulk_read_behind = Some(gate.clone());
-    }
-
     /// It has put its own state on the lights after every stream that ended so far.
     pub(crate) fn is_done(&self) -> bool {
         self.state.lock().unwrap().post_streams_due == 0
@@ -498,15 +432,6 @@ impl FakeHue {
                 light["mode"] = json!("streaming");
             }
         }
-    }
-
-    /// PUTs to this device answer 404 from now on.
-    pub(crate) fn remove_device(&self, device_id: &str) {
-        self.state
-            .lock()
-            .unwrap()
-            .removed_devices
-            .insert(device_id.to_string());
     }
 
     /// Every restore PUT, as `(light id, body)` in arrival order. A start's

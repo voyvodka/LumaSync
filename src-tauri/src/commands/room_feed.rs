@@ -1,6 +1,5 @@
-//! What the strips and the lamps show, for the 3D room on the app's own page: the feed of the
-//! preview's twin (`preview::feed`) with a slower beat, every strip of the run and a layout that says
-//! which light each colour is of. Contract: `src/shared/contracts/roomLights.ts`. Design:
+//! What the strips and the lamps show, for the 3D room on the app's own page: every
+//! strip of the run at a slow beat, with a layout that says which light each colour is of. Contract: `src/shared/contracts/roomLights.ts`. Design:
 //! docs/architecture/room-map.md, "The room shows the strips' own colours".
 //!
 //! It is held to three things. Nobody looks: a worker reads one number and does no more. Somebody
@@ -21,7 +20,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow};
 
 use super::hue::state_store::HueRuntimeStateStore;
-use super::light_frames::{static_frame, FrameStream, Sent};
+use super::light_frames::{painted_frame, static_frame, FrameStream, Sent};
 use super::lighting_mode::{later, LightingModeConfig, LightingModeKind, LightingRuntimeState};
 use super::local_outputs::UsbOutputPlan;
 use super::shell_state;
@@ -297,8 +296,15 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
     }
     let leds: usize = layout.strips.iter().map(|strip| strip.leds).sum();
     if let Some(still) = view.still.filter(|_| leds + lamp_count > 0) {
-        let colour = static_frame(&still);
-        room.send(&cut, &vec![colour; leds], &vec![colour; lamp_count]);
+        let strips = layout.strips.iter();
+        let strips: Vec<_> = strips.map(|one| (one.id.as_deref(), one.leds)).collect();
+        let channels = context.iter().flat_map(|context| &context.channels);
+        let light_keys: Vec<_> = channels.map(|one| one.light_key.as_deref()).collect();
+        let (leds, lamps) = painted_frame(&still, &strips, &light_keys).unwrap_or_else(|| {
+            let colour = static_frame(&still);
+            (vec![colour; leds], vec![colour; lamp_count])
+        });
+        room.send(&cut, &leds, &lamps);
     }
 }
 
@@ -421,27 +427,6 @@ impl RoomFeed {
         room.set_layout(cut, ids, Vec::new(), true);
         room
     }
-}
-
-/// What the command does, without a window.
-#[cfg(test)]
-pub(crate) fn look_for_tests<R: Runtime>(app: &AppHandle<R>, on_frame: Channel) -> u32 {
-    let of = app.clone();
-    let relayout = Arc::new(move || {
-        let app = of.clone();
-        tauri::async_runtime::spawn_blocking(move || refresh(&app));
-    });
-    let room = &app.state::<LightingRuntimeState>().room;
-    let subscription = room.subscribe(on_frame, false, relayout);
-    refresh(app);
-    subscription
-}
-
-#[cfg(test)]
-pub(crate) fn layout_for_tests<R: Runtime>(app: &AppHandle<R>) -> Option<RoomLightsLayout> {
-    let runtime = app.state::<LightingRuntimeState>();
-    let inner = runtime.room.lock();
-    inner.layout.as_ref().map(|(_, layout)| layout.clone())
 }
 
 #[cfg(test)]

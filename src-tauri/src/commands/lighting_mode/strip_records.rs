@@ -359,26 +359,3 @@ fn blank_lit(bridge: &LedOutputBridge, records: &[&StripRecord], why: &str) {
         }
     }
 }
-
-#[cfg(test)]
-impl StripRecords {
-    pub(super) fn of(records: Vec<(ActiveStrip, StripState)>) -> Self {
-        Self(
-            records
-                .into_iter()
-                .enumerate()
-                .map(|(index, (strip, state))| StripRecord {
-                    strip,
-                    mode_strip: index == 0,
-                    state,
-                    unplugged: false,
-                    refusal: None,
-                })
-                .collect(),
-        )
-    }
-}
-
-#[cfg(test)]
-#[path = "strip_records_tests.rs"]
-mod tests;

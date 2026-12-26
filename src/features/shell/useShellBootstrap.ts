@@ -176,9 +176,6 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
 
       pushTrayLabels();
 
-      // The LED preview surfaces are never auto-opened on boot — persisted
-      // visibility is deliberately not acted on here.
-
       setBootstrapDone(true);
       markStartup("bootstrap done");
     }

@@ -1,0 +1,47 @@
+@layer components {
+  .grid { display: grid; gap: 4px; }
+
+  .tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px 2px;
+    border: 0;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 2%);
+    color: var(--lm-ink-dim);
+    font: 500 11.5px/1.25 var(--lm-sans);
+    text-align: center;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition: color var(--lm-dur-quick), background var(--lm-dur-quick);
+  }
+  .tile:hover {
+    color: var(--lm-ink);
+    background: rgb(255 255 255 / 6%);
+  }
+  .tile:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--lm-focus-ring-inset);
+  }
+  .tile[aria-pressed="true"] {
+    color: var(--lm-amber);
+    box-shadow: inset 0 0 0 1px var(--lm-amber);
+  }
+  .tile[aria-pressed="true"]:focus-visible { box-shadow: var(--lm-focus-ring-inset); }
+
+  .auto {
+    grid-column: 1 / -1;
+    align-items: flex-start;
+    padding: 9px 10px;
+  }
+  .picture { flex: none; width: 72px; height: 49px; border-radius: 5px; object-fit: contain; }
+
+  :global(:root[data-reduced-motion]) .tile { transition: none; }
+
+  @media (forced-colors: active) {
+    .tile[aria-pressed="true"] { outline: 2px solid Highlight; }
+  }
+}

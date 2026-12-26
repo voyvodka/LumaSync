@@ -42,6 +42,7 @@ The surrounding code is the style guide. Only what a reader would not infer from
 
 - **Rust command payloads** are typed `struct`s with `#[derive(Serialize)]` and `#[serde(rename_all = "camelCase")]`.
 - **Coded errors, never swallowing a failure, contracts as source of truth, EN + TR moving together** are decisions, not style — `contracts-and-state.md`.
+- **Few tests.** One is written only where a mistake would lose settings, send wrong light, leave lights on, open something from outside or break the contract between TypeScript and Rust; a page gets one walk through its main way. Nothing for texts, styles, markup, single components, hooks, helpers or the mock (`testing-and-verification.md`, "What earns a test"). A test outside this that falls is deleted, not repaired.
 - **Tests** live in a `__tests__/` subfolder beside the code (`foo.ts` → `__tests__/foo.test.ts`). Double the Tauri boundary with `mockCommands` / `invokeFromCommands` from `src/test/mockCommands.ts`, typed by the command map; `verify:untyped-mocks` ratchets bare `vi.fn()` doubles down. A Rust test block stays in its file while it is short; past about 200 lines it goes to `<module>/tests.rs`, mounted with `#[cfg(test)] mod tests;`.
 - **A comment says what must hold now.** How it was once broken goes into the test's name or the note.
 
@@ -50,20 +51,20 @@ The surrounding code is the style guide. Only what a reader would not infer from
 Run after any change, lightest first:
 
 1. `bun run typecheck`
-2. `bun run test <changed-test-or-folder>`
+2. `bun run test <file>` — only when what that file guards was changed; the suites are CI's
 3. `bun run verify:shell-contracts` — if contracts or commands were touched
 4. `bun run check:i18n` — if a file that reads translation keys was added, moved, or **deleted** (deleting one orphans every key it alone referenced, and the orphan ratchet fails CI)
-5. If Rust was touched, in `src-tauri/`: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features -- --test-threads=1` — the flag is required (`build-and-release.md`)
+5. If Rust was touched, in `src-tauri/`: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`; `cargo test` for one module at most, with `-- --test-threads=1` (`build-and-release.md`)
 6. `bun run build` — integration confidence
 
-`bun run check:all` is the gate before a PR (typecheck, biome, `cargo check`, `check:i18n`, `verify:*`); it runs no vitest, cargo fmt/clippy/test or build, so steps 2, 5 and 6 still matter. On the maintainer's machine a Stop hook runs typecheck, lint and formatting on the working tree's changes, and the pre-push hook runs the fast part of `check:all`, the tests the change can affect, and clippy when Rust changed; the full suites are CI's. When the Stop hook blocks, fix the failure or say plainly that the work is unfinished.
+`bun run check:all` is the gate before a PR (typecheck, biome, `cargo check`, `check:i18n`, `verify:*`); it runs no tests, cargo fmt/clippy or build, so steps 5 and 6 still matter. On the maintainer's machine a Stop hook runs typecheck, lint and formatting on the working tree's changes, and the pre-push hook runs the fast part of `check:all`, and clippy when Rust changed; the tests are CI's, and are not run again and again here. When the Stop hook blocks, fix the failure or say plainly that the work is unfinished.
 
 ## Refactor discipline
 
 - **A change to the app's chrome is done when it has been seen** — pages, panels, menus, settings and the dock, redesign or bug fix alike: full and compact, English and Turkish, and the states it can be in. The 3D room canvas follows "Working in Claude Code" instead.
 - **A screen reworked for its UI brings its code to the layout rule** (`ui-and-shell.md`, "Code lives with the feature") in the same change; a fix-only change offers the move.
 - **A plan document is stale until proven otherwise** — re-derive its line numbers and file lists against current `main` before editing.
-- **"Behaviour unchanged" is a claim to prove.** Diff the exported surface against `main`; where a guard is the point of the change, break the guard and confirm the test fails.
+- **"Behaviour unchanged" is a claim to prove.** Diff the exported surface against `main`.
 - **Invariant comments travel verbatim with the code they guard** — overriding a comment-guard hook is correct in exactly that case.
 - **An empty import graph does not prove a file is dead.** Ask what it references that nothing else does — a zero-importer module can be the sole consumer of locale keys.
 - **One writer per checkout.** Check `git status` before switching branches and stage paths by name; `git add -A`, `git commit -a`, `git checkout -- .`, `git restore .`, `git reset --hard`, `git clean` and `git stash` sweep up work you did not put there.

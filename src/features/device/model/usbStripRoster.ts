@@ -1,12 +1,15 @@
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import { shellStore } from "@/features/persistence/shellStore";
 import { heldInPlace } from "@/features/room-map/model/backlight";
-import { stripForCalibration } from "@/features/room-map/model/calibrationStrip";
+import { stripForCalibration, type CalibratedStrip } from "@/features/room-map/model/calibrationStrip";
 import { newStripPlace } from "@/features/room-map/model/newStripPlace";
+import { mapStoredRooms } from "@/features/room-map/model/storedRooms";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { readTape, saidLeds } from "@/features/strips/model/stripTape";
-import type { LedStrip, StripTape } from "@/shared/contracts/strips";
-import { stripsOf, type StripSource } from "@/features/strips/model/stripSelectors";
+import { areBoundAlike, boundAs, isBound, placementsOf, placementStrip, stripOnPort, unbound, type SavedStrip } from "@/features/strips/model/placementStrip";
+import type { LightId } from "@/shared/contracts/lights";
+import type { StripTape } from "@/shared/contracts/strips";
+import { stripsOf } from "@/features/strips/model/stripSelectors";
 
 /** LED count for a strip added before LED Setup has run. */
 export const FALLBACK_STRIP_LED_COUNT = 60;
@@ -23,12 +26,10 @@ function ledCountFromTotal(total: number | undefined): number {
 }
 
 /**
- * The room map with a roster entry for `portName`, or the same map when one
- * already covers it. A placement authored before strips carried a port is
- * adopted rather than duplicated, so a map the user drew keeps its one strip —
- * but only when that is unambiguous: it is the one unlinked placement, and the
- * strip on `portName` is the one strip light (`alone`). A WLED light or one
- * without a controller has a placement without a port too, and keeps it.
+ * The room map with a place for the strip on `portName`, by its id where `saved` has it, or the same map when there is
+ * one. A drawing of no strip is adopted rather than a second one laid, so a map the user drew keeps its one strip, but
+ * only when that is unambiguous: it is the only drawing, and the strip is the one strip light (`alone`). A strip
+ * without a controller can have a drawing too, and keeps it.
  */
 export function withStripForPort(
   roomMap: RoomMapConfig,
@@ -36,24 +37,33 @@ export function withStripForPort(
   ledCount: number,
   newStripId: () => string,
   alone = true,
+  saved: readonly SavedStrip[] = [],
 ): { roomMap: RoomMapConfig; changed: boolean } {
   const strips = roomMap.usbStrips;
-  if (strips.some((strip) => strip.portName === portName)) return { roomMap, changed: false };
+  const light = stripOnPort(saved, portName);
+  const binding = { ...(light && { lightId: light.id }), portName };
+  const own = light ? placementsOf(light, strips, saved) : strips.filter((strip) => strip.portName === portName);
+  if (own.length > 0) {
+    // One an older build bound has no id yet, or that of a strip that is gone.
+    const isSaid = own.every((strip) => strip.portName === portName && (!light || strip.lightId === light.id));
+    if (isSaid) return { roomMap, changed: false };
+    return { roomMap: { ...roomMap, usbStrips: strips.map((strip) => (own.includes(strip) ? { ...strip, ...binding } : strip)) }, changed: true };
+  }
 
-  const unlinked = strips.filter((strip) => !strip.portName);
+  const unlinked = strips.filter((strip) => !isBound(strip));
   const adoptable = unlinked.length === 1 && alone;
   if (adoptable) {
     const [placement] = unlinked;
     return {
       roomMap: {
         ...roomMap,
-        usbStrips: strips.map((strip) => (strip === placement ? { ...heldInPlace(strip, roomMap.tvAnchor), portName } : strip)),
+        usbStrips: strips.map((strip) => (strip === placement ? { ...heldInPlace(strip, roomMap.tvAnchor), ...binding } : strip)),
       },
       changed: true,
     };
   }
 
-  const strip: UsbStripPlacement = { stripId: newStripId(), ...newStripPlace(roomMap), ledCount, portName };
+  const strip: UsbStripPlacement = { stripId: newStripId(), ...newStripPlace(roomMap), ledCount, ...binding };
   return { roomMap: { ...roomMap, usbStrips: [...strips, strip] }, changed: true };
 }
 
@@ -72,13 +82,15 @@ export async function ensureStripForPort(portName: string, alone = true): Promis
   let roster: UsbStripPlacement[] = [];
   await shellStore.update((current) => {
     const roomMap = current.roomMap ?? DEFAULT_ROOM_MAP;
-    const saved = stripOn(current, portName);
+    const strips = stripsOf(current);
+    const saved = stripOnPort(strips, portName);
     const next = withStripForPort(
       roomMap,
       portName,
       stripLedCount(saved?.layout, saved?.tape),
       () => newStripId,
       alone,
+      strips,
     );
     roster = next.roomMap.usbStrips;
     if (!next.changed) return null;
@@ -87,28 +99,53 @@ export async function ensureStripForPort(portName: string, alone = true): Promis
   return roster;
 }
 
-function stripOn(state: StripSource, portName: string): LedStrip | undefined {
-  return stripsOf(state).find(({ transport }) => transport?.kind === "serial" && transport.portName === portName);
+const inEveryRoom = (edit: (room: RoomMapConfig, saved: readonly SavedStrip[]) => RoomMapConfig) =>
+  shellStore.update((current) => {
+    const saved = stripsOf(current);
+    const write = mapStoredRooms(current, (room) => (Array.isArray(room.usbStrips) ? edit(room, saved) : room));
+    return Object.keys(write).length > 0 ? write : null;
+  });
+
+/** It names a strip that is there. */
+const isNamed = ({ lightId }: UsbStripPlacement, saved: readonly SavedStrip[]) => saved.some(({ id }) => id === lightId);
+
+/** The places of strip `id` that was on `from` until now: those that name it, and those on that port that name none. */
+const ownPlaces = (room: RoomMapConfig, id: LightId | undefined, from: string | null, saved: readonly SavedStrip[]) =>
+  room.usbStrips.filter((strip) => (id !== undefined && strip.lightId === id) || (from !== null && strip.portName === from && !isNamed(strip, saved)));
+
+/** The strip on `to` was on `from` until now: its place in this room says so. What else stands on `to` was of a strip
+ *  that is gone, and is only drawn from here on, or it would be read as a second piece of this one. */
+function movedToPort(room: RoomMapConfig, from: string | null, to: string, saved: readonly SavedStrip[]): RoomMapConfig {
+  const id = stripOnPort(saved, to)?.id;
+  const own = ownPlaces(room, id, from, saved);
+  // With none to move, a place on `to` is as good as its own.
+  if (own.length === 0) return room;
+  const isLeft = (strip: UsbStripPlacement) => strip.portName === to && !own.includes(strip) && !isNamed(strip, saved);
+  const usbStrips = room.usbStrips.map((strip): UsbStripPlacement => {
+    if (isLeft(strip)) return unbound(strip);
+    if (!own.includes(strip) || (strip.portName === to && strip.lightId === id)) return strip;
+    return boundAs(strip, { lightId: id, portName: to });
+  });
+  return usbStrips.some((strip, i) => strip !== room.usbStrips[i]) ? { ...room, usbStrips } : room;
 }
 
 /**
- * The strip on `from` is on `to` now: its place in the room goes with it. One that has none there gets one, as
- * a strip that was added does.
+ * The strip on `from` is on `to` now: its place goes with it in every room on file, for whoever opens one of them in a
+ * build that finds a strip by its port. One that has no place in the open room gets one, as a strip that was added does.
  */
 export async function moveStripToPort(from: string | null, to: string, alone = true): Promise<void> {
-  let moved = false;
-  await shellStore.update((current) => {
-    const strips = current.roomMap?.usbStrips ?? [];
-    moved = from !== null && strips.some(({ portName }) => portName === from) && !strips.some(({ portName }) => portName === to);
-    if (!moved) return null;
-    return {
-      roomMap: {
-        ...current.roomMap!,
-        usbStrips: strips.map((strip) => (strip.portName === from ? { ...strip, portName: to } : strip)),
-      },
-    };
+  await inEveryRoom((room, saved) => movedToPort(room, from, to, saved));
+  await ensureStripForPort(to, alone);
+}
+
+/** Strip `id` was on `from` and is on no port now: by its id alone its places are found. The port is free, and the next
+ *  strip on it is another. */
+export async function moveStripOffPort(from: string, id: LightId): Promise<void> {
+  await inEveryRoom((room, saved) => {
+    const own = ownPlaces(room, id, from, saved).filter(({ lightId, portName }) => lightId !== id || portName !== undefined);
+    if (own.length === 0) return room;
+    return { ...room, usbStrips: room.usbStrips.map((strip) => (own.includes(strip) ? boundAs(strip, { lightId: id }) : strip)) };
   });
-  if (!moved) await ensureStripForPort(to, alone);
 }
 
 /** What LED Setup says of a strip, for its place in the room. */
@@ -121,24 +158,25 @@ export interface StripCopy {
 /**
  * The room map with that strip's copy on its place, or the same map. A build that reads the strip itself has no use
  * for it (`withStripTapes`); an older one draws from it. A place whose density nobody typed keeps none: one there
- * says that a hand has placed the strip. Two places on one port are two pieces, each with a count of its own.
+ * says that a hand has placed the strip. Two places of one strip are two pieces, each with a count of its own.
  */
-export function withStripCopy(roomMap: RoomMapConfig, { leds, ledsPerMeter }: StripCopy, connectedPort: string | null): { roomMap: RoomMapConfig; changed: boolean } {
-  const target = stripForCalibration(roomMap.usbStrips, connectedPort);
-  const shared = target?.portName !== undefined && roomMap.usbStrips.some((strip) => strip !== target && strip.portName === target.portName);
-  if (!target || shared) return { roomMap, changed: false };
-  const density = target.portName && ledsPerMeter !== undefined && target.ledsPerMeter !== undefined ? ledsPerMeter : target.ledsPerMeter;
+export function withStripCopy(roomMap: RoomMapConfig, { leds, ledsPerMeter }: StripCopy, of: CalibratedStrip, saved: readonly SavedStrip[] = []): { roomMap: RoomMapConfig; changed: boolean } {
+  const target = stripForCalibration(roomMap.usbStrips, of, saved);
+  const strip = target && placementStrip(target, saved);
+  const pieces = strip ? placementsOf(strip, roomMap.usbStrips, saved) : roomMap.usbStrips.filter((other) => target && areBoundAlike(other, target));
+  if (!target || pieces.length > 1) return { roomMap, changed: false };
+  const density = isBound(target) && ledsPerMeter !== undefined && target.ledsPerMeter !== undefined ? ledsPerMeter : target.ledsPerMeter;
   const ledCount = ledCountFromTotal(leds);
   if (target.ledCount === ledCount && target.ledsPerMeter === density) return { roomMap, changed: false };
   const copied = { ...target, ledCount, ...(density !== target.ledsPerMeter && { ledsPerMeter: density }) };
-  return { roomMap: { ...roomMap, usbStrips: roomMap.usbStrips.map((strip) => (strip === target ? copied : strip)) }, changed: true };
+  return { roomMap: { ...roomMap, usbStrips: roomMap.usbStrips.map((each) => (each === target ? copied : each)) }, changed: true };
 }
 
 /** Keeps the copy in step with what LED Setup saved. */
-export async function syncStripCopy(copy: StripCopy, connectedPort: string | null): Promise<void> {
+export async function syncStripCopy(copy: StripCopy, of: CalibratedStrip): Promise<void> {
   await shellStore.update((current) => {
     if (!current.roomMap) return null;
-    const next = withStripCopy(current.roomMap, copy, connectedPort);
+    const next = withStripCopy(current.roomMap, copy, of, stripsOf(current));
     return next.changed ? { roomMap: next.roomMap } : null;
   });
 }

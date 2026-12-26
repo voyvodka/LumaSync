@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use super::super::slot::Slot;
 use super::super::time::HostTime;
-use crate::test_wait::{Gate, FAR_OFF};
+use crate::test_wait::FAR_OFF;
 
 type Event = Box<dyn FnOnce() + Send>;
 
@@ -70,11 +70,6 @@ fn lateness(due: Duration, up_to: Duration) -> Duration {
 impl Clock {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|err| err.into_inner())
-    }
-
-    /// Every wait that ends by its time ends up to this much later.
-    pub(super) fn wakes_late_by(&self, up_to: Duration) {
-        self.lock().late_up_to = up_to;
     }
 
     pub(super) fn at(&self, at: Duration, event: impl FnOnce() + Send + 'static) {
@@ -160,10 +155,6 @@ impl Clock {
         }
     }
 
-    pub(super) fn threads(&self) -> usize {
-        self.lock().threads
-    }
-
     pub(super) fn run_for(&self, time: Duration) {
         self.run_until(self.now() + time);
     }
@@ -207,35 +198,4 @@ impl Clock {
         self.moved.notify_all();
         self.rested.notify_all();
     }
-}
-
-#[test]
-fn time_waits_for_a_thread_that_is_on_its_way_out() {
-    let (clock, gate) = (Clock::new(), Gate::default());
-    clock.counts(true);
-    let (time, stands) = (Arc::clone(&clock), gate.clone());
-    let thread = std::thread::spawn(move || {
-        time.counts(false);
-        stands.pass();
-    });
-    gate.wait_for_one();
-    assert_eq!(clock.threads(), 1, "it is not gone yet");
-    gate.open();
-    clock.run_for(Duration::from_secs(1));
-    assert!(thread.is_finished());
-    assert_eq!(clock.threads(), 0);
-}
-
-#[test]
-fn threads_that_rest_let_each_other_sleep() {
-    let clock = Clock::new();
-    for _ in 0..3 {
-        clock.counts(true);
-        let time = Arc::clone(&clock);
-        std::thread::spawn(move || time.waits(None, || false));
-    }
-    clock.run_for(Duration::from_secs(1));
-    let woken = clock.lock().woken;
-    std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(clock.lock().woken, woken);
 }

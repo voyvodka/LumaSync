@@ -32,6 +32,7 @@ import {
 import { type HueAreaRead, lightReader, numberedAs, type NumberedLights, readLightsInRooms } from "../model/hueLightNumbers";
 import { imageLabel } from "../model/imageLabel";
 import { underArea } from "../model/movedArea";
+import { looksOnFile } from "../model/looksOnFile";
 import { normalizeRoomLayouts, type RoomLayoutsWrite, writeIntoRoom } from "../model/roomLayouts";
 import { mergeEditorSave } from "../model/roomMapMerge";
 import { keepRoomNumbers } from "../model/roomNames";
@@ -934,6 +935,16 @@ export function createRoomMap(): RoomMap {
         if (hasRead && isOnScreen(view.map.roomId)) showLights((room) => underArea(room, from, to));
       }),
     );
+    const stopLooks = shellStore.onSaved((saved) => {
+      if (!saved.roomMap) return;
+      enqueue(async () => {
+        const stored = await shellStore.load();
+        const { roomId } = view.map;
+        if (!hasRead || !isOnScreen(roomId) || !stored.roomMap || normalizeRoomLayouts(stored.roomLayouts).activeId !== roomId) return;
+        const reader = looksOnFile(stored.roomMap);
+        if (reader(view.map.config).room !== view.map.config) showLights(reader);
+      });
+    });
     read();
 
     return () => {
@@ -953,6 +964,7 @@ export function createRoomMap(): RoomMap {
       show = null;
       stopHand();
       stopMoves();
+      stopLooks();
     };
   };
 

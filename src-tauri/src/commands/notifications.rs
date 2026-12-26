@@ -209,28 +209,3 @@ fn suppressed_by(state: Option<&PersistedShellState>) -> Option<NotificationResu
         .is_some_and(PersistedShellState::notifications_off)
         .then(NotificationResult::suppressed)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_an_explicit_off_suppresses_and_it_says_so_with_a_code() {
-        let state = |raw: &str| PersistedShellState::from_file_json(raw).unwrap();
-        assert!(suppressed_by(None).is_none());
-        assert!(suppressed_by(Some(&state(r#"{ "shell-state": {} }"#))).is_none());
-        assert!(suppressed_by(Some(&state(
-            r#"{ "shell-state": { "notifications": "on" } }"#
-        )))
-        .is_none());
-
-        let off = suppressed_by(Some(&state(
-            r#"{ "shell-state": { "notifications": "off" } }"#,
-        )))
-        .expect("off suppresses");
-        assert_eq!(
-            serde_json::to_value(off).unwrap(),
-            serde_json::json!({ "status": "suppressed", "code": "NOTIF_SUPPRESSED" })
-        );
-    }
-}

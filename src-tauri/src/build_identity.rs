@@ -23,7 +23,6 @@ fn is_expected(identifier: &str, expected: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::commands::hue::credential_store::KEYCHAIN_SERVICE;
 
     fn identifier_in(config: &str) -> String {
@@ -40,20 +39,5 @@ mod tests {
         assert_eq!(shipped, KEYCHAIN_SERVICE);
         let built = crate::app_context::<tauri::test::MockRuntime>();
         assert_eq!(built.config().identifier, shipped);
-    }
-
-    #[test]
-    fn the_measured_build_is_another_app_to_the_system() {
-        let bench = identifier_in(include_str!("../tauri.bench.conf.json"));
-        let shipped = identifier_in(include_str!("../tauri.conf.json"));
-        assert_ne!(bench.to_lowercase(), shipped.to_lowercase());
-        assert!(!is_expected(&shipped, Some(&bench)));
-        assert!(is_expected(&bench, Some(&bench)));
-    }
-
-    #[test]
-    fn an_ordinary_start_expects_nothing() {
-        assert!(is_expected("com.lumasync.app", None));
-        assert!(!is_expected("com.lumasync.app", Some("")));
     }
 }

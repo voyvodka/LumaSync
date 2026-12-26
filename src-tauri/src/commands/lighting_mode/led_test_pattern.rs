@@ -8,12 +8,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::borrowed::build_lamp_sink;
 use super::config::{
     AmbilightPayload, LightingModeCommandResult, LightingModeConfig, LightingModeKind,
 };
 use super::hydrate::{hydrate_mode_payload, maybe_hydrate_led_calibration, stamp_stand_in};
 use super::outputs::{dark_while_away, join_local_sink, restore_payload_for};
-use super::preview::build_twin_sink;
 use super::preview_scene::stop_scene_lighting;
 use super::runtime::LightingRuntimeState;
 use super::snapshot;
@@ -30,7 +30,7 @@ use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::LedColorOrder;
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::on_screen::{EndedBy, OnScreenState};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{self, decode_strip, PersistedShellState};
 use crate::commands::status::CommandStatus;
@@ -48,8 +48,7 @@ const LED_TEST_PATTERN_NO_CALIBRATION: &str = "LED_TEST_PATTERN_NO_CALIBRATION";
 const LED_TEST_PATTERN_RUNTIME_ERROR: &str = "LED_TEST_PATTERN_RUNTIME_ERROR";
 
 /// Aspect (width / height) of the display the strip surrounds, used to weight
-/// the synthetic frame's perimeter. The one the light comes from, where the twin
-/// overlay is too; falls back to 16:9.
+/// the synthetic frame's perimeter. The one the light comes from; falls back to 16:9.
 fn resolve_display_aspect<R: Runtime>(app: &AppHandle<R>) -> f32 {
     match light_display(app).ok().flatten() {
         Some(d) if d.height > 0 => d.width as f32 / d.height as f32,
@@ -70,7 +69,7 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
     strips: &StripSet,
     hue_runtime_state: &HueRuntimeStateStore,
     telemetry_state: &RuntimeTelemetryState,
-    preview_session: &PreviewSessionState,
+    preview_session: &OnScreenState,
     test_pattern: Option<TestPatternConfig>,
     test_tape: Option<StripTape>,
 ) -> Result<LightingModeCommandResult, String> {
@@ -111,8 +110,8 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
                 preview_scene: false,
                 latency_sink: None,
                 telemetry: telemetry_state.shared_snapshot(),
-                twin_sink: Some(build_twin_sink(app)),
-                preview_gate: Some(preview_session.twin_open()),
+                lamp_sink: Some(build_lamp_sink(app)),
+                preview_gate: Some(preview_session.lamp_gate()),
             },
         );
         let preview = &owner.preview;
@@ -251,7 +250,7 @@ pub async fn start_led_test_pattern<R: Runtime>(
     app: AppHandle<R>,
     payload: StartLedTestPatternPayload,
 ) -> Result<LedTestPatternResult, String> {
-    crate::commands::preview::test_pressed(&app);
+    crate::commands::on_screen::test_pressed(&app);
     run_mode_transition(app, move |app| {
         start_led_test_pattern_blocking(app, payload)
     })
@@ -265,7 +264,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
     let runtime_state = app.state::<LightingRuntimeState>();
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
     let telemetry_state = app.state::<RuntimeTelemetryState>();
-    let preview_session = app.state::<PreviewSessionState>();
+    let preview_session = app.state::<OnScreenState>();
     if dark_while_away(app) {
         return Ok(not_started(
             LED_TEST_PATTERN_RUNTIME_ERROR,
@@ -402,9 +401,9 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
 
     // A synthetic test needs a real strip layout to size its frame. Resolve
     // the effective calibration up front: with no usable calibration the
-    // worker would silently degrade to a single-LED twin (one dot) while the
-    // guide is sized for FALLBACK_TOTAL_LEDS — a misleading single-dot
-    // preview. Route the user to the calibration flow with a coded status
+    // worker would silently degrade to a single LED while the
+    // guide is sized for FALLBACK_TOTAL_LEDS — a misleading single
+    // dot. Route the user to the calibration flow with a coded status
     // instead. (Never throws — coded status on the Ok result.)
     stamp_stand_in(&mut config, &strips);
     // The saved one is the first strip's, which a test that names others is not for. Hue alone is
@@ -473,7 +472,7 @@ pub(super) fn make_way_for_a_test<R: Runtime>(app: &AppHandle<R>) -> Result<(), 
         return Ok(());
     };
     stop_scene_lighting(app)?;
-    crate::commands::preview::scene_superseded(app, scene);
+    crate::commands::on_screen::scene_superseded(app, scene, EndedBy::ModeChosen);
     Ok(())
 }
 
@@ -589,7 +588,7 @@ pub(super) fn stop_led_test_pattern_blocking<R: Runtime>(
     let runtime_state = app.state::<LightingRuntimeState>();
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
     let telemetry_state = app.state::<RuntimeTelemetryState>();
-    let preview_session = app.state::<PreviewSessionState>();
+    let preview_session = app.state::<OnScreenState>();
     let strips = strips_from(
         &app.state::<LocalOutputRegistry>(),
         shell_state::persisted(app).as_ref(),

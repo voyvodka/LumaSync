@@ -36,7 +36,7 @@ export type {
  * canonical interface. Tests inject these via the `legacyGeometry`
  * helper to faithfully reproduce a v1/v2 persisted snapshot.
  */
-export type LegacyWindowGeometry = {
+type LegacyWindowGeometry = {
   windowX?: number | null;
   windowY?: number | null;
   windowWidth?: number | null;

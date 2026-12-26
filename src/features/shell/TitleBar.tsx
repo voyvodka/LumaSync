@@ -51,8 +51,6 @@ interface TitleBarProps {
   navLocked?: boolean;
   /** Something to act on, ahead of the mode toggle: an update that is ready. */
   extra?: ReactNode;
-  /** "Show on screen", in both modes; absent while there is no light to show. */
-  screenSwitch?: ReactNode;
 }
 
 export const TITLE_BAR_HEIGHT_PX = 36;
@@ -60,7 +58,7 @@ export const TITLE_BAR_HEIGHT_PX = 36;
 /** The page the section tabs switch: the tabs name it as what they control. */
 export const SECTION_PANEL_ID = "lm-section-panel";
 
-export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra, screenSwitch }: TitleBarProps) {
+export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSection, onSectionChange, navLocked = false, extra }: TitleBarProps) {
   const { t } = useTranslation();
   const [platform] = useState<Platform>(detectPlatform);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -144,11 +142,6 @@ export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSecti
         {extra ? (
           <div className={styles.extra} inert={navLocked} data-locked={navLocked || undefined}>
             {extra}
-          </div>
-        ) : null}
-        {screenSwitch ? (
-          <div className={styles.extra} inert={navLocked} data-locked={navLocked || undefined}>
-            {screenSwitch}
           </div>
         ) : null}
         <button

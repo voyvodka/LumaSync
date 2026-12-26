@@ -28,12 +28,12 @@ import { kelvinToRgb } from "@/shared/lib/color";
 
 import { clothFoot, curtainsAt } from "../../model/curtains";
 import { coveredPieces } from "../../model/deskPlan";
-import { baseOf, classifyFurniture, drawnTop } from "../../model/furnitureModel";
+import { baseOf, classifyFurniture, drawnTop, FURNITURE_TONE_COLORS } from "../../model/furnitureModel";
 import type { Pickable } from "../../model/picking";
 import { pictureUnder, UNDER_WALL_TOP } from "../../model/pictureDrawn";
 import type { OutlineEdge } from "../../model/roomOutline";
 import { WALL_PALETTE } from "../../model/surfaceColours";
-import { KIT } from "./accentKit";
+import { KIT, shade } from "./accentKit";
 import type * as Accents from "./accents";
 import { openRuns, WALL_THICKNESS, type WallGap } from "./environment";
 import { PALETTE } from "./palette";
@@ -196,16 +196,24 @@ function casing(p: Placed, height: number, proud: number): Part[] {
 /** Which way along the wall's axis the hinge is, for a door hung on the left as seen from inside. */
 const leftOf = ({ e, alongX }: Placed): 1 | -1 => ((alongX ? e.outwardZ : -e.outwardX) > 0 ? 1 : -1);
 
+/** A door's leaf and the panels let into it. */
+function doorTones({ tone }: DoorStructure): [number, number] {
+  if (!tone) return [PALETTE.oakDark, PALETTE.walnut];
+  const colour = FURNITURE_TONE_COLORS[tone];
+  return [colour, shade(colour, 0.82)];
+}
+
 /** The leaf and its casing shut, on the wall's face. */
 function shutDoor(p: Placed, item: DoorStructure, standing: number): Part[] {
   const height = doorHeight(item, standing);
+  const [leafTone, panelTone] = doorTones(item);
   const wood = (part: Part): Part => ({ ...part, finish: "wood" });
   const handle = p.along - leftOf(p) * (item.hinge === "left" ? 1 : -1) * (p.width / 2 - 0.08);
   const panels = ([[0.14, 0.72], [1.12, height - 1.3]] as const).filter(([y, h]) => h >= 0.15 && y + h <= height - 0.08);
   return [
-    wood(slab(p, p.along, p.width, 0, height, 0, 0.02, PALETTE.oakDark)),
-    ...panels.map(([y, h]) => wood(slab(p, p.along, p.width - 0.26, y, h, 0.02, 0.003, PALETTE.walnut))),
-    ...panels.map(([y, h]) => wood(slab(p, p.along, p.width - 0.32, y + 0.03, h - 0.06, 0.02, 0.006, PALETTE.oakDark))),
+    wood(slab(p, p.along, p.width, 0, height, 0, 0.02, leafTone)),
+    ...panels.map(([y, h]) => wood(slab(p, p.along, p.width - 0.26, y, h, 0.02, 0.003, panelTone))),
+    ...panels.map(([y, h]) => wood(slab(p, p.along, p.width - 0.32, y + 0.03, h - 0.06, 0.02, 0.006, leafTone))),
     slab(p, handle, 0.045, 0.94, 0.17, 0.02, 0.008, FRAME),
     slab(p, handle, 0.1, 1.0, 0.02, 0.02, 0.035, FRAME),
     ...casing(p, height, 0.03),
@@ -214,6 +222,7 @@ function shutDoor(p: Placed, item: DoorStructure, standing: number): Part[] {
 
 function doorParts(p: Placed, item: DoorStructure, standing: number, paint: WallColor): Part[] {
   const height = doorHeight(item, standing);
+  const [leafTone, panelTone] = doorTones(item);
   if (height < 0.3) return [];
   // Facing the wall from inside, the outward direction, and its left.
   const outward = { x: p.e.outwardX, z: p.e.outwardZ };
@@ -230,14 +239,14 @@ function doorParts(p: Placed, item: DoorStructure, standing: number, paint: Wall
     x: closed.x * Math.cos(DOOR_AJAR) + open.x * Math.sin(DOOR_AJAR),
     z: closed.z * Math.cos(DOOR_AJAR) + open.z * Math.sin(DOOR_AJAR),
   };
-  const leaf: Part = { ...block(p.width - 0.02, height - 0.01, 0.04, 0, 0, 0, PALETTE.oakDark, 0.006), finish: "wood" };
+  const leaf: Part = { ...block(p.width - 0.02, height - 0.01, 0.04, 0, 0, 0, leafTone, 0.006), finish: "wood" };
   const handle = block(0.1, 0.02, 0.08, (p.width - 0.02) / 2 - 0.08, 1.0, 0, FRAME, 0.006);
   const lw = p.width - 0.02;
   // Two panels let into each face, a lever on both, and the hinges' knuckles.
   const swung = [leaf, handle, block(0.045, 0.17, 0.052, lw / 2 - 0.05, 0.94, 0, FRAME, 0.004)];
   for (const [y, h] of [[0.14, 0.72], [1.12, height - 1.3]] as const) {
     if (h < 0.15 || y + h > height - 0.08) continue;
-    swung.push({ ...block(lw - 0.24, h, 0.044, 0, y, 0, PALETTE.walnut, 0.002), finish: "wood" }, { ...block(lw - 0.3, h - 0.06, 0.05, 0, y + 0.03, 0, PALETTE.oakDark, 0.008), finish: "wood" });
+    swung.push({ ...block(lw - 0.24, h, 0.044, 0, y, 0, panelTone, 0.002), finish: "wood" }, { ...block(lw - 0.3, h - 0.06, 0.05, 0, y + 0.03, 0, leafTone, 0.008), finish: "wood" });
   }
   const centre = { x: hinge.x + (dir.x * p.width) / 2, z: hinge.z + (dir.z * p.width) / 2 };
   transformParts(swung, new Matrix4().makeTranslation(centre.x, 0, centre.z).multiply(new Matrix4().makeRotationY(Math.atan2(-dir.z, dir.x))));
@@ -365,7 +374,7 @@ function standingBefore(p: Placed, half: number, config: RoomMapConfig): number 
 
 /** Where every structure goes, under walls `standing` high: the doors' gaps in their walls, what is
  *  drawn on the walls' faces, and the columns and beams to build. `only`: of what is on a wall, those alone. */
-export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdge[], paint: WallColor, standing: number, accents?: typeof Accents, only?: ReadonlySet<string>): StructurePlan {
+export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdge[], paintOf: (edge: number) => WallColor, standing: number, accents?: typeof Accents, only?: ReadonlySet<string>): StructurePlan {
   const structures = resolveRoomStructures(config);
   const gaps = doorGaps(config, edges);
   const wallParts = new Map<number, Part[]>();
@@ -425,7 +434,7 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
       continue;
     }
     if (s.kind === STRUCTURE_KINDS.DOOR) {
-      const parts = doorParts(p, s, standing, paint);
+      const parts = doorParts(p, s, standing, paintOf(p.edge));
       if (parts.length === 0) continue;
       const half = doorHeight(s, standing) / 2;
       const out = p.inward * DOOR_HALF;
@@ -433,7 +442,7 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
       hang(p.edge, { id: doorObjectId(s.id), kind: "door", centre: { x, y: half, z }, half: [p.width / 2, half, DOOR_HALF], angle: wallFacing(p) }, parts, () => shutDoor(p, s, standing));
       continue;
     }
-    const parts = nicheParts(p, s, top, paint);
+    const parts = nicheParts(p, s, top, paintOf(p.edge));
     if (parts.length > 0) wallParts.set(p.edge, [...(wallParts.get(p.edge) ?? []), ...parts]);
   }
   return {

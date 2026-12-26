@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::brand_rows::{BrandRow, KnownShape, SavedBrand};
 use super::host::{Finder, Report, Sockets};
-use super::roster::{self, Roster, Said};
+use super::roster::{self, own_order, Roster, Said};
 use super::saved::{self, address, Device, Hue, Saved, Strip};
 use super::search::{offers, Search};
 use super::standing::{
@@ -569,6 +569,17 @@ fn brand_row(row: &BrandRow, driven: Option<&Option<Said>>) -> LightRow {
     }
 }
 
+/// What such a light is called until the user names it: one of several on a device by its own name, any other by its
+/// maker.
+fn called(row: &BrandRow) -> String {
+    let own = row.known.name.as_ref().filter(|_| row.is_a_part());
+    match (own, &row.brand) {
+        (Some(name), _) => name.clone(),
+        (None, SavedBrand::Known(brand)) => brand.maker(row.settings.variant).to_string(),
+        (None, SavedBrand::Unknown(_)) => String::new(),
+    }
+}
+
 /// What was set on it, and what it says of itself: now, or when it was open last.
 fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
     let known = &row.known;
@@ -585,6 +596,8 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
     });
     let settings = row.settings;
     LightDevice {
+        called: called(row),
+        part_kind: known.part_kind,
         model: met
             .and_then(|met| met.model.clone())
             .or(known.model.clone()),
@@ -595,7 +608,7 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
         settings: SavedLightSettings {
             zones: settings.zones,
             universe: settings.universe,
-            variant: settings.drgb.then_some("drgb"),
+            variant: settings.variant,
             blend: settings.blend,
         },
         counts: report
@@ -610,6 +623,12 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
             }),
         hint: report.and_then(|report| report.hint).map(of_step),
         confirmed: matches!(row.brand, SavedBrand::Known(brand) if brand.answers()),
+        color_order: match (&row.brand, row.hardware.color_order) {
+            (SavedBrand::Known(brand), None) => {
+                own_order(*brand, &row.hardware, facts.map(|facts| &**facts)).or(known.color_order)
+            }
+            _ => None,
+        },
     }
 }
 

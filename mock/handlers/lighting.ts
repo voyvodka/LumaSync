@@ -27,8 +27,8 @@ import {
   type LightingRuntimeSnapshot,
   type UsbHeldOutReason,
 } from "../../src/shared/contracts/lightingRuntime";
-import type { AmbilightPayload, LightingModeConfig, LightingModeKind } from "../../src/shared/contracts/mode";
-import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
+import type { AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload } from "../../src/shared/contracts/mode";
+import { LED_TEST_COMMANDS, LED_TEST_STATUS } from "../../src/shared/contracts/ledTest";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import type { AppLight } from "../../src/shared/contracts/appLight";
 import { readStoredScenes, sceneLevel as levelOf, sceneSmoothing, toModeConfig } from "../../src/features/scenes/model/sceneLibrary";
@@ -46,7 +46,7 @@ import { onResponseSaved, patchShellStateAsRust, removeShellStateKeys, writeShel
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
-import { endScene, onSceneStart } from "./windowless";
+import { endOnScreen, onScreenOpens } from "./onScreen";
 
 /** The order Rust lists the outputs in. */
 const OUTPUT_TARGETS: readonly HueRuntimeTarget[] = ["usb", "hue"];
@@ -120,7 +120,7 @@ function endTest(): boolean {
 }
 
 // A picture was pressed last, so a running test ends, and its window hears of it.
-onSceneStart(() => {
+onScreenOpens(() => {
   if (endTest()) publish();
 });
 
@@ -267,7 +267,7 @@ export function appOpens(row: string, light: AppLight): void {
   if (config.kind === "off") stopLightingMode();
   else if ((selection ?? savedTargets(true)).length === 0) return refuse("OUTPUTS_NO_LIGHTS", null, emptyOutcome());
   else {
-    const looks = { solid: config.solid ?? mode.solid, ambilight: config.ambilight ?? mode.ambilight, effect: config.effect ?? mode.effect };
+    const looks = { solid: withKeptPainting(config.solid, mode.solid) ?? mode.solid, ambilight: config.ambilight ?? mode.ambilight, effect: config.effect ?? mode.effect };
     const applied = applyLightingMode({ kind: config.kind, ...looks, targets: selection ?? savedTargets() });
     if (applied.mode.kind !== config.kind) {
       return refuse("OUTPUTS_REFUSED", applied.status.code, { ...emptyOutcome(), applyStatus: applied.status });
@@ -468,6 +468,13 @@ function withKeptDelay(
     : next;
 }
 
+/** As Rust's `inherit_painted`: one that names no painting keeps the one that runs, and `{}` is not told on. */
+function withKeptPainting(next: SolidColorPayload | null | undefined, current: SolidColorPayload | null | undefined): SolidColorPayload | null | undefined {
+  if (!next) return next;
+  const { painted = current?.painted, ...solid } = next;
+  return painted && Object.keys(painted).length > 0 ? { ...solid, painted } : solid;
+}
+
 export const lightingRuntimeHandlers = {
   [LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS]: (args) => {
     const { request } = args;
@@ -491,7 +498,7 @@ export const lightingRuntimeHandlers = {
         return reply("OUTPUTS_INVALID_REQUEST", outcome, why);
       }
     }
-    if (request.mode || request.targets || lights) endScene();
+    if (request.mode || request.targets || lights) endOnScreen();
     if (lights) switchSaved(lights);
     if (choice && request.mode) chooseOverApp();
     if (request.targets) {
@@ -527,7 +534,7 @@ export const lightingRuntimeHandlers = {
     if (request.mode && !startedAgain) {
       sceneLevel = request.scene ? request.scene.level : turnedOn && restsAt?.kind === kind ? restsAt.level : null;
     }
-    const solid = atShared(request.mode?.solid ?? current.solid);
+    const solid = atShared(withKeptPainting(request.mode?.solid, current.solid) ?? current.solid);
     const ambilight = atShared(withKeptDelay(request.mode?.ambilight, current.ambilight) ?? current.ambilight);
     const effect = atShared(request.mode?.effect ?? current.effect);
 
@@ -668,7 +675,7 @@ export const lightingRuntimeHandlers = {
       w.lighting.mode = {
         ...w.lighting.mode,
         level: sceneLevel,
-        solid: atShared(args.tuning.solid) ?? w.lighting.mode.solid,
+        solid: atShared(withKeptPainting(args.tuning.solid, w.lighting.mode.solid)) ?? w.lighting.mode.solid,
         ambilight: atShared(withKeptDelay(args.tuning.ambilight, w.lighting.mode.ambilight)) ?? w.lighting.mode.ambilight,
         effect: atShared(args.tuning.effect) ?? w.lighting.mode.effect,
         colorCorrection: correction ?? w.lighting.mode.colorCorrection,
@@ -689,7 +696,7 @@ export const lightingRuntimeHandlers = {
   // `w.hue.streaming` is the mock's proxy for that same fact — see
   // `hueRuntimeFault` in `./hue.ts` and the identical reasoning in
   // `device.ts`'s `SET_LIGHTING_MODE` handler.
-  [PREVIEW_COMMANDS.START_TEST_PATTERN]: (args) => {
+  [LED_TEST_COMMANDS.START]: (args) => {
     const w = getWorld();
     const named = args.payload.lights;
     const stranger = named?.find((id) => id !== "hue" && !isLight(id));
@@ -709,7 +716,7 @@ export const lightingRuntimeHandlers = {
       : (w.serial.connectedPort !== null || w.wled.connectedHost !== null) && wantUsb;
     const useHue = w.hue.streaming && w.hue.channels.length > 0 && wantHue;
     const previewOnly = !useUsb && !useHue;
-    endScene();
+    endOnScreen();
     if (runningTest === null) testRun += 1;
     runningTest = { usb: useUsb };
     mutate((draft) => {
@@ -729,7 +736,7 @@ export const lightingRuntimeHandlers = {
   // is forced to Off. The mock's pattern never replaces `lighting.mode`, so that
   // is the prior mode. A seeded mode carries no `targets`, and every scenario
   // seeds one it can run, so only recorded targets are gated.
-  [PREVIEW_COMMANDS.STOP_TEST_PATTERN]: () => {
+  [LED_TEST_COMMANDS.STOP]: () => {
     const w = getWorld();
     const prior = w.lighting.mode;
     const targets = prior.targets;
@@ -796,18 +803,3 @@ export const lightingRuntimeHandlers = {
     });
   },
 } satisfies TypedHandlers;
-
-/** Test seam: the session selection is module state. */
-export function __resetMockLightingRuntime(): void {
-  selection = null;
-  heldOut = null;
-  usbHeldOut = null;
-  missing = [];
-  unasked = false;
-  lastOutcome = null;
-  testRun = 0;
-  runningTest = null;
-  shared = null;
-  sceneLevel = null;
-  restsAt = null;
-}

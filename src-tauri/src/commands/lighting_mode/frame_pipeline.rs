@@ -12,11 +12,12 @@ use std::time::{Duration, Instant};
 
 use log::info;
 
+use super::borrowed::Content;
 use super::effects::{EffectDraw, EffectStage, Places};
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::sampling::{hue_sample_table, BlackBorderCache, FrameSampler, HueSampleTable};
 use super::smoothing::{Pace, SMOOTHING_REFERENCE_INTERVAL};
-use crate::commands::ambilight_capture::CapturedFrame;
+use crate::commands::ambilight_capture::{BlackBorderInsets, CapturedFrame};
 use crate::commands::ambilight_scene::{LightSetState, LightTopology, SceneAnalyzer};
 use crate::commands::hue::frame::{HueAreaChannel, HueRgb};
 use crate::commands::led_calibration::LedCalibrationConfig;
@@ -215,7 +216,7 @@ impl AmbilightFramePipeline {
         self.stages[self.hue].place(table.into());
     }
 
-    /// Hue and the twin are corrected as `corrected` does from the next `advance` on.
+    /// Hue is corrected as `corrected` does from the next `advance` on.
     pub(super) fn follow_correction(&mut self, corrected: &EncoderPlan) {
         self.plan.follow(corrected);
     }
@@ -254,6 +255,22 @@ impl AmbilightFramePipeline {
         }
     }
 
+    /// Where the picture lies in the frame, inside the bars the lights are read within.
+    pub(super) fn content(&self) -> Content {
+        let BlackBorderInsets {
+            top,
+            bottom,
+            left,
+            right,
+        } = *self.border_cache.insets();
+        Content {
+            x: left,
+            y: top,
+            width: 1.0 - left - right,
+            height: 1.0 - top - bottom,
+        }
+    }
+
     /// The warm-up frame the worker sent before the pipeline existed, one per
     /// strip in stage order: each smoother starts from its own, at `now`.
     pub(super) fn seed_strips(&mut self, sampled: &[Vec<[f32; 3]>], now: Instant) {
@@ -263,7 +280,7 @@ impl AmbilightFramePipeline {
         self.last_advance = Some(now);
     }
 
-    /// The light the first strip's sink makes of a colour, for the twin overlay's feed.
+    /// The light the first strip's sink makes of a colour, for the 3D room's feed.
     pub(super) fn correct(&self, colour: Oklab) -> [f32; 3] {
         self.plan.light(colour, self.saturation)
     }
@@ -528,11 +545,6 @@ impl AmbilightFramePipeline {
             && stages.all(|(at, stage)| others.contains(&at) || stage.smoother.at_rest())
     }
 
-    #[cfg(test)]
-    pub(super) fn at_rest(&self) -> bool {
-        self.rests_but(0..0)
-    }
-
     /// `rests_but` for one light alone.
     pub(super) fn rests_at(&self, stage: usize) -> bool {
         self.has_no_target_to_come() && self.stages[stage].smoother.at_rest()
@@ -579,14 +591,8 @@ impl AmbilightFramePipeline {
         }
     }
 
-    /// Where a stage's lights are, which its output is ahead of.
-    #[cfg(test)]
-    pub(super) fn state_of(&self, stage: usize) -> &[Oklab] {
-        self.stages[stage].smoother.state()
-    }
-
     /// The smoothed colours of a stage the worker asked for, for its sink (which corrects and rounds
-    /// them) and the twin overlay, as they will be when the strip is served next;
+    /// them) and the room, as they will be when the strip is served next;
     /// empty for a stage the pipeline does not have.
     pub(super) fn strip(&self, stage: usize) -> &[Oklab] {
         self.stages[..self.hue]

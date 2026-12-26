@@ -24,7 +24,7 @@ use crate::models::led_strips::{LedStrip, StripTransport};
 #[derive(Clone, Debug)]
 pub(super) struct StripSpec {
     /// `None` for a strip the worker samples and sends nowhere: a test pattern with no device
-    /// connected, or a layout drawn beside Hue for the preview.
+    /// connected.
     pub plan: Option<UsbOutputPlan>,
     /// `None`: it takes one colour, the mean of the picture.
     pub layout: Option<LedCalibrationConfig>,
@@ -179,7 +179,7 @@ impl StripSet {
         self.payload_index().map(|index| &self.driven[index].output)
     }
 
-    /// Which driven strip the mode is for, and with it the preview, a test that names none and a scene: the
+    /// Which driven strip the mode is for, and with it a test that names none and a scene: the
     /// saved primary (`primary_strip`, the first enabled one) when it is connected and laid out, else the
     /// earliest connected that is. With no layout on any of them it is the primary, or the earliest.
     /// `None` with nothing driven.
@@ -198,6 +198,10 @@ impl StripSet {
             .or_else(|| place(&is_laid_out))
             .or_else(|| place(&is_primary))
             .or_else(|| place(&|_| true))
+    }
+
+    pub fn payload_id(&self) -> Option<String> {
+        self.driven[self.payload_index()?].strip_id.clone()
     }
 
     /// What the strip the mode is for has saved that no request carries.

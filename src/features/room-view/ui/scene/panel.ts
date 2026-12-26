@@ -20,7 +20,7 @@ export function screenBody({ kind, width, height, mount }: ScreenHold, curve: nu
   const back = -depth / 2;
   const parts: Part[] = [];
   if (curve !== null) {
-    const arc = Array.from({ length: 13 }, (_, i) => ((i / 6 - 1) * width) / 2).map((x) => [x, bend(x, curve)] as const);
+    const arc = Array.from({ length: 25 }, (_, i) => ((i / 12 - 1) * width) / 2).map((x) => [x, bend(x, curve)] as const);
     const shell = strap(arc, depth, height, 0, PALETTE.bezel, 0.004);
     shell.geometry.rotateX(Math.PI / 2);
     shell.geometry.translate(0, mount, 0);

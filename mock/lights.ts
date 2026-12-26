@@ -28,7 +28,7 @@ import { brandRows } from "./brandRows";
 import { emitMockEvent } from "./events";
 import { mockFirmware } from "./firmware";
 import { foundLights, opens, searchState } from "./found";
-import { sceneTargets } from "./handlers/windowless";
+import { onScreenTargets } from "./handlers/onScreen";
 import { runtimeHealth } from "./runtimeHealth";
 import { getWorld, mutate, subscribe, type MockLightStanding } from "./state";
 
@@ -46,10 +46,10 @@ const blocked = (reason: LightRow["reason"], detail: string | null = null): Mock
 
 const targets = () => getWorld().shellState.lastOutputTargets;
 
-/** The running mode drives this output, or a picture of the preview does. No targets mean the strip, as in Rust. */
+/** The running mode drives this output, or what is set on the screen does. No targets mean the strip, as in Rust. */
 function drives(target: "usb" | "hue"): boolean {
-  const pictured = sceneTargets();
-  if (pictured !== null) return pictured.includes(target);
+  const set = onScreenTargets();
+  if (set !== null) return set.includes(target);
   const { mode } = getWorld().lighting;
   const driven = mode.targets?.length ? mode.targets : ["usb"];
   return mode.kind !== "off" && driven.includes(target);
@@ -143,7 +143,7 @@ function hueStanding(on: boolean, paired: boolean, hasArea: boolean): MockLightS
   if (!paired) return blocked(LIGHT_REASON.NEEDS_PAIRING);
   if (!hasArea) return blocked(LIGHT_REASON.NO_LIGHTS);
   // A picture opens the stream for itself.
-  if ((hue.streaming || sceneTargets() !== null) && drives("hue")) {
+  if ((hue.streaming || onScreenTargets() !== null) && drives("hue")) {
     return runtimeHealth().workerStopped ? blocked(LIGHT_REASON.FAULT, "LIGHTING_WORKER_STOPPED") : just(LIGHT_STATE.LIT);
   }
   if (hue.activeStreamerElsewhere) return { state: LIGHT_STATE.TAKEN, reason: LIGHT_REASON.OTHER_APP, detail: null };

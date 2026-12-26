@@ -5,7 +5,7 @@ import type { CalledRoom, CalledRooms, ChangedRoom, Refusal } from "../model/wir
 import { answerCall } from "../answerCall";
 import { file } from "@/test/storedFile";
 
-export type Said<T> = { ok: T; no?: undefined } | { ok?: undefined; no: Refusal };
+type Said<T> = { ok: T; no?: undefined } | { ok?: undefined; no: Refusal };
 
 let asks = 0;
 export async function ask<T>(call: string, given: unknown = {}): Promise<Said<T>> {

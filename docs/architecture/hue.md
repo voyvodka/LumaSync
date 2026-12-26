@@ -6,7 +6,8 @@ protocol limits rather than preferences — changing them breaks the stream rath
 Implementation lives in `src-tauri/src/commands/hue/`, the contract in
 `src/shared/contracts/hue.ts`, and the frontend state in `src/features/hue/`.
 Its `ui/` holds the bridge page the Devices rail opens (`HuePage.tsx`), and
-`HueChannels.tsx` lists the area's channels and owns the bridge sync. Neither places a
+`HueChannels.tsx` lists the area's lamps, draws which part of the picture the picked one takes its colour from
+(`features/light-area/`), and owns the bridge sync. Neither places a
 channel; that is the room map's. The one exception is the nine spots of an area being edited ("Areas are
 changed from here").
 
@@ -182,7 +183,7 @@ lifetime. Three rules keep that safe, and the tests in `credential_store.rs` fai
 them: a write **evicts** its own entry, and no other light's, rather than populates, so `migrate_hue_credentials_to_keychain` still
 proves itself against the real backend instead of comparing a value to itself; errors are never
 cached, so one flaky D-Bus call cannot pin the session to the plaintext fallback; and a read that
-raced a write is discarded via a generation counter, because a stale key surviving a re-pair is
+raced a write of the same account is discarded via a generation counter, because a stale key surviving a re-pair is
 worse than the reads the cache removes. The accepted cost: a credential edited outside the app is
 not seen until restart.
 
@@ -359,8 +360,7 @@ What it reads, and when:
   shown. It used to have none until the window first appeared. The first pass spends it whether or
   not it probed: nothing configured, or a stream already live, and there is no hidden probe later
   either, not even after a pairing saved while hidden. After it the visible-only cadence holds as
-  before: while hidden, no bridge call at all. `the_task_sleeps_in_the_tray_and_wakes_when_a_window_shows`
-  pins "one at launch, then none" rather than the old "none".
+  before: while hidden, no bridge call at all.
 - **The hidden-traffic rule: one probe at launch; bounded probing only while a boot Hue resume is
   pending; otherwise zero.** Autostart at login often runs before Wi-Fi is up, so the launch probe
   finds the bridge silent and the launch restore parks its Hue resume until the bridge answers
@@ -374,8 +374,7 @@ What it reads, and when:
   bounded however long the machine stays offline. The failure budget does not stop it inside that
   window (four failures and 90 s would end it halfway); after it the budget applies as always. The
   flag drops the moment the resume runs, is cancelled or times out, and the monitor also ends it by
-  itself once the window has passed. `a_pending_boot_resume_probes_hidden_on_a_bounded_schedule`
-  pins the schedule. The window says what it needs with
+  itself once the window has passed. The window says what it needs with
   `watch_hue_health({ visible, areaReadiness })` whenever its visibility changes — the old convention,
   moved from each loop into the one store. `visible` is `isWindowVisible` (the document and Rust's
   read of the native window, `ui-and-shell.md`), since WebView2 can report a window hidden in the
@@ -550,7 +549,7 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   costs the whole window. A light is written again at most twice (`HUE_LIGHT_RESTORE_MAX_REAPPLY`),
   so a change made in the Hue app during the window is fought at most twice. The log shows the
   first pass (`restored n/n light(s)`) and then the watch (`watched …, re-applied n write(s) the
-  bridge undid`). `FakeHue::after_stop_bridge_sets` plays the measured bridge in the tests.
+  bridge undid`). `FakeHue::after_our_restore_bridge_sets` plays the measured bridge in the tests.
 - **Never under another stream.** Before writing, the restore reads the area (`status` /
   `active_streamer`, as readiness does). Our stream is over by then, so an active area is another
   app, and the restore waits up to the watch window for it to come free, then leaves the lights
@@ -669,6 +668,15 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
     frontend code orders these steps any more. Off still stops the worker explicitly: Rust does
     not end a mode because its Hue output ended, so a Hue-only worker would go on capturing the
     screen with nothing to send.
+- **A lamp in a colour of its own under Solid is laid out when it is sent, not when it is chosen**
+  (`HueSolidColor::send_to`, `hue_colours`). It is painted under `hue:<service>`, the front of its `light_key`, so the
+  colour is the lamp's: a stream after a reconnect, another area, or one the bridge numbered anew finds it by itself.
+  The channels of a gradient lamp are its zones, taken in the order of their segments and spread evenly over the lamp's
+  length. A channel of two lamps is neither's, as in the room (`segmentOf`), and has the colour of all. One frame holds
+  all channels at once as before, so the 50 ms floor sees nothing of it. Without the stream a lamp takes one colour, and
+  a gradient lamp gets the mean of its zones (`LightState::of_zones`); before, the first zone's went to all of it. A
+  lamp's share of the brightness travels beside its colour (`HueColorUpdate::shares`), since the few steps an 8-bit
+  colour has left when it is dim would change its hue.
 - **A Solid colour is held in the live slot, because nothing re-sends it.** Solid sends once when it
   is applied and once per retune, one of the colour correction included, and no worker follows the stream for it. A new DTLS session starts
   from black and its keep-alive repeats that, so a reconnect or a restart used to leave the lamps
@@ -715,8 +723,7 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
   one sent. What the lamps come to rest on goes out three times, 50 ms apart (`FINAL_REPEATS`), because
   the stream is UDP and a lost last packet would leave them between two colours; after that only the 2 s
   keep-alive does, which is far inside the ~10 s the bridge waits. A change at rest is sent the moment
-  it arrives. `a_still_screen_costs_the_bridge_so_many_packets` holds ten still minutes to it, on a
-  clock of the test's own (`SenderTime`).
+  it arrives.
 - **Colour mode.** CLIP v2 reports `color.xy` in both modes, so the mode is read from
   `color_temperature.mirek_valid` (`mirek` is null outside the ct spectrum). An on light gets one PUT
   with `on`, `dimming.brightness` and either `color_temperature.mirek` or `color.xy`, never both. An
@@ -902,7 +909,7 @@ while the room is open (`useHueLampFamilies`).
   - *Lights.* A channel is what the protocol addresses, so a light on several channels blinks on all of
     them and lights sharing one blink together. If only some of the lights are in the stream the answer is
     `HUE_IDENTIFY_PARTIAL`.
-  - *What does not show it.* The LED preview and the 3D room draw the colours the worker made, before the
+  - *What does not show it.* The overlay and the 3D room draw the colours the worker made, before the
     sender, so their lamps stay as they are. The packet rate in the telemetry rises to about 20 a second
     on a still Solid colour while a pulse runs; that is real.
 - **Refused where no frame of ours carries the light** (`HUE_IDENTIFY_BLOCKED_STREAMING`): a stream
@@ -982,8 +989,7 @@ calls them, and the main window alone is granted them ("The page that edits an a
   and in every room kept beside it, the bridge's positions as last known, the leave to change it, and the choice
   if nothing was chosen since. Hue stays off until it is turned on.
 - **What nobody has watched a bridge do is in one file.** `areas/assumptions.rs` lists it, each documented and
-  none measured, and the scripted bridge (`test_bridge/areas.rs`) plays that same bridge. When one turns out
-  otherwise, those two change together.
+  none measured. When one turns out otherwise, that file changes.
 
 ### A room lights at once
 
@@ -1102,7 +1108,7 @@ success code (`HUE_DISCOVERY_OK`, `…_VALID`, `…_READY`) never stands for a f
 - **A rejected runtime-status read is not a runtime state.** The health commands never answer with an error, so an `invoke` that rejects means the read itself failed — it says nothing about whether the stream is up. `useHueRuntimeStatus` once minted a `Failed` status for it, which conflated the two: the bridge card, finding no Running/Reconnecting, fell through to Ready, and the Devices-tab loop of the time, which polled only in Starting/Running/Reconnecting, went silent — one IPC blip mid-stream left the card on Ready. The health store keeps the last snapshot Rust published and holds the rejection beside it (`readFailure`, surfaced as `runtimeStatusReadFailure`, code `HUE_STREAM_STATUS_UNAVAILABLE`). While it is set, `deriveHueBridgeCardState` ignores the stale status for the runtime-derived states and shows `statusUnknown` where it would have said Ready, and the store re-asks, backing off 2 → 4 → 8 → 16 → 30 s (`runtimeStatusRetryDelayMs`) until a read lands; an event from Rust clears it too. A backend-reported `Failed` is a real answer and keeps its own mapping (next entry). This is not under the bridge give-up budget above: it is a local IPC read, and giving up would bring back the stuck card.
 - **A backend-reported `Failed` is a stopped stream, not a Ready bridge.** The runtime enters `Failed` with four codes: `TRANSIENT_RETRY_EXHAUSTED` (the reconnect budget ran out, `retry.rs`), `HUE_AREA_TAKEN_OVER` (a reconnect found another app streaming the area, so retrying could not win it back — `lighting-transaction.md`), `HUE_STREAM_START_ABORTED` (the start unwound before a stream context existed, `StartAbortGuard` in `reconnect.rs`) and `AUTH_INVALID_CREDENTIALS` (the bridge refused the key at start or mid-stream). Every way into it lets go of the stream — the runtime's sender handles and the worker's live slot are dropped, so the sender ends and deactivates the area; the health poll's exhausted budget and refused key used to skip that, and the lamps went on following the screen under a card that read Stopped. It stays there until the next start or stop, and `deriveHueBridgeCardState` used to have no branch for it: the card fell through to Ready, and `TRANSIENT_RETRY_EXHAUSTED`, matching the `TRANSIENT_` prefix, to a reconnect that was no longer happening. It now maps to `streamFailed` — FAILED pill, the code's own text via `hueStreamFailureReasonKey` (a generic "stream stopped" line for any code without one), and Start again, a restart through the lighting transaction, which re-reads readiness itself, so a stale check on the card cannot block the way back. Re-pair is added only when the status carries the repair hint; the runtime auth failure does not flip `credentialState`, and routing it to `authError` would keep asking for a re-pair after one had succeeded, since the runtime stays `Failed` until the next start. An unreachable bridge, a refused credential, a pairing run and a missing area keep their own cards ahead of it, and `statusUnknown` stays separate: a rejected read over a held `Failed` shows as unknown. Lights says it from the light's row, and only while Hue is switched on. A held `Failed` cannot outlive the start or stop that ended it: the health monitor publishes the runtime's new state as that command returns, where it used to wait out a 15 s dead-stream poll or an invalidation bus.
 - **Hue availability is read from the live stream, so a test pattern started with the mode off sees no bridge.** `start_led_test_pattern` asks `snapshot_hue_output_context`, which answers only while `active_stream` is `Some`. USB and WLED are read from the connection and the sink registry, which survive a mode change — so the same run reports a disconnected strip as available and a paired, reachable bridge as absent, and degrades to preview-only. The test lease does exactly that, in Rust: LED Setup's test sends `apply_outputs` with `origin: "leaseHue"` (`acquireHueForTest` / `releaseHueAfterTest` in `modeApi.ts`), and the transaction brings a stream up for the run from the saved bridge, area and pairing (`commands/hue/hue_config.rs`) and stops it afterwards ([`lighting-transaction.md`](lighting-transaction.md)). It must stop *only* what it opened — a stream that was already up belongs to a live mode or another surface, and releasing that switches off lights the test never turned on. It lives in Rust rather than in a window because the bridge call and what it is for are in one place there, whichever window asks. What it opened can change hands: a mode started during the run (tray, shortcut) finds the stream up and its worker drives it. So the release reads what runs first and leaves the stream to a running mode whose targets name Hue; a stop there would end that mode's Hue output (see "The worker follows the live stream").
-- **Opening the LED preview reaches no light, Hue included.** It used to start a test pattern the moment it was revealed, and once sent it to `lastOutputTargets`, so a Hue-only setup lit the lamps as the window opened. The session starts nothing on its own. A test picture is a gesture: it lights Hue when Hue is among the chosen outputs, opening the stream when it is down and handing it back after ([`lighting-transaction.md`](lighting-transaction.md), "The Hue lease"). It used to light Hue only with the stream already up, so with the lights off a Hue-only setup was refused.
+- **Setting a lamp on the screen borrows the stream.** It lights Hue when Hue is among the chosen outputs, opening the stream when it is down and handing it back after ([`lighting-transaction.md`](lighting-transaction.md), "The Hue lease"). With no stream to be had there is no lamp to set, and it is refused (`ON_SCREEN_NO_LIGHT`).
 - **A bridge allows one active entertainment streamer at a time.** `HUE_STREAM_NOT_READY_ACTIVE_STREAMER` in the log means something else holds the session — often a previous instance of this app that did not shut down cleanly, or the official Hue Sync app. It is not a pairing failure and must not be reported as one.
 - **Our own running stream is not a foreign streamer, and only our own running stream is exempt.** The bridge names the holder only by an `auth_v1` id, and learning ours costs a `GET /auth/v1`, so ownership is read from this process's runtime instead (`streams_area`): state `Running`, an active stream for the same bridge and area, and a sender that has not exited. Only then does readiness (`ActiveStreamerView::Ours`) drop the sentinel — for the health monitor's poll and for `check_hue_stream_readiness` from the frontend, which used to report our own area as held by another app and log it every ~5 s. `list_hue_entertainment_areas` applies the same rule to each area's `activeStreamer` (`clear_own_stream`), so the area picker opened mid-stream does not mark our own area as in use. Every gate about to start a session — start, restart, reconnect — passes `Foreign`. A reconnect
 still asks whether the holder could be its own dead session: the bridge keeps a session nobody
@@ -1113,7 +1119,7 @@ it used to read the token from may already be gone (the dead-sender probe, a fai
 - **A gate-blocked start says why in `details`, as tokens.** `start_with_evidence` appends `"; readiness: <readiness code>[, HUE_STREAM_NOT_READY_ACTIVE_STREAMER]"` to `CONFIG_NOT_READY_GATE_BLOCKED`'s details, so the frontend can tell a busy area (the sentinel) from an unreachable bridge (`HUE_STREAM_READINESS_FAILED`) without a new code. A refused key never reaches that branch — it is `AUTH_INVALID_CREDENTIALS` with the `repair` hint.
 - **`entertainment_configuration` deactivation can race between three call sites:** the sender thread's own cleanup, the foreground stop (`stop_hue_stream_on`), and the reconnect monitor's pre-restart cleanup. Uncoordinated, all three PUT `{"action":"stop"}` to the same area, which the bridge logs as duplicate stale-state mutations and which historically produced the "phantom active streamer" symptom (bug audit A1.3). `DeactivateToken` is the coordination primitive — whichever caller wins `try_acquire()` performs the PUT, every later caller sees the in-flight bit and no-ops. It gates one PUT *in flight*, not one PUT per lifetime: a PUT that fails hands the token back, because what it dedupes is concurrency, and a token burned on a failure means no later caller ever retries and the bridge keeps `active_streamer` until it is restarted. A PUT that succeeds keeps it burned — releasing there would reopen the race. That rule lives in `settle_deactivate`, separately from the HTTP call, so it is testable without a bridge; the log has to live there too, because four of the six call sites discard the `Result`.
 - **The DTLS hello is held to 1.2, and must fit one packet.** The bridge speaks 1.2 alone and puts no pieces together: to a hello in several it answers nothing, the handshake runs out and the lights go by HTTP, slower and without an error of their own. OpenSSL 4 offers 1.3 as well, with a post-quantum key that makes it 1.5 kB in seven pieces; that came in with an update of the package and no test saw it. One reads the first packet now. After an update of OpenSSL, look at the log of a real bridge for `DTLS entertainment stream established`.
-- **The DTLS socket's read timeout is OpenSSL's only retransmit clock.** rust-openssl's BIO ignores the timer hint OpenSSL sets (`BIO_CTRL_DGRAM_SET_NEXT_TIMEOUT`), so a lost handshake flight is resent only when a socket read returns. With a 5 s read timeout every stream start that lost its first ClientHello sat 5 s at Off, on every launch that resumed Hue, and a launch read as the app opening with the lights off. `connect_dtls` reads with a 200 ms timeout and re-enters the handshake on `WouldBlock` until a 7 s deadline, so OpenSSL resends on its own 1 s, 2 s, 4 s schedule. The caller's 8 s abandon (`DTLS_CONNECT_TIMEOUT_SECS`) also covers the entertainment activation PUT that runs before the handshake, so the 7 s deadline is not guaranteed to come first: a silent bridge after a quick PUT fails with a code, but a slow PUT can leave the end to the abandon. Windows reports a timed-out read as `TimedOut` and Unix as `WouldBlock`; only `WouldBlock` is a retry to rust-openssl, so `UdpSocketWrapper` maps one to the other. Nothing reads the socket after the handshake, so the short timeout stays. `a_lost_client_hello_is_resent_on_openssls_schedule` drops the first datagram on loopback and expects the handshake inside 2.5 s.
+- **The DTLS socket's read timeout is OpenSSL's only retransmit clock.** rust-openssl's BIO ignores the timer hint OpenSSL sets (`BIO_CTRL_DGRAM_SET_NEXT_TIMEOUT`), so a lost handshake flight is resent only when a socket read returns. With a 5 s read timeout every stream start that lost its first ClientHello sat 5 s at Off, on every launch that resumed Hue, and a launch read as the app opening with the lights off. `connect_dtls` reads with a 200 ms timeout and re-enters the handshake on `WouldBlock` until a 7 s deadline, so OpenSSL resends on its own 1 s, 2 s, 4 s schedule. The caller's 8 s abandon (`DTLS_CONNECT_TIMEOUT_SECS`) also covers the entertainment activation PUT that runs before the handshake, so the 7 s deadline is not guaranteed to come first: a silent bridge after a quick PUT fails with a code, but a slow PUT can leave the end to the abandon. Windows reports a timed-out read as `TimedOut` and Unix as `WouldBlock`; only `WouldBlock` is a retry to rust-openssl, so `UdpSocketWrapper` maps one to the other. Nothing reads the socket after the handshake, so the short timeout stays.
 - **`DTLS entertainment stream established` is the line that proves streaming actually started.** Pairing succeeding says nothing about the stream.
 - **Bug H2 — gamut clipping used to discard luminance, not just chroma.** The fix converts RGB to CIE xy plus the input's own luminance (`big_y`), clips the xy point to the bulb's gamut triangle, then converts back using that *same* luminance rather than a hard-coded 1.0. Before the fix, the inverse transform renormalised so the largest channel saturated — preserving hue but discarding brightness, which the frame builder then tried to claw back through the brightness scalar, producing visibly dim saturated content and, on gamut-edge projections, momentary all-zero RGB that drove the ambilight-frame stutter.
 - **A bridge keeps its id when DHCP moves it, so the id — not the address — decides which entry is current.** `dedupeBridges` keeps the *first* entry per id (case-insensitive: cloud discovery reports it in lower case, `/api/config` in upper case), and every caller lists the fresh answer first. It used to keep the last, which kept the old address. When a rediscovery or a typed address places the selected bridge somewhere new, `lastHueBridge` is saved with the new address (which also re-arms the health monitor) and the saved key is checked there. A scan does the same for the paired bridge while another one is on show, without checking the key: otherwise Cancel brings the pairing back at the new address while the monitor keeps asking the old one. A typed address that turns out to be a *different* bridge starts unpaired; the pair stays with the bridge that issued it (#352).

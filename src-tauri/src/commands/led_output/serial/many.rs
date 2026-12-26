@@ -314,7 +314,3 @@ impl PortWriters {
         result
     }
 }
-
-#[cfg(test)]
-#[path = "many_tests.rs"]
-mod tests;

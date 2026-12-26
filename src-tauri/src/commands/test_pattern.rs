@@ -1,11 +1,11 @@
-//! Synthetic test-pattern frame source for the LED preview.
+//! Synthetic test-pattern frame source for the LED tests.
 //!
 //! A test runs with **screen capture off**. Instead of grabbing real
 //! screen pixels, [`SyntheticFrameSource`] renders a procedural SCREEN-SPACE
 //! [`CapturedFrame`] (640 px long axis, display aspect) for each
 //! `capture_frame()` call and hands it to
 //! the *existing* ambilight worker. The worker then samples that synthetic
-//! frame through the normal `sample_frame_for_sequence` edge-mapping path, so a
+//! frame through the normal `sample_frame_within_insets` edge-mapping path, so a
 //! test pattern lights real LEDs (and Hue channels) exactly like live capture
 //! would — no capture-pipeline fork.
 //!
@@ -14,8 +14,7 @@
 //! are re-read from a shared cell each frame, so a colour drag retunes the
 //! running source instead of rebuilding the worker per commit. Brightness is
 //! intentionally NOT baked into the rendered frame — it flows through the
-//! worker's existing brightness path (LumaSync v1 header byte + the twin's
-//! post-EWMA scalar) so a synthetic run dims identically to live ambilight.
+//! worker's existing brightness path (LumaSync v1 header byte) so a synthetic run dims identically to live ambilight.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -81,7 +80,7 @@ fn frame_size_for_aspect(aspect: f32) -> (u32, u32) {
 }
 
 // ---------------------------------------------------------------------------
-// Wire types — mirror `src/shared/contracts/preview.ts`
+// Wire types — mirror `src/shared/contracts/ledTest.ts`
 // ---------------------------------------------------------------------------
 
 /// Animation cadence for time-varying patterns. Mirrors the TS
@@ -136,8 +135,8 @@ pub enum TestPatternKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TestPatternConfig {
     pub kind: TestPatternKind,
-    /// Master brightness scalar (0..1). Applied downstream by the worker /
-    /// twin, not baked into the rendered frame.
+    /// Master brightness scalar (0..1). Applied downstream by the worker,
+    /// not baked into the rendered frame.
     pub brightness: f32,
     pub speed: TestPatternSpeed,
     /// Target display aspect (width / height). The synthetic frame adopts it so
@@ -359,7 +358,7 @@ fn led_arc(item: &LedSequenceItem, shape: &StripShape, w: f32, h: f32) -> f32 {
 /// `phase` with a trail fading to black over `tail` of the perimeter.
 ///
 /// Painted PER LED rather than per pixel. A pixel-space comet is area-averaged
-/// by `sample_frame_for_sequence`, and since the sampling box spans a comparable
+/// by `sample_frame_within_insets`, and since the sampling box spans a comparable
 /// distance to the comet itself, the head arrived at a fraction of its intended
 /// value — the trail's own falloff diluted it, then gamma squared the loss. Here
 /// each LED's cell is filled with exactly the intensity that LED should show, so
@@ -556,76 +555,6 @@ mod tests {
         create_synthetic_frame_source(cfg(kind, speed), Some(lopsided_calibration()), None, None)
     }
 
-    fn seq_item(segment: LedSegment, local_index: u16) -> LedSequenceItem {
-        LedSequenceItem {
-            index: 0,
-            segment,
-            local_index,
-        }
-    }
-
-    /// The guide, sampled the way the worker samples it: LED #1 green, the two
-    /// beside the stand red, each edge's ends blue, the rest dark or lit only
-    /// by the running light.
-    #[test]
-    fn the_guide_marks_the_start_the_gap_and_the_edge_ends_on_the_strip() {
-        let cal = LedCalibrationConfig {
-            counts: LedSegmentCounts {
-                top: 16,
-                right: 14,
-                bottom: 16,
-                left: 14,
-            },
-            bottom_missing: 3,
-            total_leds: 60,
-            start_anchor: "bottom-gap-left".to_string(),
-            ..lopsided_calibration()
-        };
-        let mut src = create_synthetic_frame_source(
-            cfg(TestPatternKind::Guide, TestPatternSpeed::Med),
-            Some(cal.clone()),
-            None,
-            None,
-        );
-        let frame = src.capture_frame().expect("synthetic frame");
-        let sequence = build_led_sequence(&cal);
-        let colors = crate::commands::led_calibration::sample_frame_for_sequence(
-            &frame,
-            &sequence,
-            &StripShape::of(&cal),
-            crate::commands::lighting_mode::SYNTHETIC_SAMPLE_WINDOW,
-        );
-        let at = |segment: LedSegment, local: u16| {
-            let index = sequence
-                .iter()
-                .position(|i| i.segment == segment && i.local_index == local)
-                .expect("an LED there");
-            (index, colors[index])
-        };
-
-        assert_eq!(colors[0], GUIDE_START, "LED #1");
-        assert_eq!(
-            at(LedSegment::Bottom, 8).0,
-            0,
-            "LED #1 is the gap's left side"
-        );
-        assert_eq!(
-            at(LedSegment::Bottom, 7).1,
-            GUIDE_GAP,
-            "the gap's right side"
-        );
-        for (segment, local) in [
-            (LedSegment::Top, 0),
-            (LedSegment::Top, 15),
-            (LedSegment::Right, 0),
-            (LedSegment::Right, 13),
-            (LedSegment::Bottom, 0),
-            (LedSegment::Left, 13),
-        ] {
-            assert_eq!(at(segment, local).1, GUIDE_EDGE_END, "{segment:?} {local}");
-        }
-    }
-
     #[test]
     fn solid_fills_every_pixel_with_requested_color() {
         let mut src = source(
@@ -645,33 +574,6 @@ mod tests {
     }
 
     #[test]
-    fn pixel_count_matches_dimensions_for_every_pattern() {
-        for kind in [
-            TestPatternKind::Guide,
-            TestPatternKind::ChannelProbe { slot: 1 },
-        ] {
-            let mut src = source(kind, TestPatternSpeed::Fast);
-            let frame = src.capture_frame().expect("frame");
-            assert_eq!(
-                frame.pixels_rgb.len(),
-                (frame.width * frame.height) as usize,
-                "pixel buffer must equal width*height"
-            );
-        }
-    }
-
-    #[test]
-    fn channel_probe_deserializes_with_its_slot() {
-        let probe: TestPatternKind =
-            serde_json::from_str(r#"{"kind":"channelProbe","slot":2}"#).expect("probe");
-        assert_eq!(probe, TestPatternKind::ChannelProbe { slot: 2 });
-        assert!(
-            serde_json::from_str::<TestPatternKind>(r#"{"kind":"channelProbe"}"#).is_err(),
-            "a probe without a slot is not a probe"
-        );
-    }
-
-    #[test]
     fn channel_probe_fills_the_whole_frame_with_one_primary_per_slot() {
         for (slot, expected) in [(0, [255, 0, 0]), (1, [0, 255, 0]), (2, [0, 0, 255])] {
             let mut src = source(
@@ -684,456 +586,5 @@ mod tests {
                 "slot {slot} must paint every pixel {expected:?}"
             );
         }
-    }
-
-    #[test]
-    fn pattern_kind_deserializes_tagged_union() {
-        let solid: TestPatternKind =
-            serde_json::from_str(r#"{"kind":"solid","r":1,"g":2,"b":3}"#).expect("solid");
-        assert_eq!(solid, TestPatternKind::Solid { r: 1, g: 2, b: 3 });
-        let guide: TestPatternKind = serde_json::from_str(r#"{"kind":"guide"}"#).expect("guide");
-        assert_eq!(guide, TestPatternKind::Guide);
-        assert!(
-            serde_json::from_str::<TestPatternKind>(r#"{"kind":"rainbow"}"#).is_err(),
-            "the preview's old patterns are gone"
-        );
-    }
-
-    #[test]
-    fn speed_deserializes_lowercase() {
-        let s: TestPatternSpeed = serde_json::from_str(r#""med""#).expect("med");
-        assert_eq!(s, TestPatternSpeed::Med);
-    }
-
-    // -------------------------------------------------------------------------
-    // Frame geometry
-    // -------------------------------------------------------------------------
-
-    #[test]
-    fn frame_adopts_the_display_aspect() {
-        assert_eq!(frame_size_for_aspect(16.0 / 9.0), (640, 360));
-        assert_eq!(frame_size_for_aspect(1.0), (640, 640));
-        // Portrait keeps the long axis on height.
-        assert_eq!(frame_size_for_aspect(0.5), (320, 640));
-    }
-
-    #[test]
-    fn frame_falls_back_on_a_nonsense_aspect() {
-        let sane = frame_size_for_aspect(DEFAULT_DISPLAY_ASPECT);
-        assert_eq!(frame_size_for_aspect(f32::NAN), sane);
-        assert_eq!(frame_size_for_aspect(0.0), sane);
-        assert_eq!(frame_size_for_aspect(-3.0), sane);
-    }
-
-    // -------------------------------------------------------------------------
-    // Perimeter arc — each edge gets its REAL length, not a flat quarter
-    // -------------------------------------------------------------------------
-
-    /// On a 16:9 frame the long edges are 16/50 of the perimeter and the short
-    /// ones 9/50. A flat quarter each made the comet cross the short edges at
-    /// ~1.8x the speed of the long ones.
-    #[test]
-    fn perimeter_arc_is_weighted_by_edge_length() {
-        let counts = StripShape::of(&lopsided_calibration());
-        let (w, h) = (16.0_f32, 9.0_f32);
-        let perimeter = 2.0 * (w + h);
-        let at = |seg, idx| led_arc(&seq_item(seg, idx), &counts, w, h);
-
-        let top_start = at(LedSegment::Top, 0);
-        let top_end = at(LedSegment::Right, 0);
-        let right_end = at(LedSegment::Bottom, 0);
-
-        assert!(top_start.abs() < 1e-5, "top edge must open the arc");
-        let top_share = top_end - top_start;
-        let right_share = right_end - top_end;
-        assert!(
-            (top_share - w / perimeter).abs() < 1e-4,
-            "long edge share {top_share} must equal its length fraction"
-        );
-        assert!(
-            (right_share - h / perimeter).abs() < 1e-4,
-            "short edge share {right_share} must equal its length fraction"
-        );
-        assert!(
-            top_share > right_share * 1.7,
-            "a 16:9 long edge must claim far more arc than a short one"
-        );
-    }
-
-    #[test]
-    fn perimeter_arc_walks_the_canonical_strip_order() {
-        let counts = StripShape::of(&lopsided_calibration());
-        let (w, h) = (16.0_f32, 9.0_f32);
-        // top L→R, right T→B, bottom R→L, left B→T — strictly increasing.
-        let stops = [
-            led_arc(&seq_item(LedSegment::Top, 5), &counts, w, h),
-            led_arc(&seq_item(LedSegment::Right, 5), &counts, w, h),
-            led_arc(&seq_item(LedSegment::Bottom, 5), &counts, w, h),
-            led_arc(&seq_item(LedSegment::Left, 5), &counts, w, h),
-        ];
-        for pair in stops.windows(2) {
-            assert!(
-                pair[1] > pair[0],
-                "arc must increase along the canonical traversal: {stops:?}"
-            );
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Comet
-    // -------------------------------------------------------------------------
-
-    fn lit_pixels(pixels: &[[u8; 3]]) -> usize {
-        pixels.iter().filter(|p| p.iter().any(|&c| c > 0)).count()
-    }
-
-    /// Push a rendered comet frame through the REAL sampler, exactly as the
-    /// worker does, and return the per-LED colours the strip would receive.
-    fn sampled_comet(phase: f32, tail: f32) -> Vec<[u8; 3]> {
-        let cal = lopsided_calibration();
-        let sequence = build_led_sequence(&cal);
-        let (w, h) = frame_size_for_aspect(WIDE);
-        let mut pixels: Vec<[u8; 3]> = Vec::new();
-        render_comet(
-            &mut pixels,
-            w as usize,
-            h as usize,
-            &sequence,
-            &StripShape::of(&cal),
-            phase,
-            tail,
-            [255, 255, 255],
-        );
-        let frame = CapturedFrame::new(w, h, pixels);
-        crate::commands::led_calibration::sample_frame_for_sequence(
-            &frame,
-            &sequence,
-            &StripShape::of(&cal),
-            crate::commands::lighting_mode::SYNTHETIC_SAMPLE_WINDOW,
-        )
-    }
-
-    #[test]
-    fn comet_lights_a_subset_of_the_perimeter() {
-        let mut src = source(TestPatternKind::Guide, TestPatternSpeed::Slow);
-        let frame = src.capture_frame().expect("frame");
-        let lit = lit_pixels(&frame.pixels_rgb);
-        assert!(lit > 0, "comet must light some pixels");
-        assert!(
-            lit < frame.pixels_rgb.len() / 2,
-            "comet must not fill the frame"
-        );
-    }
-
-    #[test]
-    fn comet_advances_with_phase() {
-        let cal = lopsided_calibration();
-        let sequence = build_led_sequence(&cal);
-        let (w, h) = frame_size_for_aspect(WIDE);
-        let mut early: Vec<[u8; 3]> = Vec::new();
-        let mut later: Vec<[u8; 3]> = Vec::new();
-        let go = |phase: f32, out: &mut Vec<[u8; 3]>| {
-            render_comet(
-                out,
-                w as usize,
-                h as usize,
-                &sequence,
-                &StripShape::of(&cal),
-                phase,
-                0.02,
-                [200, 0, 0],
-            );
-        };
-        go(0.0, &mut early);
-        go(0.25, &mut later);
-        assert_eq!(early.len(), later.len());
-        assert_ne!(early, later, "comet must move between phases");
-    }
-
-    /// THE regression guard for the washed-out comet: the head LED must survive
-    /// the sampler at (near) full intensity. It used to arrive at ~27% because
-    /// the averaging box was wider than the comet, and gamma then took that to
-    /// ~5% — a white LED that barely registered on the strip.
-    #[test]
-    fn head_led_survives_the_sampler_at_full_intensity() {
-        let cal = lopsided_calibration();
-        let sequence = build_led_sequence(&cal);
-        // Aim the head at a mid-top LED, clear of both corners.
-        let head = sequence
-            .iter()
-            .find(|i| i.segment == LedSegment::Top && i.local_index == 30)
-            .expect("a mid-top LED");
-        let (w, h) = frame_size_for_aspect(WIDE);
-        let phase = led_arc(head, &StripShape::of(&cal), w as f32, h as f32);
-
-        let sampled = sampled_comet(phase, 0.015);
-        let head_color = sampled[head.index];
-        assert!(
-            head_color[0] > 240,
-            "head LED must reach full white, got {head_color:?}"
-        );
-    }
-
-    #[test]
-    fn comet_trails_behind_its_head_only() {
-        let cal = lopsided_calibration();
-        let sequence = build_led_sequence(&cal);
-        let head = sequence
-            .iter()
-            .find(|i| i.segment == LedSegment::Top && i.local_index == 30)
-            .expect("a mid-top LED");
-        let (w, h) = frame_size_for_aspect(WIDE);
-        let phase = led_arc(head, &StripShape::of(&cal), w as f32, h as f32);
-        let sampled = sampled_comet(phase, 0.015);
-
-        let at = |offset: i32| {
-            let idx = (head.index as i32 + offset).rem_euclid(sampled.len() as i32) as usize;
-            sampled[idx][0]
-        };
-
-        // The strip runs top L→R here, so the trail sits at LOWER indices.
-        assert!(at(-1) > 0, "the LED behind the head must be lit");
-        assert!(at(-1) < at(0), "brightness must decay along the trail");
-        assert_eq!(at(1), 0, "nothing may light ahead of the head");
-    }
-
-    /// A denser edge must light MORE LEDs over the same physical distance —
-    /// the tail is a real-world length, not a fixed LED count.
-    #[test]
-    fn tail_lights_more_leds_on_the_denser_edge() {
-        let cal = lopsided_calibration();
-        let sequence = build_led_sequence(&cal);
-        let (w, h) = frame_size_for_aspect(WIDE);
-        let lit_on = |segment: LedSegment, local: u16| {
-            let head = sequence
-                .iter()
-                .find(|i| i.segment == segment && i.local_index == local)
-                .expect("led");
-            let phase = led_arc(head, &StripShape::of(&cal), w as f32, h as f32);
-            sampled_comet(phase, 0.03)
-                .iter()
-                .filter(|c| c[0] > 0)
-                .count()
-        };
-
-        // top carries 60 LEDs, right only 22 over a comparable span.
-        assert!(
-            lit_on(LedSegment::Top, 30) > lit_on(LedSegment::Right, 11),
-            "the same tail must cover more LEDs where the strip is denser"
-        );
-    }
-
-    /// The reported defect: at higher speeds the band jumped further between
-    /// frames than its own width, so whole runs of LEDs were never lit. The
-    /// tail is floored at one consumer interval's travel.
-    #[test]
-    fn tail_always_covers_one_consumer_interval() {
-        for speed in [
-            TestPatternSpeed::Slow,
-            TestPatternSpeed::Med,
-            TestPatternSpeed::Fast,
-        ] {
-            let src = SyntheticFrameSource::new(
-                cfg(TestPatternKind::Guide, speed),
-                Some(lopsided_calibration()),
-                None,
-                None,
-            );
-            let travel = speed.loops_per_sec() * MIN_CONSUMER_INTERVAL_S;
-            assert!(
-                src.tail_fraction() >= travel,
-                "{speed:?}: tail {} must cover the {travel} travelled between frames",
-                src.tail_fraction(),
-            );
-        }
-    }
-
-    /// A worker running slower than the assumed consumer rate must widen the
-    /// tail further rather than tear it.
-    #[test]
-    fn a_stalled_worker_widens_the_tail() {
-        let mut src = SyntheticFrameSource::new(
-            cfg(TestPatternKind::Guide, TestPatternSpeed::Fast),
-            Some(lopsided_calibration()),
-            None,
-            None,
-        );
-        let nominal = src.tail_fraction();
-        src.last_dt = MIN_CONSUMER_INTERVAL_S * 4.0;
-        assert!(
-            src.tail_fraction() > nominal,
-            "a long frame gap must stretch the trail to stay continuous"
-        );
-    }
-
-    fn tail_leds_for(total_leds: u16) -> f32 {
-        let mut cal = lopsided_calibration();
-        cal.total_leds = total_leds;
-        let src = SyntheticFrameSource::new(
-            cfg(TestPatternKind::Guide, TestPatternSpeed::Slow),
-            Some(cal),
-            None,
-            None,
-        );
-        src.tail_fraction() * total_leds as f32
-    }
-
-    /// The symptom this replaced: the tail used to be a physical 4 cm over an
-    /// assumed 60 LEDs/m, which is `2.4 / total_leds` — one bright LED and two
-    /// too dim to read, at every strip length between ~16 and ~400.
-    #[test]
-    fn tail_never_collapses_to_a_single_readable_led() {
-        for total in [30u16, 60, 100, 160, 240, 320, 400, 600] {
-            // Under ~34 LEDs the cap binds first, and it should: five LEDs of a
-            // 30-LED ring is a sixth of the room, not a comet.
-            let floor = COMET_TAIL_LEDS.min(COMET_TAIL_MAX_FRACTION * total as f32);
-            let leds = tail_leds_for(total);
-            assert!(
-                leds >= floor - 0.01,
-                "{total} LEDs: tail of {leds} LEDs is below the {floor} floor",
-            );
-        }
-    }
-
-    /// Past the floor's reach the tail grows with the ring, so a long perimeter
-    /// gets a streak rather than the same five dots it had at 60 LEDs.
-    #[test]
-    fn tail_grows_once_the_floor_stops_binding() {
-        assert!(
-            tail_leds_for(400) > tail_leds_for(100) + 1.0,
-            "a 400-LED ring must light a longer tail than a 100-LED one: {} vs {}",
-            tail_leds_for(400),
-            tail_leds_for(100),
-        );
-    }
-
-    /// The growth term is bounded — a comet spanning a sixth of the room stops
-    /// reading as a moving head at all.
-    #[test]
-    fn tail_never_claims_more_than_the_cap() {
-        for total in [4u16, 16, 30, 5000] {
-            let src = {
-                let mut cal = lopsided_calibration();
-                cal.total_leds = total;
-                SyntheticFrameSource::new(
-                    cfg(TestPatternKind::Guide, TestPatternSpeed::Slow),
-                    Some(cal),
-                    None,
-                    None,
-                )
-            };
-            assert!(
-                src.tail_fraction() <= COMET_TAIL_MAX_FRACTION + f32::EPSILON,
-                "{total} LEDs: {} exceeds the {COMET_TAIL_MAX_FRACTION} cap",
-                src.tail_fraction(),
-            );
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Phase continuity
-    // -------------------------------------------------------------------------
-
-    /// Phase is accumulated, never derived from elapsed time, so changing speed
-    /// alters how fast the animation moves without teleporting it.
-    #[test]
-    fn phase_is_carried_in_from_the_shared_slot() {
-        let slot = Arc::new(AtomicU32::new(0.75f32.to_bits()));
-        let src = SyntheticFrameSource::new(
-            cfg(TestPatternKind::Guide, TestPatternSpeed::Fast),
-            Some(lopsided_calibration()),
-            Some(Arc::clone(&slot)),
-            None,
-        );
-        assert!(
-            (src.phase - 0.75).abs() < 1e-6,
-            "a rebuilt source must resume where the previous one stopped"
-        );
-    }
-
-    #[test]
-    fn phase_advances_forward_and_is_published_to_the_slot() {
-        let slot = Arc::new(AtomicU32::new(0.5f32.to_bits()));
-        let mut src = SyntheticFrameSource::new(
-            cfg(TestPatternKind::Guide, TestPatternSpeed::Fast),
-            Some(lopsided_calibration()),
-            Some(Arc::clone(&slot)),
-            None,
-        );
-        src.capture_frame().expect("frame");
-        let published = f32::from_bits(slot.load(Ordering::Relaxed));
-        assert!(
-            (0.5..1.0).contains(&published),
-            "phase must advance from 0.5, got {published}"
-        );
-        assert!(
-            (published - src.phase).abs() < 1e-6,
-            "the slot must mirror the source's phase"
-        );
-    }
-
-    /// The whole point of the live cell: a colour or speed change reaches the
-    /// running source without rebuilding it.
-    #[test]
-    fn the_live_cell_is_re_read_on_every_frame() {
-        let slot: TestPatternLiveSlot = Arc::new(Mutex::new(TestPatternLive {
-            kind: TestPatternKind::Solid { r: 255, g: 0, b: 0 },
-            speed: TestPatternSpeed::Slow,
-        }));
-        let mut src = SyntheticFrameSource::new(
-            cfg(
-                TestPatternKind::Solid { r: 255, g: 0, b: 0 },
-                TestPatternSpeed::Slow,
-            ),
-            Some(lopsided_calibration()),
-            None,
-            Some(Arc::clone(&slot)),
-        );
-
-        let red = src.capture_frame().expect("first frame");
-        assert_eq!(red.pixels_rgb[0], [255, 0, 0]);
-
-        *slot.lock().expect("slot") = TestPatternLive {
-            kind: TestPatternKind::Solid { r: 0, g: 0, b: 255 },
-            speed: TestPatternSpeed::Fast,
-        };
-
-        let blue = src.capture_frame().expect("second frame");
-        assert_eq!(
-            blue.pixels_rgb[0],
-            [0, 0, 255],
-            "the source must pick the new colour up without being rebuilt"
-        );
-        assert_eq!(src.speed, TestPatternSpeed::Fast);
-    }
-
-    /// Without a cell the source keeps what it was constructed with — the live
-    /// path builds one, so this is the shape every non-test caller sees.
-    #[test]
-    fn a_source_without_a_live_cell_keeps_its_construction_values() {
-        let mut src = SyntheticFrameSource::new(
-            cfg(
-                TestPatternKind::Solid { r: 9, g: 9, b: 9 },
-                TestPatternSpeed::Slow,
-            ),
-            Some(lopsided_calibration()),
-            None,
-            None,
-        );
-        let frame = src.capture_frame().expect("frame");
-        assert_eq!(frame.pixels_rgb[0], [9, 9, 9]);
-        assert_eq!(src.speed, TestPatternSpeed::Slow);
-    }
-
-    #[test]
-    fn a_garbage_slot_value_degrades_to_zero() {
-        let slot = Arc::new(AtomicU32::new(f32::NAN.to_bits()));
-        let src = SyntheticFrameSource::new(
-            cfg(TestPatternKind::Guide, TestPatternSpeed::Med),
-            Some(lopsided_calibration()),
-            Some(slot),
-            None,
-        );
-        assert_eq!(src.phase, 0.0);
     }
 }

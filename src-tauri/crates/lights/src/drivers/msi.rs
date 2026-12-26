@@ -151,6 +151,7 @@ impl Driver for Msi {
             .take(headers)
             .map(|(part, name)| Part {
                 part,
+                kind: None,
                 identity: None,
                 name: Some(name.to_owned()),
             })

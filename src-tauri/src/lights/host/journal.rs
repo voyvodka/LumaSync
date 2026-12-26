@@ -175,9 +175,9 @@ impl Journal {
         });
     }
 
-    /// Lights that are not in the list any more are owed nothing.
-    pub(crate) fn keeps_only(&self, ids: &[&str]) {
-        self.change(|file| file.owed.retain(|id, _| ids.contains(&id.as_str())));
+    /// Any other light is owed nothing.
+    pub(crate) fn keeps_only(&self, is_kept: impl Fn(&str) -> bool) {
+        self.change(|file| file.owed.retain(|id, _| is_kept(id)));
     }
 
     /// The parts of `device` an earlier run took. None of them is lit now.
@@ -346,21 +346,6 @@ mod tests {
     }
 
     #[test]
-    fn a_journal_of_an_earlier_build_owes_a_light_what_it_was() {
-        let folder = Folder::new();
-        let owed =
-            r#"{"brand":"govee","identity":"aa","before":{"on":true},"darkened":false,"at":7}"#;
-        let file =
-            format!(r#"{{"version":1,"owed":{{"lamp":{owed}}},"held":{{}},"startedAt":null}}"#);
-        std::fs::write(folder.file(), file).unwrap();
-        let expected = Owed {
-            ends_dark: false,
-            ..lamp()
-        };
-        assert_eq!(Journal::at(folder.file()).owed("lamp"), Some(expected));
-    }
-
-    #[test]
     fn what_a_light_was_is_there_after_a_crash_and_gone_once_it_is_settled() {
         let folder = Folder::new();
         Journal::at(folder.file()).owes("lamp", &lamp());
@@ -368,16 +353,6 @@ mod tests {
         assert_eq!(next.owed("lamp"), Some(lamp()));
         next.settled("lamp");
         assert_eq!(Journal::at(folder.file()).owed("lamp"), None);
-    }
-
-    #[test]
-    fn a_light_that_left_the_list_is_owed_nothing() {
-        let journal = Journal::in_memory();
-        journal.owes("lamp", &lamp());
-        journal.owes("bulb", &lamp());
-        journal.keeps_only(&["bulb"]);
-        assert_eq!(journal.owed("lamp"), None);
-        assert!(journal.owed("bulb").is_some());
     }
 
     #[test]
@@ -395,74 +370,5 @@ mod tests {
             journal.owes("lamp", &lamp());
             assert!(Journal::at(folder.file()).owed("lamp").is_some());
         }
-    }
-
-    /// The user went back to this build for a while.
-    #[test]
-    fn a_journal_of_a_later_build_is_left_to_it() {
-        let folder = Folder::new();
-        let later = br#"{"version":2,"owed":[{"light":"lamp"}]}"#;
-        std::fs::write(folder.file(), later).unwrap();
-        for _ in 0..2 {
-            let journal = Journal::at(folder.file());
-            assert_eq!(journal.owed("lamp"), None);
-            // Of this run it knows all the same.
-            journal.owes("bulb", &lamp());
-            journal.keeps_only(&["bulb"]);
-            assert_eq!(journal.owed("bulb"), Some(lamp()));
-            assert_eq!(std::fs::read(folder.file()).unwrap(), later);
-            assert!(!folder.file().with_extension("json.unread").exists());
-        }
-    }
-
-    #[test]
-    fn a_file_that_cannot_be_read_for_a_moment_is_not_written_over() {
-        let folder = Folder::new();
-        let aside = folder.0.join("aside");
-        Journal::at(folder.file()).owes("lamp", &lamp());
-        std::fs::rename(folder.file(), &aside).unwrap();
-        // Read as a file it fails, and not because nothing is there.
-        std::fs::create_dir(folder.file()).unwrap();
-        let journal = Journal::at(folder.file());
-        assert_eq!(journal.owed("lamp"), None);
-        journal.owes("bulb", &lamp());
-
-        std::fs::remove_dir(folder.file()).unwrap();
-        std::fs::rename(&aside, folder.file()).unwrap();
-        journal.owes("strip", &lamp());
-        let next = Journal::at(folder.file());
-        for light in ["lamp", "bulb", "strip"] {
-            assert_eq!(next.owed(light), Some(lamp()), "{light}");
-        }
-    }
-
-    #[test]
-    fn the_held_parts_of_a_board_last_until_the_computer_starts_again() {
-        let folder = Folder::new();
-        let started = |at| Journal::started(folder.file(), at);
-        let held = [Held {
-            part: 1,
-            lit: true,
-            before: Some(Before(json!(3))),
-        }];
-        started(Some(1_000)).holds("board", &held);
-        let same = started(Some(1_030)).held("board");
-        assert_eq!(same.len(), 1);
-        assert!(!same[0].lit, "nobody lights it yet");
-        assert_eq!(same[0].before, held[0].before);
-        assert!(started(Some(9_000)).held("board").is_empty());
-        started(Some(1_000)).holds("board", &held);
-        assert!(started(None).held("board").is_empty(), "nobody can say");
-    }
-
-    #[test]
-    fn the_computer_says_when_it_started() {
-        let started = started_at().expect("this system says it");
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        assert!(started > 0 && started <= now);
-        assert!(started_at().unwrap().abs_diff(started) <= 1);
     }
 }

@@ -17,6 +17,7 @@ import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import type { BesideDesk } from "../../model/deskEdit";
 import type { InspectorTarget } from "../../model/resolveInspectorTarget";
 import type { WallItem, WallItemPatch } from "../../model/wallItems";
+import type { LightNames } from "../../model/lightNames";
 import type { LightNow, UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
 import { FurnitureCard } from "../objects/FurnitureCard";
 import { MonitorCard } from "../objects/MonitorCard";
@@ -60,6 +61,8 @@ export interface CardActions {
   /** Has the lights go by this monitor in place of the one they follow. */
   onFollowMonitor: (id: string) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurniturePlacement>, held?: boolean) => void;
+  /** What holds a monitor, and the one it shares a stand with. */
+  onUpdateStands: (patch: Partial<RoomMapConfig>) => void;
   /** A desk's shape or legs: an undo step for each press. */
   onUpdateDesk: (id: string, patch: Partial<FurniturePlacement>, beside?: BesideDesk) => void;
   onUpdateUsbStrip: (stripId: string, patch: Partial<UsbStripPlacement>, held?: boolean) => void;
@@ -71,7 +74,7 @@ export interface CardActions {
   onTurnHueLamp: (channelIndex: number, angle: number, held?: boolean) => void;
   /** Zones that were carried off by themselves, back on the lamp drawn as `family`. */
   onBringLampTogether: (channelIndex: number, family: LampFamily) => void;
-  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture">, worldZ?: number, held?: boolean) => void;
+  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture" | "lying">, worldZ?: number, held?: boolean) => void;
   onUpdateDecorLight: (structureId: string, patch: { fixture: DecorLightFixture }) => void;
   /** Metres; `undefined` hangs it where its fixture hangs. */
   onDecorLightHeightChange: (structureId: string, height: number | undefined, held?: boolean) => void;
@@ -120,9 +123,12 @@ export interface CardSource {
   flat?: boolean;
   /** The saved strips: a placement draws the one on its port. */
   savedStrips: readonly SavedStrip[];
+  names: LightNames;
   /** Each Hue channel's fixture as the bridge names it. */
   lampFamilies: ReadonlyMap<number, LampFamily>;
   blinkOf: (target: BlinkTarget) => Blink;
+  /** Where a Hue light takes its colour from, set on the real screen. `null` where that is not to be had. */
+  onSetOnScreen?: ((channelId: number) => void) | null;
   actions: CardActions;
 }
 

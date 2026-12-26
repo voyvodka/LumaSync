@@ -6,6 +6,7 @@ use super::super::led_test_pattern::stop_led_test_pattern_blocking;
 use super::super::preview_scene::stop_scene_lighting;
 use super::super::transition::run_mode_transition;
 use super::*;
+use crate::commands::on_screen::EndedBy;
 
 /// Ends the test or scene that writes to an output the registry no longer holds, as its own stop
 /// does: the mode it interrupted comes back on what is left. Left running, it kept writing
@@ -23,7 +24,7 @@ pub(super) async fn end_borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) 
             return Ok(());
         }
         info!("[outputs] a test or scene lights an output that is gone; ending it");
-        end_borrowed(app)
+        end_borrowed(app, EndedBy::Failed)
     })
     .await;
     if let Err(error) = ended {
@@ -53,7 +54,7 @@ pub(crate) async fn end_borrowed_while_away<R: Runtime>(app: &AppHandle<R>) -> R
             info!(
                 "[outputs] the user went away while a test or scene lights the outputs; ending it"
             );
-            end_borrowed(app)?;
+            end_borrowed(app, EndedBy::Away)?;
         }
         Ok(true)
     });
@@ -75,17 +76,17 @@ pub(crate) async fn end_borrowed_while_away<R: Runtime>(app: &AppHandle<R>) -> R
 }
 
 /// Runs in the turn at the lights.
-fn end_borrowed<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+fn end_borrowed<R: Runtime>(app: &AppHandle<R>, by: EndedBy) -> Result<(), String> {
     if let Some(scene) = app.state::<LightingRuntimeState>().lit_scene() {
         stop_scene_lighting(app)?;
-        crate::commands::preview::scene_superseded(app, scene);
+        crate::commands::on_screen::scene_superseded(app, scene, by);
     } else {
         stop_led_test_pattern_blocking(app)?;
     }
     Ok(())
 }
 
-/// A test with no output to light runs in the preview window alone.
+/// A test with no output to light runs for nobody.
 fn borrowed_lights_something<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     if !preview_owns_lights(app)? {
         return Ok(false);

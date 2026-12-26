@@ -149,7 +149,7 @@ fn native_window<R: tauri::Runtime>(
 }
 
 /// Elevate an overlay / popup window so it floats over a macOS fullscreen
-/// Space. The LED-twin overlay and the control popup must remain visible even
+/// Space. What is set on the screen should remain visible even
 /// when another app owns the active fullscreen Space (e.g. a fullscreen game /
 /// video the user is calibrating against). Sets `canJoinAllSpaces |
 /// fullScreenAuxiliary` collection behaviour plus a raised window level, using
@@ -306,22 +306,6 @@ pub fn drag_from_mouse<R: tauri::Runtime>(window: &tauri::Window<R>) {
             return;
         };
         let _: () = msg_send![ns_window, performWindowDragWithEvent: &*event];
-    }
-}
-
-/// The app in front, when it is not this one.
-pub fn frontmost_other_app() -> Option<i32> {
-    objc2_app_kit::NSWorkspace::sharedWorkspace()
-        .frontmostApplication()
-        .map(|app| app.processIdentifier())
-        .filter(|pid| *pid != std::process::id() as i32)
-}
-
-pub fn activate_app(pid: i32) {
-    if let Some(app) =
-        objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
-    {
-        app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
     }
 }
 

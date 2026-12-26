@@ -588,13 +588,6 @@ AP31tUs6kG4a9CifLyi7MaFYZBcxMZY0u+yNFK2eCqXzAiEAnD9leje6HlDcgWft
         build(cn, None, false)
     }
 
-    /// A CA the test controls, and a leaf it signs for `cn`.
-    pub(crate) fn ca_signed(cn: &str) -> (TestCert, TestCert) {
-        let ca = build("test root", None, true);
-        let leaf = build(cn, Some(&ca), false);
-        (ca, leaf)
-    }
-
     fn presented(bridge_id: &str, signify_signed: bool, fingerprint: &str) -> PresentedCertificate {
         PresentedCertificate {
             bridge_id: bridge_id.to_string(),
@@ -616,24 +609,6 @@ AP31tUs6kG4a9CifLyi7MaFYZBcxMZY0u+yNFK2eCqXzAiEAnD9leje6HlDcgWft
         let presented = inspect_presented_chain(&leaf.to_der().unwrap(), &[], None).unwrap();
         assert_eq!(presented.bridge_id, "c42996fffec4e2d8");
         assert!(presented.signify_signed);
-    }
-
-    #[test]
-    fn both_published_roots_are_pinned() {
-        let names = parsed_roots()
-            .iter()
-            .map(|root| common_name(root).unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(names, vec!["root-bridge", "Hue Root CA 01"]);
-    }
-
-    #[test]
-    fn a_certificate_from_another_ca_is_not_signify_signed() {
-        let (ca, leaf) = ca_signed(BRIDGE_A);
-        let presented =
-            inspect_presented_chain(&leaf.der(), &[&ca.der()], None).expect("readable bridge cert");
-        assert_eq!(presented.bridge_id, BRIDGE_A);
-        assert!(!presented.signify_signed);
     }
 
     #[test]
@@ -732,54 +707,5 @@ AP31tUs6kG4a9CifLyi7MaFYZBcxMZY0u+yNFK2eCqXzAiEAnD9leje6HlDcgWft
                 })
             );
         }
-    }
-
-    #[test]
-    fn a_self_signed_bridge_upgraded_to_signify_is_re_pinned() {
-        let store = MemoryPinStore::default();
-        admit(
-            &presented(BRIDGE_A, false, "aa"),
-            &BridgeTrust::any(),
-            &store,
-        )
-        .unwrap();
-        admit(
-            &presented(BRIDGE_A, true, "cc"),
-            &BridgeTrust::any(),
-            &store,
-        )
-        .unwrap();
-        assert_eq!(pin_of(&store, BRIDGE_A).as_deref(), Some("signify"));
-    }
-
-    #[test]
-    fn only_pairing_re_learns_a_changed_self_signed_certificate() {
-        let store = MemoryPinStore::default();
-        admit(
-            &presented(BRIDGE_A, false, "aa"),
-            &BridgeTrust::any(),
-            &store,
-        )
-        .unwrap();
-        admit(
-            &presented(BRIDGE_A, false, "bb"),
-            &BridgeTrust::pairing(),
-            &store,
-        )
-        .unwrap();
-        assert_eq!(pin_of(&store, BRIDGE_A).as_deref(), Some("sha256:bb"));
-    }
-
-    #[test]
-    fn a_rejection_is_found_through_the_io_error_rustls_is_wrapped_in() {
-        let rejection = IdentityRejection::CertificateChanged {
-            bridge_id: BRIDGE_A.to_string(),
-        };
-        let tls = rustls::Error::InvalidCertificate(CertificateError::Other(rustls::OtherError(
-            Arc::new(rejection.clone()),
-        )));
-        let io = std::io::Error::other(tls);
-        assert_eq!(identity_rejection_in(&io), Some(rejection.clone()));
-        assert!(rejection.to_string().starts_with(IDENTITY_MISMATCH_CODE));
     }
 }

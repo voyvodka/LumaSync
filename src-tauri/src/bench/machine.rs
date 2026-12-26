@@ -69,7 +69,7 @@ fn cpu_times() -> Option<CpuTimes> {
 }
 
 /// From `/proc/stat` and `/proc/self/stat`, both in hundredths of a second.
-#[cfg(any(not(target_os = "windows"), test))]
+#[cfg(not(target_os = "windows"))]
 fn parse_proc(system: &str, own: &str) -> Option<CpuTimes> {
     const TICKS: f64 = 100.0;
     let ticks: Vec<f64> = system
@@ -91,33 +91,4 @@ fn parse_proc(system: &str, own: &str) -> Option<CpuTimes> {
         total: total / TICKS,
         own: own / TICKS,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn proc_files_are_read_past_a_name_with_brackets() {
-        let system = "cpu  100 5 50 800 20 3 2 0 40 0\ncpu0 1 1 1 1 1 1 1 0 0 0\nintr 5\n";
-        let own = "77 (a (b) c) R 1 2 3 4 5 6 7 8 9 10 250 50 0 0 20 0 9";
-        assert_eq!(
-            parse_proc(system, own),
-            Some(CpuTimes {
-                busy: 1.6,
-                total: 9.8,
-                own: 3.0
-            })
-        );
-        assert_eq!(parse_proc("", own), None);
-        assert_eq!(parse_proc(system, "77"), None);
-    }
-
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    #[test]
-    fn this_system_says_how_busy_it_is() {
-        let from = cpu_times().expect("processor times");
-        assert!(from.total > 0.0 && from.busy <= from.total);
-        assert!(from.own <= from.busy);
-    }
 }

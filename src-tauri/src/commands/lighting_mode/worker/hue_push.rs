@@ -83,7 +83,7 @@ impl WorkerLoop {
         log_hue_output(follower.context.as_ref());
         self.room_cut.hue = Some(follower.seen);
         if follower.context.is_none() {
-            self.twin.hue_colors.clear();
+            self.page.hue_colors.clear();
         }
         self.pipeline
             .set_hue_channels(follower.context.as_ref().map(|ctx| ctx.channels.clone()));
@@ -94,7 +94,7 @@ impl WorkerLoop {
     /// the targets it finds, so the worker only keeps the newest one
     /// on hand — on every new frame and at least every half tick while
     /// anything moves.
-    pub(super) fn push_hue(&mut self, step: &OutputStep, twin_subscribed: bool) {
+    pub(super) fn push_hue(&mut self, step: &OutputStep, lamps_watched: bool) {
         let new_frame = step.capture_ms.is_some();
         let due = self
             .schedule
@@ -114,11 +114,14 @@ impl WorkerLoop {
                 );
             }
         }
-        // Only the twin reads this; allocating it unconditionally
+        // Only the overlay reads this; allocating it unconditionally
         // burned a Vec per frame at up to 60 Hz.
-        if twin_subscribed {
-            self.twin.hue_colors.clear();
-            self.twin.hue_colors.extend_from_slice(colors);
+        if lamps_watched {
+            let channels = context.channels.iter().map(|channel| channel.channel_id);
+            self.page.hue_colors.clear();
+            self.page
+                .hue_colors
+                .extend(channels.zip(colors.iter().copied()));
         }
         let _ = apply_hue_channels_with_context(
             context,

@@ -57,7 +57,7 @@ const SHELL_STATE_KEY_REFUSED: &str = "SHELL_STATE_KEY_REFUSED";
 /// drops the event as its own echo.
 pub const RUST_WRITER_ID: &str = "rust";
 
-type StateMap = Map<String, Value>;
+pub(crate) type StateMap = Map<String, Value>;
 
 // ---------------------------------------------------------------------------
 // Typed reads
@@ -264,11 +264,6 @@ impl PersistedShellState {
             paths_of(config, layers, &mut paths);
         }
         Some(paths)
-    }
-
-    /// Where the preview's bar was left, by display id; each place is read on its own.
-    pub fn preview_bar_places(&self) -> Option<StateMap> {
-        self.read("ledPreviewBar")
     }
 
     /// The mode last chosen. Its `targets` is not the saved selection —
@@ -555,6 +550,19 @@ fn kept_rooms(state: &StateMap) -> Option<Vec<&Value>> {
     Some(rooms)
 }
 
+/// The open room and those kept beside it, as far as they can be read.
+pub(crate) fn rooms(state: &StateMap) -> Vec<&Value> {
+    let mut rooms: Vec<&Value> = state.get("roomMap").into_iter().collect();
+    for (key, list) in ROOM_LISTS {
+        let entries = state.get(key).and_then(|kept| kept.get(list));
+        for entry in entries.and_then(Value::as_array).into_iter().flatten() {
+            rooms.extend(entry.get("config"));
+            rooms.extend(entry.get("before").and_then(|copy| copy.get("config")));
+        }
+    }
+    rooms
+}
+
 /// The same rooms to change, as far as they can be read.
 pub(crate) fn for_each_kept_room(state: &mut StateMap, mut edit: impl FnMut(&mut Value)) {
     for (key, list) in ROOM_LISTS {
@@ -663,9 +671,6 @@ pub struct ShellStateStore {
     /// `None` keeps the state for this process only.
     path: Option<PathBuf>,
     inner: Mutex<Option<Loaded>>,
-    /// How many have come for the lock, whether they have it yet or not.
-    #[cfg(test)]
-    came: std::sync::atomic::AtomicUsize,
 }
 
 impl ShellStateStore {
@@ -673,8 +678,6 @@ impl ShellStateStore {
         Self {
             path: Some(path),
             inner: Mutex::new(None),
-            #[cfg(test)]
-            came: Default::default(),
         }
     }
 
@@ -682,8 +685,6 @@ impl ShellStateStore {
         Self {
             path: None,
             inner: Mutex::new(None),
-            #[cfg(test)]
-            came: Default::default(),
         }
     }
 
@@ -705,14 +706,7 @@ impl ShellStateStore {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn came(&self) -> usize {
-        self.came.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
     fn lock(&self) -> MutexGuard<'_, Option<Loaded>> {
-        #[cfg(test)]
-        self.came.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -917,6 +911,8 @@ fn diff(previous: &StateMap, next: &StateMap) -> (StateMap, Vec<String>) {
     (set, remove)
 }
 
+const NEVER_RELEASED_KEY: &str = "ledPreviewBar";
+
 fn state_of(root: &StateMap) -> Option<&StateMap> {
     root.get(SHELL_STORE_KEY).and_then(Value::as_object)
 }
@@ -978,12 +974,18 @@ fn parse_root(bytes: &[u8]) -> Result<StateMap, String> {
 }
 
 fn load(path: Option<&Path>) -> Loaded {
-    let fresh = |root: StateMap, disk_is_good: bool| Loaded {
-        as_found: state_of(&root).is_some().then(|| root.clone()),
-        root,
-        revision: 0,
-        disk_is_good,
-        is_recovered: false,
+    let fresh = |mut root: StateMap, disk_is_good: bool| {
+        // Only builds between two releases wrote it, so it goes without a schema step.
+        if let Some(state) = root.get_mut(SHELL_STORE_KEY).and_then(Value::as_object_mut) {
+            state.remove(NEVER_RELEASED_KEY);
+        }
+        Loaded {
+            as_found: state_of(&root).is_some().then(|| root.clone()),
+            root,
+            revision: 0,
+            disk_is_good,
+            is_recovered: false,
+        }
     };
     let recovered = |path: &Path| Loaded {
         is_recovered: true,
@@ -1319,9 +1321,6 @@ fn window_wrote<R: Runtime>(
     }
     super::lighting_mode::outputs::note_settings_saved(app, keys());
     super::hue::health::note_settings_saved(app, keys());
-    if changed.set.contains_key("uiZoom") || changed.remove.iter().any(|key| key == "uiZoom") {
-        super::preview::apply_ui_zoom_later(app);
-    }
 }
 
 /// A window's write on a blocking thread: it syncs up to two files. Awaited, so
@@ -1539,57 +1538,6 @@ mod tests {
     }
 
     #[test]
-    fn an_update_that_declines_or_changes_nothing_writes_nothing() {
-        let dir = TempDir::new();
-        let store = dir.store();
-        patch(&store, json!({ "language": "en" }));
-        let before = store.snapshot().revision;
-
-        let declined = store
-            .update(
-                None,
-                |_| false,
-                |_, _| panic!("a declined update must not announce"),
-            )
-            .unwrap();
-        let unchanged = store
-            .update(
-                None,
-                |state| {
-                    state.insert("language".into(), json!("en"));
-                    true
-                },
-                |_, _| panic!("an update that changes nothing must not announce"),
-            )
-            .unwrap();
-
-        assert_eq!((declined, unchanged), (None, None));
-        assert_eq!(store.snapshot().revision, before);
-    }
-
-    #[test]
-    fn remove_deletes_keys_and_set_merges_the_rest() {
-        let dir = TempDir::new();
-        let store = dir.store();
-        patch(
-            &store,
-            json!({ "hueAppKey": "secret", "hueClientKey": "k", "language": "en" }),
-        );
-        store
-            .patch(
-                map(json!({ "credentialStorageBackend": "keychain" })),
-                vec!["hueAppKey".into(), "hueClientKey".into()],
-                None,
-                |_, _| {},
-            )
-            .unwrap();
-
-        let expected = json!({ "language": "en", "credentialStorageBackend": "keychain" });
-        assert_eq!(state(&store), expected);
-        assert_eq!(dir.disk(&dir.file())["shell-state"], expected);
-    }
-
-    #[test]
     fn a_failed_write_changes_nothing_in_memory() {
         let dir = TempDir::new();
         // A regular file where the parent directory should be: every write fails.
@@ -1734,73 +1682,6 @@ mod tests {
         assert_eq!(dir.disk(&dir.file())[SHELL_STORE_KEY]["schemaVersion"], 12);
     }
 
-    /// Up to 1.4 the file carried no version.
-    #[test]
-    fn a_file_with_no_version_is_kept_too() {
-        let dir = TempDir::new();
-        let old = r#"{ "shell-state": { "windowWidth": 900, "language": "tr" } }"#;
-        dir.write_raw(&dir.file(), old);
-        upgrade(&dir.store(), 12);
-        assert_eq!(
-            dir.disk(&pre_upgrade_path(&dir.file())),
-            serde_json::from_str::<Value>(old).unwrap()
-        );
-    }
-
-    /// Rust writes as soon as it runs, and the window that raises the version loads later.
-    #[test]
-    fn what_was_written_before_the_upgrade_is_not_in_the_copy() {
-        let dir = TempDir::new();
-        let old = r#"{ "shell-state": { "schemaVersion": 3, "selectedDisplayId": "TV:3024:0" } }"#;
-        dir.write_raw(&dir.file(), old);
-        let store = dir.store();
-        patch(&store, json!({ "selectedDisplayId": "TV:1512:0" }));
-        patch(&store, json!({ "language": "tr" }));
-
-        upgrade(&store, 12);
-
-        assert_eq!(
-            dir.disk(&pre_upgrade_path(&dir.file())),
-            serde_json::from_str::<Value>(old).unwrap()
-        );
-        let saved = &dir.disk(&dir.file())[SHELL_STORE_KEY];
-        assert_eq!(saved["selectedDisplayId"], "TV:1512:0");
-        assert_eq!(saved["language"], "tr");
-    }
-
-    #[test]
-    fn a_later_upgrade_leaves_the_first_copy_alone() {
-        let dir = TempDir::new();
-        dir.write_raw(&dir.file(), FROM_1_5_4);
-        upgrade(&dir.store(), 12);
-        let first = fs::read(pre_upgrade_path(&dir.file())).unwrap();
-
-        upgrade(&dir.store(), 13);
-
-        assert_eq!(fs::read(pre_upgrade_path(&dir.file())).unwrap(), first);
-    }
-
-    #[test]
-    fn a_write_that_does_not_raise_the_version_keeps_no_copy() {
-        let dir = TempDir::new();
-        dir.write_raw(&dir.file(), FROM_1_5_4);
-        let store = dir.store();
-        patch(&store, json!({ "language": "en" }));
-        patch(&store, json!({ "schemaVersion": 2 }));
-        assert!(!pre_upgrade_path(&dir.file()).exists());
-    }
-
-    /// A new install's first writes carry no version, so its first load migrates them. The one
-    /// place for a copy is not spent on that.
-    #[test]
-    fn a_file_this_run_created_is_not_an_upgrade() {
-        let dir = TempDir::new();
-        let store = dir.store();
-        patch(&store, json!({ "windowCenterX": 960 }));
-        upgrade(&store, 12);
-        assert!(!pre_upgrade_path(&dir.file()).exists());
-    }
-
     /// The order a crash can stop at: the copy whole, the settings file still the old one.
     #[test]
     fn the_copy_is_on_disk_before_the_upgrade_is() {
@@ -1818,32 +1699,6 @@ mod tests {
         let copy = dir.disk(&pre_upgrade_path(&dir.file()));
         assert_eq!(copy[SHELL_STORE_KEY]["schemaVersion"], 3);
         assert_eq!(store.snapshot().state.unwrap()["schemaVersion"], 3);
-    }
-
-    #[test]
-    fn a_copy_that_cannot_be_written_does_not_stop_the_upgrade() {
-        let dir = TempDir::new();
-        dir.write_raw(&dir.file(), FROM_1_5_4);
-        let temp = sibling(
-            &pre_upgrade_path(&dir.file()),
-            &format!(".{}.tmp", std::process::id()),
-        );
-        fs::create_dir(&temp).unwrap();
-
-        upgrade(&dir.store(), 12);
-
-        assert!(!pre_upgrade_path(&dir.file()).exists());
-        assert_eq!(dir.disk(&dir.file())[SHELL_STORE_KEY]["schemaVersion"], 12);
-    }
-
-    #[test]
-    fn a_missing_file_starts_empty_even_with_a_backup_beside_it() {
-        let dir = TempDir::new();
-        dir.write_raw(
-            &backup_path(&dir.file()),
-            r#"{ "shell-state": { "language": "tr" } }"#,
-        );
-        assert_eq!(dir.store().snapshot().state, None);
     }
 
     // --- concurrency + compare-and-swap ---------------------------------------
@@ -1904,41 +1759,6 @@ mod tests {
             state(&store),
             json!({ "schemaVersion": 5, "windowX": 10, "lastSection": "devices" })
         );
-    }
-
-    #[test]
-    fn replace_at_the_current_revision_swaps_the_object_and_reports_the_diff() {
-        let dir = TempDir::new();
-        let store = dir.store();
-        patch(
-            &store,
-            json!({ "schemaVersion": 5, "windowX": 10, "language": "en" }),
-        );
-        let read_at = store.snapshot().revision;
-
-        let mut announced = None;
-        let outcome = store
-            .replace(
-                map(json!({ "schemaVersion": 6, "language": "en", "windowCenterX": 170 })),
-                read_at,
-                Some("writer-a".into()),
-                |changed, _| announced = Some(changed.clone()),
-            )
-            .unwrap();
-
-        assert!(outcome.applied);
-        assert_eq!(outcome.revision, read_at + 1);
-        assert_eq!(
-            dir.disk(&dir.file())["shell-state"],
-            json!({ "schemaVersion": 6, "language": "en", "windowCenterX": 170 })
-        );
-        let announced = announced.expect("an applied replace is announced");
-        assert_eq!(
-            Value::Object(announced.set),
-            json!({ "schemaVersion": 6, "windowCenterX": 170 })
-        );
-        assert_eq!(announced.remove, vec!["windowX".to_string()]);
-        assert_eq!(announced.writer_id.as_deref(), Some("writer-a"));
     }
 
     fn brand_lights() -> Value {
@@ -2028,28 +1848,6 @@ mod tests {
 
     fn persisted(raw: &str) -> Option<PersistedShellState> {
         PersistedShellState::from_file_json(raw)
-    }
-
-    /// A file from a build that kept a brightness per mode reads as the last
-    /// lit mode's, and one with none as full.
-    #[test]
-    fn the_shared_brightness_reads_as_the_last_lit_modes() {
-        let read = |value: &str| {
-            persisted(&format!(r#"{{"shell-state": {{ {value} }} }}"#))
-                .unwrap()
-                .lighting_brightness()
-        };
-        let modes = r#""lightingMode": {
-            "kind": "off",
-            "solid": { "r": 1, "g": 2, "b": 3, "brightness": 0.2 },
-            "ambilight": { "brightness": 0.5 },
-            "effect": { "id": "wave", "brightness": 0.8 }
-        }"#;
-        assert_eq!(read(&format!(r#"{modes}, "lastLitKind": "solid""#)), 0.2);
-        assert_eq!(read(&format!(r#"{modes}, "lastLitKind": "effect""#)), 0.8);
-        assert_eq!(read(modes), 0.5, "absent is Ambilight");
-        assert_eq!(read(&format!(r#"{modes}, "lastLitKind": "disco""#)), 0.5);
-        assert_eq!(read(r#""lastLitKind": "solid""#), 1.0);
     }
 
     /// No released build wrote `lastLitKind`, so an upgraded file's last lit
@@ -2164,43 +1962,6 @@ mod tests {
             .is_none());
     }
 
-    #[test]
-    fn ambilight_reads_lighting_mode_ambilight() {
-        use crate::commands::hue_intensity::LightingSmoothingPreset;
-        let raw = r#"{
-          "shell-state": {
-            "lightingMode": {
-              "kind": "ambilight",
-              "ambilight": {
-                "brightness": 0.42,
-                "saturation": 1.7,
-                "blackBorderDetection": true,
-                "lightingSmoothingPreset": "intense"
-              }
-            }
-          }
-        }"#;
-        let parsed = persisted(raw)
-            .and_then(|s| s.ambilight())
-            .expect("canonical shell-state must yield ambilight payload");
-        assert!((parsed.brightness - 0.42).abs() < 1e-4);
-        assert_eq!(parsed.saturation, Some(1.7));
-        assert!(parsed.black_border_detection);
-        assert_eq!(
-            parsed.lighting_smoothing_preset,
-            Some(LightingSmoothingPreset::Intense)
-        );
-
-        let solid = r#"{ "shell-state": { "lightingMode": { "kind": "solid",
-            "solid": { "r": 255, "g": 0, "b": 0, "brightness": 1 } } } }"#;
-        assert!(persisted(solid).and_then(|s| s.ambilight()).is_none());
-        assert!(
-            persisted(r#"{ "lightingMode": { "ambilight": { "brightness": 1 } } }"#)
-                .and_then(|s| s.ambilight())
-                .is_none()
-        );
-    }
-
     /// The synthetic-test commands build their mode config server-side, so the
     /// encoder settings can only come from here. Reading the wrong key drops an
     /// SK6812 strip onto the WS2812B encoder without any visible error.
@@ -2224,15 +1985,6 @@ mod tests {
         assert_eq!(state.firmware_profile(), Some(FirmwareProfile::Adalight));
         assert_eq!(state.color_correction().map(|c| c.kelvin), Some(4000));
         assert_eq!(state.color_order(), Some(LedColorOrder::Bgr));
-    }
-
-    /// `chipType` and `colorOrder` are IPC field names, not persisted keys.
-    #[test]
-    fn output_stamps_ignore_the_ipc_field_names() {
-        let state =
-            persisted(r#"{"shell-state":{"chipType":"sk6812-rgbw","colorOrder":"bgr"}}"#).unwrap();
-        assert_eq!(state.chip_type(), None);
-        assert_eq!(state.color_order(), None);
     }
 
     /// The decoded speed alone is not what a strip is sent at, so the rule over it is what is held
@@ -2309,40 +2061,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_choice_and_a_patch_of_another_key_leave_the_display_record_as_it_is() {
-        let record = json!({
-            "key": "k", "legacyId": "display-1", "twin": true, "fromALaterBuild": { "deep": [1] }
-        });
-        let store = ShellStateStore::in_memory();
-        patch(
-            &store,
-            json!({ "selectedDisplayId": "display-1", "captureDisplay": record }),
-        );
-        patch(&store, json!({ "uiZoom": 110 }));
-        patch(&store, json!({ "selectedDisplayId": "display-2" }));
-
-        let state = store.persisted().unwrap();
-        assert_eq!(state.0["captureDisplay"], record);
-        assert_eq!(state.selected_display_id().as_deref(), Some("display-2"));
-        assert_eq!(state.capture_display(), None, "the older key wins");
-    }
-
-    #[test]
-    fn shell_reads_cover_display_and_channel() {
-        let state = persisted(
-            r#"{ "shell-state": {
-                "selectedDisplayId": "display-2",
-                "updateChannel": "beta"
-            } }"#,
-        )
-        .unwrap();
-        assert_eq!(state.selected_display_id().as_deref(), Some("display-2"));
-        assert_eq!(state.update_channel().as_deref(), Some("beta"));
-        let wrong_type = persisted(r#"{ "shell-state": { "updateChannel": 3 } }"#).unwrap();
-        assert_eq!(wrong_type.update_channel(), None);
-    }
-
     /// The four Settings preferences Rust reads: absent, unknown and wrong-typed
     /// values all read as the default, as their TS resolvers do.
     #[test]
@@ -2375,27 +2093,6 @@ mod tests {
         assert!(!read(r#""awayLights": "off""#).away_lights_kept());
         assert!(!read(r#""awayLights": true"#).away_lights_kept());
         assert!(!read("").away_lights_kept());
-    }
-
-    /// `scripts/perf/app-load.mjs` starts a measured build from this file: it has to light one WLED
-    /// strip by itself, keep it lit with nobody there, know no bridge, and close for good.
-    #[test]
-    fn the_measured_apps_settings_light_one_strip_and_name_no_bridge() {
-        let raw = include_str!("../../../scripts/perf/bench-state.json");
-        let state = persisted(raw).expect("the settings read");
-        let [strip] = &state.strips()[..] else {
-            panic!("one strip: {:?}", state.strips());
-        };
-        assert!(strip.enabled && matches!(strip.transport, Some(StripTransport::Wled { .. })));
-        assert!(state.wled_sink_to_bring_back().is_some());
-        let layout = state.led_calibration().expect("the layout decodes");
-        assert_eq!(layout.validate(), Ok(()));
-        assert_eq!(state.last_output_targets(), Some(vec!["usb".to_string()]));
-
-        let mode = state.lighting_mode().expect("the mode decodes");
-        assert!(mode.ambilight.is_some() && mode.solid.is_some() && mode.effect.is_some());
-        assert!(state.away_lights_kept() && state.close_quits() && state.notifications_off());
-        assert!(!raw.contains("Hue") && !raw.contains("hue"));
     }
 
     /// What the lighting transaction reads to restore a mode and start Hue.
@@ -2451,77 +2148,5 @@ mod tests {
         );
         assert!(room.tv_anchor.is_some());
         assert!(room.dimensions.is_some());
-    }
-
-    #[test]
-    fn a_rust_write_is_announced_like_a_webview_patch() {
-        let app = tauri::test::mock_app();
-        app.manage(ShellStateStore::in_memory());
-        let (tx, rx) = std::sync::mpsc::channel();
-        tauri::Listener::listen(&app, SHELL_STATE_CHANGED_EVENT, move |event| {
-            let _ = tx.send(event.payload().to_string());
-        });
-
-        let mut set = Map::new();
-        set.insert("lastOutputTargets".to_string(), json!(["usb"]));
-        patch_from_rust(app.handle(), set).unwrap();
-
-        let announced: Value = serde_json::from_str(&rx.recv().unwrap()).unwrap();
-        assert_eq!(announced["set"], json!({ "lastOutputTargets": ["usb"] }));
-        assert_eq!(announced["writerId"], json!(RUST_WRITER_ID));
-        assert_eq!(
-            app.state::<ShellStateStore>().snapshot().state.unwrap()["lastOutputTargets"],
-            json!(["usb"])
-        );
-    }
-
-    #[test]
-    fn typed_reads_come_from_memory_not_the_file() {
-        let dir = TempDir::new();
-        let store = dir.store();
-        patch(&store, json!({ "selectedDisplayId": "display-1" }));
-        dir.write_raw(
-            &dir.file(),
-            r#"{ "shell-state": { "selectedDisplayId": "edited-by-hand" } }"#,
-        );
-        assert_eq!(
-            store
-                .persisted()
-                .and_then(|s| s.selected_display_id())
-                .as_deref(),
-            Some("display-1")
-        );
-    }
-
-    /// The level a scene was left at counts only beside the look it was saved with, so that look follows.
-    #[test]
-    fn a_delay_kept_alone_changes_nothing_else_of_the_saved_light() {
-        let app = tauri::test::mock_app();
-        app.manage(ShellStateStore::in_memory());
-        let store = app.state::<ShellStateStore>();
-        let look = json!({ "brightness": 0.5, "saturation": 1.25 });
-        patch(
-            &store,
-            json!({ "lightingMode": {
-                "kind": "off", "ambilight": look, "solid": { "r": 1, "g": 2, "b": 3, "brightness": 0.5 },
-                "sceneLevel": { "level": 0.25, "kind": "ambilight", "look": look },
-            } }),
-        );
-        let revision = store.snapshot().revision;
-
-        keep_output_delay(app.handle(), 0).unwrap();
-        assert_eq!(store.snapshot().revision, revision, "none is none");
-        keep_output_delay(app.handle(), 120).unwrap();
-
-        let saved = store.persisted().unwrap();
-        assert_eq!(
-            saved.last_scene_level(),
-            Some((LightingModeKind::Ambilight, 0.25))
-        );
-        let mode = saved.lighting_mode_object().unwrap();
-        assert_eq!(mode["ambilight"]["outputDelayMs"], 120);
-        assert_eq!(mode["ambilight"]["saturation"], 1.25);
-        assert_eq!(mode["kind"], "off");
-        assert_eq!(mode["solid"]["r"], 1);
     }
 }

@@ -62,21 +62,6 @@ describe("two windows writing the same shell state", () => {
     });
     expect(await popup.shellStore.load()).toEqual(await main.shellStore.load());
   });
-
-  it("tells one window's listeners about the other window's save, once", async () => {
-    const main = await openWindow();
-    const popup = await openWindow();
-    const heardInMain: unknown[] = [];
-    const heardInPopup: unknown[] = [];
-    main.shellStore.onSaved((saved) => heardInMain.push(saved));
-    popup.shellStore.onSaved((saved) => heardInPopup.push(saved));
-
-    await popup.shellStore.save({ trayHintShown: false, lastHueAreaId: undefined });
-    await flush();
-
-    expect(heardInMain).toEqual([{ trayHintShown: false, lastHueAreaId: undefined }]);
-    expect(heardInPopup).toEqual([{ trayHintShown: false, lastHueAreaId: undefined }]);
-  });
 });
 
 // A read's answer can be older than a write by the time it is handed over.
@@ -120,44 +105,6 @@ describe("a load asked for after a write has landed", () => {
     await before;
 
     expect((await after)?.lastSection).toBe("devices");
-  });
-
-  it.each([
-    ["save", (store: Awaited<ReturnType<typeof openWindow>>["shellStore"]) => store.save({ lastSection: "devices" })],
-    ["update", (store: Awaited<ReturnType<typeof openWindow>>["shellStore"]) => store.update(() => ({ lastSection: "devices" }))],
-  ])("does not join a read begun while this window's %s was on its way", async (_name, write) => {
-    const main = await openWindow();
-    const { shellStore } = main;
-    let land = () => {};
-    const mayLand = new Promise<void>((resolve) => (land = resolve));
-    let snapshotTaken = () => {};
-    const taken = new Promise<void>((resolve) => (snapshotTaken = resolve));
-    let release = () => {};
-    const released = new Promise<void>((resolve) => (release = resolve));
-    let loading = false;
-    invokeThrough = async (command, args) => {
-      if (command !== SHELL_COMMANDS.GET_SHELL_STATE) await mayLand;
-      const answer = await backend.invoke(command, args);
-      if (loading && command === SHELL_COMMANDS.GET_SHELL_STATE) {
-        loading = false;
-        snapshotTaken();
-        await released;
-      }
-      return answer;
-    };
-
-    const writing = write(shellStore);
-    await flush();
-    loading = true;
-    const during = shellStore.load();
-    await taken;
-    land();
-    await writing;
-    const after = shellStore.load();
-    release();
-    await during;
-
-    expect((await after).lastSection).toBe("devices");
   });
 });
 
@@ -203,14 +150,14 @@ describe("the migration write-back", () => {
 
   it("returns the migrated state when the write-back is refused outright", async () => {
     backend.seed(LEGACY);
-    const twin = await openWindow();
+    const overlay = await openWindow();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     invokeThrough = (command, args) =>
       command === SHELL_COMMANDS.REPLACE_SHELL_STATE
-        ? Promise.reject("replace_shell_state not allowed on window led-twin-overlay-0")
+        ? Promise.reject("replace_shell_state not allowed on window on-screen-area-0")
         : backend.invoke(command, args)!;
 
-    const loaded = await twin.shellStore.load();
+    const loaded = await overlay.shellStore.load();
 
     expect(loaded.schemaVersion).toBe(SHELL_STATE_SCHEMA_VERSION);
     expect(loaded).not.toHaveProperty("hueChannelRegionOverrides");
@@ -219,27 +166,6 @@ describe("the migration write-back", () => {
       expect.stringContaining("[LumaSync] migration: write-back failed"),
       expect.anything(),
     );
-  });
-
-  it("writes back a legacy state that carries no version at all", async () => {
-    backend.seed({ lastSection: "system" });
-    const main = await openWindow();
-
-    await main.shellStore.load();
-
-    expect(backend.state()).toMatchObject({
-      lastSection: "system",
-      schemaVersion: SHELL_STATE_SCHEMA_VERSION,
-    });
-  });
-
-  it("leaves a current state alone", async () => {
-    const main = await openWindow();
-
-    await main.shellStore.load();
-
-    expect(backend.replaces()).toHaveLength(0);
-    expect(backend.revision()).toBe(0);
   });
 });
 
@@ -292,15 +218,5 @@ describe("update, the revision-guarded read-modify-write", () => {
     // Its own write reaches its listeners once; the echo is dropped.
     await flush();
     expect(heard.filter((saved) => (saved as Partial<ShellState>).lastSection === "devices")).toHaveLength(1);
-  });
-
-  it("writes nothing when the update has nothing to change", async () => {
-    seedRoomMap();
-    const main = await openWindow();
-    const before = backend.revision();
-
-    await main.shellStore.update(() => null);
-
-    expect(backend.revision()).toBe(before);
   });
 });

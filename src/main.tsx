@@ -1,7 +1,7 @@
 // main.tsx — entry point. Bootstrap: resolve language → init i18next → mount
 // React. Every window loads this same index.html, branches on
-// `getCurrentWindow().label`, and imports only its own root tree — the twin
-// overlay and the bar never parse `<App />`. See
+// `getCurrentWindow().label`, and imports only its own root tree — the
+// windows over the screen never parse `<App />`. See
 // docs/architecture/ui-and-shell.md, "Per-window bundles".
 
 import React, { type ComponentType } from "react";
@@ -10,19 +10,16 @@ import { error as logError, info as logInfo, warn as logWarn } from "@tauri-apps
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./styles.css";
 import { Providers } from "./app/providers";
-import { followSavedLanguage, resolveInitialLanguage } from "./features/i18n/languagePolicy";
+import { resolveInitialLanguage } from "./features/i18n/languagePolicy";
 import { markStartup } from "./shared/lib/startupTiming";
 import { initI18n } from "./features/i18n/i18n";
 import { shellStore } from "./features/persistence/shellStore";
 import { followMotionPreference } from "./features/shell/motionPreference";
 import { GlobalErrorBoundaryWithI18n } from "./features/shell/GlobalErrorBoundary";
 import { showAtLaunch } from "./features/shell/launchShow";
-import { TwinErrorBoundary } from "./features/preview/ui/TwinErrorBoundary";
-import {
-  LED_CONTROL_POPUP_LABEL_PREFIX,
-  LED_PREVIEW_SCENE_LABEL_PREFIX,
-  LED_TWIN_OVERLAY_LABEL_PREFIX,
-} from "./shared/contracts/preview";
+import { closeOnScreen } from "./features/light-area/onScreenApi";
+import { ClearErrorBoundary } from "./features/light-area/ui/ClearErrorBoundary";
+import { ON_SCREEN_LABEL_PREFIX, ON_SCREEN_PICTURE_LABEL_PREFIX } from "./shared/contracts/onScreen";
 
 // Mirrors console output into the Rust log sink — see
 // docs/architecture/ui-and-shell.md. We wrap the originals (not replace
@@ -77,9 +74,8 @@ bridgeConsoleToTauri();
 
 const WINDOW_KIND = {
   MAIN: "main",
-  POPUP: "popup",
-  TWIN: "twin",
-  SCENE: "scene",
+  AREA: "area",
+  PICTURE: "picture",
 } as const;
 type WindowKind = (typeof WINDOW_KIND)[keyof typeof WINDOW_KIND];
 
@@ -90,25 +86,24 @@ function resolveWindowKind(): WindowKind {
   } catch (err) {
     console.error("[LumaSync] could not resolve window label; defaulting to main App:", err);
   }
-  if (label.startsWith(LED_TWIN_OVERLAY_LABEL_PREFIX)) return WINDOW_KIND.TWIN;
-  if (label.startsWith(LED_CONTROL_POPUP_LABEL_PREFIX)) return WINDOW_KIND.POPUP;
-  if (label.startsWith(LED_PREVIEW_SCENE_LABEL_PREFIX)) return WINDOW_KIND.SCENE;
+  if (label.startsWith(ON_SCREEN_LABEL_PREFIX)) return WINDOW_KIND.AREA;
+  if (label.startsWith(ON_SCREEN_PICTURE_LABEL_PREFIX)) return WINDOW_KIND.PICTURE;
   return WINDOW_KIND.MAIN;
 }
 
 const windowKind = resolveWindowKind();
 
-// Clear the twin's and the bar's background synchronously, before bootstrap
-// runs, so neither flashes the opaque app gradient. See
-// docs/architecture/ui-and-shell.md. The scene window, transparent like the
-// twin, is painted black instead: the capture must see black, not the app.
+// Clear the background of what is set on the screen synchronously, before bootstrap
+// runs, so it never flashes the opaque app gradient. See
+// docs/architecture/ui-and-shell.md. The picture's window, transparent like it,
+// is painted black instead: the capture must see black, not the app.
 function neutralizeBackgroundEarly(kind: WindowKind) {
   if (kind === WINDOW_KIND.MAIN) return;
 
-  const background = kind === WINDOW_KIND.SCENE ? "black" : "transparent";
+  const background = kind === WINDOW_KIND.PICTURE ? "black" : "transparent";
   document.documentElement.style.background = background;
   // A dark `color-scheme` can hand an unpainted root a dark canvas instead of
-  // leaving it clear; the bar's controls are drawn, not native.
+  // leaving it clear; the controls are drawn, not native.
   document.documentElement.style.colorScheme = "normal";
   if (document.body) document.body.style.background = background;
   const root = document.getElementById("root");
@@ -122,26 +117,13 @@ neutralizeBackgroundEarly(windowKind);
  */
 async function loadWindowRoot(kind: WindowKind): Promise<ComponentType> {
   switch (kind) {
-    case WINDOW_KIND.TWIN: {
-      const { LedTwinOverlay } = await import("./features/preview/ui/LedTwinOverlay");
-      return function TwinRoot() {
-        return <LedTwinOverlay />;
-      };
+    case WINDOW_KIND.AREA: {
+      const { OnScreenApp } = await import("./features/light-area/ui/OnScreenApp");
+      return OnScreenApp;
     }
-    case WINDOW_KIND.SCENE: {
-      // Before the page that draws it, which may fail.
-      const { endSceneOnPress } = await import("./features/preview/sceneWayOut");
-      endSceneOnPress();
-      const { SceneApp } = await import("./features/preview/ui/SceneApp");
-      return function SceneRoot() {
-        return <SceneApp />;
-      };
-    }
-    case WINDOW_KIND.POPUP: {
-      const { PreviewBarApp } = await import("./features/preview/ui/PreviewBarApp");
-      return function PopupRoot() {
-        return <PreviewBarApp />;
-      };
+    case WINDOW_KIND.PICTURE: {
+      const { PictureApp } = await import("./features/light-area/ui/PictureApp");
+      return PictureApp;
     }
     case WINDOW_KIND.MAIN: {
       // Read beside the shell: named here, the light controls both faces of the window show are a chunk
@@ -175,25 +157,26 @@ function showCrashedMainWindow() {
   });
 }
 
+function endWhatIsOnScreen() {
+  if (windowKind === WINDOW_KIND.AREA) void closeOnScreen();
+}
+
 /**
- * Each window carries an error boundary suited to it — opaque card for chrome
- * windows, invisible fallback for the transparent twin (see file header).
+ * Each window carries an error boundary suited to it — an opaque card for the
+ * main window, nothing at all for the ones over the screen (see file header).
  */
 function renderRoot(Root: ComponentType) {
   const tree =
-    windowKind === WINDOW_KIND.TWIN || windowKind === WINDOW_KIND.SCENE ? (
-      // TwinErrorBoundary renders nothing on failure — an opaque fallback
-      // here would blanket the display. See docs/architecture/ui-and-shell.md.
-      <TwinErrorBoundary>
-        <Root />
-      </TwinErrorBoundary>
-    ) : (
-      <GlobalErrorBoundaryWithI18n
-        onCaught={windowKind === WINDOW_KIND.MAIN ? showCrashedMainWindow : undefined}
-        ownTitleBar={windowKind === WINDOW_KIND.MAIN}
-      >
+    windowKind === WINDOW_KIND.MAIN ? (
+      <GlobalErrorBoundaryWithI18n onCaught={showCrashedMainWindow} ownTitleBar>
         <Root />
       </GlobalErrorBoundaryWithI18n>
+    ) : (
+      // Nothing is drawn on failure: an opaque card would blanket the display. And the session ends, as the
+      // window over the screen takes every press. See docs/architecture/ui-and-shell.md.
+      <ClearErrorBoundary onCaught={endWhatIsOnScreen}>
+        <Root />
+      </ClearErrorBoundary>
     );
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
@@ -212,9 +195,6 @@ async function bootstrap() {
   const language = await resolveInitialLanguage(() => state);
   await initI18n(language);
   markStartup("language ready");
-  // The bar is hidden and reused, never rebuilt, so it would keep the
-  // language it was created in; the main window switches itself.
-  if (windowKind === WINDOW_KIND.POPUP) followSavedLanguage();
 
   const root = await windowRoot;
   markStartup("root module in");

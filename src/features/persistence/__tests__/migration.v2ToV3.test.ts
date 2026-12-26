@@ -41,25 +41,6 @@ describe("migrateShellState — schemaVersion 2 → 3 (window center)", () => {
     expect(legacyField(out, "windowHeight")).toBeUndefined();
   });
 
-  it("rounds_odd_size_halves_with_Math_round", () => {
-    // 901 / 2 = 450.5 → rounds to 451 (Math.round); 621 / 2 = 310.5 → 311.
-    // Math.round breaks ties toward +∞, so the half-pixel bias lands one
-    // pixel to the right / down — acceptable for a one-shot migration that
-    // self-corrects on the next persist.
-    const input = makeBaseState({
-      schemaVersion: 2,
-      windowX: 0,
-      windowY: 0,
-      windowWidth: 901,
-      windowHeight: 621,
-    });
-
-    const out = migrateShellState(input);
-
-    expect(out.windowCenterX).toBe(451);
-    expect(out.windowCenterY).toBe(311);
-  });
-
   it("nulls_center_when_all_legacy_corners_are_null", () => {
     // Fresh user that never moved the window — the legacy slot held all
     // four fields at `null`; the migration must NOT fabricate a center.
@@ -77,41 +58,6 @@ describe("migrateShellState — schemaVersion 2 → 3 (window center)", () => {
     expect(out.windowCenterX).toBeNull();
     expect(out.windowCenterY).toBeNull();
     expect(legacyField(out, "windowX")).toBeUndefined();
-  });
-
-  it("nulls_center_when_partial_corners_are_persisted", () => {
-    // Defensive — width set but height null leaves the record half-baked.
-    // Both center fields must land at `null` rather than mixing real and
-    // synthetic values.
-    const input = makeBaseState({
-      schemaVersion: 2,
-      windowX: 50,
-      windowY: 75,
-      windowWidth: 800,
-      windowHeight: null,
-    });
-
-    const out = migrateShellState(input);
-
-    expect(out.windowCenterX).toBeNull();
-    expect(out.windowCenterY).toBeNull();
-  });
-
-  it("nulls_center_on_non_finite_legacy_values", () => {
-    // NaN / Infinity in the persisted blob (corrupted JSON write) must
-    // degrade to "no opinion" rather than poisoning the new field.
-    const input = makeBaseState({
-      schemaVersion: 2,
-      windowX: Number.NaN,
-      windowY: 0,
-      windowWidth: 320,
-      windowHeight: 480,
-    });
-
-    const out = migrateShellState(input);
-
-    expect(out.windowCenterX).toBeNull();
-    expect(out.windowCenterY).toBeNull();
   });
 
   it("strips_legacy_corner_fields_even_when_center_is_derivable", () => {

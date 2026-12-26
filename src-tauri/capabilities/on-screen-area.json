@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "on-screen-area",
+  "description": "What is set on the real screen: the veil over the picture with the bar under it. It takes the clicks and the keys, listens for its session and the delay, reads the shell state for its language, and bridges its console into the log. No window API and no settings write: Rust saves where a light looks. App commands: what OnScreenApp and its hooks invoke. Policy: docs/architecture/ui-and-shell.md, \"Capabilities\".",
+  "windows": [
+    "on-screen-area-*"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "log:allow-log",
+    "allow-get-shell-state",
+    "allow-get-on-screen",
+    "allow-open-on-screen",
+    "allow-close-on-screen",
+    "allow-touch-on-screen",
+    "allow-set-on-screen-delay",
+    "allow-set-on-screen-look",
+    "allow-set-on-screen-picture",
+    "allow-subscribe-on-screen-colors",
+    "allow-read-light-areas"
+  ]
+}

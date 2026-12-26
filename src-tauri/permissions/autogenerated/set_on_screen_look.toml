@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-on-screen-look"
+description = "Enables the set_on_screen_look command without any pre-configured scope."
+commands.allow = ["set_on_screen_look"]
+
+[[permission]]
+identifier = "deny-set-on-screen-look"
+description = "Denies the set_on_screen_look command without any pre-configured scope."
+commands.deny = ["set_on_screen_look"]

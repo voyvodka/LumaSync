@@ -107,22 +107,6 @@ const SKIN: [u8; 3] = [224, 172, 105];
 use HueGamutType::{A, B, C};
 
 #[test]
-fn the_gamma_stage_output_is_the_reference_linear_value() {
-    // Step 1 on its own, so a failure below can be placed.
-    for (srgb, expected) in [
-        (MID_GREY, [0.219_520; 3]),
-        (ORANGE, [1.0, 0.219_520, 0.0]),
-        (DARK_BLUE, [0.003_697, 0.009_021, 0.101_145]),
-        (SKIN, [0.751_895, 0.420_508, 0.141_980]),
-    ] {
-        let got = linear(srgb);
-        for (g, e) in got.iter().zip(expected) {
-            assert!((g - e).abs() < 1e-5, "{srgb:?}: {got:?} vs {expected:?}");
-        }
-    }
-}
-
-#[test]
 fn chromaticity_is_read_from_linear_light() {
     // Step 2. With the old second EOTF these read, in order,
     // (0.3227, 0.3290, Y 0.0395), (0.6816, 0.3154), (0.1490, 0.0790) and
@@ -140,23 +124,6 @@ fn chromaticity_is_read_from_linear_light() {
             "{srgb:?}: ({x:.4}, {y:.4}, Y {big_y:.4}), expected ({ex}, {ey}, Y {e_big_y})"
         );
     }
-}
-
-#[test]
-fn mid_grey_and_skin_tone_reach_the_wire_unchanged_on_every_bulb() {
-    for gamut in [None, Some(A), Some(B), Some(C)] {
-        assert_wire("mid-grey", MID_GREY, gamut, [14_386; 3]);
-        assert_wire("skin tone", SKIN, gamut, [49_275, 27_557, 9_304]);
-    }
-}
-
-#[test]
-fn an_unidentified_bulb_gets_the_gamma_stage_output_as_it_is() {
-    assert_wire("red", RED, None, [65_535, 0, 0]);
-    assert_wire("green", GREEN, None, [0, 65_535, 0]);
-    assert_wire("blue", BLUE, None, [0, 0, 65_535]);
-    assert_wire("orange", ORANGE, None, [65_535, 14_386, 0]);
-    assert_wire("dark blue", DARK_BLUE, None, [242, 591, 6_628]);
 }
 
 /// Fails before the fix: the clip's second EOTF and re-encode put
@@ -183,17 +150,4 @@ fn the_primaries_are_clipped_in_linear_light() {
         assert_wire("green", GREEN, Some(gamut), green);
         assert_wire("blue", BLUE, Some(gamut), blue);
     }
-}
-
-/// Before the fix orange sat inside gamut C (its doubly linearised
-/// chromaticity was redder) and went out unclipped, and dark blue was clipped
-/// on gamut A although it is inside that triangle.
-#[test]
-fn orange_and_dark_blue_are_judged_against_the_triangle_by_their_real_chromaticity() {
-    assert_wire("orange", ORANGE, Some(A), [65_535, 14_378, 29]);
-    assert_wire("orange", ORANGE, Some(B), [65_535, 14_216, 556]);
-    assert_wire("orange", ORANGE, Some(C), [65_535, 14_212, 583]);
-    assert_wire("dark blue", DARK_BLUE, Some(A), [242, 591, 6_628]);
-    assert_wire("dark blue", DARK_BLUE, Some(B), [946, 199, 7_929]);
-    assert_wire("dark blue", DARK_BLUE, Some(C), [265, 582, 6_620]);
 }

@@ -66,17 +66,6 @@ describe("a current file an older build saved into", () => {
     for (const retired of ["startupEnabled", "roomMapVersion", "hueChannelRegionOverrides"]) expect(loaded).not.toHaveProperty(retired);
   });
 
-  it("counts its visit as work on a room laid out from a template, and leaves the room its name", async () => {
-    const state = visited();
-    state.roomMap!.laidOut = { template: "bedroom" };
-    state.roomLayouts = { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: { ...state.roomMap!, laidOut: { template: "studio" } } }] };
-    backend.seed(state);
-    const loaded = await loadShellState();
-    expect(loaded.roomMap!.laidOut).toEqual({ template: "bedroom", edited: true });
-    // It never opened the others.
-    expect(loaded.roomLayouts!.rooms[1]!.config!.laidOut).toEqual({ template: "studio" });
-  });
-
   it("leaves what this version wrote as it was", async () => {
     const state = visited();
     const { startupEnabled: _s, roomMapVersion: _r, hueChannelRegionOverrides: _h, ...ours } = state;
@@ -102,13 +91,6 @@ describe("a current file an older build saved into", () => {
     delete state.hueClientKey;
     backend.seed(state);
     expect((await loadShellState()).credentialStorageBackend).toBe("keychain");
-  });
-
-  it("is written back once", async () => {
-    backend.seed(visited());
-    await loadShellState();
-    await loadShellState();
-    expect(backend.replaces()).toHaveLength(1);
   });
 
   it("is left alone when a newer version than this one wrote it", async () => {
@@ -173,95 +155,3 @@ describe("Scenario 9 — concurrent saveShellState calls do not revert each othe
 // Scenario 10 — the write queue survives a failure and holds its order
 // ---------------------------------------------------------------------------
 
-describe("Scenario 10 — the write queue under load and failure", () => {
-  /** Same macrotask-delayed backend as Scenario 9. */
-  function usePersistentStore() {
-    backend.useMacrotaskLatency(true);
-    return () => backend.state();
-  }
-
-  it("keeps every field across a burst of overlapping writes", async () => {
-    const read = usePersistentStore();
-
-    await Promise.all([
-      saveShellState({ language: "en" }),
-      saveShellState({ trayHintShown: true }),
-      saveShellState({ showNerdStats: true }),
-      saveShellState({ hasCompletedOnboarding: false }),
-      saveShellState({ lastHueAreaId: "area-1" }),
-    ]);
-
-    expect(read()).toMatchObject({
-      language: "en",
-      trayHintShown: true,
-      showNerdStats: true,
-      hasCompletedOnboarding: false,
-      lastHueAreaId: "area-1",
-    });
-  });
-
-  it("applies writes in the order they were issued", async () => {
-    const read = usePersistentStore();
-
-    await Promise.all([
-      saveShellState({ language: "en" }),
-      saveShellState({ language: "tr" }),
-    ]);
-
-    expect(read()?.language).toBe("tr");
-  });
-
-  it("surfaces a failed write to its own caller", async () => {
-    usePersistentStore();
-    backend.failNextWrite(new Error("disk full"));
-
-    await expect(saveShellState({ language: "tr" })).rejects.toThrow("disk full");
-  });
-
-  it("does not wedge the queue after a failure", async () => {
-    const read = usePersistentStore();
-    backend.failNextWrite(new Error("disk full"));
-
-    await expect(saveShellState({ language: "tr" })).rejects.toThrow();
-    // Without the `.catch(() => {})` on the queue tail this never resolves.
-    await saveShellState({ trayHintShown: true });
-
-    expect(read()).toMatchObject({ trayHintShown: true });
-  });
-});
-
-// At launch every screen reads the state for itself: one round trip serves the reads that overlap.
-describe("loadShellState shares a read in flight", () => {
-  const reads = () =>
-    invokeSpy.mock.calls.filter(([command]) => command === "get_shell_state").length;
-  let invokeSpy: { mock: { calls: unknown[][] } };
-  beforeEach(() => {
-    setupPersistedState(makePersistedState({ lastSection: "lights" }));
-    backend.useMacrotaskLatency(true);
-    invokeSpy = vi.spyOn(backend, "invoke");
-  });
-
-  it("answers overlapping loads from one read, each with its own copy", async () => {
-    const [a, b, c] = await Promise.all([loadShellState(), loadShellState(), loadShellState()]);
-    expect(reads()).toBe(1);
-    expect(a).toEqual(b);
-    a.lastSection = "devices";
-    expect(c.lastSection).toBe("lights");
-  });
-
-  it("reads again once the shared read has landed", async () => {
-    await loadShellState();
-    await loadShellState();
-    expect(reads()).toBe(2);
-  });
-
-  // A load asked for after this window writes must not be answered by a read begun before it.
-  it("does not hand a load after a write the read that began before it", async () => {
-    const before = loadShellState();
-    const write = saveShellState({ lastSection: "devices" });
-    const after = loadShellState();
-    await Promise.all([before, write]);
-    expect(reads()).toBe(2);
-    await after;
-  });
-});

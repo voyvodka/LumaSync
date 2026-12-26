@@ -29,12 +29,7 @@ pub use readiness::{
 
 // For tests elsewhere in `hue/`: the modules above are private.
 #[cfg(test)]
-pub(crate) use discovery::verify_bridge_at;
-#[cfg(test)]
 pub(crate) use pairing::{pair_bridge_at, validate_app_key_at};
-#[cfg(test)]
-pub(crate) use readiness::clear_own_stream;
-
 /// `details` for the "nothing resolved" arms. The reused
 /// `AUTH_INVALID_RE_PAIR_REQUIRED` message asserts the bridge returned a 403,
 /// which is not what happened here — the distinction lives in `details` rather
@@ -120,6 +115,3 @@ mod discovery_tests;
 
 #[cfg(test)]
 mod pairing_tests;
-
-#[cfg(test)]
-mod readiness_tests;

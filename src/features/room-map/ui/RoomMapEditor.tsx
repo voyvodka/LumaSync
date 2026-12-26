@@ -6,6 +6,7 @@ import { shortPortName } from "@/features/device/model/deviceRail";
 import { placementStrip } from "@/features/strips/model/placementStrip";
 import { usePreference } from "@/features/persistence/preferences";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { outlineCorners } from "@/features/room-view/model/roomOutline";
 import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { screenHold } from "@/features/room-view/model/screenHold";
@@ -75,6 +76,7 @@ import { roomObjectAdapter, worldStep } from "../model/roomObjectKinds";
 import { wallItemEdited, wallItemOf } from "../model/wallItems";
 import { useFurnitureModels } from "../state/useFurnitureModels";
 import { useHoverChip } from "../state/useHoverChip";
+import { useLightNames } from "../state/useLightNames";
 import { useLandCarried } from "../state/useLandCarried";
 import { useLibraryDrop } from "../state/useLibraryDrop";
 import type { RoomMapDocument } from "../state/useRoomMapDocument";
@@ -105,6 +107,7 @@ import { fieldGesture } from "../state/fieldGesture";
 import { useAboveFeed } from "../state/useAboveFrame";
 import { useAboveGround } from "../state/useAboveGround";
 import { useCameraCommand } from "../state/useCameraCommand";
+import { useLampOnScreen } from "../state/useLampOnScreen";
 import { useHueIdentify } from "../state/useHueIdentify";
 import { canCopy, useGroupKeys } from "../state/useGroupKeys";
 import { useGroupSelection } from "../state/useGroupSelection";
@@ -139,6 +142,7 @@ import styles from "./RoomMapEditor.module.css";
 import { RoomNotice } from "./RoomNotice";
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
+const NO_NAMES: ReadonlyMap<number, string> = new Map();
 /** Past the object menu's exit. */
 const MENU_EXIT_MS = 200;
 
@@ -158,6 +162,8 @@ export interface RoomMapEditorProps {
   focusOnMount?: boolean;
   /** Each Hue channel's fixture as the bridge names it, for the inspector's model choice. */
   lampFamilies?: ReadonlyMap<number, LampFamily>;
+  /** What the bridge calls each, by its channel index. */
+  lampNames?: ReadonlyMap<number, string>;
   /** Whether the room can be edited in 3D: false once it could not be drawn, which `onRoomFail` reports. */
   room3d?: boolean;
   onRoomFail?: (error: unknown) => void;
@@ -209,6 +215,7 @@ export function RoomMapEditor({
   roomAware = null,
   focusOnMount = false,
   lampFamilies = NO_FAMILIES,
+  lampNames = NO_NAMES,
   room3d = false,
   onRoomFail,
   roomFailure = null,
@@ -389,10 +396,11 @@ export function RoomMapEditor({
     const lost = liveChannelIds != null && ch?.channelId != null && !liveChannelIds.has(ch.channelId);
     return glow && !lost ? "lit" : "off";
   }, [hover.hoveredId, visibleHueChannels, liveChannelIds, glow]);
-  const names = useMemo(() => new Map(buildObjectList(scopedConfig, t).map((row) => [row.id, row.label])), [scopedConfig, t]);
-  const nameOf = useCallback((objectId: string) => names.get(objectId) ?? "", [names]);
+  const names = useLightNames(lampNames);
+  const rowNames = useMemo(() => new Map(buildObjectList(scopedConfig, names, t).map((row) => [row.id, row.label])), [scopedConfig, names, t]);
+  const nameOf = useCallback((objectId: string) => rowNames.get(objectId) ?? "", [rowNames]);
   // The picked one says its name beside itself.
-  const hoveredName = !preview && hover.hoveredId && !((above || flat) && hover.hoveredId === selectedId) ? (names.get(hover.hoveredId) ?? null) : null;
+  const hoveredName = !preview && hover.hoveredId && !((above || flat) && hover.hoveredId === selectedId) ? (rowNames.get(hover.hoveredId) ?? null) : null;
   const lostLights = useMemo(
     () => new Set(visibleHueChannels.filter((ch) => liveChannelIds != null && ch.channelId != null && !liveChannelIds.has(ch.channelId)).map((ch) => hueChannelObjectId(ch.channelIndex))),
     [visibleHueChannels, liveChannelIds],
@@ -469,6 +477,7 @@ export function RoomMapEditor({
     handleAddMonitor,
     handleFollowMonitor,
     handleAddWallItem,
+    handleAddHouseLamp,
     handleAddUsb,
     deleteById,
     handleDelete,
@@ -948,12 +957,13 @@ export function RoomMapEditor({
   const identify = useHueIdentify(doc.hueBridgeIp);
   const { report: reportSpot, follow: followSpot } = useStandingSpot();
   const blinkOf = (target: BlinkTarget) => hueBlink(identify, target, hueBridgeConfigured && doc.hueBridgeIp !== null, t);
+  const setLampOnScreen = useLampOnScreen({ areaId: hueAreaId, areaChannels, placed: visibleHueChannels, families: lampFamilies, names });
   // Its sentence says what to do and is longer than the card has room for, so it goes over the dock,
   // and leaves with the light it is about.
   const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false, unread: false }).failure : null;
   const groupSelection = (): GroupSelection | null => {
     if (!grouped) return null;
-    const rows = buildObjectList(docScopedConfig, t);
+    const rows = buildObjectList(docScopedConfig, names, t);
     return {
       ids: groupSet,
       names: [...groupSet].map((id) => rows.find((row) => row.id === id)?.label ?? id),
@@ -984,6 +994,7 @@ export function RoomMapEditor({
       say({ text: t("roomMap:notice.followsMonitor"), action: onOpenLedSetup && { label: t("roomMap:inspector.usbLedSetup"), onPress: () => onOpenLedSetup(strip) } });
     },
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
+    onUpdateStands: (patch) => apply(patch),
     onUpdateDesk: (id, patch, beside) => apply((cfg) => deskEdited(cfg, id, patch, beside)),
     onUpdateUsbStrip: (stripId, patch, held) => {
       // A scrubbed LED count, density or pole goes from the strip as the scrub found it: run out to the wall
@@ -1360,6 +1371,7 @@ export function RoomMapEditor({
           group={groupSelection()}
           followSpot={preview ? null : followSpot}
           blinkOf={blinkOf}
+          onSetOnScreen={setLampOnScreen}
           channels={visibleHueChannels}
           areaChannels={areaChannels}
           liveChannelIds={liveChannelIds}
@@ -1368,6 +1380,7 @@ export function RoomMapEditor({
           savedStrips={doc.savedStrips}
           stripPoint={stripPoint}
           flat={flat}
+          names={names}
           lampFamilies={lampFamilies}
           actions={inspectorActions}
           add={{
@@ -1376,6 +1389,7 @@ export function RoomMapEditor({
             onAddPieces: handleAddPieces,
             onAddMonitor: handleAddMonitor,
             onAddWallItem: handleAddWallItem,
+            onAddHouseLamp: handleAddHouseLamp,
             onAddTv: handleAddTv,
             onAddScreen: handleAddScreen,
             onSelectTv: handleTvSelect,
@@ -1402,6 +1416,7 @@ export function RoomMapEditor({
                 }
               : null
           }
+          zoneBounds={{ shown: showHueZones, onChange: setShowHueZones }}
           room={{
             dimensions: docConfig.dimensions,
             onDimensionsChange: handleDimensionsChange,
@@ -1413,15 +1428,12 @@ export function RoomMapEditor({
             onShowGridChange: setShowGrid,
             gridStrokeWidth,
             onGridStrokeWidthChange: setGridStrokeWidth,
-            showHueZones,
-            onShowHueZonesChange: setShowHueZones,
             gridDrawn: above || flat,
             wallsPulled: room3d,
             // Spread over what is stored, so a value from a newer build survives a pick of the other.
-            onCopy: rooms.onCopy,
-            copyFull: rooms.full,
             surfaces: {
               value: config.surfaces,
+              walls: outlineCorners(config.dimensions.widthMeters, config.dimensions.depthMeters, resolveRoomFootprint(config)),
               onChange: (patch) =>
                 apply(
                   (cfg) => ({

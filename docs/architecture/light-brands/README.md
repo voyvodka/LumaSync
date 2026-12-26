@@ -211,8 +211,9 @@ out of the bytes, which adds up exactly.
 - **ESPHome:** it is `ddp` with `Variant::Drgb`. The `wled` effect has to be on and the light at 100 %.
 - **Tasmota over DDP:** white LED stays off.
 - **Twinkly:** the vendor's app and Home Assistant are signed out, and neither can share a string with us.
-- **Each `UserStep`** in words of its own, and `Unheard`: "found, and its answers do not arrive", with the
-  firewall as the first thing to look at.
+- **Each `UserStep`** in words of its own, and `Unheard`: "found, and its answers do not arrive". A driver never says
+  `AllowInFirewall`: the host does, where Windows has said that it is so
+  ([`light-host.md`](../light-host.md), "Kept out by the firewall").
 
 ## Adding a brand
 
@@ -224,7 +225,6 @@ only the files of that brand:**
 | `src/drivers/<brand>.rs` | The type the list names, and its `Driver` or `Kit` |
 | `src/drivers/<brand>/…` | More modules, or a table such as `models.json` read with `include_str!`; optional |
 | `tests/<brand>.rs` | The fake, `conform`, bytes from outside, the brand's own cases |
-| `breaks/<brand>.json` | Its rules and how to break each; optional |
 | `docs/architecture/light-brands/<brand>.md` | Why it does what it does, with sources |
 
 1. Fill in the `Card`: how to find it, the wire, whether it answers. A serial kit implements `Kit` and is
@@ -304,11 +304,7 @@ What it cannot show is what a real light displays, how late, and whether the doc
 ```
 cargo test -p lights                                        (in src-tauri)
 cargo clippy -p lights --all-targets -- -D warnings
-node scripts/verify/light-rules.mjs [core|lane|life|<brand>]
 ```
-
-The last one breaks each rule listed under `breaks/` on a copy of the crate and expects a test, or
-clippy, to fail. Run it after changing the core or a driver; it is not part of CI.
 
 WLED and the strips are also compared with what the app sends, bit for bit: three files in `tests/today` hold
 light and the packets the app's encoders make of it, with every rounding, white tone and packet length, and

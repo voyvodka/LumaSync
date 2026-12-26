@@ -9,7 +9,7 @@
   "wiz": { "label": "WiZ", "form": "bulb", "by": "network", "way": "found", "asks": [], "hardware": [], "byAddress": true, "signsOut": false, "parts": false },
   "yeelight": { "label": "Yeelight", "form": "bulb", "by": "network", "way": "setting", "asks": [], "hardware": [], "byAddress": true, "signsOut": false, "parts": false },
   "lifx": { "label": "LIFX", "form": "bulb", "by": "network", "way": "found", "asks": [], "hardware": [], "byAddress": true, "signsOut": false, "parts": false },
-  "ddp": { "label": "DDP", "form": "strip", "by": "network", "way": "address", "asks": ["zones", "variant"], "hardware": ["chipType", "colorOrder", "whiteTone"], "byAddress": true, "signsOut": false, "parts": false },
+  "ddp": { "label": "DDP", "variants": { "drgb": "ESPHome", "tasmota": "Tasmota" }, "form": "strip", "by": "network", "way": "address", "asks": ["zones", "variant"], "hardware": ["chipType", "colorOrder", "whiteTone"], "byAddress": true, "signsOut": false, "parts": false },
   "sacn": { "label": "sACN", "form": "strip", "by": "network", "way": "address", "asks": ["zones", "universe"], "hardware": ["chipType", "colorOrder", "whiteTone"], "byAddress": true, "signsOut": false, "parts": false },
   "artnet": { "label": "Art-Net", "form": "strip", "by": "network", "way": "address", "asks": ["zones", "universe"], "hardware": ["chipType", "colorOrder", "whiteTone"], "byAddress": true, "signsOut": false, "parts": false },
   "skydimo": { "label": "Skydimo", "form": "strip", "by": "usb", "way": "cable", "asks": ["zones"], "hardware": ["colorOrder"], "byAddress": false, "signsOut": false, "parts": false },

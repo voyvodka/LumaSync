@@ -23,6 +23,7 @@ use super::slot::{Answer, Slot};
 use super::sockets::{Ear, Ears, Sockets, Udp};
 use super::way::{Asked, Parts, Place, Plug, Secret, Seeks, Turns, Way, Ways};
 use crate::commands::wled_discovery::wled_http_client;
+use crate::lights::firewall;
 
 const CONNECT: Duration = Duration::from_secs(2);
 /// One write to a TCP connection. A program that hangs may hold its own lights this long, and nobody
@@ -164,6 +165,10 @@ impl Ways for Net {
 
     fn system_lights(&self, place: &Place) -> bool {
         matches!(place, Place::Hid(path) if self.hids.system_lights(path))
+    }
+
+    fn shuts_out(&self, port: u16) -> bool {
+        firewall::shuts_out(port)
     }
 }
 

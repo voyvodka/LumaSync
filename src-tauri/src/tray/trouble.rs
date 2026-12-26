@@ -77,6 +77,7 @@ pub(super) fn wrong_with(light: &LightRow) -> Option<Wrong> {
                 | LightReason::PermissionDenied
                 | LightReason::Replug
                 | LightReason::AllowLocalControl
+                | LightReason::AllowInFirewall
                 | LightReason::SetUniverse
                 | LightReason::KeychainLocked,
             ) => Word::OpenFailed,

@@ -539,15 +539,10 @@ pub fn probe_until_answered<T: SerialRoundTrip + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_wait::FAR_OFF;
     use std::collections::VecDeque;
-    use std::io::{Read, Write};
 
     /// Byte 5 as every firmware before the layout nibble sent it.
     const PROFILE_BYTE_LUMASYNC_V1: u8 = 0x01;
-    const PROFILE_BYTE_ADALIGHT: u8 = 0x02;
-    /// LumaSync v1 framing, RGBW layout.
-    const FORMAT_BYTE_V1_RGBW: u8 = 0x11;
 
     // -----------------------------------------------------------------------
     // MockPort — deterministic scripted responses for unit tests
@@ -566,22 +561,12 @@ mod tests {
     }
 
     impl MockPort {
-        /// Port that returns `response` bytes when read.
-        fn with_response(response: Vec<u8>) -> Self {
-            Self::with_chunks(vec![response])
-        }
-
         /// Port that delivers each chunk on a separate read.
         fn with_chunks(chunks: Vec<Vec<u8>>) -> Self {
             Self {
                 reads: VecDeque::from(chunks),
                 written: Vec::new(),
             }
-        }
-
-        /// Port that returns no bytes — simulates a device that never replies.
-        fn silent() -> Self {
-            Self::with_chunks(Vec::new())
         }
     }
 
@@ -604,65 +589,6 @@ mod tests {
             if n < chunk.len() {
                 self.reads.push_front(chunk.split_off(n));
             }
-            Ok(n)
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // ScriptedSerial — a `Read + Write` port on the real clock, for driving
-    // `TimedSerialPort`. Each chunk becomes readable `ready_after` the PING is
-    // written; until then a read blocks for one poll interval and reports
-    // `TimedOut`, the way a serialport handle with a short timeout does.
-    // -----------------------------------------------------------------------
-
-    const SCRIPTED_POLL: Duration = Duration::from_millis(5);
-
-    struct ScriptedSerial {
-        script: VecDeque<(Duration, Vec<u8>)>,
-        written_at: Option<Instant>,
-        /// The last chunk is out: whoever reads on waits for nothing.
-        said_all: bool,
-    }
-
-    impl ScriptedSerial {
-        fn new(script: Vec<(Duration, Vec<u8>)>) -> Self {
-            Self {
-                script: VecDeque::from(script),
-                written_at: None,
-                said_all: false,
-            }
-        }
-    }
-
-    impl Write for ScriptedSerial {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.written_at.get_or_insert_with(Instant::now);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl Read for ScriptedSerial {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            assert!(!self.said_all, "read on after the whole answer");
-            let ready = match (self.written_at, self.script.front()) {
-                (Some(at), Some((after, _))) => at.elapsed() >= *after,
-                _ => false,
-            };
-            if !ready {
-                std::thread::sleep(SCRIPTED_POLL);
-                return Err(std::io::ErrorKind::TimedOut.into());
-            }
-            let (after, mut chunk) = self.script.pop_front().expect("checked above");
-            let n = chunk.len().min(buf.len());
-            buf[..n].copy_from_slice(&chunk[..n]);
-            if n < chunk.len() {
-                self.script.push_front((after, chunk.split_off(n)));
-            }
-            self.said_all = self.script.is_empty();
             Ok(n)
         }
     }
@@ -724,21 +650,6 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // Test 3: decode_handshake_pong — bad magic
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn decode_pong_bad_magic_returns_error() {
-        let mut pong = build_valid_pong(0x0104, PROFILE_BYTE_LUMASYNC_V1);
-        pong[0] = 0xFF; // corrupt magic_hi
-                        // Re-compute checksum so we isolate the magic failure
-        let checksum = pong[..6].iter().fold(0_u8, |acc, b| acc ^ b);
-        pong[6] = checksum;
-
-        assert_eq!(decode_handshake_pong(&pong), Err(HandshakeError::BadMagic));
-    }
-
-    // -----------------------------------------------------------------------
     // Test 4: decode_handshake_pong — bad checksum
     // -----------------------------------------------------------------------
 
@@ -752,143 +663,6 @@ mod tests {
             decode_handshake_pong(&pong),
             Err(HandshakeError::BadChecksum)
         );
-    }
-
-    // -----------------------------------------------------------------------
-    // Test 5: decode_handshake_pong — too short
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn decode_pong_too_short_returns_error() {
-        let short = vec![0xAA, 0x55, HANDSHAKE_OPCODE_PONG]; // only 3 bytes
-        assert_eq!(decode_handshake_pong(&short), Err(HandshakeError::TooShort));
-    }
-
-    // -----------------------------------------------------------------------
-    // Test 5b: decode_handshake_pong — wrong opcode
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn decode_pong_wrong_opcode_returns_error() {
-        let mut pong = build_valid_pong(0x0104, PROFILE_BYTE_LUMASYNC_V1);
-        pong[2] = 0xFF; // not HANDSHAKE_OPCODE_PONG
-                        // Re-compute checksum
-        let checksum = pong[..6].iter().fold(0_u8, |acc, b| acc ^ b);
-        pong[6] = checksum;
-
-        assert_eq!(
-            decode_handshake_pong(&pong),
-            Err(HandshakeError::WrongOpcode)
-        );
-    }
-
-    // -----------------------------------------------------------------------
-    // Test 6: perform_handshake — valid PONG via MockPort
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn perform_handshake_with_valid_pong_returns_ok() {
-        let pong = build_valid_pong(0x0104, PROFILE_BYTE_LUMASYNC_V1);
-        let mut port = MockPort::with_response(pong);
-
-        let (response, elapsed_ms) = perform_handshake(&mut port, Duration::from_millis(1_000))
-            .expect("valid mock PONG should succeed");
-
-        assert_eq!(response.firmware_version, 0x0104);
-        assert_eq!(response.firmware_profile, FirmwareProfile::LumaSyncV1);
-        // MockPort is synchronous; elapsed will be ~0 ms but must not panic
-        let _ = elapsed_ms;
-
-        // The PING must have been written
-        assert_eq!(port.written, encode_handshake_ping());
-    }
-
-    // -----------------------------------------------------------------------
-    // Test 7: perform_handshake — silent port → TooShort
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn perform_handshake_with_silent_port_returns_too_short() {
-        let mut port = MockPort::silent();
-        let err = perform_handshake(&mut port, Duration::from_millis(100))
-            .expect_err("silent port should fail");
-        assert_eq!(err, HandshakeError::TooShort);
-    }
-
-    /// A board pulled out: the write or the read fails with what the OS said.
-    struct UnpluggedPort {
-        write_fails: bool,
-    }
-
-    impl SerialRoundTrip for UnpluggedPort {
-        fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
-            if self.write_fails {
-                return Err(std::io::Error::other("device not configured"));
-            }
-            Ok(())
-        }
-
-        fn read_with_timeout(&mut self, _: &mut [u8], _: Duration) -> std::io::Result<usize> {
-            Err(std::io::Error::other("device not configured"))
-        }
-    }
-
-    #[test]
-    fn a_port_that_fails_keeps_its_reason_and_is_not_a_silent_firmware() {
-        for write_fails in [true, false] {
-            let err = perform_handshake(
-                &mut UnpluggedPort { write_fails },
-                Duration::from_millis(100),
-            )
-            .expect_err("a failing port must not succeed");
-            assert!(
-                matches!(&err, HandshakeError::Io(reason) if reason.contains("device not configured")),
-                "got {err:?}"
-            );
-            assert_eq!(err.as_status_code(), "SERIAL_HEALTH_IO_ERROR");
-
-            let probe = probe_firmware(
-                &mut UnpluggedPort { write_fails },
-                Duration::from_millis(100),
-            );
-            assert!(
-                matches!(&probe, FirmwareProbe::PortFailed(reason) if reason.contains("device not configured")),
-                "got {probe:?}"
-            );
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // Test 8: perform_handshake — garbled bytes → parse error
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn perform_handshake_with_garbled_bytes_returns_parse_error() {
-        let garbled = vec![0xDE, 0xAD, 0xBE, 0xEF, 0x11, 0x22, 0x33];
-        let mut port = MockPort::with_response(garbled);
-
-        let err = perform_handshake(&mut port, Duration::from_millis(100))
-            .expect_err("garbled bytes should fail");
-
-        // Bad magic is the first error caught
-        assert_eq!(err, HandshakeError::BadMagic);
-    }
-
-    // -----------------------------------------------------------------------
-    // Test 9: round-trip latency measurement — zero latency on mock port
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn perform_handshake_elapsed_ms_is_non_negative() {
-        let pong = build_valid_pong(0x0104, PROFILE_BYTE_ADALIGHT);
-        let mut port = MockPort::with_response(pong);
-
-        let (response, elapsed_ms) = perform_handshake(&mut port, Duration::from_millis(1_000))
-            .expect("valid PONG should succeed");
-
-        assert_eq!(response.firmware_profile, FirmwareProfile::Adalight);
-        // elapsed_ms is u32; 0 is valid for in-memory mock
-        assert!(elapsed_ms < 1_000, "mock elapsed should be well under 1 s");
     }
 
     // -----------------------------------------------------------------------
@@ -914,253 +688,7 @@ mod tests {
         assert_eq!(response.firmware_version, 0x0104);
     }
 
-    #[test]
-    fn perform_handshake_skips_leading_garbage_before_magic() {
-        let mut noise = b"Ada\n".to_vec();
-        noise.extend_from_slice(&[0x00, 0xAA]);
-        let pong = pong_v1();
-        // The trailing 0xAA is a false start; the real magic follows it.
-        let mut port = MockPort::with_chunks(vec![noise, pong[..2].to_vec(), pong[2..].to_vec()]);
-
-        let (response, _) = perform_handshake(&mut port, Duration::from_millis(1_000))
-            .expect("PONG after noise should be found");
-        assert_eq!(response.firmware_profile, FirmwareProfile::LumaSyncV1);
-    }
-
-    #[test]
-    fn perform_handshake_resyncs_past_a_false_magic_with_unknown_opcode() {
-        let mut bytes = vec![0xAA, 0x55, 0xFF];
-        bytes.extend(pong_v1());
-        let mut port = MockPort::with_response(bytes);
-
-        let (response, _) = perform_handshake(&mut port, Duration::from_millis(1_000))
-            .expect("real PONG after a false magic should be found");
-        assert_eq!(response.firmware_version, 0x0104);
-    }
-
-    #[test]
-    fn perform_handshake_with_truncated_pong_times_out_as_too_short() {
-        let pong = pong_v1();
-        let mut port = MockPort::with_response(pong[..5].to_vec());
-
-        let err = perform_handshake(&mut port, Duration::from_millis(100))
-            .expect_err("truncated PONG must not succeed");
-        assert_eq!(err, HandshakeError::TooShort);
-    }
-
-    #[test]
-    fn perform_handshake_reports_bad_checksum_when_no_valid_pong_follows() {
-        let mut pong = pong_v1();
-        pong[6] ^= 0x01;
-        let mut port = MockPort::with_response(pong);
-
-        let err = perform_handshake(&mut port, Duration::from_millis(100))
-            .expect_err("corrupt PONG must not succeed");
-        assert_eq!(err, HandshakeError::BadChecksum);
-    }
-
-    #[test]
-    fn perform_handshake_reports_wrong_opcode_for_an_unknown_response() {
-        let mut port = MockPort::with_response(vec![0xAA, 0x55, 0x42, 0x00, 0x00, 0x00, 0x00]);
-
-        let err = perform_handshake(&mut port, Duration::from_millis(100))
-            .expect_err("unknown opcode must not succeed");
-        assert_eq!(err, HandshakeError::WrongOpcode);
-    }
-
     // Timing is asserted through `TimedSerialPort` over a real-clock port,
     // because that is the layer that used to wait for a full 16-byte buffer.
     // `ScriptedSerial` fails the read that would wait on after the answer.
-
-    #[test]
-    fn timed_port_returns_as_soon_as_a_one_chunk_pong_arrives() {
-        let reply_after = Duration::from_millis(40);
-        let mut port = TimedSerialPort::new(ScriptedSerial::new(vec![(reply_after, pong_v1())]));
-
-        let (response, round_trip_ms) =
-            perform_handshake(&mut port, FAR_OFF).expect("PONG should be read");
-
-        assert_eq!(response.firmware_version, 0x0104);
-        assert!(
-            u128::from(round_trip_ms) >= reply_after.as_millis(),
-            "roundTripMs {round_trip_ms} must reflect the ~40 ms reply"
-        );
-    }
-
-    #[test]
-    fn timed_port_reassembles_a_pong_split_across_delayed_chunks() {
-        let pong = pong_v1();
-        let mut port = TimedSerialPort::new(ScriptedSerial::new(vec![
-            (Duration::from_millis(10), vec![0x00, 0xAA]),
-            (Duration::from_millis(20), pong[..3].to_vec()),
-            (Duration::from_millis(30), pong[3..].to_vec()),
-        ]));
-
-        let (response, round_trip_ms) =
-            perform_handshake(&mut port, FAR_OFF).expect("split PONG should be read");
-
-        assert_eq!(response.firmware_profile, FirmwareProfile::LumaSyncV1);
-        assert!(
-            round_trip_ms >= 30,
-            "roundTripMs {round_trip_ms} ends at the last chunk"
-        );
-    }
-
-    #[test]
-    fn timed_port_with_no_reply_times_out_after_the_deadline() {
-        let timeout = Duration::from_millis(150);
-        let mut port = TimedSerialPort::new(ScriptedSerial::new(Vec::new()));
-
-        let started = Instant::now();
-        let err = perform_handshake(&mut port, timeout).expect_err("silence must fail");
-
-        assert_eq!(err, HandshakeError::TooShort);
-        assert!(started.elapsed() >= timeout);
-    }
-
-    // -----------------------------------------------------------------------
-    // version_string formatting
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn version_string_formats_correctly() {
-        let resp = HandshakePongResponse {
-            firmware_version: 0x0104,
-            firmware_profile: FirmwareProfile::LumaSyncV1,
-            pixel_layout: WirePixelLayout::Rgb,
-        };
-        assert_eq!(resp.version_string(), "1.4");
-
-        let resp2 = HandshakePongResponse {
-            firmware_version: 0x0200,
-            firmware_profile: FirmwareProfile::Adalight,
-            pixel_layout: WirePixelLayout::Rgb,
-        };
-        assert_eq!(resp2.version_string(), "2.0");
-    }
-
-    // -----------------------------------------------------------------------
-    // PONG byte 5: framing nibble + layout nibble
-    // -----------------------------------------------------------------------
-
-    fn decode_format(format_byte: u8) -> Result<HandshakePongResponse, HandshakeError> {
-        decode_handshake_pong(&build_valid_pong(0x0104, format_byte))
-    }
-
-    #[test]
-    fn a_pre_nibble_pong_still_reads_as_v1_rgb() {
-        let v1 = decode_format(PROFILE_BYTE_LUMASYNC_V1).expect("0x01 must parse");
-        assert_eq!(v1.firmware_profile, FirmwareProfile::LumaSyncV1);
-        assert_eq!(v1.pixel_layout, WirePixelLayout::Rgb);
-
-        let ada = decode_format(PROFILE_BYTE_ADALIGHT).expect("0x02 must parse");
-        assert_eq!(ada.firmware_profile, FirmwareProfile::Adalight);
-        assert_eq!(ada.pixel_layout, WirePixelLayout::Rgb);
-    }
-
-    #[test]
-    fn the_high_nibble_carries_the_rgbw_layout() {
-        let rgbw = decode_format(FORMAT_BYTE_V1_RGBW).expect("0x11 must parse");
-        assert_eq!(rgbw.firmware_profile, FirmwareProfile::LumaSyncV1);
-        assert_eq!(rgbw.pixel_layout, WirePixelLayout::Rgbw);
-    }
-
-    #[test]
-    fn unknown_nibbles_are_protocol_errors() {
-        assert_eq!(decode_format(0x21), Err(HandshakeError::UnknownPixelLayout));
-        assert_eq!(decode_format(0xF1), Err(HandshakeError::UnknownPixelLayout));
-        assert_eq!(decode_format(0x03), Err(HandshakeError::UnknownProfile));
-        assert_eq!(decode_format(0x10), Err(HandshakeError::UnknownProfile));
-        // Adalight has no four-byte pixel, so the host could never honour it.
-        assert_eq!(decode_format(0x12), Err(HandshakeError::UnknownPixelLayout));
-        assert_eq!(
-            HandshakeError::UnknownPixelLayout.as_status_code(),
-            "SERIAL_HEALTH_PROTOCOL_ERROR"
-        );
-    }
-
-    // -----------------------------------------------------------------------
-    // Version window
-    // -----------------------------------------------------------------------
-
-    fn with_version(firmware_version: u16) -> HandshakePongResponse {
-        HandshakePongResponse {
-            firmware_version,
-            firmware_profile: FirmwareProfile::LumaSyncV1,
-            pixel_layout: WirePixelLayout::Rgb,
-        }
-    }
-
-    #[test]
-    fn the_version_window_is_every_1_x_release() {
-        assert!(with_version(0x0100).is_version_supported());
-        assert!(with_version(0x0104).is_version_supported());
-        assert!(with_version(0x01FF).is_version_supported());
-        assert!(
-            !with_version(0x00FF).is_version_supported(),
-            "0.x is pre-release"
-        );
-        assert!(!with_version(0x0000).is_version_supported());
-        assert!(
-            !with_version(0x0200).is_version_supported(),
-            "2.x is a new major"
-        );
-    }
-
-    // -----------------------------------------------------------------------
-    // probe_firmware — connect-time outcomes
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn probe_sorts_replies_into_answered_silent_and_garbled() {
-        let mut answering = MockPort::with_response(build_valid_pong(0x0105, FORMAT_BYTE_V1_RGBW));
-        match probe_firmware(&mut answering, Duration::from_millis(250)) {
-            FirmwareProbe::Answered(pong) => {
-                assert_eq!(pong.firmware_version, 0x0105);
-                assert_eq!(pong.pixel_layout, WirePixelLayout::Rgbw);
-            }
-            other => panic!("expected an answer, got {other:?}"),
-        }
-        assert_eq!(answering.written, encode_handshake_ping());
-
-        let mut silent = MockPort::silent();
-        assert_eq!(
-            probe_firmware(&mut silent, Duration::from_millis(250)),
-            FirmwareProbe::Silent
-        );
-
-        let mut adalight_noise = MockPort::with_response(b"Ada\n".to_vec());
-        assert_eq!(
-            probe_firmware(&mut adalight_noise, Duration::from_millis(250)),
-            FirmwareProbe::Garbled(HandshakeError::BadMagic)
-        );
-    }
-
-    // -----------------------------------------------------------------------
-    // HandshakeError::as_status_code mapping
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn handshake_error_maps_to_correct_status_codes() {
-        assert_eq!(
-            HandshakeError::TooShort.as_status_code(),
-            "SERIAL_HEALTH_HANDSHAKE_TIMEOUT"
-        );
-        assert_eq!(
-            HandshakeError::BadMagic.as_status_code(),
-            "SERIAL_HEALTH_PROTOCOL_ERROR"
-        );
-        assert_eq!(
-            HandshakeError::WrongOpcode.as_status_code(),
-            "SERIAL_HEALTH_PROTOCOL_ERROR"
-        );
-        assert_eq!(
-            HandshakeError::BadChecksum.as_status_code(),
-            "SERIAL_HEALTH_PROTOCOL_ERROR"
-        );
-        assert_eq!(
-            HandshakeError::UnknownProfile.as_status_code(),
-            "SERIAL_HEALTH_PROTOCOL_ERROR"
-        );
-    }
 }

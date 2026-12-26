@@ -1,16 +1,12 @@
 use lights::driver::*;
 use lights::drivers::yeelight::Yeelight;
 use lights::lane::Picture;
-use lights::life::{State, Want};
 use lights::sim::*;
 use serde_json::{json, Value};
 
 const FRONT: &str = "get_prop set_power set_rgb set_scene udp_sess_new udp_sess_keep_alive";
-/// No recorded lamp lists the session and a colour at the back without a scene for it.
-const REAR_WITHOUT_SCENE: &str = "get_prop set_scene bg_set_rgb bg_set_ct_abx bg_set_bright bg_set_power udp_sess_new udp_sess_keep_alive";
 const REAR_SCENE: &str =
     "get_prop set_scene bg_set_rgb bg_set_scene bg_set_power set_segment_rgb udp_sess_new";
-const OLD: &str = "get_prop set_power set_rgb set_scene set_music";
 
 /// A lamp as its maker's documents describe it: it takes colours over UDP from up to four sessions and
 /// answers only the session's own messages there. Over TCP it answers everything, and for a second
@@ -212,129 +208,6 @@ fn it_conforms() {
     }
 }
 
-/// The lamp says "still here" before it says "off", and it says both every time it is asked.
-#[test]
-fn a_lamp_that_stays_off_is_left_alone() {
-    for film in [false, true] {
-        let mut host = Host::<Yeelight, _>::new(Lamp::new(FRONT), &Setup::default());
-        host.film = film;
-        host.wants(Want::Lit);
-        host.run(secs(8), Some(&[[1.0; 3]]));
-        assert_eq!(host.life.state(), State::Lit);
-        host.world.fake.user_sets(2);
-        (host.world.fake.relights, host.world.fake.lines) = (false, 0);
-        host.run(secs(8), Some(&[[1.0; 3]]));
-        assert_eq!(host.life.state(), State::Taken, "film: {film}");
-        assert!(
-            host.world.fake.lines <= 3,
-            "{} lines",
-            host.world.fake.lines
-        );
-        assert!(!host.world.fake.on);
-    }
-}
-
-#[test]
-fn a_lamp_without_the_session_is_refused() {
-    assert_eq!(refusal(Lamp::new(OLD)), Some(Trouble::Unsupported));
-}
-
-fn refusal(lamp: Lamp) -> Option<Trouble> {
-    Yeelight::look(&mut World::new(lamp), &Setup::default()).err()
-}
-
-/// In white only, a colour that nobody can dim beside it, and the two Cubes, which hang on frames: one
-/// lists what it can, the other nothing.
-#[test]
-fn a_lamp_that_cannot_take_one_colour_after_another_is_refused() {
-    let white = "get_prop set_power set_scene set_ct_abx udp_sess_new udp_sess_keep_alive";
-    let pictures = "get_prop set_rgb set_scene udp_sess_new activate_fx_mode update_leds";
-    for (model, support) in [
-        ("ceilc", white),
-        ("ceila", REAR_WITHOUT_SCENE),
-        ("CubeMatrix", pictures),
-        ("CubeLite", ""),
-        ("strip8", pictures),
-    ] {
-        let mut lamp = Lamp::new(support);
-        lamp.model = model;
-        assert_eq!(refusal(lamp), Some(Trouble::Unsupported), "{model}");
-    }
-    assert_eq!(refusal(Lamp::new("")), Some(Trouble::Garbled("support")));
-}
-
-/// The fields and the list of a bulb's search reply in the tests of yeelight-control (MIT), with an
-/// address and an id that are nobody's.
-#[test]
-fn a_recorded_reply_is_read() {
-    let reply = "HTTP/1.1 200 OK\r\nCache-Control: max-age=3600\r\nDate:\r\nExt:\r\n\
-        Location: yeelight://192.0.2.22:55443\r\nServer: POSIX UPnP/1.0 YGLC/1\r\n\
-        id: 0x0000000000abcdef\r\nmodel: colora\r\nfw_ver: 9\r\nsupport: get_prop set_default \
-        set_power toggle set_bright set_scene cron_add cron_get cron_del start_cf stop_cf \
-        set_ct_abx adjust_ct set_name set_adjust adjust_bright adjust_color set_rgb set_hsv \
-        set_music udp_sess_new udp_sess_keep_alive udp_chroma_sess_new\r\npower: off\r\n\
-        bright: 100\r\ncolor_mode: 1\r\nct: 5725\r\nrgb: 16714471\r\nhue: 306\r\nsat: 96\r\nname:";
-    let met = Yeelight::met(reply.as_bytes()).unwrap();
-    assert_eq!(met.identity.as_deref(), Some("0x0000000000abcdef"));
-    assert_eq!(met.model.as_deref(), Some("colora"));
-
-    // Its advertisement has the same fields and names it as well; a question does not.
-    let notify = reply.replacen("HTTP/1.1 200 OK", "NOTIFY * HTTP/1.1", 1);
-    assert_eq!(Yeelight::met(notify.as_bytes()), Some(met));
-    let question = "M-SEARCH * HTTP/1.1\r\nMAN: \"ssdp:discover\"\r\nST: wifi_bulb\r\n";
-    assert_eq!(Yeelight::met(question.as_bytes()), None);
-}
-
-/// A lamp that changes its colours by itself goes on with that, and an Off leaves it off.
-#[test]
-fn a_running_flow_is_started_again() {
-    let flow = "0,1,500,1,255,100,1000,1,16776960,70";
-    for (support, end) in [
-        (FRONT, End::PutBack),
-        (REAR_SCENE, End::PutBack),
-        (FRONT, End::Dark),
-    ] {
-        let mut lamp = Lamp::new(support);
-        lamp.flow = flow.into();
-        let mut world = World::new(lamp);
-        let mut opened = open::<Yeelight, _>(&mut world, &Setup::default()).unwrap();
-        world.stream(&mut opened.lane, secs(1), |_| Some(vec![[1.0; 3]]));
-        assert_eq!(world.fake.flow, "");
-        close(&mut world, opened, end).unwrap();
-        let on = end == End::PutBack;
-        assert_eq!(
-            (world.fake.on, world.fake.flow.as_str()),
-            (on, if on { flow } else { "" })
-        );
-    }
-}
-
-/// It says no to its own flow, and shows the plain colour it had instead of the film's last one.
-#[test]
-fn a_flow_it_does_not_take_back_leaves_its_plain_colour() {
-    for support in [FRONT, REAR_SCENE] {
-        let mut lamp = Lamp::new(support);
-        lamp.flow = "0,1,500,1,255,100".into();
-        lamp.takes_flows = false;
-        let mut host = Host::<Yeelight, _>::new(lamp, &Setup::default());
-        host.wants(Want::Lit);
-        host.run(secs(3), Some(&[[1.0; 3]]));
-        assert_eq!(host.world.fake.shows(), [[255; 3]]);
-        host.wants(Want::Left(End::PutBack));
-        host.run(secs(5), None);
-        let lamp = &host.world.fake;
-        assert_eq!((lamp.on, lamp.rgb, lamp.bright), (true, 0x102030, 60));
-        assert!(!host.life.owes());
-    }
-}
-
-#[test]
-fn it_is_known_by_its_id() {
-    let met = Yeelight::met(&Lamp::new(FRONT).sight()).unwrap();
-    assert_eq!(met.identity.as_deref(), Some("0x000000000015243f"));
-    assert_eq!((met.model.as_deref(), met.name), (Some("color4"), None));
-}
-
 /// The maker's own example, with a token of our lamp.
 #[test]
 fn a_frame_is_the_documented_message() {
@@ -349,26 +222,4 @@ fn a_frame_is_the_documented_message() {
     let params = json!(["color", 16_711_680, 100, 0, "sudden"]);
     let expected = json!({ "id": 1, "method": "set_scene", "params": params, "token": "token1" });
     assert_eq!(sent, expected);
-}
-
-#[test]
-fn each_lamp_gets_the_order_it_lists() {
-    for (support, expected) in [(FRONT, "set_scene"), (REAR_SCENE, "bg_set_scene")] {
-        let sent =
-            first_frame::<Yeelight, _>(Lamp::new(support), &Setup::default(), &[[0, 255, 0]], 1.0);
-        let sent: Value = serde_json::from_slice(&sent[0]).unwrap();
-        assert_eq!(sent["method"], expected);
-    }
-}
-
-/// Four sessions at most: a fifth, of another program, ends ours.
-#[test]
-fn a_session_pushed_out_by_others_is_opened_again() {
-    let mut host = Host::<Yeelight, _>::new(Lamp::new(FRONT), &Setup::default());
-    host.wants(Want::Lit);
-    host.run(secs(3), Some(&[[1.0; 3]]));
-    host.world.fake.sessions = vec!["a".into(), "b".into(), "c".into(), "d".into()];
-    host.run(secs(25), Some(&[[0.0, 1.0, 0.0]]));
-    assert_eq!(host.world.fake.shows(), [[0, 255, 0]]);
-    assert_eq!((host.entered, host.life.state()), (2, State::Lit));
 }

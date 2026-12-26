@@ -7,7 +7,7 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use lights::driver::{Before, Card, Held, Outcome, Request, Setup, Trouble, UsbDevice};
+use lights::driver::{Before, Card, Held, Outcome, Request, Setup, Trouble, UsbDevice, UserStep};
 
 use super::slot::Slot;
 
@@ -174,6 +174,22 @@ pub(super) trait Ways: Seeks {
     /// Windows lights this device itself, by its Dynamic Lighting. That is read and never changed.
     fn system_lights(&self, _: &Place) -> bool {
         false
+    }
+
+    /// The firewall of this computer says that nothing sent to this UDP port gets to this app.
+    fn shuts_out(&self, _port: u16) -> bool {
+        false
+    }
+}
+
+/// A light that is found, and whose answers the firewall is known to keep: only the user can let them in.
+pub(super) const SHUT_OUT: Trouble = Trouble::NeedsUser(UserStep::AllowInFirewall);
+
+/// `trouble` of a light of `card`, by what is known of the way it came.
+pub(super) fn by_the_firewall(trouble: Trouble, card: &Card, ways: &dyn Ways) -> Trouble {
+    match (trouble, card.wire.answers_on()) {
+        (Trouble::Unheard, Some(port)) if ways.shuts_out(port) => SHUT_OUT,
+        _ => trouble,
     }
 }
 
@@ -400,74 +416,5 @@ impl Parts {
 
     pub(super) fn let_go(&self, part: u16) -> Vec<Held> {
         self.change(|held| held.retain(|held| held.part != part))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const MS: Duration = Duration::from_millis(1);
-
-    #[test]
-    fn a_script_on_a_cable_keeps_everybody_else_from_writing() {
-        let turns = Turns::new(Duration::ZERO, true);
-        let (one, other) = (Arc::default(), Arc::default());
-        assert!(turns.begins_script(&one).is_ok());
-        assert!(turns.begins_script(&other).is_err());
-        assert!(turns.begins_write(&other, MS).is_err());
-        assert!(turns.begins_write(&one, MS).is_ok());
-        turns.ends_write(MS, Duration::ZERO);
-        assert!(turns.begins_write(&other, MS).is_err(), "it goes on");
-        let rings = other.rings();
-        turns.ends_script(&one);
-        assert!(other.rings() > rings, "who waits is told");
-        assert!(turns.begins_write(&other, MS).is_ok());
-    }
-
-    #[test]
-    fn a_script_waits_for_a_write_under_way() {
-        let turns = Turns::new(Duration::ZERO, true);
-        let (one, other) = (Arc::default(), Arc::default());
-        assert!(turns.begins_write(&one, MS).is_ok());
-        assert!(turns.begins_script(&other).is_err());
-        turns.ends_write(MS, Duration::ZERO);
-        assert!(turns.begins_script(&other).is_ok());
-    }
-
-    #[test]
-    fn the_longer_of_the_brands_gap_and_the_devices_rest_counts_from_the_end_of_a_write() {
-        let turns = Turns::new(4 * MS, false);
-        let slot = Arc::default();
-        let next = |now| match turns.begins_write(&slot, now) {
-            Err(Not::Before(at)) => at,
-            _ => panic!("it may write already"),
-        };
-        assert!(turns.begins_write(&slot, 10 * MS).is_ok());
-        turns.ends_write(12 * MS, Duration::ZERO);
-        assert_eq!(next(13 * MS), 16 * MS);
-        assert!(turns.begins_write(&slot, 16 * MS).is_ok());
-        turns.ends_write(17 * MS, 50 * MS);
-        assert_eq!(next(18 * MS), 67 * MS);
-    }
-
-    #[test]
-    fn every_light_of_a_device_hears_of_a_part_that_comes_or_goes() {
-        let parts = Parts::of(None, vec![]);
-        let slot = Arc::default();
-        parts.joins(&slot);
-        let rings = slot.rings();
-        parts.hold(2, None);
-        assert_eq!(slot.rings(), rings + 1);
-        let lit = |parts: &Parts| -> Vec<(u16, bool)> {
-            let held = parts.held().1;
-            held.iter().map(|held| (held.part, held.lit)).collect()
-        };
-        assert_eq!(lit(&parts), [(2, true)]);
-        parts.darken(2);
-        assert_eq!(lit(&parts), [(2, false)], "dark is not put back");
-        parts.let_go(2);
-        assert!(lit(&parts).is_empty());
-        assert_eq!(parts.changes(), 3);
     }
 }

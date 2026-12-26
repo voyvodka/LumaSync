@@ -40,15 +40,14 @@ import { facesAfter } from "@/features/room-map/model/screenTurned";
 import { isOverhead } from "@/features/room-map/model/hueHang";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
 import {
-  FURNITURE_VARIANTS,
   type RoomMapConfig,
   resolveDeskStyle,
   resolveFurnitureTop,
-  resolveFurnitureVariant,
   resolveHueFacing,
   resolveHueFixture,
   resolveRoomFootprint,
   resolveRoomSurfaces,
+  resolveWallColors,
   resolveScreenRotation,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
@@ -78,6 +77,7 @@ import { BLOOM_LAYER, OVERLAY } from "./scene/bloom";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
 import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
+import { standsIn } from "../model/screenHold";
 import { KIT } from "./scene/accentKit";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
@@ -160,6 +160,9 @@ export interface RoomSceneOptions {
   /** The saved strips, whose layouts give the one behind the screen its shape. */
   strips?: readonly SavedStrip[];
 }
+
+/** How thick a wall shelf's board is. */
+const SHELF_BOARD = 0.026;
 
 /** A piece's top as something stands on it, in the scene frame. */
 interface Surface {
@@ -285,6 +288,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const corners = footprint.length > 4 ? footprint : null;
   const edges = roomEdges(W, D, corners);
   const finish = resolveRoomSurfaces(config);
+  const paintOf = resolveWallColors(config);
   const gaps = doorGaps(config, edges);
   const laidFloor = [...floorParts(W, D, corners, edges, finish.floor, gaps), ...thresholds(gaps, edges)];
   for (const { geometry } of laidFloor) {
@@ -302,6 +306,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   yield;
 
   const models = classifyFurniture(config);
+  const stands = standsIn(config, models);
   const byFinish = new Map<string, { kind: FinishKind; castShadow: boolean; parts: Part[]; owners: (string | null)[]; at: number[] }>();
   const runs: Painted["parts"] = new Map();
   const shadows: BufferGeometry[] = [wallFootShade(edges, gaps)];
@@ -340,7 +345,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const place = new Matrix4()
       .makeTranslation(centre.x, base, centre.z)
       .multiply(new Matrix4().makeRotationY(-((item.rotation ?? 0) * Math.PI) / 180));
-    const parts = furnitureParts(item, model, options.accents);
+    const parts = furnitureParts(item, model.kind === "monitor" ? { ...model, pole: stands.get(item.id) } : model, options.accents);
     transformParts(parts, place);
     const id = furnitureObjectId(item.id);
     liftable(id, centre.x, centre.z).turn = -((item.rotation ?? 0) * Math.PI) / 180;
@@ -349,7 +354,8 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       shadows.push(contactShadow(s.hw, s.hd, s.shade, place.clone().multiply(new Matrix4().makeTranslation(s.x, 0, s.z)), s.round, s.margin));
       shadowOwners.push(id);
     }
-    const top = placedSurfaceTop(model, resolveFurnitureTop(item));
+    // A lamp over a wall shelf stands on its board.
+    const top = model.kind === "wallShelf" ? SHELF_BOARD : placedSurfaceTop(model, resolveFurnitureTop(item));
     const height = Math.max(drawnTop(item, model), 0.02);
     const angle = ((item.rotation ?? 0) * Math.PI) / 180;
     const covered = coveredRects(item).map((r) => ({
@@ -363,22 +369,24 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       half: [item.width / 2, height / 2, item.height / 2],
       angle,
       ...(model.kind === "computer" && model.under ? { under: model.under } : {}),
-      ...(resolveFurnitureVariant(item) === FURNITURE_VARIANTS.MONITOR && { raised: true }),
+      ...((model.kind === "monitor" || model.kind === "wallShelf") && { raised: true, rises: true }),
       // An L's open corner is the floor's: the chair standing in it was behind the desk's own box.
       ...(covered.length > 1 && {
         legs: covered.map((r): PickLeg => ({ centre: r.centre, half: [r.hw, height / 2, r.hd], angle })),
         outline: deskOutline(item.width, item.height, deskPlan(item.width, item.height, resolveDeskStyle(item)?.shape)),
       }),
     });
-    if (top > 0) for (const { centre: at, hw, hd } of covered) surfaces.push({ x: at.x, z: at.z, angle, hw, hd, top });
+    // A light is not let down onto a computer or a speaker by chance, but one that is over it stands on it.
+    const stand = model.kind === "computer" || model.kind === "speaker" ? base + height : top > 0 ? base + top : 0;
+    if (stand > 0) for (const { centre: at, hw, hd } of covered) surfaces.push({ x: at.x, z: at.z, angle, hw, hd, top: stand });
   }
 
   // Hue lights as their fixtures; the bodies join the furniture's meshes, the lit parts the glow.
   const mount = tvMountHeight(config.tvAnchor, dims);
   // A fixture stands or hangs at a height of its own, so what is held is drawn by the same rules.
   const fixtures = new Map<string, (at: ScenePoint, facing: number) => LampFixture>();
-  const stand = (id: string, family: LampFamily, point: ScenePoint, facing: number) => {
-    const build = (at: ScenePoint, turn: number) => lampFixture(family, at, surfaceUnder(at.x, at.z, at.y, surfaces), H, turn);
+  const stand = (id: string, family: LampFamily, point: ScenePoint, facing: number, lying = false) => {
+    const build = (at: ScenePoint, turn: number) => lampFixture(family, at, surfaceUnder(at.x, at.z, at.y, surfaces), H, turn, lying);
     fixtures.set(id, build);
     return build(point, facing);
   };
@@ -431,7 +439,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     }
     const family = isLook(drawnAs) ? NEAREST[drawnAs] : drawnAs;
     const facing = ONE_SIDED.has(family) ? toWall : liesAt(spots);
-    const fixture = stand(id, family, point, facing);
+    const fixture = stand(id, family, point, facing, channel.lying === true);
     const run = family === "lightstrip" && spots.length > 1 ? stripThrough(spots.map((at) => ({ ...at, y: Math.max(at.y, surfaceUnder(at.x, at.z, at.y, surfaces) + 0.05) })), fixture.glow) : null;
     const pieces = run?.pieces ?? (spots.length > 1 ? cutAlong(fixture.glow, spots) : [fixture.glow]);
     if (!overhead(family, point.y)) sort([...fixture.body, ...(run?.pieces ?? [fixture.glow]).map(frostedShade)]);
@@ -558,7 +566,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const standingIn = (room: RoomMapConfig) => Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(Math.max(openingsTop(room), stripsTop(room, backlight), looks?.top() ?? 0), H * WALL_OPENINGS_SHARE)));
   const builtStanding = standingIn(config);
   let standing = builtStanding;
-  const build = planStructures(config, edges, finish.walls, standing, options.accents);
+  const build = planStructures(config, edges, paintOf, standing, options.accents);
   const doors = new Map<string, { edge: number; along: number; shut: () => Part[] }>();
   for (const [edge, list] of build.hangings) {
     for (const { pick, parts, shut } of list) {
@@ -641,7 +649,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const z = (e.az + e.bz) / 2 + (dz * (wrapB - wrapA)) / 2 + (e.outwardZ * WALL_THICKNESS) / 2;
     const span = e.length + wrapA + wrapB;
     const shaped = (gaps: readonly WallGap[] = []) =>
-      gaps.length > 0 ? (gappedWallGeometry(alongX, span, alongX ? x : z, gaps, WALL_THICKNESS, finish.walls) ?? wallGeometry(alongX, 0.01, finish.walls)) : wallGeometry(alongX, span, finish.walls);
+      gaps.length > 0 ? (gappedWallGeometry(alongX, span, alongX ? x : z, gaps, WALL_THICKNESS, paintOf(i)) ?? wallGeometry(alongX, 0.01, paintOf(i))) : wallGeometry(alongX, span, paintOf(i));
     const mesh = new Mesh(shaped(build.gaps.get(i)), wallMaterial);
     mesh.position.set(x, 0, z);
     mesh.scale.y = standing;
@@ -884,7 +892,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const rehang: RoomScene["rehang"] = (next, changed) => {
     const high = standingIn(next);
     const ids = new Set([...changed, ...[...rehung.values()].flatMap((wall) => [...wall.ids]), ...(high === builtStanding ? [] : doors.keys())]);
-    const plan = planStructures(next, edges, finish.walls, high, options.accents, ids);
+    const plan = planStructures(next, edges, paintOf, high, options.accents, ids);
     const there = new Map([...plan.hangings].flatMap(([edge, list]) => list.map((item) => [item.pick.id, { edge, ...item }] as const)));
     const edgeOf = (id: string) => [...build.hangings].find(([, list]) => list.some(({ pick }) => pick.id === id))?.[0];
     if ([...ids].some((id) => edgeOf(id) === undefined || there.get(id)?.edge !== edgeOf(id))) return false;
@@ -950,18 +958,23 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     if (drawn) scene.add(...drawn.objects);
   };
 
+  /** Brings the strip behind the screen out through it while it is marked, alone or with others. */
+  const showsThrough = () => {
+    const seen = pickables.some((p) => p.through && (p.id === marked || groupMarks.has(p.id)));
+    const rim = screen?.rim;
+    if (!rim || seen === rim.through.visible) return false;
+    rim.through.visible = seen;
+    rim.showThrough(1);
+    return true;
+  };
+
   return {
     scene,
     pickables,
     select(objectId) {
       marked = objectId;
       const changed = mark.select(objectId);
-      const seen = pickables.some((p) => p.through && p.id === objectId);
-      const rim = screen?.rim;
-      if (!rim || seen === rim.through.visible) return changed;
-      rim.through.visible = seen;
-      rim.showThrough(1);
-      return true;
+      return showsThrough() || changed;
     },
     selectGroup(objectIds) {
       let changed = false;
@@ -980,7 +993,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
         groupMarks.set(id, other);
         changed = true;
       }
-      return changed;
+      return showsThrough() || changed;
     },
     showThrough(share) {
       if (!screen?.rim?.through.visible) return false;

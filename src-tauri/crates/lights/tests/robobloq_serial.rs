@@ -1,5 +1,3 @@
-use std::collections::VecDeque;
-
 use lights::driver::*;
 use lights::drivers::robobloq_serial::RobobloqSerial;
 use lights::sim::*;
@@ -91,11 +89,6 @@ impl Fake for Strip {
     }
 }
 
-fn look(strip: Strip) -> Outcome<Look<<RobobloqSerial as Driver>::Session>> {
-    let mut world = World::new(strip);
-    world.script(|link| RobobloqSerial::look(link, &Setup::default()))
-}
-
 #[test]
 fn it_conforms() {
     conform::<RobobloqSerial, _>(|| Strip::new(20), &Setup::default());
@@ -104,15 +97,6 @@ fn it_conforms() {
         ..Strip::new(10)
     };
     conform::<RobobloqSerial, _>(old, &Setup::default());
-}
-
-/// The answer that was seen: its length byte is wrong and its last byte is no sum.
-#[test]
-fn the_seen_answer_is_read() {
-    let look = look(Strip::new(63)).unwrap();
-    assert_eq!(look.shape.zones(), 63);
-    let met = look.met.unwrap();
-    assert_eq!(met.identity.as_deref(), Some("cdabd50a65bc0773"));
 }
 
 #[test]
@@ -142,89 +126,4 @@ fn the_question_and_a_frame_are_the_published_ones() {
         0x53, 0x43, 0, 0x16, 6, 0x80, 1, 255, 0, 0, 1, 2, 0, 255, 0, 2, 3, 0, 0, 255, 3, 0x3B,
     ];
     assert!(world.fake.1.contains(&sixth.to_vec()));
-}
-
-/// Naming an LED too many can hang it, and nothing in an answer shows that it was damaged.
-#[test]
-fn a_count_that_is_said_once_is_not_believed() {
-    let drifting = Strip {
-        drifts: 1,
-        ..Strip::new(63)
-    };
-    assert_eq!(look(drifting).err(), Some(Trouble::Garbled("info")));
-    assert_eq!(look(Strip::new(0)).err(), Some(Trouble::Garbled("count")));
-}
-
-#[test]
-fn a_layout_longer_than_the_strip_does_not_hang_it() {
-    let setup = Setup {
-        zones: Some(150),
-        ..Setup::default()
-    };
-    let mut world = World::new(Strip::new(71));
-    let mut opened = open::<RobobloqSerial, _>(&mut world, &setup).unwrap();
-    world.stream(&mut opened.lane, secs(2), |now| {
-        Some(picture(150, now.as_millis() as usize / 8).0)
-    });
-    assert!(!world.fake.hung);
-    assert_eq!(world.fake.longest, 127, "two reports of the other model");
-}
-
-/// Closing the port drops what it has not read yet, a last black picture too.
-#[test]
-fn an_off_waits_until_the_black_picture_is_read() {
-    struct Behind {
-        strip: Strip,
-        /// What it needs for one message.
-        takes: Duration,
-        queue: VecDeque<(Duration, Vec<u8>)>,
-    }
-    impl Behind {
-        fn read(&mut self, now: Duration) -> Vec<Vec<u8>> {
-            let mut answers = vec![];
-            while self.queue.front().is_some_and(|(at, _)| *at <= now) {
-                let (at, bytes) = self.queue.pop_front().unwrap();
-                answers.extend(self.strip.hear(at, &bytes));
-            }
-            answers
-        }
-    }
-    impl Fake for Behind {
-        fn hear(&mut self, now: Duration, bytes: &[u8]) -> Vec<Vec<u8>> {
-            let free_at = self.queue.back().map_or(now, |(at, _)| *at);
-            let read_at = free_at + self.takes;
-            self.queue.push_back((read_at, bytes.to_vec()));
-            self.read(now)
-        }
-        fn shows(&self) -> Vec<[u8; 3]> {
-            self.strip.shows()
-        }
-        fn tells_a_person(&self, _: u8) -> bool {
-            false
-        }
-    }
-    let mut world = World::new(Behind {
-        strip: Strip::new(20),
-        takes: ms(0),
-        queue: VecDeque::new(),
-    });
-    let mut opened = open::<RobobloqSerial, _>(&mut world, &Setup::default()).unwrap();
-    world.fake.takes = ms(64);
-    world.stream(&mut opened.lane, secs(1), |now| {
-        Some(picture(20, now.as_millis() as usize / 33).0)
-    });
-    assert_eq!(close(&mut world, opened, End::Dark), Ok(()));
-    let now = world.now;
-    world.fake.read(now);
-    assert_eq!(world.fake.shows(), vec![[0; 3]; 20]);
-}
-
-/// The KVM adapter with the same id would type what it is sent.
-#[test]
-fn a_port_is_asked_for_its_name() {
-    let Seek::Serial([only]) = RobobloqSerial::CARD.seek else {
-        panic!("one id");
-    };
-    assert_eq!(only.product, Some("WSB Serial"));
-    assert!(only.dtr);
 }

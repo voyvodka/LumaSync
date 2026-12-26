@@ -7,7 +7,7 @@ import { clamp } from "@/shared/lib/math";
 
 import { shownAngle } from "../../model/carryLanding";
 import { furnitureName } from "../../model/furnitureName";
-import { hueChannelDotText, hueChannelIdLabel, hueChannelName } from "../../model/hueChannelLabel";
+import { hueChannelDotText, hueChannelIdLabel } from "../../model/hueChannelLabel";
 import {
   hueToMetres,
   hueToPlanMetres,
@@ -30,11 +30,13 @@ import type { CardRender, Field, HeightStop } from "../dock/card";
 import { angleField, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
 import styles from "../dock/CardParts.module.css";
 import type { CardSource } from "../dock/DockCard";
-import { IconIdentify } from "../dock/dockIcons";
+import { IconIdentify, IconOnScreen } from "../dock/dockIcons";
 import { IconHang, IconTogether } from "../dock/menuIcons";
 import { Disc } from "../dock/DockParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
-import { LampGrid } from "./LampGrid";
+import { LAMP_GRID_PX, LampGrid } from "./LampGrid";
+import { ModelGrid, modelGridWidth } from "./ModelGrid";
+import { lampPicture, stylePicture } from "./pictures";
 import { blinkMain, blinkStatus } from "../view/hueBlink";
 
 const AUTO = "auto";
@@ -46,7 +48,7 @@ const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 /** A Hue light: its height and zone in the bar, and the one thing asked of it most, which one it is. */
 export function HueChannelCard({ channel, source, children }: { channel: HueChannelPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
-  const { config, zones, areaChannels, liveChannelIds, hueBridgeStatus, lampFamilies, actions, blinkOf } = source;
+  const { config, zones, areaChannels, liveChannelIds, hueBridgeStatus, lampFamilies, actions, blinkOf, onSetOnScreen } = source;
   const { channelIndex, channelId } = channel;
   const { widthMeters, depthMeters, heightMeters } = config.dimensions;
   const id = hueChannelObjectId(channelIndex);
@@ -159,12 +161,16 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     : {
         key: "facing",
         label: t("roomMap:inspector.hueFacingLabel"),
-        hint: t("roomMap:inspector.hueFacingNone"),
         kind: "node",
         span: 2,
         rank: 3,
         node: <span className={styles.plain}>{t("roomMap:inspector.hueFacingAll")}</span>,
       };
+
+  const stances = [
+    { value: "standing", name: t("roomMap:inspector.barStance.standing"), picture: lampPicture("playBar") },
+    { value: "lying", name: t("roomMap:inspector.barStance.lying"), picture: stylePicture("barLying") },
+  ] as const;
 
   return children({
     id,
@@ -173,7 +179,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         {hueChannelDotText(channelId)}
       </Disc>
     ),
-    name: hueChannelName(channel, t),
+    name: source.names.lamp(channel),
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
     status:
       blinkStatus(blink, t) ??
@@ -192,6 +198,10 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
               title: hueChannelIdLabel(channelId) ?? undefined,
             }),
     main: lock.main ?? blinkMain(blink, t, <IconIdentify />),
+    lead:
+      onSetOnScreen && channelId != null && !ghost
+        ? { key: "onScreen", word: t("hue:look.set"), label: t("hue:look.setWhere"), icon: <IconOnScreen />, disabled: !online, onPress: () => onSetOnScreen(channelId) }
+        : undefined,
     stick: {
       key: "height",
       label: t("roomMap:inspector.heightLabel"),
@@ -249,6 +259,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
           ...FIXTURE_ORDER.map((value) => ({ value, label: t(FAMILY_KEY[value]) })),
         ],
         panel: (pick) => <LampGrid picked={fixture ?? null} said={bridgeFixture} onPick={(look) => pick(look ?? AUTO)} />,
+        panelWidth: LAMP_GRID_PX,
         onChange: (next) => {
           const picked = next === AUTO ? undefined : (next as LampFamily);
           const family = picked ?? bridgeFixture ?? "bulb";
@@ -257,6 +268,24 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
           actions.onUpdateHueChannel(channelIndex, { fixture: picked }, to === null || isHung(family, height, heightMeters) ? undefined : toZ(to));
         },
       },
+      ...(drawnAs === "playBar"
+        ? [
+            {
+              key: "stance",
+              label: t("roomMap:inspector.barStanceLabel"),
+              kind: "pick",
+              span: 2,
+              rank: 3,
+              value: channel.lying ? "lying" : "standing",
+              disabled: locked,
+              testId: "bar-stance",
+              options: stances.map(({ value, name }) => ({ value, label: name })),
+              panel: (pick) => <ModelGrid models={stances} picked={channel.lying ? "lying" : "standing"} onPick={(next) => pick(next ?? "standing")} />,
+              panelWidth: modelGridWidth(stances.length),
+              onChange: (next) => actions.onUpdateHueChannel(channelIndex, { lying: next === "lying" ? true : undefined }),
+            } satisfies Field,
+          ]
+        : []),
       facing,
       ...positionFields(
         t,
@@ -270,7 +299,9 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         { bounds: { x: widthMeters, y: depthMeters }, onScrubEnd: drag.release },
       ),
     ],
-    verbs: lies === null ? [] : [rotateVerb(t, actions.onRotate, locked)],
+    verbs: [
+      ...(lies === null ? [] : [rotateVerb(t, actions.onRotate, locked)]),
+    ],
     moreVerbs: [
       ...(isLampApart(lampSpots(channel, config), drawnAs)
         ? [{ key: "together", label: t("roomMap:inspector.hueTogether"), icon: <IconTogether />, disabled: locked, onPress: () => actions.onBringLampTogether(channelIndex, drawnAs) }]

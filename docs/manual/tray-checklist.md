@@ -90,17 +90,13 @@ Do these with the window closed unless the line says otherwise.
 - [ ] Brightness shows what the lights are at, and is grey while they are off. A step changes the lights and the slider in
       an open window, and is still there after a restart.
 - [ ] A scene called "Film & TV" shows its "&".
-- [ ] "Show LEDs on Screen" puts the LEDs and the bar on the screen, also with the window closed, and is ticked for as
-      long as they are there. Pressed again it takes them off, with a test picture playing too. With no light set up it is
-      grey. When it cannot open, the app says so.
-- [ ] Started with `--tray`, "Show LEDs on Screen" works before the window was ever opened.
 - [ ] Started with `--tray` and the only light not there, a strip unplugged or a bridge without power: a mode or scene
       chosen at once from the menu stays dark, and one notification says why when the wait is over, after half a minute
       for the strip and about three for the bridge. Started the same way with nothing chosen, no notification comes.
-- [ ] With a test picture playing, over a mode and over lights that are off: the icon says "Test
-      picture", no mode and no scene is ticked, and the on/off line says "Turn Lights Off". That line, a mode, a scene and a
-      brightness step each end the picture at once and do what they say; a step brings the mode back at that brightness.
-- [ ] "Close Stuck Windows" closes an open LED preview or LED Setup overlay.
+- [ ] With a lamp set on the screen, over a mode and over lights that are off: the icon says "Set on
+      screen", no mode and no scene is ticked, and the on/off line says "Turn Lights Off". That line, a mode, a scene and a
+      brightness step each end it at once and do what they say; a step brings the mode back at that brightness.
+- [ ] "Close Stuck Windows" closes what is set on the screen and an LED Setup overlay.
 - [ ] Windows and macOS: resting on the icon says the mode and the brightness, and "for the open app" while the light of
       an app runs.
 - [ ] Windows: after Settings → Display → Scale is changed the icon is sharp again. End "Windows Explorer" in the Task
@@ -131,8 +127,7 @@ Only a real taskbar can show these. Do them once with the icon in the taskbar an
 - [ ] Moved by its title bar it stays after a click elsewhere, and opens there the next time from the menu.
 - [ ] A light's line and the window button lead to the full window at its own place; the same button leads back to compact at
       its own place and not beside the icon.
-- [ ] "Show LEDs on Screen" on, then a left click and a click elsewhere: compact stays. Turned off from the menu or the
-      bar, compact closes with them.
+- [ ] With a lamp set on another screen, a left click and a click elsewhere: compact stays until that is done.
 - [ ] With the taskbar on a second display of another scale, a left click there opens it on that display, sharp and in its
       right size. Then back on the first one.
 - [ ] With "Automatically hide the taskbar" on it stands clear of the taskbar. With a taskbar at the top or a side (another

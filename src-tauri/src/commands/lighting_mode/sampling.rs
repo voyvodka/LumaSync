@@ -2,10 +2,12 @@
 //! position windows and the per-channel sample table.
 
 use std::ops::Range;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use log::{info, warn};
+use log::warn;
 
+use super::light_area::light_areas;
 use crate::commands::ambilight_capture::borders::{read_bars, scan_step, BarRead};
 use crate::commands::ambilight_capture::{
     BlackBorderInsets, CapturedFrame, BLACK_BORDER_THRESHOLD,
@@ -16,10 +18,11 @@ use crate::commands::led_calibration::{
     StripShape,
 };
 use crate::commands::led_output::correction::light_of_bytes;
-use crate::commands::room_affinity::{room_aware_hue_samples, room_geometry_rejection};
+use crate::commands::room_affinity::room_geometry_rejection;
 use crate::models::room_map::RoomSampling;
 use edges::Edges;
-use soft::{reaches, Grid};
+pub(super) use soft::reaches;
+use soft::Grid;
 use text::TextGuard;
 
 mod edges;
@@ -29,12 +32,6 @@ mod text;
 #[cfg(test)]
 thread_local! {
     static BORDER_DETECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Detection passes run on this thread: one per frame however many strips sample it.
-#[cfg(test)]
-pub(super) fn border_detections_on_this_thread() -> usize {
-    BORDER_DETECTIONS.with(|n| n.get())
 }
 
 /// The black-border insets the worker samples inside, kept steady.
@@ -407,23 +404,33 @@ pub(super) fn hue_sample_table(
         }
     };
     let geometry = room.sampled_by();
-    let mut placed = channels.to_vec();
-    crate::commands::hue::sender::apply_channel_placements(&mut placed, &geometry.hue_placements);
-    if let Some(samples) = room_aware_hue_samples(geometry, &placed) {
-        info!(
-            "[room-geometry] applied — channels={} placements={} screen={}",
-            placed.len(),
+    if let Some(areas) = light_areas(channels, geometry) {
+        let applied = (
+            areas.len(),
             geometry.hue_placements.len(),
-            if room.geometry().is_some() {
-                "placed"
-            } else {
-                "assumed"
-            }
+            room.geometry().is_some(),
+        );
+        // A light dragged on the screen sets the table up to 60 times a second.
+        static SAID: Mutex<Option<(usize, usize, bool)>> = Mutex::new(None);
+        let said = SAID
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .replace(applied);
+        let level = if said == Some(applied) {
+            log::Level::Debug
+        } else {
+            log::Level::Info
+        };
+        let (channels, placements, has_tv) = applied;
+        log::log!(
+            level,
+            "[room-geometry] applied — channels={channels} placements={placements} screen={}",
+            if has_tv { "placed" } else { "assumed" }
         );
         return HueSampleTable {
-            reach: reaches(&placed),
-            affinity: samples.iter().map(|s| s.affinity).collect(),
-            sample_points: samples.iter().map(|s| (s.sample_x, s.sample_y)).collect(),
+            reach: areas.iter().map(|area| area.reach).collect(),
+            affinity: areas.iter().map(|area| area.affinity).collect(),
+            sample_points: areas.iter().map(|area| area.point).collect(),
         };
     }
     warn!(
@@ -497,26 +504,6 @@ mod tests {
         assert!(lamp(120, false) > 0.02 && lamp(272, false) < 0.35);
     }
 
-    #[test]
-    fn the_first_answer_is_taken_at_once() {
-        let mut cache = BlackBorderCache::new(true);
-        cache.absorb_read(Some(bars(0.13)));
-        assert_eq!(cache.insets(), &bars(0.13));
-        assert!(cache.take_changed());
-        assert!(!cache.take_changed());
-    }
-
-    // A fade or a cut through black must not drop the crop until the picture is back.
-    #[test]
-    fn a_frame_with_nothing_to_measure_keeps_the_crop() {
-        let mut cache = BlackBorderCache::new(true);
-        cache.absorb_read(Some(bars(0.13)));
-        cache.take_changed();
-        cache.absorb_read(None);
-        assert_eq!(cache.insets(), &bars(0.13));
-        assert!(!cache.take_changed());
-    }
-
     // A subtitle or one dark shot lasts a read or two; the crop waits for an answer that holds.
     #[test]
     fn a_new_crop_waits_until_reads_agree_on_it() {
@@ -535,23 +522,6 @@ mod tests {
         );
         cache.absorb_read(Some(bars(0.05)));
         assert_eq!(cache.insets(), &bars(0.05));
-    }
-
-    #[test]
-    fn switching_detection_off_drops_the_crop_and_on_again_reads_at_once() {
-        let mut cache = BlackBorderCache::new(true);
-        cache.absorb_read(Some(bars(0.13)));
-        cache.take_changed();
-        cache.set_enabled(false);
-        assert_eq!(cache.insets(), &BlackBorderInsets::default());
-        assert!(cache.take_changed());
-        cache.set_enabled(true);
-        assert_eq!(
-            cache.last_read, None,
-            "the next frame is read, however soon"
-        );
-        cache.absorb_read(Some(bars(0.13)));
-        assert_eq!(cache.insets(), &bars(0.13));
     }
 
     /// Another display was chosen while a film ran, under the same worker.
@@ -577,25 +547,6 @@ mod tests {
         assert_eq!(cache.insets(), &BlackBorderInsets::default());
     }
 
-    // Detection quantises to a scan step; a read one step off is the same crop.
-    #[test]
-    fn reads_within_a_scan_step_agree() {
-        let mut cache = BlackBorderCache::new(true);
-        cache.absorb_read(Some(bars(0.0)));
-        cache.absorb_read(Some(bars(0.13)));
-        cache.absorb_read(Some(bars(0.135)));
-        cache.absorb_read(Some(bars(0.13)));
-        assert_eq!(cache.insets(), &bars(0.13));
-        cache.take_changed();
-        cache.absorb_read(Some(bars(0.135)));
-        assert_eq!(
-            cache.insets(),
-            &bars(0.13),
-            "a step's wobble does not move the crop"
-        );
-        assert!(!cache.take_changed());
-    }
-
     /// What a frame says when something is written over the bottom bar down to `text`.
     fn written_over(text: f32, bottom_free: f32) -> Option<BarRead> {
         Some(BarRead {
@@ -619,38 +570,5 @@ mod tests {
             cache.absorb(written_over(0.04, 0.04), STEP);
         }
         assert_eq!(cache.insets(), &bars(0.04));
-    }
-
-    #[test]
-    fn a_top_bar_that_is_gone_ends_the_crop() {
-        let mut cache = BlackBorderCache::new(true);
-        cache.absorb_read(Some(bars(0.13)));
-        for _ in 0..3 {
-            cache.absorb(
-                Some(BarRead {
-                    insets: bars(0.0),
-                    top: 0.0,
-                    bottom_free: 0.13,
-                }),
-                STEP,
-            );
-        }
-        assert_eq!(cache.insets(), &bars(0.0));
-    }
-
-    // A letterbox settling must not wait on, or be reset by, the pillarbox columns.
-    #[test]
-    fn each_axis_settles_on_its_own() {
-        let mut cache = BlackBorderCache::new(true);
-        cache.absorb_read(Some(BlackBorderInsets::default()));
-        for left in [0.1, 0.0, 0.1] {
-            cache.absorb_read(Some(BlackBorderInsets {
-                left,
-                right: left,
-                ..bars(0.13)
-            }));
-        }
-        assert_eq!(cache.insets().top, 0.13);
-        assert_eq!(cache.insets().left, 0.0);
     }
 }

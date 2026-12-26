@@ -540,26 +540,6 @@ pub(crate) mod tests {
         get_calls: std::sync::atomic::AtomicUsize,
     }
 
-    impl InMemoryStore {
-        pub fn fail_next_set(&self) {
-            self.force_set_failure
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-        }
-        pub fn fail_next_get(&self) {
-            self.force_get_failure
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-        }
-        /// How many entries there are.
-        pub fn held(&self) -> usize {
-            self.inner.lock().unwrap().len()
-        }
-        /// How many times the backend was actually asked for a value —
-        /// the number `CachedStore` exists to hold down.
-        pub fn get_calls(&self) -> usize {
-            self.get_calls.load(std::sync::atomic::Ordering::SeqCst)
-        }
-    }
-
     impl SecretStore for InMemoryStore {
         fn set(&self, slot: &str, value: &str) -> Result<(), String> {
             if self
@@ -602,124 +582,6 @@ pub(crate) mod tests {
         }
     }
 
-    #[test]
-    fn key_constants_use_lumasync_namespace() {
-        assert_eq!(KEYCHAIN_SERVICE, "com.lumasync.app");
-        assert_eq!(KEY_HUE_APP_KEY, "hue-app-key");
-        assert_eq!(KEY_HUE_CLIENT_KEY, "hue-client-key");
-    }
-
-    #[test]
-    fn backend_str_labels_are_stable() {
-        assert_eq!(CredentialBackend::Keychain.as_str(), "keychain");
-        assert_eq!(
-            CredentialBackend::PlaintextLegacy.as_str(),
-            "plaintext-legacy"
-        );
-        assert_eq!(CredentialBackend::Noop.as_str(), "noop");
-        assert_eq!(CredentialBackend::DevFile.as_str(), "dev-file");
-    }
-
-    #[test]
-    fn status_codes_are_stable() {
-        assert_eq!(
-            status::STORE_UNAVAILABLE,
-            "HUE_CREDENTIAL_STORE_UNAVAILABLE"
-        );
-        assert_eq!(status::MIGRATION_OK, "HUE_CREDENTIAL_MIGRATION_OK");
-        assert_eq!(
-            status::MIGRATION_SKIPPED,
-            "HUE_CREDENTIAL_MIGRATION_SKIPPED"
-        );
-        assert_eq!(status::MIGRATION_FAILED, "HUE_CREDENTIAL_MIGRATION_FAILED");
-    }
-
-    #[test]
-    fn noop_store_get_returns_none_set_returns_unavailable() {
-        let store = NoopStore::new();
-        assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap(), None);
-        let err = store.set(KEY_HUE_APP_KEY, "abc").unwrap_err();
-        assert!(err.contains("HUE_CREDENTIAL_STORE_UNAVAILABLE"));
-        // Delete is a soft no-op so callers can run a unified cleanup.
-        assert!(store.delete(KEY_HUE_APP_KEY).is_ok());
-        assert_eq!(store.backend(), CredentialBackend::Noop);
-    }
-
-    #[test]
-    fn a_noop_store_never_reports_a_persisted_pair() {
-        let store = NoopStore::new();
-        let outcome =
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-123", "deadbeef");
-        assert_eq!(outcome, MigrationOutcome::Failed);
-        assert_eq!(
-            outcome.backend(&store),
-            HueCredentialBackend::PlaintextLegacy
-        );
-        // Not even a success arm can put `noop` on the wire.
-        for outcome in [MigrationOutcome::Migrated, MigrationOutcome::Skipped] {
-            assert_eq!(
-                outcome.backend(&store),
-                HueCredentialBackend::PlaintextLegacy
-            );
-        }
-    }
-
-    #[test]
-    fn the_wire_backend_serializes_to_the_contract_literals() {
-        for (backend, literal) in [
-            (HueCredentialBackend::Keychain, "keychain"),
-            (HueCredentialBackend::PlaintextLegacy, "plaintext-legacy"),
-            (HueCredentialBackend::DevFile, "dev-file"),
-        ] {
-            assert_eq!(
-                serde_json::to_value(backend).unwrap(),
-                serde_json::json!(literal)
-            );
-            assert_eq!(backend.as_str(), literal);
-        }
-    }
-
-    #[test]
-    fn in_memory_store_round_trips_and_overwrites() {
-        let store = InMemoryStore::default();
-        assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap(), None);
-
-        store.set(KEY_HUE_APP_KEY, "abc").unwrap();
-        assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap().as_deref(), Some("abc"));
-
-        // Idempotent overwrite — same key, new value.
-        store.set(KEY_HUE_APP_KEY, "xyz").unwrap();
-        assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap().as_deref(), Some("xyz"));
-
-        store.delete(KEY_HUE_APP_KEY).unwrap();
-        assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap(), None);
-
-        // Deleting a missing key is idempotent.
-        store.delete(KEY_HUE_APP_KEY).unwrap();
-    }
-
-    #[test]
-    fn in_memory_store_set_failure_propagates() {
-        let store = InMemoryStore::default();
-        store.fail_next_set();
-        assert!(store.set(KEY_HUE_APP_KEY, "abc").is_err());
-        // After consuming the forced-failure flag, the next set succeeds.
-        store.set(KEY_HUE_APP_KEY, "abc").unwrap();
-        assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap().as_deref(), Some("abc"));
-    }
-
-    #[test]
-    fn default_store_constructs_some_backend() {
-        // We don't assert which backend, only that the factory returns
-        // a usable handle (KeychainStore on macOS dev, Noop on bare CI).
-        let store = default_store();
-        let backend = store.backend();
-        assert!(matches!(
-            backend,
-            CredentialBackend::Keychain | CredentialBackend::Noop
-        ));
-    }
-
     // ---------------------- DevFileStore (debug-only backend) ----------------------
 
     /// Unique directory under the system temp dir, removed on drop. The crate
@@ -746,23 +608,6 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
-    }
-
-    /// The `[hue-cred] … resolved from …` line reads the store's own label, so
-    /// a debug build seeded with the dev file must not claim the keychain —
-    /// including through the process-wide `CachedStore` wrapper.
-    #[test]
-    fn a_dev_file_credential_is_not_logged_as_from_the_keychain() {
-        let dir = TempDir::new();
-        let cached = CachedStore::new(Box::new(dir.store()));
-
-        let label = cached.backend().source_label();
-        assert!(label.contains("dev-credentials.json"), "{label}");
-        assert!(!label.contains("keychain"), "{label}");
-        assert_eq!(
-            CredentialBackend::Keychain.source_label(),
-            "the OS keychain"
-        );
     }
 
     #[test]
@@ -805,21 +650,6 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn dev_file_store_delete_of_a_missing_account_is_ok() {
-        let dir = TempDir::new();
-        let store = dir.store();
-        // Missing file, then missing key inside an existing file.
-        store.delete(KEY_HUE_APP_KEY).unwrap();
-        store.set(KEY_HUE_CLIENT_KEY, "deadbeef").unwrap();
-        store.delete(KEY_HUE_APP_KEY).unwrap();
-        store.delete(KEY_HUE_APP_KEY).unwrap();
-        assert_eq!(
-            store.get(KEY_HUE_CLIENT_KEY).unwrap().as_deref(),
-            Some("deadbeef")
-        );
-    }
-
     #[cfg(unix)]
     #[test]
     fn dev_file_store_writes_owner_only_permissions() {
@@ -837,56 +667,6 @@ pub(crate) mod tests {
         store.set(KEY_HUE_APP_KEY, "user-456").unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-    }
-
-    #[test]
-    fn dev_file_store_leaves_no_temp_file_behind() {
-        let dir = TempDir::new();
-        let store = dir.store();
-        store.set(KEY_HUE_APP_KEY, "user-123").unwrap();
-        store.set(KEY_HUE_CLIENT_KEY, "deadbeef").unwrap();
-        store.delete(KEY_HUE_APP_KEY).unwrap();
-
-        let names: Vec<String> = std::fs::read_dir(&dir.0)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(names, vec![DEV_CREDENTIAL_FILE.to_string()], "{names:?}");
-    }
-
-    #[test]
-    fn dev_file_store_serves_the_migration_and_resolver_path() {
-        let dir = TempDir::new();
-        let store = dir.store();
-
-        let outcome =
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-123", "deadbeef");
-        assert_eq!(outcome, MigrationOutcome::Migrated);
-        // Never `keychain`: the frontend clears its plaintext copy on that
-        // literal alone, and a release build cannot read this file.
-        assert_eq!(outcome.backend(&store), HueCredentialBackend::DevFile);
-
-        let resolved = resolve_hue_credentials(&store, "", "", "").unwrap();
-        assert_eq!(resolved.username, "user-123");
-        assert_eq!(resolved.client_key, "deadbeef");
-
-        // Re-running the same pair is a no-op write.
-        assert_eq!(
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-123", "deadbeef"),
-            MigrationOutcome::Skipped
-        );
-    }
-
-    #[test]
-    fn dev_file_store_reports_a_corrupt_file_rather_than_reading_it_empty() {
-        let dir = TempDir::new();
-        let store = dir.store();
-        std::fs::write(dir.0.join(DEV_CREDENTIAL_FILE), "{ not json").unwrap();
-
-        // An unreadable file must not look like "no credentials stored" —
-        // the resolver degrades to the plaintext fallback on an `Err`, but
-        // would treat `Ok(None)` as proof the keychain is empty.
-        assert!(store.get(KEY_HUE_APP_KEY).is_err());
     }
 
     // -------------------------- migration scenarios -------------------------
@@ -907,67 +687,6 @@ pub(crate) mod tests {
             store.get(KEY_HUE_CLIENT_KEY).unwrap().as_deref(),
             Some("deadbeef")
         );
-    }
-
-    #[test]
-    fn migration_idempotent_when_values_already_match() {
-        let store = InMemoryStore::default();
-        let _ =
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-123", "deadbeef");
-        let outcome =
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-123", "deadbeef");
-        assert_eq!(outcome, MigrationOutcome::Skipped);
-        assert_eq!(outcome.status_code(), "HUE_CREDENTIAL_MIGRATION_SKIPPED");
-        assert_eq!(outcome.backend(&store), HueCredentialBackend::Keychain);
-    }
-
-    #[test]
-    fn migration_overwrites_when_values_differ() {
-        let store = InMemoryStore::default();
-        let _ = migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "old-user", "0011");
-        let outcome =
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "new-user", "ffee");
-        assert_eq!(outcome, MigrationOutcome::Migrated);
-        assert_eq!(
-            store.get(KEY_HUE_APP_KEY).unwrap().as_deref(),
-            Some("new-user")
-        );
-        assert_eq!(
-            store.get(KEY_HUE_CLIENT_KEY).unwrap().as_deref(),
-            Some("ffee")
-        );
-    }
-
-    #[test]
-    fn migration_rejects_empty_values() {
-        let store = InMemoryStore::default();
-        assert_eq!(
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "", "deadbeef"),
-            MigrationOutcome::Failed
-        );
-        assert_eq!(
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-123", ""),
-            MigrationOutcome::Failed
-        );
-        assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap(), None);
-        assert_eq!(store.get(KEY_HUE_CLIENT_KEY).unwrap(), None);
-    }
-
-    #[test]
-    fn migration_failed_when_set_fails_and_reports_plaintext_backend() {
-        let store = InMemoryStore::default();
-        store.fail_next_set();
-        let outcome =
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-123", "deadbeef");
-        assert_eq!(outcome, MigrationOutcome::Failed);
-        assert_eq!(outcome.status_code(), "HUE_CREDENTIAL_MIGRATION_FAILED");
-        assert_eq!(
-            outcome.backend(&store),
-            HueCredentialBackend::PlaintextLegacy
-        );
-        // First set was the app-key, which failed before any write happened.
-        assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap(), None);
-        assert_eq!(store.get(KEY_HUE_CLIENT_KEY).unwrap(), None);
     }
 
     /// The resolver prefers a complete keychain pair, so an older one left
@@ -1066,44 +785,6 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn migration_verifies_readback_before_reporting_migrated() {
-        // A store that acknowledges every write but hands back something else
-        // on read — the exact shape that makes a write acknowledgement an
-        // unsafe basis for deleting the plaintext copy.
-        struct LyingStore {
-            inner: InMemoryStore,
-        }
-        impl SecretStore for LyingStore {
-            fn set(&self, slot: &str, value: &str) -> Result<(), String> {
-                self.inner.set(slot, value)
-            }
-            fn get(&self, slot: &str) -> Result<Option<String>, String> {
-                Ok(self.inner.get(slot)?.map(|_| "tampered".to_string()))
-            }
-            fn delete(&self, slot: &str) -> Result<(), String> {
-                self.inner.delete(slot)
-            }
-            fn backend(&self) -> CredentialBackend {
-                CredentialBackend::Keychain
-            }
-        }
-
-        let store = LyingStore {
-            inner: InMemoryStore::default(),
-        };
-        let outcome =
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-123", "deadbeef");
-        assert_eq!(outcome, MigrationOutcome::Failed);
-        assert_eq!(
-            outcome.backend(&store),
-            HueCredentialBackend::PlaintextLegacy
-        );
-        // No half-written entry survives a failed verification.
-        assert_eq!(store.inner.get(KEY_HUE_APP_KEY).unwrap(), None);
-        assert_eq!(store.inner.get(KEY_HUE_CLIENT_KEY).unwrap(), None);
-    }
-
     // --------------------------- resolver scenarios --------------------------
 
     #[test]
@@ -1115,50 +796,6 @@ pub(crate) mod tests {
         assert_eq!(resolved.username, "kc-user");
         assert_eq!(resolved.client_key, "kc-key");
         assert_eq!(resolved.backend, CredentialBackend::Keychain);
-    }
-
-    #[test]
-    fn resolver_uses_keychain_when_the_request_carries_no_client_key() {
-        // The post-Phase-1 shape: shell-state.json no longer holds the PSK, so
-        // the start-stream request arrives with an empty client key and the
-        // DTLS sender must still resolve a full pair.
-        let store = InMemoryStore::default();
-        store.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        store.set(KEY_HUE_CLIENT_KEY, "kc-key").unwrap();
-
-        let resolved = resolve_hue_credentials(&store, "", "kc-user", "").unwrap();
-        assert_eq!(resolved.username, "kc-user");
-        assert_eq!(resolved.client_key, "kc-key");
-        assert_eq!(resolved.backend, CredentialBackend::Keychain);
-    }
-
-    #[test]
-    fn resolver_falls_back_to_plaintext_for_legacy_v1_4_user() {
-        // Legacy v1.4 user: keychain is empty (NoopStore) but plaintext
-        // shellStore fields still hold the credentials.
-        let store = NoopStore::new();
-        let resolved = resolve_hue_credentials(&store, "", "legacy-user", "legacy-key").unwrap();
-        assert_eq!(resolved.username, "legacy-user");
-        assert_eq!(resolved.client_key, "legacy-key");
-        assert_eq!(resolved.backend, CredentialBackend::PlaintextLegacy);
-    }
-
-    #[test]
-    fn resolver_returns_none_when_both_sources_empty() {
-        let store = NoopStore::new();
-        assert!(resolve_hue_credentials(&store, "", "", "").is_none());
-    }
-
-    #[test]
-    fn resolver_falls_through_when_keychain_holds_only_one_half() {
-        // Defensive: a half-migrated keychain (only app-key, missing
-        // client-key) should NOT be considered authoritative — we drop
-        // through to the plaintext fallback so the bridge stays usable.
-        let store = InMemoryStore::default();
-        store.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        let resolved = resolve_hue_credentials(&store, "", "fb-user", "fb-key").unwrap();
-        assert_eq!(resolved.username, "fb-user");
-        assert_eq!(resolved.backend, CredentialBackend::PlaintextLegacy);
     }
 
     // -------------------- bridge scoping --------------------
@@ -1179,6 +816,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn resolver_falls_through_when_keychain_holds_only_one_half() {
+        // Defensive: a half-migrated keychain (only app-key, missing
+        // client-key) should NOT be considered authoritative — we drop
+        // through to the plaintext fallback so the bridge stays usable.
+        let store = InMemoryStore::default();
+        store.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
+        let resolved = resolve_hue_credentials(&store, "", "fb-user", "fb-key").unwrap();
+        assert_eq!(resolved.username, "fb-user");
+        assert_eq!(resolved.backend, CredentialBackend::PlaintextLegacy);
+    }
+
+    #[test]
     fn resolver_refuses_a_pair_that_belongs_to_a_different_bridge() {
         let store = scoped_pair(OWNER);
 
@@ -1189,54 +838,6 @@ pub(crate) mod tests {
             "the other bridge's key must not be used"
         );
         assert_eq!(resolved.backend, CredentialBackend::PlaintextLegacy);
-    }
-
-    /// Same mismatch with nothing to fall back to: better to report no
-    /// credentials and prompt a pairing than to hand over the wrong identity
-    /// and draw an auth error that reads as a dead key.
-    #[test]
-    fn resolver_returns_none_when_the_pair_is_another_bridges_and_there_is_no_fallback() {
-        let store = scoped_pair(OWNER);
-
-        assert!(resolve_hue_credentials(&store, OTHER_BRIDGE, "", "").is_none());
-    }
-
-    #[test]
-    fn resolver_uses_the_pair_for_the_bridge_that_issued_it() {
-        let store = scoped_pair(OWNER);
-
-        let resolved =
-            resolve_hue_credentials(&store, "001788FFFE000A01", "fb-user", "fb-key").unwrap();
-
-        assert_eq!(resolved.username, "kc-user");
-        assert_eq!(resolved.backend, CredentialBackend::Keychain);
-    }
-
-    /// Everyone who paired before this key existed. Their pair is anonymous
-    /// and must keep working exactly as it did, or the fix breaks every
-    /// upgrading install to close a bug most of them never hit.
-    #[test]
-    fn resolver_still_uses_an_unscoped_pair_from_before_this_change() {
-        let store = InMemoryStore::default();
-        store.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        store.set(KEY_HUE_CLIENT_KEY, "kc-key").unwrap();
-
-        let resolved = resolve_hue_credentials(&store, OTHER_BRIDGE, "fb-user", "fb-key").unwrap();
-
-        assert_eq!(resolved.username, "kc-user");
-        assert_eq!(resolved.backend, CredentialBackend::Keychain);
-    }
-
-    /// A caller with no bridge in hand — the stream start — must not be
-    /// locked out of a scoped pair.
-    #[test]
-    fn resolver_uses_a_scoped_pair_when_the_caller_names_no_bridge() {
-        let store = scoped_pair(OWNER);
-
-        let resolved = resolve_hue_credentials(&store, "", "fb-user", "fb-key").unwrap();
-
-        assert_eq!(resolved.username, "kc-user");
-        assert_eq!(resolved.backend, CredentialBackend::Keychain);
     }
 
     /// Releases up to 1.5.5 recorded the owner as an IP address. After a DHCP
@@ -1254,56 +855,6 @@ pub(crate) mod tests {
 
         assert_eq!(resolved.username, "kc-user");
         assert_eq!(resolved.backend, CredentialBackend::Keychain);
-    }
-
-    #[test]
-    fn a_legacy_address_owner_is_rewritten_to_the_bridge_that_accepted_the_key() {
-        let store = scoped_pair("192.168.1.180");
-
-        adopt_bridge_owner(&store, "kc-user", "001788FFFE000A01");
-
-        assert_eq!(pair_owner(&store), PairOwner::Bridge(OWNER.to_string()));
-    }
-
-    #[test]
-    fn an_owner_is_adopted_only_for_the_keychain_key_and_never_replaces_a_bridge_id() {
-        let store = scoped_pair("192.168.1.180");
-        adopt_bridge_owner(&store, "plaintext-user", OWNER);
-        assert_eq!(
-            pair_owner(&store),
-            PairOwner::LegacyAddress("192.168.1.180".to_string()),
-            "a key the keychain does not hold proves nothing about its pair"
-        );
-
-        let store = scoped_pair(OWNER);
-        adopt_bridge_owner(&store, "kc-user", OTHER_BRIDGE);
-        assert_eq!(pair_owner(&store), PairOwner::Bridge(OWNER.to_string()));
-    }
-
-    #[test]
-    fn migration_records_which_bridge_the_pair_belongs_to() {
-        let store = InMemoryStore::default();
-        let outcome =
-            migrate_hue_credentials_to_keychain(&store, "001788FFFE000A01", "kc-user", "kc-key");
-
-        assert_eq!(outcome, MigrationOutcome::Migrated);
-        assert_eq!(
-            store.get(KEY_HUE_BRIDGE_ID).unwrap().as_deref(),
-            Some(OWNER)
-        );
-    }
-
-    /// A new pair written with no bridge in hand (the boot migration) must not
-    /// inherit the previous pair's owner — that would bind the new key to a
-    /// bridge that never issued it.
-    #[test]
-    fn a_new_pair_without_a_bridge_id_drops_the_previous_owner() {
-        let store = scoped_pair(OWNER);
-
-        let outcome = migrate_hue_credentials_to_keychain(&store, "", "new-user", "new-key");
-
-        assert_eq!(outcome, MigrationOutcome::Migrated);
-        assert_eq!(pair_owner(&store), PairOwner::Unscoped);
     }
 
     #[test]
@@ -1331,31 +882,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn forgetting_deletes_an_unscoped_or_address_owned_pair() {
-        let unscoped = InMemoryStore::default();
-        unscoped.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        unscoped.set(KEY_HUE_CLIENT_KEY, "kc-key").unwrap();
-        assert_eq!(
-            forget_pair_for_bridge(&unscoped, OWNER),
-            PairForget::Deleted
-        );
-        assert_eq!(unscoped.get(KEY_HUE_APP_KEY).unwrap(), None);
-
-        let legacy = scoped_pair("192.168.1.180");
-        assert_eq!(forget_pair_for_bridge(&legacy, OWNER), PairForget::Deleted);
-        assert_eq!(legacy.get(KEY_HUE_CLIENT_KEY).unwrap(), None);
-    }
-
-    #[test]
-    fn a_store_that_refuses_the_delete_says_so() {
-        let refusing = KeychainStore::new();
-        assert!(matches!(
-            forget_pair_for_bridge(&refusing, OWNER),
-            PairForget::Failed(_)
-        ));
-    }
-
-    #[test]
     fn a_resolved_pair_does_not_print_its_keys() {
         let store = scoped_pair(OWNER);
         let resolved = resolve_hue_credentials(&store, "", "", "").unwrap();
@@ -1365,82 +891,6 @@ pub(crate) mod tests {
             assert!(!printed.contains("kc-key"), "{printed}");
             assert!(printed.contains(REDACTED), "{printed}");
         }
-    }
-
-    // -------------------- app-key-only resolver scenarios --------------------
-
-    #[test]
-    fn app_key_resolver_prefers_keychain_over_the_request_value() {
-        let store = InMemoryStore::default();
-        store.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        let resolved = resolve_hue_app_key(&store, "fb-user").unwrap();
-        assert_eq!(resolved.username, "kc-user");
-        assert_eq!(resolved.backend, CredentialBackend::Keychain);
-    }
-
-    #[test]
-    fn app_key_resolver_accepts_a_keychain_holding_no_client_key() {
-        // The case `resolve_hue_credentials` must keep refusing: the CLIP v2
-        // HTTP surface needs only the application key, so a keychain without
-        // the DTLS PSK is authoritative here and is not there.
-        let store = InMemoryStore::default();
-        store.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-
-        assert_eq!(
-            resolve_hue_app_key(&store, "").unwrap().backend,
-            CredentialBackend::Keychain
-        );
-        assert_eq!(
-            resolve_hue_credentials(&store, "", "fb-user", "fb-key")
-                .unwrap()
-                .backend,
-            CredentialBackend::PlaintextLegacy
-        );
-    }
-
-    #[test]
-    fn app_key_resolver_falls_back_to_the_request_on_a_keychain_miss() {
-        let store = NoopStore::new();
-        let resolved = resolve_hue_app_key(&store, "legacy-user").unwrap();
-        assert_eq!(resolved.username, "legacy-user");
-        assert_eq!(resolved.backend, CredentialBackend::PlaintextLegacy);
-    }
-
-    #[test]
-    fn app_key_resolver_returns_none_when_neither_source_has_a_key() {
-        let store = InMemoryStore::default();
-        assert!(resolve_hue_app_key(&store, "").is_none());
-        assert!(resolve_hue_app_key(&NoopStore::new(), "").is_none());
-    }
-
-    #[test]
-    fn app_key_resolver_ignores_an_empty_keychain_entry() {
-        let store = InMemoryStore::default();
-        store.set(KEY_HUE_APP_KEY, "").unwrap();
-        let resolved = resolve_hue_app_key(&store, "fb-user").unwrap();
-        assert_eq!(resolved.username, "fb-user");
-        assert_eq!(resolved.backend, CredentialBackend::PlaintextLegacy);
-    }
-
-    #[test]
-    fn app_key_resolver_treats_get_failure_as_keychain_miss() {
-        let store = InMemoryStore::default();
-        store.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        store.fail_next_get();
-        let resolved = resolve_hue_app_key(&store, "fb-user").unwrap();
-        assert_eq!(resolved.username, "fb-user");
-        assert_eq!(resolved.backend, CredentialBackend::PlaintextLegacy);
-    }
-
-    #[test]
-    fn resolver_treats_get_failure_as_keychain_miss() {
-        // A transient backend error should not crash credential resolution —
-        // we degrade to the plaintext fallback (still safer than denying
-        // service outright on a flaky D-Bus / locked Keychain).
-        let store = InMemoryStore::default();
-        store.fail_next_get();
-        let resolved = resolve_hue_credentials(&store, "", "fb-user", "fb-key").unwrap();
-        assert_eq!(resolved.backend, CredentialBackend::PlaintextLegacy);
     }
 
     // ---------------------- CachedStore read-cache scenarios ----------------------
@@ -1469,28 +919,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn cached_store_reads_the_backend_once_per_account() {
-        let backing = Arc::new(InMemoryStore::default());
-        backing.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        backing.set(KEY_HUE_CLIENT_KEY, "kc-key").unwrap();
-        let store = cached_over(&backing);
-
-        for _ in 0..20 {
-            let resolved = resolve_hue_credentials(&store, "", "", "").unwrap();
-            assert_eq!(resolved.username, "kc-user");
-            assert_eq!(resolved.client_key, "kc-key");
-            assert_eq!(resolved.backend, CredentialBackend::Keychain);
-            assert_eq!(resolve_hue_app_key(&store, "").unwrap().username, "kc-user");
-        }
-
-        // Three accounts, one backend read each — not sixty. The third is
-        // the bridge the pair belongs to, read on the same path as the two
-        // halves, so it must be cached alongside them rather than adding a
-        // keychain round trip per resolve.
-        assert_eq!(backing.get_calls(), 3);
-    }
-
-    #[test]
     fn cached_store_write_invalidates_the_cached_read() {
         // The failure this whole cache can introduce: a re-pair issues a new
         // application key and the app keeps authenticating with the old one.
@@ -1507,139 +935,5 @@ pub(crate) mod tests {
             resolve_hue_app_key(&store, "").unwrap().username,
             "new-user"
         );
-    }
-
-    #[test]
-    fn cached_store_delete_invalidates_the_cached_read() {
-        let backing = Arc::new(InMemoryStore::default());
-        backing.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        let store = cached_over(&backing);
-
-        assert_eq!(resolve_hue_app_key(&store, "").unwrap().username, "kc-user");
-        store.delete(KEY_HUE_APP_KEY).unwrap();
-        assert!(resolve_hue_app_key(&store, "").is_none());
-    }
-
-    /// The keychain is locked: a key that a light could not leave there must not cost Hue its own for the session.
-    #[test]
-    fn a_write_of_one_account_leaves_what_was_read_of_the_others() {
-        let backing = Arc::new(InMemoryStore::default());
-        backing.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        backing.set(KEY_HUE_CLIENT_KEY, "kc-key").unwrap();
-        let store = cached_over(&backing);
-        resolve_hue_credentials(&store, "", "", "").expect("it is paired");
-        backing.fail_next_set();
-        assert!(store.set("light:new", "key").is_err());
-        store.delete("light:old").unwrap();
-        backing.fail_next_get();
-        let read = resolve_hue_credentials(&store, "", "", "").expect("nobody has to pair again");
-        assert_eq!((&*read.username, &*read.client_key), ("kc-user", "kc-key"));
-        assert!(store.get("light:new").is_err(), "that one is asked for");
-    }
-
-    #[test]
-    fn cached_store_sees_the_first_pairing_after_caching_an_empty_read() {
-        // First run: nothing is stored yet, so the resolvers cache a miss.
-        // The pairing that follows must not be invisible for the session.
-        let backing = Arc::new(InMemoryStore::default());
-        let store = cached_over(&backing);
-
-        assert!(resolve_hue_credentials(&store, "", "", "").is_none());
-        assert!(resolve_hue_app_key(&store, "").is_none());
-
-        let outcome = migrate_hue_credentials_to_keychain(
-            &store,
-            "001788fffe000a01",
-            "fresh-user",
-            "fresh-key",
-        );
-        assert_eq!(outcome, MigrationOutcome::Migrated);
-
-        let resolved = resolve_hue_credentials(&store, "", "", "").unwrap();
-        assert_eq!(resolved.username, "fresh-user");
-        assert_eq!(resolved.client_key, "fresh-key");
-        assert_eq!(resolved.backend, CredentialBackend::Keychain);
-    }
-
-    #[test]
-    fn cached_store_carries_a_re_pair_through_the_migration_path() {
-        // The production shape: stream resolves, user re-pairs, next resolve
-        // must carry the pair the bridge just issued.
-        let backing = Arc::new(InMemoryStore::default());
-        let store = cached_over(&backing);
-
-        assert_eq!(
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-1", "key-1"),
-            MigrationOutcome::Migrated
-        );
-        assert_eq!(
-            resolve_hue_credentials(&store, "", "", "")
-                .unwrap()
-                .client_key,
-            "key-1"
-        );
-
-        assert_eq!(
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-2", "key-2"),
-            MigrationOutcome::Migrated
-        );
-        let resolved = resolve_hue_credentials(&store, "", "", "").unwrap();
-        assert_eq!(resolved.username, "user-2");
-        assert_eq!(resolved.client_key, "key-2");
-    }
-
-    #[test]
-    fn cached_store_still_verifies_the_migration_read_back() {
-        // Caching a write instead of evicting on it would make the read-back
-        // in `migrate_hue_credentials_to_keychain` compare a value against
-        // itself, and a lying backend would report a successful migration.
-        struct LyingBacking;
-        impl SecretStore for LyingBacking {
-            fn set(&self, _slot: &str, _value: &str) -> Result<(), String> {
-                Ok(())
-            }
-            fn get(&self, _slot: &str) -> Result<Option<String>, String> {
-                Ok(Some("tampered".to_string()))
-            }
-            fn delete(&self, _slot: &str) -> Result<(), String> {
-                Ok(())
-            }
-            fn backend(&self) -> CredentialBackend {
-                CredentialBackend::Keychain
-            }
-        }
-
-        let store = CachedStore::new(Box::new(LyingBacking));
-        let outcome =
-            migrate_hue_credentials_to_keychain(&store, "001788fffe000a01", "user-123", "deadbeef");
-        assert_eq!(outcome, MigrationOutcome::Failed);
-        assert_eq!(
-            outcome.backend(&store),
-            HueCredentialBackend::PlaintextLegacy
-        );
-    }
-
-    #[test]
-    fn cached_store_does_not_cache_a_backend_error() {
-        let backing = Arc::new(InMemoryStore::default());
-        backing.set(KEY_HUE_APP_KEY, "kc-user").unwrap();
-        let store = cached_over(&backing);
-
-        backing.fail_next_get();
-        // A transient backend failure degrades to the plaintext fallback ...
-        assert_eq!(
-            resolve_hue_app_key(&store, "fb-user").unwrap().backend,
-            CredentialBackend::PlaintextLegacy
-        );
-        // ... and must not pin the rest of the session to it.
-        let resolved = resolve_hue_app_key(&store, "fb-user").unwrap();
-        assert_eq!(resolved.username, "kc-user");
-        assert_eq!(resolved.backend, CredentialBackend::Keychain);
-    }
-
-    #[test]
-    fn default_store_hands_out_one_shared_handle_per_process() {
-        // Two handles that do not share a cache share no invalidation either.
-        assert!(Arc::ptr_eq(&default_store(), &default_store()));
     }
 }

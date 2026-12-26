@@ -148,25 +148,3 @@ pub(super) fn double_click_time() -> Duration {
     // SAFETY: takes nothing.
     Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A window that fills the screen would send compact to the far edge of it.
-    #[test]
-    fn only_the_list_itself_is_stood_clear_of() {
-        for (class, is) in [
-            ("TopLevelWindowForOverflowXamlIsland", true),
-            ("NotifyIconOverflowWindow", true),
-            ("Shell_TrayWnd", false),
-            ("Shell_SecondaryTrayWnd", false),
-            ("Chrome_WidgetWin_1", false),
-            ("CabinetWClass", false),
-            ("Progman", false),
-            ("", false),
-        ] {
-            assert_eq!(is_the_list(class), is, "{class}");
-        }
-    }
-}

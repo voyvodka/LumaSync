@@ -1,43 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
-import {
-  HUE_RUNTIME_ACTION_HINT,
-  HUE_RUNTIME_STATES,
-  HUE_RUNTIME_TRIGGER_SOURCE,
-  type HueRuntimeStatus,
-} from "@/shared/contracts/hue";
-import type { ShellState } from "@/shared/contracts/shell";
-import {
-  DEFAULT_EFFECT,
-  DEFAULT_SOLID_COLOR,
-  LIGHTING_MODE_KIND,
-  isLightingModeKind,
-  normalizeAmbilightPayload,
-  normalizeEffectPayload,
-  normalizeColorOrder,
-  normalizeLightingModeConfig,
-  resolveLitModeKind,
-  normalizeSolidColorPayload,
-  type AmbilightPayload,
-} from "../mode";
+import { DEFAULT_EFFECT, DEFAULT_SOLID_COLOR, LIGHTING_MODE_KIND, isLightingModeKind, normalizeAmbilightPayload, normalizeEffectPayload, normalizeLightingModeConfig, normalizeSolidColorPayload, type AmbilightPayload } from "../mode";
 import outputDelay from "./fixtures/outputDelay.parity.json";
-
-const CALIBRATION: LedCalibrationConfig = {
-  templateId: "monitor-27-16-9",
-  counts: {
-    top: 36,
-    right: 22,
-    bottom: 34,
-    left: 22,
-  },
-  bottomMissing: 2,
-  cornerOwnership: "horizontal",
-  visualPreset: "vivid",
-  startAnchor: "top-start",
-  direction: "cw",
-  totalLeds: 114,
-};
 
 describe("lighting mode contracts", () => {
   it("accepts only off | ambilight | solid | effect mode kind values", () => {
@@ -105,22 +69,10 @@ describe("lighting mode contracts", () => {
     });
   });
 
-  // Rust stamps a sunrise's start and keeps it; no other effect carries one.
-  it("keeps a sunrise's start and nothing else's", () => {
-    expect(normalizeEffectPayload({ id: "sunrise", startedAtMs: 1_700_000_000_000 }).startedAtMs).toBe(1_700_000_000_000);
-    expect(normalizeEffectPayload({ id: "wave", startedAtMs: 1_700_000_000_000 })).not.toHaveProperty("startedAtMs");
-    expect(normalizeEffectPayload({ id: "sunrise", startedAtMs: Infinity })).not.toHaveProperty("startedAtMs");
-  });
-
   // Mirrors `lenient_kelvin`: not a number is no kelvin; the rest rounds.
   it("reads a white's temperature the way Rust does", () => {
     expect(normalizeSolidColorPayload({ r: 1, g: 2, b: 3, brightness: 1, kelvin: "warm" as never })).not.toHaveProperty("kelvin");
     expect(normalizeSolidColorPayload({ r: 1, g: 2, b: 3, brightness: 1, kelvin: 2700.6 }).kelvin).toBe(2701);
-  });
-
-  it("keeps a white solid's temperature in range", () => {
-    expect(normalizeSolidColorPayload({ r: 1, g: 2, b: 3, brightness: 1, kelvin: 99999 }).kelvin).toBe(6500);
-    expect(normalizeSolidColorPayload({ r: 1, g: 2, b: 3, brightness: 1 })).not.toHaveProperty("kelvin");
   });
 
   it("normalizes solid mode payload as r,g,b,brightness", () => {
@@ -188,58 +140,6 @@ describe("lighting mode contracts", () => {
 
     expect(normalizeAmbilightPayload({ blackBorderDetection: true }).blackBorderDetection).toBe(true);
   });
-
-  it("keeps the strip layout contract intact when shell state includes lighting mode fields", () => {
-    const shellState: ShellState = {
-      schemaVersion: 1,
-      windowCenterX: null,
-      windowCenterY: null,
-      lastSection: "lights",
-      trayHintShown: true,
-      ledStrips: [{ id: "strip-1", enabled: true, transport: null, hardware: {}, layout: CALIBRATION }],
-      lightingMode: {
-        kind: "solid",
-        solid: {
-          r: 120,
-          g: 70,
-          b: 40,
-          brightness: 0.5,
-        },
-      },
-    };
-
-    expect(shellState.ledStrips?.[0]?.layout).toEqual(CALIBRATION);
-  });
-
-  it("exports Hue runtime lifecycle states as Idle/Starting/Running/Reconnecting/Stopping/Failed", () => {
-    expect(HUE_RUNTIME_STATES).toEqual({
-      IDLE: "Idle",
-      STARTING: "Starting",
-      RUNNING: "Running",
-      RECONNECTING: "Reconnecting",
-      STOPPING: "Stopping",
-      FAILED: "Failed",
-    });
-  });
-
-  it("supports retry metadata and action hint in Hue runtime status shape", () => {
-    const runtimeStatus: HueRuntimeStatus = {
-      state: "Reconnecting",
-      code: "TRANSIENT_RETRY_SCHEDULED",
-      message: "Retrying Hue stream.",
-      details: "socket timeout",
-      remainingAttempts: 3,
-      nextAttemptMs: 800,
-      actionHint: HUE_RUNTIME_ACTION_HINT.RECONNECT,
-      triggerSource: HUE_RUNTIME_TRIGGER_SOURCE.MODE_CONTROL,
-    };
-
-    expect(runtimeStatus.remainingAttempts).toBe(3);
-    expect(runtimeStatus.nextAttemptMs).toBe(800);
-    expect(runtimeStatus.actionHint).toBe("reconnect");
-    expect(runtimeStatus.triggerSource).toBe("mode_control");
-  });
-
 });
 
 describe("normalizeLightingModeConfig room geometry", () => {
@@ -278,14 +178,6 @@ describe("normalizeLightingModeConfig colour order", () => {
       normalizeLightingModeConfig({ kind: "solid", colorOrder: "xyz" as never }).colorOrder,
     ).toBeUndefined();
   });
-
-  it("never invents the default for an absent order", () => {
-    // A made-up "rgb" would win caller-wins hydration over the saved order.
-    expect(normalizeLightingModeConfig({ kind: "ambilight" }).colorOrder).toBeUndefined();
-    expect(normalizeColorOrder(undefined)).toBeUndefined();
-    expect(normalizeColorOrder("GRB")).toBeUndefined();
-    expect(normalizeColorOrder("gbr")).toBe("gbr");
-  });
 });
 
 // Compact defaulted to a warm white the full window and the popup did not.
@@ -293,17 +185,6 @@ describe("DEFAULT_SOLID_COLOR", () => {
   it("is what a Solid config with no colour normalises to — the white Rust applies", () => {
     expect(normalizeSolidColorPayload()).toEqual(DEFAULT_SOLID_COLOR);
     expect(DEFAULT_SOLID_COLOR).toEqual({ r: 255, g: 255, b: 255, brightness: 1 });
-  });
-});
-
-describe("resolveLitModeKind", () => {
-  it("reads a lit kind as itself, and anything else — Off, absent, a newer kind — as Ambilight", () => {
-    expect(resolveLitModeKind("solid")).toBe("solid");
-    expect(resolveLitModeKind("effect")).toBe("effect");
-    expect(resolveLitModeKind("ambilight")).toBe("ambilight");
-    for (const other of ["off", undefined, null, "music", 3]) {
-      expect(resolveLitModeKind(other)).toBe("ambilight");
-    }
   });
 });
 

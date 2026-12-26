@@ -18,6 +18,7 @@
  */
 
 import type { HueChannelPlacementOverride } from "./hue";
+import type { LightId } from "./lights";
 
 // ---------------------------------------------------------------------------
 // Room Map Commands
@@ -113,10 +114,31 @@ export interface HueChannelPlacement {
    *  its nearest wall. Drawing only: the stream and room-aware sampling never read it. Read through
    *  `resolveHueFacing`. */
   facing?: number | null;
+  /** A light bar laid on its side in place of standing on its foot. Absent ⇒ standing. Drawing only, as `facing`. */
+  lying?: boolean | null;
   /** The fixture the room draws in place of the one the bridge's archetype names — a plain bulb in
    *  a lamp the bridge cannot know about. Absent ⇒ from the bridge. Read through `resolveHueFixture`. */
   fixture?: HueFixture | null;
+  /** Where on the picture the user has the light look. Absent or `null` ⇒ where its place in the room says.
+   *  Any step that can be read is by hand, one of nothing too, and the light then shows that part alone:
+   *  write `null` for none. Read through `resolveHueLookAt`; the stream reads `HueLookAt::read`. */
+  lookAt?: HueLookAt | null;
 }
+
+/** A step from the light's own point on the picture, not from the light, so a light moved in the room takes
+ *  it along. Every part of one lamp has the same. */
+export interface HueLookAt {
+  /** Shares of the picture's width and height, to the right and down, -1..1. The point is held to the
+   *  picture when it is read. */
+  dx: number;
+  dy: number;
+  /** How far round the point, as a share of the picture's width, {@link HUE_LOOK_REACH}. Absent ⇒ as far as
+   *  a light of its kind looks. */
+  reach?: number;
+}
+
+/** The narrowest and the widest a light can be set to look. */
+export const HUE_LOOK_REACH = { MIN: 0.1, MAX: 1 } as const;
 
 /** The fixtures the 3D room draws a Hue light as. */
 export const HUE_FIXTURES = {
@@ -153,6 +175,21 @@ export function resolveHueFixture(channel: HueChannelPlacement): HueFixture | un
   const fixture: unknown = channel.fixture;
   return typeof fixture === "string" && HUE_FIXTURE_VALUES.has(fixture) ? (fixture as HueFixture) : undefined;
 }
+
+/** What is no step is none, and one too far is held, by the rule of `HueLookAt::read` in Rust: both are held to
+ *  `channel_placements.json`. */
+export function resolveHueLookAt(channel: Pick<HueChannelPlacement, "lookAt">): HueLookAt | undefined {
+  const { dx, dy, reach } = (typeof channel.lookAt === "object" && channel.lookAt ? channel.lookAt : {}) as Partial<Record<keyof HueLookAt, unknown>>;
+  if (!isFiniteNumber(dx) || !isFiniteNumber(dy)) return undefined;
+  const within = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+  return {
+    dx: within(dx, -1, 1),
+    dy: within(dy, -1, 1),
+    ...(isFiniteNumber(reach) && { reach: within(reach, HUE_LOOK_REACH.MIN, HUE_LOOK_REACH.MAX) }),
+  };
+}
+
+const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 /** The stored facing in [0, 360) when it is a number, else none (turned to its nearest wall). */
 export function resolveHueFacing(channel: HueChannelPlacement): number | undefined {
@@ -232,8 +269,7 @@ export function mergeHueChannels(
 
 export interface UsbStripPlacement {
   /** The placement's own key: unique on the map, the editor's object id and the save-merge key.
-   *  Not a `LedStrip.id`, even when the two are equal — the strip a placement draws is the one on
-   *  its `portName`. */
+   *  Not a `LedStrip.id`, even when the two are equal: `lightId` says which strip it draws. */
   stripId: string;
   /** Starting corner position on room perimeter */
   startX: number;
@@ -244,15 +280,12 @@ export interface UsbStripPlacement {
   /** Number of LEDs on this strip segment */
   ledCount: number;
   locked?: boolean;
-  /**
-   * USB serial port the strip is bound to (e.g.
-   * `/dev/tty.usbserial-110`). Multiple `UsbStripPlacement` rows can
-   * share the same `portName` so a single controller can host
-   * multiple physical segments. Optional for backwards compatibility
-   * with strips authored before it existed; consumers must treat `undefined`
-   * as "not yet linked" and surface a re-pair affordance instead of
-   * blocking the user.
-   */
+  /** The light it draws, by its id. Several placements of one strip are pieces of it. Absent in what an older build
+   *  wrote; one that names no light falls back to `portName`, so read it through `placementStrip`. With neither the
+   *  strip is a drawing of none. */
+  lightId?: LightId;
+  /** The port of that strip, for a strip on a cable. Always written beside `lightId`: an older build finds the strip
+   *  by it alone. */
   portName?: string;
   /** The strip's height above the floor in metres; absent ⇒ at the skirting. Drawing-only: Rust
    *  reads a strip's id and port alone. Read through `resolveStripMountHeight`. */
@@ -490,6 +523,10 @@ export const FURNITURE_VARIANTS = {
   COMPUTER: "computer",
   SPEAKER: "speaker",
   MONITOR: "monitor",
+  LAPTOP: "laptop",
+  MIRROR: "mirror",
+  WALL_SHELF: "wallShelf",
+  RADIATOR: "radiator",
 } as const;
 
 export type FurnitureVariant = (typeof FURNITURE_VARIANTS)[keyof typeof FURNITURE_VARIANTS];
@@ -547,8 +584,8 @@ export const FURNITURE_CATALOGUE = {
   plant: { variants: [V.TOPIARY, V.LEAFY, V.PALM], tones: [FURNITURE_TONES.CREAM, FURNITURE_TONES.BRICK, FURNITURE_TONES.CHARCOAL, FURNITURE_TONES.WHITE] },
   rug: { variants: [V.RECTANGLE, V.ROUND], tones: FABRIC_TONES },
   kitchen: { variants: [V.COUNTER, V.ISLAND, V.FRIDGE], tones: WOOD_TONES },
-  // Kept as `other`: a build that knows neither draws its plain box, where a type it did not know broke the room.
-  other: { variants: [V.COMPUTER, V.SPEAKER, V.MONITOR], tones: WOOD_TONES },
+  // Kept as `other`: a build that does not know one draws its plain box, where a type it did not know broke the room.
+  other: { variants: [V.COMPUTER, V.SPEAKER, V.MONITOR, V.LAPTOP, V.MIRROR, V.WALL_SHELF, V.RADIATOR], tones: WOOD_TONES },
 } satisfies Record<FurnitureType, FurnitureKindSpec>;
 
 /** A desk's top from above. Left and right are the sitter's: `cornerLeft` runs on toward the room on their left. */
@@ -596,7 +633,7 @@ export interface FurniturePlacement {
   /** Absent ⇒ the model's own colour. Kept as stored when the type does not take it, as above. */
   tone?: FurnitureTone;
   /** The piece's own height in metres, from what it stands on: the floor, or for a computer, a speaker
-   *  and a monitor the top under them. Absent ⇒ the model's own. */
+   *  and a monitor the top under them. A wall shelf's is where its board is. Absent ⇒ the model's own. */
   topMeters?: number;
   /** A desk's own three; read through `resolveDeskStyle`. Absent, or a value this build does not know, which is
    *  kept as stored: a straight top, a steel frame, and legs in the colour of their kind. */
@@ -604,10 +641,14 @@ export interface FurniturePlacement {
   deskLegs?: DeskLegs;
   deskLegTone?: DeskLegTone;
   /** A monitor's alone, which is one the lights do not follow: that is `tvAnchor`, always. `width` is its
-   *  panel's and `height` its foot's depth. Read as the anchor's own two are, `resolveScreenAspect` and
-   *  `resolveScreenStyle`; a value this build does not know is kept as stored. */
+   *  panel's and `height` its foot's depth. Read as the anchor's own four are, `resolveScreenAspect` and
+   *  the three beside it; a value this build does not know is kept as stored. */
   screenAspect?: ScreenAspect;
+  screenCurve?: ScreenCurve;
+  screenTilt?: number;
   screenStyle?: ScreenStyle;
+  /** A computer's alone: it stands on the desk or the table that it would fit under. Absent ⇒ under it. */
+  onTop?: boolean;
 }
 
 export interface DeskStyle {
@@ -696,6 +737,10 @@ export interface TvAnchorPlacement {
   screenKind?: ScreenKind;
   /** Absent ⇒ 16:9. Frontend-only like `screenKind`: the screen's height is drawn, never sampled. */
   screenAspect?: ScreenAspect;
+  /** Read through `resolveScreenCurve`. Frontend-only like `screenKind`, as the tilt is. */
+  screenCurve?: ScreenCurve;
+  /** Degrees it leans back, on what holds a monitor; read through `resolveScreenTilt`. */
+  screenTilt?: number;
   /** What holds the screen, or frames it. Absent, or one its kind does not take (kept as stored) ⇒ the
    * kind's first. Frontend-only like `screenKind`; read through `resolveScreenStyle`. */
   screenStyle?: ScreenStyle;
@@ -766,6 +811,10 @@ export const SCREEN_STYLES = {
   COLUMN: "column",
   DISC: "disc",
   ARM: "arm",
+  /** One pole with two arms, clamped to the desk or on a foot of its own. Two monitors that stand on one over the
+   *  same desk share it (`sharedStand.ts`): nothing says with whom. */
+  TWO_ARMS: "twoArms",
+  TWO_ARMS_FOOT: "twoArmsFoot",
 } as const;
 
 export type ScreenStyle = (typeof SCREEN_STYLES)[keyof typeof SCREEN_STYLES];
@@ -773,13 +822,29 @@ export type ScreenStyle = (typeof SCREEN_STYLES)[keyof typeof SCREEN_STYLES];
 /** The styles each kind takes, its own first. */
 export const SCREEN_STYLES_OF = {
   tv: [SCREEN_STYLES.FEET, SCREEN_STYLES.PLATE, SCREEN_STYLES.FRAME],
-  monitor: [SCREEN_STYLES.COLUMN, SCREEN_STYLES.DISC, SCREEN_STYLES.ARM],
+  monitor: [SCREEN_STYLES.COLUMN, SCREEN_STYLES.DISC, SCREEN_STYLES.ARM, SCREEN_STYLES.TWO_ARMS, SCREEN_STYLES.TWO_ARMS_FOOT],
 } as const satisfies Record<ScreenKind, readonly ScreenStyle[]>;
 
 /** The stored style when the screen's kind takes it, else the kind's first. */
 export function resolveScreenStyle(stored: unknown, kind: ScreenKind): ScreenStyle {
   const styles: readonly ScreenStyle[] = SCREEN_STYLES_OF[kind];
   return styles.find((style) => style === stored) ?? styles[0]!;
+}
+
+/** How a panel is bent. Absent, or a bend this build does not know (kept as stored) ⇒ a monitor from 21:9 up is
+ *  `slight` and any other screen flat. */
+export const SCREEN_CURVES = {
+  FLAT: "flat",
+  SLIGHT: "slight",
+  STRONG: "strong",
+} as const;
+export type ScreenCurve = (typeof SCREEN_CURVES)[keyof typeof SCREEN_CURVES];
+export const resolveScreenCurve = (stored: unknown): ScreenCurve | undefined => Object.values(SCREEN_CURVES).find((curve) => curve === stored);
+
+/** Forward and back, as far as a monitor's stand lets it lean. */
+export const SCREEN_TILT_RANGE = [-15, 25] as const;
+export function resolveScreenTilt({ screenTilt }: { screenTilt?: unknown }): number {
+  return typeof screenTilt === "number" && Number.isFinite(screenTilt) ? Math.min(Math.max(screenTilt, SCREEN_TILT_RANGE[0]), SCREEN_TILT_RANGE[1]) : 0;
 }
 
 export const SCREEN_ASPECTS = {
@@ -1228,6 +1293,9 @@ export interface RoomSurfaces {
   floor?: FloorFinish;
   /** Absent, or a colour this build does not know (kept as stored) ⇒ warm white. */
   walls?: WallColor;
+  /** The walls that have a colour of their own, by their place in the room's outline (`outlineCorners`). Read through
+   *  `resolveWallColors`; a build that does not know it paints them all as `walls`. */
+  wallsOwn?: Record<string, WallColor>;
 }
 
 const FLOOR_FINISH_VALUES = new Set<string>(Object.values(FLOOR_FINISHES));
@@ -1235,11 +1303,22 @@ const WALL_COLOR_VALUES = new Set<string>(Object.values(WALL_COLORS));
 
 /** The room's surfaces as this build draws them: every field filled, anything unknown read as the
  *  default. Read-only — it never writes back what it does not know. */
-export function resolveRoomSurfaces(config: Pick<RoomMapConfig, "surfaces">): Required<RoomSurfaces> {
+export function resolveRoomSurfaces(config: Pick<RoomMapConfig, "surfaces">): Required<Pick<RoomSurfaces, "floor" | "walls">> {
   const stored: { floor?: unknown; walls?: unknown } = config.surfaces ?? {};
   return {
     floor: typeof stored.floor === "string" && FLOOR_FINISH_VALUES.has(stored.floor) ? (stored.floor as FloorFinish) : FLOOR_FINISHES.OAK,
     walls: typeof stored.walls === "string" && WALL_COLOR_VALUES.has(stored.walls) ? (stored.walls as WallColor) : WALL_COLORS.WARM_WHITE,
+  };
+}
+
+/** Each wall's colour by its edge, its own or the room's. */
+export function resolveWallColors(config: Pick<RoomMapConfig, "surfaces">): (edge: number) => WallColor {
+  const { walls } = resolveRoomSurfaces(config);
+  const own: unknown = config.surfaces?.wallsOwn;
+  if (typeof own !== "object" || own === null) return () => walls;
+  return (edge) => {
+    const stored = (own as Record<string, unknown>)[edge];
+    return typeof stored === "string" && WALL_COLOR_VALUES.has(stored) ? (stored as WallColor) : walls;
   };
 }
 
@@ -1314,12 +1393,17 @@ export interface WindowStructure extends WallItemBase {
   curtainTone?: FurnitureTone;
 }
 
+/** What a door comes in. */
+export const DOOR_TONES: readonly FurnitureTone[] = TABLE_TONES;
+
 export interface DoorStructure extends WallItemBase {
   kind: typeof STRUCTURE_KINDS.DOOR;
   heightMeters: number;
   /** As seen from inside the room. */
   hinge: "left" | "right";
   swing: "in" | "out";
+  /** Absent, or a tone doors do not come in ⇒ dark oak. */
+  tone?: FurnitureTone;
 }
 
 export interface NicheStructure extends WallItemBase {
@@ -1344,13 +1428,14 @@ export interface PictureStructure extends WallItemBase {
   tone?: FurnitureTone;
 }
 
-/** The ceiling's own fixtures a decor light can be: its own set, so a fixture added for Hue lights
+/** The fixtures a light of the house can be: its own set, so a fixture added for Hue lights
  *  does not widen it unseen. */
 export const DECOR_LIGHT_FIXTURES = {
   PENDANT: HUE_FIXTURES.PENDANT,
   CEILING: HUE_FIXTURES.CEILING,
   SPOT: HUE_FIXTURES.SPOT,
   BULB: HUE_FIXTURES.BULB,
+  FLOOR_LAMP: HUE_FIXTURES.FLOOR_LAMP,
 } as const satisfies Record<string, HueFixture>;
 export type DecorLightFixture = (typeof DECOR_LIGHT_FIXTURES)[keyof typeof DECOR_LIGHT_FIXTURES];
 

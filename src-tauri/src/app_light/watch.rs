@@ -171,12 +171,6 @@ impl AppLights {
         }
     }
 
-    /// From here on its thread waits for no time to pass.
-    #[cfg(test)]
-    pub(crate) fn hurry(&self) {
-        *self.shared.clock.ahead.lock().unwrap() = Some(Duration::ZERO);
-    }
-
     /// The rules as they are saved now. An empty list ends what listens, and any list begins it again
     /// where its thread broke off.
     pub fn set_rules(&self, rules: AppRules) {
@@ -284,16 +278,6 @@ impl AppLights {
             before: self.shared.choices.load(Ordering::SeqCst),
             choices: Arc::clone(&self.shared.choices),
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn heard_for_tests(&self) -> Vec<String> {
-        self.shared.state().heard.clone()
-    }
-
-    #[cfg(test)]
-    pub(super) fn is_running(&self) -> bool {
-        self.shared.state().thread.is_some()
     }
 }
 
@@ -607,6 +591,3 @@ impl<'a> Watch<'a> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

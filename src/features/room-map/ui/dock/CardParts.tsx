@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useId, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
@@ -8,7 +8,7 @@ import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { PickerList } from "@/shared/ui/PickerList/PickerList";
 
 import { DecimalField } from "../DecimalField";
-import type { Card, Field, HeightField, Main, StickField, Verb } from "./card";
+import type { Card, Field, HeightField, LeadVerb, Main, StickField, Verb } from "./card";
 import styles from "./CardParts.module.css";
 import { IconChevronUp } from "./dockIcons";
 import { NameField } from "./DockParts";
@@ -91,6 +91,7 @@ function Control({ field, describedBy }: { field: Field; describedBy?: string })
         unit: field.unit,
         prefix: field.prefix,
         unitSwitch: field.unitSwitch,
+        action: field.action,
         min: field.min,
         max: field.max,
         step: field.step,
@@ -131,6 +132,7 @@ function Control({ field, describedBy }: { field: Field; describedBy?: string })
             describedBy={describedBy}
             testId={field.testId}
             panel={field.panel}
+            panelWidth={field.panelWidth}
             onChange={field.onChange}
           />
         </span>
@@ -264,6 +266,35 @@ export function MainButton({ main }: { main: Main }) {
         />
       )}
     </>
+  );
+}
+
+/** The icon, the gap to the word and the button's sides. */
+const LEAD_BESIDE_WORD_PX = 38;
+
+/** Its word stands beside the icon only where `free` px hold both: what else is in the row stays where it is. */
+export function LeadButton({ verb: { word, label, title, icon, disabled, onPress }, free }: { verb: LeadVerb; free: number }) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [wordWidth, setWordWidth] = useState(0);
+  // Again with each word: another language has another width.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the word is what is measured
+  useLayoutEffect(() => setWordWidth(ref.current?.offsetWidth ?? 0), [word]);
+  const hasRoom = wordWidth + LEAD_BESIDE_WORD_PX <= free;
+  return (
+    <button
+      type="button"
+      className={cx(styles.lead, hasRoom ? styles.button : styles.icon)}
+      // The word on it comes first, so that it can be called by what is seen.
+      aria-label={hasRoom ? `${word}: ${label}` : label}
+      title={title ?? label}
+      disabled={disabled}
+      onClick={onPress}
+    >
+      {icon}
+      <span ref={ref} className={hasRoom ? undefined : styles.unseen} aria-hidden="true">
+        {word}
+      </span>
+    </button>
   );
 }
 

@@ -6,14 +6,17 @@
  *
  * `?picture=still` in the address holds the film still, for a measurement of the room at rest.
  */
-import { TWIN_FRAME } from "../src/shared/contracts/preview";
+import type { PaintLook } from "../src/shared/contracts/painting";
 import { LIGHT_BRAND, LIGHT_STATE } from "../src/shared/contracts/lights";
 import type { EffectId } from "../src/shared/contracts/effects";
 import { DEFAULT_EFFECT, LIGHTING_MODE_KIND } from "../src/shared/contracts/mode";
-import { ROOM_LIGHTS_EVENTS, type RoomLightsChannel, type RoomLightsLayout } from "../src/shared/contracts/roomLights";
+import { LIGHT_FRAME, ROOM_LIGHTS_EVENTS, type RoomLightsChannel, type RoomLightsLayout } from "../src/shared/contracts/roomLights";
 import { paletteOf, paletteStops } from "../src/features/mode/model/effectSwatch";
 import { stripShape } from "../src/features/strips/model/stripShape";
+import { kelvinToRgb } from "../src/shared/lib/color";
+import { huePaintKey, paintedParts } from "../src/shared/lib/painting";
 import { emitMockEvent } from "./events";
+import { filmColour } from "./film";
 import { lightRows } from "./lights";
 import { getWorld, subscribe } from "./state";
 
@@ -45,26 +48,11 @@ function layoutNow(): RoomLightsLayout {
 }
 
 /** The channels the bridge streams, each where the room has it: left to right and top to bottom, 0 to 1. */
-function lampsNow(): { channel: number; x: number; y: number }[] {
+function lampsNow(): { channel: number; x: number; y: number; lightKey: string | null }[] {
   if (!lightRows().some((row) => row.brand === LIGHT_BRAND.HUE && row.state === LIGHT_STATE.LIT)) return [];
-  return (getWorld().shellState.roomMap?.hueChannels ?? []).flatMap(({ channelId, x, z }) => (channelId == null ? [] : [{ channel: channelId, x: (x + 1) / 2, y: (1 - z) / 2 }]));
-}
-
-const byte = (value: number) => Math.round(255 * Math.min(Math.max(value, 0), 1));
-
-function hsv(h: number, s: number, v: number): Rgb {
-  const part = (n: number) => {
-    const k = (n + (((h % 1) + 1) % 1) * 6) % 6;
-    return byte(v - v * s * Math.max(0, Math.min(k, 4 - k, 1)));
-  };
-  return [part(5), part(3), part(1)];
-}
-
-/** A night by the sea with a sun that goes round: no two edges have one colour, and all of them move. */
-function film(x: number, y: number, seconds: number): Rgb {
-  const sun = Math.hypot(x - 0.5 - 0.45 * Math.cos(seconds * 0.5), y - 0.5 - 0.4 * Math.sin(seconds * 0.5));
-  const near = Math.exp(-sun * sun * 9);
-  return hsv(0.58 + 0.2 * Math.sin(x * 3 + seconds * 0.3) - 0.5 * near, 0.85, 0.28 + 0.2 * y + 0.7 * near);
+  return (getWorld().shellState.roomMap?.hueChannels ?? []).flatMap(({ channelId, x, z, lightKey }) =>
+    channelId == null ? [] : [{ channel: channelId, x: (x + 1) / 2, y: (1 - z) / 2, lightKey: lightKey ?? null }],
+  );
 }
 
 const rgbOf = (hex: string): Rgb => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)) as unknown as Rgb;
@@ -96,12 +84,35 @@ export function roomColours(seconds: number): { leds: Rgb[]; lamps: Rgb[] } {
         ? [mode.solid?.r ?? 255, mode.solid?.g ?? 180, mode.solid?.b ?? 110]
         : mode.kind === LIGHTING_MODE_KIND.EFFECT && stops.length > 0
           ? (runsAlong(stops, at - seconds * 0.1).map((v) => v * (LEVELS[effect.id]?.(at, seconds) ?? 1) ** (1 / 2.2)) as unknown as Rgb)
-          : film(x, y, seconds);
+          : filmColour(x, y, seconds);
     return colour.map((v) => Math.round(v * level)) as unknown as Rgb;
   };
+  const painted = mode.kind === LIGHTING_MODE_KIND.SOLID ? mode.solid?.painted : null;
+  const own = (look: PaintLook): Rgb => {
+    const { r, g, b } = look.kelvin == null ? look : kelvinToRgb(look.kelvin);
+    return [r, g, b].map((v) => Math.round(v * level * ((look.share ?? 100) / 100) ** (1 / 2.2))) as unknown as Rgb;
+  };
+  const lamps = lampsNow();
+  /** As `hue_colours` in `painting.rs`: a lamp's channels are its zones, in the order of their segments. */
+  const lampLook = ({ channel, lightKey }: (typeof lamps)[number]): PaintLook | null => {
+    const key = huePaintKey(lightKey);
+    if (!key) return null;
+    const segment = (of: string | null) => Number(of?.split(":")[1]);
+    const zones = lamps.filter((lamp) => huePaintKey(lamp.lightKey) === key).sort((a, b) => segment(a.lightKey) - segment(b.lightKey));
+    return paintedParts(painted, key, zones.length)[zones.findIndex((lamp) => lamp.channel === channel)] ?? null;
+  };
   return {
-    leds: lit().flatMap((row) => stripShape(row.layout!, { width: 1.6, height: 0.9 }).leds.map(({ x, y }, i, all) => shown(i / all.length, x / 1.6 + 0.5, y / 0.9 + 0.5))),
-    lamps: lampsNow().map(({ x, y }) => shown(x, x, y)),
+    leds: lit().flatMap((row) => {
+      const looks = paintedParts(painted, row.id, row.layout!.totalLeds);
+      return stripShape(row.layout!, { width: 1.6, height: 0.9 }).leds.map(({ x, y }, i, all) => {
+        const look = looks[i];
+        return look ? own(look) : shown(i / all.length, x / 1.6 + 0.5, y / 0.9 + 0.5);
+      });
+    }),
+    lamps: lamps.map((lamp) => {
+      const look = lampLook(lamp);
+      return look ? own(look) : shown(lamp.x, lamp.x, lamp.y);
+    }),
   };
 }
 
@@ -114,13 +125,13 @@ function send(): void {
   if (key === lastSent) return;
   lastSent = key;
   seq += 1;
-  const buffer = new ArrayBuffer(TWIN_FRAME.HEADER_BYTES + (leds.length + lamps.length) * 3);
+  const buffer = new ArrayBuffer(LIGHT_FRAME.HEADER_BYTES + (leds.length + lamps.length) * 3);
   const view = new DataView(buffer);
-  view.setUint32(TWIN_FRAME.SEQ_OFFSET, seq, true);
-  view.setUint32(TWIN_FRAME.REVISION_OFFSET, now.layoutRevision, true);
-  view.setUint32(TWIN_FRAME.LED_COUNT_OFFSET, leds.length, true);
-  view.setUint32(TWIN_FRAME.LAMP_COUNT_OFFSET, lamps.length, true);
-  new Uint8Array(buffer, TWIN_FRAME.HEADER_BYTES).set([...leds, ...lamps].flat());
+  view.setUint32(LIGHT_FRAME.SEQ_OFFSET, seq, true);
+  view.setUint32(LIGHT_FRAME.REVISION_OFFSET, now.layoutRevision, true);
+  view.setUint32(LIGHT_FRAME.LED_COUNT_OFFSET, leds.length, true);
+  view.setUint32(LIGHT_FRAME.LAMP_COUNT_OFFSET, lamps.length, true);
+  new Uint8Array(buffer, LIGHT_FRAME.HEADER_BYTES).set([...leds, ...lamps].flat());
   feed.channel.onmessage(buffer);
 }
 
@@ -152,8 +163,6 @@ export function closeRoomLights(subscription?: number): void {
   feed.stop();
   feed = null;
 }
-
-export const isRoomWatched = (): boolean => feed !== null;
 
 export function holdRoomPicture(still: boolean): void {
   isStill = still;

@@ -21,7 +21,7 @@ import type {
 } from "../src/shared/contracts/device";
 import type { CaptureDisplayState } from "../src/shared/contracts/display";
 import type { HueAreaPlaceFrom, HueAreaPoint, HueAreaUndoOf } from "../src/shared/contracts/hueAreas";
-import type { LightBrand, LightReason, LightRow, LightSearchState } from "../src/shared/contracts/lights";
+import type { LightBrand, LightPartKind, LightReason, LightRow, LightSearchState } from "../src/shared/contracts/lights";
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
@@ -135,6 +135,8 @@ export interface MockBrandDevice {
   hasState?: boolean;
   /** Its lights, where it has several. */
   parts?: string[];
+  /** What each of them is, of those it says that of. */
+  kinds?: LightPartKind[];
   /** What a press on its button comes to. It is waited for some seconds. */
   button?: "pressed" | "never" | "refused";
   /** Why it cannot be opened. */

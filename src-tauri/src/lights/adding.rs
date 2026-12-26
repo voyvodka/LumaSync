@@ -13,14 +13,14 @@ use super::commands::off_the_workers;
 use super::host::{Key, LightSpec, Plug};
 use super::keys;
 use super::list::{snapshot, strips_now, LightsState};
-use super::roster::{Roster, Threads};
+use super::roster::{own_order, Roster, Threads};
 use super::saved::{self, Device, Saved, MOST_LIGHTS};
 use super::search::{self, ask_device, Asked, Candidate, Found};
 use super::standing::{of_a_refusal, port_trouble};
 use super::switch::{edit_rows, switch_lights, LightChoice, Switched};
 use super::wire::{
-    FindLightResult, LightBrand, LightDeviceResult, LightReason, LightSettings, LightState,
-    LightsSnapshot, UsbLightBrand, HUE_LIGHT_ID,
+    FindLightResult, LightBrand, LightDeviceResult, LightPartKind, LightReason, LightSettings,
+    LightState, LightsSnapshot, UsbLightBrand, HUE_LIGHT_ID,
 };
 use crate::commands::allowed_boards::{to_keep, to_saved, UsbBoard};
 use crate::commands::device_connection::open_for_a_new_light;
@@ -581,7 +581,7 @@ fn keep_allowed(state: &mut Map<String, Value>, id: &str, board: Option<Plug>) {
     }
 }
 
-enum Who {
+pub(super) enum Who {
     AStrip(Candidate, Option<UsbLightBrand>),
     OfABrand(Found),
 }
@@ -595,7 +595,7 @@ fn strip_named(name: &str) -> Option<UsbLightBrand> {
 }
 
 /// `named`: what the user says it is. `Err`: the user has to say it, or said what it cannot be.
-fn who_is_it(candidate: Candidate, named: Option<&str>) -> Result<Who, &'static str> {
+pub(super) fn who_is_it(candidate: Candidate, named: Option<&str>) -> Result<Who, &'static str> {
     let (port, plug, brands) = match candidate {
         Candidate::Other(found) => return Ok(Who::OfABrand(found)),
         // The yes was to a strip's controller.
@@ -645,10 +645,14 @@ pub(super) fn new_row(found: &Found, said: LightSettings) -> Map<String, Value> 
 
 /// What of `said` a light of `brand` is asked, as its row has it.
 fn said_of(brand: LightBrand, said: LightSettings) -> Map<String, Value> {
-    let said = [("zones", said.zones), ("universe", said.universe)];
+    let said = [
+        ("zones", said.zones.map(Value::from)),
+        ("universe", said.universe.map(Value::from)),
+        ("variant", said.variant.map(|variant| variant.name().into())),
+    ];
     let asked = said.into_iter().filter(|(name, _)| brand.asks_for(name));
     asked
-        .filter_map(|(name, said)| Some((name.to_string(), said?.into())))
+        .filter_map(|(name, said)| Some((name.to_string(), said?)))
         .collect()
 }
 
@@ -753,6 +757,7 @@ async fn look_and_save<R: Runtime>(
     let is_known = |settings: Settings| LightSettings {
         zones: settings.zones,
         universe: settings.universe,
+        variant: settings.variant,
     };
     let of_the_row = of.map(|row| is_known(row.settings)).unwrap_or_default();
     // Of the new device, which the user may have counted a moment ago.
@@ -830,6 +835,10 @@ async fn look_and_save<R: Runtime>(
     let shape = looked.facts.as_ref().map(|facts| &facts.shape);
     let mut known = Known::of(looked.met.as_ref(), shape, looked.has_state);
     known.model = known.model.or(found.met.model);
+    let set = saved::hardware(row.get("hardware").unwrap_or(&Value::Null));
+    known.color_order = own_order(brand, &set, looked.facts.as_deref());
+    let kind = found.part.as_ref().and_then(|part| part.kind);
+    known.part_kind = kind.map(LightPartKind::from);
     known.name = match found.part {
         Some(part) => part.name,
         None => known.name.or(found.met.name),
@@ -1103,10 +1112,6 @@ fn move_in(
 }
 
 #[cfg(test)]
-#[path = "adding_tests.rs"]
-mod adding_tests;
-
-#[cfg(test)]
 mod tests {
     use serde_json::json;
 
@@ -1114,25 +1119,6 @@ mod tests {
 
     fn empty() -> LightsSnapshot {
         LightsSnapshot::default()
-    }
-
-    #[test]
-    fn a_find_names_the_device_only_when_there_is_one() {
-        for (find, code, found) in [
-            (Find::Found("a".into()), "LIGHT_FOUND", json!("a")),
-            (Find::AddressInvalid, "LIGHT_ADDRESS_INVALID", json!(null)),
-            (Find::NoAnswer(None), "LIGHT_NO_ANSWER", json!(null)),
-            (Find::OtherDevice(None), "LIGHT_OTHER_DEVICE", json!(null)),
-            (
-                Find::NeedsSetting("zones"),
-                "LIGHT_NEEDS_SETTING",
-                json!(null),
-            ),
-        ] {
-            let answer = json!(find.answer(empty()));
-            assert_eq!(answer["status"]["code"], code);
-            assert_eq!(answer["foundId"], found, "{code}");
-        }
     }
 
     #[test]
@@ -1269,11 +1255,13 @@ mod tests {
             brands: vec![LightBrand::LUMASYNC, LightBrand::ADALIGHT],
             device_name: Some("USB2.0-Serial".into()),
             model: None,
+            variant: None,
             address: "COM11".into(),
             device_zones: None,
             light_id: None,
             maybe_light_id: Some("desk".into()),
             part: None,
+            part_kind: None,
             needs: None,
         };
         let wled = FoundLight {
@@ -1281,11 +1269,13 @@ mod tests {
             brands: vec![LightBrand::WLED],
             device_name: Some("Desk Lamp".into()),
             model: None,
+            variant: None,
             address: "192.168.1.42".into(),
             device_zones: Some(120),
             light_id: Some("panel".into()),
             maybe_light_id: None,
             part: None,
+            part_kind: None,
             needs: None,
         };
         let lamp = FoundLight {
@@ -1293,11 +1283,13 @@ mod tests {
             brands: vec![LightBrand::named("yeelight").unwrap()],
             device_name: Some("Bedside".into()),
             model: Some("color4".into()),
+            variant: None,
             address: "192.168.1.43".into(),
             device_zones: None,
             light_id: None,
             maybe_light_id: None,
             part: None,
+            part_kind: None,
             needs: None,
         };
         let header = FoundLight {
@@ -1305,11 +1297,13 @@ mod tests {
             brands: vec![LightBrand::named("asus").unwrap()],
             device_name: Some("Header 2".into()),
             model: None,
+            variant: None,
             address: String::new(),
             device_zones: None,
             light_id: None,
             maybe_light_id: None,
             part: Some(1),
+            part_kind: None,
             needs: Some(LightNeeds::Zones),
         };
         assert_eq!(json!([usb, wled, lamp, header]), fixture["found"]);

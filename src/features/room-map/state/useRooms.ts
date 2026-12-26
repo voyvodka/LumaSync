@@ -6,7 +6,7 @@ import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { storedRoom } from "../model/hueLamps";
 import { addRoom, copyRoom, deleteOpenRoom, deleteRoom, goBack, renameRoom, switchRoom } from "../model/roomLayouts";
-import { keepRoomNumbers, type ListedRooms, roomNames, templateName } from "../model/roomNames";
+import { keepRoomNumbers, type ListedRooms, roomNames } from "../model/roomNames";
 import { applyRoomTemplate, isRoomWorkedOn } from "../model/roomTemplate";
 import { changesNothing } from "./roomMapReducer";
 import { newStripId } from "./roomWriter";
@@ -171,8 +171,7 @@ export function useRooms(state: RoomsState, notice: RoomNoticeControls): UseRoom
         const undo = () => latest.current.state.undo();
         now.replace(next);
         setSaid(false);
-        // One room shows no name of its own, so the line says the template's.
-        const name = before.length > 1 ? roomNames({ rooms: before, activeId: now.roomId }, next, t).get(now.roomId) : templateName(template, t);
+        const name = roomNames({ rooms: before, activeId: now.roomId }, next, t).get(now.roomId);
         show({
           text: t("roomMap:rooms.replaced", { name: name ?? t("roomMap:rooms.defaultName", { N: "1" }) }),
           ...(undoable ? { action: { label: t("roomMap:rooms.undo"), onPress: undo }, undo } : {}),

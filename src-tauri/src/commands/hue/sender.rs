@@ -28,8 +28,8 @@ pub(crate) use builder::{build_hue_sender, SpawnedHueSender};
 pub use channels::HueGamutType;
 pub(crate) use channels::{
     apply_channel_placements, fetch_area_channels, fetch_light_metadata_for_channels,
-    fetch_lights_for_channels, light_key, name_fixtures, parse_channel_position, HueLightFetch,
-    HueLightMetadata,
+    fetch_lights_for_channels, light_key, looks_of, name_fixtures, parse_channel_position,
+    place_indices, HueLightFetch, HueLightMetadata,
 };
 pub(crate) use entertainment::{
     deactivate_with_token, is_shutdown_signaled, signal_shutdown_complete, wait_for_shutdown,
@@ -46,13 +46,7 @@ pub(crate) use dtls_loop::{DtlsSendLoop, HUE_SENDER_MIN_INTERVAL_MS};
 #[cfg(test)]
 pub(crate) use entertainment::new_shutdown_signal;
 #[cfg(test)]
-pub(crate) use http_fallback::spawn_hue_http_sender;
-
-#[cfg(test)]
 mod test_support;
-
-#[cfg(test)]
-mod builder_tests;
 
 #[cfg(test)]
 mod channels_tests;

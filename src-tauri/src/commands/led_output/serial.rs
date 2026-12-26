@@ -716,61 +716,11 @@ impl SerialLedPacketSender {
     }
 
     #[cfg(test)]
-    pub(super) fn with_settle_for_tests<F>(factory: F, settle: Duration) -> Self
-    where
-        F: Fn(&str) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync + 'static,
-    {
-        Self::new(at_any_speed(factory), settle, WriterPacing::NONE)
-    }
-
-    #[cfg(test)]
     pub(super) fn with_pacing_for_tests<F>(factory: F, pacing: WriterPacing) -> Self
     where
         F: Fn(&str) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync + 'static,
     {
         Self::new(at_any_speed(factory), Duration::ZERO, pacing)
-    }
-
-    /// At its production pace, over ports that are told their speed.
-    #[cfg(test)]
-    pub(super) fn with_speeds_for_tests<F>(factory: F) -> Self
-    where
-        F: Fn(&str, u32) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync + 'static,
-    {
-        Self::new(Arc::new(factory), Duration::ZERO, WriterPacing::LINK)
-    }
-
-    #[cfg(test)]
-    pub(super) fn writer_waits(&self, port_name: &str) -> usize {
-        let sessions = self.0.sessions.lock().expect("sessions lock");
-        let waits = sessions.live[port_name].shared.lock().waits;
-        waits
-    }
-
-    /// How often `port_name`'s writer had a packet in hand and had to wait before it.
-    #[cfg(test)]
-    pub(super) fn writer_held_back(&self, port_name: &str) -> usize {
-        let sessions = self.0.sessions.lock().expect("sessions lock");
-        let held_back = sessions.live[port_name].shared.lock().held_back;
-        held_back
-    }
-
-    /// What the ports opened from here on take to settle.
-    #[cfg(test)]
-    pub(super) fn settle_for_tests(&mut self, settle: Duration) {
-        self.before_its_use().settle = settle;
-    }
-
-    #[cfg(test)]
-    fn before_its_use(&mut self) -> &mut PortWriters {
-        Arc::get_mut(&mut self.0).expect("nobody opens a port meanwhile")
-    }
-
-    /// Nobody gives up on a port before `is_over` says so of it.
-    #[cfg(test)]
-    pub(super) fn on_time_for_tests(mut self, is_over: TimeIsOver) -> Self {
-        self.before_its_use().time_is_over = Some(is_over);
-        self
     }
 }
 
@@ -1105,21 +1055,6 @@ impl LedOutputBridge {
         }
     }
 
-    /// `with_serial_writer_for_tests` where nobody gives up on a port before `is_over` says so of it.
-    #[cfg(test)]
-    pub fn with_serial_writer_on_time_for_tests<F>(
-        factory: F,
-        is_over: impl Fn(&str) -> bool + Send + Sync + 'static,
-    ) -> Self
-    where
-        F: Fn(&str) -> Result<Box<dyn Write + Send>, LedOutputError> + Send + Sync + 'static,
-    {
-        let sender = SerialLedPacketSender::with_port_factory_for_tests(factory);
-        Self {
-            sender: Arc::new(sender.on_time_for_tests(Arc::new(is_over))),
-        }
-    }
-
     /// The production serial writer at its production pace, over injected ports.
     #[cfg(test)]
     pub fn with_paced_serial_writer_for_tests<F>(factory: F) -> Self
@@ -1132,11 +1067,6 @@ impl LedOutputBridge {
                 WriterPacing::LINK,
             )),
         }
-    }
-
-    #[cfg(test)]
-    pub fn wait_idle_for_tests(&self, port_name: &str) {
-        self.sender.wait_idle(port_name);
     }
 
     /// Drop the cached port handle for `port_name`. `SerialSink::stop` still

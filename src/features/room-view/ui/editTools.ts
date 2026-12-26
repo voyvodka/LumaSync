@@ -8,7 +8,9 @@ import { redrawnStrip } from "../model/stripDrag";
 import { createAsidePictures } from "./asidePictures";
 import type { RoomScene } from "./roomScene";
 import type { EditKit } from "./scene/editKit";
+import { createFloorLaying } from "./scene/floorLaying";
 import { createFloorPlans } from "./scene/floorPlans";
+import { settleNewModel } from "./scene/newModel";
 import { buildSnapGuides } from "./scene/snapGuides";
 import { createStripShaping, type ShapingDeps } from "./stripShaping";
 import { carryWound, carryWoundGroup } from "./woundCarry";
@@ -18,7 +20,9 @@ export const editTools = (kit: EditKit) => ({
   pieceNudges,
   redrawnStrip,
   createAsidePictures,
+  createFloorLaying: () => createFloorLaying(kit),
   createFloorPlans: () => createFloorPlans(kit),
+  settleNewModel: (rooms: Parameters<typeof settleNewModel>[1]) => settleNewModel(kit, rooms),
   buildSnapGuides: (dims: RoomDimensions) => buildSnapGuides(kit, dims),
   createStripShaping: (deps: ShapingDeps) => createStripShaping(kit, deps),
   carryWound: (room: RoomScene, config: RoomMapConfig, objectId: string, strip: UsbStripPlacement) => carryWound(kit, room, config, objectId, strip),

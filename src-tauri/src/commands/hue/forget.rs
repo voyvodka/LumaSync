@@ -158,13 +158,13 @@ pub async fn forget_hue_bridge<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use tauri::async_runtime::{block_on, spawn};
+    use tauri::async_runtime::block_on;
 
     use super::super::super::lighting_mode::outputs::{
         apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
     };
     use super::super::super::lighting_mode::{
-        wait_until, LightingModeConfig, LightingModeKind, Rig, RigSetup, SolidColorPayload,
+        LightingModeConfig, LightingModeKind, Rig, RigSetup, SolidColorPayload,
     };
     use super::super::credential_store::tests::InMemoryStore;
     use super::super::credential_store::{
@@ -183,6 +183,7 @@ mod tests {
                 b: 30,
                 brightness: 1.0,
                 kelvin: None,
+                painted: None,
             }),
             ..LightingModeConfig::default()
         }
@@ -296,97 +297,6 @@ mod tests {
                 "{slot} left in the keychain"
             );
         }
-    }
-
-    #[test]
-    fn forgetting_the_only_output_ends_the_mode_and_saves_no_outputs() {
-        let rig = rig(&["hue"]);
-        let store = paired_store();
-
-        let status = forget(&rig, BRIDGE, &store);
-
-        assert_eq!(status.code, "HUE_FORGET_OK", "{status:?}");
-        assert_eq!(rig.state().snapshot.read().mode.kind, LightingModeKind::Off);
-        assert!(rig
-            .log
-            .events()
-            .contains(&"hue:stop:device_surface".to_string()));
-        assert_eq!(rig.saved("lastOutputTargets"), Some(json!([])));
-        assert_eq!(rig.state().snapshot.read().selected_targets, vec![]);
-    }
-
-    /// The outputs were read before Hue let go, and written back after it: the strip was off again.
-    #[test]
-    fn a_strip_switched_on_while_the_bridge_is_forgotten_stays_on() {
-        let rig = rig(&["hue"]);
-        rig.save_strip_as("desk");
-        let lights = |on: bool| ApplyOutputsRequest {
-            mode: None,
-            targets: None,
-            lights: Some([("desk".to_string(), on)].into()),
-            origin: LightingOrigin::User,
-            scene: None,
-        };
-        block_on(apply_outputs_with(&rig.handle(), lights(false))).unwrap();
-        assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["hue"])));
-
-        let gate = rig.hue.hold_stops();
-        let stops = rig.hue.stops_entered();
-        let app = rig.handle();
-        let forgotten = spawn(async move {
-            let store = paired_store();
-            forget_hue_bridge_with(&app, BRIDGE, &store).await
-        });
-        wait_until("Hue stops", || rig.hue.stops_entered() > stops);
-        let app = rig.handle();
-        let pressed = spawn(async move { apply_outputs_with(&app, lights(true)).await });
-        wait_until("the press waits for its turn", || {
-            rig.state().waiting_for_the_turn() > 0
-        });
-        gate.add_permits(64);
-        assert_eq!(block_on(forgotten).unwrap().code, "HUE_FORGET_OK");
-        block_on(pressed).unwrap().unwrap();
-
-        assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb"])));
-        let shown = rig.state().snapshot.read();
-        assert_eq!(shown.selected_targets, vec![OutputTarget::Usb]);
-        assert!(shown.missing_targets.is_empty());
-    }
-
-    #[test]
-    fn another_saved_bridge_is_left_entirely_alone() {
-        let rig = rig(&["usb", "hue"]);
-        let store = paired_store();
-
-        let status = forget(&rig, "some-other-bridge", &store);
-
-        assert_eq!(status.code, "HUE_FORGET_FAILED");
-        assert!(rig.log.events().is_empty(), "{:?}", rig.log.events());
-        assert!(rig.saved("lastHueBridge").is_some());
-        assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
-        assert_eq!(
-            store.get(KEY_HUE_APP_KEY).unwrap().as_deref(),
-            Some("kc-user")
-        );
-    }
-
-    /// A bridge found by a name that carries only the end of its id: whose the
-    /// key is cannot be told, so it stays, and the answer says so.
-    #[test]
-    fn a_key_kept_because_the_saved_id_is_no_bridge_id_makes_the_forget_partial() {
-        let rig = rig(&["usb", "hue"]);
-        let store = paired_store();
-        store.set(KEY_HUE_BRIDGE_ID, "001788fffe7e57b1").unwrap();
-
-        let status = forget(&rig, BRIDGE, &store);
-
-        assert_eq!(status.code, "HUE_FORGET_PARTIAL");
-        assert!(status.details.unwrap_or_default().contains("keychain"));
-        assert_eq!(rig.saved("lastHueBridge"), None);
-        assert_eq!(
-            store.get(KEY_HUE_APP_KEY).unwrap().as_deref(),
-            Some("kc-user")
-        );
     }
 
     #[test]

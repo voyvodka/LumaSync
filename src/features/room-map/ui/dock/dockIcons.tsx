@@ -38,6 +38,18 @@ export function IconObjects() {
   );
 }
 
+/** Lamps in a list: the lights of the room. */
+export function IconLights() {
+  return (
+    <svg {...PROPS} aria-hidden="true">
+      <path d="M8.5 3.5h5M8.5 8h5M8.5 12.5h5" />
+      <circle cx="4" cy="3.5" r="1.7" />
+      <circle cx="4" cy="8" r="1.7" fill="currentColor" />
+      <circle cx="4" cy="12.5" r="1.7" />
+    </svg>
+  );
+}
+
 /** A plan with its walls: the room itself. */
 export function IconRoom() {
   return (
@@ -81,6 +93,26 @@ export function IconRotate() {
     <svg viewBox="0 0 12 12" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round">
       <path d="M9.8 4.2A4.2 4.2 0 1 0 10.2 7" />
       <path d="M10 1.6v2.8H7.2" />
+    </svg>
+  );
+}
+
+/** A soft place on a screen. */
+export function IconOnScreen() {
+  return (
+    <svg {...PROPS} aria-hidden="true">
+      <rect x="1.8" y="3" width="12.4" height="8.4" rx="1.4" />
+      <circle cx="6.2" cy="7" r="1.7" />
+      <path d="M5.5 13.6h5" />
+    </svg>
+  );
+}
+
+export function IconSearch() {
+  return (
+    <svg {...PROPS} aria-hidden="true">
+      <circle cx="7" cy="7" r="4.2" />
+      <path d="m10.3 10.3 3.2 3.2" />
     </svg>
   );
 }

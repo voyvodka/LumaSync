@@ -39,7 +39,6 @@ export const SETTING_ROWS = {
       { value: "off", labelKey: "settings:launchLights.off" },
     ],
     labelKey: "settings:launchLights.label",
-    hintKey: "settings:launchLights.hint",
     testId: "launch-lights",
   },
   awayLights: {
@@ -91,7 +90,6 @@ export const SETTING_ROWS = {
       { value: 125, labelKey: "settings:uiZoom.p125" },
     ],
     labelKey: "settings:uiZoom.label",
-    hintKey: "settings:uiZoom.hint",
     testId: "ui-zoom",
   },
   reduceMotion: {

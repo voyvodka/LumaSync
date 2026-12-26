@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { setOnScreen, useIsOnScreen } from "@/features/light-area/state/onScreenStore";
 import { useResponse } from "@/features/mode/state/useResponse";
 import type { LightingSmoothingPreset } from "@/shared/contracts/lighting";
 import { OUTPUT_DELAY_RANGE_MS, type AmbilightPayload } from "@/shared/contracts/mode";
@@ -24,6 +26,8 @@ interface AmbilightStageProps {
   disabled?: boolean;
   /** The serial link's frame ceiling, said when it holds the strip back. */
   linkNote?: string | null;
+  /** Where each lamp looks; for the page alone. */
+  lamps?: ReactNode;
   onChange: (next: AmbilightPayload) => void;
 }
 
@@ -36,9 +40,11 @@ export function AmbilightStage({
   dense = false,
   disabled = false,
   linkNote = null,
+  lamps,
   onChange,
 }: AmbilightStageProps) {
   const { t } = useTranslation();
+  const isOnScreen = useIsOnScreen();
   const { response, choose } = useResponse(payload.lightingSmoothingPreset ?? undefined);
   // Under an app's light a nudge carries the response too, and what runs can be a press behind.
   const ambilight = payload.lightingSmoothingPreset ? { ...payload, lightingSmoothingPreset: response } : payload;
@@ -117,9 +123,11 @@ export function AmbilightStage({
             value={ambilight.outputDelayMs ?? 0}
             disabled={disabled}
             onChange={(v) => onChange({ ...ambilight, outputDelayMs: v })}
+            action={{ label: t("lights:delay.try"), onPress: () => void setOnScreen({ show: "delay" }), disabled: isOnScreen, testId: "ambilight-delay-try" }}
             testId="ambilight-delay"
           />
         )}
+        {lamps}
       </StageGrid>
       {/* role="status", never "alert": the ceiling is derived once at worker start, a steady fact. */}
       <StageNote open={Boolean(linkNote)}>{linkNote ? <Callout tone="warning">{linkNote}</Callout> : null}</StageNote>

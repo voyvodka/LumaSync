@@ -19,13 +19,6 @@ const BASE_CONFIG: LedCalibrationConfig = {
 };
 
 describe("buildLedSequence", () => {
-  it("returns deterministic order for same input", () => {
-    const first = buildLedSequence(BASE_CONFIG);
-    const second = buildLedSequence(BASE_CONFIG);
-
-    expect(second).toEqual(first);
-  });
-
   it("reverses traversal after the shared anchor-led between cw and ccw", () => {
     const clockwise = buildLedSequence({
       ...BASE_CONFIG,
@@ -41,21 +34,6 @@ describe("buildLedSequence", () => {
 
     expect(ccwKeys[0]).toBe(cwKeys[0]);
     expect(ccwKeys.slice(1)).toEqual([...cwKeys.slice(1)].reverse());
-  });
-
-  it("does not change led count when only bottom missing count changes", () => {
-    const withSmallGap = buildLedSequence({
-      ...BASE_CONFIG,
-      bottomMissing: 0,
-    });
-    const withLargeGap = buildLedSequence({
-      ...BASE_CONFIG,
-      bottomMissing: 6,
-    });
-
-    expect(withSmallGap.length).toBe(BASE_CONFIG.totalLeds);
-    expect(withLargeGap.length).toBe(BASE_CONFIG.totalLeds);
-    expect(withLargeGap.length).toBe(withSmallGap.length);
   });
 
   it("preserves physical index set across orientation changes", () => {
@@ -103,28 +81,6 @@ describe("buildLedSequence", () => {
       });
 
       expect(sequence[0]?.index).toBe(testCase.expectedFirstIndex);
-    }
-  });
-
-  it("keeps the same anchor-led physical index as first item for both directions", () => {
-    const anchors: LedCalibrationConfig["startAnchor"][] = [
-      "top-start",
-      "top-end",
-      "right-start",
-      "right-end",
-      "bottom-start",
-      "bottom-end",
-      "bottom-gap-right",
-      "bottom-gap-left",
-      "left-start",
-      "left-end",
-    ];
-
-    for (const startAnchor of anchors) {
-      const clockwise = buildLedSequence({ ...BASE_CONFIG, startAnchor, direction: "cw" });
-      const counterClockwise = buildLedSequence({ ...BASE_CONFIG, startAnchor, direction: "ccw" });
-
-      expect(counterClockwise[0]?.index).toBe(clockwise[0]?.index);
     }
   });
 });

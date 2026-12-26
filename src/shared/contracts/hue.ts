@@ -3,7 +3,7 @@
  */
 
 import type { CommandStatusOf } from "./status";
-import type { CHANNEL_WRITEBACK_STATUS, HueFixture } from "./roomMap";
+import type { CHANNEL_WRITEBACK_STATUS, HueFixture, HueLookAt } from "./roomMap";
 
 /** On every command carrying a `username`, `""` means "resolve from the OS
  * keychain" (same idiom as `clientKey`) and a non-empty value is the legacy
@@ -292,6 +292,8 @@ export interface HueChannelPlacementOverride {
   /** What the user says the light is, which sets how much of the picture it takes. Absent ⇒ what the
    * bridge says it is. A build that does not know the field, or the word, reads none. */
   fixture?: HueFixture;
+  /** Where on the picture the user has it look. Absent ⇒ where its place says. */
+  lookAt?: HueLookAt;
 }
 
 export interface HueAreaChannelInfo {

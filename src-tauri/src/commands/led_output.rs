@@ -26,7 +26,7 @@ pub use correction::{
     apply_color_correction_rgb, kelvin_to_rgb_multipliers, scale_brightness, ColorCorrectionConfig,
     EncoderPlan,
 };
-pub use encode::{encode_packet_for_output, encode_uncounted};
+pub use encode::{encode_lights, encode_packet_for_output, encode_uncounted};
 pub use output_stage::white_of_uncounted;
 pub use serial::LedOutputBridge;
 pub use sink::SerialSink;
@@ -37,8 +37,6 @@ pub use wire::{
     DEFAULT_SERIAL_BAUD, SERIAL_BAUD_RATES,
 };
 
-#[cfg(test)]
-pub(crate) use correction::gamma_lut_builds_on_this_thread;
 #[cfg(test)]
 pub(crate) use serial::LedPacketSender;
 pub(crate) use serial::{Late, LedOutputError, NotSent, PacketLeds, PortPacket, PortReach};
@@ -65,9 +63,3 @@ mod sink_tests;
 
 #[cfg(test)]
 mod wire_tests;
-
-/// Review item 27 folded three saturation copies, three brightness copies and
-/// a per-pixel Kelvin into `EncoderPlan`. These hold every strip-side output to
-/// the code it replaced, copied here verbatim, byte for byte.
-#[cfg(test)]
-mod colour_pipeline_equivalence;

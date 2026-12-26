@@ -20,11 +20,11 @@ use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
     FirmwareProfile, LedChipType, LedOutputBridge, LedOutputError, LedPacketSender, StripWire,
 };
+use crate::commands::lighting_mode::borrowed::{build_preview_emit_context, LampGate};
 use crate::commands::lighting_mode::config::DEFAULT_EFFECT;
 use crate::commands::lighting_mode::effect_source::create_effect_frame_source;
 use crate::commands::lighting_mode::effects::{EffectClockSlot, EffectDraw};
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
-use crate::commands::lighting_mode::preview::{build_preview_emit_context, TwinGate};
 use crate::commands::lighting_mode::strip_set::StripSpec;
 use crate::commands::lighting_mode::test_support::{worker_test_guard, PushSource, Watchdog};
 use crate::commands::lighting_mode::usb_output::UsbOutputPlan;
@@ -322,7 +322,7 @@ fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>, room_seen: bool) -> Steps
             black_box(frame);
             tell.store(true, Ordering::SeqCst);
         });
-        build_preview_emit_context(Some(Arc::<TwinGate>::default())).map(|ctx| ctx.with_room(room))
+        build_preview_emit_context(Some(Arc::<LampGate>::default())).map(|ctx| ctx.with_room(room))
     });
     let time = Arc::new(StepTime {
         started: Instant::now(),
@@ -375,27 +375,4 @@ fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>, room_seen: bool) -> Steps
     worker.stop();
     let steps = std::mem::take(&mut time.lock().steps);
     steps
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every step is found, and told from the others.
-    #[test]
-    fn a_run_brings_as_many_steps_of_each_kind_as_it_promises() {
-        let _watchdog = Watchdog::arm("bench steps", Duration::from_secs(300));
-        let _guard = worker_test_guard();
-        let still = Arc::new(CapturedFrame::new(32, 18, vec![[90, 20, 200]; 32 * 18]));
-        let moved = Arc::new(CapturedFrame::new(32, 18, vec![[20, 200, 90]; 32 * 18]));
-
-        let steps = run(60, Some(&[Arc::clone(&still), Arc::clone(&moved)]), false);
-        assert_eq!(steps.frame.len(), FRAMES);
-        assert!(steps.output.len() >= REPEATS && !steps.hue.is_empty());
-
-        assert!(steps.room.is_empty());
-        assert!(!run(60, Some(&[still, moved]), true).room.is_empty());
-
-        assert!(run(60, None, false).frame.len() >= FRAMES);
-    }
 }

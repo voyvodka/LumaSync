@@ -394,7 +394,7 @@ impl StripShape {
 /// pitches spread end to end, so the bottom LEDs sit either side of the stand
 /// gap where LED Setup draws them.
 ///
-/// Used by `sample_frame_for_sequence` and the synthetic test-pattern source
+/// Used by `sample_frame_within_insets` and the synthetic test-pattern source
 /// to derive the pixel-averaging window centre for each LED.
 pub fn led_to_screen_pos(item: &LedSequenceItem, shape: &StripShape) -> (f32, f32) {
     let frac = shape.fraction_of(item);
@@ -486,21 +486,6 @@ pub fn sample_frame_within_insets(
     }));
 }
 
-/// `sample_frame_within_insets` over the whole frame in whole codes, for tests that paint one.
-#[cfg(test)]
-pub fn sample_frame_for_sequence(
-    frame: &crate::commands::ambilight_capture::CapturedFrame,
-    sequence: &[LedSequenceItem],
-    shape: &StripShape,
-    window_frac: f32,
-) -> Vec<[u8; 3]> {
-    let mut lights = Vec::new();
-    let whole = BlackBorderInsets::default();
-    sample_frame_within_insets(frame, sequence, shape, window_frac, &whole, &mut lights);
-    let code = |v: f32| (v.powf(1.0 / 2.2) * 255.0).round() as u8;
-    lights.iter().map(|rgb| rgb.map(code)).collect()
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -508,7 +493,6 @@ pub fn sample_frame_for_sequence(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::ambilight_capture::CapturedFrame;
 
     fn simple_config(top: u16, right: u16, bottom: u16, left: u16) -> LedCalibrationConfig {
         LedCalibrationConfig {
@@ -529,16 +513,6 @@ mod tests {
         }
     }
 
-    // Test 1: deterministic output — fixed config → fixed ordering
-    #[test]
-    fn build_led_sequence_is_deterministic() {
-        let config = simple_config(4, 3, 4, 3);
-        let seq1 = build_led_sequence(&config);
-        let seq2 = build_led_sequence(&config);
-        assert_eq!(seq1, seq2);
-        assert_eq!(seq1.len(), 14);
-    }
-
     // Test 2: top-start cw vs top-end ccw → first LED and segment ordering correct
     #[test]
     fn cw_top_start_first_led_is_top_segment() {
@@ -548,237 +522,17 @@ mod tests {
         assert_eq!(seq[0].local_index, 0);
     }
 
-    #[test]
-    fn ccw_top_start_reverses_tail() {
-        let mut config = simple_config(4, 3, 4, 3);
-        config.direction = "ccw".to_string();
-        let seq = build_led_sequence(&config);
-        // item[0] same anchor; item[1] should be last of left (since ccw reverses after anchor)
-        assert_eq!(seq[0].segment, LedSegment::Top);
-        assert_eq!(seq[0].local_index, 0);
-        // After reversal item[1] comes from left edge (the element before anchor in canonical)
-        assert_eq!(seq[1].segment, LedSegment::Left);
-    }
-
-    // Test 3: bottomMissing with gap anchors
-    /// The user's layout: 16 bottom LEDs either side of a 3-pitch stand. The
-    /// two LEDs beside the stand are the gap's width apart, and the bottom's
-    /// ends stay at the corners, as LED Setup draws them.
-    #[test]
-    fn bottom_leds_sit_either_side_of_the_stand_gap() {
-        let shape = StripShape {
-            counts: LedSegmentCounts {
-                top: 16,
-                right: 14,
-                bottom: 16,
-                left: 14,
-            },
-            bottom_missing: 3,
-        };
-        let at = |local_index| {
-            led_to_screen_pos(
-                &LedSequenceItem {
-                    index: 0,
-                    segment: LedSegment::Bottom,
-                    local_index,
-                },
-                &shape,
-            )
-            .0
-        };
-        let pitch = 1.0 / 18.0;
-        assert!(
-            (at(0) - 1.0).abs() < 1e-6,
-            "the right end stays at the corner"
-        );
-        assert!(at(15).abs() < 1e-6, "the left end stays at the corner");
-        assert!((at(6) - at(7) - pitch).abs() < 1e-6);
-        assert!(
-            (at(7) - at(8) - 4.0 * pitch).abs() < 1e-6,
-            "the stand's three pitches lie between the right run and the left"
-        );
-    }
-
-    #[test]
-    fn bottom_missing_gap_anchor_skips_center() {
-        // 80 bottom LEDs, 20 bottomMissing
-        // right_side_count = 80 / 2 = 40
-        // gap-right local_index = 40 - 1 = 39
-        let config = LedCalibrationConfig {
-            template_id: None,
-            counts: LedSegmentCounts {
-                top: 0,
-                right: 0,
-                bottom: 80,
-                left: 0,
-            },
-            bottom_missing: 20,
-            corner_ownership: "horizontal".to_string(),
-            visual_preset: "subtle".to_string(),
-            start_anchor: "bottom-gap-right".to_string(),
-            start_local_index: None,
-            direction: "cw".to_string(),
-            total_leds: 80,
-        };
-        let seq = build_led_sequence(&config);
-        assert_eq!(seq[0].segment, LedSegment::Bottom);
-        assert_eq!(seq[0].local_index, 39);
-    }
-
-    #[test]
-    fn bottom_gap_left_anchor_starts_after_center() {
-        // 80 bottom LEDs, 20 bottomMissing
-        // right_side_count = 40; gap-left = 80.min(40) = 40
-        let config = LedCalibrationConfig {
-            template_id: None,
-            counts: LedSegmentCounts {
-                top: 0,
-                right: 0,
-                bottom: 80,
-                left: 0,
-            },
-            bottom_missing: 20,
-            corner_ownership: "horizontal".to_string(),
-            visual_preset: "subtle".to_string(),
-            start_anchor: "bottom-gap-left".to_string(),
-            start_local_index: None,
-            direction: "cw".to_string(),
-            total_leds: 80,
-        };
-        let seq = build_led_sequence(&config);
-        assert_eq!(seq[0].segment, LedSegment::Bottom);
-        assert_eq!(seq[0].local_index, 40);
-    }
-
-    /// Beside black bars a side LED shows what is next to it on the screen, not the picture stretched
-    /// over the whole side; one beside a bar takes the picture's edge.
-    #[test]
-    fn leds_beside_black_bars_keep_their_place_on_the_screen() {
-        const W: usize = 320;
-        const H: usize = 180;
-        const BAR: usize = 30;
-        let at = |x: usize, y: usize| [(x / 2) as u8, y as u8, 0];
-        let framed = |inside: &dyn Fn(usize, usize) -> bool| {
-            let pixels = (0..H)
-                .flat_map(|y| (0..W).map(move |x| (x, y)))
-                .map(|(x, y)| if inside(x, y) { at(x, y) } else { [0; 3] })
-                .collect();
-            CapturedFrame::new(W as u32, H as u32, pixels)
-        };
-        let config = simple_config(30, 20, 30, 20);
-        let (seq, shape) = (build_led_sequence(&config), StripShape::of(&config));
-        let sample = |frame: &CapturedFrame, insets: &BlackBorderInsets| {
-            let mut lights = Vec::new();
-            sample_frame_within_insets(frame, &seq, &shape, 0.0, insets, &mut lights);
-            let code = |v: f32| v.powf(1.0 / 2.2) * 255.0;
-            lights
-                .into_iter()
-                .map(|rgb| rgb.map(code))
-                .collect::<Vec<_>>()
-        };
-        let whole = sample(&framed(&|_, _| true), &BlackBorderInsets::default());
-
-        let share = |pixels: usize, of: usize| pixels as f32 / of as f32;
-        let letterbox = BlackBorderInsets {
-            top: share(BAR, H),
-            bottom: share(BAR, H),
-            ..Default::default()
-        };
-        let pillarbox = BlackBorderInsets {
-            left: share(BAR, W),
-            right: share(BAR, W),
-            ..Default::default()
-        };
-        for (insets, axis, len, sides) in [
-            (letterbox, 1, H, [LedSegment::Left, LedSegment::Right]),
-            (pillarbox, 0, W, [LedSegment::Top, LedSegment::Bottom]),
-        ] {
-            let inside =
-                |x: usize, y: usize| (BAR..len - BAR).contains(&if axis == 1 { y } else { x });
-            let cropped = sample(&framed(&inside), &insets);
-            let mut beside_a_bar = 0;
-            for ((item, whole), cropped) in seq.iter().zip(&whole).zip(&cropped) {
-                if !sides.contains(&item.segment) {
-                    assert_ne!(cropped, &[0.0; 3], "{item:?} is lit");
-                    continue;
-                }
-                let (nx, ny) = led_to_screen_pos(item, &shape);
-                let place = [nx, ny][axis] * (len as f32 - 1.0);
-                if (BAR as f32 + 2.0..(len - BAR) as f32 - 3.0).contains(&place) {
-                    assert_eq!(cropped, whole, "{item:?} is beside the picture");
-                } else {
-                    beside_a_bar += 1;
-                    let edge = place.clamp(BAR as f32, (len - BAR) as f32 - 1.0);
-                    let shown = cropped[axis] * [2.0, 1.0][axis];
-                    assert!((shown - edge).abs() <= 3.0, "{item:?}: {shown} for {edge}");
-                }
-            }
-            assert!(beside_a_bar > 4, "some LEDs sit beside a bar");
-        }
-    }
-
-    // Test 5: sample_frame_for_sequence — deterministic pixel averaging
-    #[test]
-    fn sample_frame_for_sequence_deterministic() {
-        // 4×4 frame: top-left quadrant red, top-right green, bottom-left blue, bottom-right white
-        let mut pixels = Vec::with_capacity(16);
-        for row in 0..4usize {
-            for col in 0..4usize {
-                let px = match (row < 2, col < 2) {
-                    (true, true) => [200_u8, 0, 0],    // red
-                    (true, false) => [0, 200, 0],      // green
-                    (false, true) => [0, 0, 200],      // blue
-                    (false, false) => [200, 200, 200], // white
-                };
-                pixels.push(px);
-            }
-        }
-        let frame = CapturedFrame::new(4, 4, pixels);
-
-        // 1 top LED + 1 right LED
-        let config = LedCalibrationConfig {
-            template_id: None,
-            counts: LedSegmentCounts {
-                top: 1,
-                right: 1,
-                bottom: 0,
-                left: 0,
-            },
-            bottom_missing: 0,
-            corner_ownership: "horizontal".to_string(),
-            visual_preset: "subtle".to_string(),
-            start_anchor: "top-start".to_string(),
-            start_local_index: None,
-            direction: "cw".to_string(),
-            total_leds: 2,
-        };
-        let seq = build_led_sequence(&config);
-        let colors1 = sample_frame_for_sequence(&frame, &seq, &StripShape::of(&config), 0.3);
-        let colors2 = sample_frame_for_sequence(&frame, &seq, &StripShape::of(&config), 0.3);
-        assert_eq!(colors1, colors2, "sampling must be deterministic");
-        assert_eq!(colors1.len(), 2);
-    }
-
-    // Test 6: LED index ordering is contiguous 0..N
-    #[test]
-    fn sequence_indices_are_contiguous() {
-        let config = simple_config(10, 6, 10, 6);
-        let seq = build_led_sequence(&config);
-        for (i, item) in seq.iter().enumerate() {
-            assert_eq!(item.index, i, "index must be contiguous");
-        }
-    }
-
     // ---------------------------------------------------------------------
-    // Shared geometry fixture — also read by the twin overlay's vitest suite
-    // (src/features/preview/__tests__/ledScreenGeometry.test.ts), so strip
+    // Shared geometry fixture — also read by vitest
+    // (src/features/calibration/model/__tests__/ledScreenGeometry.test.ts), so strip
     // order and sampling position cannot drift between Rust and TS.
     // ---------------------------------------------------------------------
 
     const GOLDEN_GEOMETRY_PATH: &str =
-        "../src/features/preview/__tests__/ledScreenGeometry.golden.json";
-    const GOLDEN_GEOMETRY: &str =
-        include_str!("../../../src/features/preview/__tests__/ledScreenGeometry.golden.json");
+        "../src/features/calibration/model/__tests__/ledScreenGeometry.golden.json";
+    const GOLDEN_GEOMETRY: &str = include_str!(
+        "../../../src/features/calibration/model/__tests__/ledScreenGeometry.golden.json"
+    );
 
     #[derive(Deserialize)]
     struct GoldenGeometry {

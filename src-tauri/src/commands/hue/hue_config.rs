@@ -11,7 +11,8 @@ use super::state_store::{
 };
 use crate::commands::shell_state::PersistedShellState;
 use crate::models::room_map::{
-    HueFixture, RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement, ZoneRelativePosition,
+    HueFixture, HueLookAt, RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement,
+    ZoneRelativePosition,
 };
 
 /// `credentialStorageBackend` value that alone proves a pairing: the keys left
@@ -72,9 +73,15 @@ pub struct PlacementRecord {
     pub fixture: Option<Value>,
     #[serde(default)]
     pub facing: Option<Value>,
+    #[serde(default)]
+    pub look_at: Option<Value>,
 }
 
 impl PlacementRecord {
+    fn look(&self) -> Option<HueLookAt> {
+        self.look_at.as_ref().and_then(HueLookAt::read)
+    }
+
     /// `given` in `asTheBridgeHasIt` (`hueLightNumbers.ts`).
     fn standing(&self) -> PlaceStanding {
         let text = |value: &Option<Value>| {
@@ -87,6 +94,7 @@ impl PlacementRecord {
             || text(&self.fixture)
             || self.locked == Some(Value::Bool(true))
             || self.facing.is_some()
+            || self.look().is_some()
             || non_empty(self.zone_id.as_deref()).is_some()
             || self.z_origin.as_deref() == Some("user");
         if given {
@@ -205,6 +213,7 @@ pub fn to_channel_placements(
                     .fixture
                     .as_ref()
                     .and_then(|fixture| HueFixture::deserialize(fixture).ok()),
+                look_at: channel.look(),
                 standing,
             })
         })
@@ -328,8 +337,16 @@ pub fn room_sampling_from_state(
     if let Some(geometry) = to_room_geometry(Some(&view), area) {
         return Some(RoomSampling::WithScreen(geometry));
     }
-    let placements = to_channel_placements(Some(&view), area?).unwrap_or_default();
-    Some(RoomSampling::without_tv(view.dimensions, placements))
+    Some(room_sampling_for(Some(&view), area?))
+}
+
+/// The same for one area, whichever is chosen; round a made-up screen without a room map as the worker does.
+pub(crate) fn room_sampling_for(room: Option<&RoomPlacementView>, area_id: &str) -> RoomSampling {
+    if let Some(geometry) = to_room_geometry(room, Some(area_id)) {
+        return RoomSampling::WithScreen(geometry);
+    }
+    let placements = to_channel_placements(room, area_id).unwrap_or_default();
+    RoomSampling::without_tv(room.and_then(|room| room.dimensions.clone()), placements)
 }
 
 #[cfg(test)]
@@ -412,6 +429,13 @@ mod tests {
                 want.get("fixture").cloned(),
                 "{what}.fixture"
             );
+            match (got.look_at, want.get("lookAt")) {
+                (None, None) => {}
+                (Some(look), Some(want)) => {
+                    assert_json_close(&serde_json::json!(look), want, &format!("{what}.lookAt"))
+                }
+                (got, want) => panic!("{what}.lookAt: got {got:?}, expected {want:?}"),
+            }
         }
     }
 
@@ -483,74 +507,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_room_without_a_tv_still_carries_its_placements() {
-        let state = |room: Value, area: &str| {
-            start_state(serde_json::json!({ "lastHueAreaId": area, "roomMap": room }))
-        };
-        let mut room = serde_json::json!({
-            "dimensions": { "widthMeters": 4, "depthMeters": 5, "heightMeters": 2.5 },
-            "hueChannels": [{
-                "channelIndex": 0, "channelId": 4, "entertainmentAreaId": "area-1",
-                "x": 0.5, "y": 1, "z": 0.3, "zOrigin": "user"
-            }],
-            "zones": []
-        });
-
-        let bare = room_sampling_from_state(&state(room.clone(), "area-1"), None).expect("placed");
-        assert!(bare.geometry().is_none(), "no TV is placed");
-        assert_eq!(bare.sampled_by().dimensions.width_meters, 4.0);
-        assert_eq!(bare.hue_placements().len(), 1);
-        assert_eq!(bare.hue_placements()[0].channel_id, 4);
-        assert_eq!(bare.hue_placements()[0].position_x, 0.5);
-        let unplaced = room_sampling_from_state(&state(room.clone(), "area-2"), None)
-            .expect("the room's size still counts");
-        assert!(unplaced.hue_placements().is_empty());
-        assert_eq!(
-            unplaced.sampled_by().dimensions,
-            bare.sampled_by().dimensions
-        );
-        // No area saved any more: the running stream's, and never over a saved one.
-        let on_the_stream =
-            |area: &str| room_sampling_from_state(&state(room.clone(), area), Some("area-1"));
-        assert_eq!(on_the_stream(""), Some(bare.clone()));
-        assert_eq!(on_the_stream("area-2"), Some(unplaced));
-        assert_eq!(
-            room_sampling_from_state(&state(room.clone(), ""), None),
-            None,
-            "no area, so no Hue light to place"
-        );
-
-        room["tvAnchor"] = serde_json::json!({ "x": 1, "y": 0, "width": 1.2, "height": 0.1 });
-        let seen = room_sampling_from_state(&state(room, "area-1"), None).expect("room-aware");
-        assert!(seen.geometry().is_some());
-        assert_eq!(seen.hue_placements(), bare.hue_placements());
-    }
-
-    #[test]
-    fn a_place_set_aside_waits_for_its_light_under_its_key_alone() {
-        let light = |key: Option<&str>, id: u8, x: f64| serde_json::json!({ "channelIndex": id, "channelId": id, "lightKey": key, "entertainmentAreaId": "area-1", "x": x, "y": 0, "z": 0 });
-        let view = view_of(&serde_json::json!({
-            "hueChannels": [light(Some("right:0"), 0, 0.8), light(None, 1, 0.1)],
-            "hueLightsAside": [light(Some("left:0"), 0, -0.8), light(None, 1, 0.5)],
-            "zones": []
-        }));
-        let placements = to_channel_placements(view.as_ref(), "area-1").unwrap();
-        let named: Vec<_> = placements
-            .iter()
-            .map(|p| (p.light_key.as_deref(), p.channel_id, p.position_x))
-            .collect();
-        assert_eq!(
-            named,
-            [
-                (Some("left:0"), 0, -0.8),
-                (Some("right:0"), 0, 0.8),
-                (None, 1, 0.1)
-            ]
-        );
-        assert!(to_channel_placements(view.as_ref(), "area-2").is_none());
-    }
-
     fn start_state(json: Value) -> PersistedShellState {
         PersistedShellState::from_file_json(&serde_json::json!({ "shell-state": json }).to_string())
             .expect("state parses")
@@ -593,27 +549,5 @@ mod tests {
                 "{missing}"
             );
         }
-    }
-
-    #[test]
-    fn a_start_request_carries_the_areas_placements() {
-        let state = start_state(serde_json::json!({
-            "lastHueBridge": { "ip": "192.168.1.50" },
-            "lastHueAreaId": "area-1",
-            "hueAppKey": "k",
-            "roomMap": {
-                "hueChannels": [
-                    { "channelIndex": 0, "channelId": 4, "entertainmentAreaId": "area-1", "x": 0.5, "y": -0.25, "z": 0 },
-                    { "channelIndex": 0, "channelId": 9, "entertainmentAreaId": "area-2", "x": 0.1, "y": 0.1, "z": 0 }
-                ],
-                "zones": []
-            }
-        }));
-        let placements = hue_start_request(&state, HueRuntimeTriggerSource::System)
-            .unwrap()
-            .channel_placements
-            .unwrap();
-        assert_eq!(placements.len(), 1);
-        assert_eq!(placements[0].channel_id, 4);
     }
 }

@@ -28,3 +28,8 @@ export function insetsBeside(stage: Pick<DOMRectReadOnly, "left" | "right" | "bo
   const side = ({ top, bottom, left = 0, right = 0 }: FitInsets) => Math.min(stage.width - left - right, stage.height - top - bottom);
   return ways.reduce((best, way) => (side(way) > side(best) ? way : best));
 }
+/** The lights beside the room in View. */
+export const LIGHTS_PANEL_PX = 272;
+const LIGHTS_PANEL_LEFT_PX = 12;
+/** What the open list keeps the room clear of, from the left. */
+export const LIGHTS_PANEL_INSET_PX = LIGHTS_PANEL_LEFT_PX + LIGHTS_PANEL_PX + 8;

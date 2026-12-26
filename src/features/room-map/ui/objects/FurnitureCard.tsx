@@ -33,6 +33,8 @@ import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields, rotat
 import type { CardSource } from "../dock/DockCard";
 import { TonePicker } from "../dock/DockSwatches";
 import { FurnitureGlyph } from "./FurnitureGlyph";
+import { ModelGrid, modelGridWidth } from "./ModelGrid";
+import { modelPicture } from "./pictures";
 import { useDeskFields } from "./useDeskFields";
 
 const AUTO = "auto";
@@ -96,6 +98,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     onCommit: (next, held) => next !== undefined && update({ [key]: next }, held),
   });
 
+  const models = spec.variants.filter((v) => v !== FURNITURE_VARIANTS.MONITOR);
   const modelFields: Field[] =
     spec.variants.length === 0
       ? []
@@ -113,13 +116,44 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             disabled: locked,
             options: [
               { value: AUTO, label: t("roomMap:inspector.modelAuto", { model: autoName }) },
-              ...spec.variants.filter((v) => v !== FURNITURE_VARIANTS.MONITOR).map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
+              ...models.map((v) => ({ value: v, label: t(`roomMap:furniture.variant.${v}`) })),
             ],
+            panel: (pick) => (
+              <ModelGrid
+                models={models.map((v) => ({ value: v, name: t(`roomMap:furniture.variant.${v}`), picture: modelPicture(type, v) }))}
+                picked={variant}
+                auto={t("roomMap:inspector.modelAuto", { model: autoName })}
+                onPick={(next) => pick(next ?? AUTO)}
+              />
+            ),
+            panelWidth: modelGridWidth(models.length),
             onChange: (next) => update(remodelFurniture(item, next === AUTO ? undefined : (next as FurnitureVariant), config)),
           },
         ];
+  // Told to be on the desk, or under it, and not where neither is a choice.
+  const fits = model?.kind === "computer" && classifyFurniture({ ...config, furniture: config.furniture.map((f) => (f.id === item.id ? { ...f, onTop: undefined } : f)) }).get(item.id);
+  const standFields: Field[] =
+    fits && fits.kind === "computer" && fits.under
+      ? [
+          {
+            key: "stands",
+            label: t("roomMap:inspector.computerStandsLabel"),
+            kind: "pick",
+            span: 3,
+            rank: 1,
+            value: item.onTop ? "on" : "under",
+            disabled: locked,
+            testId: "computer-stands",
+            options: [
+              { value: "under", label: t("roomMap:inspector.computerStands.under") },
+              { value: "on", label: t("roomMap:inspector.computerStands.on") },
+            ],
+            onChange: (next) => update({ onTop: next === "on" ? true : undefined }),
+          },
+        ]
+      : [];
   const topFields: Field[] =
-    type === "rug" || !model
+    type === "rug" || !model || model.kind === "laptop" || model.kind === "wallShelf"
       ? []
       : [
           {
@@ -140,7 +174,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
           },
         ];
   const depthField = side("height", t("roomMap:inspector.depthLabel"));
-  const angle = angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held));
+  const angle = angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held), desk ? undefined : actions.onRotate);
 
   return children({
     id,
@@ -158,10 +192,25 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
         : { text: furnitureOwnName(item) ? typeName : `${formatNumber(item.width, 2)} × ${formatNumber(item.height, 2)} m` },
     note: onFrame?.note,
     main: lock.main,
+    stick:
+      model?.kind === "wallShelf"
+        ? {
+            key: "height",
+            label: t("roomMap:inspector.heightLabel"),
+            kind: "height",
+            value: model.base,
+            min: LEAST_TYPED_M,
+            max: Math.max(config.dimensions.heightMeters - modelTop(model), LEAST_TYPED_M),
+            fallback: { inUse: resolveFurnitureTop(item) === undefined, onRestore: (held) => update({ topMeters: undefined }, held) },
+            disabled: locked,
+            onChange: (height, { held }) => update({ topMeters: Math.round(height * 1000) / 1000 }, held),
+          }
+        : undefined,
     // A desk's shape, legs and size are changed more often than its model and its angle, which leave the bar to
     // them; the height of one that lifts is what it was bought for, and its depth leaves the bar to that.
     quick: [
       ...(desk ? deskFields : modelFields),
+      ...standFields,
       ...(lifts ? topFields : []),
       {
         key: "tone",
@@ -214,7 +263,8 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       ...positionFields(t, item, locked, (to, held) => actions.onMoveObject(id, to.x ?? item.x, to.y ?? item.y, held)),
     ],
     verbs: [
-      rotateVerb(t, actions.onRotate, locked),
+      // A desk's angle is under More, and its turn stays at hand.
+      ...(desk ? [rotateVerb(t, actions.onRotate, locked)] : []),
       duplicateVerb(t, () => actions.onDuplicate(id)),
       deleteVerb(t, () => actions.onDelete(id), locked),
     ],

@@ -55,6 +55,8 @@ export interface NumberField extends FieldPlace {
   decimals?: number;
   normalize?: (value: number) => number;
   unitSwitch?: { label: string; onPress: () => void };
+  /** A button at the end of its box, for what steps the value. */
+  action?: { label: string; title?: string; icon: ReactNode; onPress: () => void };
   disabled?: boolean;
   testId?: string;
   onCommit: (next: number | undefined, held?: boolean) => void;
@@ -93,6 +95,7 @@ export interface PickField extends FieldPlace {
   testId?: string;
   /** What opens in place of the list of names. */
   panel?: (pick: (value: string) => void) => ReactNode;
+  panelWidth?: number;
   onChange: (next: string) => void;
 }
 
@@ -111,6 +114,12 @@ export interface Verb {
   disabled?: boolean;
   title?: string;
   onPress: () => void;
+}
+
+/** A verb left of the main one, with its word beside the icon where the row has room for that and all its fields. */
+export interface LeadVerb extends Verb {
+  /** Short, beside the icon; `label` says the whole of it. */
+  word: string;
 }
 
 /** A row under "More": its icon, its word and, where it is on, a check. */
@@ -165,6 +174,7 @@ export interface Card {
   stick?: StickField;
   /** Under "More", always. */
   more: readonly Field[];
+  lead?: LeadVerb;
   verbs: readonly Verb[];
   moreVerbs: readonly MenuVerb[];
 }

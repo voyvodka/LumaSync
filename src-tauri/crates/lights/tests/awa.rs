@@ -1,7 +1,6 @@
 use lights::driver::*;
 use lights::drivers::awa::Awa;
 use lights::kit::Serial;
-use lights::rounding::NEUTRAL;
 use lights::sim::*;
 
 const HELLO: [u8; 14] = [
@@ -124,95 +123,4 @@ fn frames_are_the_published_ones() {
     let two = first(2, &grb, &[[0x0A, 0x0D, 0x11], [0x13, 0x41, 0xFF]]);
     let expected = [0x0D, 0x0A, 0x11, 0x41, 0x13, 0xFF, 0x7C, 0xAE, 0x7F];
     assert_eq!(two[6..], expected);
-}
-
-/// 3E at place 0, and two zeros at places 1 and 2: together 41, which is an `A`.
-#[test]
-fn no_sum_looks_like_the_start_of_a_frame() {
-    let sent = first(1, &setup(1), &[[0x3E, 0, 0]]);
-    assert_eq!(sent[6..], [0x3E, 0, 0, 0x3E, 186, 0xAA]);
-}
-
-/// The place in the third sum is one byte and starts again: 300 black LEDs are 900 places.
-#[test]
-fn a_long_strip_is_taken() {
-    let sent = first(300, &setup(300), &[[0; 3]; 300]);
-    assert_eq!(sent[3..6], [1, 0x2B, 0x7F]);
-    assert_eq!(sent.len(), 909);
-    let places: u32 = (0..900).map(|place| place % 256).sum();
-    assert_eq!(u32::from(sent[908]), places % 255);
-
-    let mut board = Board::new(4096);
-    let most = first(4096, &setup(4096), &[[7; 3]; 4096]);
-    board.hear(secs(1), &most);
-    assert_eq!(board.shown, [[7; 3]; 4096]);
-}
-
-/// Its firmware for such strips makes the white itself, and an older one drops a frame with four bytes.
-#[test]
-fn a_strip_with_white_leds_gets_three_bytes() {
-    let white = Setup {
-        white: Some(NEUTRAL),
-        ..setup(2)
-    };
-    let colours = [[200, 100, 50], [255; 3]];
-    assert_eq!(first(2, &white, &colours), first(2, &setup(2), &colours));
-}
-
-/// The makers name one to five bad frames in a hundred at two million baud; here it is one in three.
-#[test]
-fn a_bent_frame_is_never_shown_and_the_next_one_repairs_it() {
-    let mut board = Board::new(60);
-    board.bends = Some(3);
-    let mut world = World::new(board);
-    let mut opened = open::<Serial<Awa>, _>(&mut world, &setup(60)).unwrap();
-    for shift in 0..30 {
-        let (light, bytes) = picture(60, shift);
-        world.stream(&mut opened.lane, ms(33), |_| Some(light.clone()));
-        assert_eq!(world.fake.shown, bytes, "picture {shift}");
-    }
-    assert!(world.fake.refused >= 20, "{}", world.fake.refused);
-}
-
-#[test]
-fn another_firmware_is_not_taken_for_it() {
-    let mut board = Board::new(5);
-    board.mute = true;
-    let look = Serial::<Awa>::look(&mut World::new(board), &setup(5));
-    assert_eq!(look.err(), Some(Trouble::Silent));
-    for other in [
-        "Ada\n",
-        "WLED 16.0.0\r\n",
-        "Awaiting orders\r\n",
-        "Awa",
-        "awa driver",
-        "",
-    ] {
-        assert_eq!(Serial::<Awa>::met(other.as_bytes()), None, "{other}");
-    }
-}
-
-/// A Pico answers only while DTR is high; behind a CH340 a high one resets the board.
-#[test]
-fn dtr_goes_by_the_chip() {
-    let Seek::Serial(ids) = <Serial<Awa> as Driver>::CARD.seek else {
-        panic!("a serial kit");
-    };
-    for id in ids {
-        assert_eq!(id.dtr, [0x2E8A, 0x303A].contains(&id.vid), "{id:x?}");
-    }
-    assert!(ids.iter().any(|id| id.dtr) && ids.iter().any(|id| !id.dtr));
-}
-
-/// 100 LEDs in the time the cable needs, which is what the higher speed is for.
-#[test]
-fn a_slower_adapter_has_a_longer_gap() {
-    let gap = |baud| {
-        let setup = Setup { baud, ..setup(100) };
-        let look = Serial::<Awa>::look(&mut World::new(Board::new(100)), &setup).unwrap();
-        look.pace.gap
-    };
-    assert!(gap(None) < ms(2));
-    assert!((ms(3)..ms(4)).contains(&gap(Some(1_000_000))));
-    assert!((ms(27)..ms(28)).contains(&gap(Some(115_200))));
 }

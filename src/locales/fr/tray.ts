@@ -20,7 +20,7 @@ const tray: AddedCatalogue<typeof enTray> = {
   /** An app's light runs, and what is changed under it is that run's alone. */
   tooltipForApp: "LumaSync · {{mode}}, {{percent}} % · pour l’app ouverte",
   tooltipOff: "LumaSync · Lumières éteintes",
-  tooltipPicture: "LumaSync · Image de test",
+  tooltipPicture: "LumaSync · Réglage à l’écran",
   tooltipTrouble: "LumaSync · {{what}}",
   /** The OS notification once every light went out by itself, with the window hidden. */
   dark: {
@@ -65,10 +65,10 @@ const tray: AddedCatalogue<typeof enTray> = {
     title: "LumaSync est toujours en marche",
     /** By `CloseToTray.to`. */
     body: {
-      taskbar: "Son icône est au bout de la barre des tâches, peut-être derrière la flèche ^. Cliquez dessus pour ouvrir LumaSync.",
-      menuBar: "Son icône est dans la barre des menus. Cliquez dessus et choisissez Ouvrir LumaSync pour retrouver la fenêtre.",
-      panel: "Son icône est dans le panneau. Choisissez Ouvrir LumaSync dans son menu pour retrouver la fenêtre.",
-      minimized: "Ce bureau n’a pas de zone de notification : la fenêtre a été réduite. Lancer LumaSync à nouveau la fait aussi revenir.",
+      taskbar: "Son icône est au bout de la barre des tâches, peut-être derrière la flèche ^.",
+      menuBar: "Son icône est dans la barre des menus ; ouvrez-le de là.",
+      panel: "Son icône est dans le panneau ; ouvrez-le de là.",
+      minimized: "La fenêtre a été réduite.",
     },
   },
 };

@@ -1,0 +1,266 @@
+[
+  {
+    "name": "a bulb left of a wide screen",
+    "x": 0,
+    "y": 0.5,
+    "reach": 0.5,
+    "aspect": 1.7777777777777777,
+    "cells": [
+      {
+        "col": 0,
+        "row": 9,
+        "share": 0.008883643
+      },
+      {
+        "col": 0,
+        "row": 9,
+        "share": 0.008883643
+      },
+      {
+        "col": 0,
+        "row": 7,
+        "share": 0.008713358
+      },
+      {
+        "col": 1,
+        "row": 10,
+        "share": 0.008546337
+      },
+      {
+        "col": 0,
+        "row": 0,
+        "share": 0.004016116
+      },
+      {
+        "col": 31,
+        "row": 17,
+        "share": 0
+      },
+      {
+        "col": 16,
+        "row": 9,
+        "share": 0
+      }
+    ]
+  },
+  {
+    "name": "one colour of a strip",
+    "x": 0.7,
+    "y": 0.1,
+    "reach": 0.25,
+    "aspect": 1.7777777777777777,
+    "cells": [
+      {
+        "col": 22,
+        "row": 1,
+        "share": 0.021724584
+      },
+      {
+        "col": 19,
+        "row": 1,
+        "share": 0.015415839
+      },
+      {
+        "col": 22,
+        "row": 0,
+        "share": 0.020410336
+      },
+      {
+        "col": 23,
+        "row": 2,
+        "share": 0.020416318
+      },
+      {
+        "col": 0,
+        "row": 0,
+        "share": 0
+      },
+      {
+        "col": 31,
+        "row": 17,
+        "share": 0
+      },
+      {
+        "col": 16,
+        "row": 9,
+        "share": 0.000012139
+      }
+    ]
+  },
+  {
+    "name": "a ceiling lamp",
+    "x": 0.5,
+    "y": 0,
+    "reach": 0.8,
+    "aspect": 1.7777777777777777,
+    "cells": [
+      {
+        "col": 16,
+        "row": 0,
+        "share": 0.003455365
+      },
+      {
+        "col": 13,
+        "row": 0,
+        "share": 0.003377871
+      },
+      {
+        "col": 16,
+        "row": 0,
+        "share": 0.003455365
+      },
+      {
+        "col": 17,
+        "row": 1,
+        "share": 0.003403637
+      },
+      {
+        "col": 0,
+        "row": 0,
+        "share": 0.001166747
+      },
+      {
+        "col": 31,
+        "row": 17,
+        "share": 0.000265495
+      },
+      {
+        "col": 16,
+        "row": 9,
+        "share": 0.002410644
+      }
+    ]
+  },
+  {
+    "name": "set narrow by hand, on a tall screen",
+    "x": 0.31,
+    "y": 0.62,
+    "reach": 0.1,
+    "aspect": 0.5625,
+    "cells": [
+      {
+        "col": 9,
+        "row": 11,
+        "share": 0.219366533
+      },
+      {
+        "col": 6,
+        "row": 11,
+        "share": 0
+      },
+      {
+        "col": 9,
+        "row": 9,
+        "share": 0
+      },
+      {
+        "col": 10,
+        "row": 12,
+        "share": 0
+      },
+      {
+        "col": 0,
+        "row": 0,
+        "share": 0
+      },
+      {
+        "col": 31,
+        "row": 17,
+        "share": 0
+      },
+      {
+        "col": 16,
+        "row": 9,
+        "share": 0
+      }
+    ]
+  },
+  {
+    "name": "set to all of a very wide one",
+    "x": 1,
+    "y": 1,
+    "reach": 1,
+    "aspect": 3.5555555555555554,
+    "cells": [
+      {
+        "col": 31,
+        "row": 17,
+        "share": 0.003701001
+      },
+      {
+        "col": 28,
+        "row": 17,
+        "share": 0.003594994
+      },
+      {
+        "col": 31,
+        "row": 15,
+        "share": 0.00368764
+      },
+      {
+        "col": 31,
+        "row": 17,
+        "share": 0.003701001
+      },
+      {
+        "col": 0,
+        "row": 0,
+        "share": 0.000001844
+      },
+      {
+        "col": 31,
+        "row": 17,
+        "share": 0.003701001
+      },
+      {
+        "col": 16,
+        "row": 9,
+        "share": 0.001859428
+      }
+    ]
+  },
+  {
+    "name": "narrower than a cell",
+    "x": 0.5,
+    "y": 0.5,
+    "reach": 0.02,
+    "aspect": 1,
+    "cells": [
+      {
+        "col": 16,
+        "row": 9,
+        "share": 0.25
+      },
+      {
+        "col": 13,
+        "row": 9,
+        "share": 0
+      },
+      {
+        "col": 16,
+        "row": 7,
+        "share": 0
+      },
+      {
+        "col": 17,
+        "row": 10,
+        "share": 0
+      },
+      {
+        "col": 0,
+        "row": 0,
+        "share": 0
+      },
+      {
+        "col": 31,
+        "row": 17,
+        "share": 0
+      },
+      {
+        "col": 16,
+        "row": 9,
+        "share": 0.25
+      }
+    ]
+  }
+]

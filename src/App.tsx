@@ -25,11 +25,8 @@ import { useRuntimeHealth } from "./features/telemetry/runtimeHealthSource";
 import type { RuntimeHealth } from "./shared/contracts/telemetry";
 import { useHueSolidColorNotice } from "./features/mode/state/useHueSolidColorNotice";
 import { useFinishedHueOn } from "./features/mode/state/useFinishedHueOn";
-import { useFollowPreviewSession, usePreviewOn } from "./features/preview/state/previewSessionStore";
-import { useHoldPreview } from "./features/preview/state/useHoldPreview";
-import { useHoldAppLights } from "./features/scenes/state/useHoldAppLights";
-import { usePreviewOpenNotice } from "./features/preview/state/usePreviewOpenNotice";
-import { ScreenSwitch } from "./features/preview/ui/ScreenSwitch";
+import { useFollowOnScreen } from "./features/light-area/state/onScreenStore";
+import { useHoldAppLights, useHoldForLedSetup } from "./features/scenes/state/useHoldAppLights";
 import { useLightingModeOrchestrator } from "./features/mode/state/useLightingModeOrchestrator";
 import { useHueBridgeReachability } from "./features/hue/state/useHueBridgeReachability";
 import { HueShellStatusProvider, type HueShellStatus } from "./features/hue/state/hueShellStatus";
@@ -206,9 +203,7 @@ function Shell() {
 
   const { notice: hueColorNotice, report: reportHueSolidColorStatus } =
     useHueSolidColorNotice();
-  const { notice: previewOpenNotice, report: reportPreviewOpenFailure } = usePreviewOpenNotice();
-  useFollowPreviewSession(reportPreviewOpenFailure);
-  const previewOn = usePreviewOn();
+  const onScreenNotice = useFollowOnScreen();
 
   // Set once the handlers below exist: the orchestrator is built before them.
   const openLedSetupRef = useRef<(stripId: string | null) => Promise<void>>(() => Promise.resolve());
@@ -508,7 +503,7 @@ function Shell() {
           workerStopped: outputHealth.workerStopped,
           wledLengthMismatch: mode.wledLengthMismatchNotice,
           stopFailedTargets: mode.stopFailedNotice,
-          previewOpenFailure: previewOpenNotice,
+          onScreenTrouble: onScreenNotice,
           hueLeftOut: mode.hueLeftOutNotice,
           hueReady: hueReadyNotice,
           hueNotStarted: mode.hueNotStartedNotice,
@@ -551,7 +546,7 @@ function Shell() {
       outputHealth,
       mode.wledLengthMismatchNotice,
       mode.stopFailedNotice,
-      previewOpenNotice,
+      onScreenNotice,
       mode.hueLeftOutNotice,
       hueReadyNotice,
       mode.hueNotStartedNotice,
@@ -583,13 +578,13 @@ function Shell() {
   // raised or expiring while hidden is kept until the window is back.
   const windowVisible = useWindowVisible();
   // Closed to the tray, LED Setup is on no screen and draws nothing.
-  useHoldPreview(ledSetupOpen && windowVisible);
+  useHoldForLedSetup(ledSetupOpen && windowVisible);
   useHoldAppLights(windowVisible && currentMode === "full" && activeSection === SECTION_IDS.LIGHTS);
   const pageOfLight = useStoreSelector(navigation, (state) => lightOnScreen(state, lights));
   // The tray's mode group greys the modes these buttons hold back.
   useTrayIntegration({
     lockedModes: MODE_KIND_ORDER.filter(isModeKindDisabled),
-    previewAvailable: hasLight,
+    hasALight: hasLight,
     lights,
     openLight: windowVisible ? pageOfLight : null,
   });
@@ -622,12 +617,6 @@ function Shell() {
           onSectionChange={(id) => void handleSectionChange(id)}
           navLocked={modalOpen}
           extra={<UpdateStatusItem />}
-          screenSwitch={
-            // On, it is the way out, whatever became of the lights.
-            hasLight || previewOn ? (
-              <ScreenSwitch compact={currentMode === "compact"} held={ledSetupOpen} onOpenFailed={reportPreviewOpenFailure} />
-            ) : undefined
-          }
         />
 
         {/* Persistent dark backdrop so the space between the fade-out and

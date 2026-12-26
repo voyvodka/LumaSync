@@ -20,7 +20,7 @@
  * table would make every window look like it invokes every command.
  */
 
-import type { APP_LIGHT_COMMANDS, AppLightsSnapshot, OpenAppList } from "./appLight";
+import type { APP_LIGHT_COMMANDS, AppLightsHold, AppLightsSnapshot, OpenAppList } from "./appLight";
 import type {
   CAPTURE_COMMANDS,
   ScreenCapturePermissionResult,
@@ -85,6 +85,7 @@ import type {
 import type {
   AddLightStatusCode,
   BlinkLightStatusCode,
+  FirewallSettingsStatusCode,
   FindLightResult,
   ForgetLightStatusCode,
   LIGHTS_COMMANDS,
@@ -105,21 +106,19 @@ import type {
   UsbLightBrand,
 } from "./lights";
 import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from "./platform";
+import type { LED_TEST_COMMANDS, LedTestPatternResult, StartLedTestPatternPayload } from "./ledTest";
+import type { LIGHT_AREA_COMMANDS, ReadLightAreasArgs, ReadLightAreasResult } from "./lightAreas";
 import type {
-  FitPreviewBarPayload,
-  HoldPreviewPayload,
-  LedTestPatternResult,
-  OpenPreviewPayload,
-  PREVIEW_COMMANDS,
-  PreviewSession,
-  PreviewSessionResult,
-  SetPreviewSceneBlackBordersPayload,
-  SetPreviewSceneBrightnessPayload,
-  StartPreviewScenePayload,
-  StartLedTestPatternPayload,
-  TwinFrameChannel,
-  TwinSubscribeResult,
-} from "./preview";
+  LampColoursChannel,
+  ON_SCREEN_COMMANDS,
+  OnScreenResult,
+  OnScreenSession,
+  OpenOnScreenPayload,
+  SetOnScreenDelayPayload,
+  SetOnScreenLookPayload,
+  SetOnScreenLookStatusCode,
+  SubscribeOnScreenColorsStatusCode,
+} from "./onScreen";
 import type {
   ROOM_LIGHTS_COMMANDS,
   RoomLightsSubscribeResult,
@@ -279,11 +278,13 @@ export interface CommandMap {
   report_light: Command<{ id: LightId; seen: LightSeen }, LightReportResult>;
   update_light: Command<{ id: LightId; change: LightChange }, LightCommandResult<UpdateLightStatusCode>>;
   blink_light: Command<{ id: LightId }, LightCommandResult<BlinkLightStatusCode>>;
+  blink_found: Command<{ foundId: string }, LightCommandResult<BlinkLightStatusCode>>;
+  open_firewall_settings: NoArgs<LightCommandResult<FirewallSettingsStatusCode>>;
   retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;
   forget_light: Command<{ id: LightId }, LightCommandResult<ForgetLightStatusCode>>;
 
   // --- the light of an app ------------------------------------------------
-  hold_app_lights: Command<{ held: boolean }, null>;
+  hold_app_lights: Command<{ held: boolean; reason: AppLightsHold }, null>;
   list_open_apps: NoArgs<OpenAppList>;
   get_app_lights: NoArgs<AppLightsSnapshot>;
 
@@ -292,24 +293,25 @@ export interface CommandMap {
   request_notification_permission: NoArgs<NotificationResult>;
   open_log_dir: NoArgs<null>;
 
-  // --- preview ------------------------------------------------------------
+  // --- LED tests ----------------------------------------------------------
   start_led_test_pattern: Command<{ payload: StartLedTestPatternPayload }, LedTestPatternResult>;
   stop_led_test_pattern: NoArgs<LedTestPatternResult>;
-  open_preview: Command<{ payload: OpenPreviewPayload }, PreviewSessionResult>;
-  close_preview: NoArgs<PreviewSessionResult>;
-  get_preview_session: NoArgs<PreviewSession>;
-  hold_preview: Command<{ payload: HoldPreviewPayload }, PreviewSessionResult>;
-  fit_preview_bar: Command<{ payload: FitPreviewBarPayload }, null>;
-  expand_preview_bar: NoArgs<null>;
-  start_preview_scene: Command<{ payload: StartPreviewScenePayload }, PreviewSessionResult>;
-  stop_preview_scene: NoArgs<PreviewSessionResult>;
-  set_preview_scene_brightness: Command<{ payload: SetPreviewSceneBrightnessPayload }, PreviewSessionResult>;
-  set_preview_scene_black_borders: Command<{ payload: SetPreviewSceneBlackBordersPayload }, PreviewSessionResult>;
-  subscribe_twin_frames: Command<{ onFrame: TwinFrameChannel }, TwinSubscribeResult>;
+
+  // --- on the real screen -------------------------------------------------
+  open_on_screen: Command<{ payload: OpenOnScreenPayload }, OnScreenResult>;
+  close_on_screen: NoArgs<OnScreenResult>;
+  get_on_screen: NoArgs<OnScreenSession>;
+  touch_on_screen: NoArgs<null>;
+  set_on_screen_look: Command<{ payload: SetOnScreenLookPayload }, CommandStatusOf<SetOnScreenLookStatusCode>>;
+  set_on_screen_delay: Command<{ payload: SetOnScreenDelayPayload }, CommandStatusOf<SetOnScreenLookStatusCode>>;
+  set_on_screen_picture: Command<{ shown: boolean }, OnScreenResult>;
+  subscribe_on_screen_colors: Command<{ onFrame: LampColoursChannel }, CommandStatusOf<SubscribeOnScreenColorsStatusCode>>;
 
   // --- the 3D room's own colours --------------------------------------------
   subscribe_room_lights: Command<SubscribeRoomLightsArgs, RoomLightsSubscribeResult>;
   unsubscribe_room_lights: Command<{ subscription: number }, RoomLightsUnsubscribeResult>;
+
+  read_light_areas: Command<ReadLightAreasArgs, ReadLightAreasResult>;
 
   // --- shell --------------------------------------------------------------
   update_tray_labels: Command<{ labels: TrayLabels }, null>;
@@ -368,9 +370,11 @@ export type ContractCommandName =
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>
   | ValuesOf<typeof HUE_HEALTH_COMMANDS>
   | ValuesOf<typeof LIGHTING_RUNTIME_COMMANDS>
+  | ValuesOf<typeof LIGHT_AREA_COMMANDS>
   | ValuesOf<typeof LIGHTS_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
-  | ValuesOf<typeof PREVIEW_COMMANDS>
+  | ValuesOf<typeof LED_TEST_COMMANDS>
+  | ValuesOf<typeof ON_SCREEN_COMMANDS>
   | ValuesOf<typeof ROOM_LIGHTS_COMMANDS>
   | ValuesOf<typeof ROOM_MAP_COMMANDS>
   | ValuesOf<typeof SHELL_COMMANDS>

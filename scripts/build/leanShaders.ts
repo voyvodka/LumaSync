@@ -70,7 +70,7 @@ export function leanThree(code: string): string {
 /**
  * Shader text ships as it is written, and a minifier leaves it alone. Build only: an edit of three's
  * shaders is matched against the lean text, so a line it replaces carries the glsl comment too, or is a
- * directive (`shaderEdits.test.ts`).
+ * directive.
  */
 export function leanShaders(): Plugin {
   return {

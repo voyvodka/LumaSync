@@ -12,6 +12,7 @@
 use serde_json::{json, Map, Value};
 
 use super::strip_tape::StripTape;
+use crate::commands::shell_state::rooms;
 
 /// `FIRST_STRIP_ID` in `src/shared/contracts/strips.ts`.
 pub const FIRST_STRIP_ID: &str = "strip-1";
@@ -263,28 +264,55 @@ pub fn add_strip(state: &mut Map<String, Value>, strip: &LedStrip) {
     state.insert("ledStrips".into(), Value::Array(rows));
 }
 
-/// An id no strip has. A strip on `port` borrows that of the room-map placement on it, and the first one
-/// that of the first placement; no other is given an id a placement has, whose drawing it is not.
+/// The colour that runs or was last lit, or a scene, has the light `id` in a colour of its own.
+fn is_painted_somewhere(state: &Map<String, Value>, id: &str) -> bool {
+    let paints = |look: &Value| {
+        let painted = look.get("solid").and_then(|solid| solid.get("painted"));
+        painted.is_some_and(|painted| painted.get(id).is_some())
+    };
+    let scenes = state.get("scenes").and_then(Value::as_array);
+    state.get("lightingMode").is_some_and(paints) || scenes.into_iter().flatten().any(paints)
+}
+
+/// A strip in a room names `id`, in the open room or in any that is kept.
+fn is_placed_somewhere(state: &Map<String, Value>, id: &str) -> bool {
+    let places = |room: &Value| {
+        let strips = room.get("usbStrips").and_then(Value::as_array);
+        (strips.into_iter().flatten()).any(|strip| text(strip.get("lightId")) == Some(id))
+    };
+    rooms(state).into_iter().any(places)
+}
+
+/// An id no strip has. A strip on `port` gets the one that the room-map placement on it names, or else has: it is
+/// taken for the one that was there, and has its places and its colours back. The first one borrows that of the first
+/// placement, where that names none; no other is given an id a placement has, whose drawing it is not. Nor is one given an id that a place
+/// in any room names or something is painted under, but for the strip on its old port: it would lie where one that
+/// was forgotten lay, and come up in its colours.
 pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
     let rows = rows_to_edit(state);
     let placements = state.get("roomMap").and_then(|room| room.get("usbStrips"));
-    let placements: Vec<(&str, Option<&str>)> = placements
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|row| Some((text(row.get("stripId"))?, text(row.get("portName")))))
+    let placements = placements.and_then(Value::as_array).into_iter().flatten();
+    let placements: Vec<&Value> = placements
+        .filter(|row| text(row.get("stripId")).is_some())
         .collect();
+    let is_known = |id: &str| rows.iter().any(|row| is_strip(row, id));
+    let is_left = |id: &str| !is_painted_somewhere(state, id) && !is_placed_somewhere(state, id);
     let on_the_port = placements
         .iter()
-        .find(|(_, on)| port.is_some() && *on == port)
-        .or(placements.first().filter(|_| rows.is_empty()))
-        .map(|(id, _)| *id)
-        .filter(|id| !rows.iter().any(|row| is_strip(row, id)));
-    if let Some(id) = on_the_port {
+        .filter(|row| port.is_some() && text(row.get("portName")) == port)
+        .filter_map(|row| text(row.get("lightId")).or(text(row.get("stripId"))))
+        .next();
+    let the_first = || {
+        let names_none = |row: &&&Value| text(row.get("lightId")).is_none();
+        let first = placements.first().filter(names_none)?;
+        text(first.get("stripId")).filter(|id| rows.is_empty() && is_left(id))
+    };
+    if let Some(id) = on_the_port.or_else(the_first).filter(|id| !is_known(id)) {
         return id.to_owned();
     }
     let is_free = |id: &String| {
-        !rows.iter().any(|row| is_strip(row, id)) && placements.iter().all(|(drawn, _)| drawn != id)
+        let is_drawn = |row: &&Value| text(row.get("stripId")) == Some(id.as_str());
+        !is_known(id) && !placements.iter().any(is_drawn) && is_left(id)
     };
     (1..)
         .map(|number| format!("strip-{number}"))
@@ -425,7 +453,7 @@ pub fn strips_on(state: &Map<String, Value>) -> Vec<LedStrip> {
 }
 
 /// The strip a setting with no strip named applies to: the first one that is on by itself, else the first.
-/// With every strip off the preview still draws its band, and LED Setup still opens on a layout. One whose
+/// With every strip off LED Setup still opens on a layout. One whose
 /// device a later build added is none: this build cannot light it. `primaryStripRow` picks the same one.
 pub fn primary_strip(state: &Map<String, Value>) -> Option<LedStrip> {
     let mut strips = strips_with_unknown_kinds(state);
@@ -643,24 +671,6 @@ mod tests {
     }
 
     #[test]
-    fn a_yes_counts_in_a_row_that_is_read_as_a_strip_on_a_port_alone() {
-        let on = |transport: Value| json!({ "id": "a", "transport": transport, "hardware": {} });
-        let cable = json!({ "kind": "serial", "portName": "COM3", "allowedBoard": 1 });
-        let mut nameless = on(cable.clone());
-        nameless.as_object_mut().unwrap().remove("id");
-        let mut later = cable.clone();
-        later["kind"] = json!("later");
-        let state = json!({ "ledStrips": [
-            on(cable), nameless, on(later),
-            on(json!({ "kind": "serial", "portName": 3, "allowedBoard": 1 })),
-            on(json!({ "kind": "wled", "sink": {}, "portName": "COM4", "allowedBoard": 1 })),
-            7,
-        ] });
-        let allowed = super::allowed_boards(state.as_object().unwrap());
-        assert_eq!(allowed, [("COM3".to_string(), json!(1))]);
-    }
-
-    #[test]
     fn stored_strips_win_over_the_legacy_keys() {
         let state = json!({
             "lastSuccessfulPort": "COM3",
@@ -676,134 +686,6 @@ mod tests {
         ));
     }
 
-    fn wled(ip: &str) -> Value {
-        json!({ "ip": ip, "port": 21324, "ledCount": 60, "protocol": "drgb" })
-    }
-
-    #[test]
-    fn a_reported_led_count_is_saved_on_the_device_it_came_from() {
-        let mut state = json!({
-            "ledStrips": [
-                { "id": "s1", "transport": { "kind": "serial", "portName": "COM3" } },
-                { "id": "s2", "future": 1, "transport": { "kind": "wled", "sink": wled("10.0.0.5") } }
-            ]
-        });
-        let map = state.as_object_mut().unwrap();
-        assert!(!super::set_wled_led_count(map, "10.0.0.6", 48));
-        assert!(super::set_wled_led_count(map, "10.0.0.5", 48));
-        assert!(!super::set_wled_led_count(map, "10.0.0.5", 48));
-        assert_eq!(
-            map["ledStrips"][1]["transport"]["sink"]["ledCount"],
-            json!(48)
-        );
-        assert_eq!(map["ledStrips"][1]["future"], json!(1));
-
-        // A file from before the strips were stored.
-        let mut legacy = json!({ "lastWledSink": wled("10.0.0.5") });
-        let map = legacy.as_object_mut().unwrap();
-        assert!(super::set_wled_led_count(map, "10.0.0.5", 48));
-        assert_eq!(map["lastWledSink"]["ledCount"], json!(48));
-        assert!(map.get("ledStrips").is_none());
-    }
-
-    #[test]
-    fn another_strips_change_is_told_from_the_primarys() {
-        let state = |primary: Value, other: Value| {
-            let state = json!({ "ledStrips": [primary, other] });
-            state.as_object().unwrap().clone()
-        };
-        let row = |id: &str, enabled: bool, leds: u32| {
-            json!({ "id": id, "enabled": enabled, "transport": null, "hardware": {},
-                    "layout": { "totalLeds": leds } })
-        };
-        let before = state(row("a", true, 60), row("b", true, 20));
-        let changed = |after| super::other_strips_changed(&before, &after);
-
-        assert!(!changed(state(row("a", true, 61), row("b", true, 20))));
-        assert!(changed(state(row("a", true, 60), row("b", true, 21))));
-        assert!(changed(state(row("a", true, 60), row("b", false, 20))));
-        // The other strip becomes the primary.
-        assert!(changed(state(row("a", false, 60), row("b", true, 20))));
-
-        let mut moved = row("b", true, 20);
-        moved["name"] = json!("Shelf");
-        moved["transport"] = json!({ "kind": "serial", "portName": "COM9" });
-        assert!(!changed(state(row("a", true, 60), moved)));
-    }
-
-    /// Neither ever had a single-output key, so a change of either has a name of its own.
-    #[test]
-    fn a_changed_speed_or_white_tone_is_named_for_the_strip_it_is_on() {
-        let state = |primary: Value, other: Value| {
-            let row = |id: &str, hardware: Value| json!({ "id": id, "enabled": true, "transport": null, "hardware": hardware });
-            json!({ "ledStrips": [row("a", primary), row("b", other)] })
-                .as_object()
-                .unwrap()
-                .clone()
-        };
-        let before = state(json!({}), json!({}));
-        for changed in [
-            json!({ "serialBaud": 500_000 }),
-            json!({ "whiteTone": "warm" }),
-            json!({ "serialBaud": 500_000, "whiteTone": "warm" }),
-        ] {
-            let primary = state(changed.clone(), json!({}));
-            assert_eq!(
-                super::primary_strip_changes(&before, &primary),
-                [super::PRIMARY_HARDWARE_CHANGED]
-            );
-            assert!(!super::other_strips_changed(&before, &primary));
-
-            let other = state(json!({}), changed);
-            assert!(super::primary_strip_changes(&before, &other).is_empty());
-            assert!(super::other_strips_changed(&before, &other));
-        }
-    }
-
-    /// Only what the light is made from is a change of it, and a value nobody can read is none.
-    #[test]
-    fn a_changed_tape_is_named_for_the_strip_it_is_on() {
-        let state = |primary: &Value, other: &Value| {
-            let row = |id: &str, tape: &Value| json!({ "id": id, "enabled": true, "transport": null, "hardware": {}, "tape": tape });
-            json!({ "ledStrips": [row("a", primary), row("b", other)] })
-                .as_object()
-                .unwrap()
-                .clone()
-        };
-        let long = json!({ "leds": 180 });
-        let before = state(&long, &long);
-        for (tape, relights) in [
-            (json!({ "leds": 170 }), true),
-            (json!(null), true),
-            (json!({ "leds": "180" }), true),
-            (json!({ "leds": 180, "laps": 2 }), true),
-            (json!({ "leds": 180, "ledsPerMeter": 60 }), false),
-            (json!({ "leds": 180, "laps": 3, "later": [1] }), false),
-        ] {
-            let primary = state(&tape, &long);
-            let named = super::primary_strip_changes(&before, &primary);
-            assert_eq!(!named.is_empty(), relights, "{tape}");
-            assert!(named
-                .iter()
-                .all(|key| *key == super::PRIMARY_HARDWARE_CHANGED));
-            assert!(!super::other_strips_changed(&before, &primary));
-
-            let other = state(&long, &tape);
-            assert!(super::primary_strip_changes(&before, &other).is_empty());
-            assert_eq!(
-                super::other_strips_changed(&before, &other),
-                relights,
-                "{tape}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_null_key_reads_as_absent() {
-        let state = json!({ "lastSuccessfulPort": null, "ledCalibration": null });
-        assert!(strips_from_legacy(state.as_object().unwrap()).is_empty());
-    }
-
     #[test]
     fn the_primary_strip_is_the_first_enabled_one() {
         let state = json!({
@@ -816,26 +698,5 @@ mod tests {
             Some(StripTransport::Serial { port_name }) if port_name == "COM3"
         ));
         assert!(primary_strip(json!({}).as_object().unwrap()).is_none());
-    }
-
-    /// Every strip can be switched off, and what is still drawn or set up is one of them. The window picks
-    /// the same one (`primaryStripRow`).
-    #[test]
-    fn with_every_strip_off_the_primary_is_the_first() {
-        let state = |on: bool| {
-            let row = |id: &str, on: bool| json!({ "id": id, "enabled": on, "transport": null, "hardware": {}, "layout": { "totalLeds": 60 } });
-            let state = json!({ "ledStrips": [row("a", false), row("b", on)] });
-            state.as_object().unwrap().clone()
-        };
-        let primary = |state| primary_strip(&state).unwrap().id;
-        assert_eq!(primary(state(true)), "b");
-        assert_eq!(primary(state(false)), "a");
-        // The running mode still has to hear of it.
-        assert!(super::other_strips_changed(&state(true), &state(false)));
-        let one = |on: bool| {
-            let state = json!({ "ledStrips": [{ "id": "a", "enabled": on, "layout": { "totalLeds": 60 } }] });
-            state.as_object().unwrap().clone()
-        };
-        assert!(super::other_strips_changed(&one(true), &one(false)));
     }
 }

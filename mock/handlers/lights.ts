@@ -7,6 +7,7 @@ import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/con
 import {
   ADD_LIGHT_STATUS,
   BLINK_LIGHT_STATUS,
+  FIREWALL_SETTINGS_STATUS,
   FIND_LIGHT_STATUS,
   FORGET_LIGHT_STATUS,
   LIGHT_BRAND,
@@ -65,7 +66,7 @@ import { connect, letGo } from "../stripLinks";
 import { patchShellStateAsRust, removeShellStateKeys } from "./shell";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
-import { isScenePlaying } from "./windowless";
+import { isSetOnScreen } from "./onScreen";
 
 /** Of a brand the app drives no light of. */
 const isBrandRow = ({ id, brand }: LightRow) => brand !== LIGHT_BRAND.HUE && !strips().some((strip) => strip.id === id);
@@ -254,7 +255,7 @@ export const lightsHandlers = {
       if (missing) return { ...answer(FIND_LIGHT_STATUS.NEEDS_SETTING, "It cannot say this of itself.", missing), foundId: null };
       mutate((w) => {
         w.foundAt = [...new Set([...(w.foundAt ?? []), ofBrand.id])];
-        if (settings?.zones) w.brands = { ...w.brands!, devices: w.brands!.devices.map((each) => (each === ofBrand ? { ...each, zones: settings.zones! } : each)) };
+        if (settings?.zones) w.brands = { ...w.brands!, devices: w.brands!.devices.map((each) => (each.id === ofBrand.id ? { ...each, zones: settings.zones! } : each)) };
       });
       return { ...answer(FIND_LIGHT_STATUS.FOUND, "There is a light at the address."), foundId: ofBrand.id };
     }
@@ -307,12 +308,22 @@ export const lightsHandlers = {
     const light = row(id);
     if (light === undefined) return answer(BLINK_LIGHT_STATUS.NOT_FOUND, "There is no such light.");
     if (light.brand === LIGHT_BRAND.HUE) return answer(BLINK_LIGHT_STATUS.UNSUPPORTED, "Its lights blink one by one.");
-    if (isTesting() || isScenePlaying()) return answer(BLINK_LIGHT_STATUS.BUSY, "A test or a preview scene has the lights.");
+    if (isTesting() || isSetOnScreen()) return answer(BLINK_LIGHT_STATUS.BUSY, "A test or what is set on the screen has the lights.");
     if (!isReachable(id)) {
       return answer(BLINK_LIGHT_STATUS.NOT_REACHED, "The light took no picture.");
     }
     return answer(BLINK_LIGHT_STATUS.BLINKED, "The light blinked.");
   },
+
+  [LIGHTS_COMMANDS.BLINK_FOUND]: async ({ foundId }) => {
+    const found = lightsSnapshot().found.find((each) => each.foundId === foundId);
+    if (found === undefined) return answer(BLINK_LIGHT_STATUS.NOT_FOUND, "It is not there any more.");
+    if (found.lightId !== null || brandById(foundId) === undefined) return answer(BLINK_LIGHT_STATUS.UNSUPPORTED, "It is a light already, or none that can blink before it is one.");
+    await new Promise((done) => setTimeout(done, 1_500));
+    return answer(BLINK_LIGHT_STATUS.BLINKED, "The light blinked.");
+  },
+
+  [LIGHTS_COMMANDS.OPEN_FIREWALL_SETTINGS]: () => answer(FIREWALL_SETTINGS_STATUS.OPENED, "The settings are open."),
 
   [LIGHTS_COMMANDS.RETRY_LIGHT]: ({ id }) => {
     const light = row(id);

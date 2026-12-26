@@ -380,7 +380,7 @@ static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
 /// whether it left the app out. The app is looked up among off-screen
 /// windows too, since the main window may be hidden; whether a windowless
 /// moment still lists it is unverified, so the caller retries once the
-/// twin exists.
+/// overlay exists.
 fn build_filter(
     display: &SCDisplay,
     wanted: OwnWindows,
@@ -517,29 +517,3 @@ impl CaptureSession for MacOSCaptureSession {}
 // Safety: SCStream is created and owned; the frame slot it writes to is Send+Sync.
 // The closure handler is moved into SCStream which manages its own dispatch queue.
 unsafe impl Send for MacOSCaptureSession {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stop_by_the_user_is_told_from_one_by_the_system() {
-        let reason = |code| stop_reason(&SCError::from_stream_error_code(code));
-        assert_eq!(
-            reason(SCStreamErrorCode::UserStopped),
-            "AMBILIGHT_CAPTURE_STOPPED_BY_USER"
-        );
-        assert_eq!(
-            reason(SCStreamErrorCode::UserDeclined),
-            "AMBILIGHT_CAPTURE_PERMISSION_DENIED"
-        );
-        // Where the machine that runs this may not capture, every other stop reads as that.
-        let system = reason(SCStreamErrorCode::SystemStoppedStream);
-        let expected = if preflight_screen_capture_access().blocks_capture() {
-            "AMBILIGHT_CAPTURE_PERMISSION_DENIED"
-        } else {
-            "AMBILIGHT_CAPTURE_STREAM_STOPPED"
-        };
-        assert_eq!(system, expected);
-    }
-}

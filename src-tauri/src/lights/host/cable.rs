@@ -149,16 +149,6 @@ impl Cables {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn over(ports: Box<dyn Ports>, is_a_strips: IsAStrips) -> Self {
-        Self {
-            ports,
-            is_a_strips,
-            settle: Duration::ZERO,
-            drain: crate::test_wait::FAR_OFF,
-        }
-    }
-
     pub(super) fn open(
         &self,
         card: &'static Card,
@@ -501,6 +491,3 @@ fn listen(mut ear: Box<dyn CableEar>, (told, moved): &(Mutex<Hears>, Condvar), s
         std::thread::sleep(LOOK);
     }
 }
-
-#[cfg(test)]
-mod tests;

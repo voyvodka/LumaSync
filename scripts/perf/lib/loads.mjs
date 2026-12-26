@@ -8,14 +8,11 @@ import { STATE_FILE } from "./identity.mjs";
 
 const read = (file) => JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", file), "utf8"));
 
-const TWIN_DREW = "twin drew its first frame";
-
 /**
  * `mode` is the light it starts with, `ui` the window it opens or `null` for the tray, `screen` what
  * the display shows, `close` what closing its window does (by default it quits), `act` the commands,
  * each with its arguments and the window allowed to call it, and `press` the button, that do what no
- * setting brings about. What `shows` finds has to be on the page while it is measured, and what `logs`
- * says has to be in the app's log before.
+ * setting brings about. What `shows` finds has to be on the page while it is measured.
  */
 export const LOADS = {
   "off-compact": { mode: "off", ui: "compact", screen: "still" },
@@ -36,13 +33,12 @@ export const LOADS = {
   "ambilight-film": { mode: "ambilight", ui: null, screen: "film" },
   effect: { mode: "effect", ui: null, screen: "still" },
   solid: { mode: "solid", ui: null, screen: "still" },
-  "preview-open": { mode: "ambilight", ui: "compact", screen: "film", logs: TWIN_DREW, act: [["open_preview"]] },
-  "preview-closed": {
+  // What it leaves behind: open, it ends by itself after a minute.
+  "on-screen-closed": {
     mode: "ambilight",
     ui: "compact",
     screen: "film",
-    logs: TWIN_DREW,
-    act: [["open_preview"], ["close_preview", {}, "led-control-popup-"]],
+    act: [["open_on_screen", { payload: { show: "delay" } }], ["close_on_screen", {}, "on-screen-area-"]],
   },
 };
 

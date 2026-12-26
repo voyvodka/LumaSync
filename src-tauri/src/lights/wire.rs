@@ -1,5 +1,6 @@
 //! What crosses to the window: `src/shared/contracts/lights.ts`.
 
+use ::lights::driver::PartKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -22,12 +23,37 @@ pub enum UsbLightBrand {
     Adalight,
 }
 
-/// `LightSettings`, as far as a light has to have them before it is there.
+/// `LightVariant`: what a controller runs. ESPHome is sent the older of two protocols, so that one is named by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightVariant {
+    Drgb,
+    Tasmota,
+}
+
+impl LightVariant {
+    pub(super) const ALL: [Self; 2] = [Self::Drgb, Self::Tasmota];
+
+    /// As a row and the table of brands have it.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Drgb => "drgb",
+            Self::Tasmota => "tasmota",
+        }
+    }
+
+    pub(super) fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|variant| variant.name() == name)
+    }
+}
+
+/// `LightSettings`, as far as they are said before a light is there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightSettings {
     pub zones: Option<u16>,
     pub universe: Option<u16>,
+    pub variant: Option<LightVariant>,
 }
 
 impl LightSettings {
@@ -44,6 +70,7 @@ impl LightSettings {
         Self {
             zones: self.zones.or(earlier.zones),
             universe: self.universe.or(earlier.universe),
+            variant: self.variant.or(earlier.variant),
         }
     }
 }
@@ -86,6 +113,7 @@ pub enum LightReason {
     PowerCycle,
     SetUniverse,
     SwitchOffDynamicLighting,
+    AllowInFirewall,
     OtherDevice,
     Unsupported,
     KeychainLocked,
@@ -160,9 +188,32 @@ pub struct SavedLightSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub universe: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub variant: Option<&'static str>,
+    pub variant: Option<LightVariant>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blend: Option<bool>,
+}
+
+/// `LIGHT_PART_KIND`: what one of several lights on a device is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightPartKind {
+    Keyboard,
+    Mouse,
+    GraphicsCard,
+    Memory,
+    Motherboard,
+}
+
+impl From<PartKind> for LightPartKind {
+    fn from(kind: PartKind) -> Self {
+        match kind {
+            PartKind::Keyboard => Self::Keyboard,
+            PartKind::Mouse => Self::Mouse,
+            PartKind::GraphicsCard => Self::GraphicsCard,
+            PartKind::Memory => Self::Memory,
+            PartKind::Motherboard => Self::Motherboard,
+        }
+    }
 }
 
 /// `LIGHT_COUNT_FROM`.
@@ -178,6 +229,10 @@ pub enum LightCountFrom {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightDevice {
+    /// Until the user names it.
+    pub called: String,
+    /// What it is, for one of several on a device that says so.
+    pub part_kind: Option<LightPartKind>,
     pub model: Option<String>,
     pub shape: Option<KnownShape>,
     pub sides: Option<Vec<LightPlaceSide>>,
@@ -189,6 +244,8 @@ pub struct LightDevice {
     pub hint: Option<LightReason>,
     /// It says when a picture has arrived.
     pub confirmed: bool,
+    /// The order it takes its colours in while nobody has set one.
+    pub color_order: Option<LedColorOrder>,
 }
 
 /// `get_light_brands`: one brand on this computer.
@@ -229,9 +286,12 @@ pub struct FoundLight {
     pub device_name: Option<String>,
     /// As the device says it.
     pub model: Option<String>,
+    /// What the user said with its address.
+    pub variant: Option<LightVariant>,
     pub address: String,
     /// Which light of its device, for one that has several.
     pub part: Option<u16>,
+    pub part_kind: Option<LightPartKind>,
     /// What stands between it and an add.
     pub needs: Option<LightNeeds>,
     pub device_zones: Option<u32>,

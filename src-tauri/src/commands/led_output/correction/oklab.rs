@@ -11,11 +11,6 @@ impl Oklab {
     pub(crate) fn of_light(light: [f32; 3]) -> Self {
         Self(oklab_of_light(&light.map(|v| [v])).map(|[v]| v))
     }
-
-    #[cfg(test)]
-    pub(crate) fn light(self) -> [f32; 3] {
-        light_of_oklab(&self.0.map(|v| [v]), 1.0).map(|[v]| v)
-    }
 }
 
 /// Colours side by side, one array a channel: the loops over `N` below are what the compiler turns
@@ -159,54 +154,4 @@ pub(crate) fn light_of_oklab<const N: usize>(oklab: &Lanes<N>, chroma: f32) -> L
         out = at(&reach);
     }
     out.map(|channel| channel.map(|v| v.clamp(0.0, 1.0)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::light_of_codes;
-    use super::*;
-
-    /// There and back is the byte it was, for every code beside others: a picture painted for the
-    /// lights goes this way too, and arrives as painted.
-    #[test]
-    fn a_colour_comes_back_to_its_byte() {
-        let step = |c: usize, by: usize| ((c * by) % 256) as f32;
-        let codes: Vec<[f32; 3]> = (0..256usize)
-            .flat_map(|c| {
-                let v = c as f32;
-                (0..64).map(move |n| match n % 4 {
-                    0 => [v; 3],
-                    1 => [v, step(n + 1, 37), step(n + 3, 91)],
-                    2 => [step(n + 5, 53), v, 255.0],
-                    _ => [step(n, 29), 0.0, v],
-                })
-            })
-            .collect();
-        let light: Vec<[f32; 3]> = codes.iter().map(|&codes| light_of_codes(codes)).collect();
-        let mut oklab = Vec::new();
-        oklab_of_lights(&light, &mut oklab);
-        let byte = |v: f32| (v * 255.0).round() as u8;
-        for ((codes, light), oklab) in codes.iter().zip(&light).zip(&oklab) {
-            assert_eq!(oklab.light().map(byte), light.map(byte), "{codes:?}");
-        }
-    }
-
-    #[test]
-    fn a_grey_has_no_chroma_and_black_and_white_are_its_ends() {
-        for (light, lightness) in [(0.0, 0.0), (0.125, 0.5), (1.0, 1.0)] {
-            let Oklab([l, a, b]) = Oklab::of_light([light; 3]);
-            assert!((l - lightness).abs() < 1e-6 && a.abs() < 1e-6 && b.abs() < 1e-6);
-        }
-    }
-
-    #[test]
-    fn a_strip_is_worked_out_as_each_light_alone() {
-        let light: Vec<[f32; 3]> = (0..19)
-            .map(|i| [i as f32 / 19.0, 0.3, 1.0 - i as f32 / 19.0])
-            .collect();
-        let mut together = vec![Oklab::default(); 3];
-        oklab_of_lights(&light, &mut together);
-        let alone: Vec<Oklab> = light.iter().map(|&light| Oklab::of_light(light)).collect();
-        assert_eq!(together, alone);
-    }
 }

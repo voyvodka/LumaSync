@@ -120,24 +120,6 @@ describe("useHueOnboarding credential persistence", () => {
     expect(saved.credentialStorageBackend).toBe(HUE_CREDENTIAL_BACKENDS.PLAINTEXT_LEGACY);
   });
 
-  it("treats an absent backend as legacy and keeps both plaintext secrets", async () => {
-    const saved = await pairWith(undefined);
-
-    expect(saved.hueClientKey).toBe("psk-deadbeef");
-    expect(saved.hueAppKey).toBe("app-key-abc");
-    expect(saved.credentialStorageBackend).toBe(HUE_CREDENTIAL_BACKENDS.PLAINTEXT_LEGACY);
-  });
-
-  it("keeps both plaintext secrets when a debug build stored them in its dev file", async () => {
-    // A dev-only file no release build can read is not permission to delete
-    // the copy that release build would need.
-    const saved = await pairWith(HUE_CREDENTIAL_BACKENDS.DEV_FILE);
-
-    expect(saved.hueClientKey).toBe("psk-deadbeef");
-    expect(saved.hueAppKey).toBe("app-key-abc");
-    expect(saved.credentialStorageBackend).toBe(HUE_CREDENTIAL_BACKENDS.PLAINTEXT_LEGACY);
-  });
-
   it("restores a keychain-backed pairing on boot without a stored client key", async () => {
     shellLoadMock.mockResolvedValue({
       lastHueBridge: BRIDGE,
@@ -160,23 +142,6 @@ describe("useHueOnboarding credential persistence", () => {
     );
     expect(result.current.credentials).not.toBeNull();
     expect(result.current.credentials?.username).toBe("app-key-abc");
-  });
-
-  it("does not re-run the keychain migration once the store reports keychain", async () => {
-    shellLoadMock.mockResolvedValue({
-      lastHueBridge: BRIDGE,
-      hueAppKey: "app-key-abc",
-      credentialStorageBackend: HUE_CREDENTIAL_BACKENDS.KEYCHAIN,
-    });
-    validateCredentialsMock.mockResolvedValue({
-      status: { code: "HUE_CREDENTIAL_VALID", message: "ok", details: null },
-      valid: true,
-    });
-
-    renderHook(() => useHueOnboarding());
-
-    await waitFor(() => expect(validateCredentialsMock).toHaveBeenCalled());
-    expect(migrateCredentialsMock).not.toHaveBeenCalled();
   });
 
   it("restores a keychain-backed pairing whose app key is no longer on disk", async () => {

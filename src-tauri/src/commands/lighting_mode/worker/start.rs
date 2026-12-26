@@ -10,17 +10,17 @@ use log::info;
 
 use super::hosted;
 use super::hue_push::{log_hue_output, HueOutputFollower};
+use super::page::PageFeed;
 use super::source_watch::SourceWatch;
 use super::strips::{build_pipeline, open_strips, send_first_frame, OpenedStrips};
-use super::twin::TwinOutput;
 use super::{ms_between, WorkerLoop, WorkerPacing, WorkerParts};
 use crate::commands::ambilight_capture::{
     AmbilightCaptureError, AmbilightFrameSource, CapturedFrame,
 };
 use crate::commands::hue::state_store::HueOutputLive;
 use crate::commands::led_output::LedOutputBridge;
+use crate::commands::lighting_mode::borrowed::{LampSink, PreviewEmitContext};
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
-use crate::commands::lighting_mode::preview::{PreviewEmitContext, TwinFrameSink};
 use crate::commands::lighting_mode::runtime::LightingWorkerRuntime;
 use crate::commands::lighting_mode::schedule::OutputSchedule;
 use crate::commands::lighting_mode::strip_set::StripSpec;
@@ -64,7 +64,7 @@ fn first_frame(source: &mut dyn AmbilightFrameSource) -> Result<Arc<CapturedFram
     source.capture_frame().map_err(|error| error.as_reason())
 }
 
-/// `strips` are sampled and sent in order; one with no plan is sampled for the preview and sent
+/// `strips` are sampled and sent in order; one with no plan is sampled for a test and sent
 /// nowhere. The first is the strip the mode is for: an output of it that cannot start fails the
 /// worker, as the one strip always did. Any other that cannot is left out with a warning, and
 /// `left_out` says which. `hue_output` is the Hue runtime's slot, handed over only when the
@@ -77,7 +77,7 @@ pub(in super::super) fn start_ambilight_worker(
     mut frame_source: Box<dyn AmbilightFrameSource>,
     telemetry_snapshot: SharedRuntimeTelemetry,
     hue_output: Option<Arc<HueOutputLive>>,
-    twin_sink: Option<TwinFrameSink>,
+    lamp_sink: Option<LampSink>,
     preview: Option<PreviewEmitContext>,
     room_geometry: Arc<RoomGeometryLive>,
     mut pacing: WorkerPacing,
@@ -208,7 +208,7 @@ pub(in super::super) fn start_ambilight_worker(
             strips: strips.len(),
             schedule,
             hue_output,
-            twin: TwinOutput::new(twin_sink, preview),
+            page: PageFeed::new(lamp_sink, preview),
             pacing,
             telemetry_snapshot,
             telemetry_window,

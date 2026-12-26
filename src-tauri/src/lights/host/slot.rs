@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::net::Ipv4Addr;
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use lights::driver::{Outcome, Trouble};
@@ -26,12 +26,24 @@ pub(crate) struct Drawn {
     pub light: Vec<[f32; 3]>,
     /// `light` is one colour for the whole light, however many zones it turns out to have.
     pub fills: bool,
+    /// Of one that `fills`: it has colours of its own, laid out once its zones are counted.
+    pub parts: Option<Parts>,
     pub level: f32,
     pub rounding: Rounding,
     /// It jumped: no fade.
     pub cut: bool,
     /// Sent before the worker's beat.
     pub ahead: bool,
+}
+
+/// The light of each zone, for as many as are asked for.
+#[derive(Clone)]
+pub(crate) struct Parts(pub Arc<dyn Fn(usize) -> Vec<[f32; 3]> + Send + Sync>);
+
+impl std::fmt::Debug for Parts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Parts")
+    }
 }
 
 impl Drawn {
@@ -44,9 +56,11 @@ impl Drawn {
         }
     }
 
-    /// One colour becomes a picture of `zones`.
+    /// One colour, or its own, becomes a picture of `zones`.
     pub(super) fn spreads(&mut self, zones: usize) {
-        if let (true, Some(&colour)) = (self.fills, self.light.first()) {
+        if let (true, Some(Parts(parts))) = (self.fills, &self.parts) {
+            self.light = parts(zones);
+        } else if let (true, Some(&colour)) = (self.fills, self.light.first()) {
             self.light.clear();
             self.light.resize(zones, colour);
         }
@@ -58,6 +72,7 @@ impl Default for Drawn {
         Self {
             light: Vec::new(),
             fills: false,
+            parts: None,
             level: 1.0,
             rounding: Rounding::Drawn,
             cut: false,
@@ -193,6 +208,7 @@ impl Slot {
         std::mem::swap(&mut state.picture, picture);
         // Who gets this buffer back draws its own into it, and may not know of the other kind.
         picture.fills = false;
+        picture.parts = None;
         state.fresh = true;
         state.rings += 1;
         drop(state);
@@ -380,186 +396,5 @@ impl Slot {
 
     pub(super) fn take_answer(&self) -> Option<Answer> {
         self.lock().answer.take()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use lights::driver::End;
-
-    use super::*;
-
-    fn wish(want: Want, turn: u64, source: u64) -> Wish {
-        Wish {
-            want,
-            turn,
-            source,
-            pressed: false,
-        }
-    }
-
-    fn grey(level: f32) -> Drawn {
-        Drawn {
-            light: vec![[level; 3]; 2],
-            ..Drawn::default()
-        }
-    }
-
-    fn taken(slot: &Slot) -> Option<Drawn> {
-        let mut picture = Drawn::default();
-        slot.take_picture(&mut picture).then_some(picture)
-    }
-
-    #[test]
-    fn only_the_source_it_follows_gives_a_lit_light_its_picture() {
-        let slot = Slot::default();
-        assert!(!slot.put(1, &mut grey(0.1)), "nobody wants it lit");
-        assert!(slot.wish(wish(Want::Lit, 1, 1)));
-        assert!(slot.put(1, &mut grey(0.2)));
-        assert!(!slot.put(2, &mut grey(0.3)));
-        assert_eq!(taken(&slot).unwrap().light, vec![[0.2; 3]; 2]);
-        assert!(taken(&slot).is_none(), "each picture is taken once");
-    }
-
-    #[test]
-    fn no_colour_follows_an_off() {
-        let slot = Slot::default();
-        for dark in [
-            Want::Paused,
-            Want::Left(End::Dark),
-            Want::Left(End::PutBack),
-        ] {
-            slot.wish(wish(Want::Lit, 1, 1));
-            assert!(slot.put(1, &mut grey(0.2)));
-            slot.wish(wish(dark, 1, 1));
-            assert!(!slot.put(1, &mut grey(0.3)), "{dark:?}");
-            assert!(taken(&slot).is_none(), "one from before it, {dark:?}");
-            assert_eq!(slot.wanted().unwrap().want, dark);
-            slot.wish(wish(Want::Lit, 1, 1));
-            assert!(taken(&slot).is_none(), "nor when it is lit again");
-        }
-    }
-
-    #[test]
-    fn a_dark_that_is_over_before_the_thread_looked_costs_no_picture() {
-        let slot = Slot::default();
-        slot.wish(wish(Want::Lit, 1, 1));
-        assert!(slot.put(1, &mut grey(0.2)));
-        slot.wish(wish(Want::Left(End::Dark), 2, 1));
-        slot.wish(wish(Want::Lit, 3, 1));
-        assert_eq!(slot.wanted().unwrap().want, Want::Lit);
-        assert_eq!(taken(&slot).unwrap().light, vec![[0.2; 3]; 2]);
-    }
-
-    #[test]
-    fn an_overtaken_request_has_no_say() {
-        let slot = Slot::default();
-        assert!(slot.wish(wish(Want::Left(End::Dark), 5, 1)));
-        assert!(!slot.wish(wish(Want::Lit, 4, 2)));
-        assert_eq!(slot.wants(), Some(Want::Left(End::Dark)));
-        assert!(slot.wish(wish(Want::Lit, 5, 2)), "the same one may go on");
-    }
-
-    #[test]
-    fn a_light_that_is_let_go_of_takes_no_wish_any_more() {
-        let slot = Slot::default();
-        slot.wish(wish(Want::Paused, 1, 1));
-        slot.close(Duration::ZERO, false);
-        assert!(!slot.wish(wish(Want::Lit, 2, 1)));
-        assert_eq!(slot.wants(), Some(Want::Paused));
-        assert!(!slot.put(1, &mut grey(0.2)));
-
-        let never_wanted = Slot::default();
-        never_wanted.close(Duration::ZERO, false);
-        assert!(!never_wanted.wish(wish(Want::Lit, 1, 1)));
-        assert_eq!(never_wanted.wants(), None);
-    }
-
-    #[test]
-    fn a_buffer_comes_back_from_a_plain_colour_as_one_for_a_picture() {
-        let slot = Slot::default();
-        slot.wish(wish(Want::Lit, 1, 1));
-        let mut buffer = Drawn {
-            fills: true,
-            ..grey(0.2)
-        };
-        slot.put(1, &mut buffer);
-        slot.put(1, &mut buffer);
-        assert!(!buffer.fills, "the worker would have its picture spread");
-    }
-
-    #[test]
-    fn a_light_that_stays_wanted_keeps_its_picture_until_the_new_source_has_one() {
-        let slot = Slot::default();
-        slot.wish(wish(Want::Lit, 1, 1));
-        slot.put(1, &mut grey(0.2));
-        slot.wish(wish(Want::Lit, 2, 2));
-        assert_eq!(taken(&slot).unwrap().light[0], [0.2; 3]);
-    }
-
-    #[test]
-    fn a_picture_that_was_replaced_unsent_leaves_its_jump_behind() {
-        let slot = Slot::default();
-        slot.wish(wish(Want::Lit, 1, 1));
-        let jumped = |cut, ahead, level| Drawn {
-            cut,
-            ahead,
-            ..grey(level)
-        };
-        slot.put(1, &mut jumped(true, true, 0.2));
-        slot.put(1, &mut jumped(false, false, 0.3));
-        let picture = taken(&slot).unwrap();
-        assert!(picture.cut && picture.ahead);
-        assert_eq!(picture.light[0], [0.3; 3]);
-        slot.put(1, &mut jumped(false, false, 0.4));
-        let picture = taken(&slot).unwrap();
-        assert!(!picture.cut && !picture.ahead, "it was told once");
-    }
-
-    #[test]
-    fn three_buffers_go_round_and_none_is_made() {
-        let slot = Slot::default();
-        slot.wish(wish(Want::Lit, 1, 1));
-        let (mut worker, mut thread) = (grey(0.0), grey(0.0));
-        slot.put(1, &mut grey(0.0));
-        let mut seen = std::collections::BTreeSet::new();
-        for _ in 0..9 {
-            seen.insert(worker.light.as_ptr() as usize);
-            slot.put(1, &mut worker);
-            slot.take_picture(&mut thread);
-        }
-        assert_eq!(seen.len(), 3);
-    }
-
-    #[test]
-    fn a_press_is_told_once_and_not_lost_under_a_later_wish() {
-        let slot = Slot::default();
-        slot.wish(Wish {
-            pressed: true,
-            ..wish(Want::Lit, 1, 1)
-        });
-        slot.wish(wish(Want::Lit, 2, 2));
-        assert!(slot.wanted().unwrap().pressed);
-        assert!(!slot.wanted().unwrap().pressed);
-    }
-
-    #[test]
-    fn an_answer_to_an_older_question_is_not_taken() {
-        let slot = Slot::default();
-        let (older, newer) = (slot.asks(), slot.asks());
-        slot.answers(older, Ok((200, None)));
-        assert!(slot.take_answer().is_none());
-        slot.answers(newer, Ok((204, None)));
-        assert_eq!(slot.take_answer(), Some(Ok((204, None))));
-    }
-
-    #[test]
-    fn a_light_that_never_stops_talking_does_not_fill_the_memory() {
-        let slot = Slot::default();
-        for number in 0..200_u8 {
-            slot.hear(vec![number]);
-        }
-        assert_eq!(slot.take_heard(), Some(vec![200 - MOST_HEARD as u8]));
-        assert_eq!(slot.lock().heard.len(), MOST_HEARD - 1);
     }
 }

@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueAreaChannelInfo } from "@/features/hue/hueOnboardingApi";
+import { lampsOf } from "@/features/light-area/model/lampParts";
+import type { LampLooks } from "@/features/light-area/state/useLampLooks";
+import { LampDot } from "@/features/light-area/ui/LampDot";
+import { ScreenDrawing } from "@/features/light-area/ui/ScreenDrawing";
+import { stepOf } from "@/features/light-area/model/lookStep";
 import type { HueAreaChannelsRead } from "@/features/hue/model/onboardingTypes";
 import {
   CHANNEL_WRITEBACK_STATUS,
   findHueChannel,
   type HueChannelPlacement,
+  type HueLookAt,
   type HueZone,
 } from "@/shared/contracts/roomMap";
 import {
@@ -21,6 +27,7 @@ import { updateHueChannelPositions } from "@/features/room-map/roomMapApi";
 import {
   adoptBridgePlacement,
   resolveChannelPlacement,
+  seedChannelPlacements,
 } from "@/features/room-map/model/hueChannelSeeding";
 import {
   HUE_SYNC_STATE,
@@ -57,6 +64,10 @@ function takeBridgeArrangement(
 }
 
 interface Props {
+  /** Absent ⇒ no drawing, and no colour beside a name. */
+  lampLooks?: LampLooks;
+  /** Hue can be lit: with its lamps off or away there is nothing to set by. */
+  canLight?: boolean;
   channels: HueAreaChannelInfo[];
   isLoading: boolean;
   /** Last fetch's status code, `null` before the first answer. An empty area and
@@ -68,7 +79,7 @@ interface Props {
   /** Persisted channel placements from shellStore. Falls back to bridge positionX/Y when absent. */
   placements?: HueChannelPlacement[];
   /** Called when the bridge's arrangement is taken. */
-  onPositionChange?: (updated: HueChannelPlacement[]) => void;
+  onPositionChange?: (updated: HueChannelPlacement[]) => void | Promise<void>;
   /** When true, renders an inline error under the rows. */
   persistError?: boolean;
   /** Bridge IP for write-back (CHAN-05). */
@@ -158,6 +169,8 @@ function namedLights(lightIds: readonly string[], names: Readonly<Record<string,
 
 /** The area's channels: one row each with its lights and Identify, and the bridge sync behind "…". */
 export function HueChannels({
+  lampLooks,
+  canLight = true,
   channels,
   isLoading,
   channelsStatus,
@@ -210,6 +223,35 @@ export function HueChannels({
       channels.map((ch) => resolveChannelPlacement(ch, placementsRef.current, zonesRef.current)),
     );
   }, [channels]);
+
+  const areas = lampLooks?.areas ?? null;
+  const [pickedId, setPickedId] = useState<number | null>(null);
+  const lamps = useMemo(() => lampsOf(channels).map((parts) => ({ parts, first: parts[0], channelIds: parts.map((ch) => ch.channelId) })), [channels]);
+  const picked = lamps.find(({ channelIds }) => pickedId !== null && channelIds.includes(pickedId)) ?? lamps[0];
+  const parts = useMemo(() => picked?.channelIds.flatMap((id) => areas?.byChannel.get(id) ?? []) ?? [], [picked, areas]);
+  /** The drawing as it is dragged, until the saved room is read again. */
+  const [drawn, setDrawn] = useState<{ over: typeof parts; step: HueLookAt | null } | null>(null);
+  const step = useMemo(() => (drawn?.over === parts ? drawn.step : stepOf(parts)), [drawn, parts]);
+
+  const setOnScreen = async () => {
+    if (!picked || !lampLooks?.setOnScreen) return;
+    // Where a light looks is kept in its record, and one the room has never seen has none yet.
+    const { resolved, needsWrite } = seedChannelPlacements(channels, placementsRef.current, zonesRef.current);
+    if (needsWrite) await onPositionChange?.(resolved);
+    await lampLooks.setOnScreen(
+      picked.first.channelId,
+      lamps.map((lamp) => ({ name: labelOf(lamp.parts), channelIds: lamp.channelIds })),
+    );
+  };
+  const drag = (lookAt: HueLookAt | null, isLetGo: boolean) => {
+    if (!picked) return;
+    setDrawn({ over: parts, step: lookAt });
+    if (!isLetGo) return;
+    const { resolved } = seedChannelPlacements(channels, placementsRef.current, zonesRef.current);
+    const next = resolved.map((placement) => (placement.channelId != null && picked.channelIds.includes(placement.channelId) ? { ...placement, lookAt } : placement));
+    setChannelPlacements(next);
+    void onPositionChange?.(next);
+  };
 
   const isStale = channelsStatus === HUE_AREA_CHANNELS_STATUS.UNREACHABLE;
 
@@ -316,7 +358,7 @@ export function HueChannels({
       const { adopted, resolved } = takeBridgeArrangement(read.channels, placementsRef.current, zonesRef.current);
       const snapshot = bridgeSnapshot(read.channels);
       setChannelPlacements(resolved);
-      onPositionChange?.(adopted);
+      void onPositionChange?.(adopted);
       onSyncedPositionsChange?.(snapshot);
       const clampedIds = differingChannelIds(resolved, snapshot);
       showResult(
@@ -410,9 +452,7 @@ export function HueChannels({
         ? t("hue:channelMap.saving")
         : pullingShown
           ? t("hue:channelMap.pulling")
-          : hasSaveAction
-            ? t(SYNC_WORD[syncState])
-            : undefined;
+          : undefined;
   const valueNode = value === undefined ? undefined : <span data-testid="hue-channels-value">{value}</span>;
 
   return (
@@ -420,20 +460,29 @@ export function HueChannels({
       <div className={pageStyles.rows}>
         <Reveal open>
           <SettingRow
-            label={t("hue:row.channels")}
-            hint={t("hue:channelMap.hint")}
+            label={t("hue:look.title")}
+            hint={t("hue:look.hint")}
             value={valueNode}
             control={
               <>
-                {onNavigateToRoomMap ? (
-                  <RowButton onClick={onNavigateToRoomMap}>{t("hue:channelMap.openRoomMap")}</RowButton>
+                {picked && areas && lampLooks?.setOnScreen ? (
+                  <RowButton disabled={!canLight || isStale} onClick={() => void setOnScreen()} data-testid="hue-set-on-screen">
+                    {t("hue:look.set")}
+                  </RowButton>
                 ) : null}
-                {hasSaveAction ? (
+                {picked && areas && lampLooks && !lampLooks.setOnScreen ? (
+                  <RowButton disabled={step === null} onClick={() => drag(null, true)} data-testid="hue-look-reset">
+                    {t("hue:look.reset")}
+                  </RowButton>
+                ) : null}
+                {hasSaveAction || onNavigateToRoomMap ? (
                   <Menu
                     label={t("hue:channelMap.more")}
                     testId="hue-channels-more"
-                    note={busyNote}
+                    note={hasSaveAction ? [t(SYNC_WORD[syncState]), ...(busyNote ? [busyNote] : [])].join(". ") : undefined}
                     items={[
+                      ...(onNavigateToRoomMap ? [{ id: "room", label: t("hue:channelMap.openRoomMap"), onSelect: onNavigateToRoomMap }] : []),
+                      ...(hasSaveAction ? [
                       {
                         id: "pull",
                         label: t("hue:channelMap.pullFromBridge"),
@@ -462,12 +511,23 @@ export function HueChannels({
                           confirmTestId: "hue-channel-map-confirm-yes",
                         },
                       },
+                      ] : []),
                     ]}
                   />
                 ) : null}
               </>
             }
           >
+            {picked && areas && parts.length > 0 ? (
+              <ScreenDrawing
+                areas={parts}
+                step={step}
+                aspect={areas.aspect}
+                shareByHand={areas.shareByHand}
+                label={t("hue:look.drawing", { name: labelOf(picked.parts) })}
+                onStep={lampLooks?.setOnScreen ? undefined : drag}
+              />
+            ) : null}
             <Reveal open={emptyState !== null}>
               {emptyState ? (
                 <RowNote tone="status">{t(EMPTY_STATE_KEYS[emptyState].body)}</RowNote>
@@ -488,24 +548,21 @@ export function HueChannels({
           </SettingRow>
         </Reveal>
 
-        {channels.map((ch) => {
+        {lamps.map((lamp) => {
+          const { first: ch, channelIds } = lamp;
           const placement =
             findHueChannel(channelPlacements, ch.index) ??
             resolveChannelPlacement(ch, placementsRef.current, zonesRef.current);
           const zone = zones.find((z) => z.id === placement.zoneId);
           // The bridge's own id, rendered raw: `#0` is a legitimate channel.
-          const idLabel = `#${ch.channelId}`;
+          const idLabel = channelList(channelIds);
           const named = namedLights(ch.lightIds, lightNames);
-          const countLabel =
-            ch.lightCount === 1 ? t("hue:channelMap.oneLight") : t("hue:channelMap.lights", { count: ch.lightCount });
-          const shownNames = named?.slice(0, NAMES_SHOWN) ?? [];
-          const unshown = ch.lightIds.length - shownNames.length;
-          const label =
-            named === null
-              ? idLabel
-              : unshown > 0
-                ? t("hue:channelMap.moreLights", { names: shownNames.join(", "), count: unshown })
-                : shownNames.join(", ");
+          const byHand = channelIds.some((id) => areas?.byChannel.get(id)?.lookAt);
+          const said = [
+            named === null ? (ch.lightCount === 1 ? t("hue:channelMap.oneLight") : t("hue:channelMap.lights", { count: ch.lightCount })) : null,
+            zone?.name ?? null,
+            byHand ? t("hue:look.byHand") : null,
+          ].flatMap((one) => one ?? []);
           const identifying = identifyingIndex === ch.index;
 
           return (
@@ -514,19 +571,22 @@ export function HueChannels({
                 className={styles.channel}
                 role="group"
                 // Its lights as they are shown; the number tells the zones of one lamp apart.
-                aria-label={[named && label, t("hue:channelMap.channelRowAriaLabel", { index: idLabel })].filter(Boolean).join(", ")}
+                aria-label={[named && labelOf(lamp.parts), t("hue:channelMap.channelRowAriaLabel", { index: idLabel })].filter(Boolean).join(", ")}
                 title={named?.join(", ")}
               >
                 <SettingRow
-                  label={label}
+                  label={labelOf(lamp.parts)}
+                  lead={lampLooks ? <LampDot channelIds={channelIds} listen={lampLooks.listen} /> : null}
+                  pick={areas ? { picked: lamp === picked, onPick: () => setPickedId(ch.channelId) } : undefined}
                   value={
-                    named === null || zone ? (
-                      <>
-                        {named === null ? <span>{countLabel}</span> : null}
-                        {named === null && zone ? " · " : null}
-                        {zone ? <span>{zone.name}</span> : null}
-                      </>
-                    ) : undefined
+                    said.length > 0
+                      ? said.map((one, at) => (
+                          <Fragment key={one}>
+                            {at > 0 ? " · " : null}
+                            <span>{one}</span>
+                          </Fragment>
+                        ))
+                      : undefined
                   }
                   control={
                     identifyEnabled && ch.lightIds.length > 0 ? (
@@ -556,6 +616,16 @@ export function HueChannels({
 
     </section>
   );
+
+  /** A lamp by its lights' names, or by the bridge's own numbers while none has one. */
+  function labelOf(parts: readonly [HueAreaChannelInfo, ...HueAreaChannelInfo[]]): string {
+    const { lightIds } = parts[0];
+    const named = namedLights(lightIds, lightNames);
+    if (named === null) return channelList(parts.map((ch) => ch.channelId));
+    const shown = named.slice(0, NAMES_SHOWN).join(", ");
+    const unshown = lightIds.length - Math.min(named.length, NAMES_SHOWN);
+    return unshown > 0 ? t("hue:channelMap.moreLights", { names: shown, count: unshown }) : shown;
+  }
 
   /** A result as one line under the section, with the one thing to do about it when there is one. */
   function renderResult(result: BridgeActionResult) {

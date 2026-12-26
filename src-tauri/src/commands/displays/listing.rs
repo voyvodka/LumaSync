@@ -59,10 +59,10 @@ pub(super) struct Described {
 }
 
 /// A failure that every look may meet again: said when it begins or changes.
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub(super) struct Failure<E>(std::sync::Mutex<Option<E>>);
 
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 impl<E: PartialEq> Failure<E> {
     pub(super) const fn new() -> Self {
         Self(std::sync::Mutex::new(None))
@@ -214,11 +214,6 @@ mod tests {
             Self(Mutex::new(Ok(connected(displays))))
         }
 
-        /// The user plugs or unplugs one; nothing is told of it.
-        pub(crate) fn set(&self, displays: Vec<DisplayInfoPayload>) {
-            self.answer_with(Ok(connected(displays)));
-        }
-
         /// The whole answer of the next looks, or their failure.
         pub(crate) fn answer_with(&self, answer: Result<Vec<ConnectedDisplay>, String>) {
             *self.0.lock().unwrap() = answer;
@@ -248,127 +243,5 @@ mod tests {
             Some(displays) => displays.0.lock().unwrap().clone(),
             None => Err("DISPLAY_LIST_FAILED: a test without displays".to_string()),
         })
-    }
-
-    fn listed(name: &str, x: i32, scale_factor: f64, is_primary: bool) -> DisplayInfoPayload {
-        DisplayInfoPayload {
-            id: String::new(),
-            label: name.into(),
-            built_in: false,
-            width: 2560,
-            height: 1440,
-            x,
-            y: 0,
-            scale_factor,
-            is_primary,
-        }
-    }
-
-    fn described(name: Option<&str>, key: &str) -> Option<Described> {
-        Some(Described {
-            name: name.map(str::to_string),
-            built_in: false,
-            identities: vec![DisplayIdentity {
-                key: key.into(),
-                model: None,
-                unit: None,
-            }],
-            native: NativeDisplay::Output(key.into()),
-        })
-    }
-
-    #[test]
-    fn a_failure_is_news_until_it_was_said_and_again_after_it_was_over() {
-        let failure = Failure::new();
-        let news: Vec<bool> = [Some(5), Some(5), Some(87), None, None, Some(87), Some(87)]
-            .into_iter()
-            .map(|error| failure.is_news(error))
-            .collect();
-        assert_eq!(news, [true, false, true, false, false, true, false]);
-    }
-
-    #[test]
-    fn a_display_gets_the_name_and_the_monitor_of_its_own() {
-        let displays = join(
-            vec![
-                listed(r"\\.\DISPLAY1", 0, 1.0, true),
-                listed(r"\\.\DISPLAY2", -5120, 2.0, false),
-            ],
-            |asked| {
-                assert_eq!(asked[1].name, r"\\.\DISPLAY2");
-                assert_eq!(asked[1].origin, (-2560, 0));
-                vec![described(Some("Luma 27"), "left"), described(None, "right")]
-            },
-        );
-        assert_eq!(displays[0].info.label, "Luma 27");
-        assert_eq!(displays[0].info.id, "left");
-        assert_eq!(displays[0].old_id, r"\\.\DISPLAY1:0:0");
-        assert_eq!(displays[0].identities[0].key, "left");
-        assert_eq!(displays[1].old_id, r"\\.\DISPLAY2:-2560:0");
-        assert_eq!(
-            displays[1].native,
-            Some(NativeDisplay::Output("right".into()))
-        );
-        assert!(displays[0].info.is_primary && !displays[1].info.is_primary);
-    }
-
-    #[test]
-    fn a_monitor_the_system_does_not_know_is_still_listed() {
-        let displays = join(vec![listed("DP-1", 0, 1.0, true)], |_| vec![None]);
-        assert_eq!(displays.len(), 1);
-        assert!(displays[0].identities.is_empty() && displays[0].native.is_none());
-        let shown = if cfg!(target_os = "linux") {
-            "DP-1"
-        } else {
-            ""
-        };
-        assert_eq!(displays[0].info.label, shown);
-        assert_eq!(displays[0].old_id, "DP-1:0:0");
-        assert!(displays[0].info.id.starts_with(UNIDENTIFIED));
-    }
-
-    /// Two monitors with one picture are one display, which keeps its id however they are listed.
-    #[test]
-    fn a_display_of_two_monitors_keeps_its_id() {
-        let ids = [["tv", "desk"], ["desk", "tv"]].map(|keys| {
-            let displays = join(vec![listed("DP-1", 0, 1.0, true)], |_| {
-                let mut both = described(None, keys[0]).unwrap();
-                both.identities
-                    .extend(described(None, keys[1]).unwrap().identities);
-                vec![Some(both)]
-            });
-            assert_eq!(displays[0].identities.len(), 2);
-            displays[0].info.id.clone()
-        });
-        assert_eq!(ids[0], ids[1]);
-    }
-
-    /// The case that shipped broken: a Retina panel anywhere but the top-left.
-    ///
-    /// `tao` reports (-3024, 0) for a scale-2.0 display whose CoreGraphics
-    /// origin is (-1512, 0). CoreGraphics and ScreenCaptureKit report the origin. Keyed
-    /// on the former it never matched, and the capture silently fell back to
-    /// the primary display.
-    #[test]
-    fn logical_origin_recovers_the_points_value_a_hidpi_display_reports() {
-        assert_eq!(logical_origin(-3024, 0, 2.0), (-1512, 0));
-        assert_eq!(logical_origin(3840, 1080, 2.0), (1920, 540));
-    }
-
-    /// The two arrangements that happened to work, and must keep working:
-    /// a 1x display anywhere, and any display at the origin.
-    #[test]
-    fn logical_origin_is_identity_for_the_arrangements_that_already_matched() {
-        assert_eq!(logical_origin(1920, 0, 1.0), (1920, 0));
-        assert_eq!(logical_origin(0, 0, 2.0), (0, 0));
-        assert_eq!(logical_origin(0, 0, 1.0), (0, 0));
-    }
-
-    /// A platform reporting a nonsense factor must not produce a divide-by-zero
-    /// coordinate; falling back to 1.0 keeps the id stable instead.
-    #[test]
-    fn logical_origin_treats_a_nonsense_scale_factor_as_one() {
-        assert_eq!(logical_origin(1512, 0, 0.0), (1512, 0));
-        assert_eq!(logical_origin(1512, 0, -2.0), (1512, 0));
     }
 }

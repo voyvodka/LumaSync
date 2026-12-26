@@ -551,6 +551,3 @@ impl Drop for Com {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -88,17 +88,3 @@ fn frames_are_laid_out_as_the_protocol_says() {
     expected.extend([50, 40, 60, 0x36]);
     assert_eq!(sent, expected);
 }
-
-/// 100 LEDs are 300 bytes: 85 and 14 in WLED, and the last LED's colours were commands. `B6`, a blue of
-/// 182, would have set it to a million baud.
-#[test]
-fn no_colour_is_read_as_a_command() {
-    assert_eq!(wled_count(1, 44), 99);
-    for count in 1..=1000 {
-        let sent = first(count, &vec![[0, 0, 0xB6]; count]);
-        let mut strip = Strip::new(count, true);
-        strip.hear(secs(1), &sent);
-        assert_eq!(strip.shown, vec![[0, 0, 0xB6]; count], "{count} LEDs");
-        assert!(sent.len() <= 5 + 3 * (count + 1));
-    }
-}

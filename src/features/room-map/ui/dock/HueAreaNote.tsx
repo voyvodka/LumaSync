@@ -13,15 +13,13 @@ import { Note } from "./DockParts";
 const NO_AREA = {
   create: {
     title: "roomMap:hueZones.areaState.noAreaTitle",
-    hint: "roomMap:hueZones.areaState.noAreaHint",
     cta: "roomMap:hueZones.areaState.noAreaCta",
   },
   choose: {
     title: "roomMap:hueZones.areaState.notChosenTitle",
-    hint: "roomMap:hueZones.areaState.notChosenHint",
     cta: "roomMap:hueZones.areaState.notChosenCta",
   },
-} as const satisfies Record<MissingHueArea, Record<"title" | "hint" | "cta", TranslationKey>>;
+} as const satisfies Record<MissingHueArea, Record<"title" | "cta", TranslationKey>>;
 
 export interface PaletteHueArea {
   state: HueAreaState;
@@ -51,17 +49,10 @@ export function HueAreaNote({ hue, noteRef }: { hue: PaletteHueArea; noteRef: Re
         : offline
           ? t("roomMap:hueZones.areaState.offlineTitle")
           : t("roomMap:hueZones.areaState.notConfiguredTitle");
-    const hint =
-      state.kind === "no-area"
-        ? t(missing.hint)
-        : offline
-          ? t("roomMap:hueZones.areaState.offlineHint")
-          : t("roomMap:hueZones.areaState.notConfiguredHint");
     return (
       <Note
         ref={noteRef}
         tone="warning"
-        title={hint}
         action={
           hue.onNavigateToHue
             ? {

@@ -9,7 +9,7 @@
  * of its class:
  *
  *   entry — the HTML entries plus their static imports: what every window
- *           (main, popup, one twin overlay per display, scene) parses at start.
+ *           (main, what is set on the screen, its picture) parses at start.
  *   lazy  — any other chunk, unless it has its own line in NAMED.
  *
  * Raising a budget is a decision, not a fix: say why in

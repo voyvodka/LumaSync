@@ -12,6 +12,8 @@ import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { DecorGlyph } from "./DecorGlyph";
+import { ModelGrid, modelGridWidth } from "./ModelGrid";
+import { lampPicture } from "./pictures";
 
 /** One of the house's own lights, which LumaSync does not drive until a Hue light takes its place. */
 export function DecorLightCard({ light, source, children }: { light: LightStructure; source: CardSource; children: CardRender }) {
@@ -32,6 +34,7 @@ export function DecorLightCard({ light, source, children }: { light: LightStruct
   });
   const height = drag.held?.height ?? stored;
   const hung = hangsAt !== null && Math.abs(hangsAt - height) <= 0.005;
+  const looks = Object.values(DECOR_LIGHT_FIXTURES).map((value) => ({ value, name: t(FAMILY_KEY[value]), picture: lampPicture(value) }));
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
 
   return children({
@@ -45,7 +48,7 @@ export function DecorLightCard({ light, source, children }: { light: LightStruct
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
     status: { text: t("roomMap:inspector.decorNotDriven"), short: t("roomMap:inspector.typeDecor") },
     mainHint: locked ? undefined : t("roomMap:inspector.decorDriveInfo"),
-    main: lock.main ?? driveMain(t, channels, (channelIndex) => actions.onDriveDecorWithHue(light.id, channelIndex)),
+    main: lock.main ?? driveMain(t, channels, source.names, (channelIndex) => actions.onDriveDecorWithHue(light.id, channelIndex)),
     stick: {
       key: "height",
       label: t("roomMap:inspector.heightLabel"),
@@ -79,7 +82,9 @@ export function DecorLightCard({ light, source, children }: { light: LightStruct
         rank: 1,
         value: light.fixture,
         disabled: locked,
-        options: Object.values(DECOR_LIGHT_FIXTURES).map((value) => ({ value, label: t(FAMILY_KEY[value]) })),
+        options: looks.map(({ value, name }) => ({ value, label: name })),
+        panel: (pick) => <ModelGrid models={looks} picked={light.fixture} onPick={(next) => pick(next ?? light.fixture)} />,
+        panelWidth: modelGridWidth(looks.length),
         onChange: (fixture) => actions.onUpdateDecorLight(light.id, { fixture: fixture as DecorLightFixture }),
       },
     ],

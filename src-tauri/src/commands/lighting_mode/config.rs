@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::painting::Painted;
 use super::snapshot::OutputTarget;
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_calibration::LedCalibrationConfig;
@@ -271,7 +272,7 @@ fn wire_unit(value: Option<&Value>) -> Option<f32> {
     n.is_finite().then(|| n.clamp(0.0, 1.0))
 }
 
-fn wire_channel(value: Option<&Value>) -> u8 {
+pub(super) fn wire_channel(value: Option<&Value>) -> u8 {
     value
         .and_then(Value::as_f64)
         .filter(|n| n.is_finite())
@@ -370,6 +371,14 @@ pub struct SolidColorPayload {
         skip_serializing_if = "Option::is_none"
     )]
     pub kelvin: Option<u16>,
+    /// Lights in colours of their own over that. Absent in a request, what is stored stays (`inherit_painted`),
+    /// and `{}` takes it back; the file and the snapshot name it only where something is painted.
+    #[serde(
+        default,
+        deserialize_with = "Painted::read_leniently",
+        skip_serializing_if = "Painted::says_nothing"
+    )]
+    pub painted: Option<Painted>,
 }
 
 /// `SOLID_KELVIN_RANGE` in `src/shared/contracts/mode.ts`.
@@ -383,7 +392,7 @@ fn lenient_kelvin<'de, D: serde::Deserializer<'de>>(
     Ok(rounded_into(value.as_ref(), SOLID_KELVIN_RANGE))
 }
 
-fn rounded_into(value: Option<&Value>, (min, max): (u16, u16)) -> Option<u16> {
+pub(super) fn rounded_into(value: Option<&Value>, (min, max): (u16, u16)) -> Option<u16> {
     value
         .and_then(Value::as_f64)
         .filter(|n| n.is_finite())
@@ -391,13 +400,16 @@ fn rounded_into(value: Option<&Value>, (min, max): (u16, u16)) -> Option<u16> {
 }
 
 impl SolidColorPayload {
-    /// The colour a White choice shows: the temperature's own RGB at full scale.
+    /// The colour a White choice shows: the temperature's own RGB at full scale. The painted whites too.
     pub(crate) fn resolved(mut self) -> Self {
-        if let Some(kelvin) = self.kelvin {
-            let [r, g, b] = kelvin_to_rgb_multipliers(kelvin);
+        let white = |kelvin| {
             let byte = |m: f32| (m * 255.0).round().clamp(0.0, 255.0) as u8;
-            (self.r, self.g, self.b) = (byte(r), byte(g), byte(b));
+            kelvin_to_rgb_multipliers(kelvin).map(byte)
+        };
+        if let Some(kelvin) = self.kelvin {
+            [self.r, self.g, self.b] = white(kelvin);
         }
+        self.resolve_painted(white);
         self
     }
 }
@@ -456,6 +468,7 @@ pub(crate) const DEFAULT_SOLID: SolidColorPayload = SolidColorPayload {
     b: 255,
     brightness: 1.0,
     kelvin: None,
+    painted: None,
 };
 
 /// Tunables for `LightingModeKind::Ambilight` — brightness plus the
@@ -555,7 +568,7 @@ pub struct LightingModeConfig {
     pub display_id: Option<String>,
     /// Per-LED calibration config (v1.4 USB per-LED sampling anchor).
     /// When set, the ambilight worker uses edge-based per-LED sampling
-    /// (`build_led_sequence` + `sample_frame_for_sequence`).
+    /// (`build_led_sequence` + `sample_frame_within_insets`).
     /// When absent, the worker falls back to single-zone sampling.
     #[serde(default)]
     pub led_calibration: Option<LedCalibrationConfig>,
@@ -594,6 +607,9 @@ pub struct LightingModeConfig {
     /// is the primary's. Stamped by `stamp_stand_in`.
     #[serde(skip)]
     pub unplaced: bool,
+    /// The id of the strip the mode is for, which is what it is painted under. Stamped by `stamp_stand_in`.
+    #[serde(skip)]
+    pub strip_id: Option<String>,
     /// Lights with a thread of their own take part, so naming no output is no fall-back to USB
     /// (`drives_usb`). Every apply says it anew from what is on by then (`ApplyRequest::lights_on`), and
     /// `payload_for` of a plan that names none.
@@ -644,6 +660,7 @@ impl Default for LightingModeConfig {
             room_geometry: None,
             saved_hardware: SavedHardware::default(),
             unplaced: false,
+            strip_id: None,
             with_lights: false,
         }
     }
@@ -723,6 +740,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
     let color_order = config.color_order;
     let saved_hardware = config.saved_hardware;
     let unplaced = config.unplaced;
+    let strip_id = config.strip_id.clone();
     let with_lights = config.with_lights;
     let level = config.level;
     match config.kind {
@@ -734,6 +752,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
             chip_type,
             color_order,
             saved_hardware,
+            strip_id,
             ..LightingModeConfig::default()
         },
         LightingModeKind::Ambilight => {
@@ -763,6 +782,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 // Only the ambilight worker samples by room; Off and Solid drop it.
                 room_geometry: config.room_geometry,
                 saved_hardware,
+                strip_id,
                 unplaced,
             }
         }
@@ -790,6 +810,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 color_order,
                 room_geometry: None,
                 saved_hardware,
+                strip_id,
                 unplaced,
             }
         }
@@ -813,6 +834,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 // Drawn in screen space, so Hue samples it by room like Ambilight.
                 room_geometry: config.room_geometry,
                 saved_hardware,
+                strip_id,
                 unplaced,
             }
         }

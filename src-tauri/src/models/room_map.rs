@@ -88,6 +88,37 @@ pub fn known_fixture<'de, D: Deserializer<'de>>(stored: D) -> Result<Option<HueF
     Ok(HueFixture::deserialize(value).ok())
 }
 
+/// Where on the picture the user has a light look: a step from the point its place in the room gives it, as
+/// shares of the picture's width and height, right and down, and how far round there as a share of its width.
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HueLookAt {
+    pub dx: f32,
+    pub dy: f32,
+    /// Absent: as far as a light of its kind looks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<f32>,
+}
+
+impl HueLookAt {
+    pub const NARROWEST: f32 = 0.1;
+    pub const WIDEST: f32 = 1.0;
+
+    /// `resolveHueLookAt` in `roomMap.ts`: no step that can be read is no look, one too far is held.
+    pub fn read(stored: &serde_json::Value) -> Option<Self> {
+        let number = |key: &str| stored.get(key)?.as_f64().filter(|value| value.is_finite());
+        Some(Self {
+            dx: number("dx")?.clamp(-1.0, 1.0) as f32,
+            dy: number("dy")?.clamp(-1.0, 1.0) as f32,
+            reach: number("reach").map(|reach| (reach as f32).clamp(Self::NARROWEST, Self::WIDEST)),
+        })
+    }
+}
+
+pub fn known_look<'de, D: Deserializer<'de>>(stored: D) -> Result<Option<HueLookAt>, D::Error> {
+    Ok(HueLookAt::read(&serde_json::Value::deserialize(stored)?))
+}
+
 /// Physical room size in metres.
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -247,6 +278,14 @@ impl RoomSampling {
     pub fn sampled_by(&self) -> &RoomGeometry {
         match self {
             Self::WithScreen(geometry) | Self::AssumedScreen(geometry) => geometry,
+        }
+    }
+
+    pub fn hue_placements_mut(&mut self) -> &mut Vec<HueChannelPlacementOverride> {
+        match self {
+            Self::WithScreen(geometry) | Self::AssumedScreen(geometry) => {
+                &mut geometry.hue_placements
+            }
         }
     }
 

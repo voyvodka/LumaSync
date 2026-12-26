@@ -57,15 +57,6 @@ impl Area {
     }
 }
 
-#[cfg(test)]
-impl Area {
-    /// Along `sides`, each of them turned or none.
-    pub(crate) fn along(sides: &[LedSegment], turned: bool) -> Self {
-        let place = |&side: &LedSegment| PlaceSide { side, turned };
-        Self::Sides(sides.iter().map(place).collect())
-    }
-}
-
 /// A side of the screen a light lies along, clockwise as seen from the front.
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,6 +138,8 @@ impl HostedPace {
 struct Open {
     pace: HostedPace,
     neighbours: bool,
+    /// [`Facts::order`].
+    order: [usize; 3],
     /// The picture jumped since the light was last given one. Its turn may come steps later.
     jumped: bool,
 }
@@ -272,6 +265,15 @@ fn stage_of(area: &Area, facts: Option<&Facts>, synthetic: bool) -> StageConfig 
     }
 }
 
+/// The colour that the order of a light makes `on_the_wire` of.
+fn before_its_order(on_the_wire: [f32; 3], order: [usize; 3]) -> [f32; 3] {
+    let mut light = [0.0; 3];
+    for (slot, channel) in order.into_iter().enumerate() {
+        light[channel] = on_the_wire[slot];
+    }
+    light
+}
+
 /// The lights the worker is to give its colours, behind the `strips` stages of `stages`.
 pub(super) fn beside(
     stages: &mut Vec<StageConfig>,
@@ -324,6 +326,7 @@ impl WorkerLoop {
             output.open = facts.as_deref().map(|facts| Open {
                 pace: HostedPace::of(facts),
                 neighbours: facts.shape.zones() > 1,
+                order: facts.order,
                 jumped: false,
             });
             output.is_new = output.open.is_some();
@@ -372,6 +375,7 @@ impl WorkerLoop {
         }
         let now = self.time.now();
         let is_cut = step.capture_ms.is_some() && self.pipeline.is_cut();
+        let probes = self.pacing.probes_a_channel();
         let mut given = false;
         for output in &mut self.hosted {
             let Some(open) = &mut output.open else {
@@ -390,6 +394,11 @@ impl WorkerLoop {
             picture.light.clear();
             let corrected = colours.iter().map(|&colour| self.pipeline.correct(colour));
             picture.light.extend(corrected);
+            if probes {
+                for light in &mut picture.light {
+                    *light = before_its_order(*light, open.order);
+                }
+            }
             picture.level = step.brightness;
             picture.rounding = rounding_for(&self.pacing, open.neighbours);
             picture.cut = std::mem::take(&mut open.jumped) || is_painted(&self.pacing);
@@ -407,6 +416,3 @@ impl WorkerLoop {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

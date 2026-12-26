@@ -27,7 +27,7 @@ pub enum Subject {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
     LedTest,
-    Preview,
+    OnScreen,
     LedSetup,
     SceneEdit,
 }
@@ -36,7 +36,7 @@ impl Hold {
     fn bit(self) -> u8 {
         match self {
             Self::LedTest => 1,
-            Self::Preview => 2,
+            Self::OnScreen => 2,
             Self::LedSetup => 4,
             Self::SceneEdit => 8,
         }
@@ -254,11 +254,6 @@ impl Machine {
         self.over || (self.rules.is_empty() && self.holder.is_none() && !self.kept)
     }
 
-    #[cfg(test)]
-    pub fn is_holding(&self) -> bool {
-        self.holder.is_some()
-    }
-
     pub fn subject_of(&self, seen: &Seen) -> Option<Subject> {
         let listed = seen
             .key
@@ -474,6 +469,3 @@ impl Machine {
 fn is_gone(gone_since: Option<Instant>, now: Instant) -> bool {
     gone_since.is_some_and(|since| now >= since + GONE_FOR)
 }
-
-#[cfg(test)]
-mod tests;

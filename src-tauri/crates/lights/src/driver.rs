@@ -62,6 +62,8 @@ pub enum UserStep {
     /// Its wireless mesh carries no stream.
     MoveToWifi,
     SwitchOffDynamicLighting,
+    /// Said by the host in place of [`Trouble::Unheard`] where it knows, and never by a driver.
+    AllowInFirewall,
 }
 
 /// Who a light is.
@@ -83,6 +85,18 @@ pub struct Part {
     pub identity: Option<String>,
     /// As the device says it. `None`: the app counts them.
     pub name: Option<String>,
+    /// Only where the device says that too.
+    pub kind: Option<PartKind>,
+}
+
+/// What a part is, of those that are told apart at a glance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartKind {
+    Keyboard,
+    Mouse,
+    GraphicsCard,
+    Memory,
+    Motherboard,
 }
 
 /// A part of a connection that the app has taken and not put back: it is lit, or dark after an Off.
@@ -227,6 +241,14 @@ impl Wire {
         Self::Udp {
             port,
             answers_on: None,
+        }
+    }
+
+    /// The one port of ours its answers come to, where it has one.
+    pub const fn answers_on(&self) -> Option<u16> {
+        match self {
+            Self::Udp { answers_on, .. } => *answers_on,
+            _ => None,
         }
     }
 

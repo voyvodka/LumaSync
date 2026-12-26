@@ -19,7 +19,7 @@ const updater: AddedCatalogue<typeof enUpdater> = {
     title: "Das Update ließ sich nicht installieren",
     body: "Diese Version lässt sich weiter verwenden.",
     checkTitle: "Suche nach Updates fehlgeschlagen",
-    checkBody: "Es wurde nichts geändert. Meist fehlt die Verbindung, oder das Netzwerk blockiert die Anfrage.",
+    checkBody: "Internetverbindung prüfen.",
     details: "Details",
   },
   eta: {
@@ -44,7 +44,7 @@ const updater: AddedCatalogue<typeof enUpdater> = {
   checkAction: "Jetzt prüfen",
   betaChannel: "Beta-Kanal",
   betaChannelDescription:
-    "Neben stabilen Versionen auch Vorabversionen erhalten. Läuft eine Vorabversion, ist das von selbst an.",
+    "Neben stabilen Versionen auch Vorabversionen erhalten.",
   betaConfirm: {
     text: "Vorabversionen sind weniger getestet, und die Installationspakete .msi und .deb werden vor der Veröffentlichung nie ausgeführt.",
     confirm: "Zur Beta wechseln",

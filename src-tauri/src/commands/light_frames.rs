@@ -1,17 +1,22 @@
 //! The frames the app draws the lights by: a page asks for them with a `Channel` and gets raw bytes.
-//! One encoding and one way to send them, for the twin of the preview (`preview::feed`) and for the
-//! room (`room_feed`), each with a layout of its own that says whose colours they are.
+//! One encoding and one way to send them, with a layout of their own that says whose colours they are
+//! (`room_feed`).
 //!
 //! A 16-byte little-endian header — seq, layout revision, LED count, lamp count, each a u32 — then
-//! packed RGB for every LED and every Hue lamp. Mirrors `TWIN_FRAME` in
-//! `src/shared/contracts/preview.ts`.
+//! packed RGB for every LED and every Hue lamp. Mirrors `LIGHT_FRAME` in
+//! `src/shared/contracts/roomLights.ts`.
 
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 use super::led_output::{scale_brightness, EncoderPlan};
-use super::lighting_mode::{LightingModeConfig, LightingModeKind};
+use super::lighting_mode::{
+    hue_colours, lights_of, LightingModeConfig, LightingModeKind, PartColour,
+};
 
 const HEADER_BYTES: usize = 16;
+
+/// One for each LED or lamp, as a page draws it.
+type Colours = Vec<[u8; 3]>;
 
 /// A light an output makes, 0 to 1, as a page draws it. What a strip or a lamp
 /// is given is linear in the light it makes, while a screen's light is its value
@@ -19,7 +24,7 @@ const HEADER_BYTES: usize = 16;
 /// saturated than the wall. The 2.2 is the screen's, not the strip's — the
 /// user's LED gamma is in the light already. Encoded from the float: rounding to
 /// a byte first leaves the dark end a handful of steps, stretched into bands.
-pub fn twin_colour_linear(linear: [f32; 3]) -> [u8; 3] {
+pub fn screen_colour_of(linear: [f32; 3]) -> [u8; 3] {
     linear.map(|v| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8)
 }
 
@@ -30,10 +35,41 @@ pub fn static_frame(mode: &LightingModeConfig) -> [u8; 3] {
         (LightingModeKind::Solid, Some(solid)) => {
             let plan = EncoderPlan::new(&mode.color_correction.clone().unwrap_or_default());
             let light = plan.correct_precise([solid.r, solid.g, solid.b].map(f32::from));
-            twin_colour_linear(scale_brightness(light, solid.brightness))
+            screen_colour_of(scale_brightness(light, solid.brightness))
         }
         _ => [0, 0, 0],
     }
+}
+
+/// `static_frame` for lights in colours of their own: every LED of `strips`, each by its id and how many LEDs it
+/// has, and every lamp by its `light_key`. `None` where nothing is painted.
+pub(super) fn painted_frame(
+    mode: &LightingModeConfig,
+    strips: &[(Option<&str>, usize)],
+    light_keys: &[Option<&str>],
+) -> Option<(Colours, Colours)> {
+    let solid = mode
+        .solid
+        .as_ref()
+        .filter(|solid| mode.kind == LightingModeKind::Solid && solid.is_painted())?;
+    let plan = EncoderPlan::new(&mode.color_correction.clone().unwrap_or_default());
+    let shown = |parts: &[PartColour]| -> Colours {
+        let lights = lights_of(parts, |rgb| plan.correct_precise(rgb.map(f32::from)));
+        let shown = |light| screen_colour_of(scale_brightness(light, solid.brightness));
+        lights.into_iter().map(shown).collect()
+    };
+    let of_strip = |&(id, leds): &(Option<&str>, usize)| {
+        let own = id.and_then(|id| match leds {
+            // One nobody laid out has a single colour here as on the wire.
+            1 => solid.whole(id).map(|colour| vec![colour]),
+            _ => solid.colours(id, leds),
+        });
+        own.unwrap_or_else(|| vec![solid.of_all(); leds])
+    };
+    let leds: Vec<PartColour> = strips.iter().flat_map(of_strip).collect();
+    let lamps =
+        hue_colours(solid, light_keys).unwrap_or_else(|| vec![solid.of_all(); light_keys.len()]);
+    Some((shown(&leds), shown(&lamps)))
 }
 
 pub(super) fn encode_into(

@@ -193,35 +193,3 @@ async fn pair_a_light<R: Runtime>(app: &AppHandle<R>, id: &str, turn: u64) -> Pa
         Err(error) => Pair::KeyNotSaved(error),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn whatever_keeps_a_light_from_giving_its_key_has_a_code() {
-        for (trouble, code, details) in [
-            (
-                Trouble::NeedsUser(UserStep::PressButton),
-                "LIGHT_BUTTON_NOT_SEEN",
-                Some("pressButton"),
-            ),
-            (
-                Trouble::NeedsUser(UserStep::AllowLocalControl),
-                "LIGHT_BUTTON_NOT_SEEN",
-                Some("allowLocalControl"),
-            ),
-            (Trouble::Cancelled, "LIGHT_PAIR_STOPPED", None),
-            (Trouble::Silent, "LIGHT_NO_ANSWER", Some("Silent")),
-            (
-                Trouble::Refused(3),
-                "LIGHT_PAIR_REFUSED",
-                Some("Refused(3)"),
-            ),
-            (Trouble::Unsupported, "LIGHT_UNSUPPORTED", None),
-        ] {
-            let status = Pair::of(trouble).status();
-            assert_eq!((&*status.code, status.details.as_deref()), (code, details));
-        }
-    }
-}

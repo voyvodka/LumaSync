@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::commands::local_reconnect::launch_gathered;
-use crate::commands::preview::{choice_answered, choice_pressed};
+use crate::commands::on_screen::{choice_answered, choice_pressed};
 use crate::lights::switch::{LightChoice, Switched};
 use crate::lights::{count_lights, LightCounts};
 
@@ -2148,6 +2148,12 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
                     persisted.as_ref().and_then(PersistedShellState::ambilight)
                 });
             }
+            let mut solid = mode.solid.clone();
+            if let Some(solid) = solid.as_mut() {
+                state
+                    .tuning
+                    .recall_painted(solid, || persisted.as_ref()?.lighting_mode()?.solid);
+            }
             // A payload of the chosen kind chose the brightness too, unless it is a scene's; the kind
             // alone keeps the user's.
             let brightness = mode.chosen_brightness();
@@ -2188,7 +2194,7 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
                 state.tuning.lend_brightness(ticket);
             }
             state.tuning.store(
-                mode.solid.as_ref(),
+                solid.as_ref(),
                 ambilight.as_ref(),
                 effect.as_ref(),
                 brightness.filter(|_| request.scene.is_none()),
@@ -2213,7 +2219,10 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
                     state.tuning.fill(mode.unwrap_or_default(), brightness);
                 } else {
                     state.tuning.store(
-                        mode.as_ref().and_then(|mode| mode.solid.as_ref()),
+                        mode.as_ref()
+                            .and_then(|mode| mode.solid.clone())
+                            .map(SolidColorPayload::said_in_full)
+                            .as_ref(),
                         mode.as_ref().and_then(|mode| mode.ambilight.as_ref()),
                         mode.as_ref().and_then(|mode| mode.effect.as_ref()),
                         Some(persisted.lighting_brightness()),

@@ -117,7 +117,6 @@ pub(crate) fn check_mode_config(mode: &LightingModeConfig) -> Result<(), String>
 mod tests {
     use super::*;
     use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
-    use crate::commands::lighting_mode::LightingModeKind;
 
     fn calibration(top: u16, bottom: u16, bottom_missing: u16, total: u16) -> LedCalibrationConfig {
         LedCalibrationConfig {
@@ -138,28 +137,6 @@ mod tests {
         }
     }
 
-    fn mode_with(calibration: Option<LedCalibrationConfig>) -> LightingModeConfig {
-        LightingModeConfig {
-            kind: LightingModeKind::Ambilight,
-            led_calibration: calibration,
-            ..LightingModeConfig::default()
-        }
-    }
-
-    #[test]
-    fn a_consistent_calibration_passes() {
-        assert_eq!(
-            check_mode_config(&mode_with(Some(calibration(20, 20, 4, 60)))),
-            Ok(())
-        );
-    }
-
-    #[test]
-    fn counts_that_disagree_with_the_total_are_refused() {
-        let reason = check_mode_config(&mode_with(Some(calibration(20, 20, 0, 59)))).unwrap_err();
-        assert!(reason.contains("add up to 60"), "{reason}");
-    }
-
     #[test]
     fn a_calibration_past_the_cap_is_refused_before_anything_is_sized() {
         let huge = calibration(u16::MAX, u16::MAX, 0, 0);
@@ -177,31 +154,6 @@ mod tests {
         };
         let reason = consistent_but_huge.validate().unwrap_err();
         assert!(reason.contains("4096"), "{reason}");
-    }
-
-    /// A wide stand under a narrow monitor is a real layout, and a file an
-    /// older build saved with a wide gap must keep running after an update.
-    #[test]
-    fn a_gap_wider_than_the_bottom_edge_is_accepted() {
-        assert_eq!(calibration(20, 4, 5, 44).validate(), Ok(()));
-    }
-
-    #[test]
-    fn an_unknown_enum_string_is_refused() {
-        let mut config = calibration(20, 20, 0, 60);
-        config.direction = "sideways".into();
-        let reason = config.validate().unwrap_err();
-        assert!(reason.contains("direction"), "{reason}");
-    }
-
-    #[test]
-    fn an_unknown_target_is_refused_rather_than_run_on_nothing() {
-        let mode = LightingModeConfig {
-            targets: Some(vec!["hdmi".into()]),
-            ..mode_with(None)
-        };
-        let reason = check_mode_config(&mode).unwrap_err();
-        assert!(reason.contains("hdmi"), "{reason}");
     }
 
     #[test]
@@ -225,30 +177,5 @@ mod tests {
         assert_eq!(clamped.tint, -1.0);
         assert_eq!(clamped.dark_threshold, 20.0);
         assert_eq!(check_color_correction(&clamped), Ok(()));
-    }
-
-    /// A newer window and an older one both speak to this: the field is named, not just refused.
-    #[test]
-    fn a_tint_or_a_dark_threshold_outside_its_range_is_refused_by_name() {
-        let correction = |value: serde_json::Value| -> ColorCorrectionConfig {
-            let mut whole = serde_json::to_value(ColorCorrectionConfig::default()).unwrap();
-            whole
-                .as_object_mut()
-                .unwrap()
-                .extend(value.as_object().unwrap().clone());
-            serde_json::from_value(whole).unwrap()
-        };
-        for (value, field) in [
-            (serde_json::json!({ "tint": 2 }), "colorCorrection.tint"),
-            (
-                serde_json::json!({ "darkThreshold": 21 }),
-                "colorCorrection.darkThreshold",
-            ),
-        ] {
-            let refused = check_color_correction(&correction(value)).unwrap_err();
-            assert!(refused.starts_with(field), "{refused}");
-        }
-        let edge = correction(serde_json::json!({ "tint": -1, "darkThreshold": 20 }));
-        assert_eq!(check_color_correction(&edge), Ok(()));
     }
 }

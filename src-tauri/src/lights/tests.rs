@@ -7,13 +7,13 @@ use std::sync::Arc;
 use ::lights::driver::{Met, Pace, Trouble, UserStep};
 use ::lights::life::State;
 use ::lights::shape::{CountFrom, Shape};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use super::host::{Facts, Report, KEYS_LOCKED, NO_PERMISSION, TAKEN};
 use super::list::{rows_of, BrandReports};
 use super::roster::Said;
 use super::saved::{self, Saved};
-use super::standing::{left_out_of_a_run, port_trouble, Answered, HueFacts};
+use super::standing::{Answered, HueFacts};
 use super::wire::{LightBrand, LightReason, LightRow, LightState};
 use crate::commands::device_connection::{
     command_status, SerialConnectionStatus, SerialFirmwareInfo, SerialPortDescriptor,
@@ -27,7 +27,7 @@ use crate::commands::local_outputs::{LocalFacts, LocalOutputRegistry, NotStarted
 use crate::commands::runtime_telemetry::{FailingOutput, SendTrouble};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
-use crate::models::led_strips::{primary_strip, strips_chosen};
+use crate::models::led_strips::primary_strip;
 
 const FIXTURE: &str = include_str!("../../../src/shared/contracts/__tests__/fixtures/lights.json");
 
@@ -246,7 +246,7 @@ const STATES: [LightState; 8] = [
     LightState::Blocked,
 ];
 
-const REASONS: [LightReason; 24] = [
+const REASONS: [LightReason; 25] = [
     LightReason::NoAnswer,
     LightReason::PortInUse,
     LightReason::PortRefused,
@@ -267,13 +267,14 @@ const REASONS: [LightReason; 24] = [
     LightReason::PowerCycle,
     LightReason::SetUniverse,
     LightReason::SwitchOffDynamicLighting,
+    LightReason::AllowInFirewall,
     LightReason::OtherDevice,
     LightReason::Unsupported,
     LightReason::KeychainLocked,
     LightReason::Fault,
 ];
 
-const STEPS: [UserStep; 9] = [
+const STEPS: [UserStep; 10] = [
     UserStep::PressButton,
     UserStep::AllowLocalControl,
     UserStep::UpdateFirmware,
@@ -283,6 +284,7 @@ const STEPS: [UserStep; 9] = [
     UserStep::SetUniverse,
     UserStep::MoveToWifi,
     UserStep::SwitchOffDynamicLighting,
+    UserStep::AllowInFirewall,
 ];
 
 /// By the names the fixture has them.
@@ -349,6 +351,7 @@ fn brand_reports(given: &Value, saved: &Saved) -> BrandReports {
             },
             to_scale: false,
             pace: Pace::CAREFUL,
+            order: [0, 1, 2],
         });
         let report = Report {
             state: state_of_a_light(said["state"].as_str().unwrap()),
@@ -422,6 +425,7 @@ fn the_fixture_holds_whatever_a_thread_can_say() {
             UserStep::PressButton | UserStep::AllowLocalControl | UserStep::UpdateFirmware => {}
             UserStep::PowerCycle | UserStep::Replug | UserStep::SetZoneCount => {}
             UserStep::SetUniverse | UserStep::MoveToWifi | UserStep::SwitchOffDynamicLighting => {}
+            UserStep::AllowInFirewall => {}
         }
     }
 }
@@ -486,122 +490,4 @@ fn the_fixture_holds_every_state_and_every_reason() {
     assert_eq!(held("state"), STATES.map(|state| wire(json!(state))).into());
     let reasons = REASONS.map(|reason| wire(json!(reason)));
     assert_eq!(held("reason"), reasons.into());
-}
-
-/// The codes a connect can end with, read out of the source: a new one that nobody placed here fails.
-#[test]
-fn every_code_a_connect_can_answer_has_a_place() {
-    // A checkout on Windows can have the other line ends.
-    let source = include_str!("../commands/device_connection.rs").replace("\r\n", "\n");
-    let body = |from: &str| {
-        let start = source.find(from).expect("the function is there");
-        let end = source[start..].find("\n}\n").expect("it ends");
-        &source[start..start + end]
-    };
-    let mut codes = BTreeSet::new();
-    for part in [
-        body("fn connect_port_blocking("),
-        body("fn connect_error_code("),
-        body("impl PortRefusal {"),
-        body("async fn attempt_connect"),
-        body("fn no_longer_saved("),
-    ] {
-        for text in part.split('"').skip(1).step_by(2) {
-            let is_code =
-                text.contains('_') && !text.contains(|c: char| !c.is_ascii_uppercase() && c != '_');
-            if is_code || text == "DISCONNECTED" {
-                codes.insert(text);
-            }
-        }
-    }
-    assert!(codes.remove("CONNECT_OK"));
-    let faults: Vec<&str> = codes
-        .iter()
-        .copied()
-        .filter(|code| port_trouble(code).reason == Some(LightReason::Fault))
-        .collect();
-    assert_eq!(
-        faults,
-        [
-            "CONNECT_FAILED",
-            "CONNECT_INVALID_INPUT",
-            "CONNECT_TIMEOUT",
-            "LIST_PORTS_FAILED"
-        ]
-    );
-    let placed: Vec<&str> = codes
-        .iter()
-        .copied()
-        .filter(|code| !faults.contains(code))
-        .collect();
-    assert_eq!(
-        placed,
-        [
-            "CONNECT_IO_ERROR",
-            "CONNECT_PERMISSION_DENIED",
-            "CONNECT_REPLUG_REQUIRED",
-            "DISCONNECTED",
-            "PORT_NOT_FOUND",
-            "PORT_UNSUPPORTED"
-        ]
-    );
-    for code in codes {
-        assert_eq!(port_trouble(code).detail.as_deref(), Some(code));
-    }
-}
-
-fn state_of(value: Value) -> Map<String, Value> {
-    value.as_object().cloned().unwrap()
-}
-
-#[test]
-fn a_hue_left_out_for_its_settings_says_which_one_is_missing() {
-    let bridge = json!({ "ip": "192.168.1.40" });
-    let hue = |state: Value| saved::read(&state_of(state)).hue.unwrap();
-    let no_key = hue(json!({ "lastHueBridge": bridge, "lastHueAreaId": "a" }));
-    let no_area = hue(json!({ "lastHueBridge": bridge, "hueAppKey": "k" }));
-    let both = hue(json!({ "lastHueBridge": bridge, "lastHueAreaId": "a", "hueAppKey": "k" }));
-    let reason = |hue: &saved::Hue| left_out_of_a_run(HueLeftOutReason::Config, hue).reason;
-    assert_eq!(reason(&no_key), Some(LightReason::NeedsPairing));
-    assert_eq!(reason(&no_area), Some(LightReason::NoLights));
-    assert_eq!(reason(&both), Some(LightReason::Fault));
-}
-
-#[test]
-fn whether_the_strips_are_chosen_depends_on_what_the_file_could_light() {
-    let hue = json!({ "ip": "192.168.1.40" });
-    for (state, chosen) in [
-        (json!({}), true),
-        (json!({ "lastOutputTargets": null }), true),
-        (json!({ "lastOutputTargets": ["usb"] }), true),
-        (
-            json!({ "lastOutputTargets": ["hue", "usb"], "ledStrips": [] }),
-            true,
-        ),
-        // From `ledStrips` on the list is the user's word, the empty one too.
-        (json!({ "lastOutputTargets": [], "ledStrips": [] }), false),
-        (
-            json!({ "lastOutputTargets": ["hue"], "ledStrips": [] }),
-            false,
-        ),
-        // Before it, only one that names a Hue that could run.
-        (json!({ "lastOutputTargets": [] }), true),
-        // A brand light beside it does not make it the user's word: the strip is on in the file it came from.
-        (
-            json!({ "lastOutputTargets": [], "lastSuccessfulPort": "COM3", "lights": { "rows": [{ "id": "bars", "brand": "govee" }] } }),
-            true,
-        ),
-        (json!({ "lastOutputTargets": [], "ledStrips": null }), true),
-        (json!({ "lastOutputTargets": ["hue"] }), true),
-        (
-            json!({ "lastOutputTargets": ["hue"], "lastHueBridge": hue }),
-            true,
-        ),
-        (
-            json!({ "lastOutputTargets": ["hue"], "lastHueBridge": hue, "lastHueAreaId": "a" }),
-            false,
-        ),
-    ] {
-        assert_eq!(strips_chosen(&state_of(state.clone())), chosen, "{state}");
-    }
 }

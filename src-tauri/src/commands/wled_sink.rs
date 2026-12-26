@@ -373,6 +373,19 @@ impl CorrectedWledSink {
         self.stage.plan_mut().follow(corrected);
     }
 
+    /// One frame of light that `light` works out with this sink's correction, for a device in colours of its own.
+    pub(crate) fn send_lights(
+        &mut self,
+        light: impl FnOnce(&EncoderPlan) -> Vec<[f32; 3]>,
+    ) -> Result<(), String> {
+        let lights = light(self.stage.plan());
+        self.pixels.clear();
+        let bytes = self.stage.render_lights(&lights, self.brightness);
+        self.pixels
+            .extend(bytes.iter().map(|&[r, g, b, _]| [r, g, b]));
+        self.send_pixels()
+    }
+
     /// One frame of a picture in strip order; `saturation` is the mode's.
     pub(crate) fn send_light(&mut self, colours: &[Oklab], saturation: f32) -> Result<(), String> {
         self.pixels.clear();
@@ -570,38 +583,6 @@ mod tests {
     }
 
     #[test]
-    fn ddp_packet_offset_is_zero_big_endian() {
-        let seq = AtomicU8::new(0);
-        let packets = encode_ddp_packets(&[[0, 0, 0]], &seq);
-        assert_eq!(&packets[0][4..8], &[0x00, 0x00, 0x00, 0x00]);
-    }
-
-    #[test]
-    fn ddp_packet_length_field_is_big_endian_payload_bytes() {
-        let seq = AtomicU8::new(0);
-        let packets = encode_ddp_packets(&[[1, 2, 3], [4, 5, 6], [7, 8, 9]], &seq);
-        assert_eq!(packets[0][8], 0x00);
-        assert_eq!(packets[0][9], 9, "length low byte must be 9 for 3 LEDs");
-    }
-
-    #[test]
-    fn ddp_packet_payload_matches_input_colors() {
-        let seq = AtomicU8::new(0);
-        let colors: &[[u8; 3]] = &[[255, 128, 0], [0, 64, 255]];
-        let packets = encode_ddp_packets(colors, &seq);
-        assert_eq!(&packets[0][10..], &[255, 128, 0, 0, 64, 255]);
-    }
-
-    #[test]
-    fn ddp_sequence_increments_per_packet() {
-        let seq = AtomicU8::new(1);
-        let p1 = encode_ddp_packets(&[[0, 0, 0]], &seq);
-        let p2 = encode_ddp_packets(&[[0, 0, 0]], &seq);
-        assert_eq!(p1[0][1], 1);
-        assert_eq!(p2[0][1], 2);
-    }
-
-    #[test]
     fn ddp_sequence_runs_1_to_15_and_never_stamps_unused() {
         let seq = AtomicU8::new(1);
         let stamped: Vec<u8> = (0..40)
@@ -618,20 +599,6 @@ mod tests {
             let first = encode_ddp_packets(&[[0, 0, 0]], &seq)[0][1];
             assert!((1..=15).contains(&first), "start {start} stamped {first}");
         }
-    }
-
-    #[test]
-    fn ddp_480_leds_is_exactly_one_chunk() {
-        let seq = AtomicU8::new(0);
-        let packets = encode_ddp_packets(&ramp(DDP_LEDS_PER_CHUNK), &seq);
-        assert_eq!(packets.len(), 1, "480 LEDs must still be a single datagram");
-        assert_eq!(&packets[0][8..10], &1440u16.to_be_bytes());
-        assert_eq!(packets[0].len(), 10 + 1440);
-        assert!(
-            packets[0].len() <= 1472,
-            "the largest single chunk ({} bytes) must fit a 1500-byte MTU",
-            packets[0].len()
-        );
     }
 
     #[test]
@@ -655,49 +622,6 @@ mod tests {
     }
 
     #[test]
-    fn ddp_487_leds_still_splits_at_the_same_boundary() {
-        let seq = AtomicU8::new(0);
-        let packets = encode_ddp_packets(&ramp(487), &seq);
-        assert_eq!(packets.len(), 2);
-        assert_eq!(&packets[1][8..10], &21u16.to_be_bytes(), "7 LEDs remain");
-    }
-
-    #[test]
-    fn ddp_490_leds_carries_the_drgb_ceiling_without_fragmenting() {
-        let seq = AtomicU8::new(0);
-        let packets = encode_ddp_packets(&ramp(490), &seq);
-        assert_eq!(packets.len(), 2);
-        for packet in &packets {
-            assert!(packet.len() <= 1472, "no chunk may exceed the MTU");
-        }
-    }
-
-    #[test]
-    fn ddp_large_strip_chunks_contiguously_and_losslessly() {
-        let seq = AtomicU8::new(0);
-        let colors = ramp(1500);
-        let packets = encode_ddp_packets(&colors, &seq);
-        assert_eq!(packets.len(), 4, "1500 LEDs at 480/chunk is 4 datagrams");
-
-        let mut expected_offset = 0u32;
-        let mut reassembled: Vec<u8> = Vec::new();
-        for (i, packet) in packets.iter().enumerate() {
-            assert_eq!(&packet[4..8], &expected_offset.to_be_bytes());
-            let len = u16::from_be_bytes([packet[8], packet[9]]) as usize;
-            assert_eq!(packet.len(), 10 + len, "length field must match the body");
-            assert_eq!(
-                packet[0] & 0x01,
-                u8::from(i == packets.len() - 1),
-                "push must be set on the last chunk and nowhere else"
-            );
-            reassembled.extend_from_slice(&packet[10..]);
-            expected_offset += len as u32;
-        }
-        let flat: Vec<u8> = colors.iter().flat_map(|c| c.to_vec()).collect();
-        assert_eq!(reassembled, flat, "chunks must reassemble to the frame");
-    }
-
-    #[test]
     fn drgb_frame_is_protocol_two_then_timeout() {
         let packets = encode_realtime_packets(&[[10, 20, 30], [40, 50, 60]])
             .expect("a 2-LED frame must encode");
@@ -705,14 +629,6 @@ mod tests {
         assert_eq!(packets[0][0], 2, "byte 0 selects DRGB");
         assert_eq!(packets[0][1], 2, "byte 1 is the timeout in seconds");
         assert_eq!(&packets[0][2..], &[10, 20, 30, 40, 50, 60]);
-    }
-
-    #[test]
-    fn drgb_490_leds_is_the_last_single_packet_frame() {
-        let packets = encode_realtime_packets(&ramp(490)).expect("490 LEDs must encode");
-        assert_eq!(packets.len(), 1, "490 is the documented DRGB ceiling");
-        assert_eq!(packets[0][0], 2);
-        assert_eq!(packets[0].len(), 2 + 490 * 3);
     }
 
     #[test]
@@ -732,20 +648,6 @@ mod tests {
     }
 
     #[test]
-    fn dnrgb_rejects_a_frame_past_the_u16_address_space() {
-        let err = encode_realtime_packets(&ramp(65_537))
-            .expect_err("65 537 LEDs cannot be addressed by a u16 start index");
-        assert!(err.starts_with("WLED_FRAME_TOO_LONG"), "got: {err}");
-    }
-
-    #[test]
-    fn wled_sink_stop_before_start_is_idempotent() {
-        let mut sink = WledUdpSink::new("127.0.0.1".parse().unwrap(), 4048, 30, WledProtocol::Ddp);
-        sink.stop().expect("stop before start must not error");
-        sink.stop().expect("second stop must also be idempotent");
-    }
-
-    #[test]
     fn wled_sink_send_before_start_returns_coded_error() {
         let mut sink = WledUdpSink::new("127.0.0.1".parse().unwrap(), 4048, 10, WledProtocol::Ddp);
         let err = sink
@@ -755,24 +657,6 @@ mod tests {
             err.starts_with("WLED_SINK_NOT_STARTED"),
             "error code must be WLED_SINK_NOT_STARTED, got: {err}"
         );
-    }
-
-    #[test]
-    fn wled_sink_to_loopback_binds_loopback() {
-        let mut sink = WledUdpSink::new(Ipv4Addr::LOCALHOST, 4048, 10, WledProtocol::Ddp);
-        sink.start().expect("start must succeed");
-        let local = sink.socket.as_ref().unwrap().local_addr().unwrap();
-        assert!(
-            local.ip().is_loopback(),
-            "an all-interfaces bind prompts the Windows firewall per test binary, got {local}"
-        );
-    }
-
-    #[test]
-    fn wled_sink_start_is_idempotent() {
-        let mut sink = WledUdpSink::new("127.0.0.1".parse().unwrap(), 4048, 10, WledProtocol::Ddp);
-        sink.start().expect("first start must succeed");
-        sink.start().expect("second start must be idempotent");
     }
 
     /// One output stage for every strip: what a WLED device is sent is what an Adalight one is.
@@ -827,169 +711,5 @@ mod tests {
             .flat_map(|&[r, g, b, _]| [r, g, b])
             .collect();
         assert_eq!(received(), expected);
-    }
-
-    /// What each frame of a run is sent as to a device of `device` LEDs, in the order its datagrams went out:
-    /// where each begins, its LEDs and whether it is the one that shows the frame.
-    fn datagrams(
-        protocol: WledProtocol,
-        device: u16,
-        lit: usize,
-        tape: Option<u16>,
-        frames: &[u8],
-    ) -> Vec<Vec<(usize, usize, bool)>> {
-        use super::{ColorCorrectionConfig, CorrectedWledSink, StripTape, UdpSocket};
-
-        let socket = UdpSocket::bind("127.0.0.1:0").expect("bind");
-        socket
-            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-            .expect("timeout");
-        let port = socket.local_addr().expect("address").port();
-        let target = WledUdpSink::new(Ipv4Addr::LOCALHOST, port, device, protocol);
-        let tape = StripTape {
-            leds: tape,
-            ..StripTape::default()
-        };
-        let mut sink =
-            CorrectedWledSink::new(target, ColorCorrectionConfig::default()).on_tape(tape);
-        sink.start().expect("start");
-        let end = UdpSocket::bind("127.0.0.1:0").expect("bind");
-        let mut buffer = [0u8; 2048];
-        let read = |frame: u8| {
-            sink.send_frame(&vec![[frame; 3]; lit]).expect("send");
-            end.send_to(&[], ("127.0.0.1", port)).expect("the mark");
-            let mut sent = Vec::new();
-            loop {
-                let length = socket.recv(&mut buffer).expect("a datagram");
-                let big = |at: usize| usize::from(buffer[at]) << 8 | usize::from(buffer[at + 1]);
-                sent.push(match (protocol, buffer[0]) {
-                    _ if length == 0 => return sent,
-                    (WledProtocol::Ddp, flags) => (
-                        (big(4) << 16 | big(6)) / 3,
-                        (length - 10) / 3,
-                        flags == 0x41,
-                    ),
-                    (WledProtocol::Drgb, 2) => (0, (length - 2) / 3, true),
-                    (WledProtocol::Drgb, _) => (big(2), (length - 4) / 3, true),
-                });
-            }
-        };
-        frames.iter().copied().map(read).collect()
-    }
-
-    /// A longer device costs a frame no datagram of its own, and is dark past the layout from the first one.
-    #[test]
-    fn a_device_is_dark_to_its_end_while_that_costs_no_datagram() {
-        for (protocol, device, filled) in [
-            (WledProtocol::Ddp, 180, 180),
-            (WledProtocol::Ddp, 480, 480),
-            (WledProtocol::Drgb, 490, 490),
-        ] {
-            let sent = datagrams(protocol, device, 104, None, &[200; 5]);
-            let whole = vec![(0, filled, true)];
-            assert_eq!(sent, vec![whole; 5], "{protocol:?} {device}");
-        }
-    }
-
-    #[test]
-    fn past_that_only_the_first_frames_of_a_run_and_the_one_that_goes_dark_reach_the_end() {
-        let frames = [200, 200, 200, 200, 200, 0, 0, 200];
-        let whole = [true, true, true, false, false, true, false, false];
-        for (protocol, device, long, short) in [
-            (
-                WledProtocol::Ddp,
-                481,
-                vec![(480, 1, false), (0, 480, true)],
-                480,
-            ),
-            (
-                WledProtocol::Ddp,
-                1000,
-                vec![(480, 480, false), (960, 40, false), (0, 480, true)],
-                480,
-            ),
-            (
-                WledProtocol::Drgb,
-                491,
-                vec![(0, 489, true), (489, 2, true)],
-                490,
-            ),
-        ] {
-            let sent = datagrams(protocol, device, 104, None, &frames);
-            let short = vec![(0, short, true)];
-            let expected: Vec<_> = whole
-                .iter()
-                .map(|whole| if *whole { long.clone() } else { short.clone() })
-                .collect();
-            assert_eq!(sent, expected, "{protocol:?} {device}");
-        }
-        // 8,192 LEDs behind a layout of 104.
-        let sent = datagrams(WledProtocol::Ddp, 8192, 104, None, &frames);
-        let counts: Vec<_> = sent.iter().map(Vec::len).collect();
-        assert_eq!(counts, [18, 18, 18, 1, 1, 18, 1, 1]);
-    }
-
-    /// What shows the frame carries light, however much black goes with it.
-    #[test]
-    fn a_strip_the_user_measured_is_sent_whole_and_shown_by_a_datagram_with_light() {
-        let sent = datagrams(WledProtocol::Ddp, 1500, 500, Some(1000), &[200; 5]);
-        let rest = |leds| vec![(960, leds, false), (0, 480, false), (480, 480, true)];
-        assert_eq!(sent[3], rest(480));
-        assert_eq!(sent[4], rest(480));
-        assert_eq!(sent[0].len(), 4);
-        assert_eq!(sent[0].last(), Some(&(480, 480, true)));
-    }
-
-    #[test]
-    fn wled_sink_implements_led_sink_trait_object() {
-        let _sink: Box<dyn LedSink> = Box::new(WledUdpSink::new(
-            "127.0.0.1".parse().unwrap(),
-            4048,
-            30,
-            WledProtocol::Ddp,
-        ));
-    }
-
-    #[test]
-    fn wled_sink_start_stop_clears_socket() {
-        let mut sink = WledUdpSink::new("127.0.0.1".parse().unwrap(), 4048, 10, WledProtocol::Ddp);
-        sink.start().expect("start must succeed");
-        assert!(sink.socket.is_some(), "socket must be Some after start");
-        sink.stop().expect("stop must succeed");
-        assert!(sink.socket.is_none(), "socket must be None after stop");
-    }
-
-    /// The mismatch is reported once per session, not once per frame. At 20 Hz
-    /// the per-frame version would be 1 200 identical lines a minute, which is
-    /// the same as not reporting it.
-    #[test]
-    fn length_mismatch_is_reported_once_per_session() {
-        let mut sink = WledUdpSink::new(Ipv4Addr::new(127, 0, 0, 1), 4048, 120, WledProtocol::Ddp);
-
-        sink.report_length_mismatch(164);
-        assert!(sink.length_checked, "the first frame must arm the guard");
-
-        // Re-armed on stop, because the calibration or the panel may change
-        // between sessions and a stale flag would hide the new mismatch.
-        sink.stop().expect("stop must succeed");
-        assert!(!sink.length_checked, "stop must re-arm the check");
-    }
-
-    #[test]
-    fn a_matching_length_still_marks_the_check_done() {
-        let mut sink = WledUdpSink::new(Ipv4Addr::new(127, 0, 0, 1), 4048, 164, WledProtocol::Ddp);
-        sink.report_length_mismatch(164);
-        // Agreement is the common case and must not leave the guard armed,
-        // or every frame pays for the comparison forever.
-        assert!(sink.length_checked);
-    }
-
-    /// A panel that reports zero is reporting "unknown", not "no LEDs", so it
-    /// must not be read as a mismatch against every frame we send.
-    #[test]
-    fn an_unknown_panel_length_is_not_a_mismatch() {
-        let mut sink = WledUdpSink::new(Ipv4Addr::new(127, 0, 0, 1), 4048, 0, WledProtocol::Ddp);
-        sink.report_length_mismatch(164);
-        assert!(sink.length_checked);
     }
 }

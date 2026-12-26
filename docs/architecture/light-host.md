@@ -49,7 +49,8 @@ nobody empties.
 - **A plain colour is one colour and a mark** (`Drawn::fills`). Whoever gives it does not know how many zones
   the light has, and before it is open nobody does. The light's thread spreads it, again after an opening that
   brought another count. A buffer that comes back to the worker has lost the mark, or its next picture would be
-  spread too.
+  spread too. A light in colours of its own under Solid (`device-output.md`) is given beside it how they are laid over
+  any number of zones (`Drawn::parts`), and asks that at the same place: panels and zones in the device's own order.
 - **A slot that is being closed takes no wish.** A turn of the app that is still under way when the app ends
   holds these slots, and would light what has just been put back.
 - Nothing is done before the first wish, also when something is owed: at a launch the light is about to be lit,
@@ -205,6 +206,16 @@ are read by the round stay as they were, or a second round would not know what t
   also when the refusal comes in the middle of a stream. Only when it is nowhere else it needs pairing. Until then
   its key has gone once to the device at the old address, in the home network.
 - Its record may still name the address it had, so that one does not count while it is looked for.
+
+**Kept out by the firewall.** A Govee answers a search at the port it was asked from and every other question at port
+4002, which Windows gives to no program that the user refused when it asked. The light is found and mute then, and so it
+is where another program streams to it: `Unheard` says that alone. So the host asks Windows (`by_the_firewall`,
+`lights/firewall.rs`): `INetFwMgr::IsPortAllowed` answers for this program and that port by the rules there are. Only
+where it says no does `Unheard` become `AllowInFirewall`, for which the page has a button. On Windows 11 it said no for a
+program with a rule that blocks it, and yes for one with a rule that lets it in and for one that has none. A firewall of
+another maker is not known there, and macOS and Linux are not asked, so there it stays "its answers do not arrive".
+Such a light is tried again like one that is silent, and Windows is asked every two seconds meanwhile, as after its
+Dynamic Lighting. As soon as it is let in it comes without a press, and one that nobody wants lit is said to be well.
 
 A program on this computer (`Seek::Here`) is one try to connect to its port. That it listens is all that is known of
 it then.
@@ -390,12 +401,5 @@ A hosted light is a stage of the pipeline behind the strips, with a beat of its 
 ## How it is tested
 
 `host/tests/clock.rs` is time for real threads: it stands still while any of them works and goes on to what is
-due next once all of them wait. So "a light that hangs for five seconds moves no send of another" compares two
-runs send by send. `host/tests/killed.rs` kills a second process while a lamp is lit and lets the next run put
-the lamp back. `finder::Air` is a network of made-up
-answers for the tests of whoever looks for lights: it notes every question and whom it went to. `Hosted::says` and
-`Hosted::wished` stand in for a light's thread. What a hosted light does to the strips and Hue beside it is held to the script of the recording
-(`Page::is_kept_by`): as many packets, no closer, and at the same moment the same light. Line by line it cannot
-hold, because with more wakes the late ones fall elsewhere; **without** a hosted light every line is the
-recorded one. The waits on real threads are a report:
-`cargo test --lib report_waits_on_real_threads -- --ignored --nocapture`.
+due next once all of them wait. `finder::Air` is a network of made-up answers for the tests of whoever looks
+for lights: it notes every question and whom it went to.

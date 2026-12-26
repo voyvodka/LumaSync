@@ -1,7 +1,6 @@
-import { type MouseEvent, type ReactNode, type RefObject, useId } from "react";
+import { type ReactNode, type RefObject, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { setPreference, usePreference } from "@/features/persistence/preferences";
 import { floorSwatchCss, wallSwatchCss } from "@/features/room-view/model/surfaceColours";
 import {
   DEFAULT_ROOM_DIMENSIONS,
@@ -9,20 +8,22 @@ import {
   type RoomDimensions,
   type RoomSurfaces,
   resolveRoomSurfaces,
+  resolveWallColors,
+  type RoomCorner,
+  type WallColor,
   WALL_COLORS,
 } from "@/shared/contracts/roomMap";
-import { ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
-import { IconImage } from "@/shared/ui/icons";
 import { SwatchRow } from "@/shared/ui/SwatchRow/SwatchRow";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
+import { ValueList } from "@/shared/ui/ValueList/ValueList";
 
 import { DecimalField } from "../DecimalField";
 import type { FootprintShape } from "../../model/roomFootprint";
+import { wallNames } from "../../model/wallNames";
 import { ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M } from "../../model/roomResize";
-import { IconDuplicate, IconTemplates } from "./dockIcons";
 import { Tip } from "./DockParts";
 import { DockSlider } from "./DockSlider";
 import { RoomShapeField } from "./RoomShapeField";
@@ -44,41 +45,31 @@ export interface RoomSettings {
   onShowGridChange: (show: boolean) => void;
   gridStrokeWidth: number;
   onGridStrokeWidthChange: (width: number) => void;
-  showHueZones: boolean;
-  onShowHueZonesChange: (show: boolean) => void;
   /** Looked down on, where the grid is drawn; from its corner the room has none, and no switch for it. */
   gridDrawn: boolean;
   /** There is a view from above to pull the walls in; without 3D there is none. */
   wallsPulled: boolean;
   /** What the room is finished in; the 3D room draws it. */
-  surfaces: { value: RoomSurfaces | undefined; onChange: (patch: RoomSurfaces) => void };
-  /** Opens a copy of the room beside it. */
-  onCopy: () => void;
-  /** There is no space for one more room. */
-  copyFull: boolean;
+  surfaces: { value: RoomSurfaces | undefined; walls: readonly RoomCorner[]; onChange: (patch: RoomSurfaces) => void };
 }
 
-/** The room itself: its height and shape, what is drawn over it, and ways to another one. */
+/** The room itself: its height and shape, its floor and walls, and the grid where one is drawn. What is done in it
+ *  stands where it is used: snapping over the room, the zones' bounds in Objects, a floor plan in Add, and a copy or a
+ *  new room under the room's name. */
 export function RoomPanel({
   open,
   onClose,
   anchorRef,
   id,
   settings,
-  onTemplates,
-  onAddImage,
 }: {
   open: boolean;
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
   id: string;
   settings: RoomSettings;
-  /** Opens the template picker over the room. */
-  onTemplates?: () => void;
-  onAddImage?: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const { t } = useTranslation();
-  const snapToObjects = usePreference("roomMapSnapToObjects");
   const hintId = useId();
   const { dimensions, onDimensionsChange } = settings;
 
@@ -112,26 +103,6 @@ export function RoomPanel({
 
         <SurfaceFields {...settings.surfaces} />
 
-        {/* However the room is seen, pieces are carried and zones drawn. */}
-        <Row label={t("roomMap:settings.snapToObjects")} htmlFor={`${hintId}-snap-switch`}>
-          <Toggle
-            id={`${hintId}-snap-switch`}
-            checked={snapToObjects}
-            onChange={(on) => void setPreference("roomMapSnapToObjects", on)}
-            label={t("roomMap:settings.snapToObjects")}
-          />
-        </Row>
-
-        <Row label={t("roomMap:settings.showHueZones")} hint={t("roomMap:settings.showHueZonesHint")} hintId={`${hintId}-zones`} htmlFor={`${hintId}-zones-switch`}>
-          <Toggle
-            id={`${hintId}-zones-switch`}
-            checked={settings.showHueZones}
-            onChange={settings.onShowHueZonesChange}
-            label={t("roomMap:settings.showHueZones")}
-            aria-describedby={`${hintId}-zones`}
-          />
-        </Row>
-
         {settings.gridDrawn && (
           <>
             <Row label={t("roomMap:settings.showGrid")} htmlFor={`${hintId}-grid-switch`}>
@@ -151,38 +122,6 @@ export function RoomPanel({
             </Row>
           </>
         )}
-
-        <div className={styles.actions}>
-          {onAddImage && (
-            <button type="button" className={styles.action} data-testid="room-add-image" onClick={onAddImage}>
-              <IconImage />
-              {t("roomMap:settings.addImage")}
-            </button>
-          )}
-          {onTemplates && (
-            <button type="button" className={styles.action} onClick={onTemplates}>
-              <IconTemplates />
-              {t("roomMap:settings.templates")}
-            </button>
-          )}
-          <div className={styles.withTip}>
-            <button
-              type="button"
-              className={styles.action}
-              disabled={settings.copyFull}
-              aria-describedby={settings.copyFull ? `${hintId}-copy` : undefined}
-              data-testid="room-panel-copy"
-              onClick={() => {
-                onClose();
-                settings.onCopy();
-              }}
-            >
-              <IconDuplicate />
-              {t("roomMap:rooms.copy")}
-            </button>
-            {settings.copyFull && <Tip about={t("roomMap:rooms.copy")} id={`${hintId}-copy`}>{t("roomMap:rooms.full", { max: ROOM_LAYOUTS_MAX })}</Tip>}
-          </div>
-        </div>
       </div>
     </Popover>
   );
@@ -212,10 +151,25 @@ function Row({ label, hint, hintId, htmlFor, children }: { label: string; hint?:
 const FLOOR_ORDER = Object.values(FLOOR_FINISHES);
 const WALL_ORDER = Object.values(WALL_COLORS);
 
-/** The floor and the walls as two rows of discs, each the colour the 3D room turns. */
-function SurfaceFields({ value, onChange }: { value: RoomSurfaces | undefined; onChange: (patch: RoomSurfaces) => void }) {
+const ALL = -1;
+
+/** The floor and the walls as two rows of discs, each the colour the 3D room turns: all the walls in one, until one of
+ *  them is chosen. */
+function SurfaceFields({ value, walls, onChange }: { value: RoomSurfaces | undefined; walls: readonly RoomCorner[]; onChange: (patch: RoomSurfaces) => void }) {
   const { t } = useTranslation();
+  const [picked, setPicked] = useState(ALL);
   const shown = resolveRoomSurfaces({ surfaces: value });
+  const colourOf = resolveWallColors({ surfaces: value });
+  // A room given another shape has other walls.
+  const wall = picked < walls.length ? picked : ALL;
+  const names = wallNames(walls, t);
+  const nameOf = (edge: number) => (edge === ALL ? t("roomMap:settings.allWalls") : names[edge]!);
+  const paint = (colour: WallColor) => {
+    if (wall === ALL) return onChange({ walls: colour, wallsOwn: undefined });
+    const { [wall]: _was, ...others } = value?.wallsOwn ?? {};
+    const own = colour === shown.walls ? others : { ...others, [wall]: colour };
+    return onChange({ wallsOwn: Object.keys(own).length > 0 ? own : undefined });
+  };
   return (
     <div className={styles.surfaces}>
       <div className={cx(styles.row, styles.surface)}>
@@ -229,13 +183,29 @@ function SurfaceFields({ value, onChange }: { value: RoomSurfaces | undefined; o
         />
       </div>
       <div className={cx(styles.row, styles.surface)}>
-        <span className={styles.label}>{t("roomMap:settings.walls")}</span>
+        <span className={styles.wall}>
+          <span className={styles.label}>{t("roomMap:settings.walls")}</span>
+          <ValueList
+            label={t("roomMap:settings.walls")}
+            valueLabel={`${t("roomMap:settings.walls")}: ${nameOf(wall)}`}
+            value={wall}
+            items={[ALL, ...walls.keys()]}
+            render={(edge) => (
+              <span className={styles.wallName}>
+                {edge !== ALL && <span className={styles.wallDisc} style={{ background: wallSwatchCss(colourOf(edge)) }} />}
+                {nameOf(edge)}
+              </span>
+            )}
+            onPick={setPicked}
+            testId="room-wall"
+          />
+        </span>
         <SwatchRow
           className={styles.swatches}
           label={t("roomMap:settings.walls")}
-          value={shown.walls}
+          value={wall === ALL ? shown.walls : colourOf(wall)}
           swatches={WALL_ORDER.map((one) => ({ value: one, name: t(`roomMap:surfaces.walls.${one}`), fill: wallSwatchCss(one) }))}
-          onChange={(walls) => onChange({ walls })}
+          onChange={paint}
         />
       </div>
     </div>

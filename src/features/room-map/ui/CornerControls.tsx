@@ -1,6 +1,7 @@
 import { type CSSProperties, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { setPreference, usePreference } from "@/features/persistence/preferences";
 import { cx } from "@/shared/lib/cx";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { Segmented } from "@/shared/ui/Segmented/Segmented";
@@ -70,6 +71,7 @@ export function CornerControls({
     <div className={styles.corner} data-room-corner="">
       {stage && (
         <div className={cx(styles.capsule, styles.stages)} data-own="" style={{ "--i": STAGE_ORDER.indexOf(stage.value) } as CSSProperties}
+          data-stages={stage.flat ? 3 : 2}
           onPointerDownCapture={() => {
             pressed.current = true;
           }}
@@ -120,6 +122,9 @@ export function CornerControls({
                 data-own=""
               />
               <span className={styles.rule} data-own="" aria-hidden="true" />
+              <span className={styles.group} data-own="">
+                <SnapSwitch />
+              </span>
             </>
           )}
           <span className={styles.group}>
@@ -133,6 +138,22 @@ export function CornerControls({
       {daylight === true && <RoomDaylight buttonClassName={cx(styles.capsule, styles.button, styles.solo)} />}
       {roomAware && <RoomAwareIndicator variant="popover" status={roomAware} />}
     </div>
+  );
+}
+
+/** Whether a carried piece is caught by what it comes near; Alt lets go of it for a while. */
+function SnapSwitch() {
+  const { t } = useTranslation();
+  const on = usePreference("roomMapSnapToObjects");
+  return (
+    <IconButton
+      className={styles.button}
+      label={t("roomMap:settings.snapToObjects")}
+      aria-pressed={on}
+      icon={<IconMagnet />}
+      onClick={() => void setPreference("roomMapSnapToObjects", !on)}
+      data-testid="room-snap"
+    />
   );
 }
 
@@ -152,6 +173,14 @@ function CameraButtons({ view, resetKey }: { view: CornerViewControls; resetKey?
         data-testid="view-reset-camera"
       />
     </>
+  );
+}
+
+function IconMagnet() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 2.5h3.2v5.3a1.8 1.8 0 0 0 3.6 0V2.5H13v5.3a5 5 0 0 1-10 0zM3 5.4h3.2M9.8 5.4H13" />
+    </svg>
   );
 }
 

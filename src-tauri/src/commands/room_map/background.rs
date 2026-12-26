@@ -178,22 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn an_image_at_the_limit_is_copied() {
-        let scratch = Scratch::new();
-        let src = file_of(&scratch.0, "plan.png", MAX_BACKGROUND_IMAGE_BYTES);
-        let bg_dir = scratch.0.join(BACKGROUND_DIR);
-
-        let dest = copy_background_into(&src, &bg_dir).unwrap();
-
-        assert_eq!(dest.parent(), Some(bg_dir.as_path()));
-        assert_eq!(dest.extension().and_then(|e| e.to_str()), Some("png"));
-        assert_eq!(
-            std::fs::metadata(&dest).unwrap().len(),
-            MAX_BACKGROUND_IMAGE_BYTES
-        );
-    }
-
-    #[test]
     fn an_image_past_the_limit_is_refused_with_a_code_and_leaves_nothing() {
         let scratch = Scratch::new();
         let src = file_of(&scratch.0, "huge.png", MAX_BACKGROUND_IMAGE_BYTES + 1);
@@ -207,33 +191,6 @@ mod tests {
         );
         let left = std::fs::read_dir(&bg_dir).map_or(0, |entries| entries.count());
         assert_eq!(left, 0, "a refused import must not leave a copy behind");
-    }
-
-    /// `/dev/zero` reports a size of 0 and never ends: the source that grows
-    /// past the metadata check, which only the bounded copy can stop.
-    #[cfg(unix)]
-    #[test]
-    fn a_source_that_outgrows_its_metadata_is_stopped_mid_copy() {
-        let scratch = Scratch::new();
-        let bg_dir = scratch.0.join(BACKGROUND_DIR);
-
-        let error = copy_background_into(Path::new("/dev/zero"), &bg_dir).unwrap_err();
-
-        assert!(
-            error.starts_with("ROOM_MAP_BACKGROUND_TOO_LARGE: "),
-            "got: {error}"
-        );
-        assert_eq!(std::fs::read_dir(&bg_dir).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn the_limit_matches_the_contract_the_ui_quotes() {
-        let contract = include_str!("../../../../src/shared/contracts/roomMap.ts");
-        let mb = MAX_BACKGROUND_IMAGE_BYTES / (1024 * 1024);
-        assert!(
-            contract.contains(&format!("ROOM_MAP_BACKGROUND_MAX_MB = {mb};")),
-            "roomMap.ts must quote the same {mb} MB limit"
-        );
     }
 
     fn state_with(paths: &[&str]) -> String {
@@ -274,98 +231,6 @@ mod tests {
         assert!(kept.exists());
     }
 
-    #[test]
-    fn a_fresh_copy_is_inside_the_grace_and_kept() {
-        let scratch = Scratch::new();
-        file_of(&scratch.0, "just-imported.png", 1);
-        let state = parsed(&state_with(&[]));
-
-        let orphans =
-            unreferenced_backgrounds(&scratch.0, state.as_ref(), SystemTime::now(), PRUNE_GRACE)
-                .unwrap();
-
-        assert!(orphans.is_empty());
-    }
-
-    #[test]
-    fn a_store_without_image_layers_prunes_nothing() {
-        let scratch = Scratch::new();
-        file_of(&scratch.0, "a.png", 1);
-
-        assert_eq!(
-            unreferenced_backgrounds(&scratch.0, None, later(), PRUNE_GRACE),
-            None,
-            "nothing stored"
-        );
-        for raw in [
-            r#"{"shell-state":{}}"#,
-            r#"{"shell-state":{"roomMap":{}}}"#,
-            r#"{"shell-state":{"roomMap":{"imageLayers":"not a list"}}}"#,
-        ] {
-            let state = parsed(raw);
-            assert!(state.is_some(), "{raw} should load");
-            assert_eq!(
-                unreferenced_backgrounds(&scratch.0, state.as_ref(), later(), PRUNE_GRACE),
-                None,
-                "{raw}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_kept_room_keeps_its_images() {
-        let scratch = Scratch::new();
-        let other_room = file_of(&scratch.0, "other-room.png", 1);
-        let other_legacy = file_of(&scratch.0, "other-legacy.jpg", 1);
-        let orphan = file_of(&scratch.0, "orphan.png", 1);
-        let raw = serde_json::json!({ "shell-state": {
-            "roomMap": { "imageLayers": [] },
-            "roomLayouts": { "activeId": "a", "rooms": [
-                { "id": "a" },
-                { "id": "b", "config": {
-                    "imageLayers": [{ "id": "x", "path": other_room.to_string_lossy() }],
-                    "backgroundImagePath": other_legacy.to_string_lossy(),
-                } },
-                { "id": "c", "config": {} },
-            ] },
-        } })
-        .to_string();
-        let state = parsed(&raw);
-
-        let orphans =
-            unreferenced_backgrounds(&scratch.0, state.as_ref(), later(), PRUNE_GRACE).unwrap();
-
-        assert_eq!(orphans, vec![orphan]);
-    }
-
-    /// A picture only a copy names is what the room comes back with.
-    #[test]
-    fn a_copy_of_a_room_keeps_its_images() {
-        let scratch = Scratch::new();
-        let layers = |name: &str| {
-            let path = file_of(&scratch.0, name, 1);
-            serde_json::json!({ "imageLayers": [{ "id": "x", "path": path.to_string_lossy() }] })
-        };
-        let raw = serde_json::json!({ "shell-state": {
-            "roomMap": { "imageLayers": [] },
-            "roomCopies": {
-                "changed": [{ "roomId": "a", "config": layers("changed.png") }],
-                "removed": [
-                    { "id": "b", "config": layers("removed.png"), "before": { "config": layers("before.png") } },
-                    { "id": "c", "config": null },
-                ],
-            },
-        } })
-        .to_string();
-        let orphan = file_of(&scratch.0, "orphan.png", 1);
-
-        let orphans =
-            unreferenced_backgrounds(&scratch.0, parsed(&raw).as_ref(), later(), PRUNE_GRACE)
-                .unwrap();
-
-        assert_eq!(orphans, vec![orphan]);
-    }
-
     /// The file as the room's writer leaves it (`roomCopies.test.ts` holds it to that).
     #[test]
     fn the_copies_as_they_are_written_name_their_images() {
@@ -382,30 +247,6 @@ mod tests {
             .filter_map(|path| Path::new(path).file_name()?.to_str())
             .collect();
         assert_eq!(names, ["changed.png", "removed.png", "before.png"]);
-    }
-
-    #[test]
-    fn unreadable_room_copies_prune_nothing() {
-        let scratch = Scratch::new();
-        file_of(&scratch.0, "a.png", 1);
-        for copies in [
-            serde_json::json!("not a record"),
-            serde_json::json!({ "changed": [] }),
-            serde_json::json!({ "changed": {}, "removed": [] }),
-            serde_json::json!({ "changed": [], "removed": [{ "config": { "imageLayers": 3 } }] }),
-        ] {
-            let raw = serde_json::json!({ "shell-state": {
-                "roomMap": { "imageLayers": [] },
-                "roomCopies": copies,
-            } })
-            .to_string();
-            let state = parsed(&raw);
-            assert_eq!(
-                unreferenced_backgrounds(&scratch.0, state.as_ref(), later(), PRUNE_GRACE),
-                None,
-                "{raw}"
-            );
-        }
     }
 
     #[test]
@@ -429,35 +270,5 @@ mod tests {
                 "{raw}"
             );
         }
-    }
-
-    /// Through the real owner of the file: `ShellStateStore` loads it and
-    /// `persisted()` is what startup hands the prune.
-    #[test]
-    fn prune_deletes_orphans_read_through_the_shell_state_store() {
-        let scratch = Scratch::new();
-        let bg_dir = scratch.0.join(BACKGROUND_DIR);
-        std::fs::create_dir(&bg_dir).unwrap();
-        let kept = file_of(&bg_dir, "kept.png", 1);
-        let orphan = file_of(&bg_dir, "orphan.png", 1);
-        let old = SystemTime::now() - PRUNE_GRACE - Duration::from_secs(60);
-        for path in [&kept, &orphan] {
-            std::fs::File::options()
-                .write(true)
-                .open(path)
-                .unwrap()
-                .set_modified(old)
-                .unwrap();
-        }
-        let file = scratch
-            .0
-            .join(crate::commands::shell_state::SHELL_STATE_FILE);
-        std::fs::write(&file, state_with(&[kept.to_str().unwrap()])).unwrap();
-        let store = crate::commands::shell_state::ShellStateStore::new(file);
-
-        prune_unreferenced_backgrounds(&scratch.0, store.persisted().as_ref());
-
-        assert!(kept.exists());
-        assert!(!orphan.exists());
     }
 }

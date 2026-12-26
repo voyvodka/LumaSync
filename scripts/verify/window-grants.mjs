@@ -48,6 +48,12 @@ const BOOTSTRAP = [
   "src/features/i18n/i18n.ts",
 ];
 
+const ONLY_READS_THE_SETTINGS = {
+  patch_shell_state: "reached through the shared shellStore object; a window over the screen only reads the settings",
+  replace_shell_state:
+    "reached through loadShellState; the migration write-back runs in the main window first, and a refused one is logged and not fatal",
+};
+
 const WINDOWS = [
   {
     label: "main",
@@ -62,56 +68,20 @@ const WINDOWS = [
     withheld: {},
   },
   {
-    label: "led-control-popup-0",
-    capability: "preview-popup.json",
-    root: "<PreviewBarApp",
-    entries: [
-      "src/features/preview/ui/PreviewBarApp.tsx",
-      "src/features/shell/GlobalErrorBoundary.tsx",
-      ...BOOTSTRAP,
-    ],
+    label: "on-screen-area-0",
+    capability: "on-screen-area.json",
+    root: "return OnScreenApp;",
+    entries: ["src/features/light-area/ui/OnScreenApp.tsx", "src/features/light-area/ui/ClearErrorBoundary.tsx", ...BOOTSTRAP],
     extraGrants: {},
-    withheld: {
-      patch_shell_state:
-        "reached through the shared shellStore object; the bar only reads the shell state at boot, and Rust saves its place",
-      replace_shell_state:
-        "reached through loadShellState; the migration write-back runs in the main window first, and a refused one is logged and not fatal",
-    },
+    withheld: ONLY_READS_THE_SETTINGS,
   },
   {
-    label: "led-twin-overlay-0",
-    capability: "preview-overlay.json",
-    root: "<LedTwinOverlay",
-    entries: [
-      "src/features/preview/ui/LedTwinOverlay.tsx",
-      "src/features/preview/ui/TwinErrorBoundary.tsx",
-      ...BOOTSTRAP,
-    ],
+    label: "on-screen-picture-0",
+    capability: "on-screen-picture.json",
+    root: "return PictureApp;",
+    entries: ["src/features/light-area/ui/PictureApp.tsx", "src/features/light-area/ui/ClearErrorBoundary.tsx", ...BOOTSTRAP],
     extraGrants: {},
-    withheld: {
-      patch_shell_state:
-        "reached through the shared shellStore object; the twin only reads the shell state at boot",
-      replace_shell_state:
-        "reached through loadShellState; the migration write-back runs in the main window first, and a refused one is logged and not fatal",
-    },
-  },
-  {
-    label: "led-preview-scene-0",
-    capability: "preview-scene.json",
-    root: "<SceneApp",
-    entries: [
-      "src/features/preview/ui/SceneApp.tsx",
-      "src/features/preview/sceneWayOut.ts",
-      "src/features/preview/ui/TwinErrorBoundary.tsx",
-      ...BOOTSTRAP,
-    ],
-    extraGrants: {},
-    withheld: {
-      patch_shell_state:
-        "reached through the shared shellStore object; the scene only reads the shell state at boot",
-      replace_shell_state:
-        "reached through loadShellState; the migration write-back runs in the main window first, and a refused one is logged and not fatal",
-    },
+    withheld: ONLY_READS_THE_SETTINGS,
   },
 ];
 

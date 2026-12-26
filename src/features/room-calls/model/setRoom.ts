@@ -80,7 +80,7 @@ export function setFinish(h: Hands, change: ChangeOf<"finish">): void {
   const floor = known(change.floor, Object.values(FLOOR_FINISHES));
   const walls = known(change.walls, Object.values(WALL_COLORS));
   const is = resolveRoomSurfaces(h.room);
-  const other = { ...(floor && floor !== is.floor && { floor }), ...(walls && walls !== is.walls && { walls }) };
+  const other = { ...(floor && floor !== is.floor && { floor }), ...(walls && (walls !== is.walls || h.room.surfaces?.wallsOwn) && { walls, wallsOwn: undefined }) };
   if (Object.keys(other).length > 0) h.apply({ surfaces: { ...h.room.surfaces, ...other } });
 }
 

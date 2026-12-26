@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::brand_rows::{self, BrandRow, KnownShape, SavedBrand};
 use super::saved::{self, Device};
-use super::wire::{LightBrand, LightPlaceSide, HUE_LIGHT_ID};
+use super::wire::{LightBrand, LightPlaceSide, LightVariant, HUE_LIGHT_ID};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
@@ -140,6 +140,13 @@ fn update_brand_row(
             placed = Some(field.as_str());
         }
     }
+    // The newest count is the one that is lit, and a layout says one.
+    let laid_out = set.get("layout").and_then(|layout| layout.get("totalLeds"));
+    if let (Some(brand), Some(total)) = (brand, laid_out) {
+        if brand.asks_for("zones") {
+            settings.entry("zones").or_insert_with(|| total.clone());
+        }
+    }
     if let Some(placed) = placed {
         for other in PLACES.iter().filter(|other| **other != placed) {
             set.insert((*other).into(), Value::Null);
@@ -177,7 +184,7 @@ fn is_a_setting(part: &str, value: &Value) -> bool {
     match part {
         "zones" => whole.is_some_and(|zones| zones > 0),
         "universe" => whole.is_some(),
-        "variant" => value == "drgb",
+        "variant" => reads_as::<LightVariant>(value),
         "blend" => value.is_boolean(),
         _ => false,
     }
