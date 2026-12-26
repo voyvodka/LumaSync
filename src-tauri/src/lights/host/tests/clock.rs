@@ -25,12 +25,17 @@ struct State {
     number: u64,
     events: BTreeMap<(Duration, u64), Event>,
     late_up_to: Duration,
+    /// How often a thread that waits was woken.
+    woken: u64,
 }
 
 #[derive(Default)]
 pub(super) struct Clock {
     state: Mutex<State>,
     moved: Condvar,
+    /// Rung for the test alone, once all wait at the limit. Told each other, two threads that rest there woke one
+    /// another without an end: on Windows, which favours who was just woken, the rest of the run stood still.
+    rested: Condvar,
     me: Weak<Clock>,
 }
 
@@ -118,9 +123,10 @@ impl Clock {
                     state = self.go_on(state);
                     continue;
                 }
-                self.moved.notify_all();
+                self.rested.notify_all();
             }
             state = self.moved.wait(state).unwrap();
+            state.woken += 1;
         }
         state.waiting.remove(&me);
     }
@@ -145,12 +151,12 @@ impl Clock {
             if state.now >= limit && Self::all_wait(&state) {
                 return;
             }
-            let (moved, waited) = self.moved.wait_timeout(state, FAR_OFF).unwrap();
+            let (rested, waited) = self.rested.wait_timeout(state, FAR_OFF).unwrap();
             assert!(
                 !waited.timed_out(),
                 "a thread waits for something that never comes"
             );
-            state = moved;
+            state = rested;
         }
     }
 
@@ -199,6 +205,7 @@ impl Clock {
     fn stirs(&self) {
         self.lock().change += 1;
         self.moved.notify_all();
+        self.rested.notify_all();
     }
 }
 
@@ -217,4 +224,18 @@ fn time_waits_for_a_thread_that_is_on_its_way_out() {
     clock.run_for(Duration::from_secs(1));
     assert!(thread.is_finished());
     assert_eq!(clock.threads(), 0);
+}
+
+#[test]
+fn threads_that_rest_let_each_other_sleep() {
+    let clock = Clock::new();
+    for _ in 0..3 {
+        clock.counts(true);
+        let time = Arc::clone(&clock);
+        std::thread::spawn(move || time.waits(None, || false));
+    }
+    clock.run_for(Duration::from_secs(1));
+    let woken = clock.lock().woken;
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(clock.lock().woken, woken);
 }
