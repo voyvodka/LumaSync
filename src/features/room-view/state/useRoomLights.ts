@@ -1,5 +1,5 @@
 /**
- * The strips' own colours while the 3D room is looked at. Asked for as `on` rises and let go as it falls;
+ * The lights' own colours while the 3D room is looked at. Asked for as `on` rises and let go as it falls;
  * Rust sends none in between.
  *
  * Frames never render the page: they go to whoever listens. What renders is which strips the run
@@ -10,12 +10,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { LightId } from "@/shared/contracts/lights";
 import type { RoomLightsLayout } from "@/shared/contracts/roomLights";
 
-import { frameRevision, readRoomLights, type StripColours } from "../model/roomLightsFrame";
+import { frameRevision, readRoomLights, type RoomColours } from "../model/roomLightsFrame";
 import { subscribeRoomLights, unsubscribeRoomLights } from "../roomLightsApi";
 import { listenRoomLightsLayout } from "../roomLightsEventsApi";
 import { useLivePace } from "./livePace";
 
-type Draw = (colours: StripColours | null) => void;
+type Draw = (colours: RoomColours | null) => void;
 
 export interface RoomLights {
   /** The lights the run drives a strip by; `null` until it is known, and while nobody asks. */
@@ -29,7 +29,7 @@ export function useRoomLights(on: boolean): RoomLights {
   const asks = on && pace !== "still";
   const [driven, setDriven] = useState<ReadonlySet<LightId> | null>(null);
   const [listeners] = useState(() => new Set<Draw>());
-  const last = useRef<StripColours | null>(null);
+  const last = useRef<RoomColours | null>(null);
 
   useEffect(() => {
     if (!asks) return;

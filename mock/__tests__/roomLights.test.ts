@@ -6,6 +6,7 @@ import { DEFAULT_EFFECT } from "../../src/shared/contracts/mode";
 import { ROOM_LIGHTS_EVENTS, type RoomLightsLayout } from "../../src/shared/contracts/roomLights";
 import * as events from "../events";
 import { closeRoomLights, holdRoomPicture, isRoomWatched, openRoomLights, ROOM_FRAME_MS, SLOW_ROOM_FRAME_MS } from "../roomLights";
+import { ROOM_MAP_PRESETS } from "../roomMaps";
 import { SCENARIOS } from "../scenarios";
 import { type MockWorld, mutate, setWorld } from "../state";
 
@@ -35,8 +36,23 @@ describe("the strips' own colours", () => {
     vi.advanceTimersByTime(ROOM_FRAME_MS * 15);
     expect(frames).toHaveLength(15);
     const [first, last] = [frames[0]!, frames[frames.length - 1]!].map((frame) => readRoomLights(frame, layout)!);
-    expect([...first!.keys()]).toEqual(["tv", "desk"]);
-    expect(first!.get("tv")).not.toEqual(last!.get("tv"));
+    expect([...first!.strips.keys()]).toEqual(["tv", "desk"]);
+    expect(first!.strips.get("tv")).not.toEqual(last!.strips.get("tv"));
+  });
+
+  it("plays each channel of the room's lamps by where it is, while the bridge is lit", () => {
+    setWorld(SCENARIOS.furnished.build());
+    const zone = { y: 0, z: 0, zOrigin: "user" as const };
+    mutate((world) => {
+      world.shellState.roomMap = { ...ROOM_MAP_PRESETS.strips.build()!, hueChannels: [{ channelIndex: 0, channelId: 5, x: -1, ...zone }, { channelIndex: 1, channelId: 2, x: 1, ...zone }] };
+    });
+    expect(open().layout.lamps).toEqual([]);
+    run({ kind: "ambilight", targets: ["usb", "hue"] });
+    const { layout } = open();
+    expect(layout.lamps).toEqual([5, 2]);
+    vi.advanceTimersByTime(ROOM_FRAME_MS);
+    const { lamps } = readRoomLights(frames[0]!, layout)!;
+    expect(lamps.get(5)).not.toEqual(lamps.get(2));
   });
 
   it("plays 5 a second for a slow computer", () => {

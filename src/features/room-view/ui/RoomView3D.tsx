@@ -70,7 +70,7 @@ import { nextTurn, SLICE_MS } from "@/shared/lib/nextTurn";
 import { pressedLetter } from "@/shared/lib/pressedLetter";
 
 import { createLiveFade } from "./liveFade";
-import { buildRoomScene, disposeScene, type LiveStripColours, type RoomScene, roomSteps } from "./roomScene";
+import { buildRoomScene, disposeScene, type LiveLightColours, type RoomScene, roomSteps } from "./roomScene";
 import type * as Accents from "./scene/accents";
 import type * as Looks from "./scene/lookRoom";
 import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
@@ -226,7 +226,7 @@ interface RoomView extends RoomDropTarget {
   /** The strips that cannot be lit, by object id: drawn dark whatever runs. */
   setUnlit(ids: ReadonlySet<string>): void;
   /** The strips' own colours by object id, for as long as they come; null once none follow. */
-  setLive(colours: LiveStripColours | null): void;
+  setLive(colours: LiveLightColours | null): void;
   /** Turns straight up over the room, or back to where it looked from, and says when it is there. `calm`: it draws
    *  the calm room itself, where no second view does. */
   turn(above: boolean, calm: boolean, there?: () => void): void;
@@ -2610,8 +2610,8 @@ function unpark(look: Look, host: HTMLElement, handlers: Handlers): Kept | null 
 
 /** Hands each picture of the strips to `draw`, by object id, and null once none follow. The last one is
  *  handed on at once. Returns how to let go. */
-export interface LiveStrips {
-  listen(draw: (colours: LiveStripColours | null) => void): () => void;
+export interface LiveLights {
+  listen(draw: (colours: LiveLightColours | null) => void): () => void;
 }
 
 export interface RoomView3DProps {
@@ -2655,7 +2655,7 @@ export interface RoomView3DProps {
   /** The strips' own colours as they are now, for a face that shows them. */
   /** What the room is edited with, from the face that does. */
   tools?: typeof editTools;
-  live?: LiveStrips;
+  live?: LiveLights;
   /** A piece carried to a new place on the floor: its centre there, in the scene frame. False puts it
    *  back, and so does a `config` left as it was. */
   onMovePiece?: MovePiece;
@@ -2704,7 +2704,7 @@ export default function RoomView3D(props: RoomView3DProps) {
   const latest = useRef(props);
   latest.current = props;
   /** For a view opened over this one: a still picture sends no other. */
-  const liveNow = useRef<LiveStripColours | null>(null);
+  const liveNow = useRef<LiveLightColours | null>(null);
   const { t } = useTranslation();
   const snapOn = usePreference("roomMapSnapToObjects");
   const snappingRef = useRef<Snapping>(NO_SNAPPING);

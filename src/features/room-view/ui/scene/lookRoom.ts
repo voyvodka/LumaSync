@@ -5,7 +5,7 @@ import type { Box3, Color, Matrix4, Quaternion, Vector3 } from "three";
 import type { LampLook } from "../../model/lampLooks";
 import type { ScenePoint } from "../../model/roomSpace";
 import type { AccentKit } from "./accentKit";
-import type { Lamp, lampHue, litMaterial } from "./glow";
+import type { Lamp, lampHue, lampLevel, litMaterial } from "./glow";
 import { buildLookGlow, type LitZone, type LookGlow } from "./lookGlow";
 import { look } from "./looks";
 import type { LampFixture } from "./lamps";
@@ -21,6 +21,7 @@ export interface LookTools {
   BLOOM_LAYER: number;
   FROST: number;
   lampHue: typeof lampHue;
+  lampLevel: typeof lampLevel;
   litMaterial: typeof litMaterial;
   mergeParts: typeof mergeParts;
 }
@@ -32,8 +33,9 @@ export interface LookPlacing {
   stops: readonly number[];
   surface: number;
   ceiling: number;
-  /** How far the wall it faces is. */
+  /** How far the wall it faces is, and which it is. */
   wall: number;
+  edge: number;
   facing: number;
   colourOf(stop: number): number;
   outside: boolean;
@@ -44,6 +46,8 @@ export interface StoodLook {
   lamp: Lamp;
   parts: Part[];
   pick: { centre: ScenePoint; half: [number, number, number]; angle: number };
+  /** It lies on its wall, and goes out of sight with it. */
+  onWall: boolean;
   /** As it is at another place. */
   held(at: ScenePoint): LampFixture;
 }
@@ -76,7 +80,7 @@ export function lookRoom(tools: LookTools): LookRoom {
     spills,
     top: () => top,
     glow: () => buildLookGlow(tools, zones),
-    stand(kind, point, { spots, stops: said, surface, ceiling, wall, facing, colourOf, outside }) {
+    stand(kind, point, { spots, stops: said, surface, ceiling, wall, edge, facing, colourOf, outside }) {
       const [first, last] = [spots[0]!, spots[spots.length - 1]!];
       const [dx, dy, dz] = [last.x - first.x, last.y - first.y, last.z - first.z];
       if (kind === "neonRope" && spots.some((spot) => Math.hypot(spot.x - first.x, spot.y - first.y, spot.z - first.z) > LAID_M)) return null;
@@ -94,7 +98,8 @@ export function lookRoom(tools: LookTools): LookRoom {
         box.union(geometry.boundingBox!);
         geometry.applyMatrix4(place);
       }
-      if (drawn.onWall && wall <= ON_WALL_M) top = Math.max(top, box.max.y + CLEAR);
+      const onWall = drawn.onWall === true && wall <= ON_WALL_M;
+      if (onWall) top = Math.max(top, box.max.y + CLEAR);
       const n = drawn.zones.length;
       // More channels than zones: each zone shines by all of its share, not by the first of them.
       const by = (from: number, to: number) => {
@@ -103,7 +108,7 @@ export function lookRoom(tools: LookTools): LookRoom {
         return { color: colourOf(own[0]!), stops: own };
       };
       const own = { at: point, radii: [0.04, 0.04, 0.04] as Lamp["radii"], shape: "own" as const, outside };
-      drawn.zones.forEach((parts, i) => zones.push({ parts, lamp: { ...own, ...by(i, i + 1) }, gain: drawn.gain }));
+      drawn.zones.forEach((parts, i) => zones.push({ parts, lamp: { ...own, ...by(i, i + 1) }, gain: drawn.gain, wall: onWall ? edge : undefined }));
       for (const { at: from, radii, from: a, to: b, share } of drawn.spill) {
         spills.push({ ...own, at: at(from), radii: [...radii], rotation: new Quaternion().setFromRotationMatrix(turn), spill: share, ...by(a, b) });
       }
@@ -114,6 +119,7 @@ export function lookRoom(tools: LookTools): LookRoom {
       return {
         parts: [...drawn.body, ...lit.map(({ geometry }): Part => ({ geometry: geometry.clone(), color: FROST, finish: "matte", castShadow: false }))],
         pick: { centre, half, angle: facing },
+        onWall,
         held: ({ x, y, z }) => ({ body: [], glow: { at: { x: x + centre.x - point.x, y: y + centre.y - point.y, z: z + centre.z - point.z }, radii: half, shape: "bar" } }),
         lamp: {
           ...own,

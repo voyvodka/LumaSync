@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TWIN_FRAME } from "@/shared/contracts/preview";
 import type { RoomLightsLayout, RoomLightsSubscribeResult } from "@/shared/contracts/roomLights";
-import type { StripColours } from "../../model/roomLightsFrame";
+import type { RoomColours } from "../../model/roomLightsFrame";
 import type * as api from "../../roomLightsApi";
 import type * as events from "../../roomLightsEventsApi";
 
@@ -47,7 +47,7 @@ function frame(revision: number, ...leds: number[]): ArrayBuffer {
 /** The first byte of each strip in each picture handed on, `null` for "none follow". */
 function open(on = true) {
   const drawn: (Record<string, number> | null)[] = [];
-  const said = (colours: StripColours | null) => drawn.push(colours && Object.fromEntries([...colours].map(([id, leds]) => [id, leds[0]!])));
+  const said = (colours: RoomColours | null) => drawn.push(colours && Object.fromEntries([...colours.strips].map(([id, leds]) => [id, leds[0]!])));
   const hook = renderHook(({ on }) => useRoomLights(on), { initialProps: { on } });
   hook.result.current.listen(said);
   return { ...hook, drawn };
@@ -117,7 +117,7 @@ describe("useRoomLights", () => {
     const { result } = open();
     await waitFor(() => expect(result.current.driven).not.toBeNull());
     act(() => rust.frame(frame(1, 7)));
-    const late = vi.fn<(colours: StripColours | null) => void>();
+    const late = vi.fn<(colours: RoomColours | null) => void>();
     result.current.listen(late);
     expect(late).toHaveBeenCalledOnce();
   });

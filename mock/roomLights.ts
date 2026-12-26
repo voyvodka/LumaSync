@@ -1,5 +1,5 @@
 /**
- * The strips' own colours for the 3D room, played as Rust would send them: on the subscriber's channel, at
+ * The lights' own colours for the 3D room, played as Rust would send them: on the subscriber's channel, at
  * the pace it asked for, for every strip the running mode drives, and a frame that repeats the last one not
  * at all. A film that moves under Ambilight, the effect's own colours running along each strip, the colour
  * of Solid once.
@@ -36,11 +36,18 @@ const lit = () => lightRows().filter((row) => row.brand !== LIGHT_BRAND.HUE && r
 
 function layoutNow(): RoomLightsLayout {
   const strips = lit().map((row) => ({ id: row.id, leds: row.layout!.totalLeds }));
-  if (!layout || JSON.stringify(layout.strips) !== JSON.stringify(strips)) {
+  const lamps = lampsNow().map(({ channel }) => channel);
+  if (!layout || JSON.stringify([layout.strips, layout.lamps]) !== JSON.stringify([strips, lamps])) {
     revision += 1;
-    layout = { layoutRevision: revision, strips, lamps: [] };
+    layout = { layoutRevision: revision, strips, lamps };
   }
   return layout;
+}
+
+/** The channels the bridge streams, each where the room has it: left to right and top to bottom, 0 to 1. */
+function lampsNow(): { channel: number; x: number; y: number }[] {
+  if (!lightRows().some((row) => row.brand === LIGHT_BRAND.HUE && row.state === LIGHT_STATE.LIT)) return [];
+  return (getWorld().shellState.roomMap?.hueChannels ?? []).flatMap(({ channelId, x, z }) => (channelId == null ? [] : [{ channel: channelId, x: (x + 1) / 2, y: (1 - z) / 2 }]));
 }
 
 const byte = (value: number) => Math.round(255 * Math.min(Math.max(value, 0), 1));
@@ -75,41 +82,45 @@ const LEVELS: Partial<Record<EffectId, (at: number, seconds: number) => number>>
   scanner: (at, seconds) => Math.max(1 - Math.abs(at - 1 + Math.abs(((seconds / 4) % 1) * 2 - 1)) / 0.12, 0) ** 1.5,
 };
 
-/** What each strip shows `seconds` in. A light's brightness reads on a screen as its root. */
-export function roomColours(seconds: number): Rgb[] {
+/** What each strip and each lamp shows `seconds` in. A light's brightness reads on a screen as its root. */
+export function roomColours(seconds: number): { leds: Rgb[]; lamps: Rgb[] } {
   const { mode } = getWorld().lighting;
   const payload = mode.kind === LIGHTING_MODE_KIND.SOLID ? mode.solid : mode.kind === LIGHTING_MODE_KIND.EFFECT ? mode.effect : mode.ambilight;
   const level = (payload?.brightness ?? 1) ** (1 / 2.2);
   const effect = mode.effect ?? DEFAULT_EFFECT;
   const stops = paletteStops(paletteOf(effect), effect).map(rgbOf);
-  return lit().flatMap((row) =>
-    stripShape(row.layout!, { width: 1.6, height: 0.9 }).leds.map(({ x, y }, i, all): Rgb => {
-      const colour: Rgb =
-        mode.kind === LIGHTING_MODE_KIND.SOLID
-          ? [mode.solid?.r ?? 255, mode.solid?.g ?? 180, mode.solid?.b ?? 110]
-          : mode.kind === LIGHTING_MODE_KIND.EFFECT && stops.length > 0
-            ? (runsAlong(stops, i / all.length - seconds * 0.1).map((v) => v * (LEVELS[effect.id]?.(i / all.length, seconds) ?? 1) ** (1 / 2.2)) as unknown as Rgb)
-            : film(x / 1.6 + 0.5, y / 0.9 + 0.5, seconds);
-      return colour.map((v) => Math.round(v * level)) as unknown as Rgb;
-    }),
-  );
+  /** `at` along its light, and on the picture. */
+  const shown = (at: number, x: number, y: number): Rgb => {
+    const colour: Rgb =
+      mode.kind === LIGHTING_MODE_KIND.SOLID
+        ? [mode.solid?.r ?? 255, mode.solid?.g ?? 180, mode.solid?.b ?? 110]
+        : mode.kind === LIGHTING_MODE_KIND.EFFECT && stops.length > 0
+          ? (runsAlong(stops, at - seconds * 0.1).map((v) => v * (LEVELS[effect.id]?.(at, seconds) ?? 1) ** (1 / 2.2)) as unknown as Rgb)
+          : film(x, y, seconds);
+    return colour.map((v) => Math.round(v * level)) as unknown as Rgb;
+  };
+  return {
+    leds: lit().flatMap((row) => stripShape(row.layout!, { width: 1.6, height: 0.9 }).leds.map(({ x, y }, i, all) => shown(i / all.length, x / 1.6 + 0.5, y / 0.9 + 0.5))),
+    lamps: lampsNow().map(({ x, y }) => shown(x, x, y)),
+  };
 }
 
 function send(): void {
   if (!feed || isOff()) return;
   const now = layoutNow();
   if (now.strips.length === 0) return;
-  const leds = roomColours(isStill ? 0 : performance.now() / 1000);
-  const key = `${now.layoutRevision}:${leds.join()}`;
+  const { leds, lamps } = roomColours(isStill ? 0 : performance.now() / 1000);
+  const key = `${now.layoutRevision}:${leds.join()}:${lamps.join()}`;
   if (key === lastSent) return;
   lastSent = key;
   seq += 1;
-  const buffer = new ArrayBuffer(TWIN_FRAME.HEADER_BYTES + leds.length * 3);
+  const buffer = new ArrayBuffer(TWIN_FRAME.HEADER_BYTES + (leds.length + lamps.length) * 3);
   const view = new DataView(buffer);
   view.setUint32(TWIN_FRAME.SEQ_OFFSET, seq, true);
   view.setUint32(TWIN_FRAME.REVISION_OFFSET, now.layoutRevision, true);
   view.setUint32(TWIN_FRAME.LED_COUNT_OFFSET, leds.length, true);
-  new Uint8Array(buffer, TWIN_FRAME.HEADER_BYTES).set(leds.flat());
+  view.setUint32(TWIN_FRAME.LAMP_COUNT_OFFSET, lamps.length, true);
+  new Uint8Array(buffer, TWIN_FRAME.HEADER_BYTES).set([...leds, ...lamps].flat());
   feed.channel.onmessage(buffer);
 }
 

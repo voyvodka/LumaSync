@@ -1007,7 +1007,7 @@ on one port it is the first. A strip's card has that word for every state, and o
 and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs, but for one
 linked to no port, which glows with the mode: a room can be planned before its strips are there;
 and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. The lamps' colours are placeholders;
-the strips have their own ("The room shows the strips' own colours", below).
+while a mode runs they have their own, as the strips do ("The room shows the strips' own colours", below).
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
 `roomMap.footprint` holds 4, 6 or 8 corners of an orthogonal outline (an L, U or T) in plan metres,
@@ -1238,7 +1238,7 @@ the strips' colours among it.
 
 **The room shows the strips' own colours.** In View, while a mode runs, each strip that is linked to a
 light has the colours that light is sent, 15 times a second: its LEDs and its line, and for the strip
-behind the screen the wall and the glass. The page asks with `subscribe_room_lights` and gets raw frames
+behind the screen the wall and the glass. So has each Hue lamp, zone by zone ("The lamps have theirs", below). The page asks with `subscribe_room_lights` and gets raw frames
 on a channel (`src/shared/contracts/roomLights.ts`); `RoomFeed` (`commands/room_feed.rs`) sends them. How the
 worker finds the time is in [`output-timing.md`](output-timing.md), "The 3D room has a beat of its own and
 no wake".
@@ -1288,6 +1288,16 @@ empty panel; not under Ambilight, whose screen may well be one. The folds come w
 picture is (`ONE_COLOUR`) and with the mode's ease, never at a limit: at one, the drawn film flashed up halfway
 between Ambilight and a solid colour. A dim colour is lifted on the way in (`asSeen`), its
 hue kept: a light at 5 % is seen in a dark room, and here it read as off.
+
+*The lamps have theirs from the same frame.* After the strips' LEDs it has a colour for each entertainment channel of the
+layout, and `useLiveRoom` hands it to the zone of the room that has the channel, under the zone's own object id. A lamp's
+colour is a tint and a level (`lampHue`, `lampLevel` in `scene/glow.ts`), which the lit part, the wash, the pool, the cone and
+the real light all ask: what is sent has both in it, so its strongest part is the level and the rest the tint. A zone that
+is sent black is out, as with its light off, whatever the mode's level is; the one real light of a lamp has the mean of
+its zones. The zones fade in, go out and stay as the strips do. A lamp the frame has nothing for, or one never
+matched to a channel, is as the mode has it, and so are all of them while the stream has no colours yet and a frame
+says so by having none. A run with no strip sends no frames (`set_layout` in `room_feed.rs`), so a room of Hue lamps alone
+keeps the mode's colours.
 
 *A computer that draws it too slowly gets less.* One picture 15 times a second leaves the page's own frames
 on time however long each takes, so the watch above does not see it. The room asks the GPU for a fence after
@@ -1902,7 +1912,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   of the others (`NEAREST`). A build that knows none of them reads the stored name as no fixture picked, and draws what
   the bridge says the lamp is. All their lit parts are one mesh in the glow pass, each part in its own channel's colour
   (`lookGlow.ts`): the lit colour goes down as the light on the wall does, or a dimmed panel was a dark patch in it. What
-  lies on a wall lies on the nearest one within 60 cm, and how somebody laid theirs nobody says, so the arrangement is
+  lies on a wall goes out of sight with it, lit part, body and what is pressed, or panels a metre wide hung in the air before
+  the room; it lies on the nearest one within 60 cm, and how somebody laid theirs nobody says, so the arrangement is
   ours; a rope whose zones say how it runs is drawn there, as a strip.
 - **The card's model is picked from a grid of drawings, not a list of names** (`ui/objects/LampGrid.tsx`). Its field finds
   a look by its name or by a lamp sold with it (`model/lampModels.ts`: "glide" gives the light lines), and the first

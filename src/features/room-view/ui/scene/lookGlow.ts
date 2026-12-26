@@ -1,8 +1,9 @@
 // The lit parts of the looks (`looks.ts`): one mesh for all of them, each zone in its own channel's colour. In their
 // chunk, so three's classes and the scene's own functions are handed to it.
-import type { BufferAttribute, Mesh, MeshBasicMaterial } from "three";
+import type { BufferAttribute, Mesh } from "three";
 
-import type { Lamp } from "./glow";
+import type { Lamp, SentLight } from "./glow";
+import type { Span } from "./lift";
 import type { LookTools } from "./lookRoom";
 import type { Part } from "./parts";
 
@@ -11,14 +12,18 @@ export interface LitZone {
   /** What it is coloured by. */
   lamp: Lamp;
   gain: number;
+  /** The wall it lies on, by edge; absent for one that stands or hangs. */
+  wall?: number;
 }
 
 export interface LookGlow {
   mesh: Mesh;
-  paint(lampColour: number | null, level: number, palette?: readonly number[]): void;
+  paint(lampColour: number | null, level: number, palette?: readonly number[], sent?: SentLight): void;
+  /** What of it lies on that wall, to go out of sight with it. */
+  onWall(edge: number): Span[];
 }
 
-export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, litMaterial, mergeParts }: LookTools, zones: readonly LitZone[]): LookGlow | null {
+export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, lampLevel, litMaterial, mergeParts }: LookTools, zones: readonly LitZone[]): LookGlow | null {
   const counts = zones.map(({ parts }) => parts.reduce((sum, { geometry }) => sum + geometry.getAttribute("position").count, 0));
   const material = litMaterial();
   // Over its own frosted shape, vertex on vertex.
@@ -32,25 +37,26 @@ export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, litMaterial, mergeP
   const tone = Float32Array.from(colours.array);
   const white = new Color(0xffffff);
   const colour = new Color();
-  const painted: number[] = [];
+  const painted: string[] = [];
+  const starts = counts.map((_, i) => counts.slice(0, i).reduce((sum, count) => sum + count, 0));
   return {
     mesh,
-    paint(lampColour, level, palette) {
-      mesh.visible = level > 0.004;
-      // As the light on the wall behind them goes down: any steeper, a dimmed panel was a dark patch in it.
-      (mesh.material as MeshBasicMaterial).color.setScalar(level);
-      let at = 0;
+    onWall: (edge) => zones.flatMap(({ wall }, i) => (wall === edge ? [{ mesh, start: starts[i]!, count: counts[i]! }] : [])),
+    paint(lampColour, level, palette, sent) {
+      mesh.visible = false;
       zones.forEach(({ lamp, gain }, i) => {
-        const end = at + counts[i]!;
-        const is = lampHue(colour, lamp, 0, lampColour, palette).getHex();
+        const [at, end] = [starts[i]!, starts[i]! + counts[i]!];
+        // As the light on the wall behind them goes down: any steeper, a dimmed panel was a dark patch in it.
+        const own = lampLevel(lamp, 0, level, sent);
+        mesh.visible ||= own > 0.004;
+        const is = `${lampHue(colour, lamp, 0, lampColour, palette, sent).getHex()}:${own}`;
         // A live picture asks this at every frame, and most zones keep theirs.
         if (painted[i] !== is) {
           painted[i] = is;
           colours.needsUpdate = true;
-          colour.lerp(white, 0.12).multiplyScalar(gain);
+          colour.lerp(white, 0.12).multiplyScalar(gain * own);
           for (let v = at; v < end; v++) colours.setXYZ(v, tone[v * 3]! * colour.r, tone[v * 3 + 1]! * colour.g, tone[v * 3 + 2]! * colour.b);
         }
-        at = end;
       });
     },
   };

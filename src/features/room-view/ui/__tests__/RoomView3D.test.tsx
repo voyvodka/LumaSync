@@ -21,8 +21,8 @@ import type { LedStrip } from "@/shared/contracts/strips";
 import { VIEW_THROW_SHARE } from "../scene/beams";
 import { __resetLivePaceForTests } from "../../state/livePace";
 import { editTools } from "../editTools";
-import View, { __closeParkedRoomViewForTests, type CameraCommand, type LiveStrips, type MovePiece, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
-import type { LiveStripColours } from "../roomScene";
+import View, { __closeParkedRoomViewForTests, type CameraCommand, type LiveLights, type MovePiece, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
+import type { LiveLightColours } from "../roomScene";
 
 /** As the editor has it. */
 const RoomView3D = (props: Parameters<typeof View>[0]) => <View tools={editTools} {...props} />;
@@ -1523,8 +1523,8 @@ describe("RoomView3D", () => {
     const config: RoomMapConfig = { ...DEFAULT_ROOM_MAP, tvAnchor: undefined, usbStrips: [strip] };
     const lit = { level: 0.2, ambient: 1, strip: 1, daylight: 0.3, brightness: 1, lamp: 0xa99bff, sky: { top: 0, mid: 0 } };
     const off = { ...lit, level: 0, strip: 0, brightness: 0 };
-    let send: ((colours: LiveStripColours | null) => void) | null = null;
-    const live: LiveStrips = {
+    let send: ((colours: LiveLightColours | null) => void) | null = null;
+    const live: LiveLights = {
       listen(draw) {
         send = draw;
         return () => {
@@ -1532,7 +1532,7 @@ describe("RoomView3D", () => {
         };
       },
     };
-    const of = (level: number): LiveStripColours => new Map([["usb-s", new Uint8Array(180).fill(level)]]);
+    const of = (level: number): LiveLightColours => new Map([["usb-s", new Uint8Array(180).fill(level)]]);
     const view = (mood = lit) => <RoomView3D config={config} label="Room" mood={mood} live={live} onFail={() => {}} />;
     const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
     const drawn = () => gl.renderers[0]!.render.mock.calls.length;
