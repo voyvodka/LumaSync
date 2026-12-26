@@ -222,6 +222,25 @@ fn strips_that_are_not_chosen_are_off_whatever_their_own_switch_says() {
     }
 }
 
+/// As `primary_strip` has it: a mode is laid out for a strip this build can light.
+#[test]
+fn a_strip_of_a_later_build_is_never_what_the_mode_is_for() {
+    let registry = LocalOutputRegistry::default();
+    connect(&registry, "COM3");
+    let state = json!({ "shell-state": { "ledStrips": [
+        { "id": "later", "transport": { "kind": "matter", "node": 7 }, "layout": layout(30) },
+        { "id": "desk", "transport": { "kind": "serial", "portName": "COM3" }, "layout": layout(60) },
+    ] } });
+    let saved = PersistedShellState::from_file_json(&state.to_string()).unwrap();
+    let set = strips_from(&registry, Some(&saved)).unwrap();
+    assert_eq!(set.primary_saved, saved.primary_strip().map(|one| one.id));
+    assert_eq!(set.primary_saved.as_deref(), Some("desk"));
+    assert_eq!(
+        set.left_out,
+        vec![left_out("later", LeftOutReason::NotConnected)]
+    );
+}
+
 #[test]
 fn a_saved_strip_that_names_no_port_or_device_is_left_out() {
     let set = resolve_strips(&[saved("strip-1", None, true)], vec![]);

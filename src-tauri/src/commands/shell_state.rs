@@ -25,7 +25,7 @@ use super::led_output::{
 };
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppRules;
-use crate::models::led_strips::{self, LedStrip, StripTransport};
+use crate::models::led_strips::{self, LedStrip, SavedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
@@ -161,6 +161,11 @@ impl PersistedShellState {
     /// Every strip the saved setup describes.
     pub fn strips(&self) -> Vec<LedStrip> {
         led_strips::strips_of(&self.0)
+    }
+
+    /// The same, for a reader that tells a device a newer build added from no device at all.
+    pub fn strips_with_unknown_kinds(&self) -> Vec<SavedStrip> {
+        led_strips::strips_with_unknown_kinds(&self.0)
     }
 
     /// The strips that are on.

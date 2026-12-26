@@ -346,7 +346,8 @@ fn text(value: Option<&Value>) -> Option<&str> {
 
 /// Whether the saved outputs let the strips light. In a file with no `ledStrips` a list that names
 /// nothing it could light is no choice: up to schema 6 the app wrote `[]` and `["hue"]` by itself after
-/// a refused port. From `ledStrips` on it is the user's.
+/// a refused port. From `ledStrips` on it is the user's. Whoever has no strip and turns the rest off has such a
+/// file too. There is no strip in it to be on, and one that is added is switched on by that.
 pub fn strips_chosen(state: &Map<String, Value>) -> bool {
     let Some(targets) = state.get("lastOutputTargets").and_then(Value::as_array) else {
         return true;

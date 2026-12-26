@@ -361,7 +361,8 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
 **In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
 never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user
 names it. It counts neither as a light that is switched off, which would leave "switch one on" with nothing to press,
-nor as one the app could light: with no other light the way on is to add one.
+nor as one the app could light: with no other light the way on is to add one. The preview's line knows the strip and Hue
+alone (`commands/preview/lights.rs`), so it says nothing of a brand light, also not of one that is lit.
 
 **The list of lights.** `get_lights` (`src-tauri/src/lights/`, contract `lights.ts`) answers every light
 the app has as one row with an id, whatever drives it and whatever key it is saved under: the strips and
@@ -374,9 +375,10 @@ one more rule in each.
   build reads the same file as before. Its switch (`on`) is a strip's `enabled` and the saved outputs
   together (`strips_chosen`). In a file with no `ledStrips` a list of outputs that names nothing the file
   could light counts as "strip on", since builds up to schema 6 wrote `[]` and `["hue"]` by themselves
-  after a refused port; from `ledStrips` on it is the user's word. `enabled` is the strip's own half of it. The
-  window goes by that for the strip a setting with no strip named applies to (`primaryStripRow`), since every
-  strip is `on: false` while the outputs leave them out.
+  after a refused port; from `ledStrips` on it is the user's word. A person with a brand light alone who turns every
+  output off has such a file too: it holds no strip to be on, and one that is added is switched on by that. `enabled`
+  is the strip's own half of it. The window goes by that for the strip a setting with no strip named applies to
+  (`primaryStripRow`), since every strip is `on: false` while the outputs leave them out.
 - **It never waits for a light.** The runtime lock is held for as long as a mode takes to start, so what a
   run came to is copied to the registry when it is known (`LastRun`, `device-output.md`).
 - **`lights://changed` carries the whole list to the main window**, at most four times a second. Whatever a
@@ -493,8 +495,10 @@ comes with two `brands`: which of them it is shows when it is added.
   asked beside each other, and the first in the crate's order has it. One that never answers (DDP, sACN) has to be
   named: it is taken as typed, without a packet, and `LIGHT_NEEDS_SETTING` says what the user still has to say.
 - *Whether it is a light already* (`Saved::light_on`) goes over both lists. What a device calls itself, or its USB serial
-  number, counts before its address, which another one can have by now. A serial number that many boards share tells
-  nothing. A brand light this build does not offer is left out: what is at its address may be a light of its own here.
+  number, counts before its address, which another one can have by now. On a cable it is the device the host would open
+  for that row ([`light-host.md`](light-host.md), "Who owns a port"), and the host's `cable.rs` says which serial numbers
+  tell nothing. Without one the port's name, the ids and the socket (`usb.location`) must all be the same. A brand light
+  this build does not offer is left out: what is at its address may be a light of its own here.
 - *A port has every brand its ids can mean,* the two framings of a strip first. No light can be made of another brand
   yet, so adding one is `LIGHT_NOT_OPENED`.
 - *An older file* whose saved outputs name nothing it could light has its strip on (`strips_chosen`). The first

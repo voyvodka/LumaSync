@@ -1888,6 +1888,11 @@ pub(super) async fn adjust_outputs_with<R: Runtime>(
     apply_outputs_saving(app, request, SaveTargets::Changes, true, None).await
 }
 
+fn named_lights<R: Runtime>(app: &AppHandle<R>, choice: &LightChoice) -> NamedLights {
+    let strips = shell_state::persisted(app).map(|saved| saved.strips());
+    NamedLights::of(choice, &strips.unwrap_or_default())
+}
+
 /// The rest of a choice that switches lights, for one whose write also changed the lights themselves: `choice`
 /// is saved by now, with what `switched` says it did.
 pub(crate) async fn follow_switched<R: Runtime>(
@@ -1902,7 +1907,7 @@ pub(crate) async fn follow_switched<R: Runtime>(
         origin: LightingOrigin::User,
         scene: None,
     };
-    let saved = Some((NamedLights::of(choice), switched));
+    let saved = Some((named_lights(app, choice), switched));
     apply_outputs_saving(app, request, SaveTargets::Changes, false, saved).await
 }
 
@@ -1948,7 +1953,8 @@ async fn apply_outputs_saving<R: Runtime>(
         return Ok(invalid_request(app, reason));
     }
     let (saved_lights, saved) = saved.unzip();
-    let named = lights.as_ref().map(NamedLights::of).or(saved_lights);
+    let named = lights.as_ref().map(|lights| named_lights(app, lights));
+    let named = named.or(saved_lights);
     let mut switched = match lights {
         None => saved.unwrap_or_default(),
         // Before the ticket: every turn plans with what is saved, this one's and any ahead of it.
