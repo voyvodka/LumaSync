@@ -1,4 +1,4 @@
-import { type Material, type Mesh, OrthographicCamera, Scene, ShaderLib } from "three";
+import { type Material, type Mesh, OrthographicCamera, type Scene, ShaderLib } from "three";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type FloorFinish, type RoomMapConfig } from "@/shared/contracts/roomMap";
