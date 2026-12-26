@@ -3,6 +3,7 @@
 import { BoxGeometry, type BufferGeometry, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, Mesh, MeshBasicMaterial } from "three";
 
 import { TAPE_WIDTH_M } from "@/features/room-map/model/stripPath";
+import { clamp } from "@/shared/lib/math";
 
 import { BLOOM_LAYER, glowPass } from "./bloom";
 
@@ -41,6 +42,27 @@ export interface TapeOn {
 /** Which part of its strip a tape is, from where its x begins to where it ends, over 0 to 1 of the LEDs. */
 export type TapeRun = readonly [from: number, to: number];
 const ALL: TapeRun = [0, 1];
+
+/** LEDs that get no light: a tape from afar, and as chips once the lit ones are. */
+export const SPARE = 0x6a6a72;
+
+/**
+ * A tape of which the LEDs from `lit` on get no light. `piece` draws `leds` of it from its LED `at` on, as the part
+ * `run` of what is lit; with none it is painted grey and kept out of the glow.
+ */
+export function partlyLit(leds: number, lit: number, before: number, piece: (at: number, leds: number, run: TapeRun | undefined, paint: Material | undefined) => LedTape): LedTape {
+  const cut = clamp(lit - before, 0, leds);
+  const parts = cut > 0 ? [piece(0, cut, [before / lit, (before + cut) / lit], undefined)] : [];
+  if (cut < leds) {
+    const dark = piece(cut, leds - cut, undefined, new MeshBasicMaterial({ color: SPARE }));
+    dark.group.traverse((node) => node.layers.disable(BLOOM_LAYER));
+    parts.push(dark);
+  }
+  if (parts.length === 1) return parts[0]!;
+  const group = new Group();
+  group.add(...parts.map((part) => part.group));
+  return { group, setPixelsPerMetre: (ppm) => parts.map((part) => part.setPixelsPerMetre(ppm)).includes(true) };
+}
 
 /** Straight pieces a tape on a curved panel is made of. */
 const BENT_PIECES = 16;

@@ -6,13 +6,11 @@ import type { ShapeRun, StripShape } from "@/features/strips/model/stripShape";
 import { clamp } from "@/shared/lib/math";
 
 import { BLOOM_LAYER, OVERLAY } from "./bloom";
-import { CHIP, CHIP_DETAIL_PX, type LedTape, ledTape, type TapeOn, TAPE_COLOUR, TAPE_DEPTH, TAPE_WIDTH } from "./ledTape";
+import { CHIP, CHIP_DETAIL_PX, type LedTape, ledTape, SPARE, type TapeOn, TAPE_COLOUR, TAPE_DEPTH, TAPE_WIDTH } from "./ledTape";
 import { joined } from "./parts";
 
 const CABLE = 0x55555e;
 const CABLE_WIDTH = 0.004;
-/** LEDs that get no light: a tape from afar, and as chips once the lit ones are. */
-const SPARE = 0x6a6a72;
 const SPARE_CHIP = 0xb9bac4;
 /** The picture's own rim is its frame's edge; the light on the wall is read this far in too. */
 const PICTURE_RIM = 0.08;

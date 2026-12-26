@@ -1453,7 +1453,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
     drawn too (`heldInRoom`): one left over the ceiling kept the tape from ever fitting.
   - **A strip with corners or heights is drawn by its tape, `layTape`.** With a density its LEDs keep their
     spacing: a run more than a centimetre too long stays bare at its end, dashed amber, and tape left over is
-    folded beside the end, lit like the rest since those LEDs are. It is folded away from the strip, or to
+    folded beside the end, lit like the rest since those LEDs are. Only what LED Setup leaves over gets no light:
+    the strip's last LEDs, wherever they lie, are grey, and the colours that come are spread over the others
+    (`partlyLit` in `scene/ledTape.ts`). It is folded away from the strip, or to
     the other side where the ceiling, the floor or the skirting would hide it. The card says how much is missing or over, "More" the whole sentence. A straight level strip still spreads
     its LEDs over its run whatever its density says; its card says the difference all the same.
   - In the 3D room (`scene/strips.ts`) a leg is pitched along its slope, then turned. One straight up has no
