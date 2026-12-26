@@ -25,6 +25,7 @@ const light = (over: Partial<ViewLight> & Pick<ViewLight, "id" | "kind" | "name"
   unread: false,
   unmatched: false,
   stripId: null,
+  zones: 1,
   paintKey: null,
   ...over,
 });

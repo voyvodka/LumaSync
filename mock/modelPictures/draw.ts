@@ -1,12 +1,17 @@
 // Draws each model as the 3D room does, small and with nothing round it, and hands the pictures to
 // `scripts/build/model-pictures.mjs`, which opened this page.
-import { Box3, type Material, Group, type Mesh, OrthographicCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
+import { Box3, Color, Group, type Material, Mesh, MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, Vector3, WebGLRenderer } from "three";
 
-import { setRoomCurve } from "../../src/features/room-view/ui/scene/bloom";
+import { FIXTURE_ORDER, type LampFamily } from "../../src/features/room-view/model/lampFamily";
+import { buildRoomScene, disposeScene } from "../../src/features/room-view/ui/roomScene";
+import { createBloom, setRoomCurve } from "../../src/features/room-view/ui/scene/bloom";
 import { roomLights } from "../../src/features/room-view/ui/scene/environment";
 import { type FinishKind, finishMaterial } from "../../src/features/room-view/ui/scene/finishes";
+import * as looks from "../../src/features/room-view/ui/scene/lookRoom";
 import { mergeParts, type Part } from "../../src/features/room-view/ui/scene/parts";
-import { partsOf, PICTURED, type Pictured, type Shape, shapeOf } from "./shape";
+import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "../../src/shared/contracts/roomMap";
+import { kelvinToRgb } from "../../src/shared/lib/color";
+import { LAMP_ROOM_M, lampPlace, lampShape, partsOf, PICTURED, type Pictured, type Shape, shapeOf } from "./shape";
 
 /** Twice as large as a tile shows it. */
 const [WIDTH, HEIGHT] = [176, 120];
@@ -68,7 +73,10 @@ function draw(pictured: Pictured): string {
   Object.assign(camera, { left: middle.x - half * aspect, right: middle.x + half * aspect, top: middle.y + half, bottom: middle.y - half, near: 0.1, far: 40 });
   camera.updateProjectionMatrix();
   renderer.render(scene, camera);
+  return pictureOf();
+}
 
+function pictureOf(): string {
   const canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = [WIDTH, HEIGHT];
   const context = canvas.getContext("2d")!;
@@ -77,14 +85,80 @@ function draw(pictured: Pictured): string {
   return canvas.toDataURL("image/webp", QUALITY);
 }
 
-export interface MadePictures {
+/** A lamp's own white, as it is sold and as the house's are. */
+const WARM = (({ r, g, b }) => (r << 16) | (g << 8) | b)(kelvinToRgb(2700));
+/** What of the room is seen round it, as a share of the lamp, and at least this many metres. */
+const [ROUND, AT_LEAST_M] = [1.4, 0.24];
+
+/** Lit, in a room of its own that ends in the dark: the floor, the wall or the ceiling it belongs to is in the picture. */
+function drawLamp(family: LampFamily): string {
+  const { width, depth, height } = LAMP_ROOM_M;
+  const [up, off, facing] = lampPlace(family);
+  const config: RoomMapConfig = {
+    ...DEFAULT_ROOM_MAP,
+    dimensions: { widthMeters: width, depthMeters: depth, heightMeters: height },
+    tvAnchor: undefined,
+    furniture: [],
+    surfaces: { floor: "walnut", walls: "charcoal" },
+    hueChannels: [{ channelIndex: 0, x: 0, y: 1 - (2 * off) / depth, z: (2 * up) / height - 1, zOrigin: "user", fixture: family, facing }],
+  };
+  const room = buildRoomScene(config, { shadows: true, lambert: false, looks });
+  const overhead = up > 1.6;
+  room.scene.background = new Color(0x14161b);
+  if (overhead) {
+    const ceiling = new Mesh(new PlaneGeometry(width, depth), new MeshStandardMaterial({ color: 0x9a948a, roughness: 0.95 }));
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.y = height + 0.002;
+    room.scene.add(ceiling);
+  }
+  room.setMood(WARM, { level: 0.7, ambient: 0.6, strip: 1, daylight: overhead ? 0.7 : 0.4 });
+  const lamp = room.pickables.find(({ kind }) => kind === "light")!;
+  const centre = new Vector3(lamp.centre.x, lamp.centre.y, lamp.centre.z);
+  const box = new Box3(centre.clone().sub(new Vector3(...lamp.half)), centre.clone().add(new Vector3(...lamp.half)));
+  // The pole, the cord or the foot it has besides.
+  if (family === "floorLamp" || family === "signe" || family === "tableLamp") box.expandByPoint(new Vector3(centre.x, 0, centre.z));
+  if (overhead) box.expandByPoint(new Vector3(centre.x, height, centre.z));
+  const middle = box.getCenter(new Vector3());
+  const size = box.getSize(new Vector3());
+  const camera = new PerspectiveCamera(24, WIDTH / HEIGHT, 0.05, 30);
+  const half = Math.max(size.y / 2, size.x / 2 / camera.aspect, size.z / 2, AT_LEAST_M / 2) * ROUND;
+  const yaw = 0.4;
+  const rise = overhead ? -0.22 : up > 1 ? 0.12 : 0.3;
+  camera.position.set(Math.sin(yaw) * Math.cos(rise), Math.sin(rise), Math.cos(yaw) * Math.cos(rise)).multiplyScalar(half / Math.tan((camera.fov * Math.PI) / 360)).add(middle);
+  camera.lookAt(middle);
+  camera.updateMatrixWorld();
+  room.standFrom(height);
+  // In through the wall before it: what is nearer than that is left out.
+  camera.near = Math.max(camera.position.distanceTo(middle) - 1.2, 0.02);
+  camera.updateProjectionMatrix();
+  room.faceCamera(camera.quaternion, camera);
+  renderer.toneMappingExposure = 0.9;
+  // Drawn larger than the furniture, or the glow is as wide as the lamp.
+  renderer.setSize(WIDTH * OVER * 2, HEIGHT * OVER * 2);
+  bloom.render(room.scene, camera);
+  const picture = pictureOf();
+  disposeScene(room.scene);
+  return picture;
+}
+const bloom = createBloom(renderer, true);
+bloom.setSize(WIDTH * OVER * 2, HEIGHT * OVER * 2);
+
+interface Made {
   pictures: Record<string, string>;
   shapes: Record<string, Shape>;
 }
+/** By the folder each set is kept in. */
+export type MadePictures = Record<"modelPictures" | "lampPictures", Made>;
 
 const made: MadePictures = {
-  pictures: Object.fromEntries(PICTURED.map((one) => [one.name, draw(one)])),
-  shapes: Object.fromEntries(PICTURED.map((one) => [one.name, shapeOf(one)])),
+  modelPictures: {
+    pictures: Object.fromEntries(PICTURED.map((one) => [one.name, draw(one)])),
+    shapes: Object.fromEntries(PICTURED.map((one) => [one.name, shapeOf(one)])),
+  },
+  lampPictures: {
+    pictures: Object.fromEntries(FIXTURE_ORDER.map((family) => [family, drawLamp(family)])),
+    shapes: Object.fromEntries(FIXTURE_ORDER.map((family) => [family, lampShape(family)])),
+  },
 };
 await fetch("/made", { method: "POST", body: JSON.stringify(made) });
 document.title = "Done";

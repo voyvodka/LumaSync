@@ -68,7 +68,10 @@ describe("buildDiagnostics", () => {
   it("never includes a network address", () => {
     const text = buildDiagnostics({ ...BASE, localSink: { transport: "wled", id: "192.168.1.40" } });
 
-    expect(text).toContain("Local output: WLED panel");
+    expect(text).toContain("Local output: WLED panel\n");
+    const sent = buildDiagnostics({ ...BASE, localSink: { transport: "wled", id: "192.168.1.40" }, wled: { protocol: "ddp", port: 4048 } });
+    expect(sent).toContain("Local output: WLED panel, DDP to port 4048\n");
+    expect(sent).not.toContain("192.168");
     expect(text).not.toContain("192.168");
   });
 

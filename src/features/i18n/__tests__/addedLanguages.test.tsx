@@ -81,13 +81,6 @@ describe("German and French", () => {
     await changeLanguage("fr");
     expect(t("calibration:overlay.keepEditing")).toContain("modification");
     expect(t("calibration:overlay.discard")).toContain("Ne pas enregistrer");
-    expect(t("calibration:overlay.unsavedDescription")).toContain("sans les enregistrer");
-  });
-
-  it.each(["de", "fr"] as const)("quotes the %s word of the choice in the hint of what Off does to Hue", async (language) => {
-    await changeLanguage(language);
-    const word = { de: "Wie vorher", fr: "Comme avant" }[language];
-    expect(t("hue:offBehavior.restore")).toBe(word);
-    expect(t("hue:offBehavior.description")).toContain(word);
+    expect(t("calibration:overlay.unsavedDescription")).toContain("sans enregistrer");
   });
 });

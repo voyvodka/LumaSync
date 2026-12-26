@@ -824,7 +824,9 @@ own:
   them `made.json` keeps what each model was made of: its points, its box and its mean colour.
   `mock/__tests__/modelPictures.test.ts` fails for a model without a picture, one that went, and one whose points,
   size or colour changed since; run the script again and look at the pictures. A change that leaves all three as they
-  were is not noticed. They are files of their own, not inlined, so the card's chunk does not grow with them.
+  were is not noticed. The lamps have theirs the same way (`objects/lampPictures/`), for a Hue lamp's models and the
+  house's own: each is lit in a warm white in a small dark room, with the floor, the wall or the ceiling it belongs to,
+  since a lamp is told by its light, and one that hangs by what it hangs from. They are files of their own, not inlined, so the card's chunk does not grow with them.
 - *The 15° step sits in the box of the angle* (`angleField`'s `action`): a button apart from the number it steps
   read as another thing. A desk's and a Hue lamp's angle is under "More", so their buttons stay in the row, and a group and a
   TV that hangs have no angle to sit in.
@@ -1033,7 +1035,7 @@ name here.
 
 **View has its lights in a list beside the room, not in a row under it.** The row held six of twenty lights and said
 nothing of the rest. "Lights", at the dock's left end where Edit has "Objects", opens `RoomLightsPanel`: a chunk of its
-own, read as the button is reached, 272 px wide from the face switch down to the dock, shut at every start and kept as
+own, read as the button is reached, 272 px wide from the face switch down, to the dock at most, shut at every start and kept as
 it was left for the session.
 
 - *It is no popover.* A press in the room picks a light, and must leave the list open. The room moves into the part
@@ -1047,8 +1049,9 @@ it was left for the session.
   the list and in the room; from two on every row has a tick, so the pointer alone will do. The row the pointer or the
   keys are on rings its light (`hintedId`), the strip behind the screen through the screen.
 - *Under the list* is what is done to the one picked: its switch and Blink, which the dock's card then leaves out. A
-  Hue lamp's switch is all of Hue's and says so. The place is as tall with nothing picked, so no row moves under a
-  second press. In a window under 1000 px wide or 720 high the two take turns in one place, and ‹ leads back.
+  Hue lamp's switch is all of Hue's and says so. The panel hangs from the top and gives way at its foot: the place is
+  as tall with nothing picked, and a white, which is 104 px shorter than the wheel, leaves the list as long as that
+  does. So neither a row nor "Colour | White" moves under a second press, and nothing keeps a hole for the wheel. In a window under 1000 px wide or 720 high the two take turns in one place, and ‹ leads back.
 - *Its colour* is there too, under Solid (`useLightPaint`, `model/lightColours.ts`, `contracts-and-state.md` for how it
   is kept). With nothing picked the wheel is everybody's, the one of the Lights page, and takes back what single lights
   had. With lights picked it is theirs alone, and "Brightness" is a share beside everybody's: a warm white has no darker
@@ -1057,6 +1060,22 @@ it was left for the session.
   as nothing else has come (`useSolidColorDraft`, so it stands on the Lights page as well); both have the place of the
   line under the name, so nothing moves. In a film or an effect the colours are kept and not seen: the wheel's place
   says so and leads to Solid, with the kind alone, which brings them back.
+- *A stretch of it* is chosen on a bar in the dock's card (`LightBar`, `model/lightParts.ts`), and the wheel, the
+  brightness and the way back are then for that stretch. The bar is the strip laid out straight, first LED on the wire
+  to last with its sides named from the layout, so it serves one that stands hidden or has no place in the room. A
+  strip begun in the middle of a side has that side at both ends. A lamp with several colours has its zones instead,
+  chosen whole. Without a layout there is no bar: nobody has said where the strip ends, and a stretch would not be
+  shown. The choice is the page's alone and is never sent; the next light that is picked is whole again.
+- *The same strip stands out as a band in the room* (`StripBand`, `model/stripBand.ts`), a hand outside its screen or
+  along its run, before whatever stands there. It is an SVG over the canvas, not a part of the scene: as wide at every
+  zoom, in no pass of the drawing, and in a chunk of its own. The view only says after each frame where a point of the
+  room is on screen (`onProject`). Both work by one hand (`useStretchHand`), and the band has no keys, since the bar has.
+  A drag round the screen stops at the first LED and the last, for a stretch has one start, and stays there until the
+  pointer is back on that side. At the corner where both ends lie the first movement says which is meant. A painting
+  holds so many stretches (`PAINT_LIMITS`): one too many is not made for any light, and the list says so. LEDs left
+  over past the layout are in neither the bar nor the band. Picked with its band, a
+  strip is turned to: the camera goes round to before its screen or its wall (`stripFaces`), a little to the side it
+  came from, and no closer than all of it fits. One wound round a pole has the bar alone.
 - *A strip with no place in the room* gets one by its port (`withStripForPort`), as it would when it is added, and Edit
   opens on it. The room knows a strip by its port alone, so a WLED device and a light of another brand have no such
   button.

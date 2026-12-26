@@ -10,12 +10,11 @@ function bare(list: readonly Stretch[], from: number, to: number): Stretch[] {
 
 /**
  * `painted` with a stretch of the light `key` in `look`, or in the colour of all again with `null`. What was painted
- * last wins. One that is broken or would go over a limit changes nothing. With nothing left it is `{}`, which as a
- * request takes the painting back.
+ * last wins. With nothing left it is `{}`, which as a request takes the painting back. Null for one that is broken or
+ * would go over a limit, as the middle of a stretch taken out may too: it leaves two.
  */
-export function paint(painted: Painted | null | undefined, key: string, look: PaintLook | null, from = 0, to = PAINT_LENGTH): Painted {
-  const before = normalizePainted(painted) ?? {};
-  if (!Number.isInteger(from) || !Number.isInteger(to)) return before;
+export function tryPaint(before: Painted, key: string, look: PaintLook | null, from = 0, to = PAINT_LENGTH): Painted | null {
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
   const { [key]: own = [], ...others } = before;
   const left = bare(own, from, to);
   const list = look ? [...left, { ...look, from, to }] : left;
@@ -23,7 +22,13 @@ export function paint(painted: Painted | null | undefined, key: string, look: Pa
   // What was laid is there, and every light still is.
   const isLaid = !look || paintedBetween(after[key], from, to);
   const lights = Object.keys(others).length + (list.length > 0 ? 1 : 0);
-  return isLaid && Object.keys(after).length === lights ? after : before;
+  return isLaid && Object.keys(after).length === lights ? after : null;
+}
+
+/** The same, where one that cannot be laid changes nothing. */
+export function paint(before: Painted | null | undefined, key: string, look: PaintLook | null, from = 0, to = PAINT_LENGTH): Painted {
+  const known = normalizePainted(before) ?? {};
+  return tryPaint(known, key, look, from, to) ?? known;
 }
 
 const paintedBetween = (list: readonly Stretch[] = [], from: number, to: number) => from < to && list.some((one) => one.from <= from && to <= one.to);

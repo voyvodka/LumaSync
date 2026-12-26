@@ -13,6 +13,9 @@ import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
 import styles from "./LightPaintControls.module.css";
 import type { LightPaint } from "./useLightPaint";
 
+/** How much shorter a white is than the wheel, by the heights and margins of `.wheel` and `.white`. */
+export const WHITE_LESS_PX = 104;
+
 /** The colour of what is picked, in the place under the list; in a film or an effect the way to where it is seen. */
 export function LightPaintControls({ paints }: { paints: LightPaint }) {
   const { t } = useTranslation();
@@ -58,21 +61,20 @@ function Look({ look }: { look: NonNullable<LightPaint["look"]> }) {
           { value: "white", label: t("lights:solid.white"), testId: "list-tone-white" },
         ]}
       />
-      {/* As tall for a white: the list over it stays where it is. */}
-      <div className={styles.body}>
-        {isWhite ? (
+      {isWhite ? (
+        <div className={styles.white}>
           <KelvinSlider kelvin={now.kelvin!} onChange={onKelvin} />
-        ) : (
-          <>
-            <HsvColorPicker compact hideHex hideRecent value={rgbToHex(now)} onChange={pick} ariaLabel={t("common:mode.solidColor")} />
-            <div className={styles.recent} role="group" aria-label={t("common:ui.colorPicker.recentColors")}>
-              {recent.map((hex) => (
-                <button key={hex} type="button" style={{ background: hex }} aria-label={t("common:ui.colorPicker.recentItemAriaLabel", { hex })} title={hex.toUpperCase()} onClick={() => pick(hex)} />
-              ))}
-            </div>
-          </>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className={styles.wheel}>
+          <HsvColorPicker compact hideHex hideRecent value={rgbToHex(now)} onChange={pick} ariaLabel={t("common:mode.solidColor")} />
+          <div className={styles.recent} role="group" aria-label={t("common:ui.colorPicker.recentColors")}>
+            {recent.map((hex) => (
+              <button key={hex} type="button" style={{ background: hex }} aria-label={t("common:ui.colorPicker.recentItemAriaLabel", { hex })} title={hex.toUpperCase()} onClick={() => pick(hex)} />
+            ))}
+          </div>
+        </div>
+      )}
       <RangeRow
         label={t("common:mode.brightness")}
         valueLabel={(value) => t("common:percent", { value: Math.round(value) })}

@@ -14,7 +14,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 
 const one = (over: Partial<ListedLight>): ListedLight => ({
   id: "usb-s1",
-  light: { id: "usb-s1", kind: "usb", name: "Desk", zone: null, family: null, lightCount: null, lightIds: ["l-a"], ghost: false, unread: false, unmatched: false, stripId: "s1", paintKey: null },
+  light: { id: "usb-s1", kind: "usb", name: "Desk", zone: null, family: null, lightCount: null, lightIds: ["l-a"], ghost: false, unread: false, unmatched: false, stripId: "s1", zones: 1, paintKey: null },
   paintKey: "desk",
   lightId: "desk",
   group: "strips",

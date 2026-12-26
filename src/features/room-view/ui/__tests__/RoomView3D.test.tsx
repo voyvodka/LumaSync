@@ -1286,6 +1286,34 @@ describe("RoomView3D", () => {
         await vi.advanceTimersByTimeAsync(1500);
       });
 
+    it("goes round to before a light that says which side it is seen from, and back once it is let go", async () => {
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+      sized();
+      const facesOf = vi.fn<(objectId: string) => number | null>(() => Math.PI / 2);
+      const onProject = vi.fn<NonNullable<React.ComponentProps<typeof RoomView3D>["onProject"]>>();
+      const id = hueChannelObjectId(0);
+      const view = (selectedId: string | null) => <RoomView3D config={config} label="Room" selectedId={selectedId} facesOf={facesOf} onProject={onProject} onFail={() => {}} />;
+      const { rerender } = render(view(null));
+      await settle();
+      const orbit = gl.orbits[gl.orbits.length - 1]! as unknown as { object: { position: { x: number; z: number }; lookAt: (at: object) => void; updateMatrixWorld: () => void }; target: { x: number; z: number } };
+      const round = () => Math.atan2(orbit.object.position.x - orbit.target.x, orbit.object.position.z - orbit.target.z);
+      const before = round();
+      rerender(view(id));
+      await settle();
+      expect(facesOf).toHaveBeenLastCalledWith(id);
+      expect(Math.abs(round() - Math.PI / 2)).toBeLessThan(0.46);
+      expect(Math.abs(round() - before)).toBeGreaterThan(0.1);
+      // What is looked at stands in the middle of the view. The controls turn the camera to it, and are a double here.
+      orbit.object.lookAt(orbit.target);
+      orbit.object.updateMatrixWorld();
+      const { target } = gl.orbits[gl.orbits.length - 1]!;
+      expect(onProject.mock.lastCall![0](target)).toEqual({ x: expect.closeTo(400, 3), y: expect.closeTo(300, 3) });
+      rerender(view(null));
+      await settle();
+      expect(round()).toBeCloseTo(before, 4);
+    });
+
     it("is told where a light stands with each frame drawn, and nothing while the room is still", async () => {
       const onSpot = vi.fn<NonNullable<React.ComponentProps<typeof RoomView3D>["onSpot"]>>();
       const view = (selectedId: string | null) => <RoomView3D config={config} label="Room" selectedId={selectedId} onSpot={onSpot} onFail={() => {}} />;
