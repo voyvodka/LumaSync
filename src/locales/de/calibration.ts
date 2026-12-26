@@ -70,7 +70,7 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
     spare_other: "{{count}} übrig",
     spareValue: "{{lit}} am Bildschirm · {{spare}} übrig",
     spareOffer: "Um einen {{size}}-Bildschirm passen etwa {{fits}} LEDs, {{spare}} bleiben übrig.",
-    setAside: "Rest abtrennen",
+    setAside: "Rest beiseitelassen",
     spread: "Auf die Kanten verteilen",
     spareAbout: "Die übrigen LEDs",
     spareHint: "Die übrigen LEDs bleiben dunkel. Eine kleinere Zahl an einer Kante lässt mehr übrig, eine größere nimmt vom Rest.",
