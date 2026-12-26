@@ -466,25 +466,46 @@ How long that is, `StripRun::of` (`models/strip_tape.rs`) decides for everything
   frames with a full one now and then would be faster, but many Adalight sketches read a fixed number of LEDs,
   and a short frame could garble them.
 - *Without a tape* a strip on a port is as long as its layout, and what is sent to it is what always was. A WLED
-  device counts its own LEDs, so its frames go to its end with nothing saved.
+  device counts its own LEDs, so its frames go on to its end with nothing saved, while that costs no datagram.
+
+**What a WLED device keeps is less, so its end is not sent for ever.** WLED turns the whole device black as it
+goes over to realtime (`realtimeLock`), so an older layout or its own effect leaves nothing behind there. Old light
+past the layout can only come from within one session, when a mode, a test or a shorter layout follows another
+before the two seconds are over that WLED waits for the next frame. `CorrectedWledSink` therefore sends:
+
+- to the end of the *said* strip, always: one length for a strip the user has measured.
+- on to the device's end while the datagrams of that have room, 480 LEDs in each for DDP and 490 in the one DRGB
+  has. A longer frame would be two DNRGB datagrams in place of one DRGB, and a DDP device of 8,192 LEDs behind a
+  layout of 104 would take 18 in place of one, for every frame.
+- to the device's end whatever it costs with the first three frames of a run, or after the count of lit LEDs
+  changed, and with the frame that turns the strip dark. Three, since a datagram that is lost is not sent again.
+
+The DDP datagrams with nothing but black go first, so the push flag, which shows the frame, is on one that carries
+light: a lost tail costs the tail and not the picture.
 
 **A total that is lowered leaves no old light either: each port remembers how far it was lit** (`PortReach`,
 `led_output/serial.rs`). Nobody says that a strip got a shorter layout, so there is no tape that would cover the
 rest.
 
 - Every packet given to a port's writer raises its reach to the length of the strip it is for. A run whose strip
-  is shorter pads each frame up to the reach until the writer has *written* one such frame; then the reach is
-  the new length and the frames are short again. That is one longer frame as a rule, so a total that was typed
-  as 1000 by mistake does not slow the strip down for the session.
+  is shorter pads each frame up to the reach until the writer has *written* three such frames; then the reach is
+  the new length and the frames are short again. Three, since a frame can be garbled on the wire and the link says
+  nothing of it. It is no more than that, so a total that was typed as 1000 by mistake does not slow the strip
+  down for the session.
+- *A padded frame that fails to be written takes the reach down to the strip's length at once.* A port whose
+  write takes no 4096 LEDs in time took none of the frames after that number was corrected either, since they
+  were as long, and the strip stayed dark until the app was started again. The price is old light that may stay
+  past the end where the failure had another cause.
 - *Given, not written*, raises it: an Off can come while the long frame before it is still on its way. And a
   frame that is written lowers it no further than what the one waiting behind it needs.
 - *Nothing waits for it,* and a write that fails is the failure it always was. The start queues its first frame
-  and goes on, also on a port that settles; the frame that replaces it is as long. A write that is waited for
-  anyway, a Solid colour or a black frame, ends it at once.
+  and goes on, also on a port that settles; the frame that replaces it is as long. A write that is waited for,
+  a Solid colour or a black frame, is one of the three like any other.
 - It is kept beside the port's speed and not with its writer, so a port that is closed and opened again keeps
   it. The frame path reads it with one atomic load.
-- It is not kept across a start of the app. A quit after an Off leaves nothing lit; after a crash the old light
-  can stay past a layout that was shortened meanwhile, until the strip loses power.
+- It is not kept across a start of the app. A quit after an Off leaves nothing lit. A quit while a mode runs, like
+  a crash, leaves the strip as it was and forgets the reach: where the layout is shortened before anything is
+  shown again, the old light can stay past its end until the strip loses power.
 
 **Nothing makes the layout and the panel's length agree, so the sink says so once.** The layout comes from LED
 Setup and the panel has its own configuration, and the two are authored independently — newly easy to get wrong

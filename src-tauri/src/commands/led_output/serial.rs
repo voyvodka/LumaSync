@@ -30,30 +30,78 @@ pub struct PacketLeds {
     pub sent: usize,
 }
 
+/// How many frames to the old end a strip that got shorter is sent: the link says nothing of one that was lost on it.
+const FRAMES_TO_THE_OLD_END: u8 = 3;
+
+/// The frames that went to the old end, and the strip they were for.
+#[derive(Debug, Default)]
+struct Covered {
+    strip: usize,
+    frames: u8,
+}
+
+#[derive(Debug, Default)]
+struct Reach {
+    leds: AtomicUsize,
+    covered: Mutex<Covered>,
+}
+
 /// How far along a port's strip light may still be left, in LEDs. It outlives the port's writer: a strip
-/// keeps what it was sent. A strip that got shorter is sent black up to here until one such packet is
-/// written. docs/architecture/device-output.md, "Every frame has the length of the strip".
+/// keeps what it was sent. A strip that got shorter is sent black up to here until `FRAMES_TO_THE_OLD_END`
+/// such packets are written. docs/architecture/device-output.md, "Every frame has the length of the strip".
 #[derive(Clone, Debug, Default)]
-pub struct PortReach(Arc<AtomicUsize>);
+pub struct PortReach(Arc<Reach>);
 
 impl PortReach {
     /// What a packet for a strip of `strip` LEDs has to cover now. One atomic read, for every frame.
     pub fn packet_for(&self, strip: usize) -> PacketLeds {
         PacketLeds {
             strip,
-            sent: strip.max(self.0.load(Ordering::Acquire)),
+            sent: strip.max(self.0.leds.load(Ordering::Acquire)),
         }
+    }
+
+    fn covered(&self) -> std::sync::MutexGuard<'_, Covered> {
+        let covered = self.0.covered.lock();
+        covered.unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// A writer has it, and may write any part of it from here on. Under the writer's lock, as `written` is.
     pub(super) fn given(&self, leds: PacketLeds) {
-        self.0.fetch_max(leds.strip, Ordering::AcqRel);
+        let mut covered = self.covered();
+        if leds.strip >= self.0.leds.load(Ordering::Acquire) {
+            self.0.leds.store(leds.strip, Ordering::Release);
+            *covered = Covered::default();
+        }
     }
 
     /// It is out, with one for `waiting` LEDs behind it.
     pub(super) fn written(&self, leds: PacketLeds, waiting: usize) {
-        if leds.sent >= self.0.load(Ordering::Acquire) {
-            self.0.store(leds.strip.max(waiting), Ordering::Release);
+        let mut covered = self.covered();
+        let reach = self.0.leds.load(Ordering::Acquire);
+        if leds.strip >= reach || leds.sent < reach {
+            return;
+        }
+        if leds.strip < covered.strip {
+            covered.frames = 0;
+        }
+        covered.strip = leds.strip;
+        covered.frames += 1;
+        if covered.frames >= FRAMES_TO_THE_OLD_END {
+            self.0
+                .leds
+                .store(leds.strip.max(waiting), Ordering::Release);
+            *covered = Covered::default();
+        }
+    }
+
+    /// The port did not take it. One that went on past its strip may have failed for that alone, and every one
+    /// after it would again: a strip that is lit counts for more than light that may be left behind its end.
+    pub(super) fn failed(&self, leds: PacketLeds) {
+        if leds.sent > leds.strip {
+            let mut covered = self.covered();
+            self.0.leds.store(leds.strip, Ordering::Release);
+            *covered = Covered::default();
         }
     }
 }
@@ -558,6 +606,7 @@ fn run_writer(mut port: Box<dyn Write + Send>, hold: PortHold, shared: &WriterSh
         // report a failed write as done.
         if let Err(error) = result {
             slot.failure = Some(error);
+            shared.reach.failed(leds);
             drop(slot);
             break;
         }

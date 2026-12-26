@@ -163,7 +163,7 @@ fn wled_page() -> String {
                 Ok(())
             };
             if is_ddp {
-                for_each_ddp_packet(colours, &sequence, &mut packet, &mut keep)
+                for_each_ddp_packet(colours, colours.len(), &sequence, &mut packet, &mut keep)
             } else {
                 for_each_realtime_packet(colours, &mut packet, &mut keep)
             }

@@ -65,7 +65,7 @@ Total `6 + N × bpp` bytes (`LED_FRAME_HEADER_BYTES`, `led_output/wire.rs`).
   scale pixel values by it — applying it is the device's job.
 - **led_count** is the length of the strip, not of its layout: LEDs that get no light are in the frame, black
   ([`device-output.md`](device-output.md), "Every frame has the length of the strip"). After a strip was given a shorter
-  layout, a frame or two still go to its old end. It saturates at 65 535 (`led_output/encode.rs`). A device may read and checksum a longer
+  layout, a few frames still go to its old end. It saturates at 65 535 (`led_output/encode.rs`). A device may read and checksum a longer
   frame than it drives and show its first N LEDs. It should reject counts above a sanity bound, so
   that a false lock on `AA 55` inside pixel data cannot swallow the frames that follow while it
   waits for tens of kilobytes that never come.
