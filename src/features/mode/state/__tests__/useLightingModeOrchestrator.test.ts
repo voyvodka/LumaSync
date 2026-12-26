@@ -130,9 +130,11 @@ function mount() {
   return { view, onRequireCalibration, reportHueSolidColorStatus };
 }
 
-async function settle(view: ReturnType<typeof mount>["view"]) {
-  await waitFor(() => expect(pushSnapshot).not.toBeNull());
-  await waitFor(() => expect(view.result.current).toBeDefined());
+/** Until the first snapshot is taken in: the notices are read against it. */
+async function settle() {
+  await act(async () => {
+    await getLightingRuntimeMock.mock.results[0]?.value;
+  });
 }
 
 function publish(next: LightingRuntimeSnapshot) {
@@ -164,7 +166,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("shows its level on what runs, and the user's brightness on every other mode", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       publish(running({ kind: "ambilight", ambilight: { brightness: 0.35 } }));
       publish(running({ ...night, level: 0.12 }, { brightness: 0.35 }));
 
@@ -179,7 +181,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("says it is one, as a choice and as a retune", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       await act(() => view.result.current.handleLightingModeChange(night, { level: 0.12 }));
       expect(applyOutputsMock).toHaveBeenLastCalledWith(expect.objectContaining({ scene: { level: 0.12 } }));
 
@@ -195,7 +197,7 @@ describe("useLightingModeOrchestrator", () => {
   describe("the mirror", () => {
     it("shows what the snapshot says runs, and keeps the newest revision", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       publish(running({ kind: "solid", solid: { r: 1, g: 2, b: 3, brightness: 1 } }, { revision: 50 }));
       publish(snapshot({ revision: 49 }));
@@ -206,7 +208,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("keeps the last colour through Off, so the controls still show it", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       publish(running({ kind: "solid", solid: { r: 9, g: 8, b: 7, brightness: 0.5 } }));
       // Off carries no payload; Rust still says the shared brightness.
@@ -219,7 +221,7 @@ describe("useLightingModeOrchestrator", () => {
     it("keeps the last effect through another mode, so choosing Effect again brings it back", async () => {
       const breathe = { id: "breathe", speed: 0.2, brightness: 0.6 } as const;
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       publish(running({ kind: "effect", effect: breathe }));
       publish(running({ kind: "ambilight", ambilight: { brightness: 1 } }));
@@ -233,7 +235,7 @@ describe("useLightingModeOrchestrator", () => {
     it("forgets an app's colour with the app", async () => {
       const mine = { r: 9, g: 8, b: 7, brightness: 0.5 };
       const { view } = mount();
-      await settle(view);
+      await settle();
       publish(running({ kind: "solid", solid: mine }));
       publish(running({ kind: "ambilight", ambilight: { brightness: 0.5 } }));
 
@@ -250,9 +252,9 @@ describe("useLightingModeOrchestrator", () => {
   // Rust knows how the strip went and what the mode did; this window only says it.
   describe("the strip held out of the lights", () => {
     it("raises an unplug that happens while it is open, for five seconds", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers();
       const { view } = mount();
-      await settle(view);
+      await settle();
       expect(view.result.current.usbHeldOutNotice).toBeNull();
 
       publish(snapshot({ usbHeldOutReason: "unpluggedLightsOff" }));
@@ -266,7 +268,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("takes it down when the strip is back, and raises the next one", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       publish(snapshot({ usbHeldOutReason: "unplugged" }));
       publish(snapshot());
@@ -278,10 +280,10 @@ describe("useLightingModeOrchestrator", () => {
 
     // Rust can have met the port before the window was there to hear it.
     it("says a port refused at launch from the first snapshot, for six seconds", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers();
       getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "portRefused" }));
       const { view } = mount();
-      await settle(view);
+      await settle();
       expect(view.result.current.usbHeldOutNotice).toBe("portRefused");
 
       act(() => {
@@ -295,10 +297,10 @@ describe("useLightingModeOrchestrator", () => {
     });
 
     it("tells of a strip that came back dark from the first snapshot, until it is lit or eight seconds pass", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers();
       getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "deselected" }));
       const { view } = mount();
-      await settle(view);
+      await settle();
       expect(view.result.current.stripOffNotice).toBe(true);
       expect(view.result.current.usbHeldOutNotice).toBeNull();
 
@@ -314,7 +316,7 @@ describe("useLightingModeOrchestrator", () => {
     it("says nothing of an unplug from before this window was open", async () => {
       getLightingRuntimeMock.mockResolvedValue(snapshot({ usbHeldOutReason: "unplugged" }));
       const { view } = mount();
-      await settle(view);
+      await settle();
       publish(snapshot({ usbHeldOutReason: "unplugged" }));
 
       expect(view.result.current.usbHeldOutNotice).toBeNull();
@@ -324,14 +326,14 @@ describe("useLightingModeOrchestrator", () => {
   describe("choices", () => {
     it("asks for a start of an older press only where somebody is there", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       await act(() => view.result.current.startUnlessAway("solid"));
       expect(applyOutputsMock).toHaveBeenCalledExactlyOnceWith({ mode: { kind: "solid" }, origin: "user" }, undefined, true);
     });
 
     it("sends a kind change as one apply_outputs with the kind and the given payload", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "solid" }));
 
@@ -341,7 +343,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("sends Off as a choice, whatever runs", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "off" }));
 
@@ -350,7 +352,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("drops a choice an Off overtook before it was sent", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       let answerPermission: (() => void) | undefined;
       getScreenCapturePermissionMock.mockImplementationOnce(
         () =>
@@ -372,7 +374,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("switches lights by their ids, and hands the answer on", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       let answer: unknown;
       await act(async () => {
@@ -385,7 +387,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("says that no light is on when a mode had none to run on, until one runs", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       applyOutputsMock.mockResolvedValueOnce(reply("OUTPUTS_NO_LIGHTS"));
       await act(() => view.result.current.handleLightingModeChange({ kind: "solid" }));
       expect(view.result.current.noLightOnNotice).toBe(true);
@@ -395,7 +397,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("sends the launch restore as a boot request with nothing else in it", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() =>
         view.result.current.restoreAtBoot({
@@ -426,7 +428,7 @@ describe("useLightingModeOrchestrator", () => {
         () => new Promise((resolve) => (answer = () => resolve({ status: { code: "RETUNE_APPLIED", message: "", details: null } }))),
       );
       const { view } = mount();
-      await settle(view);
+      await settle();
       publish(running({ kind: "ambilight", ambilight: { brightness: 1 } }));
 
       for (let step = 1; step <= 20; step += 1) {
@@ -447,7 +449,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("send nothing for a re-render that rebuilds the same payload", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       publish(running({ kind: "solid", solid: { r: 1, g: 2, b: 3, brightness: 1 } }));
       const same = { kind: "solid" as const, solid: { r: 1, g: 2, b: 3, brightness: 0.5 } };
 
@@ -461,7 +463,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("send nothing when the snapshot only echoes this window's own retune", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       publish(running({ kind: "solid", solid: { r: 1, g: 2, b: 3, brightness: 1 } }));
       const red = { kind: "solid" as const, solid: { r: 255, g: 0, b: 0, brightness: 0.5 } };
 
@@ -475,7 +477,7 @@ describe("useLightingModeOrchestrator", () => {
     // The popup has its own coalescer: its retune reaches this window only as a snapshot.
     it("send a value again once another window changed what runs", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       const red = { kind: "solid" as const, solid: { r: 255, g: 0, b: 0, brightness: 0.5 } };
       publish(running({ kind: "solid", solid: { r: 1, g: 2, b: 3, brightness: 0.5 } }));
 
@@ -494,7 +496,7 @@ describe("useLightingModeOrchestrator", () => {
       { workerStopped: true },
     ])("leave a pressed-again mode to Rust while the lights are stalled (%o)", async (stalled) => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       publish(running({ kind: "ambilight", ambilight: { brightness: 1 } }));
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
@@ -511,7 +513,7 @@ describe("useLightingModeOrchestrator", () => {
       let answer!: (value: ApplyOutputsResult) => void;
       applyOutputsMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       const choice = view.result.current.handleLightingModeChange({ kind: "solid" });
       await act(async () => {
@@ -544,7 +546,7 @@ describe("useLightingModeOrchestrator", () => {
     ] as const)("sends a press on %s as a choice, which ends the picture", async (_what, mode, scene, session) => {
       getLightingRuntimeMock.mockResolvedValue(running({ kind: "ambilight", ambilight: { ...ambilight, brightness: 1 } }));
       const { view } = mount();
-      await settle(view);
+      await settle();
       act(() => adoptPreviewSession(session));
 
       await act(() => view.result.current.handleLightingModeChange(mode, scene));
@@ -556,7 +558,7 @@ describe("useLightingModeOrchestrator", () => {
     it("leaves a press on the running mode alone again once the picture is over", async () => {
       getLightingRuntimeMock.mockResolvedValue(running({ kind: "ambilight", ambilight }));
       const { view } = mount();
-      await settle(view);
+      await settle();
       act(() => adoptPreviewSession(PLAYING));
       act(() => adoptPreviewSession({ state: "closed" }));
 
@@ -570,7 +572,7 @@ describe("useLightingModeOrchestrator", () => {
     it("routes a calibration refusal to the editor", async () => {
       applyOutputsMock.mockResolvedValue(reply("OUTPUTS_CALIBRATION_REQUIRED"));
       const { view, onRequireCalibration } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
 
@@ -588,7 +590,7 @@ describe("useLightingModeOrchestrator", () => {
         }),
       );
       const { view, onRequireCalibration } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
 
@@ -603,7 +605,7 @@ describe("useLightingModeOrchestrator", () => {
         }),
       );
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
 
@@ -615,7 +617,7 @@ describe("useLightingModeOrchestrator", () => {
       getScreenCapturePermissionMock.mockResolvedValue({ code: "SCREEN_CAPTURE_PERMISSION_DENIED" });
       applyOutputsMock.mockResolvedValue(reply("OUTPUTS_APPLIED", running({ kind: "ambilight" })));
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
 
@@ -633,7 +635,7 @@ describe("useLightingModeOrchestrator", () => {
         }),
       );
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.restoreAtBoot({}));
 
@@ -649,7 +651,7 @@ describe("useLightingModeOrchestrator", () => {
         }),
       );
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "solid" }));
 
@@ -670,7 +672,7 @@ describe("useLightingModeOrchestrator", () => {
         }),
       );
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "solid" }));
       expect(view.result.current.wledLengthMismatchNotice).toEqual({ panelLeds: 120, frameLeds: 60 });
@@ -698,7 +700,7 @@ describe("useLightingModeOrchestrator", () => {
         }),
       );
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "solid" }));
 
@@ -711,7 +713,7 @@ describe("useLightingModeOrchestrator", () => {
         reply("OUTPUTS_REFUSED", snapshot(), { hueNotStarted: "inUse", hueStartCode: "CONFIG_NOT_READY_GATE_BLOCKED" }),
       );
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
       expect(view.result.current.hueNotStartedNotice).toBe("inUse");
@@ -722,10 +724,10 @@ describe("useLightingModeOrchestrator", () => {
     });
 
     it("keeps a stop that did not confirm on screen for a while", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers();
       applyOutputsMock.mockResolvedValue(reply("OUTPUTS_APPLIED_PARTIAL", snapshot(), { stopFailed: ["hue"] }));
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "off" }));
       expect(view.result.current.stopFailedNotice).toEqual(["hue"]);
@@ -738,7 +740,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("follows the held-out reason: raised when it appears, gone when Hue joins", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       publish(running({ kind: "ambilight" }, { hueHeldOutReason: "unreachable" }));
       expect(view.result.current.hueLeftOutNotice).toBe("unreachable");
@@ -750,9 +752,9 @@ describe("useLightingModeOrchestrator", () => {
     });
 
     it("keeps the busy notice up while the wait runs, and dismisses a gave-up one", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers();
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       publish(running({ kind: "ambilight" }, { hueHeldOutReason: "busy" }));
       await act(async () => {
@@ -779,7 +781,7 @@ describe("useLightingModeOrchestrator", () => {
         }),
       );
       const { view, reportHueSolidColorStatus } = mount();
-      await settle(view);
+      await settle();
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "solid" }));
 
@@ -813,8 +815,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("raises the notice this window raises for its own choice", async () => {
       const { view } = mount();
-      await settle(view);
-      await waitFor(() => expect(getLightingRuntimeMock).toHaveBeenCalled());
+      await settle();
 
       publish(snapshot({ lastOutcome: outcomeOf(7, "tray", "OUTPUTS_START_FAILED", permissionDenied) }));
 
@@ -825,9 +826,9 @@ describe("useLightingModeOrchestrator", () => {
     });
 
     it("raises each answer once, however often the snapshot repeats it", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers();
       const { view } = mount();
-      await settle(view);
+      await settle();
       const answer = outcomeOf(3, "popup", "OUTPUTS_REFUSED", { hueNotStarted: "inUse" });
 
       publish(snapshot({ lastOutcome: answer }));
@@ -845,7 +846,7 @@ describe("useLightingModeOrchestrator", () => {
 
     it("leaves this window's own choices to their replies", async () => {
       const { view } = mount();
-      await settle(view);
+      await settle();
 
       publish(snapshot({ lastOutcome: outcomeOf(4, "user", "OUTPUTS_REFUSED", { hueNotStarted: "auth" }) }));
 
@@ -857,8 +858,8 @@ describe("useLightingModeOrchestrator", () => {
         snapshot({ lastOutcome: outcomeOf(2, "tray", "OUTPUTS_START_FAILED", permissionDenied) }),
       );
       const { view } = mount();
-      await settle(view);
-      await waitFor(() => expect(view.result.current.lastOutcome?.requestId).toBe(2));
+      await settle();
+      expect(view.result.current.lastOutcome?.requestId).toBe(2);
 
       expect(view.result.current.startFailedNotice).toBeNull();
     });
@@ -869,7 +870,7 @@ describe("useLightingModeOrchestrator", () => {
       [AMBILIGHT_CAPTURE_REASON.MONITOR_NOT_FOUND, CAPTURE_FAILURE_BUCKET.DISPLAY],
     ])("says why the mode the app came up with ended without a picture (%s)", async (details, bucket) => {
       const { view, onRequireCalibration } = mount();
-      await settle(view);
+      await settle();
 
       publish(
         snapshot({
@@ -884,10 +885,10 @@ describe("useLightingModeOrchestrator", () => {
     });
 
     it("keeps that answer for a window nobody sees yet, until a start goes through", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.useFakeTimers();
       windowVisible = false;
       const { view } = mount();
-      await settle(view);
+      await settle();
       const noDisplay: Partial<ApplyOutputsOutcome> = {
         applyStatus: {
           code: "AMBILIGHT_MODE_START_FAILED",
@@ -913,7 +914,7 @@ describe("useLightingModeOrchestrator", () => {
       ["OUTPUTS_REFUSED", { hueNotStarted: "auth" }, "hueNotStartedNotice"],
     ])("keeps what it was told of a press before the launch restore (%s)", async (code, outcome, notice) => {
       const { view } = mount();
-      await settle(view);
+      await settle();
       let answer: (result: ApplyOutputsResult) => void = () => {};
       applyOutputsMock.mockReturnValue(
         new Promise((resolve) => {
@@ -934,8 +935,8 @@ describe("useLightingModeOrchestrator", () => {
     });
 
     it("never moves this window to LED Setup for a tray choice that needs a layout", async () => {
-      const { view, onRequireCalibration } = mount();
-      await settle(view);
+      const { onRequireCalibration } = mount();
+      await settle();
 
       publish(snapshot({ lastOutcome: outcomeOf(5, "tray", "OUTPUTS_CALIBRATION_REQUIRED") }));
 

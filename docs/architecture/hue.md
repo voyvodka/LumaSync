@@ -964,7 +964,9 @@ calls them, and the main window alone is granted them ("The page that edits an a
   switch does, and leaves the switch as it is: a strip goes on and a mode on Hue alone
   ends, for this session. Hue is only missing from it then, as after a start that left it out, so an area that is made
   again needs one press or one more try, which the window makes itself (`useFinishedHueOn`), also while the lights are off. If the stream does not confirm its
-  end, or the bridge still reports a stream right after it, the area stays (`HUE_AREA_STILL_LIT`). A delete
+  end, or the bridge still reports a stream right after it, the area stays (`HUE_AREA_STILL_LIT`). So it does when
+  the user switches Hue on again meanwhile: the delete asks what the mode should run on (`mode_is_on_hue`), not only
+  whether a stream is up, since that press may still wait for its turn when the delete looks. A delete
   pressed again while the bridge still does reads as another app's: nothing of ours is left to tell them apart
   by. The choice of the area is dropped before the delete, so that no start finds it on its way out, and comes
   back if the bridge keeps it. No other area is chosen in its place.

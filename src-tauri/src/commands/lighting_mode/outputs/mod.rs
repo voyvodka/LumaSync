@@ -74,7 +74,7 @@ mod wled_off;
 
 // Every item keeps its `outputs::` path: the callers and the tests name them there.
 pub(crate) use app_light::*;
-pub(crate) use area_change::change_area_with_hue_let_go;
+pub(crate) use area_change::{change_area_with_hue_let_go, mode_is_on_hue};
 pub use away_tray::*;
 use away_tray::{goes_on_in, picture_takes_lights, save_smoothing};
 pub use boot::*;

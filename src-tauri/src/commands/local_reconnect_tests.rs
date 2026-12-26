@@ -856,6 +856,8 @@ fn a_strip_that_is_off_is_not_opened_when_it_is_plugged_in() {
     let mut watch = SerialWatch::default();
     tick(&rig, &mut watch);
     wait_until("both strips are back", || connected(&rig).len() == 2);
+    // A port is recorded before the launch's last look at whether its strip is on.
+    rig.wait_for_rest();
     let code = || registry(&rig)["outputs"][1]["status"]["code"].clone();
 
     rig.seed(json!({ "ledStrips": [strip("strip-1", FIRST), off(strip("strip-2", SECOND))] }));
@@ -867,6 +869,36 @@ fn a_strip_that_is_off_is_not_opened_when_it_is_plugged_in() {
     tick(&rig, &mut watch);
     rig.wait_for_rest();
 
+    assert_eq!(connected(&rig), [FIRST]);
+    assert_eq!(ports.opened().len(), 2, "opened again");
+    assert_eq!(code(), json!("DISCONNECTED"));
+}
+
+/// The launch looks once more whether a strip is on when all of them have answered.
+#[test]
+fn a_strip_switched_off_while_the_launch_waits_for_the_others_is_let_go_of() {
+    let ports = Ports::with(&[FIRST, SECOND]);
+    let saved = json!({ "ledStrips": [strip("strip-1", FIRST), strip("strip-2", SECOND)] });
+    let rig = launching_with(&ports, saved, LocalReconnect::gathering_all());
+    ports.hold_port(FIRST);
+    let mut watch = SerialWatch::default();
+    tick(&rig, &mut watch);
+    wait_until("the second is there", || connected(&rig) == [SECOND]);
+
+    rig.seed(json!({ "ledStrips": [strip("strip-1", FIRST), off(strip("strip-2", SECOND))] }));
+    ports.let_port_open(FIRST);
+    rig.wait_for_rest();
+    assert_eq!(connected(&rig), [FIRST]);
+
+    // Off stays off with the cable out, and once it is back.
+    let code = || registry(&rig)["outputs"][1]["status"]["code"].clone();
+    ports.unplug(SECOND);
+    tick(&rig, &mut watch);
+    tick(&rig, &mut watch);
+    assert_eq!(code(), json!("DISCONNECTED"));
+    ports.plug(SECOND);
+    tick(&rig, &mut watch);
+    rig.wait_for_rest();
     assert_eq!(connected(&rig), [FIRST]);
     assert_eq!(ports.opened().len(), 2, "opened again");
     assert_eq!(code(), json!("DISCONNECTED"));

@@ -116,6 +116,8 @@ async function open(first: Props = {}) {
     return <RoomView3D config={room} label="Room" onFail={() => {}} onFrame={(f) => frames.push(f)} onMovePiece={() => true} {...props} />;
   };
   const view = render(<Owner />);
+  // A room with a desk, a picture or curtains is drawn once the chunk with their models is read.
+  await act(() => vi.dynamicImportSettled());
   await wait(200);
   return { ...view, set: async (next: Props, ms?: number) => (act(() => set(next)), wait(ms)) };
 }
@@ -645,8 +647,6 @@ describe("RoomView3D from straight above — the hand", () => {
         return [new Set(ids), Math.round(dx * 100) / 100];
       };
       const view = await open({ above: true, config, onMovePiece, onMoveGroup, canCarry: () => true });
-      // The models a desk's things are drawn by are read first.
-      await vi.waitFor(() => expect(last()).not.toBeNull());
       expect(await drag()).toEqual([new Set(["furniture-d", "furniture-sp", "tv"]), 1.6]);
       expect(new Set(onMovePiece.mock.calls[0]![4])).toEqual(new Set(["furniture-sp", "tv"]));
       await view.set({ group: new Map([["furniture-d", true], ["furniture-chair", true]]), selectedId: "furniture-chair", config: { ...config, furniture: [...config.furniture] } });
@@ -737,7 +737,6 @@ describe("RoomView3D from straight above — the hand", () => {
     const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 2, y: 1.6, width: 1.4, height: 0.7 };
     const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 2.1, y: 1.7, width: 0.17, height: 0.2 };
     await open({ above: true, dropRef, selectedId: "furniture-d", config: { ...room, furniture: [desk, speaker] } });
-    await vi.waitFor(() => expect(last()).not.toBeNull());
     const to = { x: -0.1, z: 0.05, turn: Math.PI / 2, scaleX: 1, scaleZ: 1 };
     act(() => dropRef.current!.holdPiece("furniture-d", { ...to, rides: true }));
     await wait(50);
@@ -758,7 +757,6 @@ describe("RoomView3D from straight above — the hand", () => {
     const strip = { stripId: "e", startX: 1.55, startY: 2.19, endX: 3.45, endY: 2.19, ledCount: 114, ledsPerMeter: 60, mountHeightMeters: 0.7 };
     const config = { ...room, furniture: [desk], usbStrips: [strip], tvAnchor: { x: 1.55, y: 1.6, width: 0.7, height: 0.06, screenKind: "monitor" as const } };
     await open({ above: true, dropRef, selectedId: "furniture-d", config });
-    await vi.waitFor(() => expect(last()).not.toBeNull());
     const [x, z] = [2.5 - config.dimensions.widthMeters / 2, 1.85 - config.dimensions.depthMeters / 2];
     act(() => dropRef.current!.holdPiece("furniture-d", { x, z, turn: Math.PI / 2, scaleX: 1, scaleZ: 1, rides: true }));
     await wait(50);
@@ -771,7 +769,6 @@ describe("RoomView3D from straight above — the hand", () => {
     const strip = { stripId: "b", startX: 2.2, startY: 1.83, endX: 2.8, endY: 1.83, ledCount: 30 };
     const config = { ...room, furniture: [], usbStrips: [strip], tvAnchor: { x: 2.2, y: 1.8, width: 0.6, height: 0.06, screenKind: "monitor" as const } };
     await open({ above: true, dropRef, selectedId: "tv", config });
-    await vi.waitFor(() => expect(last()).not.toBeNull());
     const [x, z] = [2.5 - config.dimensions.widthMeters / 2, 1.83 - config.dimensions.depthMeters / 2];
     act(() => dropRef.current!.holdPiece("tv", { x, z, turn: Math.PI / 4, scaleX: 1, scaleZ: 1, rides: true }));
     await wait(50);
@@ -783,7 +780,6 @@ describe("RoomView3D from straight above — the hand", () => {
     const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.5, y: 1.5, width: 2, height: 0.7, rotation: 90 };
     const config = { ...room, furniture: [desk], usbStrips: [], tvAnchor: { x: 2.2, y: 1.8, width: 0.6, height: 0.06, screenKind: "monitor" as const } };
     await open({ above: true, dropRef, selectedId: "furniture-d", config });
-    await vi.waitFor(() => expect(last()).not.toBeNull());
     const [x, z] = [2.5 - config.dimensions.widthMeters / 2, 1.85 - config.dimensions.depthMeters / 2];
     act(() => dropRef.current!.holdPiece("furniture-d", { x, z, turn: -Math.PI / 2, scaleX: 1, scaleZ: 1, rides: true }));
     await wait(50);
