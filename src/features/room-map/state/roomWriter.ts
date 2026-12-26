@@ -774,7 +774,8 @@ export function createRoomMap(): RoomMap {
     pending = { roomId: map.roomId, config: map.config };
     if (!map.saveDeferred) return flush();
     clearTimeout(timer);
-    timer = setTimeout(flush, GESTURE_COALESCE_MS);
+    // A hand that rests on its way through a drag has not let go: one drag is one save.
+    timer = setTimeout(() => onceLetGo(flush), GESTURE_COALESCE_MS);
   };
   const self: OnScreen = {
     roomId: () => view.map.roomId,

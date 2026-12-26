@@ -1750,7 +1750,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     const markGroup = () => {
       const others = [...(group?.keys() ?? [])].filter((id) => id !== selected);
       const changed = room?.selectGroup(others) ?? false;
-      for (const id of others) room?.shiftMark(slid.of(id)?.dx ?? 0, slid.of(id)?.dz ?? 0, id);
+      for (const id of others) room?.shiftMark(slid.of(id)?.dx ?? 0, slid.of(id)?.dz ?? 0, id, slid.of(id));
       return changed;
     };
     let settle: ReturnType<typeof setTimeout> | null = null;
@@ -1820,11 +1820,17 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (settle !== null) clearTimeout(settle);
       settle = null;
     };
+    // A drag across a field rests on the way, and a room built then held up its next step.
+    let handIsDown = false;
+    for (const [type, down] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]] as const) {
+      window.addEventListener(type, () => (handIsDown = down), { capture: true, signal: listening.signal });
+    }
     const settleLater = (ms = SETTLE_MS) => {
       unsettle();
       settle = setTimeout(() => {
         settle = null;
-        buildShown(true);
+        if (handIsDown) settleLater();
+        else buildShown(true);
       }, ms);
     };
     closeHooks.push(unsettle);
@@ -2406,7 +2412,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         const previous = selected;
         selected = objectId;
         const mine = slid.of(objectId);
-        room?.shiftMark(mine?.dx ?? 0, mine?.dz ?? 0);
+        room?.shiftMark(mine?.dx ?? 0, mine?.dz ?? 0, undefined, mine);
         // In the hand it is marked by its frame, and where it stood there is nothing to mark.
         const inHand = carry?.lifted || handled?.id === objectId;
         if (room?.select(inHand ? null : marked()) || slid.any()) request();

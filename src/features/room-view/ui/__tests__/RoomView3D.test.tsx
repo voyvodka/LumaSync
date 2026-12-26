@@ -340,7 +340,9 @@ describe("RoomView3D", () => {
 
   describe("an inspector edit", () => {
     const sofa = { id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 };
-    const room = (x: number, width = 2): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, furniture: [{ ...sofa, x, width }] });
+    const room = (x: number): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, furniture: [{ ...sofa, x }] });
+    /** With another piece in its place, which nothing on show can be stepped into. */
+    const other = (x: number): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, furniture: [{ ...sofa, type: "bed", x }] });
     const families = new Map();
     const rest = () =>
       act(async () => {
@@ -365,8 +367,31 @@ describe("RoomView3D", () => {
       expect(builds.count).toBe(1);
       expect((builds.last as ReturnType<typeof room>).furniture[0]!.x).toBeCloseTo(1.4);
       await rest();
-      rerender(view(room(1.4, 2.4)));
+      rerender(view(other(1.4)));
       expect(builds.count).toBe(2);
+      unmount();
+    });
+
+    // Every degree built the room again, five times a second at the best: the piece jumped after the field.
+    it("turns and stretches a piece in place as it slides one, its mark with it, for as long as the hand is down", async () => {
+      const { rerender, unmount, view } = await open();
+      const as = (patch: object): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, furniture: [{ ...sofa, ...patch }] });
+      const mark = () => builds.scene!.getObjectByName("selection")!;
+      rerender(view(room(1), { selectedId: furnitureObjectId("sofa") }));
+      window.dispatchEvent(new Event("pointerdown"));
+      for (let rotation = 1; rotation <= 30; rotation++) rerender(view(as({ rotation }), { selectedId: furnitureObjectId("sofa") }));
+      expect(mark().rotation.y).toBeCloseTo(-Math.PI / 6);
+      // Resting on the way is not letting go.
+      await rest();
+      await rest();
+      expect(builds.count).toBe(0);
+      for (const width of [2.2, 2.6, 3]) rerender(view(as({ width }), { selectedId: furnitureObjectId("sofa") }));
+      expect(mark().rotation.y).toBeCloseTo(0);
+      expect(builds.count).toBe(0);
+      window.dispatchEvent(new Event("pointerup"));
+      await rest();
+      expect(builds.count).toBe(1);
+      expect((builds.last as RoomMapConfig).furniture[0]).toMatchObject({ width: 3 });
       unmount();
     });
 
@@ -439,7 +464,7 @@ describe("RoomView3D", () => {
       const renderer = gl.renderers[0]! as (typeof gl.renderers)[number] & { made: boolean };
       renderer.made = false;
       renderer.render.mockClear();
-      rerender(view(room(1, 2.4)));
+      rerender(view(other(1)));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(40);
       });
@@ -461,7 +486,7 @@ describe("RoomView3D", () => {
         const material = (node as Mesh).material;
         if (material && !Array.isArray(material)) material.addEventListener("dispose", disposed);
       });
-      rerender(view(room(1.4, 2.4)));
+      rerender(view(other(1.4)));
       expect(builds.count).toBe(1);
       expect(disposed).not.toHaveBeenCalled();
 
@@ -636,14 +661,14 @@ describe("RoomView3D", () => {
 
     it("waits for the rest with any edit under 200 ms after a build, and builds new fixtures at once", async () => {
       const { rerender, unmount, view } = await open();
-      rerender(view(room(1, 2.2)));
+      rerender(view(other(1)));
       expect(builds.count).toBe(1);
-      rerender(view(room(1, 2.4)));
+      rerender(view(room(1)));
       expect(builds.count).toBe(1);
       await rest();
       expect(builds.count).toBe(2);
-      rerender(view(room(1.2, 2.4)));
-      rerender(view(room(1.2, 2.4), { lampFamilies: new Map([[0, "bulb" as const]]) }));
+      rerender(view(room(1.2)));
+      rerender(view(room(1.2), { lampFamilies: new Map([[0, "bulb" as const]]) }));
       expect(builds.count).toBe(3);
       unmount();
     });

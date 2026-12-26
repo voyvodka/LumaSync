@@ -712,11 +712,11 @@ describe("RoomView3D from straight above — the hand", () => {
     expect(red()).toBeGreaterThan(0.5);
   });
 
-  it("says which map it is drawn from while a run of turns waits to be built", async () => {
-    const turned = (rotation: number) => ({ ...room, furniture: [{ ...SOFA, rotation }] });
+  it("says which map it is drawn from while a run of other pieces waits to be built", async () => {
+    const holding = (type: "bed" | "storage") => ({ ...room, furniture: [{ ...SOFA, type }] });
     const view = await open({ above: true });
     await wait();
-    const [one, two] = [turned(15), turned(30)];
+    const [one, two] = [holding("bed"), holding("storage")];
     await view.set({ config: one }, 50);
     expect(last()!.drawn).toBe(one);
     // Within the gap between two builds: a frame drawn meanwhile is still of the last.

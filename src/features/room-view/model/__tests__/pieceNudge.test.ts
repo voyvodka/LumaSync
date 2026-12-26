@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { furnitureEdited } from "@/features/room-map/model/deskEdit";
+import { screenEdited } from "@/features/room-map/model/carryLanding";
+
+import { classifyFurniture, modelTop } from "../furnitureModel";
 import { hungAnew, pieceNudge, pieceNudges } from "../pieceNudge";
 
 const sofa = { id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 };
@@ -37,8 +41,21 @@ describe("pieceNudge", () => {
     expect(pieceNudge(at(0.01), at(0.15))).toMatchObject({ dx: expect.closeTo(0.1, 9) });
   });
 
-  it("is nothing for a resize, a turn, a strip's one end, two pieces, or any other key", () => {
-    expect(pieceNudge(built, { ...built, furniture: [{ ...sofa, width: 2.2 }, chair] })).toBeNull();
+  it("stretches a piece as its sizes step, from its middle", () => {
+    const at = (patch: object) => pieceNudge(built, { ...built, furniture: [{ ...sofa, ...patch }, chair] });
+    expect(at({ width: 3, height: 1.8 })).toEqual({
+      objectId: "furniture-sofa",
+      dx: 0.5,
+      dy: expect.closeTo(0.45),
+      reshape: { scaleX: 1.5, scaleY: 1, scaleZ: 2, aboutY: 0, raise: 0 },
+    });
+    expect(at({ topMeters: modelTop(classifyFurniture(built).get("sofa")!) / 2 })?.reshape).toMatchObject({ scaleX: 1, scaleY: 0.5, scaleZ: 1 });
+    // So far that nothing of the piece is left in it, or another piece altogether.
+    expect(at({ width: 9 })).toBeNull();
+    expect(at({ width: 2.2, type: "bed" })).toBeNull();
+  });
+
+  it("is nothing for a turn, a strip's one end, two pieces, or any other key", () => {
     expect(pieceNudge(built, { ...built, furniture: [{ ...sofa, x: 2, rotation: 90 }, chair] })).toBeNull();
     expect(pieceNudge(built, { ...built, usbStrips: [{ ...strip, endY: 3.5 }] })).toBeNull();
     expect(pieceNudge(built, { ...built, furniture: [{ ...sofa, x: 2 }, { ...chair, x: 4 }] })).toBeNull();
@@ -71,10 +88,9 @@ describe("pieceNudge", () => {
     });
   });
 
-  it("builds again for a screen resized or raised too far to stretch, or changed otherwise", () => {
+  it("builds again for a screen resized too far to stretch, or changed otherwise", () => {
     const tv = built.tvAnchor!;
-    expect(pieceNudge(built, { ...built, tvAnchor: { ...tv, width: 1.8 } })).toBeNull();
-    expect(pieceNudge(built, { ...built, tvAnchor: { ...tv, mountHeightMeters: 2 } })).toBeNull();
+    expect(pieceNudge(built, { ...built, tvAnchor: { ...tv, width: 6 } })).toBeNull();
     expect(pieceNudge(built, { ...built, tvAnchor: { ...tv, height: 0.3 } })).toBeNull();
     expect(pieceNudge(built, { ...built, tvAnchor: { ...tv, screenKind: "monitor" } })).toBeNull();
     expect(pieceNudge(built, { ...built, tvAnchor: { ...tv, width: 0 } })).toBeNull();
@@ -170,5 +186,36 @@ describe("hungAnew", () => {
     expect(hungAnew(room, { ...room, structures: [wide, column] })).toBeNull();
     expect(hungAnew(room, { ...room, structures: [wide, { ...picture, id: "q" }, column] })).toBeNull();
     expect(hungAnew(room, { ...room, structures: [{ ...wide, width: 1.4 }, picture, column], furniture: [] })).toBeNull();
+  });
+});
+
+describe("what stands on a piece", () => {
+  const desk = { id: "desk", type: "table" as const, variant: "desk" as const, x: 1, y: 0.1, width: 1.6, height: 0.7 };
+  const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 1.1, y: 0.2, width: 0.15, height: 0.2 };
+  const room: RoomMapConfig = { ...DEFAULT_ROOM_MAP, furniture: [desk, speaker], tvAnchor: { x: 1.5, y: 0.2, width: 0.6, height: 0.05, screenKind: "monitor" } };
+  const after = (patch: Partial<RoomMapConfig>): RoomMapConfig => ({ ...room, ...patch });
+
+  it("goes round with it, by one nudge that takes it along", () => {
+    const next = after(furnitureEdited(room, "desk", { rotation: 30 }));
+    expect(next.furniture[1]).not.toBe(speaker);
+    expect(pieceNudges(room, next)).toEqual([{ objectId: "furniture-desk", dx: expect.any(Number), dy: expect.any(Number), turn: expect.closeTo(Math.PI / 6) }]);
+    // Something else at another place as well is no turn of the desk.
+    const lamp = { id: "l", type: "plant" as const, x: 4, y: 3, width: 0.4, height: 0.4 };
+    expect(pieceNudges({ ...room, furniture: [desk, speaker, lamp] }, { ...next, furniture: [...next.furniture, { ...lamp, x: 3 }] })).toBeNull();
+  });
+
+  it("rises with its top", () => {
+    const tall = modelTop(classifyFurniture(room).get("desk")!);
+    const nudges = pieceNudges(room, after(furnitureEdited(room, "desk", { topMeters: tall + 0.2 })))!;
+    expect(nudges[0]).toMatchObject({ objectId: "furniture-desk", reshape: { scaleY: expect.closeTo((tall + 0.2) / tall), raise: 0 } });
+    expect(new Set(nudges.slice(1).map(({ objectId }) => objectId))).toEqual(new Set(["tv", "furniture-sp"]));
+    for (const { reshape } of nudges.slice(1)) expect(reshape).toEqual({ scaleX: 1, scaleY: 1, aboutY: 0, raise: expect.closeTo(0.2) });
+  });
+
+  it("is turned with the screen, whose backlight follows it and is drawn as part of it", () => {
+    const backlight = { stripId: "b", startX: 1.5, startY: 0.2, endX: 2.1, endY: 0.2, ledCount: 30 };
+    const lit: RoomMapConfig = { ...room, usbStrips: [backlight], tvAnchor: { ...room.tvAnchor!, backlightStripId: "b" } };
+    const next = { ...lit, ...screenEdited(lit, { rotation: 10 }), usbStrips: [{ ...backlight, startX: 1.6 }] };
+    expect(pieceNudges(lit, next)).toEqual([{ objectId: "tv", dx: 0, dy: 0, turn: expect.any(Number) }]);
   });
 });

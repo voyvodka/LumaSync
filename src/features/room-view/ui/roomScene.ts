@@ -81,7 +81,7 @@ import { type SavedStrip, placementTape } from "@/features/strips/model/placemen
 import { KIT } from "./scene/accentKit";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
-import { buildSelectionMark, type SelectionMark } from "./scene/selection";
+import { buildSelectionMark, type MarkShape, type SelectionMark } from "./scene/selection";
 import { type Beams, buildBeams } from "./scene/beams";
 import { buildZoneBoxes, type ZoneLight } from "./scene/zoneBoxes";
 import type { LedTape } from "./scene/ledTape";
@@ -250,7 +250,7 @@ export interface RoomScene {
    *  the same. A lift brings them in at once: it copies them. */
   repaintFrom(before: RoomScene): ((share: number) => void) | null;
   /** Shifts the mark by this much in the scene, as a piece slid in place moves: the selection's, or that object's. */
-  shiftMark(dx: number, dz: number, objectId?: string): void;
+  shiftMark(dx: number, dz: number, objectId?: string, as?: MarkShape): void;
   /** Where to aim and how far the room reaches from it. */
   target: Vector3;
   radius: number;
@@ -1095,9 +1095,9 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       if (!desk || !tvAnchor) return radians;
       return ((facesAfter(tvAnchor, (radians * 180) / Math.PI, desk) - resolveScreenRotation(tvAnchor)) * Math.PI) / 180;
     },
-    shiftMark(dx, dz, objectId) {
-      if (objectId === undefined || objectId === marked) mark.shift(dx, dz);
-      else groupMarks.get(objectId)?.shift(dx, dz);
+    shiftMark(dx, dz, objectId, as) {
+      if (objectId === undefined || objectId === marked) mark.shift(dx, dz, as);
+      else groupMarks.get(objectId)?.shift(dx, dz, as);
     },
     setMood,
     setLive(colours, share, gain) {
