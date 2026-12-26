@@ -322,6 +322,13 @@ describe("useLightingModeOrchestrator", () => {
   });
 
   describe("choices", () => {
+    it("asks for a start of an older press only where somebody is there", async () => {
+      const { view } = mount();
+      await settle(view);
+      await act(() => view.result.current.startUnlessAway("solid"));
+      expect(applyOutputsMock).toHaveBeenCalledExactlyOnceWith({ mode: { kind: "solid" }, origin: "user" }, undefined, true);
+    });
+
     it("sends a kind change as one apply_outputs with the kind and the given payload", async () => {
       const { view } = mount();
       await settle(view);

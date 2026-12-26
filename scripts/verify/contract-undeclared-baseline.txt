@@ -65,3 +65,7 @@ WLED_SOCKET_BIND_FAILED
 # should, because the user is the one who has to fix it, and a log line only
 # reaches whoever thinks to look.
 WLED_LENGTH_MISMATCH
+
+# `details` of OUTPUTS_REFUSED for a start asked for with `unlessAway`. The window has nothing to say to a user who
+# is not there.
+USER_AWAY

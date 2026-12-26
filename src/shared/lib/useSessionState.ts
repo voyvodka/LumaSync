@@ -11,11 +11,26 @@ function subscribe(listener: () => void): () => void {
 
 /**
  * `useState` that a remount picks up where it left off — a page of a section the user switched away
- * from and back to. Two that are up at once hold the same. Nothing is saved to disk.
+ * from and back to. Nothing is saved to disk.
  */
 export function useSessionState<T>(key: string, initial: T | (() => T)): [T, (next: T) => void] {
-  const [first] = useState<T>(initial);
-  const value = useSyncExternalStore(subscribe, () => (memory.has(key) ? (memory.get(key) as T) : first));
+  const [value, setValue] = useState<T>(() => {
+    if (memory.has(key)) return memory.get(key) as T;
+    return typeof initial === "function" ? (initial as () => T)() : initial;
+  });
+  const set = useCallback(
+    (next: T) => {
+      memory.set(key, next);
+      setValue(next);
+    },
+    [key],
+  );
+  return [value, set];
+}
+
+/** The same for a value that two pages show at once. Never set while rendering: the other page renders too. */
+export function useSharedSessionState<T>(key: string, initial: T): [T, (next: T) => void] {
+  const value = useSyncExternalStore(subscribe, () => (memory.has(key) ? (memory.get(key) as T) : initial));
   const set = useCallback(
     (next: T) => {
       memory.set(key, next);

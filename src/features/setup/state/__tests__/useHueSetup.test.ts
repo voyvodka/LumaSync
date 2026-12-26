@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as areasApi from "@/features/hue/hueAreasApi";
+import type * as onboardingApi from "@/features/hue/hueOnboardingApi";
 import type { HueAreaAnswer, HueAreaRow, UseHueOnboardingResult } from "@/features/hue/model/onboardingTypes";
 import { hueState } from "@/features/hue/ui/__tests__/hueFixture";
 import { lightAdded } from "@/features/lights/state/lightAdded";
@@ -14,7 +15,10 @@ const api = vi.hoisted(() => ({
   createHueArea: vi.fn<typeof areasApi.createHueArea>(),
   saveHueArea: vi.fn<typeof areasApi.saveHueArea>(),
   deleteHueArea: vi.fn<typeof areasApi.deleteHueArea>(),
+  allowHueAreaChange: vi.fn<typeof areasApi.allowHueAreaChange>(),
 }));
+const list = vi.hoisted(() => vi.fn<typeof onboardingApi.listHueEntertainmentAreas>());
+vi.mock("@/features/hue/hueOnboardingApi", () => ({ listHueEntertainmentAreas: list }));
 vi.mock("@/features/hue/hueAreasApi", () => api);
 vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: async () => ({}), update: async () => ({}) } }));
 
@@ -124,6 +128,11 @@ beforeEach(() => {
     bridge.areas = [...bridge.areas, summary(`made-${draft.name}`, { name: draft.name })];
     return changed("HUE_AREA_CREATED", { area: stateOf(`made-${draft.name}`), areas: bridge.areas });
   });
+  api.allowHueAreaChange.mockImplementation(async (areaId) => {
+    steps.push(`allow ${areaId}`);
+    return ok("HUE_AREA_ALLOWED");
+  });
+  list.mockImplementation(async () => ({ status: ok("HUE_AREA_LIST_OK"), areas: bridge.areas }));
   api.deleteHueArea.mockImplementation(async (_bridge, areaId, revision) => {
     steps.push(`delete ${areaId} ${revision}`);
     bridge.areas = bridge.areas.filter(({ id }) => id !== areaId);
@@ -224,7 +233,8 @@ describe("put right afterwards", () => {
     const { take, result } = await living();
     expect(result.current.choices.map(({ key, isCurrent }) => [key, isCurrent])).toEqual([["room:Living", true], ["room:Bedroom", false]]);
     await take("room:Bedroom");
-    expect(steps).toEqual(["delete made-Living now", "create Bedroom", "choose made-Bedroom"]);
+    // By the revision it was made with, so what somebody changed since is seen.
+    expect(steps).toEqual(["delete made-Living r1", "create Bedroom", "choose made-Bedroom"]);
     expect(result.current.guessed.map(({ serviceId }) => serviceId)).toEqual(["bed"]);
   });
 
@@ -257,17 +267,121 @@ describe("put right afterwards", () => {
     expect(steps).toEqual(["choose tv", "choose desk"]);
   });
 
-  it("moves a lamp to where the user says it is, and back in the answer when it was not taken", async () => {
-    const { result, rerender } = await living();
+  it("keeps the area that somebody has worked on since, and makes the other beside it", async () => {
+    const { take } = await living();
+    api.deleteHueArea.mockResolvedValue(changed("HUE_AREA_CHANGED_ELSEWHERE"));
+    await take("room:Bedroom");
+    expect(steps).toEqual(["create Bedroom", "choose made-Bedroom"]);
+  });
+
+  // It was put away on the Hue page meanwhile, and went with the next press here.
+  it("does not count an area as made here once another one is chosen", async () => {
+    const { take, world, rerender, begin } = await living();
+    bridge.areas = [...bridge.areas, summary("tv")];
+    world.hue = { ...world.hue, selectedAreaId: "tv", areaGroups: grouped(bridge.areas) };
+    rerender();
+    await begin(false);
+    await take("room:Bedroom");
+    expect(api.deleteHueArea).not.toHaveBeenCalled();
+    expect(steps).toEqual(["create Bedroom", "choose made-Bedroom"]);
+  });
+
+  it("looks the list up when nobody saw how the delete ended", async () => {
+    const { take, result, world } = await living();
+    api.deleteHueArea.mockResolvedValueOnce(changed("HUE_AREA_OUTCOME_UNKNOWN"));
+    await take("room:Bedroom");
+    expect(steps, "it stands").toEqual([]);
+    expect(result.current.editor.message?.text).toBe("hue:areaEdit.says.notReached");
+    api.deleteHueArea.mockImplementationOnce(async () => {
+      bridge.areas = [];
+      return changed("HUE_AREA_OUTCOME_UNKNOWN");
+    });
+    await take("room:Bedroom");
+    expect(steps, "it is gone").toEqual(["create Bedroom", "choose made-Bedroom"]);
+    expect(world.hue.selectedAreaId).toBe("made-Bedroom");
+  });
+
+  it("shows a lamp where the user says once it stands there, and takes two quick answers in turn", async () => {
+    const { result } = await living();
     const [floor] = result.current.guessed;
-    api.saveHueArea.mockResolvedValueOnce(changed("HUE_AREA_SAVED", { area: stateOf("made-Living") }));
-    await act(async () => result.current.place(floor!, "backMiddle"));
-    rerender();
+    let land!: () => void;
+    api.saveHueArea.mockReturnValueOnce(new Promise((resolve) => (land = () => resolve(changed("HUE_AREA_SAVED", { area: stateOf("made-Living", "r2") })))));
+    await act(async () => {
+      result.current.place(floor!, "backMiddle");
+      result.current.place(floor!, "middleLeft");
+    });
     expect(api.saveHueArea).toHaveBeenCalledExactlyOnceWith(expect.anything(), "made-Living", "now", { moved: [{ serviceId: "floor", spot: "backMiddle" }] });
-    expect(result.current.spots).toEqual({ floor: "backMiddle" });
+    expect(result.current.spots).toEqual({});
     api.saveHueArea.mockResolvedValueOnce(changed("HUE_AREA_NOT_REACHED"));
-    await act(async () => result.current.place(floor!, "middleLeft"));
-    rerender();
-    expect(result.current.spots).toEqual({ floor: "backMiddle" });
+    await act(async () => land());
+    expect(api.saveHueArea).toHaveBeenCalledTimes(2);
+    expect(result.current.spots, "the second was not taken").toEqual({ floor: "backMiddle" });
+    expect(result.current.editor.message).not.toBeNull();
+  });
+});
+
+describe("an area nobody saw being made", () => {
+  const unseen = (lights: string[]) => {
+    api.createHueArea.mockImplementation(async (_bridge, draft) => {
+      steps.push(`create ${draft.name}`);
+      bridge.areas = [summary("found", { name: draft.name })];
+      bridge.lights = bridge.lights.map((light) => ({ ...light, inArea: lights.includes(light.serviceId) }));
+      return changed("HUE_AREA_OUTCOME_UNKNOWN");
+    });
+    api.readHueArea.mockImplementation(async (_bridge, areaId) => ({
+      status: ok("HUE_AREA_READ"),
+      area: areaId === null ? null : { ...stateOf(areaId, "r7"), mayChange: false },
+      lights: bridge.lights,
+      rooms: areaId === null ? bridge.rooms : [],
+      suggestedName: null,
+      areaIds: [],
+    }));
+  };
+
+  it("is the one with its name and its lights", async () => {
+    unseen(["play", "floor"]);
+    const { begin, take, onLit } = mount();
+    await begin(true);
+    await take("room:Living");
+    expect(steps).toEqual(["create Living", "allow found", "choose found"]);
+    expect(onLit).toHaveBeenCalledTimes(1);
+  });
+
+  // Somebody's own area of that name was chosen, and the next press on another room deleted it.
+  it("is not one with other lights", async () => {
+    unseen(["bed"]);
+    const { begin, take, onLit, result } = mount();
+    await begin(true);
+    await take("room:Living");
+    expect(steps).toEqual(["create Living"]);
+    expect(onLit).not.toHaveBeenCalled();
+    expect(result.current.editor.message?.text).toBe("hue:areaEdit.says.listChanged");
+  });
+});
+
+describe("leaving", () => {
+  // The bridge answered after "back", and the lamps of a room nobody had pressed came on.
+  it("takes nothing once the page is left while the bridge is read", async () => {
+    let answer!: () => void;
+    bridge.areas = [summary("tv")];
+    const said = await api.readHueArea({ bridgeIp: "", username: "" }, null);
+    api.readHueArea.mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(said))));
+    const { result, onLit } = mount();
+    act(() => result.current.begin(true, true));
+    expect(result.current.isReading).toBe(true);
+    act(() => result.current.leave());
+    await act(async () => answer());
+    expect(steps).toEqual([]);
+    expect(onLit).not.toHaveBeenCalled();
+    expect(result.current.editor.open).toBeNull();
+    expect(result.current.isReading).toBe(false);
+  });
+
+  it("holds nothing open once an area is taken", async () => {
+    bridge.areas = [summary("tv"), summary("desk")];
+    const { begin, take, result } = mount();
+    await begin(true);
+    await take("area:desk");
+    expect(result.current.editor.open).toBeNull();
   });
 });

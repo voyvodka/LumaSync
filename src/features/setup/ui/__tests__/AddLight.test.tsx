@@ -489,6 +489,41 @@ describe("a Hue room", () => {
     await act(async () => {});
   });
 
+  // The list failed right after the pairing, and "Reading…" stood there for good.
+  it("says so when the areas were not listed, and asks for them again", async () => {
+    areas.read.mockResolvedValue(read([room("Hall", 2), room("Bed", 2)]));
+    const refreshAreas = vi.fn<UseHueOnboardingResult["refreshAreas"]>(async () => {});
+    const view = await renderPage([], [], { hue: paired({ areasRead: false, refreshAreas }) });
+    fireEvent.click(press("bridge:bridge-9"));
+    await waitFor(() => expect(screen.getByTestId("rooms-say")).toHaveTextContent("hue:areaEdit.says.notRead"));
+    refreshAreas.mockClear();
+    fireEvent.click(screen.getByTestId("rooms-again"));
+    expect(refreshAreas).toHaveBeenCalledTimes(1);
+    view.rerender(<Page hue={paired({ refreshAreas })} />);
+    await waitFor(() => expect(row("room:Hall")).toBeInTheDocument());
+  });
+
+  it("offers to pair a bridge that refuses the key", async () => {
+    areas.read.mockResolvedValue({ ...read([]), status: { code: "AUTH_INVALID_RE_PAIR_REQUIRED", message: "", details: null } });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await renderPage([], [], { hue: paired({ pair }) });
+    fireEvent.click(press("bridge:bridge-9"));
+    await act(async () => {});
+    view.rerender(<Page hue={paired({ pair, credentialState: "needs_repair" })} />);
+    fireEvent.click(screen.getByTestId("rooms-pair"));
+    expect(pair).toHaveBeenCalledExactlyOnceWith("bridge-9");
+    expect(screen.getByTestId("bridge-button")).toBeInTheDocument();
+  });
+
+  it("goes back to the list when another page is opened over it", async () => {
+    areas.read.mockReturnValue(new Promise(() => {}));
+    const view = await renderPage([], [], { hue: paired() });
+    fireEvent.click(press("bridge:bridge-9"));
+    expect(screen.getByTestId("add-light")).toHaveAttribute("data-step", "rooms");
+    view.rerender(<Page hue={paired()} isActive={false} />);
+    expect(screen.getByTestId("add-light")).toHaveAttribute("data-step", "list");
+  });
+
   it("offers to read again while the bridge is silent", async () => {
     areas.read.mockResolvedValue({ ...read([]), status: { code: "HUE_AREA_NOT_REACHED", message: "", details: null } });
     vi.spyOn(console, "warn").mockImplementation(() => {});

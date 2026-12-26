@@ -11,8 +11,15 @@ import styles from "./AddLight.module.css";
 import { BulbMark } from "./drawings";
 import { FoundRowItem } from "./FoundRowItem";
 
+interface HueRoomsProps {
+  setup: HueSetup;
+  /** The bridge refuses the key, so it says nothing of its rooms. */
+  needsKey: boolean;
+  onPair: () => void;
+}
+
 /** The rooms and areas of the bridge, each with one button. */
-export function HueRooms({ setup }: { setup: HueSetup }) {
+export function HueRooms({ setup, needsKey, onPair }: HueRoomsProps) {
   const { t } = useTranslation();
   const { choices, editor, isRead, busy } = setup;
   const hasAreas = choices.some(({ kind }) => kind === "area");
@@ -28,7 +35,36 @@ export function HueRooms({ setup }: { setup: HueSetup }) {
     return hasAreas && choice.room.roomId !== null ? `${t("setup:rooms.room")} · ${count}` : count;
   };
 
-  if (!isRead && editor.message === null) return <RowNote tone="status">{t("hue:areaEdit.reading")}</RowNote>;
+  const way = (label: string, onClick: () => void, testId: string) => (
+    <RowButton primary onClick={onClick} data-testid={testId}>
+      {label}
+    </RowButton>
+  );
+  if (needsKey) {
+    return (
+      <>
+        <RowNote tone="status" testId="rooms-say">
+          {t("hue:state.authError")}
+        </RowNote>
+        {way(t(LIGHT_VIEW.repair.word), onPair, "rooms-pair")}
+      </>
+    );
+  }
+  if (!isRead && editor.busy === null) {
+    if (setup.isReading) return <RowNote tone="status">{t("hue:areaEdit.reading")}</RowNote>;
+    return (
+      <>
+        {editor.message === null ? (
+          <RowNote tone="status" testId="rooms-say">
+            {t("hue:areaEdit.says.notRead")}
+          </RowNote>
+        ) : (
+          <AreaMessage message={editor.message} />
+        )}
+        {way(t("device:strip.action.retry"), () => setup.begin(false), "rooms-again")}
+      </>
+    );
+  }
   const next = choices.find(({ blocked, isCurrent }) => blocked === null && !isCurrent)?.key;
   return (
     <>
@@ -46,18 +82,18 @@ export function HueRooms({ setup }: { setup: HueSetup }) {
             isNext={choice.key === next}
             isBusy={busy === choice.key}
             hasButton={choice.blocked !== "noLights"}
-            isBlocked={busy !== null || choice.blocked !== null}
+            isBlocked={editor.busy !== null || choice.blocked !== null}
             problem={null}
             question={null}
             onPress={() => setup.take(choice)}
           />
         ))}
       </ul>
-      {isRead && choices.length === 0 ? <RowNote tone="status">{t("hue:areaEdit.noLights")}</RowNote> : null}
-      {!isRead || choices.length === 0 ? (
-        <RowButton onClick={() => setup.begin(false)} data-testid="rooms-again">
-          {t("device:strip.action.retry")}
-        </RowButton>
+      {choices.length === 0 ? (
+        <>
+          <RowNote tone="status">{t("hue:areaEdit.noLights")}</RowNote>
+          {way(t("device:strip.action.retry"), () => setup.begin(false), "rooms-again")}
+        </>
       ) : null}
     </>
   );

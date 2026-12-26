@@ -192,6 +192,7 @@ describe("a bridge without an area", () => {
     await waitFor(() => expect(view.current.open?.read).not.toBeNull());
     createMock.mockResolvedValue(result("HUE_AREA_OUTCOME_UNKNOWN"));
     listMock.mockResolvedValue(list);
+    readMock.mockResolvedValue(read({ area: areaState({ id: "made", name: "Living room" }), lights: [light("play")] }));
 
     await act(async () => view.current.create());
 

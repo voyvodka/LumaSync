@@ -308,6 +308,15 @@ fn ten_at_most_are_ticked_and_those_beside_the_screen_first() {
     let ticked: Vec<_> = read.lights.iter().filter(|light| light.suggested).collect();
     assert_eq!(ticked.len(), 10);
     assert!(ticked.iter().any(|light| light.service_id == "ent-z"));
+    // Four places of the front were kept for lamps that stay out.
+    let mut across: Vec<f64> = ticked.iter().map(|light| light.points[0].x).collect();
+    across.sort_by(f64::total_cmp);
+    let gaps: Vec<f64> = across.windows(2).map(|two| two[1] - two[0]).collect();
+    assert_eq!((across[0], across[9]), (-0.8, 0.8));
+    assert!(
+        gaps.iter().all(|gap| (gap - gaps[0]).abs() < 1e-9),
+        "{across:?}"
+    );
     assert_eq!(read.suggested_name.as_deref(), Some("Hall"));
 }
 

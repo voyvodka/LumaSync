@@ -171,7 +171,7 @@ pub(super) async fn read_with<R: Runtime>(
     let mut lights = lights_for(&household, area.as_ref(), room.as_ref(), &placed_in);
     let rooms = if area.is_none() {
         let taken: Vec<String> = areas.iter().map(|item| Area::read(item).name).collect();
-        rooms_of(&household, &lights, &taken)
+        rooms_of(&household, &mut lights, &taken)
     } else {
         Vec::new()
     };

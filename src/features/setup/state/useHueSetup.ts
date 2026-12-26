@@ -37,10 +37,14 @@ export interface HueSetup {
   choices: readonly HueChoice[];
   /** The bridge has said what it has. */
   isRead: boolean;
+  /** It is being asked. */
+  isReading: boolean;
   /** The row at work. */
   busy: string | null;
   /** Reads the bridge anew. `mayTake`: the only thing it can be is taken without asking. `areasKnown`: just read. */
   begin: (mayTake: boolean, areasKnown?: boolean) => void;
+  /** The page is left: nothing is taken without a press any more. */
+  leave: () => void;
   take: (choice: HueChoice) => void;
   guessed: readonly GuessedLamp[];
   /** Where the user put a lamp. */
@@ -87,7 +91,8 @@ export function onlyChoice(choices: readonly HueChoice[]): HueChoice | null {
 export function useHueSetup({ hue, nameless, onLit }: { hue: UseHueOnboardingResult; nameless: string; onLit: () => void }): HueSetup {
   const [record, setRecord] = useState<MadeArea | null>(null);
   const [spots, setSpots] = useState<HueSetup["spots"]>({});
-  const [before, setBefore] = useState<HueSetup["spots"]>({});
+  // The answers go to the bridge one after the other.
+  const answers = useRef<Promise<unknown>>(Promise.resolve());
   const [pressed, setPressed] = useState<string | null>(null);
   const mayTake = useRef(false);
   const making = useRef<Omit<MadeArea, "areaId"> | null>(null);
@@ -104,6 +109,9 @@ export function useHueSetup({ hue, nameless, onLit }: { hue: UseHueOnboardingRes
   const editor = useHueAreaEditor({ hue, isChoosing: false, pick: light, nameless });
 
   const areas = useMemo(() => flattenAreaGroups(hue.areaGroups), [hue.areaGroups]);
+  // Moved away from, on the Hue page say, it is an area like any other. None chosen says nothing: the choice is on its
+  // way, or went with the area.
+  if (record !== null && hue.selectedAreaId !== null && hue.selectedAreaId !== record.areaId) setRecord(null);
   // Deleted meanwhile, here or on the phone, it is made no more.
   const made = record !== null && areas.some(({ id }) => id === record.areaId) ? record : null;
   const read = editor.open?.areaId === null ? editor.open.read : null;
@@ -120,6 +128,8 @@ export function useHueSetup({ hue, nameless, onLit }: { hue: UseHueOnboardingRes
     if (choice.kind === "area") {
       if (made !== null && !(await editor.unmake(made.areaId))) return;
       light(choice.area.id);
+      // The list of rooms was open for a new one.
+      editor.close();
       return;
     }
     const { room } = choice;
@@ -145,6 +155,7 @@ export function useHueSetup({ hue, nameless, onLit }: { hue: UseHueOnboardingRes
     editor,
     choices,
     isRead,
+    isReading: (editor.isReading && editor.busy === null) || hue.isLoadingAreas,
     busy: editor.busy === null ? null : pressed,
     begin: useStableCallback((may: boolean, areasKnown = false) => {
       mayTake.current = may;
@@ -152,15 +163,21 @@ export function useHueSetup({ hue, nameless, onLit }: { hue: UseHueOnboardingRes
       editor.startNew();
       if (!areasKnown) void hue.refreshAreas();
     }),
+    leave: useStableCallback(() => {
+      mayTake.current = false;
+      if (editor.busy === null) editor.close();
+    }),
     take: (choice) => void take(choice),
     guessed: made?.guessed ?? [],
-    // One that came to nothing is where it was.
-    spots: editor.message !== null && !editor.message.isGood ? before : spots,
+    spots,
     place: (lamp, spot) => {
-      if (made === null || editor.busy !== null) return;
-      setBefore(spots);
-      setSpots({ ...spots, [lamp.serviceId]: spot });
-      editor.moveLight(made.areaId, lamp.serviceId, spot);
+      if (made === null) return;
+      const { areaId } = made;
+      answers.current = answers.current
+        .then(() => editor.moveLight(areaId, lamp.serviceId, spot))
+        .then((isThere) => {
+          if (isThere) setSpots((now) => ({ ...now, [lamp.serviceId]: spot }));
+        });
     },
   };
 }

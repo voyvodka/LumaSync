@@ -106,7 +106,7 @@ export function HueLit({ hue, setup, isFirst, onChange, onDone }: HueLitProps) {
             <span className={styles.name}>{selectedArea?.name}</span>
             <span className={styles.place}>{selectedArea ? t("hue:areas.lights", { count: selectedArea.lightCount }) : null}</span>
           </span>
-          <RowButton onClick={onChange} aria-disabled={busy !== null || undefined} data-testid="hue-lit-change">
+          <RowButton onClick={() => busy === null && onChange()} aria-disabled={busy !== null || undefined} data-testid="hue-lit-change">
             {t("setup:lit.change")}
           </RowButton>
         </div>

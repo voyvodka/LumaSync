@@ -132,7 +132,7 @@ async function pickDisplay(user: ReturnType<typeof userEvent.setup>, name: RegEx
 it("says that the strip lights once saved, to whoever came here to light it", async () => {
   const other = stripRow("noLeds", { id: "other", address: "COM9" });
   listed = lightsNow(PANEL, other);
-  renderHook(() => useLitOnceReady({ lightsOff: true, turnOn: () => {} }));
+  renderHook(() => useLitOnceReady({ lightsOff: true, turnOn: () => {}, lastOutcome: null }));
   await renderPage({ stripId: PANEL.id });
   const line = () => screen.queryByText("calibration:page.totalStep.litOnceSaved");
   expect(line()).toBeNull();

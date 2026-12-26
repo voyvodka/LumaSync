@@ -5,7 +5,7 @@ import { lightAdded } from "@/features/lights/state/lightAdded";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { LAYOUT, hueRow, lightsNow, stripRow } from "@/test/lights";
 
-import { useLitOnceReady } from "../useLitOnceReady";
+import { forgetPressedLight, useLitOnceReady } from "../useLitOnceReady";
 
 vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
@@ -15,7 +15,9 @@ const laidOut = { ...bare, layout: LAYOUT };
 const listed = (...rows: Parameters<typeof lightsNow>) => act(() => void lightsStore.ingest(lightsNow(...rows)));
 const added = () => act(() => lightAdded.emit({ id: "tv" }));
 const turnOn = vi.fn<() => void>();
-const mount = (lightsOff = true) => renderHook((off: boolean) => useLitOnceReady({ lightsOff: off, turnOn }), { initialProps: lightsOff });
+const mount = (lightsOff = true) => renderHook((props: { off: boolean; asked: number }) => useLitOnceReady({ lightsOff: props.off, turnOn, lastOutcome: { requestId: props.asked, kind: "off" } }), {
+    initialProps: { off: lightsOff, asked: 1 },
+  });
 
 beforeEach(() => {
   turnOn.mockClear();
@@ -39,6 +41,25 @@ it("leaves a running mode, which the strip joins by itself", () => {
   added();
   listed(laidOut);
   expect(turnOn).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["Off over lights that are off, in the tray say", (view: ReturnType<typeof mount>) => view.rerender({ off: true, asked: 2 })],
+  ["its own switch", () => listed(hueRow("off"))],
+  ["Stop on its page", () => act(forgetPressedLight)],
+])("leaves Hue dark after %s", (_what, turnOff) => {
+  const view = mount();
+  listed(hueRow("connecting"));
+  act(() => lightAdded.emit({ id: "hue" }));
+  turnOff(view);
+  listed(hueRow("connecting"));
+  listed(hueRow("ready"));
+  expect(turnOn).not.toHaveBeenCalled();
+  // The next press starts anew, with the switch still off.
+  listed(hueRow("off"));
+  act(() => lightAdded.emit({ id: "hue" }));
+  listed(hueRow("ready"));
+  expect(turnOn).toHaveBeenCalledTimes(1);
 });
 
 // Its area is saved and read after the press, and its switch goes on with that.
@@ -72,7 +93,7 @@ it("gives way to an Off by hand after the press", () => {
   const view = mount(false);
   listed(bare);
   added();
-  view.rerender(true);
+  view.rerender({ off: true, asked: 1 });
   listed(laidOut);
   expect(turnOn).not.toHaveBeenCalled();
 });

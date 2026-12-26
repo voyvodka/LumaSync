@@ -992,13 +992,18 @@ Hue's word, and its settings are for whoever wants them. One press makes an area
 - *The rooms are Rust's* (`rooms_of` in `offer.rs`, `rooms` on the answer of `read_hue_area`): the one by the screen
   first, ten lights of each at most, and rooms whose lights all cannot join, which say so and have no button.
 - *Guesses are asked about afterwards*, on the page that says that Hue is lit: at most two lamps nothing placed
-  (`placeFrom: "spread"`), four answers each, saved as they are pressed. The rest is on the area's page.
+  (`placeFrom: "spread"`), four answers each, sent one after the other and shown once the lamp stands there. The rest is
+  on the area's page. Where a room has more than ten lights, the ten that are taken share the front among themselves.
+- *Nothing is taken for a user who has left.* "Back" and another page end the question while the bridge is still read.
 - *"Change" leaves nothing behind.* The area made a moment ago is deleted before another is made, and one that was there
-  before is left alone. If it cannot be deleted it stays lit, and the page says why. Until "Done" the page knows which
-  one it made; after that an area goes by its own page, with its undo.
+  before is left alone. It is deleted by the revision this page last wrote, so one that somebody has worked on since
+  stays, beside the next. If it cannot be deleted it stays lit, and the page says why. The page forgets that it made it
+  with "Done", and once another area is chosen elsewhere.
+- *A creation nobody saw the end of* is looked for by its name and its lights, and allowed (`allow_hue_area_change`),
+  since Rust does not know it for ours. One of that name with other lights is somebody else's.
 - *Lit is what the list of lights says*, not that the press went through: the switch, the area and the start each have
-  their own turn. The mode comes on once Hue is ready (`useLitOnceReady`), for a minute after the press at most, and
-  not after an Off by hand.
+  their own turn. The mode comes on once Hue is ready (`useLitOnceReady`), for a minute after the press at most, not
+  after an Off from any surface, and not behind a lock (`unlessAway` on `apply_outputs`).
 
 ### The page that edits an area
 

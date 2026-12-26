@@ -1916,7 +1916,11 @@ fn preview_owns_lights<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
 pub async fn apply_outputs<R: Runtime>(
     app: AppHandle<R>,
     request: ApplyOutputsRequest,
+    unless_away: Option<bool>,
 ) -> Result<ApplyOutputsResult, String> {
+    if unless_away == Some(true) && dark_while_away(&app) {
+        return Ok(not_while_away(&app));
+    }
     apply_outputs_with(&app, request).await
 }
 

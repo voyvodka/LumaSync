@@ -2,10 +2,19 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { lightAdded } from "@/features/lights/state/lightAdded";
 import { useLightRows } from "@/features/lights/state/lightsStore";
+import type { LightingOutcome } from "@/shared/contracts/lightingRuntime";
 import { HUE_LIGHT_ID, LIGHT_STATE, type LightId, type LightRow } from "@/shared/contracts/lights";
+import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import { createStore, useStoreSelector } from "@/shared/lib/store";
 
-type Standing = "gone" | "notYet" | "ready";
+type Standing = "gone" | "notYet" | "off" | "ready";
+
+interface LitOnceReadyInput {
+  lightsOff: boolean;
+  turnOn: () => void;
+  /** The newest choice's answer, from whichever surface: an Off in the tray is one too. */
+  lastOutcome: Pick<LightingOutcome, "requestId" | "kind"> | null | undefined;
+}
 
 /** The light whose "Light it" is not answered yet. */
 const pressed = createStore<LightId | null>(null);
@@ -15,12 +24,20 @@ export function usePressedLight(): LightId | null {
   return useStoreSelector(pressed, itself);
 }
 
+/** The user wants it dark now, which is the newer word. */
+export function forgetPressedLight(): void {
+  pressed.set(null);
+}
+
 /** A Hue area is switched on and read by itself; one that takes longer than this is asked for again by a press. */
 const HUE_READY_WITHIN_MS = 60_000;
 
 function standingOf(id: LightId | null, rows: readonly LightRow[] | null): Standing {
   const light = rows?.find((row) => row.id === id);
-  if (id === HUE_LIGHT_ID) return light?.on && (light.state === LIGHT_STATE.READY || light.state === LIGHT_STATE.LIT) ? "ready" : "notYet";
+  if (id === HUE_LIGHT_ID) {
+    if (light?.on !== true) return "off";
+    return light.state === LIGHT_STATE.READY || light.state === LIGHT_STATE.LIT ? "ready" : "notYet";
+  }
   if (light === undefined) return "gone";
   return light.layout === null ? "notYet" : "ready";
 }
@@ -30,7 +47,7 @@ function standingOf(id: LightId | null, rows: readonly LightRow[] | null): Stand
  * has to be read by the bridge. Once the light is ready the press is answered: the lights come on, unless a mode runs
  * already, which the light joins by itself. Mounted once, by the shell.
  */
-export function useLitOnceReady({ lightsOff, turnOn }: { lightsOff: boolean; turnOn: () => void }): void {
+export function useLitOnceReady({ lightsOff, turnOn, lastOutcome }: LitOnceReadyInput): void {
   const wanted = usePressedLight();
   useEffect(() => {
     const stop = lightAdded.subscribe(({ id }) => pressed.set(id));
@@ -43,12 +60,20 @@ export function useLitOnceReady({ lightsOff, turnOn }: { lightsOff: boolean; tur
   const standing = useLightRows(useCallback((rows: readonly LightRow[] | null) => standingOf(wanted, rows), [wanted]));
   const latest = useRef({ lightsOff, turnOn });
   latest.current = { lightsOff, turnOn };
-  // Off by hand after the press is the newer word.
   const wasOff = useRef(lightsOff);
   useEffect(() => {
-    if (lightsOff && !wasOff.current) pressed.set(null);
+    if (lightsOff && !wasOff.current) forgetPressedLight();
     wasOff.current = lightsOff;
   }, [lightsOff]);
+  // An Off over lights that are off changes nothing but this.
+  const answered = lastOutcome?.requestId ?? null;
+  const isOff = lastOutcome?.kind === LIGHTING_MODE_KIND.OFF;
+  const before = useRef(answered);
+  useEffect(() => {
+    if (answered === before.current) return;
+    before.current = answered;
+    if (isOff) forgetPressedLight();
+  }, [answered, isOff]);
   useEffect(() => {
     if (wanted !== HUE_LIGHT_ID) return;
     const timer = setTimeout(() => pressed.set(null), HUE_READY_WITHIN_MS);
@@ -57,7 +82,15 @@ export function useLitOnceReady({ lightsOff, turnOn }: { lightsOff: boolean; tur
   // Of the strips only one that lacked it: one that was given another controller has its layout.
   const lacked = useRef<LightId | null>(null);
   useEffect(() => {
-    if (wanted === null) return;
+    if (wanted === null) {
+      lacked.current = null;
+      return;
+    }
+    if (standing === "off") {
+      // Its switch goes on with its area. Off once more, it was turned off by hand.
+      if (lacked.current === wanted) forgetPressedLight();
+      return;
+    }
     if (standing === "notYet") {
       lacked.current = wanted;
       return;

@@ -262,10 +262,11 @@ fn as_in_the_room(places: &[(f64, f64, Option<f64>)], shape: &[HueAreaPoint]) ->
 
 /// The Hue rooms a new area can be made of, the likeliest first: the room of a light
 /// that says TV or Play, else the one with the most lights that can join. A room whose
-/// lights all cannot is last and takes none.
+/// lights all cannot is last and takes none. In a room with more than an area takes, the ones that are taken
+/// share the front among themselves.
 pub(super) fn rooms_of(
     household: &Household,
-    lights: &[HueAreaLight],
+    lights: &mut [HueAreaLight],
     taken: &[String],
 ) -> Vec<HueAreaRoom> {
     let is_by_the_screen = |light: &HueAreaLight| {
@@ -273,36 +274,65 @@ pub(super) fn rooms_of(
             |text: &Option<String>| says(text.as_deref().unwrap_or_default(), &["tv", "play"]);
         says(&light.name) || says(&light.archetype)
     };
-    let mut rooms: Vec<(Option<&str>, Vec<&HueAreaLight>)> = Vec::new();
-    for light in lights {
-        let id = light.room_id.as_deref();
-        match rooms.iter_mut().find(|(known, _)| *known == id) {
-            Some((_, of_room)) => of_room.push(light),
-            None => rooms.push((id, vec![light])),
+    let mut rooms: Vec<(Option<String>, Vec<usize>)> = Vec::new();
+    for (at, light) in lights.iter().enumerate() {
+        match rooms.iter_mut().find(|(known, _)| *known == light.room_id) {
+            Some((_, of_room)) => of_room.push(at),
+            None => rooms.push((light.room_id.clone(), vec![at])),
         }
     }
     // Stable, so of equals the lights' own order decides and not the bridge's.
     rooms.sort_by_key(|(id, of_room)| {
-        let screen = of_room.iter().any(|light| is_by_the_screen(light));
+        let screen = of_room.iter().any(|at| is_by_the_screen(&lights[*at]));
         Reverse((screen, id.is_some(), of_room.len()))
     });
-    let described = rooms.into_iter().map(|(id, mut of_room)| {
+    let mut described: Vec<HueAreaRoom> = Vec::new();
+    for (room_id, mut of_room) in rooms {
         let light_count = of_room.len();
         // Of more than fit, those beside the screen first.
-        of_room.sort_by_key(|light| !is_by_the_screen(light));
-        of_room.truncate(TICKED_AT_FIRST);
-        let name = of_room[0].room_name.clone();
-        HueAreaRoom {
-            room_id: id.map(str::to_string),
+        of_room.sort_by_key(|at| !is_by_the_screen(&lights[*at]));
+        if light_count > TICKED_AT_FIRST {
+            of_room.truncate(TICKED_AT_FIRST);
+            // In the order they are listed in, as the whole room was spread.
+            of_room.sort_unstable();
+            spread_again(lights, &of_room);
+        }
+        let name = lights[of_room[0]].room_name.clone();
+        described.push(HueAreaRoom {
+            room_id,
             area_name: name.as_deref().map(|name| free_name(name, taken)),
             name,
-            service_ids: of_room.iter().map(|l| l.service_id.clone()).collect(),
+            service_ids: of_room
+                .iter()
+                .map(|at| lights[*at].service_id.clone())
+                .collect(),
             light_count,
-        }
-    });
-    let mut described: Vec<HueAreaRoom> = described.collect();
+        });
+    }
     described.extend(rooms_without(household, &described));
     described
+}
+
+/// Places for those of `chosen` that nothing placed, along the front as if they were the only ones.
+fn spread_again(lights: &mut [HueAreaLight], chosen: &[usize]) {
+    let nowhere: Vec<usize> = chosen
+        .iter()
+        .copied()
+        .filter(|at| lights[*at].place_from == HueAreaPlaceFrom::Spread)
+        .collect();
+    let unplaced: Vec<Unplaced> = nowhere
+        .iter()
+        .map(|at| Unplaced {
+            name: lights[*at].name.as_deref().unwrap_or_default(),
+            archetype: lights[*at].archetype.as_deref().unwrap_or_default(),
+            is_long: lights[*at].points.len() > 1,
+        })
+        .collect();
+    let places = guesses(&unplaced);
+    for (at, (points, _)) in nowhere.into_iter().zip(places) {
+        lights[at].spot = spot_of(&points);
+        lights[at].points = points;
+    }
 }
 
 /// The rooms that have lights, and none that can be in an area.

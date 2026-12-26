@@ -9,9 +9,10 @@ import { useSerialPorts } from "@/features/device/useSerialPorts";
 import { sameBridgeId } from "@/features/hue/model/bridgeIdentity";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { sameRows, useFoundLights, useLightRows } from "@/features/lights/state/lightsStore";
-import { HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
+import { HUE_CREDENTIAL_STATUS, HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
 import { FIND_LIGHT_STATUS, LIGHT_BRAND, type LightId, type LightRow } from "@/shared/contracts/lights";
 import { cx } from "@/shared/lib/cx";
+import { useStableCallback } from "@/shared/lib/useStableCallback";
 import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
@@ -117,6 +118,16 @@ export function AddLight({
   const now = arrivalsAfter(arrivals, seen);
   if (now !== arrivals) setArrivals(now);
   const rows = inOrder(there, now);
+
+  // Another row of the rail: a bridge that answers now lights nothing on a page nobody sees.
+  const leaveRooms = useStableCallback(() => {
+    if (step.at !== "rooms" || hueSetup.editor.busy !== null) return;
+    hueSetup.leave();
+    setStep(LIST);
+  });
+  useEffect(() => {
+    if (!isActive) leaveRooms();
+  }, [isActive, leaveRooms]);
 
   const inHand = step.at === "bridge" || step.at === "rooms" || step.at === "lit" || adding.busy !== null;
   useEffect(() => onInHand?.(inHand), [inHand, onInHand]);
@@ -241,7 +252,7 @@ export function AddLight({
 
   const paired = () => {
     if (hue.selectedAreaId === null) {
-      openRooms(true, true);
+      openRooms(true, hue.areasRead);
       return;
     }
     // The same bridge paired anew has its area.
@@ -258,6 +269,11 @@ export function AddLight({
       // The key that was held before the run comes back with it.
       hue.selectBridge(null);
     }
+    if (step.at === "rooms") {
+      // A room that was pressed is on its way.
+      if (hueSetup.editor.busy !== null) return;
+      hueSetup.leave();
+    }
     // From the rooms back to what is lit, while there is something.
     setStep(step.at === "rooms" && hue.selectedAreaId !== null ? { at: "lit" } : LIST);
   };
@@ -268,7 +284,7 @@ export function AddLight({
   if (step.at === "bridge") {
     body = <BridgeButton hue={hue} bridge={step.bridge} onPaired={paired} onGone={() => setStep(LIST)} />;
   } else if (step.at === "rooms") {
-    body = <HueRooms setup={hueSetup} />;
+    body = <HueRooms setup={hueSetup} needsKey={hue.credentialState === HUE_CREDENTIAL_STATUS.NEEDS_REPAIR} onPair={() => hue.selectedBridge && openBridge(hue.selectedBridge)} />;
   } else if (step.at === "lit") {
     body = (
       <HueLit
