@@ -12,7 +12,7 @@ const FLAT = 0.001;
 const LONGEST_STEP_MS = 50;
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-const easeIn = (t: number) => t ** 3;
+const easeIn = (t: number) => t * t;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const clamp01 = (t: number) => Math.min(Math.max(t, 0), 1);
 

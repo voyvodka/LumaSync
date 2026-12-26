@@ -1,8 +1,11 @@
-import type { Camera, InstancedMesh, Line, Mesh, Object3D, Points, Scene, WebGLRenderer } from "three";
+import type { Camera, InstancedMesh, Line, Mesh, Object3D, Points, Scene, WebGLProgram, WebGLRenderer } from "three";
 
 import { nextTurn, SLICE_MS } from "@/shared/lib/nextTurn";
 
 type Compiler = Pick<WebGLRenderer, "compileAsync"> & Partial<Pick<WebGLRenderer, "info">>;
+
+/** three's types leave out what its own `compileAsync` asks. */
+type Program = WebGLProgram & { isReady(): boolean };
 
 /** Does `each` with room for a press in between; false once `scene` was freed meanwhile, as a closed view's is. */
 async function inTurns<T>(scene: Scene, all: readonly T[], each: (one: T) => void, prepare: () => () => void = () => () => {}): Promise<boolean> {
@@ -40,6 +43,9 @@ export async function compileScene(renderer: Compiler, scene: Scene, camera: Cam
   };
   if (!(await inTurns(scene, drawn, ask, prepare))) return;
   await Promise.all(waits);
+  const programs = (renderer.info?.programs ?? []) as Program[];
+  // three waits for the one a material was given last, and one drawn in both passes, or with shadows and without, has two.
+  while (scene.children.length > 0 && programs.some((program) => !program.isReady())) await new Promise((resolve) => setTimeout(resolve, 10));
   // Its log and its uniforms are asked of the graphics process at its first use, half a millisecond and more for each.
-  await inTurns(scene, renderer.info?.programs ?? [], (program) => program.getUniforms());
+  await inTurns(scene, programs, (program) => program.getUniforms());
 }

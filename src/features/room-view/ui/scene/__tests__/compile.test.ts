@@ -17,7 +17,7 @@ function slow(count: number, ms: number) {
     now += ms;
   });
   const renderer = { compileAsync } as unknown as Pick<WebGLRenderer, "compileAsync">;
-  return { scene, compileAsync, run: (prepare?: () => () => void) => compileScene(renderer, scene, new OrthographicCamera(), prepare) };
+  return { scene, renderer, compileAsync, run: (prepare?: () => () => void) => compileScene(renderer, scene, new OrthographicCamera(), prepare) };
 }
 
 describe("compileScene", () => {
@@ -38,6 +38,17 @@ describe("compileScene", () => {
     await done;
     expect(slices).toEqual([2, 2, 2, 2, 2]);
     expect(compileAsync).toHaveBeenLastCalledWith(expect.any(Mesh), expect.anything(), scene);
+  });
+
+  // One asked of before it was linked held the page for as long as that took.
+  it("waits for every program the renderer has before it asks one anything", async () => {
+    const { scene, renderer } = slow(1, 1);
+    const asked: string[] = [];
+    let looks = 0;
+    const program = (name: string, ready: () => boolean) => ({ isReady: ready, getUniforms: () => asked.push(`${name} after ${looks}`) });
+    const info = { programs: [program("a", () => true), program("b", () => ++looks > 2)] } as unknown as WebGLRenderer["info"];
+    await compileScene({ ...renderer, info }, scene, new OrthographicCamera());
+    expect(asked).toEqual(["a after 3", "b after 3"]);
   });
 
   it("stops at a scene freed meanwhile", async () => {
