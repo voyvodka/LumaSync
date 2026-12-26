@@ -27,7 +27,8 @@ use super::super::tuning::{retune_lighting, LightingTuning};
 use super::super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
 use super::{hold_to_the_recording, of_hue, Device, Page};
 use crate::commands::led_output::{
-    ColorCorrectionConfig, LedOutputBridge, LedOutputError, LedPacketSender, DEFAULT_SERIAL_BAUD,
+    ColorCorrectionConfig, LedOutputBridge, LedOutputError, LedPacketSender, PacketLeds,
+    DEFAULT_SERIAL_BAUD,
 };
 use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry};
 use crate::commands::test_pattern::TestPatternKind;
@@ -93,7 +94,12 @@ impl LedPacketSender for Wires {
     }
 
     /// A held colour, over a port that is open.
-    fn repeat(&self, _port_name: &str, _packet: &[u8]) -> Result<bool, LedOutputError> {
+    fn repeat(
+        &self,
+        _port_name: &str,
+        _packet: &[u8],
+        _leds: PacketLeds,
+    ) -> Result<bool, LedOutputError> {
         Ok(true)
     }
 
@@ -332,6 +338,7 @@ impl Room {
                 targets: None,
                 lights: None,
                 led_calibration: None,
+                tape: None,
             };
             let started = block_on(start_led_test_pattern(room.rig.handle(), payload)).unwrap();
             assert_eq!(started.status.code, "LED_TEST_PATTERN_STARTED");

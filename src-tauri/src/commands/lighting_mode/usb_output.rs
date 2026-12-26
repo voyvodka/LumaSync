@@ -12,11 +12,13 @@ use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, Late, LedColorOrder,
-    LedOutputBridge, LedOutputError, NotSent, PortPacket, SerialSink, StripWire,
+    LedOutputBridge, LedOutputError, NotSent, PacketLeds, PortPacket, PortReach, SerialSink,
+    StripWire,
 };
 use crate::commands::led_sink::LedSink;
 pub(super) use crate::commands::local_outputs::UsbOutputPlan;
 use crate::commands::wled_sink::{CorrectedWledSink, WledSinkConfig};
+use crate::models::strip_tape::StripTape;
 
 /// Worker-side handle for the resolved `UsbOutputPlan` — dispatches to
 /// whichever concrete sink is active. `SerialSink` keeps applying colour
@@ -98,7 +100,7 @@ impl ActiveUsbSink {
 pub(super) struct ActiveStrip {
     pub(super) plan: UsbOutputPlan,
     pub(super) layout: Option<LedCalibrationConfig>,
-    /// Every LED, so a black frame reaches the end of the strip.
+    /// Every LED of its layout. Its frames go on in black to the end of the strip (`StripWire::tape`).
     pub(super) led_count: usize,
     pub(super) wire: StripWire,
     pub(super) color_order: LedColorOrder,
@@ -149,6 +151,7 @@ pub(crate) struct SolidUsbOutput {
     wire: StripWire,
     color_order: LedColorOrder,
     pub(super) led_count: usize,
+    reach: PortReach,
     hold: Option<SolidHoldHandle>,
 }
 
@@ -161,12 +164,17 @@ impl SolidUsbOutput {
 
     /// The output for a strip a run drove, from its own record rather than the mode's.
     pub(super) fn for_strip(bridge: &LedOutputBridge, strip: &ActiveStrip) -> Self {
+        let reach = match &strip.plan {
+            UsbOutputPlan::Serial(port) => bridge.reach(port),
+            UsbOutputPlan::Wled(_) => PortReach::default(),
+        };
         Self {
             bridge: bridge.clone(),
             plan: strip.plan.clone(),
             wire: strip.wire,
             color_order: strip.color_order,
             led_count: strip.led_count,
+            reach,
             hold: None,
         }
     }
@@ -182,9 +190,15 @@ impl SolidUsbOutput {
         vec![[payload.r, payload.g, payload.b]; self.led_count]
     }
 
-    /// The frame as a serial strip reads it.
-    fn packet(&self, payload: &SolidColorPayload, correction: &ColorCorrectionConfig) -> Vec<u8> {
-        encode_packet_for_output(
+    /// The frame as a serial strip reads it, and how many LEDs it is for.
+    fn packet(
+        &self,
+        payload: &SolidColorPayload,
+        correction: &ColorCorrectionConfig,
+    ) -> (Vec<u8>, PacketLeds) {
+        let run = self.plan.run_of(self.led_count, self.wire.tape);
+        let leds = self.reach.packet_for(run.length);
+        let packet = encode_packet_for_output(
             self.wire.profile,
             self.wire.chip,
             payload.brightness,
@@ -192,7 +206,9 @@ impl SolidUsbOutput {
             &EncoderPlan::new(correction)
                 .with_color_order(self.color_order)
                 .with_white_tone(self.wire.white_tone),
-        )
+            leds.sent,
+        );
+        (packet, leds)
     }
 
     #[cfg(test)]
@@ -213,7 +229,8 @@ impl SolidUsbOutput {
         payload: &SolidColorPayload,
         correction: &ColorCorrectionConfig,
     ) -> Result<(), StripNotSent> {
-        let mut sink = CorrectedWledSink::new(config.build(), correction.clone());
+        let mut sink =
+            CorrectedWledSink::new(config.build(), correction.clone()).on_tape(self.wire.tape);
         sink.set_brightness(payload.brightness);
         let result = sink
             .start()
@@ -262,9 +279,9 @@ pub(super) fn send_all(
             UsbOutputPlan::Wled(config) => output.send_to_wled(config, payload, correction),
             UsbOutputPlan::Serial(port) => {
                 output.bridge.set_speed(port, output.wire.baud);
-                let packet = output.packet(payload, correction);
+                let (packet, leds) = output.packet(payload, correction);
                 let port = port.clone();
-                cables.push((at, PortPacket { port, packet }));
+                cables.push((at, PortPacket { port, packet, leds }));
                 Ok(())
             }
         });
@@ -428,7 +445,8 @@ impl SolidHold {
         let output_plan = &output.plan;
         match output_plan {
             UsbOutputPlan::Wled(cfg) => {
-                Self::start_every(cfg, corrections, output.led_count, payload, interval)
+                let strip = (output.led_count, output.wire.tape);
+                Self::start_every(cfg, corrections, strip, payload, interval)
             }
             UsbOutputPlan::Serial(port_name) => {
                 let (output, port_name) = (output.clone(), port_name.clone());
@@ -436,14 +454,14 @@ impl SolidHold {
                 let mut opened_at = None;
                 let mut opened = false;
                 let resend = move |held: &HoldState| {
-                    let packet = output.packet(&held.payload, &held.correction);
+                    let (packet, leds) = output.packet(&held.payload, &held.correction);
                     if std::mem::take(&mut opened) {
-                        let sent = output.bridge.send_packet_to_port(&port_name, &packet);
+                        let sent = output.bridge.send_packet_to_port(&port_name, &packet, leds);
                         return sent
                             .map(|()| Resent::Sent)
                             .map_err(|error| error.as_reason());
                     }
-                    match output.bridge.repeat_packet(&port_name, &packet) {
+                    match output.bridge.repeat_packet(&port_name, &packet, leds) {
                         Ok(true) => Ok(Resent::Sent),
                         Ok(false) => Ok(Resent::NotOpen),
                         // An unplugged port is refused by the sender.
@@ -481,11 +499,11 @@ impl SolidHold {
     pub(super) fn start_every(
         cfg: &WledSinkConfig,
         corrections: ColorCorrectionConfig,
-        led_count: usize,
+        (led_count, tape): (usize, StripTape),
         payload: &SolidColorPayload,
         interval: Duration,
     ) -> Result<Self, String> {
-        let mut sink = CorrectedWledSink::new(cfg.build(), corrections.clone());
+        let mut sink = CorrectedWledSink::new(cfg.build(), corrections.clone()).on_tape(tape);
         sink.start()?;
         let mut frame = vec![[0u8; 3]; led_count];
         let mut corrected = corrections.clone();

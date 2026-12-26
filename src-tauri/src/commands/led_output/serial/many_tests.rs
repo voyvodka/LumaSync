@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use super::super::{LedOutputError, LedPacketSender, SerialLedPacketSender};
+use super::super::{LedOutputError, LedPacketSender, PacketLeds, SerialLedPacketSender};
 use super::{Late, NotSent, PortPacket, CONFIRM_SLACK};
 use crate::commands::port_gate::PortHold;
 use crate::test_wait::{wait_until, Gate};
@@ -122,6 +122,7 @@ fn to(ports: &[&str], byte: u8) -> Vec<PortPacket> {
     let one = |port: &&str| PortPacket {
         port: port.to_string(),
         packet: vec![byte],
+        leds: PacketLeds::default(),
     };
     ports.iter().map(one).collect()
 }
@@ -226,7 +227,9 @@ fn a_port_held_in_its_open_holds_back_no_other_and_never_shows_an_old_picture() 
 
     gate.open();
     wait_until("the open was thrown away", || {
-        sender.repeat(B, &[4]).is_ok_and(|sent| sent)
+        sender
+            .repeat(B, &[4], PacketLeds::default())
+            .is_ok_and(|sent| sent)
     });
     wait_until("nothing is written to it", || !ports.on(B).is_empty());
     assert_eq!(ports.on(B)[0], [4]);

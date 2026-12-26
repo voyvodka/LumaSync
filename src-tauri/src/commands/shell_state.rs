@@ -25,8 +25,9 @@ use super::led_output::{
 };
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppRules;
-use crate::models::led_strips::{self, LedStrip, StripTransport};
+use crate::models::led_strips::{self, tape_of, LedStrip, StripTransport};
 use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
+use crate::models::strip_tape::StripTape;
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
 /// `SavedLightingMode.sceneLevel` in `src/shared/contracts/shell.ts`.
@@ -476,6 +477,7 @@ pub struct DecodedStrip {
     /// One of `SERIAL_BAUD_RATES`, as saved. Not the speed to send at: `effective_serial_baud` is.
     pub serial_baud: Option<u32>,
     pub white_tone: Option<LedWhiteTone>,
+    pub tape: StripTape,
 }
 
 /// A speed this build does not offer reads as none; it stays in the file.
@@ -518,6 +520,7 @@ pub fn decode_strip(strip: &LedStrip) -> DecodedStrip {
             .white_tone
             .as_ref()
             .and_then(|v| read_value(v, "whiteTone")),
+        tape: tape_of(strip),
     }
 }
 

@@ -69,7 +69,7 @@ link would lose more bytes to it. After a drained packet, as every Solid write i
 the end of the drain (`WriterPacing::after_drain`). At 115,200 frames always went back to back, and still do.
 
 **How a strip's frames go out is one value.** `StripWire` (`led_output/strip_wire.rs`) carries the
-firmware profile, the chip, the speed and the white tone from the saved strip, or from the mode, to the
+firmware profile, the chip, the speed, the white tone and the tape from the saved strip, or from the mode, to the
 encoder, the send budget and the port, so none of them can be asked with another strip's. Its speed is
 the effective one (`contracts-and-state.md`, "A strip's saved speed"). `LedOutputBridge::set_speed` tells
 the port before the first frame of every run, as its ports are opened, and before a Solid write. The serial writer keeps a speed for
@@ -442,16 +442,61 @@ stop after a start reported itself active. A stop with no test running used to r
 turn the lights off; it now answers and leaves the lights alone (`lighting-transaction.md`, "A test
 pattern is not the mode").
 
-**Nothing makes the frame length and the panel's length agree, so the sink says so once.** The
-frame is sized by the LED calibration and the panel by its own configuration, and the two are
-authored independently — newly easy to get wrong now that a WLED-only setup is reachable without a
-strip. Both failure directions are silent: DDP writes what it is given and the panel ignores
-anything past its end, so a too-long frame leaves the tail of the strip dark, while a short one
-leaves the remainder holding its last colour. `WledUdpSink` compares the two on the first frame of
-each session and logs `WLED_LENGTH_MISMATCH`. Once per `start()`, not per frame — at 20 Hz the
-per-frame version is 1 200 identical lines a minute, which is the same as not reporting it — and
-re-armed on `stop()`, because either side may change between sessions. A panel reporting `0` is
-reporting "unknown" and is not treated as a mismatch.
+**Every frame has the length of the strip.** A strip keeps what it was sent last, LED by LED, so with a layout
+shorter than the strip the LEDs past its end went on showing whatever had lit them: an older layout, the effect
+of a WLED device, a test. So the LEDs no light falls on are in every frame, black, the first one included. There
+is no frame of its own that paints them: the writer keeps only the newest packet, and one sent once can be
+replaced before it goes out.
+
+How long that is, `StripRun::of` (`models/strip_tape.rs`) decides for everything that is sent:
+
+| Count | Is | Used for |
+|---|---|---|
+| lit | what the layout uses, 1 without a layout | sampling, a Solid colour, the preview, the room |
+| said | the larger of lit and the `leds` of the strip's saved `tape` | the notice that a WLED device has another count |
+| length | the larger of said and what a WLED device counts | the frame, its time on the wire, the beat and the rate of the capture |
+
+- *The black is added behind the last colour stage*, in the packet encoder and in `CorrectedWledSink`, so the
+  lit LEDs keep every byte they had and no stage before it knows of the rest. The buffers are the ones that are
+  kept from frame to frame.
+- *`StripWire` carries the tape*, as it does the speed and the white tone, so Ambilight, an effect, Solid and
+  its retune and resend, a test, Off, a release and a strip held dark all have it, on the mode's strip and on
+  those beside it, with no count of their own.
+- *A frame costs what it is long.* A strip of 180 LEDs with 104 in its layout runs at the pace of 180. Short
+  frames with a full one now and then would be faster, but many Adalight sketches read a fixed number of LEDs,
+  and a short frame could garble them.
+- *Without a tape* a strip on a port is as long as its layout, and what is sent to it is what always was. A WLED
+  device counts its own LEDs, so its frames go to its end with nothing saved.
+
+**A total that is lowered leaves no old light either: each port remembers how far it was lit** (`PortReach`,
+`led_output/serial.rs`). Nobody says that a strip got a shorter layout, so there is no tape that would cover the
+rest.
+
+- Every packet given to a port's writer raises its reach to the length of the strip it is for. A run whose strip
+  is shorter pads each frame up to the reach until the writer has *written* one such frame; then the reach is
+  the new length and the frames are short again. That is one longer frame as a rule, so a total that was typed
+  as 1000 by mistake does not slow the strip down for the session.
+- *Given, not written*, raises it: an Off can come while the long frame before it is still on its way. And a
+  frame that is written lowers it no further than what the one waiting behind it needs.
+- *Nothing waits for it,* and a write that fails is the failure it always was. The start queues its first frame
+  and goes on, also on a port that settles; the frame that replaces it is as long. A write that is waited for
+  anyway, a Solid colour or a black frame, ends it at once.
+- It is kept beside the port's speed and not with its writer, so a port that is closed and opened again keeps
+  it. The frame path reads it with one atomic load.
+- It is not kept across a start of the app. A quit after an Off leaves nothing lit; after a crash the old light
+  can stay past a layout that was shortened meanwhile, until the strip loses power.
+
+**Nothing makes the layout and the panel's length agree, so the sink says so once.** The layout comes from LED
+Setup and the panel has its own configuration, and the two are authored independently — newly easy to get wrong
+now that a WLED-only setup is reachable without a strip. Both failure directions are silent: DDP writes what it
+is given and the panel ignores anything past its end, so a layout that is too long never lights its tail, while
+one that is too short leaves the rest of the strip dark. What is compared is the count *said* above and not the
+frame, which goes to the panel's end either way: a user who has said that the strip is longer than its layout is
+told nothing, and one whose layout is simply too short is. The same comparison gives the window its notice
+(`wled_frame_advisory`). `WledUdpSink` compares the two on the first frame of each session and logs
+`WLED_LENGTH_MISMATCH`. Once per `start()`, not per frame — at 20 Hz the per-frame version is 1 200 identical
+lines a minute, which is the same as not reporting it — and re-armed on `stop()`, because either side may change
+between sessions. A panel reporting `0` is reporting "unknown" and is not treated as a mismatch.
 
 **Opening a port needs a 2 s settle delay before the handshake.** `BOOTLOADER_SETTLE_DELAY_MS` in
 `commands/device_connection.rs`. Opening the port asserts DTR, which triggers the AVR auto-reset on

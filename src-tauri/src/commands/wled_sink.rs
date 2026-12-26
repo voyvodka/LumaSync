@@ -26,6 +26,7 @@ use super::led_output::correction::oklab::Oklab;
 use super::led_output::output_stage::{OutputStage, Rounding};
 use super::led_output::{ColorCorrectionConfig, EncoderPlan};
 use super::led_sink::LedSink;
+use crate::models::strip_tape::{StripRun, StripTape};
 
 const DDP_FLAGS_VERSION_1: u8 = 0x40;
 const DDP_FLAG_PUSH: u8 = 0x01;
@@ -78,8 +79,7 @@ pub enum WledProtocol {
 pub struct WledUdpSink {
     ip: std::net::Ipv4Addr,
     port: u16,
-    /// What the panel said it has, from discovery. Compared once per session
-    /// against the frame the calibration actually produces — see `send_frame`.
+    /// What the panel said it has, from discovery: `report_length_mismatch`.
     led_count: u16,
     protocol: WledProtocol,
     socket: Option<UdpSocket>,
@@ -109,28 +109,26 @@ impl WledUdpSink {
         }
     }
 
-    /// The frame is sized by the LED calibration and the panel by its own
-    /// configuration, and nothing has ever made the two agree. DDP writes what
-    /// it is given and the panel ignores anything past its end, so the symptom
-    /// of a too-long frame is that the tail of the strip never lights, with no
-    /// error anywhere. A short frame leaves the remainder holding its last
-    /// value. Both are silent, which is why this is worth a line.
-    fn report_length_mismatch(&mut self, frame_len: usize) {
+    /// The LEDs the user has said are there against the panel's own count, which nothing makes agree. Not
+    /// the length of the frame, which goes to the panel's end in any case. The panel ignores what is past
+    /// its end, so the tail of a layout that is too long never lights, and what a layout that is too short
+    /// leaves over stays dark. Both without an error anywhere, which is why this is worth a line.
+    fn report_length_mismatch(&mut self, said: usize) {
         if self.length_checked {
             return;
         }
         self.length_checked = true;
-        if usize::from(self.led_count) == frame_len || self.led_count == 0 {
+        if usize::from(self.led_count) == said || self.led_count == 0 {
             return;
         }
         log::warn!(
-            "WLED_LENGTH_MISMATCH: {} reports {} LEDs but the calibration produces {} per frame. \
-             DDP drops the overflow, so the extra {} never light; a short frame leaves the rest \
-             holding their last colour. Re-run LED Setup, or correct the panel's length in WLED.",
+            "WLED_LENGTH_MISMATCH: {} reports {} LEDs but LED Setup has {}. The panel ignores what is \
+             past its end, and LEDs no layout uses stay dark, so {} never light. Re-run LED Setup, or \
+             correct the panel's length in WLED.",
             self.ip,
             self.led_count,
-            frame_len,
-            frame_len.abs_diff(usize::from(self.led_count)),
+            said,
+            said.abs_diff(usize::from(self.led_count)),
         );
     }
 }
@@ -166,7 +164,6 @@ impl LedSink for WledUdpSink {
     }
 
     fn send_frame(&mut self, colors: &[[u8; 3]]) -> Result<(), String> {
-        self.report_length_mismatch(colors.len());
         let Self {
             socket,
             endpoint,
@@ -258,6 +255,7 @@ pub struct CorrectedWledSink {
     brightness: f32,
     /// The frame as it is sent, rewritten in place each frame.
     pixels: Vec<[u8; 3]>,
+    tape: StripTape,
 }
 
 impl CorrectedWledSink {
@@ -270,7 +268,22 @@ impl CorrectedWledSink {
             stage: OutputStage::new(EncoderPlan::new(&corrections), Rounding::Shared, false),
             brightness: 1.0,
             pixels: Vec::new(),
+            tape: StripTape::default(),
         }
+    }
+
+    pub(crate) fn on_tape(mut self, tape: StripTape) -> Self {
+        self.tape = tape;
+        self
+    }
+
+    /// Sends what is in `pixels`, black from there to the end of the strip.
+    fn send_pixels(&mut self) -> Result<(), String> {
+        let device = usize::from(self.inner.led_count);
+        let run = StripRun::of(self.pixels.len(), self.tape, device);
+        self.inner.report_length_mismatch(run.said);
+        self.pixels.resize(run.length, [0; 3]);
+        self.inner.send_frame(&self.pixels)
     }
 
     /// How `send_light` settles what a byte cannot say. `Shared` unless told otherwise.
@@ -304,7 +317,7 @@ impl CorrectedWledSink {
         let bytes = self.stage.render(colours, saturation, self.brightness);
         self.pixels
             .extend(bytes.iter().map(|&[r, g, b, _]| [r, g, b]));
-        self.inner.send_frame(&self.pixels)
+        self.send_pixels()
     }
 }
 
@@ -318,7 +331,7 @@ impl LedSink for CorrectedWledSink {
         let bytes = self.stage.render_drawn(colors, self.brightness);
         self.pixels
             .extend(bytes.iter().map(|&[r, g, b, _]| [r, g, b]));
-        self.inner.send_frame(&self.pixels)
+        self.send_pixels()
     }
 
     fn stop(&mut self) -> Result<(), String> {
@@ -725,6 +738,7 @@ mod tests {
             0.3,
             &codes,
             &EncoderPlan::new(&correction),
+            codes.len(),
         );
         assert_eq!(received(), drawn[6..]);
 

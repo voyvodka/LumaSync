@@ -8,12 +8,21 @@ use super::config::SolidColorPayload;
 use super::usb_output::{may_open_again, ActiveStrip, SolidHold, SolidUsbOutput, UsbOutputPlan};
 use crate::commands::led_output::{
     ColorCorrectionConfig, LedColorOrder, LedOutputBridge, LedOutputError, LedPacketSender,
-    StripWire,
+    PacketLeds, StripWire,
 };
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
+use crate::models::strip_tape::StripTape;
 use crate::test_wait::{wait_until as until, FAR_OFF};
 
 const TICK: Duration = Duration::from_millis(20);
+const FOUR_LEDS: (usize, StripTape) = (
+    4,
+    StripTape {
+        leds: None,
+        leds_per_meter: None,
+        laps: None,
+    },
+);
 /// More resends than can have piled up in the socket while this thread stood still.
 const MANY: usize = 1_000;
 
@@ -51,7 +60,7 @@ fn a_held_frame_repeats_until_the_hold_is_dropped() {
     let hold = SolidHold::start_every(
         &config,
         ColorCorrectionConfig::default(),
-        4,
+        FOUR_LEDS,
         &colour(255, 0, 0),
         TICK,
     )
@@ -79,7 +88,7 @@ fn a_published_colour_is_what_the_next_resend_carries() {
     let hold = SolidHold::start_every(
         &config,
         ColorCorrectionConfig::default(),
-        4,
+        FOUR_LEDS,
         &colour(255, 0, 0),
         TICK,
     )
@@ -100,8 +109,14 @@ fn a_published_colour_is_what_the_next_resend_carries() {
 fn a_published_correction_is_what_the_next_resend_carries() {
     let (socket, config) = receiver();
     let grey = colour(128, 128, 128);
-    let hold =
-        SolidHold::start_every(&config, ColorCorrectionConfig::default(), 4, &grey, TICK).unwrap();
+    let hold = SolidHold::start_every(
+        &config,
+        ColorCorrectionConfig::default(),
+        FOUR_LEDS,
+        &grey,
+        TICK,
+    )
+    .unwrap();
     // DRGB: a protocol byte and a timeout byte, then the pixels.
     assert_eq!(next(&socket)[2..], [56; 12]);
 
@@ -148,7 +163,7 @@ fn a_held_frame_is_the_frame_that_was_sent() {
     let first = next(&socket);
     assert!(first[2..].chunks(3).all(|led| led == &first[2..5]));
 
-    let _hold = SolidHold::start_every(&config, correction, 4, &dark, TICK).unwrap();
+    let _hold = SolidHold::start_every(&config, correction, FOUR_LEDS, &dark, TICK).unwrap();
     for _ in 0..3 {
         assert_eq!(next(&socket), first);
     }
@@ -296,7 +311,7 @@ fn a_hold_whose_port_hangs_in_its_open_keeps_nobody_waiting() {
     drop(shut);
     until("the open never ended", || {
         bridge
-            .repeat_packet("COM1", &[7])
+            .repeat_packet("COM1", &[7], PacketLeds::default())
             .is_ok_and(|repeated| repeated)
     });
     until("nothing can be written to it", || {

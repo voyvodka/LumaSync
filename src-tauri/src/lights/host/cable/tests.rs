@@ -12,7 +12,7 @@ use crate::commands::device_connection::{
     SerialConnectionStatus, SerialPortAccess, SerialPortIo, SerialWatch, SettledPort,
 };
 use crate::commands::device_handshake::SerialRoundTrip;
-use crate::commands::led_output::{Late, LedOutputBridge, LedOutputError, PortPacket};
+use crate::commands::led_output::{Late, LedOutputBridge, LedOutputError, PacketLeds, PortPacket};
 use crate::commands::lighting_mode::outputs::ConnectedBy;
 use crate::commands::lighting_mode::{calibration_for_tests, Rig, RigSetup};
 use crate::commands::local_reconnect::LocalReconnect;
@@ -418,6 +418,7 @@ fn lights(strips: &LedOutputBridge, ports: &[&str]) -> Vec<Result<(), &'static s
     let packet = |port: &&str| PortPacket {
         port: port.to_string(),
         packet: b"red".to_vec(),
+        leds: PacketLeds::default(),
     };
     let packets: Vec<PortPacket> = ports.iter().map(packet).collect();
     let sent = strips.send_all_and_wait(&packets).into_iter();
@@ -465,7 +466,9 @@ fn a_port_a_kit_has_is_no_strips() {
     assert_eq!(check(), "CONNECT_IO_ERROR");
     assert_eq!(ports.opened.load(Ordering::SeqCst), 0);
     let strips = writer();
-    let refused: LedOutputError = strips.send_packet_to_port(PORT, b"x").unwrap_err();
+    let refused: LedOutputError = strips
+        .send_packet_to_port(PORT, b"x", PacketLeds::default())
+        .unwrap_err();
     assert_eq!(refused.code, "LED_OUTPUT_PORT_OPEN_FAILED");
 
     drop(kit);

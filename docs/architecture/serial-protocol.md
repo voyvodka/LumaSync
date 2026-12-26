@@ -63,7 +63,9 @@ Total `6 + N × bpp` bytes (`LED_FRAME_HEADER_BYTES`, `led_output/wire.rs`).
 
 - **brightness** is `floor(clamp(b, 0, 1) × 255)` (`led_output/encode.rs`). The host does **not**
   scale pixel values by it — applying it is the device's job.
-- **led_count** saturates at 65 535 (`led_output/encode.rs`). A device may read and checksum a longer
+- **led_count** is the length of the strip, not of its layout: LEDs that get no light are in the frame, black
+  ([`device-output.md`](device-output.md), "Every frame has the length of the strip"). After a strip was given a shorter
+  layout, a frame or two still go to its old end. It saturates at 65 535 (`led_output/encode.rs`). A device may read and checksum a longer
   frame than it drives and show its first N LEDs. It should reject counts above a sanity bound, so
   that a false lock on `AA 55` inside pixel data cannot swallow the frames that follow while it
   waits for tens of kilobytes that never come.
@@ -244,7 +246,7 @@ frames afterwards.
 
 ### 1.6 Link budget
 
-The host paces frames to what the link can carry, twice. `frame_wire_bytes`, `frame_wire_time_ms`
+The host paces frames to what the link can carry, twice, by the LEDs in the frame and not those of the layout. `frame_wire_bytes`, `frame_wire_time_ms`
 and `link_max_fps` (`led_output/wire.rs`) compute it from the speed of the link;
 `SerialSendBudget` (`commands/lighting_mode/pacing.rs`) clamps the worker's send interval to the
 writer's pace below, rounded up to a millisecond, and flags a strip as link-constrained below 30 fps (`LINK_CONSTRAINED_FPS`). Only a serial sink gets this
@@ -371,7 +373,8 @@ Until that firmware exists, APA102 and SK9822 go through WLED (section 4).
   control frame the build does not implement is not an error to wait on — see 1.5 for how PING is
   recognised and 2.2 for SET_BAUD.
 - **Show only verified frames.** Latch pixels to the strip after the checksum passes — never a
-  partial or corrupt frame. LEDs past `led_count` keep their last value.
+  partial or corrupt frame. LEDs past `led_count` keep their last value: the host darkens what it no longer
+  lights by sending it black (1.2).
 - **Apply brightness; do not apply gamma.** The host sends a brightness byte and gamma-corrected
   pixels (1.2, 1.3).
 - **Nothing on the UART but protocol.** No boot banner and no debug output. The host skips bytes

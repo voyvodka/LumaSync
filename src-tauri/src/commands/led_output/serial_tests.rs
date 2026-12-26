@@ -6,7 +6,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::serial::{LedOutputBridge, LedOutputError, LedPacketSender, WriterPacing};
+use super::serial::{
+    LedOutputBridge, LedOutputError, LedPacketSender, PacketLeds, PortPacket, PortReach,
+    WriterPacing,
+};
 use super::test_support::{connected_state, FakePort, FakeSender};
 use crate::test_wait::{wait_until, Gate, FAR_OFF};
 
@@ -876,15 +879,174 @@ fn a_lost_port_is_not_opened_until_it_is_back() {
 #[test]
 fn a_repeat_goes_out_over_an_open_port_and_opens_none() {
     let (sender, logs) = scripted_sender(PortScript::default(), WriterPacing::NONE);
-    assert_eq!(sender.repeat("COM8", &[1]), Ok(false));
+    let again = |sender: &dyn LedPacketSender| sender.repeat("COM8", &[1], PacketLeds::default());
+    assert_eq!(again(&sender), Ok(false));
     assert!(logs.lock().unwrap().is_empty());
 
     sender.send_and_wait("COM8", &[1]).expect("written");
-    assert_eq!(sender.repeat("COM8", &[1]), Ok(true));
+    assert_eq!(again(&sender), Ok(true));
     sender.wait_idle("COM8");
     assert_eq!(first_log(&logs).write_times().len(), 2);
 
     sender.port_lost("COM8");
-    assert_eq!(sender.repeat("COM8", &[1]), Ok(false));
+    assert_eq!(again(&sender), Ok(false));
     assert_eq!(logs.lock().unwrap().len(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// How far a strip may still be lit
+// ---------------------------------------------------------------------------
+
+/// Sends a frame for a strip of `strip` LEDs as a run does: one byte an LED, black past the strip.
+fn show(sender: &dyn LedPacketSender, strip: usize) -> Result<(), LedOutputError> {
+    let (packet, leds) = frame(sender, strip);
+    sender.send_frame("COM1", &packet, leds)
+}
+
+fn frame(sender: &dyn LedPacketSender, strip: usize) -> (Vec<u8>, PacketLeds) {
+    let leds = sender.reach("COM1").packet_for(strip);
+    let mut packet = vec![1; strip];
+    packet.resize(leds.sent, 0);
+    (packet, leds)
+}
+
+fn lit_and_long(log: &PortLog) -> Vec<(usize, usize)> {
+    let lit = |packet: &Vec<u8>| packet.iter().filter(|led| **led == 1).count();
+    let packets = log.packets();
+    packets.iter().map(|one| (lit(one), one.len())).collect()
+}
+
+#[test]
+fn a_strip_that_got_shorter_is_sent_one_frame_to_its_old_end() {
+    let (sender, logs) = scripted_sender(PortScript::default(), WriterPacing::NONE);
+    for strip in [180, 180, 104, 104, 104, 120, 120] {
+        show(&sender, strip).unwrap();
+        sender.wait_idle("COM1");
+    }
+    assert_eq!(
+        lit_and_long(&first_log(&logs)),
+        [
+            (180, 180),
+            (180, 180),
+            (104, 180),
+            (104, 104),
+            (104, 104),
+            (120, 120),
+            (120, 120)
+        ]
+    );
+}
+
+/// The start queues its first frame and goes on, and a frame that is replaced while the port settles does no
+/// harm, on a port that was opened anew.
+#[test]
+fn every_frame_goes_to_the_old_end_until_one_is_written() {
+    let (mut sender, logs) = scripted_sender(PortScript::default(), WriterPacing::NONE);
+    show(&sender, 180).unwrap();
+    sender.wait_idle("COM1");
+    sender.disconnect_session("COM1");
+
+    let settle = Duration::from_millis(300);
+    sender.settle_for_tests(settle);
+    let opened_at = Instant::now();
+    for _ in 0..5 {
+        show(&sender, 104).unwrap();
+    }
+    let gave_five = opened_at.elapsed();
+    assert!(log_of(&logs, 1).packets().is_empty() || gave_five >= settle);
+    sender.wait_idle("COM1");
+    show(&sender, 104).unwrap();
+    sender.wait_idle("COM1");
+    assert_eq!(lit_and_long(&log_of(&logs, 1)), [(104, 180), (104, 104)]);
+}
+
+/// An Off that comes before the frame it follows was written: that one is on its way, and may light it all.
+#[test]
+fn a_frame_that_is_on_its_way_counts_as_shown() {
+    let link = Gate::default();
+    let (sender, logs) = scripted_sender(ports_behind(&link), WriterPacing::NONE);
+    show(&sender, 180).unwrap();
+    link.wait_for_one();
+    show(&sender, 104).unwrap();
+    link.open();
+    sender.wait_idle("COM1");
+    assert_eq!(lit_and_long(&first_log(&logs)), [(180, 180), (104, 180)]);
+}
+
+/// The short one that is written says nothing of a longer one that waits behind it.
+#[test]
+fn a_longer_frame_that_waits_keeps_the_reach() {
+    let link = Gate::default();
+    let (sender, _logs) = scripted_sender(ports_behind(&link), WriterPacing::NONE);
+    show(&sender, 104).unwrap();
+    link.wait_for_one();
+    show(&sender, 180).unwrap();
+    assert_eq!(sender.reach("COM1").packet_for(60).sent, 180);
+    link.open();
+    sender.wait_idle("COM1");
+    assert_eq!(sender.reach("COM1").packet_for(60).sent, 180);
+}
+
+#[test]
+fn a_write_that_fails_fails_as_before_and_leaves_the_reach() {
+    let script = PortScript {
+        fail_writes: true,
+        ..PortScript::default()
+    };
+    let (sender, _logs) = scripted_sender(script, WriterPacing::NONE);
+    show(&sender, 180).unwrap();
+    sender.wait_idle("COM1");
+    let failure = show(&sender, 104).unwrap_err();
+    assert_eq!(failure.code, "LED_OUTPUT_WRITE_FAILED");
+    assert_eq!(sender.reach("COM1").packet_for(104).sent, 180);
+}
+
+/// A one-shot write is waited for, so the next frame is short already; and each port has its own.
+#[test]
+fn a_write_that_is_waited_for_ends_the_reach_at_once() {
+    let (sender, _logs) = scripted_sender(PortScript::default(), WriterPacing::NONE);
+    show(&sender, 180).unwrap();
+    let (packet, leds) = frame(&sender, 104);
+    assert_eq!(leds.sent, 180);
+    let port = "COM1".to_string();
+    let sent = sender.send_all_and_wait(&[PortPacket { port, packet, leds }]);
+    assert_eq!(sent, [Ok(())]);
+    assert_eq!(sender.reach("COM1").packet_for(104).sent, 104);
+    assert_eq!(sender.reach("COM2").packet_for(104).sent, 104);
+}
+
+/// What a written frame says of the strip is what it covered, and what waits behind it is not out yet.
+#[test]
+fn the_reach_falls_no_further_than_what_was_covered_and_what_waits() {
+    let reach = PortReach::default();
+    let shown = |strip, sent, waiting| {
+        let leds = PacketLeds { strip, sent };
+        reach.given(leds);
+        reach.written(leds, waiting);
+        reach.packet_for(1).sent
+    };
+    assert_eq!(shown(180, 180, 0), 180);
+    // Encoded before the longer one was given.
+    assert_eq!(shown(104, 104, 0), 180);
+    // A frame for 150 waits.
+    assert_eq!(shown(104, 180, 150), 150);
+    assert_eq!(shown(104, 150, 0), 104);
+}
+
+#[test]
+fn a_frame_that_waits_behind_a_written_one_keeps_the_reach_it_needs() {
+    let link = Gate::default();
+    let (sender, _logs) = scripted_sender(ports_behind(&link), PACING_FAR_OFF);
+    let whole = PacketLeds {
+        strip: 180,
+        sent: 180,
+    };
+    sender.reach("COM1").given(whole);
+    show(&sender, 104).unwrap();
+    link.wait_for_one();
+    show(&sender, 150).unwrap();
+    link.open();
+    let reach = || sender.reach("COM1").packet_for(1).sent;
+    wait_until("the first one was not written", || reach() < 180);
+    assert_eq!(reach(), 150);
 }

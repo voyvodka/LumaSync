@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use super::super::wire::wire_duration;
 use super::{
-    still_opening, Deadline, LedOutputError, PortWriters, Queued, WriterSession, CONFIRM_SLACK,
+    still_opening, Deadline, LedOutputError, PacketLeds, PortWriters, Queued, WriterSession,
+    CONFIRM_SLACK,
 };
 
 /// A packet and the port it is for.
@@ -15,6 +16,7 @@ use super::{
 pub struct PortPacket {
     pub port: String,
     pub packet: Vec<u8>,
+    pub leds: PacketLeds,
 }
 
 /// Why a port did not take its packet.
@@ -225,7 +227,7 @@ impl PortWriters {
             return Given::NotOpen;
         };
         let was_late = session.shared.lock().late;
-        match session.queue(&send.packet, true) {
+        match session.queue(&send.packet, send.leds, true) {
             // It has the newest picture, for when it wakes up.
             Ok(_) if was_late => Given::Refused(NotSent::late("LED_OUTPUT_WRITE_FAILED", true)),
             Ok(seq) => Given::Queued(Queued {
