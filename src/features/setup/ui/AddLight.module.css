@@ -123,6 +123,7 @@
   .doneDisc { fill: var(--lm-bg); stroke: var(--lm-green); stroke-width: 2; }
   .doneTick { stroke: var(--lm-green); stroke-width: 2.4; }
   .stepActs { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 8px; min-height: 32px; }
+  .stepActs .dots { align-self: center; }
   .wholeLine { flex-basis: 100%; }
   .field { display: grid; gap: 4px; font-size: 11px; text-align: left; color: var(--lm-ink-dim); }
   .field input { width: 132px; }
