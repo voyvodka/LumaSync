@@ -235,6 +235,10 @@ room's panel.
   time after which it no longer waits: that is looked at in the turn itself, or a write told of as lost would
   still land. One that fails is not made later, unlike an edit by hand, because the caller is there to ask again; only
   on screen it stays, under the editor's own notice and retry, and the answer (`unsaved`) says so.
+- **The list is changed from outside in two more ways,** both on the rooms as they are at the write's turn:
+  `openFromOutside` opens another room or a new one, and `editListFromOutside` names or copies one and leaves the open one
+  open. Both wait for the hand, whatever room it is in. `readRoomsNow` reads what such a write would find: the file with
+  what is still owed to it, and the open room as it is on screen. What calls all of these is in `room-calls.md`.
 - **What was done from outside can be taken back, for as long as the user has not decided** (`ShellState.roomCopies`,
   `contracts/roomCopies.ts`; rules in `model/roomCopies.ts`). Undo is not enough: it is gone when the map closes, and
   a room that was not on screen never had one.
