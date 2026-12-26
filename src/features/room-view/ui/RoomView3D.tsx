@@ -1777,6 +1777,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     closeHooks.push(endMorph);
     let floorPlans: FloorPlans | null = null;
     let floorLaying: FloorLaying | null = null;
+    /** Just taken out of the park: what changed meanwhile was seen to change in the other look. */
+    let missed = false;
     closeHooks.push(() => floorPlans?.dispose());
     let plansNow: { plans: readonly FloorPlan[]; faded: boolean } = { plans: [], faded: false };
     /** They lie there from above alone, where the calm room is drawn. */
@@ -1828,6 +1830,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         if (builtConfig === shownConfig) builtConfig = config;
         if (making) making.config = config;
         shownConfig = config;
+        if (builtConfig === config) missed = false;
         request();
         return;
       }
@@ -1838,6 +1841,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       // Back before the other room was there: the one that stands is it.
       if (room && builtConfig && builtBy && sameDrawn(by, builtBy) && sameRoom(config, builtConfig) && !slid.any() && redrawn === null && !rehung) {
         morphNext = false;
+        missed = false;
         builtConfig = config;
         drawnConfig = config;
         request();
@@ -2003,8 +2007,15 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         morph = startMorph(plan, (objectId) => current.lift(objectId, false), leaving);
       }
       stopPaint();
-      const eases = before && was && !plan && ready && !prefersReducedMotion();
-      if (eases && sameSize) morph = edit()?.settleNewModel({ was, config, before, after: room, camera, canvas, drawOld: () => render(before) }) ?? null;
+      const eases = before && was && !plan && ready && !missed && !prefersReducedMotion();
+      missed = false;
+      const drawOld = () => {
+        // The floor plans went over into the new room, and are in the old one's picture too.
+        floorPlans?.lay(before!.scene, was!.dimensions);
+        render(before!);
+        floorPlans?.lay(next.scene, config.dimensions);
+      };
+      if (eases && sameSize) morph = edit()?.settleNewModel({ was, config, before, after: room, camera, canvas, drawOld }) ?? null;
       if (eases && sameSize) (floorLaying ??= edit()?.createFloorLaying() ?? null)?.take(before.scene, room.scene, was, config, camera);
       else floorLaying?.end();
       const paint = eases ? room.repaintFrom(before) : null;
@@ -2445,6 +2456,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       },
       adopt(next) {
         away = false;
+        missed = true;
         host = next;
         host.appendChild(renderer.domElement);
         easeThrows();

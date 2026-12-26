@@ -18,9 +18,11 @@ const LANDING = 0.24;
 const DROP_M = 0.2;
 /** A floor laid over another lies this much higher; under the lowest of them is the room's own bed. */
 const LAYER_M = 0.004;
-const MOST_LAYERS = 4;
+const MOST_LAYERS = 5;
 /** The first frames upload the new room: by the clock alone, half the floor was down after them. */
 const LONGEST_STEP_MS = 34;
+/** Only those: a machine that draws ten a second would take three seconds over a floor. */
+const FIRST_FRAMES = 4;
 
 const ROW_M = 0.19;
 const HERRING_M = 0.9;
@@ -84,6 +86,7 @@ export function createFloorLaying({ three: { Float32BufferAttribute }, FLOOR_NAM
   /** From the lowest up; the last is the room's floor. */
   let layers: Layer[] = [];
   let last: number | null = null;
+  let frames = 0;
 
   const free = ({ mesh }: Layer) => {
     mesh.removeFromParent();
@@ -168,7 +171,11 @@ export function createFloorLaying({ three: { Float32BufferAttribute }, FLOOR_NAM
       const { laying, slab } = layingOf(finish);
       if (anew) {
         if (layers.length === 0) layers = [{ mesh: old, since: null, laid: { value: 2 } }];
-        if (layers.length === MOST_LAYERS) free(layers.shift()!);
+        if (layers.length === MOST_LAYERS) {
+          free(layers.shift()!);
+          // The lowest covers everything, or the bed is seen through what is not down yet.
+          Object.assign(layers[0]!, { since: null }).laid.value = 2;
+        }
         layers.push(hold(next, laying, spot, off, room, slab, 0));
       } else {
         const going = layers[layers.length - 1]!;
@@ -180,10 +187,11 @@ export function createFloorLaying({ three: { Float32BufferAttribute }, FLOOR_NAM
         after.add(mesh);
       });
       last = null;
+      frames = 0;
     },
     /** False once the last one is down. */
     step(now: number): boolean {
-      const by = Math.min(now - (last ?? now), LONGEST_STEP_MS);
+      const by = Math.min(now - (last ?? now), frames++ < FIRST_FRAMES ? LONGEST_STEP_MS : LAY_MS);
       last = now;
       for (const layer of layers) {
         if (layer.since === null) continue;

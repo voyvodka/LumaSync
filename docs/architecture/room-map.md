@@ -1070,7 +1070,7 @@ then a light one), and what has no pieces, carpet and poured concrete, spreads w
   so the first change compiles one program, while the old picture stands. The code is in the editor's chunk (`editTools`), since a
   floor is changed nowhere else.
 - *The old floor moves into the new scene*, 4 mm under the new one, and goes once the last piece is down. The room's bed is
-  2 cm down, so four fit.
+  2 cm down, so five fit; the lowest is always a whole one, or the bed was seen through fast picks.
 - *Another floor picked meanwhile is laid over the one still going*, which goes on under it; and a room built again for
   something else takes the laying over where it was.
 - *A board comes in along the floor, away from the camera.* From this camera that looks the same as from above, and a board
@@ -1083,9 +1083,9 @@ template or another room size, the floor is there at once.
 **Another model settles into the old one's place** (`scene/newModel.ts`, 0.28 s). The old room is drawn once more and the part of
 it round the piece kept as a still over the canvas, which fades in 0.14 s: a piece of the merged room cannot be
 made see-through without a material of its own, and the fade costs no draw. Under it the new model is lifted out and comes up
-from four fifths, a little past its size and back. A desk with something on it only fades, or its monitors hung over a desk
-still coming up. Only what was picked counts: a table that reads as a coffee table because a sofa was put beside it was
-not touched. It is a `Morph` like a template's, so whatever ends that one, as a hand on a piece does, ends this one too.
+from four fifths, a little past its size and back. A piece with anything on it, a locked thing and a light
+included, only fades, or its monitors hung over a desk still coming up; and one on a desk comes up from the desk's top. Only what was picked counts: a table that reads as a coffee table because a sofa was put beside it was
+not touched. A view back from the park plays neither: the change was seen in the other look. It is a `Morph` like a template's, so whatever ends that one, as a hand on a piece does, ends this one too.
 
 **Background images are copied in, capped at 20 MB, and pruned only at startup.** An imported
 image is copied into `room-map-backgrounds/` in the app data dir under a UUID name, because the

@@ -53,7 +53,7 @@ export function RoomLights({ buttonClassName }: { buttonClassName?: string }) {
         </span>
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="below" width={320} id={id} label={t("roomMap:view.allLights")} role="dialog">
-        <div className={styles.panel}>
+        <div className={styles.panel} data-lights>
           <QuickLights scenes={false} />
         </div>
       </Popover>

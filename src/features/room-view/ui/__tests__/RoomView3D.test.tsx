@@ -15,7 +15,7 @@ import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
 import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
-import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type FloorFinish, type HueZone, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
@@ -226,6 +226,33 @@ describe("RoomView3D", () => {
     expect(adopted).toHaveBeenCalledTimes(1);
     expect(onDrawn).toHaveBeenCalledTimes(1);
     unmount();
+    rect.mockRestore();
+  });
+
+  // Picked from above, a floor was laid once more when 3D came back from the park.
+  it("plays a change of the floor, but not one that was made while the view was parked", async () => {
+    const roomWith = (floor: FloorFinish) => ({ ...DEFAULT_ROOM_MAP, surfaces: { floor } });
+    const rect = sized();
+    const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const under = () => builds.scene!.children.filter(({ position }) => position.y < 0 && position.y > -0.03).length;
+    const first = render(<RoomView3D config={roomWith("oak")} label="Room" onFail={() => {}} />);
+    await settle(400);
+    first.rerender(<RoomView3D config={roomWith("checker")} label="Room" onFail={() => {}} />);
+    await settle(150);
+    expect(under()).toBe(1);
+    await settle(2000);
+    expect(under()).toBe(0);
+    first.unmount();
+
+    const back = render(<RoomView3D config={roomWith("walnut")} label="Room" onFail={() => {}} />);
+    await settle(150);
+    expect((builds.last as { surfaces: unknown }).surfaces).toEqual({ floor: "walnut" });
+    expect(under()).toBe(0);
+    await settle(1000);
+    back.rerender(<RoomView3D config={roomWith("ash")} label="Room" onFail={() => {}} />);
+    await settle(150);
+    expect(under()).toBe(1);
+    back.unmount();
     rect.mockRestore();
   });
 

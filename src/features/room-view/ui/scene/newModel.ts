@@ -28,6 +28,24 @@ export function remodelled(was: RoomMapConfig, config: RoomMapConfig): string[] 
   return config.furniture.filter((item) => before.has(item.id) && before.get(item.id) !== picked(item)).map(({ id }) => furnitureObjectId(id));
 }
 
+const footOf = ({ centre, half }: Pickable) => centre.y - half[1];
+/** A lamp's box is its lit part, which stands this far over what carries it at the most. */
+const LAMP_STEM_M = 0.5;
+
+/** Whether anything stands on `piece`: it keeps its height, and would hang over a desk that comes up. By where it is,
+ *  since what is locked, and a light, is no rider of the piece. */
+export function hasOnIt(piece: Pickable, all: readonly Pickable[]): boolean {
+  const [foot, top] = [footOf(piece), piece.centre.y + piece.half[1]];
+  const [cos, sin] = [Math.cos(piece.angle), Math.sin(piece.angle)];
+  return all.some((other) => {
+    if (other.id === piece.id) return false;
+    const over = footOf(other);
+    if (over < foot + 0.1 || over > top + (other.kind === "light" ? LAMP_STEM_M : 0.06)) return false;
+    const [dx, dz] = [other.centre.x - piece.centre.x, other.centre.z - piece.centre.z];
+    return Math.abs(dx * cos + dz * sin) <= piece.half[0] && Math.abs(dz * cos - dx * sin) <= piece.half[2];
+  });
+}
+
 /** The box round `boxes` on a canvas `width` × `height`, whole pixels and inside it. */
 export function screenBox(boxes: readonly Pickable[], camera: OrthographicCamera, width: number, height: number, point: Vector3) {
   let [left, top, right, bottom] = [width, height, 0, 0];
@@ -63,16 +81,17 @@ export function settleNewModel(kit: EditKit, { was, config, before, after, camer
   if (at.width > 0 && at.height > 0 && clientWidth > 0) {
     const sharp = canvas.width / clientWidth;
     [still.width, still.height] = [at.width * sharp, at.height * sharp];
-    Object.assign(still.style, { position: "absolute", left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px`, pointerEvents: "none" });
+    Object.assign(still.style, { position: "absolute", left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px`, pointerEvents: "none", transition: "none" });
     drawOld();
     still.getContext("2d")?.drawImage(canvas, at.x * sharp, at.y * sharp, still.width, still.height, 0, 0, still.width, still.height);
     canvas.after(still);
   }
   const pieces = ids.flatMap((id) => {
-    const lifted = after.lift(id);
-    // What stands on it keeps its height, and would hang over a desk that comes up.
-    if (lifted?.riders.length) lifted.restore();
-    return lifted && lifted.riders.length === 0 ? [lifted] : [];
+    const box = after.pickables.find((pickable) => pickable.id === id);
+    if (!box || hasOnIt(box, after.pickables)) return [];
+    const lifted = after.lift(id, false);
+    // One that stands on a desk comes up from the desk's top.
+    return lifted ? [{ lifted, foot: footOf(box) }] : [];
   });
   let t = 0;
   let last: number | null = null;
@@ -81,11 +100,11 @@ export function settleNewModel(kit: EditKit, { was, config, before, after, camer
     if (done) return;
     done = true;
     still.remove();
-    for (const piece of pieces) piece.restore();
+    for (const { lifted } of pieces) lifted.restore();
   };
   const pose = () => {
     const scale = FROM_SCALE + (1 - FROM_SCALE) * land(Math.min(t / SETTLE_MS, 1));
-    for (const piece of pieces) piece.reshape(scale, scale, 0, 0, scale);
+    for (const { lifted, foot } of pieces) lifted.reshape(scale, scale, foot, 0, scale);
     still.style.opacity = String(Math.max(1 - t / FADE_MS, 0));
   };
   pose();

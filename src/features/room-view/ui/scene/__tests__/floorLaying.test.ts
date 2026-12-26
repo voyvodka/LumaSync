@@ -117,6 +117,15 @@ describe("a floor laid over the old one", () => {
     expect(compiled(floorOf(again)).uniforms.lmLaid!.value).toBeCloseTo(at);
   });
 
+  it("takes its own time where a frame takes a tenth of a second, after the first few", () => {
+    const [before, after] = [sceneOf("oak"), sceneOf("checker")];
+    const laying = createFloorLaying(EDIT_KIT);
+    laying.take(before, after, roomOf("oak"), roomOf("checker"), corner());
+    let t = 0;
+    while (laying.step(t)) t += 100;
+    expect(t).toBeLessThan(LAY_MS + 400);
+  });
+
   it("does nothing for a room whose floor stays", () => {
     const [before, after] = [sceneOf("oak"), sceneOf("oak")];
     const laying = createFloorLaying(EDIT_KIT);
@@ -145,7 +154,10 @@ describe("a floor laid over the old one", () => {
       laying.take(scene, next, roomOf(order[i - 1]!), roomOf(order[i]!), corner());
       scene = next;
     }
-    expect(under(scene).length).toBeLessThan(4);
+    expect(under(scene)).toHaveLength(4);
+    // The lowest of them is whole: the first floor, which was, is gone.
+    const lowest = under(scene).reduce((low, mesh) => (mesh.position.y < low.position.y ? mesh : low));
+    expect(compiled(lowest as Mesh).uniforms.lmLaid!.value).toBe(2);
   });
 
   // A board that came in from beside its place was seen outside the walls.
