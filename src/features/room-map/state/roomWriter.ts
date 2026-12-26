@@ -87,7 +87,19 @@ let writes: Promise<void> | null = null;
 
 /** The map on screen, from when it is read until it closes: an edit in its room goes through its reducer,
  *  or the next save from the screen would take the edit away. */
-let screen: { roomId: () => string; dispatch: (action: RoomMapAction) => void } | null = null;
+let screen: OnScreen | null = null;
+
+interface OnScreen {
+  roomId: () => string;
+  dispatch: (action: RoomMapAction) => void;
+  /** Runs `run` once nothing is held and every step by hand is on its way to the file, or the map closes.
+   *  False when that is so now, and nothing will be run. */
+  waitForHand: (run: () => void) => boolean;
+  /** A write from outside the editor into this map's room, and its save. */
+  writeOutside: (edit: OutsideWrite["edit"]) => Promise<OutsideWriteResult>;
+  /** One into another room is in: `layouts` as it left them, when it changed them. */
+  wroteElsewhere: (layouts: StoredRoomLayouts | undefined) => void;
+}
 
 /** The first starts at once, so the flush of a map that closes is under way before the editor is gone. */
 function enqueue(run: () => Promise<void>): void {
@@ -141,16 +153,83 @@ function settleOnNextSave(): void {
   );
 }
 
-/** One edit into the room it was made in, after any that room is still owed. */
-async function storeEdit(roomId: string, edit: OwedEdit["edit"]): Promise<void> {
+/** One edit into the room it was made in, after any that room is still owed. `null` from `edit` writes
+ *  nothing at all. What was written is returned, `null` for a room that is gone as well. */
+async function storeEdit(roomId: string, edit: (room: RoomMapConfig) => RoomMapConfig | null): Promise<Partial<RoomLayoutsWrite> | null> {
   const due = owed.filter((one) => one.roomId === roomId);
-  await shellStore.update((current) => writeIntoRoom(current, roomId, (room) => edit(due.reduce((at, one) => one.edit(at), room))));
-  owed = owed.filter((one) => !due.includes(one));
+  const made: { write: Partial<RoomLayoutsWrite> | null; dropped: boolean } = { write: null, dropped: false };
+  await shellStore.update((current) => {
+    made.dropped = false;
+    const write = writeIntoRoom(current, roomId, (room) => {
+      const next = edit(due.reduce((at, one) => one.edit(at), room));
+      made.dropped = next === null;
+      return next ?? room;
+    });
+    made.write = made.dropped ? null : write;
+    return made.write;
+  });
+  if (!made.dropped) owed = owed.filter((one) => !due.includes(one));
+  return made.write;
 }
 
 /** The room after `action`, for one that is not on screen. */
 const editedRoom = (roomId: string, config: RoomMapConfig, action: RoomMapAction): RoomMapConfig =>
   roomMapReducer({ ...initialRoomMapState(), roomId, config }, action).config;
+
+export interface OutsideWrite {
+  roomId: string;
+  /** What changes, handed the room as it is at the write's turn, with every edit made by hand until then;
+   *  `null` to write nothing after all. It can be asked again, when another window wrote meanwhile. */
+  edit: (room: RoomMapConfig) => Partial<RoomMapConfig> | null;
+  /** By `Date.now()`: once this is past nothing is written, for a caller that no longer waits. */
+  until: number;
+}
+
+/**
+ * - `written`: on file, or the room was so already.
+ * - `unsaved`: made in the room on screen, and kept as an edit by hand is that could not be saved: the editor
+ *   says so and offers to try again. Sent once more it would be there twice.
+ * - `failed`: nothing was written, and nothing will be later.
+ * - `refused`: `edit` said no. `late`: `until` was past. `gone`: there is no such room.
+ */
+export type OutsideWriteResult = "written" | "unsaved" | "failed" | "refused" | "late" | "gone";
+
+/** A write from outside the editor, into any room, whether the map is open or not. In the room on screen it
+ *  waits until the user lets go of what they hold, and is an undo step of its own after theirs. */
+export function writeFromOutside({ roomId, edit, until }: OutsideWrite): Promise<OutsideWriteResult> {
+  const isLate = () => Date.now() > until;
+  const store = async (): Promise<OutsideWriteResult> => {
+    let said: OutsideWriteResult = "gone";
+    const write = await storeEdit(roomId, (room) => {
+      // Here and not before the file's turn, which can be long in coming.
+      if (isLate()) {
+        said = "late";
+        return null;
+      }
+      const patch = edit(room);
+      said = patch === null ? "refused" : "written";
+      const next = patch === null ? room : editedRoom(roomId, room, { type: "apply", patch });
+      return next === room ? null : next;
+    });
+    if (write) screen?.wroteElsewhere(write.roomLayouts);
+    return said;
+  };
+  return new Promise((resolve) => {
+    const ask = () =>
+      enqueue(async () => {
+        const open = screen?.roomId() === roomId ? screen : null;
+        if (open?.waitForHand(ask)) return;
+        try {
+          if (open && isLate()) resolve("late");
+          else resolve(await (open ? open.writeOutside(edit) : store()));
+        } catch (err) {
+          console.error(`[LumaSync] Room write from outside failed: ${parseCommandError(err).message}`);
+          resolve("failed");
+        }
+      });
+    ask();
+  });
+}
 
 /** A stored room as the editor holds it. */
 function openedRoom(stored: RoomMapConfig): RoomMapConfig {
@@ -239,9 +318,10 @@ export function createRoomMap(): RoomMap {
     }
   };
 
-  const writeRoom = async (roomId: string, next: RoomMapConfig) => {
+  /** False when it did not reach the file. */
+  const writeRoom = async (roomId: string, next: RoomMapConfig): Promise<boolean> => {
     // Until the file is read, what is on screen is an empty stand-in, not the user's room.
-    if (!hasRead) return;
+    if (!hasRead) return false;
     const base = written.get(roomId) ?? null;
     const owing = unsaved?.roomId === roomId ? unsaved : { roomId, base };
     const ok = await writeEdit(roomId, (room) => mergeEditorSave(room, base, next), (room) => mergeEditorSave(room, owing.base, next));
@@ -249,8 +329,20 @@ export function createRoomMap(): RoomMap {
     else written.delete(roomId);
     if (!ok && isOnScreen(roomId)) unsaved = owing;
     else if (unsaved?.roomId === roomId) unsaved = null;
+    return ok;
   };
-  const persist = (roomId: string, next: RoomMapConfig) => enqueue(() => writeRoom(roomId, next));
+  const persist = (roomId: string, next: RoomMapConfig) => enqueue(async () => void (await writeRoom(roomId, next)));
+
+  // A drag holds its light by number until it lets go, so no number changes on screen under one.
+  let held = false;
+  // Writes from outside, which come after what the user is at.
+  let others: (() => void)[] = [];
+  const letOthersIn = () => {
+    const due = others;
+    others = [];
+    // After the drop itself, which hears the release later, and behind the save that is being asked for.
+    if (due.length > 0) setTimeout(() => due.forEach((run) => run()));
+  };
 
   let pending: { roomId: string; config: RoomMapConfig } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -259,6 +351,7 @@ export function createRoomMap(): RoomMap {
     clearTimeout(timer);
     const waiting = pending;
     pending = null;
+    letOthersIn();
     return waiting;
   };
   const flush = () => {
@@ -283,7 +376,29 @@ export function createRoomMap(): RoomMap {
     clearTimeout(timer);
     timer = setTimeout(flush, GESTURE_COALESCE_MS);
   };
-  const self = { roomId: () => view.map.roomId, dispatch };
+  const self: OnScreen = {
+    roomId: () => view.map.roomId,
+    dispatch,
+    waitForHand: (run) => {
+      if (!held && pending === null) return false;
+      others.push(run);
+      return true;
+    },
+    writeOutside: async (edit) => {
+      const before = view.map;
+      const patch = edit(before.config);
+      if (patch === null) return "refused";
+      const map = roomMapReducer(before, { type: "apply", patch });
+      if (map !== before) set({ map });
+      // One that an earlier save could not write is still to be saved, though nothing changes now.
+      if (map.saveSeq === before.saveSeq && unsaved === null) return "written";
+      return (await writeRoom(map.roomId, map.config)) ? "written" : "unsaved";
+    },
+    wroteElsewhere: (layouts) => {
+      if (layouts) set({ layouts: normalizeRoomLayouts(layouts) });
+      if (unsaved === null) saved();
+    },
+  };
 
   // An edit from a room already left — an image copied in meanwhile, a zone the backend refused —
   // goes to that room's stored copy. The room open now never sees it. One whose room is on screen again by
@@ -329,8 +444,6 @@ export function createRoomMap(): RoomMap {
 
   // `continued` joins however long the wait, so two drags across one field were one undo step.
   let pressed = false;
-  // A drag holds its light by number until it lets go, so no number changes on screen under one.
-  let held = false;
   let atLetGo: (() => void)[] = [];
   const press = () => {
     pressed = true;
@@ -342,6 +455,7 @@ export function createRoomMap(): RoomMap {
     atLetGo = [];
     // After the drop itself, which hears the same event later.
     if (due.length > 0) setTimeout(() => due.forEach((run) => run()));
+    letOthersIn();
   };
   const onceLetGo = (run: () => void) => {
     if (held) atLetGo.push(run);
@@ -389,6 +503,8 @@ export function createRoomMap(): RoomMap {
       window.removeEventListener("pointerup", letGo, true);
       window.removeEventListener("pointercancel", letGo, true);
       stopMoves();
+      held = false;
+      letOthersIn();
     };
   };
 
