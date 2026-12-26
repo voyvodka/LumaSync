@@ -311,7 +311,10 @@ function Picked({ only, count, total, controls, paints, back }: { only: ListedLi
       <div className={styles.controls}>
         {back}
         <span className={styles.who}>
-          <span className={styles.title}>{only ? [only.light.name, along?.chosen && reachName(along.parts, along.chosen, t)].filter(Boolean).join(" · ") : count > 0 ? lights(count) : t("roomMap:view.list.all")}</span>
+          <span className={styles.heading} data-testid="list-heading">
+            <span className={styles.title}>{only ? only.light.name : count > 0 ? lights(count) : t("roomMap:view.list.all")}</span>
+            {along?.chosen && <span className={styles.reach}>{` · ${reachName(along.parts, along.chosen, t)}`}</span>}
+          </span>
           {paints.takeBack ? (
             <button type="button" className={cx(styles.line, styles.takeBack)} onClick={paints.takeBack.onPress} data-testid="list-take-back">
               {t(paints.takeBack.label)}

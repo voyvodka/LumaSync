@@ -31,6 +31,8 @@ export function LightBar({ along, all, background }: { along: NonNullable<LightP
   const hand = useRef<{ pointer: number; x: number; anchor: number; moved: boolean; pulls: boolean } | null>(null);
   const [isHeld, setIsHeld] = useState(false);
   const toKeys = useRef(false);
+  // A press moves the focus as well, and only the keys show where it is.
+  const [byHand, setByHand] = useState(false);
   useLayoutEffect(() => {
     if (!toKeys.current || isHeld) return;
     toKeys.current = false;
@@ -54,6 +56,7 @@ export function LightBar({ along, all, background }: { along: NonNullable<LightP
     event.preventDefault();
     event.stopPropagation();
     barRef.current?.setPointerCapture?.(event.pointerId);
+    setByHand(true);
     hand.current = { pointer: event.pointerId, x: event.clientX, anchor, moved: false, pulls };
   };
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
@@ -86,6 +89,7 @@ export function LightBar({ along, all, background }: { along: NonNullable<LightP
     onChoose(stepped(chosen, way, parts, event.shiftKey));
   };
   const onEscape = (event: KeyboardEvent<HTMLElement>) => {
+    setByHand(false);
     if (event.key !== "Escape" || !chosen) return;
     event.preventDefault();
     event.stopPropagation();
@@ -113,7 +117,7 @@ export function LightBar({ along, all, background }: { along: NonNullable<LightP
       </div>
       <div
         ref={barRef}
-        className={cx(styles.bar, isHeld && styles.held)}
+        className={cx(styles.bar, isHeld && styles.held, byHand && styles.byHand)}
         style={{ background: background ?? all }}
         onPointerDown={(event) => take(event, 0, false)}
         onPointerMove={onPointerMove}

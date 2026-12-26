@@ -178,7 +178,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .title { color: var(--lm-ink); font: 600 13px/18px var(--lm-sans); }
+  .title,
+  .reach { color: var(--lm-ink); font: 600 13px/18px var(--lm-sans); }
+  /* The name gives way: the dock's card says it as well. */
+  .heading { display: flex; min-width: 0; }
+  .reach { flex: none; white-space: pre; }
   .line { color: var(--lm-ink-dim); font: 400 11px/14px var(--lm-sans); }
   /* In the line's place, so nothing moves as it comes; its press reaches past the words. */
   .takeBack {

@@ -1042,6 +1042,12 @@ it was left for the session.
   as nothing else has come (`useSolidColorDraft`, so it stands on the Lights page as well); both have the place of the
   line under the name, so nothing moves. In a film or an effect the colours are kept and not seen: the wheel's place
   says so and leads to Solid, with the kind alone, which brings them back.
+- *A stretch of it* is chosen on a bar in the dock's card (`LightBar`, `model/lightParts.ts`), and the wheel, the
+  brightness and the way back are then for that stretch. The bar is the strip laid out straight, first LED on the wire
+  to last with its sides named from the layout, so it serves one that stands hidden or has no place in the room. A
+  strip begun in the middle of a side has that side at both ends. A lamp with several colours has its zones instead,
+  chosen whole. Without a layout there is no bar: nobody has said where the strip ends, and a stretch would not be
+  shown. The choice is the page's alone and is never sent; the next light that is picked is whole again.
 - *A strip with no place in the room* gets one by its port (`withStripForPort`), as it would when it is added, and Edit
   opens on it. The room knows a strip by its port alone, so a WLED device and a light of another brand have no such
   button.

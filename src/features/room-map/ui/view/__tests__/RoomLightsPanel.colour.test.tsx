@@ -213,7 +213,7 @@ describe("the light end to end, in the dock's card", () => {
     row(/^Desk/);
     expect(stretch()).toBeNull();
     fireEvent.click(side("roomMap:view.list.sides.right"));
-    expect(screen.getByText("Desk · roomMap:view.list.sides.right")).toBeInTheDocument();
+    expect(screen.getByTestId("list-heading")).toHaveTextContent("Desk · roomMap:view.list.sides.right");
     recent("#0000FF");
     expect(last(sent)?.solid?.painted).toEqual({ desk: [{ from: 2500, to: 5000, r: 0, g: 0, b: 255 }] });
     drag(150, 151);
