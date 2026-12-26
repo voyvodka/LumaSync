@@ -1037,7 +1037,7 @@ impl OutputsState {
         if let Some(lights) = request.lights {
             intent.follow_lights(lights, saved_now().as_ref());
         }
-        if chooses && self.has_no_light(&intent) && intent.kind != LightingModeKind::Off {
+        if chooses && self.has_no_light(intent) && intent.kind != LightingModeKind::Off {
             // Its lights are those the session went on without: they light, or say what keeps them.
             for target in intent.went_without(saved_now().as_ref()) {
                 intent.bring(target);
