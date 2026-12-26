@@ -13,6 +13,8 @@ export interface FinishedHueInput {
   /** Its switch as it is saved, so on for a Hue as well that the session went on without. */
   hueSwitchedOn: boolean;
   hueStreaming: boolean;
+  /** Its area was chosen to have it lit. */
+  hueAskedFor: boolean;
   switchLights: (choice: LightChoice) => Promise<void>;
 }
 
@@ -25,7 +27,8 @@ export interface FinishedHueInput {
  * the mode that runs. How it is does not count: Rust still says what kept it out as this is asked.
  *
  * An area that comes back is none. Opening the list on a bridge without an area clears the saved one, and
- * that must not cost the switch: it gets one more try, which does nothing while Hue is off.
+ * that must not cost the switch: it gets one more try, which does nothing while Hue is off. One the user pressed
+ * "Light it" for is switched on all the same.
  */
 export function useFinishedHueOn(input: FinishedHueInput): void {
   const { ready, hueConfigured } = input;
@@ -46,7 +49,7 @@ export function useFinishedHueOn(input: FinishedHueInput): void {
       pairedSince.current = false;
     }
     if (was !== false || !hueConfigured) return;
-    if (cameBack) tryAgain();
+    if (cameBack && !latest.current.hueAskedFor) tryAgain();
     else bringIn(latest.current);
   }, [ready, hueConfigured]);
 

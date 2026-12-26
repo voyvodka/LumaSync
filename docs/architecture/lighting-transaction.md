@@ -24,6 +24,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | A strip unplugged | built in Rust (the port watcher → `drop_local_output`), never through a window (below, "`usb` that is only missing") |
 | A strip or WLED device connected | built in Rust (`output_connected`): puts back a missing `usb`, then the launch's wait or the joins below |
 | The saved port refused at launch | built in Rust (`local_reconnect.rs` → `drop_local_output`, `Gone::Refused`) |
+| A light that was pressed and is ready only now | `apply_outputs` `{ mode, origin: "user" }` with `unlessAway`: refused (`USER_AWAY`) while the lights are dark for a user who is away, and nothing of it waits for the return |
 | Launch | `apply_outputs` `{ origin: "boot" }` — Rust reads the saved mode and outputs itself |
 | Tray: on/off, Ambilight, Solid, Effect | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
 | Tray: a scene | built in Rust (`play_from_tray`), as a window sends one: `retune_lighting` `{ payload, scene }` over the kind that runs, else `apply_outputs` `{ mode, scene, origin: "tray" }` |

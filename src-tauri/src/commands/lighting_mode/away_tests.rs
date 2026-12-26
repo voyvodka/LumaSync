@@ -4,16 +4,18 @@
 
 use serde_json::json;
 use tauri::async_runtime::block_on;
+use tauri::Manager;
 
-use super::gone_output_tests::wait_until;
+use super::gone_output_tests::{away_changes, wait_until};
 use super::outputs::{
-    apply_outputs_with, away_with, drop_local_output, lapse_strip_wait, output_connected,
-    prepare_away, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, ConnectedBy, Gone,
-    LightingOrigin,
+    apply_outputs, apply_outputs_with, away_with, drop_local_output, lapse_strip_wait,
+    output_connected, prepare_away, ApplyOutputsRequest, ApplyOutputsResult, AwayEdge, ConnectedBy,
+    Gone, LightingOrigin,
 };
 use super::snapshot::{LightingPhase, OutputTarget, UsbHeldOutReason};
 use super::test_support::{calibration, Rig, RigSetup, PORT};
 use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
+use crate::away::AwayWatch;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::local_outputs::UsbOutputPlan;
 
@@ -485,4 +487,31 @@ fn a_lock_during_the_wait_keeps_the_mode_for_the_next_return() {
     let events = rig.log.events();
     let lit = events.iter().filter(|e| e.starts_with("mode:ambilight"));
     assert_eq!(lit.count(), 1, "{events:?}");
+}
+
+/// A light whose press was a while ago became ready behind the lock, and the room lit up for nobody.
+#[test]
+fn a_start_for_an_older_press_is_refused_while_the_lights_are_dark_for_a_user_who_is_away() {
+    let rig = Rig::new(RigSetup::default());
+    rig.app.manage(AwayWatch::default());
+    let start = || {
+        let request = ApplyOutputsRequest {
+            mode: Some(solid()),
+            targets: None,
+            lights: None,
+            origin: LightingOrigin::User,
+            scene: None,
+        };
+        let applied = apply_outputs(rig.handle(), request, Some(true));
+        block_on(applied).expect("apply resolves").status
+    };
+    away_changes(&rig, true);
+    let refused = start();
+    assert_eq!(refused.code, "OUTPUTS_REFUSED");
+    assert!(refused.details.unwrap().contains("the user is away"));
+    away_changes(&rig, false);
+    rig.wait_for_rest();
+    assert_eq!(rig.running().kind, LightingModeKind::Off, "nothing waited");
+
+    assert_eq!(start().code, "OUTPUTS_APPLIED");
 }

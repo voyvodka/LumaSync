@@ -980,6 +980,31 @@ calls them, and the main window alone is granted them ("The page that edits an a
   none measured, and the scripted bridge (`test_bridge/areas.rs`) plays that same bridge. When one turns out
   otherwise, those two change together.
 
+### A room lights at once
+
+Once the bridge is paired the list of lights asks which room (`setup/state/useHueSetup.ts`), not for an area: that is
+Hue's word, and its settings are for whoever wants them. One press makes an area of the room, chooses it and lights it.
+
+- *What is there decides.* An area the bridge has comes before the rooms, those for a screen first. The only area is
+  taken without a question if its `kind` is `screen`, and so is the only room of a bridge without areas. Any other lone
+  area is asked about. No area is chosen for the user any more after a pairing: the first by name used to be, and the
+  lamps of another room came on.
+- *The rooms are Rust's* (`rooms_of` in `offer.rs`, `rooms` on the answer of `read_hue_area`): the one by the screen
+  first, ten lights of each at most, and rooms whose lights all cannot join, which say so and have no button.
+- *Guesses are asked about afterwards*, on the page that says that Hue is lit: at most two lamps nothing placed
+  (`placeFrom: "spread"`), four answers each, sent one after the other and shown once the lamp stands there. The rest is
+  on the area's page. Where a room has more than ten lights, the ten that are taken share the front among themselves.
+- *Nothing is taken for a user who has left.* "Back" and another page end the question while the bridge is still read.
+- *"Change" leaves nothing behind.* The area made a moment ago is deleted before another is made, and one that was there
+  before is left alone. It is deleted by the revision this page last wrote, so one that somebody has worked on since
+  stays, beside the next. If it cannot be deleted it stays lit, and the page says why. The page forgets that it made it
+  with "Done", and once another area is chosen elsewhere.
+- *A creation nobody saw the end of* is looked for by its name and its lights, and allowed (`allow_hue_area_change`),
+  since Rust does not know it for ours. One of that name with other lights is somebody else's.
+- *Lit is what the list of lights says*, not that the press went through: the switch, the area and the start each have
+  their own turn. The mode comes on once Hue is ready (`useLitOnceReady`), for a minute after the press at most, not
+  after an Off from any surface, and not behind a lock (`unlessAway` on `apply_outputs`).
+
 ### The page that edits an area
 
 The Area row turns into the area being made or changed and back: `HueAreaRow` and `HueAreaLights`, over
@@ -1091,7 +1116,7 @@ it used to read the token from may already be gone (the dead-sender probe, a fai
 - **A scan selects a bridge for the user only when it found exactly one.** Selecting hides the list of found bridges, so auto-selecting the first of several hid the others behind a card for a bridge the user never chose. With nothing stored, the credential state is `unknown`, never `needs_repair` — the latter showed a first-time user "credentials expired" before they had paired anything.
 - **`roomName` on an entertainment area is always null.** The room enrichment and its extra `GET /clip/v2/resource/room` were removed in #229 as a surface nothing used; the field stayed on the contract, so the area picker's room grouping (`normalizeAreas`) puts every area in one group. Filling it again means paying that request on every area list.
 - **A failed area listing keeps the saved area.** `list_hue_entertainment_areas` answers every failure (`HUE_AREA_LIST_FAILED`, `AUTH_INVALID_RE_PAIR_REQUIRED`, `HUE_IP_INVALID`) with the same empty `areas` a bridge with no areas gives, so the frontend reads the code, not the list. Only `HUE_AREA_LIST_OK` and `HUE_AREA_LIST_EMPTY` reconcile the selection and save `lastHueAreaId`; anything else keeps the rows and the selection and shows the status, and a refused key moves the card to re-pair. A listing that keeps the stored area does not save it: Rust re-applies the running mode on every save that names `lastHueAreaId`, and opening the area list re-reads the areas, so the lights restarted each time it was opened. Reconciling a failure once deleted the saved area on a Wi-Fi blip, turned Start off, and picked the first area when the bridge came back.
-- **A saved area the bridge no longer lists is let go, and no other is picked.** The first one listed used to be picked and saved without a word, and that save moves a running stream (`hue_area_moved`): the lamps of another room lit up. Now the selection is empty, the page's amber button is the choice (or, with none on the bridge, the area to be made), and the room shows no Hue lights. Checked as the page opens and each time the areas are listed. A running stream stays where it is, since an empty `lastHueAreaId` names no area to move to, and its lights keep following the room: with no area saved, the placements are the ones of the stream's own area (`room_sampling_from_state`), or a light moved since the start went back to the colours of its old place. The one area chosen for the user is a new pairing's first, while there has never been one (`firstAreaRef`). The same bridge paired again, as after a refused key, chooses none: it has none because the area was let go.
+- **A saved area the bridge no longer lists is let go, and no other is picked.** The first one listed used to be picked and saved without a word, and that save moves a running stream (`hue_area_moved`): the lamps of another room lit up. Now the selection is empty, the page's amber button is the choice (or, with none on the bridge, the area to be made), and the room shows no Hue lights. Checked as the page opens and each time the areas are listed. A running stream stays where it is, since an empty `lastHueAreaId` names no area to move to, and its lights keep following the room: with no area saved, the placements are the ones of the stream's own area (`room_sampling_from_state`), or a light moved since the start went back to the colours of its old place. A new pairing chooses none either ("A room lights at once").
 - **Discovery touches the cloud only behind a press; the manual-IP path never does.** `discover_hue_bridges` queries `discovery.meethue.com` beside LAN-only mDNS, unless `localOnly` is set, as it is for the list of lights, which looks by itself; that endpoint is one of the app's three outbound calls (see the README), and the manual-IP path exists precisely so a user can avoid it. Its answer is a bridge only when `/api/config` or the certificate names a bridge id: on the plain-HTTP fallback any device that answers with JSON used to be shown, saved and offered for pairing.
 - **A failed read-back rolls back BOTH keychain halves, never just the bad one.** `migrate_hue_credentials_to_keychain` writes, reads back, compares, and only then reports success; on any mismatch, and on a write the store refuses, it deletes both entries and their owner. Deleting only the mismatched half looks tidier and is wrong — `resolve_hue_credentials` prefers a complete keychain pair over the request fallback, so a stale pair left behind shadows the working plaintext credentials and yields a broken bridge that reports a keychain success. Rolling both back degrades to the plaintext path, which works. The order is fixed: write, read back, *then* clear plaintext. Never clear on a write acknowledgement alone.
 - **Only the literal `"keychain"` licenses deleting the plaintext copy.** An absent `credentialStorageBackend` — every pairing failure path, and any Rust build predating the migration — means there is no evidence the keychain holds anything, and the only safe response to no evidence is to keep the copy. `CredentialBackend::as_str` can also emit `"noop"`, which is outside the TS union. Test for the one permitting value; never switch exhaustively over the union.

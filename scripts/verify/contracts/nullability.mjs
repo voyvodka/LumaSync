@@ -210,7 +210,8 @@ const checkedPairs = nullabilityPairs.filter(
 // 122 → 115: the five answers of the serial and WLED commands that `add_light` replaced, with
 // `SerialConnectionStatus` and `WledDeviceInfo`, which only Rust reads now.
 // 115 → 116: `StripTape`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 116;
+// 116 → 117: `HueAreaRoom`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 117;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

@@ -14,13 +14,14 @@ import {
   UNDO_HUE_AREA_STATUS,
   type HueAreaChangeResult,
   type HueAreaReadResult,
+  type HueAreaRoom,
   type HueAreaSpot,
   type HueAreaState,
   type HueAreaUndo,
 } from "@/shared/contracts/hueAreas";
 import { parseCommandError } from "@/shared/contracts/status";
 import { useUnfinishedWork } from "@/shared/lib/unfinishedWork";
-import { useSessionState } from "@/shared/lib/useSessionState";
+import { useSharedSessionState } from "@/shared/lib/useSessionState";
 import { useStableCallback } from "@/shared/lib/useStableCallback";
 
 import {
@@ -97,6 +98,8 @@ interface HueAreaEditorInput {
 export interface HueAreaEditor {
   open: OpenArea | null;
   busy: HueAreaBusy | null;
+  /** The bridge is asked for the open area. */
+  isReading: boolean;
   message: HueAreaMessage | null;
   /** A question waits beside the button that raised it. */
   asking: "save" | "delete" | null;
@@ -115,11 +118,21 @@ export interface HueAreaEditor {
   tick: (serviceId: string, isIn: boolean) => void;
   place: (serviceId: string, spot: HueAreaSpot) => void;
   create: () => void;
+  /** Makes an area of the room and chooses it. `instead` is one made here before, which goes first. */
+  createRoom: (room: HueAreaRoom, instead: string | null) => void;
+  /** Takes an area made here out of the way: deletes it, unless somebody has changed it since. `false`: it is still
+   *  in the way, and `message` says why. */
+  unmake: (areaId: string) => Promise<boolean>;
+  /** Moves one light of an area made here, which need not be open. `true`: it stands there. */
+  moveLight: (areaId: string, serviceId: string, spot: HueAreaSpot) => Promise<boolean>;
   save: () => void;
   askToDelete: () => void;
   answer: (yes: boolean) => void;
   takeBack: () => void;
 }
+
+/** For a code whose own page says it, where that page is not. */
+const NOT_SAID = saysOf(READ_SAYS, READ_HUE_AREA_STATUS.NOT_REACHED);
 
 const areaIdsOf = (areas: readonly HueEntertainmentAreaSummary[]) => areas.map(({ id }) => id);
 
@@ -146,7 +159,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
   const [message, setMessage] = useState<HueAreaMessage | null>(null);
   const [asking, setAsking] = useState<"save" | "delete" | null>(null);
   // Outlives the page: the offer stands until the next change, and Rust says it only in answer to one.
-  const [offer, setOffer] = useSessionState<UndoOffer | null>("hue.areaUndo", null);
+  const [offer, setOffer] = useSharedSessionState<UndoOffer | null>("hue.areaUndo", null);
 
   const { selectedBridgeId, selectedAreaId, credentials, takeAreaAnswer, refreshChannels } = hue;
   const lastOffer = offer !== null && offer.bridgeId === selectedBridgeId ? offer : null;
@@ -179,17 +192,22 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
 
   // Each opening outdates the reads of the one before.
   const readRef = useRef(0);
+  const [isReading, setIsReading] = useState(false);
+  /** The areas made here as this page last wrote them: another revision is somebody else's. */
+  const written = useRef(new Map<string, string>());
   const readArea = useStableCallback(async (areaId: string | null, keep: AreaDraft | null): Promise<HueAreaReadResult | null> => {
     if (bridge === null) return null;
     const mine = ++readRef.current;
+    setIsReading(true);
     let read: HueAreaReadResult;
     try {
       read = await readHueArea(bridge, areaId);
     } catch (error) {
       const status = { code: READ_HUE_AREA_STATUS.NOT_REACHED, message: "The command did not answer.", details: parseCommandError(error).message };
-      read = { status, area: null, lights: [], suggestedName: null, areaIds: [] };
+      read = { status, area: null, lights: [], rooms: [], suggestedName: null, areaIds: [] };
     }
     if (mine !== readRef.current) return null;
+    setIsReading(false);
     const { code, details } = read.status;
     if (code === READ_HUE_AREA_STATUS.READ) {
       // Every pick is kept: the bridge may have the light there, and the room somewhere else.
@@ -235,6 +253,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
 
   const close = useCallback(() => {
     readRef.current += 1;
+    setIsReading(false);
     setOpen(null);
     setAsking(null);
     setMessage(null);
@@ -276,8 +295,12 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     void refreshChannels();
   };
 
-  const keepSaved = async (area: HueAreaState, picked: readonly string[], notTaken: boolean): Promise<PlaceBefore[]> => {
-    const { read, draft } = open ?? {};
+  const keepSaved = async (
+    area: HueAreaState,
+    picked: readonly string[],
+    notTaken: boolean,
+    { read, draft }: Partial<Pick<OpenArea, "read" | "draft">> = open ?? {},
+  ): Promise<PlaceBefore[]> => {
     const at = notTaken && read && draft ? channelsAtSpots(area.channels, read.lights, draft.spots) : area.channels;
     let before: PlaceBefore[] = [];
     await keepPlaces((stored) => {
@@ -303,8 +326,11 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     }
   };
 
+  // Not `busy`, which a press right after the last one can still find as it was.
+  const running = useRef(false);
   const run = async (what: HueAreaBusy, work: () => Promise<void>) => {
-    if (busy !== null) return;
+    if (running.current) return;
+    running.current = true;
     const undoesLit = undo?.of === HUE_AREA_UNDO_OF.EDIT && isStreaming && undo.areaId === selectedAreaId;
     setIsPausing(what === "save" ? pausesHue : what === "undo" && undoesLit);
     setBusy(what);
@@ -312,6 +338,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     try {
       await work();
     } finally {
+      running.current = false;
       setBusy(null);
       setIsPausing(false);
     }
@@ -319,65 +346,144 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
 
   // ── New ───────────────────────────────────────────────────────────────
 
+  /** `takesOver`: it is chosen also where another one is lit. */
+  const make = async (read: HueAreaReadResult, wanted: AreaDraft, { isFirst, takesOver }: { isFirst: boolean; takesOver: boolean }) => {
+    if (bridge === null) return;
+    const draft = newAreaOf(read, wanted);
+    const result = await createHueArea(bridge, draft, read.areaIds).catch(lost);
+    logged("create", result);
+    const { code } = result.status;
+    const chosenBefore = takesOver ? null : selectedAreaId;
+    takeUndo(result.undo, result.area ? { chosenBefore } : {});
+    takeAreaAnswer({ ...result.status, areas: result.areas });
+
+    const chosen = (areaId: string) => {
+      setOpen(null);
+      // The lit area stays as it is; the line under it offers the new one.
+      if (!(isStreaming && chosenBefore !== null)) pick(areaId);
+    };
+    const isUnseen = ({ id }: { id: string }) => !read.areaIds.includes(id);
+    if (result.area) written.current.set(result.area.id, result.area.revision);
+    if (result.area && (code === CREATE_HUE_AREA_STATUS.CREATED || code === CREATE_HUE_AREA_STATUS.IN_PART)) {
+      chosen(result.area.id);
+      setMessage(
+        code === CREATE_HUE_AREA_STATUS.CREATED
+          ? done("create", result.area.name, result.undo)
+          : saysOf(CREATE_SAYS, code, { name: result.area.name, parts: result.notSaved }),
+      );
+      return;
+    }
+    if (code === CREATE_HUE_AREA_STATUS.LIST_CHANGED) {
+      const appeared = (result.areas ?? []).filter(isUnseen);
+      setMessage(saysOf(CREATE_SAYS, code, { name: appeared.map(({ name }) => name).join(", ") }));
+      const [only] = appeared;
+      if (isFirst && chosenBefore === null && only && appeared.length === 1) pick(only.id);
+      // The next press makes it all the same: the user has seen the other one by then.
+      else setOpen((now) => now && { ...now, read: { ...read, areaIds: areaIdsOf(result.areas ?? []) } });
+      return;
+    }
+    if (code === CREATE_HUE_AREA_STATUS.UNKNOWN) {
+      const areas = await listAgain();
+      const alike = areas?.find((area) => isUnseen(area) && area.name === draft.name);
+      const there = alike ? await readHueArea(bridge, alike.id).catch(() => null) : null;
+      const wants = new Set(draft.lights.map(({ serviceId }) => serviceId));
+      const held = there?.lights.filter(({ inArea }) => inArea) ?? [];
+      if (there?.area && held.length === wants.size && held.every(({ serviceId }) => wants.has(serviceId))) {
+        written.current.set(there.area.id, there.area.revision);
+        // Rust did not see its own write land, so it does not know the area for ours.
+        await allow(there.area);
+        chosen(there.area.id);
+        setMessage({ text: "hue:areaEdit.done.create", name: there.area.name, isGood: true });
+        return;
+      }
+      if (there?.area) {
+        // Somebody made one of that name meanwhile. The next press makes ours beside it.
+        setMessage(saysOf(CREATE_SAYS, CREATE_HUE_AREA_STATUS.LIST_CHANGED, { name: there.area.name }));
+        setOpen((now) => now && { ...now, read: { ...read, areaIds: areaIdsOf(areas ?? []) } });
+        return;
+      }
+      const isKnown = areas !== null && alike === undefined;
+      setMessage(saysOf(CREATE_SAYS, isKnown ? CREATE_HUE_AREA_STATUS.NOT_REACHED : code));
+      return;
+    }
+    setMessage(saysOf(CREATE_SAYS, code));
+  };
+
   const create = useStableCallback(() =>
     run("create", async () => {
-      if (bridge === null || !open?.read || !open.draft) return;
-      const { read, isFirst } = open;
-      const draft = newAreaOf(read, open.draft);
-      const result = await createHueArea(bridge, draft, read.areaIds).catch(lost);
-      logged("create", result);
-      const { code } = result.status;
-      const chosenBefore = selectedAreaId;
-      takeUndo(result.undo, result.area ? { chosenBefore } : {});
-      takeAreaAnswer({ ...result.status, areas: result.areas });
+      if (open?.read && open.draft) await make(open.read, open.draft, { isFirst: open.isFirst, takesOver: false });
+    }),
+  );
 
-      const chosen = (areaId: string) => {
-        setOpen(null);
-        // The lit area stays as it is; the line under it offers the new one.
-        if (!(isStreaming && chosenBefore !== null)) pick(areaId);
-      };
-      const isUnseen = ({ id }: { id: string }) => !read.areaIds.includes(id);
-      if (result.area && (code === CREATE_HUE_AREA_STATUS.CREATED || code === CREATE_HUE_AREA_STATUS.IN_PART)) {
-        chosen(result.area.id);
-        setMessage(
-          code === CREATE_HUE_AREA_STATUS.CREATED
-            ? done("create", result.area.name, result.undo)
-            : saysOf(CREATE_SAYS, code, { name: result.area.name, parts: result.notSaved }),
-        );
+  const deleteMade = async (areaId: string): Promise<boolean> => {
+    if (bridge === null) return false;
+    const revision = written.current.get(areaId);
+    // Not written here, so not ours to delete.
+    if (revision === undefined) return true;
+    const result = await deleteHueArea(bridge, areaId, revision).catch(lost);
+    logged("delete", result);
+    takeAreaAnswer({ ...result.status, areas: result.areas });
+    const { code } = result.status;
+    if (code === DELETE_HUE_AREA_STATUS.UNKNOWN) {
+      const areas = await listAgain();
+      const isGone = areas !== null && areas.every(({ id }) => id !== areaId);
+      takeUndo(result.undo, isGone ? {} : { isSure: areas !== null, isMoot: areas !== null });
+      if (isGone) return true;
+      setMessage(saysOf(DELETE_SAYS, areas === null ? code : DELETE_HUE_AREA_STATUS.NOT_REACHED));
+      return false;
+    }
+    takeUndo(result.undo);
+    switch (code) {
+      case DELETE_HUE_AREA_STATUS.DELETED:
+      case DELETE_HUE_AREA_STATUS.GONE:
+        return true;
+      case DELETE_HUE_AREA_STATUS.CHANGED_ELSEWHERE:
+      case DELETE_HUE_AREA_STATUS.ASK_FIRST:
+        // Somebody has worked on it since: it stays beside the next one.
+        written.current.delete(areaId);
+        return true;
+    }
+    setMessage(saysOf(DELETE_SAYS, code) ?? NOT_SAID);
+    return false;
+  };
+  const unmake = useStableCallback(async (areaId: string) => {
+    let isGone = false;
+    await run("delete", async () => {
+      isGone = await deleteMade(areaId);
+    });
+    return isGone;
+  });
+
+  const createRoom = useStableCallback((room: HueAreaRoom, instead: string | null) =>
+    run("create", async () => {
+      let read = open?.read ?? null;
+      let from: HueAreaRoom | undefined = room;
+      if (instead !== null) {
+        if (!(await deleteMade(instead))) return;
+        // Names that were taken are free by now, and the list is another one.
+        read = await readArea(null, null);
+        // It says itself why it was not read.
+        if (read === null) return;
+        from = read.rooms.find(({ roomId }) => roomId === room.roomId);
+      }
+      if (read === null || from === undefined || from.lightCount === 0) {
+        setMessage(saysOf(CREATE_SAYS, CREATE_HUE_AREA_STATUS.REFUSED));
         return;
       }
-      if (code === CREATE_HUE_AREA_STATUS.LIST_CHANGED) {
-        const appeared = (result.areas ?? []).filter(isUnseen);
-        setMessage(saysOf(CREATE_SAYS, code, { name: appeared.map(({ name }) => name).join(", ") }));
-        const [only] = appeared;
-        if (isFirst && chosenBefore === null && only && appeared.length === 1) pick(only.id);
-        // The next press makes it all the same: the user has seen the other one by then.
-        else setOpen((now) => now && { ...now, read: { ...read, areaIds: areaIdsOf(result.areas ?? []) } });
-        return;
-      }
-      if (code === CREATE_HUE_AREA_STATUS.UNKNOWN) {
-        const areas = await listAgain();
-        const made = areas?.find((area) => isUnseen(area) && area.name === draft.name);
-        if (made) {
-          chosen(made.id);
-          setMessage({ text: "hue:areaEdit.done.create", name: made.name, isGood: true });
-        } else setMessage(areas === null ? saysOf(CREATE_SAYS, code) : saysOf(CREATE_SAYS, CREATE_HUE_AREA_STATUS.NOT_REACHED));
-        return;
-      }
-      setMessage(saysOf(CREATE_SAYS, code));
+      const draft: AreaDraft = { name: from.areaName ?? nameless, ticked: new Set(from.serviceIds), spots: new Map() };
+      await make(read, draft, { isFirst: false, takesOver: true });
     }),
   );
 
   // ── Save ──────────────────────────────────────────────────────────────
 
-  const send = async () => {
-    if (bridge === null || !open?.read?.area || !open.draft) return;
-    const { read, draft } = open;
-    const area = open.read.area;
+  const send = async ({ read, draft }: Partial<Pick<OpenArea, "read" | "draft">> = open ?? {}): Promise<boolean> => {
+    if (bridge === null || !read?.area || !draft) return false;
+    const { area } = read;
     const wanted = changeOf(read, draft);
     if (wanted === null) {
       closeArea(area.id);
-      return;
+      return true;
     }
     // One that is added without a spot goes where the room last had it, if it ever did.
     const picked = [...(wanted.moved ?? []), ...(wanted.added ?? [])].flatMap(({ serviceId, spot }) => (spot ? [serviceId] : []));
@@ -392,39 +498,40 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
       result.notSaved.includes(HUE_AREA_PART.PLACES) && result.area?.streamer === HUE_AREA_STREAMER.OURS && !lightsComeOrGo(wanted);
     const hasLanded = code === SAVE_HUE_AREA_STATUS.SAVED || code === SAVE_HUE_AREA_STATUS.IN_PART;
     if (result.area && (hasLanded || isKeptHere)) {
-      const before = await keepSaved(result.area, isKeptHere || !result.notSaved.includes(HUE_AREA_PART.PLACES) ? picked : [], isKeptHere);
+      if (written.current.has(area.id)) written.current.set(area.id, result.area.revision);
+      const before = await keepSaved(result.area, isKeptHere || !result.notSaved.includes(HUE_AREA_PART.PLACES) ? picked : [], isKeptHere, { read, draft });
       takeUndo(result.undo, hasLanded ? { before } : {});
       if (isKeptHere && result.notSaved.some((part) => part !== HUE_AREA_PART.PLACES)) {
         const now = hasLanded ? { ...read, area: result.area } : read;
         setOpen((shown) => (shown?.areaId === area.id ? { ...shown, read: now, kept: before } : shown));
         setMessage({ text: "hue:areaEdit.says.notTakenButLit", parts: result.notSaved, code });
-        return;
+        return true;
       }
       closeArea(area.id);
       if (isKeptHere) setMessage({ text: "hue:areaEdit.says.placesHere", isGood: true, code });
       else if (code === SAVE_HUE_AREA_STATUS.SAVED) setMessage(done("edit", result.area.name, result.undo));
       else setMessage(saysOf(SAVE_SAYS, SAVE_HUE_AREA_STATUS.IN_PART, { name: result.area.name, parts: result.notSaved }));
-      return;
+      return isKeptHere || !result.notSaved.includes(HUE_AREA_PART.PLACES);
     }
     takeUndo(result.undo);
     switch (code) {
       case SAVE_HUE_AREA_STATUS.ASK_FIRST:
         setAsking("save");
-        return;
+        return false;
       case SAVE_HUE_AREA_STATUS.NOTHING_TO_SAVE:
         closeArea(area.id);
         // The bridge has the light there already; the room, which the lights follow, may not.
         if (result.area && picked.length > 0) {
           await keepSaved(result.area, picked, false);
           setMessage({ text: "hue:areaEdit.done.places", isGood: true });
-          return;
+          return true;
         }
         break;
       case SAVE_HUE_AREA_STATUS.GONE:
         closeArea(area.id);
         break;
       case SAVE_HUE_AREA_STATUS.CHANGED_ELSEWHERE:
-        if ((await readArea(area.id, null)) === null) return;
+        if ((await readArea(area.id, null)) === null) return false;
         break;
       case SAVE_HUE_AREA_STATUS.UNKNOWN: {
         const now = await readArea(area.id, draft);
@@ -433,13 +540,35 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
           await keepSaved(now.area, picked, false);
           closeArea(area.id);
           setMessage({ text: "hue:areaEdit.done.edit", name: now.area.name, isGood: true });
-        } else setMessage(saysOf(SAVE_SAYS, SAVE_HUE_AREA_STATUS.NOT_REACHED));
-        return;
+          return true;
+        }
+        setMessage(saysOf(SAVE_SAYS, SAVE_HUE_AREA_STATUS.NOT_REACHED));
+        return false;
       }
     }
     setMessage(saysOf(SAVE_SAYS, code));
+    return false;
   };
-  const save = useStableCallback(() => run("save", send));
+  const save = useStableCallback(() =>
+    run("save", async () => {
+      await send();
+    }),
+  );
+
+  const moveLight = useStableCallback(async (areaId: string, serviceId: string, spot: HueAreaSpot): Promise<boolean> => {
+    let isThere = false;
+    await run("save", async () => {
+      if (bridge === null) return;
+      const read = await readHueArea(bridge, areaId).catch(() => null);
+      if (!read?.area?.mayChange) {
+        setMessage(read?.area ? saysOf(SAVE_SAYS, SAVE_HUE_AREA_STATUS.REFUSED) : NOT_SAID);
+        return;
+      }
+      isThere = await send({ read, draft: { ...openDraft(read, nameless), spots: new Map([[serviceId, spot]]) } });
+      if (!isThere) setMessage((said) => said ?? NOT_SAID);
+    });
+    return isThere;
+  });
 
   // ── Delete ────────────────────────────────────────────────────────────
 
@@ -553,6 +682,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
   return {
     open,
     busy,
+    isReading,
     message,
     asking,
     undo,
@@ -579,6 +709,9 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
       [editDraft],
     ),
     create,
+    createRoom,
+    unmake,
+    moveLight,
     save,
     askToDelete: useCallback(() => {
       setMessage(null);

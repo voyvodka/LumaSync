@@ -11,6 +11,7 @@ import { spareOffer, withStripLeds } from "../model/stripLength";
 import type { CalibrationValidationCode } from "../model/validation";
 import { draftOf, startOf } from "../state/layoutEdit";
 import { useCalibrationSession } from "../state/useCalibrationSession";
+import { usePressedLight } from "@/features/setup/state/useLitOnceReady";
 import { FirstRunCard } from "./FirstRunCard";
 import { SpareLine } from "./SpareLine";
 import { SetupTopBar } from "./top/SetupTopBar";
@@ -70,6 +71,7 @@ export function CalibrationPage({
   registerLeaveGuard,
 }: CalibrationPageProps) {
   const { t } = useTranslation();
+  const pressedLight = usePressedLight();
   const session = useCalibrationSession({ stripId, initialConfig, initialTape, onNavigateBack, onSaved, registerLeaveGuard });
   const {
     config,
@@ -211,6 +213,7 @@ export function CalibrationPage({
             floor={minTotal(draft)}
             ceiling={maxTotal(draft, display)}
             onPlace={session.handleStripLeds}
+            litOnceSaved={stripId !== undefined && pressedLight === stripId}
             onSkip={session.handleSkipTotal}
           />
         )}

@@ -74,6 +74,28 @@ const setup: AddedCatalogue<typeof enSetup> = {
     title: "Philips Hue",
     press: "Taste auf der Hue Bridge drücken",
   },
+  rooms: {
+    which: "Welcher Raum?",
+    whichOne: "Was soll leuchten?",
+    ready: "Auf der Hue Bridge bereit",
+    room: "Raum",
+    some: "{{count}} von {{all}} Lampen",
+    none: "Keine passende Lampe",
+    current: "Aktuell",
+    noRoom: "Lampen ohne Raum",
+  },
+  lit: {
+    screen: "Hue folgt dem Bildschirm",
+    on: "Hue leuchtet",
+    change: "Ändern",
+    done: "Fertig",
+    sides: {
+      front: "Vorn",
+      left: "Links",
+      right: "Rechts",
+      behind: "Hinten",
+    },
+  },
 };
 
 export default setup;

@@ -2367,6 +2367,19 @@ pub(super) fn untouched<R: Runtime>(
     }
 }
 
+/// A start for a press made a while ago finds nobody there: the lights stay dark, and the return has nothing
+/// of it to bring back.
+pub(super) fn not_while_away<R: Runtime>(app: &AppHandle<R>) -> ApplyOutputsResult {
+    let state = app.state::<LightingRuntimeState>();
+    info!("[outputs] nothing starts while the user is away");
+    ApplyOutputsResult {
+        status: refused_status("the user is away, and the lights are dark for it".to_string()),
+        request_id: state.outputs.lease_id(),
+        snapshot: state.snapshot.read(),
+        outcome: ApplyOutputsOutcome::default(),
+    }
+}
+
 /// What switching lights answers of the waits of a launch or a return: those for a light it turned off, and
 /// all of them where its own turn `carries_on` with the mode, which sets them anew.
 fn answer_waits_for_lights<R: Runtime>(app: &AppHandle<R>, lights: NamedLights, carries_on: bool) {

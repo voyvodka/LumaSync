@@ -52,7 +52,7 @@ vi.mock("../hueOnboardingApi", () => ({
 
 const BRIDGE = { id: "001788fffe7e57b1", ip: "192.168.1.20", name: "Living room" };
 const OTHER = { id: "001788fffe000002", ip: "192.168.1.30", name: "Office" };
-const AREA = { id: "area-1", name: "Living room", roomName: null, channelCount: 2, lightCount: 2, activeStreamer: false };
+const AREA = { id: "area-1", name: "Living room", roomName: null, kind: "screen", channelCount: 2, lightCount: 2, activeStreamer: false };
 
 type Validation = Awaited<ReturnType<typeof hueOnboardingApiModule.validateHueCredentials>>;
 const answer = (code: Validation["status"]["code"]): Validation => ({

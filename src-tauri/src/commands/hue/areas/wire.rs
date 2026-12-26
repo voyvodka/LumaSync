@@ -108,12 +108,23 @@ pub struct HueAreaState {
     pub channels: Vec<HueAreaChannelPlace>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HueAreaRoom {
+    pub room_id: Option<String>,
+    pub name: Option<String>,
+    pub area_name: Option<String>,
+    pub service_ids: Vec<String>,
+    pub light_count: usize,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HueAreaReadResult {
     pub status: CommandStatus,
     pub area: Option<HueAreaState>,
     pub lights: Vec<HueAreaLight>,
+    pub rooms: Vec<HueAreaRoom>,
     pub suggested_name: Option<String>,
     pub area_ids: Vec<String>,
 }
