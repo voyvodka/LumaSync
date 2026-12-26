@@ -138,7 +138,10 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
       // does. Read off the box alone, a capped one looked as if it fitted, and grew and shrank in turn.
       const content = pop.firstElementChild;
       const scroller = childScrolls ? content?.firstElementChild : content;
-      const h = Math.max(pop.offsetHeight, pop.scrollHeight) + (scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : 0);
+      // A list with a height of its own to keep to grows no further than that, however long it is.
+      const most = scroller ? Number.parseFloat(getComputedStyle(scroller).maxHeight) : Number.NaN;
+      const hidden = scroller ? Math.min(scroller.scrollHeight, Number.isFinite(most) ? most : Number.POSITIVE_INFINITY) - scroller.clientHeight : 0;
+      const h = Math.max(pop.offsetHeight, pop.scrollHeight) + Math.max(0, hidden);
       const w =
         width === "fit" ? Math.min(Math.max(widthOf(pop), a.width), window.innerWidth - 16) : width;
       const left = Math.max(8, Math.min(a.left + a.width / 2 - w / 2, window.innerWidth - w - 8));
@@ -262,7 +265,7 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
     >
       {/* The scroller is inside, so a capped popover keeps its notch: overflow would clip it. */}
       <div className={cx(styles.content, childScrolls && styles.childScrolls)}>
-        <NestContext.Provider value={nest}>{children}</NestContext.Provider>
+        <NestContext.Provider value={nest}>{childScrolls ? children : <div className={styles.inner}>{children}</div>}</NestContext.Provider>
       </div>
     </div>,
     document.body,

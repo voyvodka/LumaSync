@@ -21,7 +21,7 @@ use self::click::{closes_for_lost_focus, looks_again_at, Act, Clicks, Heard, Win
 use self::place::{beside, floor_within, Rect, Screen};
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::window_visibility::{
-    a_button_is_down, hide_page, in_front, let_page_rest, refresh, wake_page,
+    a_button_is_down, hide_page_before_a_move, in_front, let_page_rest, refresh, wake_page,
 };
 use crate::events::SHELL_BESIDE_EVENT;
 use crate::{bring_forward, MAIN_WINDOW_LABEL};
@@ -346,7 +346,7 @@ pub(crate) fn close<R: Runtime>(app: &AppHandle<R>) -> bool {
         };
         (inner.turn, borrowed)
     };
-    if let Err(error) = hide_page(&window) {
+    if let Err(error) = hide_page_before_a_move(&window) {
         log::warn!("[tray] the window beside the icon did not close: {error}");
     }
     put_back(&window, borrowed, false);

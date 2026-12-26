@@ -17,12 +17,14 @@
   .content {
     display: flex;
     flex-direction: column;
-    gap: 2px;
     min-height: 0;
     /* Never sideways: a stage passing in it flashed a second scrollbar. */
     overflow: hidden auto;
     overscroll-behavior: contain;
   }
+  /* As tall as what is in it, and nothing past that counts: a row that rises into place from below made the
+     box above scroll by those few pixels, and a scrollbar came and went as a menu opened. */
+  .inner { display: flex; flex: none; flex-direction: column; gap: 2px; overflow: clip; }
   /* Still a shrinking flex item, so a popover capped by the room left squeezes the child, which
      scrolls on its own. */
   .childScrolls { overflow: visible; }

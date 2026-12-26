@@ -24,6 +24,7 @@ import { CardBar } from "./CardBar";
 import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard, fetchHouseCards, fetchHueCards } from "./DockCard";
 import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
+import type { DrawerBox } from "./dockGeometry";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
 import type { PaletteHueArea } from "./HueAreaNote";
@@ -41,7 +42,7 @@ const TemplatesPopover = lazy(() => import("./TemplatesPopover").then((m) => ({ 
 
 export interface DockTemplates {
   /** The template to show in the room behind the drawer, or `null` for the room as it is. */
-  onPreview: (template: RoomMapConfig | null) => void;
+  onPreview: (template: RoomMapConfig | null, drawer?: DrawerBox) => void;
   onMoveOn?: () => void;
   onApply: (template: RoomMapConfig) => void;
   /** A pick would open one more room, and there is no space for it. */

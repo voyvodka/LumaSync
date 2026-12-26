@@ -32,7 +32,7 @@ interface RangeRowProps {
   ariaLabel?: string;
   /** Read aloud instead of the raw number, when the number means nothing on its own. */
   ariaValueText?: ValueText<string>;
-  /** What the slider does, on hover; `ariaLabel` says it to a screen reader. */
+  /** What the slider does, on hover, and to a screen reader after its name. */
   title?: string;
   className?: string;
   /** Drag bracketing, for a caller that must not take outside updates mid-drag. */

@@ -840,17 +840,16 @@ describe("RoomMapEditor in 3D — a room that stops", () => {
   });
 
   // It went on naming walls, wheels and squares that only the 3D room answers.
-  it("says there how the room is shaped and moved about, and what a strip's corner is moved by", async () => {
+  it("says there how the room is shaped, and what a strip's corner is moved by", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const bent = { stripId: "s1", startX: 1, startY: 2, endX: 3, endY: 3, corners: [{ x: 3, y: 2 }], ledCount: 60 };
     await openEdit({ usbStrips: [bent] });
     act(() => room.props!.onPick?.(usbStripObjectId("s1")));
     const corner = () => screen.getByRole("button", { name: "roomMap:inspector.usbAddCorner" }).title;
-    const whole = () => screen.getByTestId("view-reset-camera").title;
     const drags = () => screen.getByTestId("carry-hint").dataset.hint;
-    expect([corner(), whole(), drags()]).toEqual(["roomMap:inspector.usbCornerHint", "roomMap:view.cameraCarryHint", "rise"]);
+    expect([corner(), drags()]).toEqual(["roomMap:inspector.usbCornerHint", "rise"]);
     act(() => room.props!.onFail(new Error("no WebGL")));
-    expect([corner(), whole(), drags()]).toEqual(["roomMap:inspector.usbCornerFlatHint", "roomMap:view.cameraFlatHint", undefined]);
+    expect([corner(), drags()]).toEqual(["roomMap:inspector.usbCornerFlatHint", undefined]);
     await act(async () => screen.getByTestId("dock-room").click());
     fireEvent.click((await screen.findAllByRole("button", { name: /^common:hintFor/ }))[1]!);
     expect(await screen.findByText("roomMap:shape.flatHint")).toBeInTheDocument();

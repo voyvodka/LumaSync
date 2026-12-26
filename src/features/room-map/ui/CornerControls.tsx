@@ -12,7 +12,7 @@ import styles from "./CornerControls.module.css";
 import { IS_MAC } from "./keyCaps";
 import { RoomAwareIndicator } from "./RoomAwareIndicator";
 import { NoDaylight, RoomDaylight } from "./RoomDaylight";
-import { ShortcutsHelp } from "./ShortcutsHelp";
+import { LOOKING, ShortcutsHelp } from "./ShortcutsHelp";
 import { RoomLights } from "./view/RoomLights";
 
 export interface CornerHistoryControls {
@@ -37,6 +37,7 @@ export interface CornerViewControls {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
+  /** Pieces are moved here, and its keys work. */
   carries?: boolean;
   /** How Edit has it drawn: looked down on, it moves and zooms, and never turns. */
   from?: EditStage;
@@ -119,13 +120,13 @@ export function CornerControls({
                 data-own=""
               />
               <span className={styles.rule} data-own="" aria-hidden="true" />
-              <span className={styles.group} data-own="">
-                <ShortcutsHelp buttonClassName={styles.button} from={view?.from} />
-              </span>
-              {view && <span className={styles.rule} data-own="" aria-hidden="true" />}
             </>
           )}
-          {view && <CameraButtons view={view} />}
+          <span className={styles.group}>
+            <ShortcutsHelp buttonClassName={styles.button} from={history ? view?.from : LOOKING} />
+          </span>
+          {view && <span className={styles.rule} aria-hidden="true" />}
+          {view && <CameraButtons view={view} resetKey={view.carries ? `${mod}0` : undefined} />}
         </div>
       )}
       {daylight === "full" && <NoDaylight className={cx(styles.capsule, styles.solo, styles.still)} />}
@@ -135,13 +136,7 @@ export function CornerControls({
   );
 }
 
-const CAMERA_HINT = {
-  room: "roomMap:view.cameraCarryHint",
-  above: "roomMap:view.cameraAboveHint",
-  flat: "roomMap:view.cameraFlatHint",
-} as const satisfies Record<EditStage, string>;
-
-function CameraButtons({ view }: { view: CornerViewControls }) {
+function CameraButtons({ view, resetKey }: { view: CornerViewControls; resetKey?: string }) {
   const { t } = useTranslation();
   return (
     <>
@@ -151,7 +146,7 @@ function CameraButtons({ view }: { view: CornerViewControls }) {
       <IconButton
         className={styles.button}
         label={t("roomMap:view.resetCamera")}
-        title={t(view.carries ? CAMERA_HINT[view.from ?? EDIT_STAGES.ROOM] : "roomMap:view.cameraHint")}
+        title={resetKey ? `${t("roomMap:view.resetCamera")} (${resetKey})` : undefined}
         icon={<IconResetView />}
         onClick={view.onReset}
         data-testid="view-reset-camera"
