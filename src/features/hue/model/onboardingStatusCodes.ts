@@ -40,7 +40,7 @@ export type HueRuntimeStatusView = Omit<HueRuntimeStatus, "code"> & {
   code: HueRuntimeWireStatusCode;
 };
 
-/** A `get_hue_stream_status` invoke that rejected. Held beside the last status
+/** A read of the runtime status that rejected. Held beside the last status
  * the backend reported, never in its place: the rejection says nothing about
  * the runtime, and minting a `Failed` state for it read as "Ready" on the card
  * and silenced the poll loop, which only runs while streaming. */

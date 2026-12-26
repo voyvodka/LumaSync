@@ -10,31 +10,7 @@ use serde_json::json;
 use tauri::test::MockRuntime;
 use tauri::App;
 
-use super::{grant_main_for_tests, invoke, main_webview, mock_app};
-
-fn app() -> App<MockRuntime> {
-    let app = mock_app(tauri::generate_handler![
-        crate::commands::hue::commands::get_hue_stream_status
-    ]);
-    // No window reads the stream status since the health monitor.
-    grant_main_for_tests(&app, &["allow-get-hue-stream-status"]);
-    app
-}
-
-#[test]
-fn stream_status_is_idle_before_any_start() {
-    let app = app();
-    let webview = main_webview(&app);
-
-    let response =
-        invoke(&webview, "get_hue_stream_status", json!({})).expect("status must resolve");
-
-    assert_eq!(response["active"], json!(false));
-    assert!(
-        response["status"]["state"].is_string(),
-        "status carries a state discriminator: {response}"
-    );
-}
+use super::{invoke, main_webview, mock_app};
 
 fn health_app() -> App<MockRuntime> {
     let app = mock_app(tauri::generate_handler![

@@ -271,8 +271,6 @@ old filter jumped by `a` the moment a frame came in, the new one starts from tha
   a light that has arrived lets the pipeline say `at_rest` — the same light at every step until a frame
   or a setting changes — so that the loop may stop looking. An effect is never at rest.
 
-`HueIntensityPreset` is a deprecated alias kept so pre-v1.4 call sites compile.
-
 **A strip is given its light ahead by one packet.** `TimeSmoother::leading`. A strip shows a packet until
 the next one, and on a 164-LED strip that is 45 ms; the packet that left with a new frame carried a
 hundredth of it, because the smoothers had only just been aimed. So each strip gets the colour its

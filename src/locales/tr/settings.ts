@@ -88,7 +88,7 @@ const settings: Catalogue<typeof enSettings> = {
   },
   awayLights: {
     label: "Kilitliyken veya uykudayken kapat",
-    hint: "Bilgisayar kilitlenince, uyuyunca ya da ekranı kapanınca ışıklar söner; dönünce çalışan mod geri gelir. macOS ve Windows.",
+    hint: "Bilgisayar kilitlenince, uyuyunca ya da ekranı kapanınca ışıklar söner; dönünce çalışan mod geri gelir.",
   },
   closeAction: {
     label: "Kapat düğmesi",

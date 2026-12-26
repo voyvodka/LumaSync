@@ -25,12 +25,11 @@ import type {
   HueStreamReadinessResponse,
   HueValidateCredentialsResponse,
 } from "../../src/features/hue/hueOnboardingApi";
-import type { HueRuntimeCommandResult } from "../../src/features/mode/modeApi";
 import { HUE_HEALTH_COMMANDS, type HueHealthSnapshot } from "../../src/shared/contracts/hueHealth";
 import { dispatch } from "../dispatch";
 import { handlerFor } from "../handlers";
 import { applyLightingMode } from "../handlers/device";
-import { startHueStream, stopHueStream } from "../handlers/hue";
+import { hueStreamNow, startHueStream, stopHueStream } from "../handlers/hue";
 import { SCENARIOS } from "../scenarios";
 import { mutate, setWorld } from "../state";
 
@@ -132,7 +131,7 @@ describe("hueRuntimeFault distinguishes a start-time gate block from a live-stre
     setWorld(world);
     expect(world.hue.everActive).toBe(true);
 
-    const result = (await dispatch(HUE_COMMANDS.GET_STREAM_STATUS)) as HueRuntimeCommandResult;
+    const result = hueStreamNow();
 
     expect(result.status.code).toBe(HUE_RUNTIME_STATUS.TRANSIENT_RETRY_SCHEDULED);
     expect(result.status.state).toBe(HUE_RUNTIME_STATES.RECONNECTING);
@@ -168,7 +167,7 @@ describe("the Hue stop answers as Rust's local stop does", () => {
     const stop = stopHueStream();
     expect(stop.status.code).toBe(HUE_RUNTIME_STATUS.STREAM_STOPPED);
 
-    const status = (await dispatch(HUE_COMMANDS.GET_STREAM_STATUS)) as HueRuntimeCommandResult;
+    const status = hueStreamNow();
     expect(status.status.state).toBe(HUE_RUNTIME_STATES.IDLE);
 
     // Idle, so a new start meets the strict gate, not a retry the stop cancelled.

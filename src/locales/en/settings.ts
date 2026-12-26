@@ -85,7 +85,7 @@ export default {
   },
   awayLights: {
     label: "Off when locked or asleep",
-    hint: "Locking the computer, putting it to sleep or turning its display off puts the lights out; coming back brings back what ran. macOS and Windows.",
+    hint: "Locking the computer, putting it to sleep or turning its display off puts the lights out; coming back brings back what ran.",
   },
   closeAction: {
     label: "Close button",

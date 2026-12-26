@@ -1159,6 +1159,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
         }
         return lowered;
       });
+      if (changed) for (const each of [mark, ...groupMarks.values()]) each.followHidden();
       const flat = Math.hypot(direction.x, direction.z) || 1;
       for (const { mesh: column, id, reach } of columns) {
         const toward = (column.position.x * direction.x + column.position.z * direction.z) / flat;
