@@ -468,7 +468,7 @@ fn a_strip_without_a_layout_beside_one_with_takes_one_colour_and_changes_nothing
         let steps: u32 = shows(&b).iter().map(|byte| u32::from(*byte)).sum();
         assert!((1..=5100).contains(&steps), "{steps}");
     }
-    // Saved first, it is the one the mode is for, and the mode has no layout.
+    // Saved first, it still leaves the mode to the one that is laid out.
     for mode in [red(30), ambilight(30)] {
         let [alone, _] = first_on(a_alone(mode.clone()));
         let mut bare = saved_strip("b", "COM-B", 20, None);
@@ -481,14 +481,11 @@ fn a_strip_without_a_layout_beside_one_with_takes_one_colour_and_changes_nothing
         );
         assert_eq!(
             strips.primary(),
-            Some(&UsbOutputPlan::Serial("COM-B".into()))
+            Some(&UsbOutputPlan::Serial("COM-A".into()))
         );
         let [a, b] = first_on(ApplyRequest {
             strips,
-            ..ApplyRequest::unconnected(LightingModeConfig {
-                led_calibration: None,
-                ..mode
-            })
+            ..ApplyRequest::unconnected(mode)
         });
         assert_eq!(a, alone, "it shows the picture");
         assert_eq!(b.expect("it is lit").len(), frame_len(300));
