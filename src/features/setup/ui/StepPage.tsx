@@ -98,12 +98,14 @@ interface StepPageProps {
   /** One sentence. */
   says: string;
   why?: string | null;
+  /** Another way, for whom the first led nowhere. */
+  or?: string | null;
   /** The one thing to do, or that it is waited for. */
   children?: ReactNode;
 }
 
 /** What a light wants before it can be lit, whatever its brand asks: a drawing, a sentence, and what comes of it. */
-export function StepPage({ picture, look, says, why, children }: StepPageProps) {
+export function StepPage({ picture, look, says, why, or, children }: StepPageProps) {
   return (
     <div className={styles.bridge} data-testid="step" data-look={look} data-picture={picture}>
       <svg className={styles.picture} viewBox="0 0 220 132" width="220" height="132" aria-hidden="true">
@@ -121,6 +123,11 @@ export function StepPage({ picture, look, says, why, children }: StepPageProps) 
       {why ? (
         <p className={styles.bridgeWhy} aria-live="polite">
           {why}
+        </p>
+      ) : null}
+      {or ? (
+        <p className={styles.bridgeWhy} aria-live="polite" data-testid="step-or">
+          {or}
         </p>
       ) : null}
       {children ? <div className={styles.stepActs}>{children}</div> : null}

@@ -10,8 +10,8 @@ import { StepPage } from "./StepPage";
 interface PermitLightProps {
   wish: Pick<BrandWish, "picture" | "says" | "why">;
   isBusy: boolean;
-  /** Opens the page where it is allowed, for one on this computer. `false`: it did not come. */
-  onOpen?: () => Promise<boolean>;
+  /** Opens the page where it is allowed, for one on this computer. */
+  onOpen?: () => Promise<void>;
   onTry: () => void;
 }
 
@@ -19,21 +19,23 @@ interface PermitLightProps {
 export function PermitLight({ wish, isBusy, onOpen, onTry }: PermitLightProps) {
   const { t } = useTranslation();
   const [hasTried, setHasTried] = useState(false);
-  const [opened, setOpened] = useState<boolean | null>(null);
+  const [isAsked, setIsAsked] = useState(false);
   return (
     <StepPage
       picture={wish.picture}
       look={hasTried && !isBusy ? "over" : "waits"}
       says={t(hasTried && !isBusy ? "setup:wish.notYet" : wish.says)}
-      why={opened === false ? t("setup:wish.findFirewall") : wish.why && t(wish.why)}
+      why={wish.why && t(wish.why)}
+      // That the page was asked for is all that is known: a policy can keep it shut.
+      or={isAsked ? t("setup:wish.findFirewall") : null}
     >
       {onOpen ? (
-        <RowButton primary={opened === null} onClick={() => void onOpen().then(setOpened)} data-testid="permit-open">
+        <RowButton primary={!isAsked} onClick={() => void onOpen().then(() => setIsAsked(true))} data-testid="permit-open">
           {t("setup:wish.openSettings")}
         </RowButton>
       ) : null}
       <RowButton
-        primary={!onOpen || opened !== null}
+        primary={!onOpen || isAsked}
         aria-disabled={isBusy || undefined}
         aria-busy={isBusy || undefined}
         onClick={() => {
