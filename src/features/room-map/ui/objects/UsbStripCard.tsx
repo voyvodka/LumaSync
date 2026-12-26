@@ -114,7 +114,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     (aroundFirst
       ? { ...around, accent: true }
       : stuck
-        ? { label: t("roomMap:inspector.usbStickToWall"), accent: true, onPress: () => update(stuck) }
+        ? { label: t("roomMap:inspector.usbStickToWall"), accent: true, onPress: () => update(stripPlacePatch(stuck)) }
         : (shaping ?? (manage && { ...manage, accent: !online && !off })));
   const density = tape?.ledsPerMeter ?? resolveStripDensity(strip);
   const ledsField: Field = {
@@ -267,8 +267,8 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
     verbs: [...(linked && openSetup && !setup ? [{ key: "setup", icon: <IconSetup />, label: t("roomMap:inspector.usbLedSetup"), onPress: openSetup }] : []), duplicate, remove],
     moreVerbs: [
       ...(around && !aroundFirst ? [{ key: "around", icon: <IconAround />, ...around }] : []),
-      ...(stuck && aroundFirst ? [{ key: "wall", icon: <IconToWall />, label: t("roomMap:inspector.usbStickToWall"), onPress: () => update(stuck) }] : []),
-      ...(fitTo === undefined ? [] : [{ key: "fit", icon: <IconFit />, label: t("roomMap:inspector.usbFitLength", { metres: formatNumber(fitTo, 2) }), onPress: () => update(fitInRoom(strip, config)) }]),
+      ...(stuck && aroundFirst ? [{ key: "wall", icon: <IconToWall />, label: t("roomMap:inspector.usbStickToWall"), onPress: () => update(stripPlacePatch(stuck)) }] : []),
+      ...(fitTo === undefined ? [] : [{ key: "fit", icon: <IconFit />, label: t("roomMap:inspector.usbFitLength", { metres: formatNumber(fitTo, 2) }), onPress: () => update(stripPlacePatch(fitInRoom(strip, config))) }]),
       ...(locked || backlight
         ? []
         : coil
