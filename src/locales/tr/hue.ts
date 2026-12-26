@@ -8,7 +8,6 @@ const hue: Catalogue<typeof enHue> = {
     stop: "Hue'yu durdur",
   },
   manualIp: {
-    description: "Otomatik keşif Hue Bridge'ini bulamadıysa IP adresini elle gir.",
     inputLabel: "Hue Bridge IP adresi",
     placeholder: "örn. 192.168.1.50",
     invalid: "Göndermeden önce geçerli bir IPv4 adresi gir.",
@@ -294,7 +293,6 @@ const hue: Catalogue<typeof enHue> = {
   },
   page: {
     title: "Hue Bridge",
-    scanNetwork: "Ağda ara",
     forgotBridge: "Unut",
     forceForget: "Zorla unut",
     forgetting: "Unutuluyor…",
@@ -319,12 +317,9 @@ const hue: Catalogue<typeof enHue> = {
     enterIp: "Bağlan",
     cancel: "Vazgeç",
     pair: "Eşleştir",
-    pairNamed: "{{name}} ile eşleştir",
     retry: "Tekrar dene",
     more: "{{name}} için diğer",
     codeTip: "Hata kodu",
-    replaces: "Eşleştirirsen {{name}} yerine geçer.",
-    stopFirst: "Önce Hue'yu durdur; o Hue Bridge'de çalışıyor.",
   },
   state: {
     statusUnknown: "Durum okunamadı",
@@ -341,10 +336,6 @@ const hue: Catalogue<typeof enHue> = {
     checking: "Bakılıyor…",
     paired: "Eşleşti",
     offlineNote: "Ağda yanıt vermiyor; adresi değişmiş olabilir.",
-    searching: "Aranıyor…",
-    searchFailed: "Arama başarısız",
-    noneFound: "Bulunamadı",
-    none: "Henüz Hue Bridge yok",
   },
   busy: {
     checking: "Doğrulanıyor…",

@@ -65,7 +65,6 @@ function noticeSignature(notice: ShellNotice): string {
     notice.severity,
     notice.kind,
     notice.message,
-    notice.step ?? "",
     notice.action?.label ?? "",
     notice.action?.pending ? "1" : "0",
     notice.secondaryAction?.label ?? "",
@@ -245,7 +244,6 @@ export function useShellNoticeQueue(
       next.delete(entry.key);
       return next;
     });
-    entry.notice.onDismiss?.();
   }, []);
 
   const releaseHold = useCallback(() => setHeld(false), []);

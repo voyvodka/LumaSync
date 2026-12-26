@@ -10,6 +10,7 @@ import type { CHANNEL_WRITEBACK_STATUS } from "./roomMap";
  * keychain" (same idiom as `clientKey`) and a non-empty value is the legacy
  * fallback. Resolving nothing ⇒ `AUTH_INVALID_RE_PAIR_REQUIRED`. */
 export const HUE_COMMANDS = {
+  /** Asks the network and Philips' server; with `localOnly` the network alone. */
   DISCOVER_BRIDGES: "discover_hue_bridges",
   VERIFY_BRIDGE_IP: "verify_hue_bridge_ip",
   PAIR_BRIDGE: "pair_hue_bridge",
@@ -658,7 +659,7 @@ export type HueStreamReadinessStatusCode = Extract<
   | "HUE_STREAM_READINESS_FAILED"
 >;
 
-/** `discover_hue_bridges` — cloud + mDNS, deduped by id. */
+/** `discover_hue_bridges` — deduped by id. */
 export interface HueDiscoveryResponse {
   status: CommandStatusOf<HueDiscoveryStatusCode>;
   bridges: HueBridgeSummary[];

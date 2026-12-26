@@ -57,7 +57,7 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
   // Devices is a full-window section: going there opens the full window.
   const missingArea = useMissingHueArea();
   const addLight = useCallback(
-    () => void goToSection(SECTION_IDS.DEVICES, missingArea === null ? undefined : "hue"),
+    () => void goToSection(SECTION_IDS.DEVICES, missingArea === null ? "add" : "hue"),
     [goToSection, missingArea],
   );
 

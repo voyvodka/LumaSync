@@ -52,7 +52,7 @@ async function connectOnDevices(savedLayout: boolean, { byUser = true } = {}) {
 
   env.isConnected = true;
   // An add on Devices is announced; a strip Rust brings back only shows as connected.
-  if (byUser) act(() => lightAdded.emit({ id: "strip-1", before: [] }));
+  if (byUser) act(() => lightAdded.emit({ id: "strip-1" }));
   publish({});
 }
 

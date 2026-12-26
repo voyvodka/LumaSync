@@ -1,6 +1,8 @@
 //! Bridge discovery (cloud + mDNS) and manual-IP verification — the "find a
 //! bridge" half of onboarding. Carved out of `hue_onboarding.rs`.
 
+use std::future::Future;
+
 use log::warn;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -54,9 +56,28 @@ struct DiscoveryBridge {
 }
 
 /// Discover Hue bridges on the network via cloud + mDNS discovery run in
-/// parallel, merging and deduplicating the results by bridge id.
+/// parallel, merging and deduplicating the results by bridge id. With
+/// `local_only` nothing leaves the home network: a search nobody pressed for
+/// asks no server.
 #[tauri::command]
-pub async fn discover_hue_bridges() -> HueDiscoveryResponse {
+pub async fn discover_hue_bridges(local_only: Option<bool>) -> HueDiscoveryResponse {
+    discover_with(
+        local_only.unwrap_or(false),
+        run_cloud_discovery(),
+        run_mdns_discovery(),
+    )
+    .await
+}
+
+/// `cloud` is dropped before its first poll where only the network is asked.
+pub(super) async fn discover_with(
+    local_only: bool,
+    cloud: impl Future<Output = Result<HueDiscoveryResponse, String>>,
+    mdns: impl Future<Output = Vec<HueBridgeSummary>>,
+) -> HueDiscoveryResponse {
+    if local_only {
+        return merge_discovery_sources(Ok(no_bridges_found()), mdns.await);
+    }
     // Run cloud and mDNS discovery in parallel.
     //
     // Cloud (`https://discovery.meethue.com/`) returns the bridges
@@ -67,10 +88,7 @@ pub async fn discover_hue_bridges() -> HueDiscoveryResponse {
     // captive portals, devices on guest Wi-Fi) the cloud cannot see.
     // The two snapshots are deduped by uppercase bridge id; cloud
     // wins on conflicts because it carries the canonical id format.
-    let cloud_future = run_cloud_discovery();
-    let mdns_future = run_mdns_discovery();
-
-    let (cloud_result, mdns_bridges) = tokio::join!(cloud_future, mdns_future);
+    let (cloud_result, mdns_bridges) = tokio::join!(cloud, mdns);
 
     merge_discovery_sources(cloud_result, mdns_bridges)
 }
@@ -186,14 +204,18 @@ pub(super) fn merge_discovery_sources(
             bridges: Vec::new(),
         }
     } else {
-        HueDiscoveryResponse {
-            status: CommandStatus::new(
-                "HUE_DISCOVERY_EMPTY",
-                "No Hue bridges discovered automatically. You can continue with manual IP.",
-                None,
-            ),
-            bridges: Vec::new(),
-        }
+        no_bridges_found()
+    }
+}
+
+fn no_bridges_found() -> HueDiscoveryResponse {
+    HueDiscoveryResponse {
+        status: CommandStatus::new(
+            "HUE_DISCOVERY_EMPTY",
+            "No Hue bridges discovered automatically. You can continue with manual IP.",
+            None,
+        ),
+        bridges: Vec::new(),
     }
 }
 

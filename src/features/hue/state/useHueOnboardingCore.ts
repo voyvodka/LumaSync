@@ -37,6 +37,7 @@ import {
   type HueAreaReadiness,
   type HueAreaRow,
   type HueOnboardingState,
+  type UseHueOnboardingResult,
 } from "../model/onboardingTypes";
 import {
   HUE_PAIRING_POLL_INTERVAL_MS,
@@ -72,11 +73,11 @@ export interface UseHueOnboardingCoreResult {
   ) => void;
   /** What the health monitor's last probe of the saved bridge found. */
   applyBridgeVerdict: (verdict: HueBridgeVerdict) => void;
-  discover: () => Promise<void>;
+  discover: UseHueOnboardingResult["discover"];
   selectBridge: (bridgeId: string | null) => void;
   forgetBridge: () => Promise<HueForgetStatus | null>;
   setManualIp: (value: string) => void;
-  submitManualIp: () => Promise<void>;
+  submitManualIp: UseHueOnboardingResult["submitManualIp"];
   recheckBridge: () => Promise<void>;
   pair: (bridgeId?: string) => Promise<void>;
   refreshAreas: () => Promise<void>;
@@ -562,14 +563,14 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     }
   }, [patchState, validateBridge]);
 
-  const discover = useCallback(async () => {
+  const discover = useCallback(async ({ localOnly = false }: { localOnly?: boolean } = {}) => {
     patchState((prev) => ({
       ...prev,
       isDiscovering: true,
     }));
 
     try {
-      const response = await discoverHueBridges();
+      const response = await discoverHueBridges({ localOnly });
       const current = stateRef.current;
       const selected = current.bridges.find((bridge) => bridge.id === current.selectedBridgeId) ?? null;
       const moved = selected ? relocatedBridge(selected, response.bridges) : null;
@@ -601,7 +602,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
           bridges: merged,
           selectedBridgeId,
           isDiscovering: false,
-          status: response.status,
+          status: localOnly ? prev.status : response.status,
         };
       });
 
@@ -613,12 +614,15 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       patchState((prev) => ({
         ...prev,
         isDiscovering: false,
-        status: {
-          code: CODE.DISCOVERY_FAILED,
-          message: "Could not discover Hue bridges.",
-          details: parseCommandError(error).message,
-        },
+        status: localOnly
+          ? prev.status
+          : {
+              code: CODE.DISCOVERY_FAILED,
+              message: "Could not discover Hue bridges.",
+              details: parseCommandError(error).message,
+            },
       }));
+      if (localOnly) console.warn("[LumaSync] looking for Hue bridges failed:", error);
     }
   }, [adoptBridgeAddress, patchState]);
 
@@ -742,8 +746,8 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     return response;
   }, [patchState, stopPairingPoll]);
 
-  const submitManualIp = useCallback(async () => {
-    const manualIp = normalizeIpValue(state.manualIp);
+  const submitManualIp = useCallback(async (address?: string): Promise<HueBridgeSummary | null> => {
+    const manualIp = normalizeIpValue(address ?? state.manualIp);
     const ipError = resolveManualIpError(manualIp);
     if (ipError) {
       patchState((prev) => ({
@@ -751,7 +755,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
         manualIp: manualIp,
         manualIpError: ipError,
       }));
-      return;
+      return null;
     }
 
     patchState((prev) => ({
@@ -787,6 +791,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       } else if (bridge && current.selectedBridgeId === null) {
         await shellStore.save({ lastHueBridge: bridge });
       }
+      return kept;
     } catch (error) {
       patchState((prev) => ({
         ...prev,
@@ -797,13 +802,15 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
           details: parseCommandError(error).message,
         },
       }));
+      return null;
     }
   }, [adoptBridgeAddress, holdBridge, patchState, state.manualIp]);
 
   const pair = useCallback(async (bridgeId?: string) => {
+    // By the state as it is: one a typed address has just found is paired in the same step.
     const bridge = bridgeId === undefined
       ? selectedBridge
-      : state.bridges.find((candidate) => candidate.id === bridgeId) ?? null;
+      : stateRef.current.bridges.find((candidate) => candidate.id === bridgeId) ?? null;
     if (!bridge) {
       return;
     }
@@ -917,7 +924,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
     };
 
     await attempt();
-  }, [holdBridge, patchState, refreshAreasWith, selectedBridge, setPairingAside, state.bridges, stopPairingPoll]);
+  }, [holdBridge, patchState, refreshAreasWith, selectedBridge, setPairingAside, stopPairingPoll]);
 
   const selectArea = useCallback(
     (areaId: string | null) => {

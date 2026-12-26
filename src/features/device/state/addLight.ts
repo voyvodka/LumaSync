@@ -1,5 +1,5 @@
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { lightWhyOf } from "@/features/lights/model/lightState";
+import { LIGHT_VIEW, lightViewOf, lightWhyOf } from "@/features/lights/model/lightState";
 import { portOf, stripRows } from "@/features/lights/model/stripRows";
 import { lightAdded } from "@/features/lights/state/lightAdded";
 import { addFoundLight, askAddress, replaceLightDevice, retryOneLight } from "@/features/lights/state/lightCommands";
@@ -10,10 +10,12 @@ import {
   ADD_LIGHT_STATUS,
   FIND_LIGHT_STATUS,
   LIGHT_BRAND,
+  LIGHT_REASON,
   LIGHT_STATE,
   REPLACE_LIGHT_STATUS,
   type AddLightStatusCode,
   type FindLightStatusCode,
+  type FoundLight,
   type LightDeviceResult,
   type LightId,
   type LightRow,
@@ -24,8 +26,9 @@ import { parseCommandError } from "@/shared/contracts/status";
 import { markFirmwareAssumed } from "./assumedFirmware";
 import { placeAdded, placeMoved } from "./roomRoster";
 
-/** What stopped it, in one line, with the code behind it. */
+/** What stopped it: how the light is in a word, why in one line, and the code behind it. */
 export interface AddProblem {
+  word: TranslationKey;
   message: TranslationKey;
   code: string;
 }
@@ -46,16 +49,27 @@ const COPY: Partial<Record<AddLightStatusCode | ReplaceLightStatusCode | FindLig
   [FIND_LIGHT_STATUS.OTHER_DEVICE]: "device:page.wled.status.protocolMismatch",
 };
 
-function problemOf(code: AddLightStatusCode | ReplaceLightStatusCode | FindLightStatusCode, message?: TranslationKey | null): AddOutcome {
-  return { kind: "problem", problem: { message: message ?? COPY[code] ?? "device:strip.add.failed", code } };
+const NOT_ADDED = "setup:notAdded" satisfies TranslationKey;
+
+function problemOf(code: AddLightStatusCode | ReplaceLightStatusCode | FindLightStatusCode): AddOutcome {
+  return { kind: "problem", problem: { word: NOT_ADDED, message: COPY[code] ?? "device:strip.add.failed", code } };
 }
 
 function refused(result: LightDeviceResult<AddLightStatusCode | ReplaceLightStatusCode>): AddOutcome {
   const { status, reason } = result;
   if (status.code !== ADD_LIGHT_STATUS.NOT_OPENED) return problemOf(status.code);
-  const outcome = problemOf(status.code, lightWhyOf({ state: LIGHT_STATE.BLOCKED, reason }));
-  // The port's own code says more than that it did not open.
-  return outcome.kind === "problem" && status.details ? { ...outcome, problem: { ...outcome.problem, code: status.details } } : outcome;
+  const standing = { brand: null, on: true, state: LIGHT_STATE.BLOCKED, reason };
+  // With what to do about it: nobody meets this but on Linux.
+  const why = reason === LIGHT_REASON.PERMISSION_DENIED ? "device:healthCheck.serialHealthCodes.CONNECT_PERMISSION_DENIED.hint" : lightWhyOf(standing);
+  return {
+    kind: "problem",
+    problem: {
+      word: reason === null ? LIGHT_VIEW.openFailed.word : lightViewOf(standing).word,
+      message: why ?? "device:strip.add.failed",
+      // The port's own code says more than that it did not open.
+      code: status.details || status.code,
+    },
+  };
 }
 
 const rows = (): readonly LightRow[] => lightsStore.store.get().snapshot?.lights ?? [];
@@ -75,7 +89,7 @@ async function told(what: string, attempt: () => Promise<AddOutcome>): Promise<A
   } catch (error) {
     console.error(`[LumaSync] ${what} failed:`, error);
     const parsed = parseCommandError(error);
-    return { kind: "problem", problem: { message: "device:strip.add.failed", code: parsed.code ?? parsed.message } };
+    return { kind: "problem", problem: { word: NOT_ADDED, message: "device:strip.add.failed", code: parsed.code ?? parsed.message } };
   }
 }
 
@@ -93,7 +107,7 @@ export function addFound(foundId: string): Promise<AddOutcome> {
       markFirmwareAssumed(port, saidNothing(light));
       await placeAdded(port, stripRows(before).length === 0);
     }
-    lightAdded.emit({ id, before });
+    lightAdded.emit({ id });
     return { kind: "added", id };
   });
 }
@@ -113,13 +127,14 @@ export function moveOnto(id: LightId, foundId: string): Promise<AddOutcome> {
       const alone = stripRows(before).every((row) => row.id === id);
       await placeMoved(old ? portOf(old) : null, port, alone);
     }
-    lightAdded.emit({ id, before });
+    lightAdded.emit({ id });
     return { kind: "added", id };
   });
 }
 
-/** Asks the WLED device at `address`, and makes it a light, or the new device of `light`. */
-export function addAt(address: string, light: LightId | null): Promise<AddOutcome> {
+/** Asks the WLED device at `address`, and makes it a light, or the new device of `light`. One that `asksFirst` is
+ *  about stays among what was found, whose press puts the question. */
+export function addAt(address: string, light: LightId | null, asksFirst: (found: FoundLight) => boolean = () => false): Promise<AddOutcome> {
   return told("asking the address", async () => {
     const { status, foundId, snapshot } = await askAddress(LIGHT_BRAND.WLED, address);
     if (status.code !== FIND_LIGHT_STATUS.FOUND || foundId === null) return problemOf(status.code);
@@ -131,6 +146,7 @@ export function addAt(address: string, light: LightId | null): Promise<AddOutcom
       await retryOneLight(own);
       return { kind: "opened", id: own };
     }
+    if (found !== undefined && asksFirst(found)) return { kind: "asked" };
     if (light !== null) return moveOnto(light, foundId);
     return found?.maybeLightId != null ? { kind: "asked" } : addFound(foundId);
   });

@@ -2,6 +2,7 @@
 
 import { lightsOf, type Light } from "@/features/lights/model/lights";
 import type { LIGHT_VIEW } from "@/features/lights/model/lightState";
+import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import type { FoundLight, LightRow, LightsSnapshot } from "@/shared/contracts/lights";
 
 /** A way a light can be, by the word it has. */
@@ -25,6 +26,17 @@ const WAYS: Record<LightWay, Pick<LightRow, "state" | "reason">> = {
   notSupported: { state: "blocked", reason: "notOffered" },
   stopped: { state: "blocked", reason: "fault" },
   streamStopped: { state: "blocked", reason: "fault" },
+};
+
+/** A saved layout, for a strip whose LEDs are set up. */
+export const LAYOUT: LedCalibrationConfig = {
+  counts: { top: 10, right: 10, bottom: 10, left: 10 },
+  bottomMissing: 0,
+  cornerOwnership: "horizontal",
+  visualPreset: "subtle",
+  startAnchor: "top-start",
+  direction: "cw",
+  totalLeds: 40,
 };
 
 const EMPTY: Omit<LightRow, "id" | "brand" | "on" | "state" | "reason"> = {

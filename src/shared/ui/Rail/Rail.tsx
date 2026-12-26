@@ -16,6 +16,8 @@ export interface RailItem<Id extends string> {
   ghost?: boolean;
   /** The row is the act of adding, not a thing: a plus stands where the dot goes. */
   plus?: boolean;
+  /** A small count at the row's end, with its meaning read in its place. */
+  badge?: { text: string; label: string };
   testId: string;
 }
 
@@ -145,6 +147,14 @@ function RailButton<Id extends string>({
       )}
       <span className={styles.label}>{item.label}</span>
       {item.dot && <span className="sr-only">, {item.dot.label}</span>}
+      {item.badge && (
+        <>
+          <span className={styles.badge} aria-hidden="true">
+            {item.badge.text}
+          </span>
+          <span className="sr-only">, {item.badge.label}</span>
+        </>
+      )}
     </button>
   );
 }

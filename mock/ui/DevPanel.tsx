@@ -11,7 +11,7 @@
  * and browsing means reading past forty irrelevant rows to reach one. That was
  * the failure the ten presets already had. Search matches labels *and*
  * `ShellState` field names, because half the time the developer got here from
- * reading `shell.ts` and knows `hasCompletedOnboarding`, not "first run".
+ * reading `shell.ts` and knows `hasCompletedOnboarding`, not "first start".
  *
  * Sections are grouped by **screen**, not by domain, since the mental index is
  * "the screen I am looking at". FAULTS is the deliberate exception: a failure
@@ -60,10 +60,8 @@ import { appRows, appsWorld } from "../apps";
 import { appCloses, appOpens } from "../handlers/lighting";
 import { lightRows } from "../lights";
 import { MOCK_HAS_REAL_IPC } from "../runtime";
-import { DISPLAYS, FURNISHED_LAYOUT, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
-import type { LedCalibrationConfig } from "../../src/shared/contracts/calibration";
-import type { LedStrip } from "../../src/shared/contracts/strips";
-import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
+import { DISPLAYS, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "../scenarios";
+import { isFirstStart } from "../../src/features/shell/firstStart";
 import { clearStoredWorld, getWorld, mutate, setWorld, subscribe } from "../state";
 import type { MockHueArea, MockLightStanding, MockWorld } from "../state";
 import { areaOf } from "../hueAreas";
@@ -693,56 +691,22 @@ export function DevPanel({ onReloadApp }: PanelProps) {
             </Ctl>
           </Section>
 
-          <Section title="FIRST RUN" query={q}>
+          <Section title="FIRST START" query={q}>
             <Ctl
-              label="Onboarding step"
-              keywords="onboarding hasCompletedOnboarding first run step wizard"
+              label="First start"
+              keywords="onboarding hasCompletedOnboarding uiMode first run start setup wizard"
               reach="reload"
               query={q}
             >
-              <Pick
-                value="—"
-                options={["—", "step 1", "step 2", "step 3", "complete"] as const}
-                onChange={(v) =>
+              <Toggle
+                on={isFirstStart(world.shellState, world.shellState.ledStrips?.length || world.shellState.lastHueBridge ? null : [])}
+                label="Nothing set up"
+                onClick={() =>
                   mutate((w) => {
-                    // The step is not persisted: the machine mounts at step 1
-                    // and only moves forward, so a step is a recipe over the
-                    // fields its guards read, not a field of its own. Steps:
-                    // 1 connect an output, 2 LED layout (local outputs only),
-                    // 3 turn on a mode — a saved non-Off mode counts as done.
-                    const base: Record<string, unknown> = {
-                      ...w.shellState,
-                      hasCompletedOnboarding: false,
-                    };
-                    const port = w.serial.ports[0]?.name ?? null;
-                    const serialStrip = (layout?: LedCalibrationConfig): LedStrip[] =>
-                      port === null
-                        ? []
-                        : [
-                            {
-                              id: "strip-1",
-                              enabled: true,
-                              transport: { kind: "serial", portName: port },
-                              hardware: {},
-                              ...(layout ? { layout } : {}),
-                            },
-                          ];
-                    if (v === "step 1") {
-                      delete base.lightingMode;
-                      base.ledStrips = [];
-                      w.serial.connectedPort = null;
-                    } else if (v === "step 2") {
-                      delete base.lightingMode;
-                      base.ledStrips = serialStrip();
-                      w.serial.connectedPort = port;
-                    } else if (v === "step 3") {
-                      base.lightingMode = { kind: "off" };
-                      base.ledStrips = serialStrip(primaryStripOf(base)?.layout ?? FURNISHED_LAYOUT);
-                      w.serial.connectedPort = port;
-                    } else if (v === "complete") {
-                      base.hasCompletedOnboarding = true;
-                    }
-                    w.shellState = base;
+                    // What a first start is read from; the lights go with it.
+                    const { uiMode: _uiMode, hasCompletedOnboarding: _done, lightingMode: _mode, ...rest } = w.shellState;
+                    w.shellState = { ...rest, ledStrips: [], lastHueBridge: undefined };
+                    w.serial.connectedPort = null;
                   })
                 }
               />

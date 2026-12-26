@@ -40,10 +40,10 @@ export const deviceHandlers = {
       status: status(SERIAL_PORT_LIST_STATUS.OK, `${serial.ports.length} port(s)`),
       ports: serial.ports.map((p) => ({
         name: p.name,
-        kind: p.supported ? "usb" : "other",
+        kind: p.vid > 0 ? "usb" : "other",
         isSupported: p.supported,
         supportReason: p.supported ? "PORT_SUPPORTED" : "PORT_UNSUPPORTED",
-        usb: p.supported
+        usb: p.vid > 0
           ? {
               vid: p.vid,
               pid: p.pid,
