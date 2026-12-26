@@ -253,6 +253,7 @@ pub(super) fn stop_previous(
 ) {
     push_trace(trace, "stop_previous");
     let t0 = std::time::Instant::now();
+    owner.source += 1;
     // First: whatever the next mode writes must not be followed by a resend.
     owner.solid_holds.clear();
     owner.hue_solid_hold = None;
@@ -1345,11 +1346,26 @@ pub(super) fn note_applied_mode<R: Runtime>(app: &AppHandle<R>, mode: &LightingM
         (probe.0)(mode);
     }
     note_run(app, mode);
+    tell_the_lights(app);
     note_borrowed_lights(app);
     // Every apply passes here with the runtime lock released, which is the
     // order the feed takes its locks in.
     crate::commands::preview::feed::refresh(app);
     crate::commands::room_feed::refresh(app);
+}
+
+/// What runs now, for the lights with a thread of their own. What is lit reaches them here, before the turn
+/// waits for a bridge.
+fn tell_the_lights<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    let over_lights_that_were_off = state.outputs.hands_back();
+    let mut run = state.lock_owner_recovered().run();
+    if let Some(run) = &mut run {
+        run.borrowed |= over_lights_that_were_off;
+    }
+    state.outputs.driven.runs(run);
 }
 
 /// Whether a test or a picture has the lights now, for the rule for apps, which waits for its end.

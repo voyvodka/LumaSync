@@ -47,6 +47,9 @@ to call it loads it with `import()`, so that neither the start of the app nor th
 - **A new screen faces who sees it,** as one from the library does: over a desk who sits there, and out of the wall where
   what it stands on has its front to one. A place or an angle that is asked for goes before that, and one that was there
   already keeps the way it faces, as when it is carried.
+- **The answer is the room as the next read has it.** A light that a smaller room took out of its zone at a height nobody
+  knew kept that open, and whose height it is was said by the next read of the bridge: the room was another then than its
+  `seen`, though nobody had touched it. The call settles it itself, by the same rule (`withFreedHeights`).
 - **All or nothing.** A refusal is thrown and names the change it was in, or the thing.
 - **The editor's rules, and its corrections.** What does not fit is refused where the editor would refuse it. Where the
   editor puts it right, so does the call, and the answer has where it came to be: a piece past a wall stands at the wall,

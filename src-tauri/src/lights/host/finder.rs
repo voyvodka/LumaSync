@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lights::driver::{Card, Driver, Met, Seek, SIGHT};
-use lights::drivers::{self, Visit};
+use lights::drivers::{self, Visit, BRANDS};
 
+use super::hid::{HidDevices, Plugged};
 use super::limits;
 use super::slot::Slot;
 use super::sockets::Sockets;
@@ -32,6 +33,7 @@ type Tells = Arc<dyn Fn(Sighting) + Send + Sync>;
 pub(crate) struct Finder {
     pub(super) time: Arc<dyn HostTime>,
     pub(super) seeks: Arc<dyn Seeks>,
+    pub(super) hids: HidDevices,
 }
 
 impl Finder {
@@ -39,7 +41,19 @@ impl Finder {
         Self {
             time: Arc::new(RealTime::new()),
             seeks: Arc::new(sockets.clone()),
+            hids: HidDevices::system(),
         }
+    }
+
+    /// The HID devices of these brands, as the system lists them. None is opened. Blocks for up to a second
+    /// for a brand of which one hangs, and then leaves that brand out.
+    pub(crate) fn plugged(&self, brands: &[&str]) -> Vec<Plugged> {
+        let asked = BRANDS
+            .iter()
+            .filter(|brand| brands.contains(&brand.card.brand));
+        asked
+            .flat_map(|brand| self.hids.plugged(&brand.card))
+            .collect()
     }
 
     /// Asks once for lights of these brands, and tells every answer while what is returned lives, on
@@ -152,7 +166,7 @@ impl Visit for Begins<'_> {
     type Output = Option<Asking>;
 
     fn visit<D: Driver>(self) -> Self::Output {
-        let Self(Finder { time, seeks }, to, tells) = self;
+        let Self(Finder { time, seeks, .. }, to, tells) = self;
         let slot = Arc::<Slot>::default();
         let hears = seeks.search(&D::CARD, to, &slot).ok()?;
         let only = match to {
@@ -232,6 +246,13 @@ impl Listens {
     }
 }
 
+#[cfg(test)]
+use super::hid::{Handle, Hids, Listed, Shut};
+#[cfg(test)]
+use super::way::Plug;
+#[cfg(test)]
+use lights::driver::Hid;
+
 /// A network of made-up answers, for the tests of whoever looks for lights: it notes what was asked and
 /// of whom, and answers at once.
 #[cfg(test)]
@@ -240,6 +261,7 @@ pub(crate) struct Air {
     lights: Mutex<Vec<(&'static str, Place, Vec<u8>)>>,
     asked: Mutex<Vec<(&'static str, Asked)>>,
     listening: Arc<()>,
+    plugged: Mutex<Vec<Listed>>,
 }
 
 /// Time for a question to that network: whoever waits for an answer waits until every thread that listens has
@@ -313,6 +335,21 @@ impl Air {
         self.lights.lock().unwrap().push(light);
     }
 
+    /// A HID device is there, or is another one now. `usage`: page and usage.
+    pub(crate) fn plugs(&self, path: &str, plug: Plug, usage: (u16, u16), name: Option<&str>) {
+        self.unplugs(path);
+        self.plugged.lock().unwrap().push(Listed {
+            path: path.to_string(),
+            plug,
+            usage,
+            name: name.map(str::to_string),
+        });
+    }
+
+    pub(crate) fn unplugs(&self, path: &str) {
+        self.plugged.lock().unwrap().retain(|on| on.path != path);
+    }
+
     /// Every question so far.
     pub(crate) fn asked(&self) -> Vec<(&'static str, Asked)> {
         self.asked.lock().unwrap().clone()
@@ -360,11 +397,23 @@ impl Seeks for Air {
 }
 
 #[cfg(test)]
+impl Hids for Air {
+    fn listed(&self, _: &'static [Hid]) -> Result<Vec<Listed>, String> {
+        Ok(self.plugged.lock().unwrap().clone())
+    }
+
+    fn open(&self, _: &str) -> Result<Box<dyn Handle>, Shut> {
+        panic!("whoever looks for lights opens none");
+    }
+}
+
+#[cfg(test)]
 impl Finder {
     pub(crate) fn over(air: &Arc<Air>) -> Self {
         Self {
             time: Arc::new(AirTime::default()),
             seeks: Arc::clone(air) as Arc<dyn Seeks>,
+            hids: HidDevices::over(Arc::clone(air) as Arc<dyn Hids>, crate::test_wait::FAR_OFF),
         }
     }
 }

@@ -48,9 +48,9 @@ plain data, `items.rs` holds the native items, `texts.rs` the words, `trouble.rs
   parity file holds each pair together (`colourName.parity.json`, `activeScene.parity.json`).
 - *The icon says the mode and the brightness on hover*, on Windows and macOS. "Lights off" is only said of
   lights the user turned off, or an app keeps off: after a fault it says the fault.
-- *The icon is filled while a light gets light and hollow while none does.* It goes by the list of lights
-  (`follow_lights`, told where the main window is), not by the mode: a mode can run on with its last light gone,
-  and a test picture lights the strip over Off. Windows makes its bar anew after Explorer broke off, and later
+- *The icon is the app's own and says nothing of the lights*: the text on hover and the menu do. Whether a light is
+  lit comes from the list of lights (`follow_lights`, told where the main window is), not from the mode: a mode can run
+  on with its last light gone, and a test picture lights the strip over Off. Windows makes its bar anew after Explorer broke off, and later
   than an app that starts at login; whatever was said in between never reached it, so the icon and its text
   are said again then, and when the main display takes another scale (`Heard::BarChanged`). A word on Windows'
   colours is another matter (`Heard::BarColoured`): it comes several times for each change, and for the apps'
@@ -94,8 +94,8 @@ tooltip go with it.
   asked for, and the line is true.
 - *A light that is switched off raises nothing*, neither a line nor a dot nor a message, and switching off the last one
   is as good as an Off. One that is switched on in its place and is not there is said at once, since nothing runs then.
-- *A screen that is off is waited for, not a fault*: the line says so and leads to choosing another, the icon is
-  hollow, and there is no dot. Neither is there one for "LED setup needed" and "No light connected", which only
+- *A screen that is off is waited for, not a fault*: the line says so and leads to choosing another,
+  and there is no dot. Neither is there one for "LED setup needed" and "No light connected", which only
   say why every mode is grey while nothing runs, or why the strip stays out of the mode that does: nothing broke,
   so it is not counted with what did either. Only a press that has just failed for it brings the dot. The page's word
   that there is a light (`previewAvailable`) keeps the second one away while its row is still on the way.
