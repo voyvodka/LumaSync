@@ -175,13 +175,13 @@ room's panel.
   (`fixtures/showroom.ts`), the one room that asks every model and structure what a template is asked, and the
   timings below that name it are of that room.
 - **A change of rooms is one write.** The room's last edits, its move into the list and the room that opens
-  go through a single `shellStore.update` (`changeRoom` in `useRoomMapState.ts`), so another window and Rust
+  go through a single `shellStore.update` (`changeRoom` in `roomWriter.ts`), so another window and Rust
   read the old pair or the new one, never half of each. If it fails the old room is still open, its edits
   still in it, and the line over the dock says so and tries again. An edit still owed to a room already left
   goes in with the next change of rooms, before the room opens: opened without it, the next save from the
   screen took the edit away again. **Closing the map does not forget one either**, nor what the open room
-  could not save: it is written once more as the map goes, then kept outside the hook (`owed` in
-  `useRoomMapState.ts`) until the next save of anything lands or the map opens again, and it goes in as
+  could not save: it is written once more as the map goes, then kept past the map (`owed` in
+  `roomWriter.ts`) until the next save of anything lands or the map opens again, and it goes in as
   what it changed, over what others wrote meanwhile. If the opening map still cannot save it, the room shows
   it with the failed-save notice and its retry; until then the shell's "settings can't be saved" says it. Only
   quitting the app loses it. **A change to the list that failed is never made later on its own:** a
@@ -200,6 +200,17 @@ room's panel.
 - **One change at a time.** A second change of rooms is refused from the first press until its write settles.
   A new name or a delete in the list holds nothing up, or the press that leaves a name field was lost. All of the
   window's room-map writes run in one queue. A map opened again waits for that queue before it reads, or it would show the room the last visit was still leaving.
+- **The writer is a module, not the editor.** `state/roomWriter.ts` lives as long as the page: the queue, the map on
+  screen with its undo, what is held, and the change of rooms. `useRoomMapState` opens a map in it and shows
+  it, and `useRooms` says in words what became of a change. So the map is saved without a render, and something
+  that is no editor can write a room.
+- **A write from outside the editor** has one way in, `writeFromOutside`, into any room, with the map open or closed.
+  It takes its turn in the queue and is handed the room as it is then, so it sees what was changed by hand
+  meanwhile. In the room on screen it first waits until the user lets go and the steps of a held key are saved,
+  and is an undo step of its own after theirs; let in earlier, it cut their drag into two steps. A caller gives a
+  time after which it no longer waits: that is looked at in the turn itself, or a write told of as lost would
+  still land. One that fails is not made later, unlike an edit by hand, because the caller is there to ask again; only
+  on screen it stays, under the editor's own notice and retry, and the answer (`unsaved`) says so.
 - **History and selection stay behind.** Another room starts with nothing to undo, and its selection is
   cleared whole, because a copied room has pieces with the same ids. The one exception is a room just made:
   while its line is up Undo is "Go back", since Ctrl+Z right after a pick would otherwise do nothing. The surface
@@ -393,7 +404,7 @@ a size names every list a size can change, moved or not, because it is merged ov
 field applies a number once it is finished, so nothing moves while its digits are typed.
 
 **The editor's config, undo history and selection are one reducer, and a gesture reaches it once.**
-`state/roomMapReducer.ts` holds all three; `useRoomMapState` drives it and owns saving. Its actions
+`state/roomMapReducer.ts` holds all three; `roomWriter.ts` drives it and owns saving. Its actions
 are `apply` (a user edit: one undo entry, one save), `readLights` (what the bridge says of its lights, which
 `takeLights` has put on file by then and which stays out of history), `undo`/`redo`, and the two selections. An `apply`
 may carry a gesture key: consecutive applies under the same key within `GESTURE_COALESCE_MS`, or
