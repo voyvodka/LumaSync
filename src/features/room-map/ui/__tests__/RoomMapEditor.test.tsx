@@ -12,7 +12,7 @@ import type { FlatRoomProps } from "../flat/FlatRoom";
 import { __resetEditStage } from "../RoomMapEditor";
 import { __openFlatForTests, __preloadFacesForTests, __resetRoomViewFailure, RoomMapSurface, type RoomMapSurfaceProps } from "../RoomMapSurface";
 
-// The editor on the surface that owns its map; the 3D face and its switch are RoomMapSurface's tests.
+// The editor on the surface that owns its map.
 const RoomMapEditor = (props: RoomMapSurfaceProps) => {
   __openFlatForTests();
   return <RoomMapSurface {...props} />;

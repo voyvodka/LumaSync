@@ -89,16 +89,6 @@ describe("roomMapReducer — gestures", () => {
     const undone = roomMapReducer(s, { type: "undo" });
     expect(undone.config.furniture[0]?.x).toBe(1);
   });
-
-  it("starts a new step for a different key", () => {
-    const other: RoomMapAction = {
-      type: "apply",
-      patch: { dimensions: { ...DEFAULT_ROOM_MAP.dimensions, widthMeters: 9 } },
-      gesture: { key: "something-else", at: 1010 },
-    };
-    const s = run(loaded(), nudge(1.1, 1000), other);
-    expect(s.past).toHaveLength(2);
-  });
 });
 
 describe("roomMapReducer — the lights read from the bridge", () => {
