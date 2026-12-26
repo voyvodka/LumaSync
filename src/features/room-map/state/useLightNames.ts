@@ -8,6 +8,7 @@ import type { LightRow } from "@/shared/contracts/lights";
 
 import { type LightNames, lightNames } from "../model/lightNames";
 
+/** Two saved on one port are the first of them, whose switch the drawing has (`useUsbStripStatus`). */
 const onPorts = (rows: readonly LightRow[] | null) =>
   lightsOf(rows ?? []).flatMap(({ name, kind, brand, ordinal }, at) => {
     const port = portOf(rows![at]!);
@@ -19,5 +20,5 @@ const onPorts = (rows: readonly LightRow[] | null) =>
 export function useLightNames(lamps: ReadonlyMap<number, string>): LightNames {
   const { t } = useTranslation();
   const strips = useLightRows(onPorts, sameRows);
-  return useMemo(() => lightNames(lamps, new Map(strips.map(({ port, light }) => [port, lightName(light, t)])), t), [lamps, strips, t]);
+  return useMemo(() => lightNames(lamps, new Map([...strips].reverse().map(({ port, light }) => [port, lightName(light, t)])), t), [lamps, strips, t]);
 }
