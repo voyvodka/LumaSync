@@ -1266,9 +1266,11 @@ impl OutputsState {
         if !intent.known || !concerned || (!runs && is_all_there_is) {
             return None;
         }
-        // An unplug before this one took the wait back, and a bridge that has not answered its turn has
-        // answered nobody.
-        let hue_asked = runs && intent.launching && intent.targets.contains(&OutputTarget::Hue);
+        // The launch itself still asks the bridge, or an unplug before this one that took its wait back: a
+        // bridge that has not answered them has answered nobody.
+        let hue_asked = intent.launching
+            && intent.kind != LightingModeKind::Off
+            && intent.targets.contains(&OutputTarget::Hue);
         let hue_to_join = hue_waits || hue_asked;
         if hue_to_join {
             intent.bring(OutputTarget::Hue);
@@ -1337,10 +1339,13 @@ impl OutputsState {
     }
 
     /// What should run follows what the turn that holds `ticket` came to, unless a newer request has
-    /// said since: an Off that arrived during a slow end was overwritten by the mode still running.
-    fn settle_mode(&self, ticket: u64, change: impl FnOnce(&mut LightingIntent)) {
+    /// said since: an Off that arrived during a slow end was overwritten by the mode still running. Where the
+    /// turn `shares` its ticket, the request that said so may still be to run, and answers for it itself. One
+    /// that waits and said nothing of the mode, a Hue release say, leaves it to this turn.
+    fn settle_mode(&self, ticket: u64, shares: bool, change: impl FnOnce(&mut LightingIntent)) {
         let mut intent = locked(&self.intent);
-        if intent.mode_ticket <= ticket {
+        let is_to_run = shares && intent.mode_ticket > self.last_turn.load(Ordering::SeqCst);
+        if intent.mode_ticket <= ticket && !is_to_run {
             change(&mut intent);
         }
     }

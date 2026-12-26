@@ -1504,11 +1504,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     }
 
     fn settle(&self, change: impl FnOnce(&mut LightingIntent)) {
-        // What should run is for the request that took a shared ticket to answer.
-        if self.kind.shares_a_ticket() && self.state.outputs.somebody_waits() {
-            return;
-        }
-        self.state.outputs.settle_mode(self.ticket, change);
+        let shares = self.kind.shares_a_ticket();
+        self.state.outputs.settle_mode(self.ticket, shares, change);
     }
 
     /// What was asked for did not run: the intent follows what does, so a
