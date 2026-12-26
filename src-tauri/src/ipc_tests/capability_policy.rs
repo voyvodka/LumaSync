@@ -214,6 +214,7 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     // The 3D room's own colours: nobody else has a room to draw.
     ("subscribe_room_lights", MAIN_ONLY),
     ("unsubscribe_room_lights", MAIN_ONLY),
+    ("read_light_areas", MAIN_ONLY),
     // Devices → Hue: an entertainment area made, changed and deleted.
     ("read_hue_area", MAIN_ONLY),
     ("create_hue_area", MAIN_ONLY),

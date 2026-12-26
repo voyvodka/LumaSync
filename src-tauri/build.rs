@@ -71,6 +71,7 @@ const APP_COMMANDS: &[&str] = &[
     "get_lights",
     "subscribe_room_lights",
     "unsubscribe_room_lights",
+    "read_light_areas",
     "start_light_search",
     "stop_light_search",
     "find_light_at",

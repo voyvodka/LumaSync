@@ -22,6 +22,7 @@ mod commands {
     pub mod led_calibration;
     pub mod led_output;
     pub mod led_sink;
+    pub mod light_areas;
     pub mod light_frames;
     pub mod lighting_mode;
     pub mod local_outputs;
@@ -111,6 +112,7 @@ use commands::hue_onboarding::{
     migrate_hue_credentials, pair_hue_bridge, validate_hue_credentials, verify_hue_bridge_ip,
 };
 use commands::launch::{get_launch_context, launched_to_tray, AUTOSTART_TRAY_ARG};
+use commands::light_areas::read_light_areas;
 use commands::lighting_mode::outputs::{
     apply_outputs, get_lighting_runtime, set_lights_from_outside,
 };
@@ -799,6 +801,7 @@ pub fn run() {
             get_lights,
             subscribe_room_lights,
             unsubscribe_room_lights,
+            read_light_areas,
             start_light_search,
             stop_light_search,
             find_light_at,

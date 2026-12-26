@@ -74,6 +74,8 @@ const AMBIENCE_CHROMA_GAIN: f32 = 2.0;
 /// Ambience lean for an on-screen light, from a structured to a flat frame.
 const AMBIENCE_LEAN_MIN: f32 = 0.05;
 const AMBIENCE_LEAN_MAX: f32 = 0.35;
+/// Between a plain picture's and one with much in it, for what is drawn of a light with no picture at hand.
+pub(crate) const AMBIENCE_LEAN_USUAL: f32 = (AMBIENCE_LEAN_MIN + AMBIENCE_LEAN_MAX) / 2.0;
 /// Mean Δ between the lights and the ambience colour at or above which the
 /// frame counts as fully structured (leaning would wash it out).
 const CONTRAST_REF: f32 = 1.5;

@@ -429,6 +429,47 @@ mod tests {
         }
     }
 
+    /// The page and the screen draw a light's area by `weightAt` in `areaLight.ts`, which reads this file too.
+    #[test]
+    fn what_is_drawn_of_a_light_is_what_it_reads() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            name: String,
+            x: f32,
+            y: f32,
+            reach: f32,
+            aspect: f32,
+            cells: Vec<Cell>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Cell {
+            col: usize,
+            row: usize,
+            share: f32,
+        }
+        let cases: Vec<Case> = serde_json::from_str(include_str!("soft_weight.json")).unwrap();
+        for case in cases {
+            for cell in &case.cells {
+                let mut grid = Grid {
+                    cells: vec![[0.0, 0.0, 0.0, 1.0]; COLS * ROWS],
+                    wide: case.aspect,
+                    ..Default::default()
+                };
+                grid.cells[cell.row * COLS + cell.col] = [1.0; 4];
+                let place = (case.x * 2.0 - 1.0, 1.0 - case.y * 2.0);
+                let seen = grid.lamp(place, case.reach)[0];
+                assert!(
+                    (seen - cell.share).abs() < 1e-5,
+                    "{}, {}:{}: {seen}, drawn {}",
+                    case.name,
+                    cell.col,
+                    cell.row,
+                    cell.share
+                );
+            }
+        }
+    }
+
     #[test]
     fn what_a_lamp_is_says_how_far_it_looks() {
         let of = |fixture| reaches(&[channel(&["a"], fixture)])[0];

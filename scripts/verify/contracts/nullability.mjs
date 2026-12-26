@@ -213,7 +213,8 @@ const checkedPairs = nullabilityPairs.filter(
 // 116 → 117: `HueAreaRoom`.
 // 117 → 118: `UsbBoard`.
 // 118 → 119: `HueLookAt`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 119;
+// 119 → 122: `LightLook`, `LightArea` and `ReadLightAreasResult`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 122;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

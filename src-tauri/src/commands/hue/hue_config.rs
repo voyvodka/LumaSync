@@ -337,8 +337,16 @@ pub fn room_sampling_from_state(
     if let Some(geometry) = to_room_geometry(Some(&view), area) {
         return Some(RoomSampling::WithScreen(geometry));
     }
-    let placements = to_channel_placements(Some(&view), area?).unwrap_or_default();
-    Some(RoomSampling::without_tv(view.dimensions, placements))
+    Some(room_sampling_for(Some(&view), area?))
+}
+
+/// The same for one area, whichever is chosen; round a made-up screen without a room map as the worker does.
+pub(crate) fn room_sampling_for(room: Option<&RoomPlacementView>, area_id: &str) -> RoomSampling {
+    if let Some(geometry) = to_room_geometry(room, Some(area_id)) {
+        return RoomSampling::WithScreen(geometry);
+    }
+    let placements = to_channel_placements(room, area_id).unwrap_or_default();
+    RoomSampling::without_tv(room.and_then(|room| room.dimensions.clone()), placements)
 }
 
 #[cfg(test)]

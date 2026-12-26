@@ -18,13 +18,18 @@ pub(crate) struct LightArea {
     /// By kind, before a width by hand.
     pub own_reach: f32,
     pub affinity: f32,
+    /// By distance.
+    pub own_affinity: f32,
+    pub by_hand: bool,
 }
+
+pub(crate) const AFFINITY_BY_HAND: f32 = 1.0;
 
 /// An area set by hand is what the light shows, however far off it stands: the rest of its light would be
 /// the whole picture's, up to three quarters of it.
 fn affinity_of(by_distance: f32, look: Option<HueLookAt>) -> f32 {
     if look.is_some() {
-        1.0
+        AFFINITY_BY_HAND
     } else {
         by_distance
     }
@@ -55,6 +60,8 @@ pub(crate) fn light_areas(
                 reach: look.and_then(|look| look.reach).unwrap_or(own_reach),
                 own_reach,
                 affinity: affinity_of(sample.affinity, look),
+                own_affinity: sample.affinity,
+                by_hand: look.is_some(),
             }
         })
         .collect(),

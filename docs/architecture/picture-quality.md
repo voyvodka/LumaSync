@@ -151,6 +151,11 @@ sky over a dark foreground. Chosen by the maintainer from pictures of four ways:
 - *Set by hand, that part is the lamp's whole light* (`affinity_of`). One across the room takes three quarters
   and more of its light from the whole picture, so a drag would hardly move it, and what is drawn would not be
   what it shows. Any step that can be read counts as by hand, one of nothing too; `null` is none.
+- *What is drawn of it is what it reads* (`features/light-area/`). Where a lamp looks and how much of its light
+  that is comes from Rust (`read_light_areas`), so the room's maths has no second copy; the weight round the
+  point is written twice and held to one case file, `soft_weight.json`, which the sampler reads as well. A place
+  is as bright as the light it gives: its weight against the mean of all, and what every place gives by the whole
+  picture's share. That is light, so the veil over the picture is cut by its root of 2.2.
 
 The price, chosen with it: a small light, a tenth of the old box, moves the lamp beside it by about half as
 much, and a white panel along the bottom no longer fills the lamp below it.

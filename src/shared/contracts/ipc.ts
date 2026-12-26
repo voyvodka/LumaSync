@@ -116,6 +116,7 @@ import type {
   TwinFrameChannel,
   TwinSubscribeResult,
 } from "./preview";
+import type { LIGHT_AREA_COMMANDS, ReadLightAreasArgs, ReadLightAreasResult } from "./lightAreas";
 import type {
   ROOM_LIGHTS_COMMANDS,
   RoomLightsSubscribeResult,
@@ -303,6 +304,8 @@ export interface CommandMap {
   subscribe_room_lights: Command<SubscribeRoomLightsArgs, RoomLightsSubscribeResult>;
   unsubscribe_room_lights: Command<{ subscription: number }, RoomLightsUnsubscribeResult>;
 
+  read_light_areas: Command<ReadLightAreasArgs, ReadLightAreasResult>;
+
   // --- shell --------------------------------------------------------------
   update_tray_labels: Command<{ labels: TrayLabels }, null>;
   update_tray_scenes: Command<{ scenes: TrayScene[] }, null>;
@@ -360,6 +363,7 @@ export type ContractCommandName =
   | ValuesOf<typeof HUE_DEBUG_COMMANDS>
   | ValuesOf<typeof HUE_HEALTH_COMMANDS>
   | ValuesOf<typeof LIGHTING_RUNTIME_COMMANDS>
+  | ValuesOf<typeof LIGHT_AREA_COMMANDS>
   | ValuesOf<typeof LIGHTS_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
   | ValuesOf<typeof PREVIEW_COMMANDS>
