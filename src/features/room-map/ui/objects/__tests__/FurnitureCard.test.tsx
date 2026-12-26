@@ -88,8 +88,15 @@ describe("FurnitureCard — colour and size", () => {
     expect(screen.queryByRole("radio", { name: "roomMap:furniture.tone.slate" })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "roomMap:furniture.tone.walnut" }));
     expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { tone: "walnut" }, undefined);
-    fireEvent.click(screen.getByRole("radio", { name: "roomMap:inspector.toneDefault" }));
+    fireEvent.click(screen.getByRole("radio", { name: "roomMap:inspector.toneDefault · roomMap:furniture.tone.oak" }));
     expect(onUpdateFurniture).toHaveBeenLastCalledWith("t", { tone: undefined }, undefined);
+  });
+
+  it("offers no tone that is the piece's own by another name, and reads a stored one as that", () => {
+    show({ ...table, tone: "oak" });
+    fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.toneLabel: / }));
+    expect(screen.queryByRole("radio", { name: "roomMap:furniture.tone.oak" })).toBeNull();
+    expect(screen.getByRole("radio", { name: /^roomMap:inspector\.toneDefault/ })).toHaveAttribute("aria-checked", "true");
   });
 
   it("labels the footprint's second side Depth, and offers the piece's height empty by default", () => {

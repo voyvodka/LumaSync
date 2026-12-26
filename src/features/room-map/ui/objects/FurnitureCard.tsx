@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { DESK_MIN, LEGS_LEAST } from "@/features/room-view/model/deskPlan";
-import { autoVariant, classifyFurniture, furnitureColours, modelTop } from "@/features/room-view/model/furnitureModel";
+import { autoVariant, classifyFurniture, furnitureColours, modelTop, ownLegs, ownLook } from "@/features/room-view/model/furnitureModel";
 import {
   DESK_LEG_TONES,
   DESK_LEGS,
@@ -191,6 +191,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
           <TonePicker
             value={resolveFurnitureTone(item)}
             tones={spec.tones}
+            own={ownLook(item, drawn)}
             disabled={locked}
             onChange={(tone) => update({ tone })}
             name={desk ? t("roomMap:inspector.deskTopTone") : undefined}
@@ -200,6 +201,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
                     name: t("roomMap:inspector.deskLegsLabel"),
                     value: style?.legTone,
                     tones: DESK_LEG_TONES,
+                    own: ownLegs(desk.look?.legs ?? DESK_LEGS.FRAME, furnitureColours(item, desk).wood),
                     onChange: (tone) => update({ variant: FURNITURE_VARIANTS.DESK, deskLegTone: tone as DeskLegTone | undefined }),
                   }
                 : undefined

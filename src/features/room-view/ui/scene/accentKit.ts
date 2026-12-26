@@ -4,12 +4,12 @@ import { BufferAttribute, BufferGeometry, Color } from "three";
 
 import { CURTAIN_FOLD, CURTAIN_OUT } from "../../model/curtains";
 import { CHEST_WIDTH, deskBow, deskFront, deskOutline, deskPlan, deskStand } from "../../model/deskPlan";
-import { FURNITURE_TONE_COLORS } from "../../model/furnitureModel";
+import { FURNITURE_TONE_COLORS, LINEN } from "../../model/furnitureModel";
 import { armPost } from "../../model/screenHold";
 import { PALETTE } from "./palette";
 import { ball, bar, block, type Part, ring, rounded, strap, turned } from "./parts";
 
-export const KIT = { PALETTE, TONES: FURNITURE_TONE_COLORS, CURTAIN_FOLD, CURTAIN_OUT, armPost, CHEST_WIDTH, deskBow, deskFront, deskOutline, deskPlan, deskStand, surface, ball, bar, block, ring, rounded, strap, turned, shaded, shade };
+export const KIT = { PALETTE, TONES: FURNITURE_TONE_COLORS, LINEN, CURTAIN_FOLD, CURTAIN_OUT, armPost, CHEST_WIDTH, deskBow, deskFront, deskOutline, deskPlan, deskStand, surface, ball, bar, block, ring, rounded, strap, turned, shaded, shade };
 
 export function shade(hex: number, factor: number): number {
   return new Color(hex).multiplyScalar(factor).getHex();

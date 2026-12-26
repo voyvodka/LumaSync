@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
+import { OWN_CURTAINS, OWN_FRAMES } from "@/features/room-view/model/furnitureModel";
 import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, type DoorStructure, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
@@ -162,7 +163,7 @@ function WindowCard({ item, source, children }: { item: WindowStructure; source:
               kind: "node" as const,
               span: 1 as const,
               rank: 2 as const,
-              node: <TonePicker value={item.curtainTone} tones={CURTAIN_TONES} disabled={disabled} onChange={(curtainTone) => actions.onUpdateWallItem(item, { curtainTone })} />,
+              node: <TonePicker value={item.curtainTone} tones={CURTAIN_TONES} own={OWN_CURTAINS} disabled={disabled} onChange={(curtainTone) => actions.onUpdateWallItem(item, { curtainTone })} />,
             },
           ]
         : []),
@@ -216,7 +217,7 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
         kind: "node",
         span: 1,
         rank: 1,
-        node: <TonePicker value={item.tone} tones={PICTURE_TONES} disabled={locked} onChange={(tone) => actions.onUpdateWallItem(item, { tone })} />,
+        node: <TonePicker value={item.tone} tones={PICTURE_TONES} own={OWN_FRAMES} disabled={locked} onChange={(tone) => actions.onUpdateWallItem(item, { tone })} />,
       },
       size("width", t("roomMap:inspector.widthLabel"), WIDEST_M, (width, held) => actions.onUpdateWallItem(item, { width }, held)),
       // About its middle, where the height is read.

@@ -6,18 +6,16 @@ import { floorSwatchCss, wallSwatchCss } from "@/features/room-view/model/surfac
 import {
   DEFAULT_ROOM_DIMENSIONS,
   FLOOR_FINISHES,
-  type FloorFinish,
   type RoomDimensions,
   type RoomSurfaces,
   resolveRoomSurfaces,
   WALL_COLORS,
-  type WallColor,
 } from "@/shared/contracts/roomMap";
 import { ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconImage } from "@/shared/ui/icons";
-import { Segmented } from "@/shared/ui/Segmented/Segmented";
+import { SwatchRow } from "@/shared/ui/SwatchRow/SwatchRow";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
@@ -225,34 +223,22 @@ function SurfaceFields({ value, onChange }: { value: RoomSurfaces | undefined; o
     <div className={styles.surfaces}>
       <div className={cx(styles.row, styles.surface)}>
         <span className={styles.label}>{t("roomMap:settings.floor")}</span>
-        <Segmented
+        <SwatchRow
           className={styles.swatches}
-          ariaLabel={t("roomMap:settings.floor")}
+          label={t("roomMap:settings.floor")}
           value={shown.floor}
-          options={FLOOR_ORDER.map((finish) => ({
-            value: finish,
-            label: <span className={styles.swatchDisc} style={{ background: floorSwatchCss(finish) }} aria-hidden="true" />,
-            ariaLabel: t(`roomMap:surfaces.floor.${finish}`),
-            title: t(`roomMap:surfaces.floor.${finish}`),
-            className: styles.swatch,
-          }))}
-          onChange={(floor) => onChange({ floor: floor as FloorFinish })}
+          swatches={FLOOR_ORDER.map((one) => ({ value: one, name: t(`roomMap:surfaces.floor.${one}`), fill: floorSwatchCss(one) }))}
+          onChange={(floor) => onChange({ floor })}
         />
       </div>
       <div className={cx(styles.row, styles.surface)}>
         <span className={styles.label}>{t("roomMap:settings.walls")}</span>
-        <Segmented
+        <SwatchRow
           className={styles.swatches}
-          ariaLabel={t("roomMap:settings.walls")}
+          label={t("roomMap:settings.walls")}
           value={shown.walls}
-          options={WALL_ORDER.map((paint) => ({
-            value: paint,
-            label: <span className={styles.swatchDisc} style={{ background: wallSwatchCss(paint) }} aria-hidden="true" />,
-            ariaLabel: t(`roomMap:surfaces.walls.${paint}`),
-            title: t(`roomMap:surfaces.walls.${paint}`),
-            className: styles.swatch,
-          }))}
-          onChange={(walls) => onChange({ walls: walls as WallColor })}
+          swatches={WALL_ORDER.map((one) => ({ value: one, name: t(`roomMap:surfaces.walls.${one}`), fill: wallSwatchCss(one) }))}
+          onChange={(walls) => onChange({ walls })}
         />
       </div>
     </div>
