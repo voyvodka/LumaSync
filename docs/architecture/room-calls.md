@@ -34,6 +34,9 @@ to call it loads it with `import()`, so that neither the start of the app nor th
   number is another lamp's: putting a lamp there took that one's place away. A reading call lays the numbers over what it
   read and writes nothing; before a change they are asked for anew and go into every room first, as when the editor opens
   (`takeLightsFromOutside`). That is nobody's edit.
+- **A new screen faces who sees it,** as one from the library does: over a desk who sits there, and out of the wall where
+  what it stands on has its front to one. A place or an angle that is asked for goes before that, and one that was there
+  already keeps the way it faces, as when it is carried.
 - **All or nothing.** A refusal is thrown and names the change it was in, or the thing.
 - **The editor's rules, and its corrections.** What does not fit is refused where the editor would refuse it. Where the
   editor puts it right, so does the call, and the answer has where it came to be: a piece past a wall stands at the wall,

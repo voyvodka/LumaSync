@@ -1,9 +1,10 @@
 // The screen the lights follow: put in a room that has none, or changed as its card and a hand change it.
 import { screenEdited } from "@/features/room-map/model/carryLanding";
+import { backTurn } from "@/features/room-map/model/furnitureKinds";
 import { SCREEN_FOOTPRINT } from "@/features/room-map/model/libraryDrop";
 import { placeScreen, screenAs, TV_FROM_WALL } from "@/features/room-map/model/placeAtWall";
 import { screenDiagonal, SIZE_UNITS, widthForDiagonal } from "@/features/room-map/model/screenSize";
-import { facesCarriedTo, hangsAsTv } from "@/features/room-map/model/screenTurned";
+import { facesCarriedTo, hangsAsTv, rightWayRound, screenDropped } from "@/features/room-map/model/screenTurned";
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { MONITOR_STAND, placedSurfaceTop, screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { MONITOR_SETBACK, screenHold } from "@/features/room-view/model/screenHold";
@@ -48,10 +49,12 @@ function newScreen(h: Hands, kind: ScreenKind, isPlaced: boolean): void {
   h.apply({ tvAnchor: h.inside(screen) });
 }
 
-/** At the back of what it is to stand on, facing who that faces. */
+/** At the back of what it is to stand on, facing who that faces: out of the wall, where that has its front to one. */
 function seatOn(h: Hands, host: FurniturePlacement, kind: ScreenKind): { to: RoomCorner; turn: number } {
   const run = coveredPieces(host)[0]!;
-  const turn = turnOfPiece(host, h.models().get(host.id), h.room);
+  const back = backTurn(host.type);
+  const rotation = turnOfPiece(host, h.models().get(host.id), h.room) + back;
+  const turn = rightWayRound({ ...run, rotation }, back === 0 ? 180 : 0, h.room).rotation! - back;
   const a = (turn * Math.PI) / 180;
   const off = run.height / 2 - Math.min(kind === SCREEN_KINDS.MONITOR ? MONITOR_SETBACK : TV_FROM_WALL, run.height / 2);
   const { x, y } = middleOf(run);
@@ -77,7 +80,7 @@ function sizedAs(h: Hands, { inches, aspect: said }: ChangeOf<"screen">): boolea
   return true;
 }
 
-function placeAs(h: Hands, change: ChangeOf<"screen">, host: FurniturePlacement | null): void {
+function placeAs(h: Hands, change: ChangeOf<"screen">, host: FurniturePlacement | null, isNew: boolean): void {
   if (!change.at && !host && change.turn === undefined) return;
   const tv = tvOf(h);
   const is = middleOf(tv);
@@ -92,7 +95,9 @@ function placeAs(h: Hands, change: ChangeOf<"screen">, host: FurniturePlacement 
   const seat = host && seatOn(h, host, screenKindOf(h.room));
   const to = change.at ? h.onFloor(change.at) : (seat?.to ?? is);
   const over = host ? placeOver(host, to, { hx: 0, hy: 0 }) : to;
-  const rotation = asked ?? (seat && !change.at ? seat.turn + 180 : facesCarriedTo(h.room, over, 0));
+  // A new one has faced nobody yet: over a desk it is to who sits there, as one let go there from the library.
+  const faces = () => (isNew ? resolveScreenRotation(screenDropped(h.room, screenKindOf(h.room), over)) : facesCarriedTo(h.room, over, 0));
+  const rotation = asked ?? (seat && !change.at ? seat.turn + 180 : faces());
   h.moveScreen(h.inside(withScreenRotation(centred(tv, over), rotation)), rotation - resolveScreenRotation(tv));
 }
 
@@ -116,7 +121,7 @@ export function setScreen(h: Hands, change: ChangeOf<"screen">): void {
   const style = known(change.held_by, SCREEN_STYLES_OF[kind]);
   if (style && style !== heightOf(h).style) h.apply({ tvAnchor: { ...tvOf(h), screenStyle: style === SCREEN_STYLES_OF[kind][0] ? undefined : style } });
   const isSized = sizedAs(h, change);
-  placeAs(h, change, host);
+  placeAs(h, change, host, isNew);
 
   const { height } = heightOf(h);
   const mounted = (mountHeightMeters: number | undefined) => h.apply({ tvAnchor: { ...tvOf(h), mountHeightMeters } });
