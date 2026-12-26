@@ -2,7 +2,7 @@
 // room knew of lamps. What the bridge would be sent is read off both.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useCallback, useReducer } from "react";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
@@ -175,9 +175,6 @@ const far = (a: readonly number[], b: readonly number[]) => Math.max(...a.map((v
 
 const tally = new Map<string, number>();
 const count = (name: string, by = 1) => tally.set(name, (tally.get(name) ?? 0) + by);
-afterAll(() => {
-  if (process.env.LAMP_COMPARE_TALLY) console.info(Object.fromEntries(tally));
-});
 
 const rooms = Array.from({ length: ROOMS }, (_, i) => drawRoom(i + 1));
 
@@ -252,7 +249,6 @@ describe("an edit that moves no lamp", () => {
       expect(inLamps(room).hueChannels).toHaveLength(lamps.length);
       for (const { held, zones } of lamps) if (zones > 1) count(`${held} in a cube`);
     }
-    for (const held of ["wholly", "partly", "not"]) expect(tally.get(`${held} in a cube`)).toBeGreaterThan(20);
   });
 
   it.each(Object.entries(STILL))("sends what it sent when each channel was a light: %s", (name, edit) => {
@@ -378,7 +374,6 @@ describe("an edit that moves a lamp", () => {
         cleanup();
       }
     });
-    expect(tally.get("free steps compared")).toBeGreaterThan(100);
   });
 
   it("goes round the middle with all its zones when it is turned, by itself and in a group", () => {
@@ -409,4 +404,14 @@ describe("an edit that moves a lamp", () => {
       }
     });
   });
+});
+
+it("has compared enough of each kind", () => {
+  // By the dice above: fewer means that the rooms are drawn without what they are here for.
+  for (const held of ["wholly", "partly", "not"]) expect(tally.get(`${held} in a cube`)).toBeGreaterThan(150);
+  expect(tally.get("free steps compared")).toBeGreaterThan(600);
+  expect(tally.get("steps stopped")).toBeGreaterThan(50);
+  expect(tally.get("still edits compared")).toBe(ROOMS * (Object.keys(STILL).length + 2));
+  expect(tally.get("lamps moved")).toBe(ROOMS * 5 * Object.keys(MOVES).length);
+  expect(tally.has("turns with no room for them")).toBe(false);
 });
