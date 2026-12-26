@@ -48,4 +48,24 @@ describe("useHueLampFamilies", () => {
     await waitFor(() => expect(second.result.current.get(0)).toBe("playBar"));
     expect(api.names).toHaveBeenCalledTimes(1);
   });
+
+  // Opened again, the room was built with every lamp a bulb, and once more as the shapes were in.
+  it("starts from the shapes it read last, before the lights are known and after, and hands on the same ones", async () => {
+    const first = renderHook(() => useHueLampFamilies(channels));
+    await waitFor(() => expect(first.result.current.get(0)).toBe("playBar"));
+    const shapes = first.result.current;
+    first.unmount();
+    const seen = new Set<unknown>();
+    const { rerender, result } = renderHook(({ of }) => {
+      const families = useHueLampFamilies(of);
+      seen.add(families);
+      return families;
+    }, { initialProps: { of: [] as typeof channels } });
+    rerender({ of: structuredClone(channels) });
+    await waitFor(() => expect(result.current.get(0)).toBe("playBar"));
+    expect([...seen]).toEqual([shapes]);
+    expect(seen.has(shapes)).toBe(true);
+    rerender({ of: channels.map((channel) => ({ ...channel, lightIds: ["other"] })) });
+    expect(result.current.size).toBe(0);
+  });
 });
