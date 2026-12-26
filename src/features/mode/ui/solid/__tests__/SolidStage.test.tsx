@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Painted } from "@/shared/contracts/painting";
@@ -119,9 +119,9 @@ describe("SolidStage — the line for lights in colours of their own", () => {
     fireEvent.click(screen.getByTestId("solid-own-colours"));
     expect(onOpen).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("solid-tone-white"));
-    vi.runAllTimers();
+    act(() => void vi.runAllTimers());
     fireEvent.click(screen.getByTestId("solid-previous-colours"));
-    vi.runAllTimers();
+    act(() => void vi.runAllTimers());
     expect(onCommit).toHaveBeenLastCalledWith({ ...solid, painted });
     expect(screen.getByTestId("solid-own-colours")).toBeInTheDocument();
     vi.useRealTimers();
