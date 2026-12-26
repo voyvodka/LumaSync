@@ -23,12 +23,12 @@ export function __resetFlatViewForTests(): void {
 }
 
 /** Where the flat picture lies in `hostRef`, answering the corner's buttons and the arrows as the 3D camera does. */
-export function useFlatView(hostRef: RefObject<HTMLElement | null>, dimensions: RoomDimensions, insets: FitInsets, command: CameraCommand | undefined) {
+export function useFlatView(hostRef: RefObject<HTMLElement | null>, dimensions: RoomDimensions, insets: FitInsets, command: CameraCommand | undefined, previewing = false) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [seen, setSeen] = useState<Seen | null>(null);
   const left = useRef(new Map<string, Seen>());
   const { widthMeters, depthMeters } = dimensions;
-  const { top, bottom } = insets;
+  const { top, bottom, left: from, right } = insets;
   const room = `${widthMeters}x${depthMeters}`;
 
   useLayoutEffect(() => {
@@ -41,17 +41,28 @@ export function useFlatView(hostRef: RefObject<HTMLElement | null>, dimensions: 
     return () => watch.disconnect();
   }, [hostRef]);
 
-  const fit = useCallback((): Seen => ({ room, whole: true, view: wholeRoom(size, { top, bottom }, { widthMeters, depthMeters, heightMeters: 0 }) }), [room, size, top, bottom, widthMeters, depthMeters]);
-  // A template of another size is shown whole, and the room it was shown over comes back as it was being seen.
+  const fit = useCallback((): Seen => ({ room, whole: true, view: wholeRoom(size, { top, bottom, left: from, right }, { widthMeters, depthMeters, heightMeters: 0 }) }), [room, size, top, bottom, from, right, widthMeters, depthMeters]);
+  const shown = useRef(seen);
+  shown.current = seen;
+  /** How the room was being seen, while a template stands in its place. */
+  const before = useRef<Seen | null>(null);
+  // A template is shown whole, and the room it was shown over comes back as it was being seen.
   useLayoutEffect(() => {
     if (size.width === 0) return;
+    if (previewing) {
+      before.current ??= shown.current;
+      setSeen(fit());
+      return;
+    }
+    const back = before.current;
+    before.current = null;
     setSeen((was) => {
-      const now = was ?? session;
+      const now = back ?? was ?? session;
       if (now && now.room !== room) left.current.set(now.room, now);
       const kept = now?.room === room ? now : left.current.get(room);
       return kept && !kept.whole ? kept : fit();
     });
-  }, [fit, room, size]);
+  }, [fit, room, size, previewing]);
   useEffect(() => {
     if (seen) session = seen;
   }, [seen]);

@@ -176,8 +176,10 @@ history, the selection reads as none (it may name a piece the template lacks), a
 under the drawer takes no press. A pick leaves the editor where it is; whether the template takes the
 room's place, as one undo step, or opens beside it is the next note's. One that opens beside it stays on
 show until its write settles, or the room being left flashed up in between, and the room that opens is the
-very object previewed, so the 3D room builds nothing twice and its morph plays on. Each
-view keeps where it was looked at from for each room size, so leaving a preview finds the room as it was being seen. The
+very object previewed, so the 3D room builds nothing twice and its morph plays on. A template is always
+seen whole (`previewing`), in what the cards leave free of the stage, over them or beside them, where that is larger
+(`insetsBeside`); how the room was being seen is put aside meanwhile and comes back with it. Kept by the room's size
+alone, the view of a template was the zoom some earlier one had been left at. A room picked stays as it was tried. The
 full-page picker is only the first run's.
 
 **The first screen shows every room without scrolling.** Six cards in three columns and the blank room in a row

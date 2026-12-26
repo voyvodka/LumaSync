@@ -53,6 +53,8 @@ export interface FlatRoomProps {
   /** Metres between the lines of the grid; 0 while it is not drawn. */
   gridStep: number;
   insets: FitInsets;
+  /** `config` is a template tried in the room's place. */
+  previewing?: boolean;
   /** Space is held: a drag moves the picture. */
   panning: boolean;
   command?: CameraCommand;
@@ -107,10 +109,10 @@ const boxOf = (a: RoomCorner, b: RoomCorner) => ({ x0: Math.min(a.x, b.x), y0: M
 /** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces, lights, windows,
  *  doors and pictures move, and nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
 export function FlatRoom(props: FlatRoomProps) {
-  const { config, corners, models, hold, marks, zones, nameOf, lost, label, selectedId, group, shaped, gridStep, insets, panning, command, dropRef, onSpot, children } = props;
+  const { config, corners, models, hold, marks, zones, nameOf, lost, label, selectedId, group, shaped, gridStep, insets, previewing, panning, command, dropRef, onSpot, children } = props;
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const { view, pan, zoom } = useFlatView(hostRef, config.dimensions, insets, command);
+  const { view, pan, zoom } = useFlatView(hostRef, config.dimensions, insets, command, previewing);
   const snaps = usePreference("roomMapSnapToObjects");
   const pieces = useMemo(() => piecesByHeight(config.furniture, models), [config.furniture, models]);
   const press = useRef<Press | null>(null);

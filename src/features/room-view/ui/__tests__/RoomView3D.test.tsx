@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
 import { useMemo, useState } from "react";
-import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, Vector3 } from "three";
+import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, type OrthographicCamera, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
@@ -1490,6 +1490,79 @@ describe("RoomView3D", () => {
   });
 
   // A template looked at while a light was picked: dropping the pick took the camera back to the old room's view.
+  describe("a template tried in the room's place", () => {
+    const room = DEFAULT_ROOM_MAP;
+    const wide = (widthMeters: number): RoomMapConfig => ({ ...room, dimensions: { ...room.dimensions, widthMeters } });
+    const { widthMeters } = room.dimensions;
+    const view = (config: RoomMapConfig, previewing: boolean, morphKey: number, cameraCommand?: CameraCommand) => (
+      <RoomView3D config={config} label="Room" previewing={previewing} morphKey={morphKey} cameraCommand={cameraCommand} onFail={vi.fn<(error: unknown) => void>()} />
+    );
+    const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(1500)));
+    const seen = () => {
+      const { object: camera, target } = gl.orbits[0] as unknown as { object: { zoom: number; position: Vector3 }; target: Vector3 };
+      return [camera.zoom, ...camera.position.clone().sub(target).normalize().toArray(), ...target.toArray()].map((part) => Number(part.toFixed(4)));
+    };
+
+    it.each([
+      ["a smaller one", wide(widthMeters - 1)],
+      ["a larger one", wide(widthMeters + 2)],
+      ["one of its own size", { ...wide(widthMeters), furniture: [{ id: "s", type: "sofa" as const, x: 1, y: 1, width: 2, height: 1 }] }],
+      ["the very room", { ...room }],
+    ])("is seen whole, %s too, however close the room was looked at, which comes back as it was", async (_, template) => {
+      const { rerender, unmount } = render(view(room, false, 0));
+      // The session holds how a room was looked at last.
+      rerender(view(room, false, 0, { kind: "reset", seq: 0 }));
+      await settle();
+      const opened = seen();
+      rerender(view(room, false, 0, { kind: "in", seq: 1 }));
+      await settle();
+      const close = seen();
+      expect(close[0]).toBeGreaterThan(opened[0]!);
+
+      rerender(view(template, true, 1, { kind: "in", seq: 1 }));
+      await settle();
+      expect(seen().slice(0, 4)).toEqual(opened.slice(0, 4));
+      rerender(view(room, false, 2, { kind: "in", seq: 1 }));
+      await settle();
+      expect(seen()).toEqual(close);
+
+      // Whole again after a reset between the two: what was left there was closer.
+      rerender(view(room, false, 2, { kind: "reset", seq: 2 }));
+      await settle();
+      rerender(view(template, true, 3, { kind: "reset", seq: 2 }));
+      await settle();
+      expect(seen().slice(0, 4)).toEqual(opened.slice(0, 4));
+      unmount();
+    });
+
+    it("is fitted beside a drawer over the view's left", async () => {
+      sized();
+      const { rerender, unmount } = render(<RoomView3D config={room} label="Room" onFail={vi.fn<(error: unknown) => void>()} />);
+      await settle();
+      const camera = gl.orbits[0]!.object as unknown as OrthographicCamera;
+      const whole = camera.right;
+      rerender(<RoomView3D config={{ ...room, furniture: [] }} label="Room" previewing leftInset={500} onFail={vi.fn<(error: unknown) => void>()} />);
+      await settle();
+      // In the 300 px that are left of 800, from the middle of the view to the middle of those.
+      expect(camera.view).toMatchObject({ enabled: true, offsetX: -250 });
+      expect(camera.right).toBeGreaterThan(whole * 1.5);
+      unmount();
+    });
+
+    it("is still seen whole once it is picked", async () => {
+      const { rerender, unmount } = render(view(room, false, 0));
+      rerender(view(room, false, 0, { kind: "in", seq: 1 }));
+      await settle();
+      const template = wide(widthMeters + 2);
+      rerender(view(template, true, 1, { kind: "in", seq: 1 }));
+      await settle();
+      rerender(view({ ...template }, false, 2, { kind: "in", seq: 1 }));
+      await settle();
+      expect(seen()[0]).toBe(1);
+      unmount();
+    });
+  });
+
   it("keeps a template's camera when its preview drops the pick, and frames the light once on the way back", async () => {
     const config = { ...DEFAULT_ROOM_MAP, hueChannels: [{ channelIndex: 0, x: 0.8, y: 0.8, z: 0, zOrigin: "bridge" as const }] };
     const template = { ...DEFAULT_ROOM_MAP, dimensions: { ...DEFAULT_ROOM_MAP.dimensions, widthMeters: DEFAULT_ROOM_MAP.dimensions.widthMeters + 2 } };
