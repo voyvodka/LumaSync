@@ -199,8 +199,12 @@ export function landCarriedWith(
   shown?: Aside,
 ): Partial<RoomMapConfig> | null {
   const landed = landCarried(config, objectId, cx, cy, turnDeg, ctx, raised, shown);
-  return landed && takenAlong(config, objectId, landed, turnDeg, riders);
+  return landed && takenAlong(config, objectId, landed, turnOf(config, objectId, landed, turnDeg), riders);
 }
+
+/** How far the piece turned, for what stands on it: a TV may have been turned by the wall it went to. */
+const turnOf = (config: RoomMapConfig, objectId: string, landed: Partial<RoomMapConfig>, degrees: number): number =>
+  objectId === TV_ANCHOR_OBJECT_ID && landed.tvAnchor ? resolveScreenRotation(landed.tvAnchor) - resolveScreenRotation(config.tvAnchor!) : degrees;
 
 /**
  * `landed`, with each rider moved by as far as the piece went and round its middle by `turnDeg`: the one rule for what a
@@ -255,17 +259,16 @@ const turned = (rotation: number | undefined, by: number) => ((((rotation ?? 0) 
 export function turnedBy(config: RoomMapConfig, objectId: string, degrees: number): Partial<RoomMapConfig> | null {
   const ref = parseObjectId(objectId);
   const landed = ref && roomObjectAdapter(ref).rotateBy?.(config, ref, degrees);
-  // A TV gone to the next wall turned as far as that is.
-  const by = ref?.kind === "tv" && landed?.tvAnchor ? resolveScreenRotation(landed.tvAnchor) - resolveScreenRotation(config.tvAnchor!) : degrees;
-  return landed ? takenAlong(config, objectId, landed, by, ridersOf(config, new Set([objectId]))) : null;
+  return landed ? takenAlong(config, objectId, landed, turnOf(config, objectId, landed, degrees), ridersOf(config, new Set([objectId]))) : null;
 }
 
-/** The screen changed by its card or its knob, which sets where it faces: turned there, what stands on its unit goes
- *  round with it. */
+/** The screen changed by its card or its knob, which sets where it faces and takes it to no other wall: what stands on
+ *  its unit goes round with it. */
 export function screenEdited(config: RoomMapConfig, patch: Partial<TvAnchorPlacement>): Partial<RoomMapConfig> {
   const { tvAnchor: tv } = config;
   const by = tv && "rotation" in patch ? resolveScreenRotation(patch) - resolveScreenRotation(tv) : 0;
-  return by === 0 ? tvEdited(config, patch) : (turnedBy(config, TV_ANCHOR_OBJECT_ID, by) ?? {});
+  if (by === 0) return tvEdited(config, patch);
+  return takenAlong(config, TV_ANCHOR_OBJECT_ID, tvEdited(config, { rotation: patch.rotation }), by, ridersOf(config, new Set([TV_ANCHOR_OBJECT_ID])));
 }
 
 /** A place typed for one piece: it goes there as far as the walls let it, with what stands on it. Null for what cannot

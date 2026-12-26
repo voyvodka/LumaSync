@@ -209,7 +209,8 @@ describe("placeScreen by the walls", () => {
   it("moves a monitor in from the wall over a narrow desk", () => {
     const config = room({ furniture: [{ id: "d", type: "table", variant: "desk", x: -0.5, y: 1.5, width: 1.4, height: 0.4, rotation: 90 }] });
     const { screen } = placeScreen(config, "monitor")!;
-    expect(screen.rotation).toBe(270);
+    // Its front is to that wall, which nobody sits at.
+    expect(screen.rotation).toBe(90);
     expect(boxInside(boxAround(screen), resolveRoomFootprint(config))).toBe(true);
     expect(screenHold({ ...config, tvAnchor: screen })!.desk?.id).toBe("d");
   });

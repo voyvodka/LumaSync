@@ -673,7 +673,8 @@ export interface TvAnchorPlacement {
   height: number;
   /** Where it faces, in the plan's degrees as `FurniturePlacement.rotation`: clockwise about the footprint's
    * middle, 180 into the room from the TV wall. Absent ⇒ 180, not 0: read it with `resolveScreenRotation` and
-   * write it with `withScreenRotation`. Rust sorts the Hue lights left and right by it. */
+   * write it with `withScreenRotation`. A stored 180 is no less: over a turned desk it tells a screen set to face the
+   * room from one an older build left so (`facingSaid`). Rust sorts the Hue lights left and right by it. */
   rotation?: number;
   locked?: boolean;
   /** What the user calls this screen; absent ⇒ named by its kind. It is the thing's and not the role's: it goes

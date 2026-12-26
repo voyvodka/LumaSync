@@ -227,18 +227,22 @@ export function placedByHand(config: BacklightSource, from: BacklightSource): Us
   return changed ? usbStrips : null;
 }
 
+const heading = ({ startX, startY, endX, endY }: UsbStripPlacement) => (Math.atan2(endY - startY, endX - startX) * 180) / Math.PI;
+
 /** How far the screen's own strip turns with it since `from`, from how it lay then: at each step of a gesture it has
- *  the steps before in it. One lying askew keeps that, and with the screen as it was nothing turns. One named only now
- *  that lies across a turned screen is laid along it. */
+ *  the steps before in it. One lying askew keeps that, and with the screen as it was nothing turns. It is laid along the
+ *  screen, by the shorter way, where it is named only now and lies across a turned one, and where it is a guess that
+ *  would be the screen's light no more. */
 function turnTaken(own: UsbStripPlacement, { tvAnchor: tv }: BacklightSource, from: BacklightSource | null): number {
   const was = from?.tvAnchor;
   if (!from || !tv || !was) return 0;
   const by = resolveScreenRotation(tv) - resolveScreenRotation(was);
-  if (by === 0) return was.backlightStripId === tv.backlightStripId || screenTurn(tv) === 0 || liesAlong(own, tv) ? 0 : screenTurn(tv);
-  const heading = ({ startX, startY, endX, endY }: UsbStripPlacement) => (Math.atan2(endY - startY, endX - startX) * 180) / Math.PI;
+  const along = () => ((((screenTurn(tv) - heading(own)) % 180) + 270) % 180) - 90;
+  if (by === 0) return was.backlightStripId === tv.backlightStripId || screenTurn(tv) === 0 || liesAlong(own, tv) ? 0 : along();
   const lay = from.usbStrips.find((s) => s.stripId === own.stripId) ?? own;
   const left = (((heading(lay) + by - heading(own)) % 360) + 540) % 360 - 180;
-  return Math.abs(left) < 0.01 ? 0 : left;
+  const turns = tv.backlightStripId === own.stripId || liesAlong(withPoints(own, turnedAbout(stripCentre(own), left)), tv) ? left : along();
+  return Math.abs(turns) < 0.01 ? 0 : turns;
 }
 
 /**
