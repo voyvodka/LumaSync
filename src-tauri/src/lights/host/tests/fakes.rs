@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lights::driver::{
@@ -15,15 +16,19 @@ use serde_json::{json, Value};
 
 use super::super::journal::Journal;
 use super::super::slot::{Drawn, Slot, Wish};
+use super::super::sockets::Sockets;
 use super::super::time::HostTime;
-use super::super::way::{Parts, Place, Secret, Turns, Way, Ways};
-use super::super::{Host, Hosted, LightSpec};
+use super::super::way::{Asked, Parts, Place, Secret, Seeks, Turns, Way, Ways};
+use super::super::{Changed, Host, Hosted, LightSpec};
 use super::clock::Clock;
 
-/// A lamp of two zones. `?` asks who it is and what it shows, `E` starts a stream, `F` is a frame, `C`
+/// A lamp, of two zones where nothing else is said. `?` asks who it is and what it shows, `E` starts a stream, `F` is a frame, `C`
 /// asks whether it still streams, `L` ends the stream on a colour.
 pub(super) struct Lamp {
     pub(super) name: &'static str,
+    pub(super) zones: u8,
+    /// It answers a search only where everybody was asked.
+    pub(super) hears_groups_only: bool,
     pub(super) colour: u8,
     pub(super) streams: bool,
     /// Bytes of the picture it shows.
@@ -44,6 +49,8 @@ impl Lamp {
     pub(super) fn new(name: &'static str, colour: u8) -> Self {
         Self {
             name,
+            zones: 2,
+            hears_groups_only: false,
             colour,
             streams: false,
             shows: vec![colour; 6],
@@ -64,7 +71,7 @@ impl Lamp {
         }
         match bytes.first()? {
             b'?' => {
-                let state = [b'I', self.colour, u8::from(self.streams)];
+                let state = [b'I', self.colour, 2 * self.zones + u8::from(self.streams)];
                 Some([&state, self.name.as_bytes()].concat())
             }
             b'E' => {
@@ -126,7 +133,8 @@ impl Driver for Toy {
         let name = answer.strip_prefix(b"I")?.get(2..)?;
         Some(Met {
             identity: Some(String::from_utf8(name.to_vec()).ok()?),
-            ..Met::default()
+            model: None,
+            name: Some("n".repeat(64 * 1024)),
         })
     }
 
@@ -134,7 +142,7 @@ impl Driver for Toy {
         let answer = ask(link, b"?", |heard| {
             heard.starts_with(b"I").then(|| heard.to_vec())
         })?;
-        let (colour, streams) = (answer[1], answer[2] == 1);
+        let (colour, streams, zones) = (answer[1], answer[2] % 2 == 1, u16::from(answer[2] / 2));
         assert!(setup.model.is_none(), "this one breaks its driver");
         Ok(Look {
             met: Self::met(&answer),
@@ -147,7 +155,8 @@ impl Driver for Toy {
             before: Some(Before(json!(colour))),
             streaming: Some(streams),
             dark: Some(colour == 0),
-            ..Look::new(Shape::Chain { zones: 2 }, CountFrom::Device, ())
+            counts: (1..=500).collect(),
+            ..Look::new(Shape::Chain { zones }, CountFrom::Device, ())
         })
     }
 
@@ -182,6 +191,35 @@ impl Driver for Toy {
         let colour = before.and_then(|before| before.0.as_u64()).unwrap_or(0);
         let colour = if end == End::Dark { 0 } else { colour as u8 };
         ask(link, &[b'L', colour], |heard| (heard == b"l").then_some(()))
+    }
+}
+
+/// [`Lamp`] by a driver that has to search for it at each start.
+pub(super) struct Sought;
+
+impl Driver for Sought {
+    const CARD: Card = Card {
+        brand: "sought",
+        ..Toy::CARD
+    };
+    type Light = Rgb8;
+    type Session = ();
+
+    fn met(answer: &[u8]) -> Option<Met> {
+        Toy::met(answer)
+    }
+
+    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
+        link.seek()?;
+        Toy::look(link, setup)
+    }
+
+    fn enter(link: &mut dyn Link, now: Option<&Before>, session: &mut ()) -> Outcome<()> {
+        Toy::enter(link, now, session)
+    }
+
+    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
+        Toy::frame(session, frame, out);
     }
 }
 
@@ -348,6 +386,8 @@ struct Heads {
 pub(super) struct FakeNet {
     clock: Arc<Clock>,
     heads: Shared<Heads>,
+    /// Every question of a search.
+    pub(super) asked: Shared<Vec<Asked>>,
 }
 
 pub(super) fn at(last: u8) -> Place {
@@ -367,6 +407,7 @@ impl FakeNet {
         Self {
             clock: Arc::clone(clock),
             heads: Shared::default(),
+            asked: Shared::default(),
         }
     }
 
@@ -538,25 +579,35 @@ impl Ways for FakeNet {
             _ear: self.ear(Some(place.clone()), slot),
         }))
     }
+}
 
-    fn search(
-        &self,
-        card: &'static Card,
-        also: Option<&Place>,
-        slot: &Arc<Slot>,
-    ) -> Outcome<Box<dyn Send>> {
+impl Seeks for FakeNet {
+    fn search(&self, card: &'static Card, to: &Asked, slot: &Arc<Slot>) -> Outcome<Box<dyn Send>> {
         let Seek::Ask { bytes, .. } = card.seek else {
             return Err(Trouble::Unsupported);
         };
+        self.asked.lock().unwrap().push(to.clone());
         let ear = self.ear(None, slot);
+        let hears = |device: &Device| match (to, device) {
+            (Asked::Only(_), Device::Lamp(lamp)) => !lamp.lock().unwrap().hears_groups_only,
+            _ => true,
+        };
         let places: Vec<Place> = {
             let heads = self.heads.lock().unwrap();
-            heads.devices.iter().map(|(at, _)| at.clone()).collect()
+            let devices = heads.devices.iter();
+            let asked = devices.filter(|(at, device)| {
+                hears(device) && !matches!(to, Asked::Only(place) if place != at)
+            });
+            asked.map(|(at, _)| at.clone()).collect()
         };
-        for place in places.iter().chain(also) {
+        for place in &places {
             self.sends(place, bytes);
         }
         Ok(Box::new(ear))
+    }
+
+    fn reaches(&self, place: &Place) -> bool {
+        Sockets::default().reaches(place)
     }
 }
 
@@ -566,6 +617,8 @@ pub(super) struct Home {
     pub(super) net: FakeNet,
     pub(super) journal: Arc<Journal>,
     pub(super) host: Host,
+    /// How often a report became another one.
+    pub(super) told: Arc<AtomicUsize>,
 }
 
 impl Home {
@@ -576,16 +629,26 @@ impl Home {
     pub(super) fn with(journal: Arc<Journal>) -> Self {
         let clock = Clock::new();
         let net = FakeNet::new(&clock);
+        let told = Arc::<AtomicUsize>::default();
         Self {
             host: Host::over(
                 Arc::clone(&clock) as Arc<dyn HostTime>,
                 Arc::new(net.clone()),
                 Arc::clone(&journal),
+                Self::counts(&told),
             ),
+            told,
             clock,
             net,
             journal,
         }
+    }
+
+    fn counts(told: &Arc<AtomicUsize>) -> Changed {
+        let told = Arc::clone(told);
+        Arc::new(move || {
+            told.fetch_add(1, Ordering::SeqCst);
+        })
     }
 
     /// The app ends, as `Host::quit` ends it, and starts again over the same lights and the same disk.
@@ -599,6 +662,7 @@ impl Home {
             Arc::clone(&self.clock) as Arc<dyn HostTime>,
             Arc::new(self.net.clone()),
             Arc::clone(&self.journal),
+            Self::counts(&self.told),
         );
     }
 
