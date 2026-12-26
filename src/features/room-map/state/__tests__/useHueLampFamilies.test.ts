@@ -65,7 +65,7 @@ describe("useHueLampFamilies", () => {
     await waitFor(() => expect(result.current.get(0)).toBe("playBar"));
     expect([...seen]).toEqual([shapes]);
     expect(seen.has(shapes)).toBe(true);
-    await act(async () => rerender({ of: channels.map((channel) => ({ ...channel, lightIds: ["other"] })) }));
+    await act(async () => rerender({ of: channels.map((channel) => ({ ...channel, lightIds: [`other-${channel.index}`] })) }));
     expect(seen.size).toBeGreaterThan(1);
     expect(result.current.get(0)).toBe("bulb");
   });
