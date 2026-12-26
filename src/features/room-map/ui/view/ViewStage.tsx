@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 
 import { stripLedCount, withStripForPort } from "@/features/device/model/usbStripRoster";
 import { lightsOf, type Light } from "@/features/lights/model/lights";
+import { savedStripsOf } from "@/features/lights/model/stripRows";
 import { lightsStore, sameRows, useLightRows } from "@/features/lights/state/lightsStore";
 import { useRunningLightingMode } from "@/features/mode/state/lightingControl";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import { hexCss } from "@/features/room-view/model/roomMood";
+import { placementStrip } from "@/features/strips/model/placementStrip";
 import type { LightRow } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 
@@ -194,11 +196,13 @@ export function ViewStage({
   /** The port of a strip that has no place in the room: what a place there is known by. */
   const port = only?.group === "apart" ? only.now.port : null;
   const place = () => {
-    const row = lightsStore.store.get().snapshot?.lights.find(({ id }) => id === only?.lightId);
+    const lights = lightsStore.store.get().snapshot?.lights ?? [];
+    const row = lights.find(({ id }) => id === only?.lightId);
     if (port === null || !row) return;
-    const { roomMap } = withStripForPort(doc.config, port, stripLedCount(row.layout ?? undefined, row.tape ?? undefined), () => `usb-${crypto.randomUUID()}`, owned.filter(isStrip).length === 1);
+    const saved = savedStripsOf(lights);
+    const { roomMap } = withStripForPort(doc.config, port, stripLedCount(row.layout ?? undefined, row.tape ?? undefined), () => `usb-${crypto.randomUUID()}`, owned.filter(isStrip).length === 1, saved);
     doc.apply({ usbStrips: roomMap.usbStrips });
-    const placed = roomMap.usbStrips.find(({ portName }) => portName === port);
+    const placed = roomMap.usbStrips.find((strip) => placementStrip(strip, saved)?.id === row.id);
     if (placed) select(usbStripObjectId(placed.stripId));
     onEdit();
   };

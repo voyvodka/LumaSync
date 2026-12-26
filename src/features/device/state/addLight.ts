@@ -24,7 +24,7 @@ import {
 import { parseCommandError } from "@/shared/contracts/status";
 
 import { markFirmwareAssumed } from "./assumedFirmware";
-import { placeAdded, placeMoved } from "./roomRoster";
+import { placeAdded, placeMoved, placeOffPort } from "./roomRoster";
 
 /** What stopped it: how the light is in a word, why in one line, and the code behind it. */
 export interface AddProblem {
@@ -125,10 +125,12 @@ export function moveOnto(...given: Parameters<typeof replaceLightDevice>): Promi
     if (result.status.code !== REPLACE_LIGHT_STATUS.REPLACED) return refused(result);
     const now = result.snapshot.lights.find((row) => row.id === id);
     const port = now ? portOf(now) : null;
+    const from = old ? portOf(old) : null;
+    if (now && port === null && from !== null) await placeOffPort(from, id);
     if (now && port !== null) {
       markFirmwareAssumed(port, first && saidNothing(now));
       const alone = stripRows(before).every((row) => row.id === id);
-      await placeMoved(old ? portOf(old) : null, port, alone);
+      await placeMoved(from, port, alone);
     }
     lightAdded.emit({ id, replaced: old !== undefined && old.brand !== null });
     return { kind: "added", id };

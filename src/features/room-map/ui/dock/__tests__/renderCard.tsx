@@ -60,7 +60,7 @@ export const lightNow = (status: LightNow["status"], port: string | null): Light
 });
 
 /** No light has a name; the keys as the suites that render a card double them. */
-export const NAMES = lightNames(new Map(), new Map(), ((key: string, opts?: Record<string, unknown>) => (opts ? `${key} ${JSON.stringify(opts)}` : key)) as unknown as TFunction);
+export const NAMES = lightNames(new Map(), [], ((key: string, opts?: Record<string, unknown>) => (opts ? `${key} ${JSON.stringify(opts)}` : key)) as unknown as TFunction);
 
 export const cardSource = (over: Partial<CardSource> = {}): CardSource => ({
   config: ROOM,

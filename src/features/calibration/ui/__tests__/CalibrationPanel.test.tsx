@@ -54,7 +54,7 @@ describe("CalibrationPanel", () => {
 
     expect(props()).toMatchObject({ stripId: "a", initialConfig: SAVED, back: { label: "Desk" } });
     (props().onSaved as Save)(OTHER, {});
-    expect(syncStripCopy).toHaveBeenCalledWith({ leds: 40, ledsPerMeter: undefined }, "/dev/a");
+    expect(syncStripCopy).toHaveBeenCalledWith({ leds: 40, ledsPerMeter: undefined }, expect.objectContaining({ port: "/dev/a" }));
     (props().back as { onBack: () => void }).onBack();
     expect(onBack).toHaveBeenCalledOnce();
   });
@@ -64,7 +64,7 @@ describe("CalibrationPanel", () => {
     const { props } = await renderPanel({ strip: { ...strip("a", SAVED), tape }, name: "Desk", primary: true, port: "/dev/a" });
     expect(props().initialTape).toBe(tape);
     (props().onSaved as Save)(OTHER, tape);
-    expect(syncStripCopy).toHaveBeenCalledWith({ leds: 180, ledsPerMeter: 60 }, "/dev/a");
+    expect(syncStripCopy).toHaveBeenCalledWith({ leds: 180, ledsPerMeter: 60 }, expect.objectContaining({ port: "/dev/a" }));
   });
 
   it("does the same for one that is not the first", async () => {
@@ -72,13 +72,18 @@ describe("CalibrationPanel", () => {
 
     expect(props()).toMatchObject({ stripId: "b", initialConfig: { totalLeds: 40 } });
     (props().onSaved as Save)(OTHER, {});
-    expect(syncStripCopy).toHaveBeenCalledWith({ leds: 40, ledsPerMeter: undefined }, "/dev/b");
+    expect(syncStripCopy).toHaveBeenCalledWith({ leds: 40, ledsPerMeter: undefined }, expect.objectContaining({ port: "/dev/b" }));
   });
 
-  // The room map finds a strip by its port, else takes its only one — the primary's. A WLED strip
-  // laid out from its own page has no port, and must not rewrite the USB strip's count.
-  it("a strip with no port that is not the primary leaves the room map alone", async () => {
-    const { props } = await renderPanel({ strip: stripRow("lit", { brand: "wled" }), name: "WLED", primary: false, port: null });
+  // It has no port, and must not rewrite the count of the first strip, whose the only drawing is.
+  it("hands a WLED strip's count to the place that names it, and to no other", async () => {
+    const { props } = await renderPanel({ strip: stripRow("lit", { id: "wall", brand: "wled" }), name: "WLED", primary: false, port: null });
+    (props().onSaved as Save)(OTHER, {});
+    expect(syncStripCopy).toHaveBeenCalledExactlyOnceWith({ leds: 40, ledsPerMeter: undefined }, { port: null, id: "wall", primary: false });
+  });
+
+  it("leaves the room map alone for one that is not the first and that nothing names", async () => {
+    const { props } = await renderPanel({ strip: null, name: "WLED", primary: false, port: null });
     (props().onSaved as Save)(OTHER, {});
     expect(syncStripCopy).not.toHaveBeenCalled();
   });

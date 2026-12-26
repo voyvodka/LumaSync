@@ -14,4 +14,5 @@ it("calls a strip after the first light that is saved on its port, as its switch
   act(() => lightsStore.ingest(lightsNow(stripRow("lit", { id: "a", name: "Desk" }), stripRow("lit", { id: "b", name: "Shelf" }))));
   const { result } = renderHook(() => useLightNames(new Map()));
   expect(result.current.lightOf({ portName: "COM3" })).toBe("Desk");
+  expect(result.current.lightOf({ lightId: "b", portName: "COM3" })).toBe("Shelf");
 });

@@ -1,6 +1,7 @@
+import type { LightId } from "@/shared/contracts/lights";
 import { createStore, useStoreSelector } from "@/shared/lib/store";
 
-import { ensureStripForPort, moveStripToPort } from "../model/usbStripRoster";
+import { ensureStripForPort, moveStripOffPort, moveStripToPort } from "../model/usbStripRoster";
 
 /**
  * A strip's place in the room map. Only what the user does writes one, never a launch or a replug, so a setup
@@ -34,6 +35,10 @@ export const placeAdded = (portName: string, alone: boolean) => written(portName
 
 /** A strip that was on `from` until now, or on nothing. */
 export const placeMoved = (from: string | null, to: string, alone: boolean) => written(to, moveStripToPort(from, to, alone));
+
+/** A strip that was on `from` until now, and is on the network. */
+export const placeOffPort = (from: string, id: LightId) =>
+  moveStripOffPort(from, id).catch((error: unknown) => console.error("[LumaSync] writing the strip's place in the room map failed:", error));
 
 /** One that is there already: a launch writes none, so it can be missing until the user asks. A placement without a
  *  port is this strip's when it is the only one. */

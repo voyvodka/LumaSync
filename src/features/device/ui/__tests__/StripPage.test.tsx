@@ -644,8 +644,12 @@ describe("StripPage — opening", () => {
 });
 
 describe("StripPage — the room map", () => {
-  it("offers a connected strip the room map lacks, and places it on its own port", async () => {
-    world.stored = { roomMap: { usbStrips: [] } } as unknown as Partial<ShellState>;
+  const cable = (id: string, portName: string) => ({ id, enabled: true, transport: { kind: "serial", portName }, hardware: {} });
+  const ledStrips = [cable(strip().id, PORT), cable("another", "COM99")];
+
+  // The second is another light's, which was on this port before.
+  it.each([[[]], [[{ stripId: "a", lightId: "another", portName: PORT }]]])("offers a connected strip the room map lacks, and places it on its own port (%j)", async (usbStrips) => {
+    world.stored = { ledStrips, roomMap: { usbStrips } } as unknown as Partial<ShellState>;
     await renderPage();
 
     fireEvent.click(screen.getByTestId("strip-more"));
@@ -653,8 +657,9 @@ describe("StripPage — the room map", () => {
     await waitFor(() => expect(ensure).toHaveBeenCalledWith(PORT, true));
   });
 
-  it("offers nothing when a placement already names the port", async () => {
-    world.stored = { roomMap: { usbStrips: [{ stripId: "a", portName: PORT }] } } as unknown as Partial<ShellState>;
+  // By its port, and the last by its id: one that names a strip which is gone goes by the port too.
+  it.each([{ portName: PORT }, { lightId: "gone", portName: PORT }, { lightId: strip().id, portName: "COM98" }])("offers nothing when a placement is its (%j)", async (of) => {
+    world.stored = { ledStrips, roomMap: { usbStrips: [{ stripId: "a", ...of }] } } as unknown as Partial<ShellState>;
     await renderPage();
     await act(async () => {});
 

@@ -70,6 +70,28 @@ describe("the copy of a room", () => {
   });
 });
 
+describe("the strips of a room that is put back", () => {
+  const laid = { startX: 0.4, ledsPerMeter: 60 };
+  const back = (now: UsbStripPlacement, copy: UsbStripPlacement) => putBackKept(room({ usbStrips: [now] }), room({ usbStrips: [copy] })).usbStrips[0];
+
+  it("are of the lights they are of by now, in the places the copy has", () => {
+    const now = strip("s", "COM9", { lightId: "desk", ledCount: 90 });
+    expect(back(now, strip("s", "COM3", laid))).toEqual({ ...strip("s", "COM9", laid), lightId: "desk", ledCount: 90 });
+    // The id alone is news: the count is the copy's.
+    const same = strip("s", "COM9", { ...laid, ledCount: 30 });
+    expect(back(now, same)).toEqual({ ...same, lightId: "desk" });
+    // An older build moved it, which kept the id.
+    const older = strip("s", "COM9", laid);
+    expect(back(strip("s", "COM9"), { ...older, lightId: "desk" })).toEqual({ ...older, lightId: "desk" });
+  });
+
+  it("are left alone where nothing says another light", () => {
+    const own = strip("s", "COM3", { lightId: "desk" });
+    expect(back(own, own)).toBe(own);
+    expect(back(strip("other", "COM9"), own)).toBe(own);
+  });
+});
+
 describe("roomVersion", () => {
   const light: HueChannelPlacement = { channelIndex: 0, channelId: 4, lightKey: "a:0", entertainmentAreaId: "area-1", x: 0.1, y: 0.2, z: 0.3 };
   const zone = { id: "z", name: "Desk", entertainmentAreaId: "area-1", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [0], borderColor: "#fff" };
@@ -81,7 +103,7 @@ describe("roomVersion", () => {
       hueChannels: [{ ...full.hueChannels[1]!, channelIndex: 0, channelId: 7 }, { ...light, channelIndex: 1, channelId: 9, entertainmentAreaId: "area-2" }],
       hueLightsAside: [light],
       zones: [{ ...zone, entertainmentAreaId: "area-2", channelIndices: [7] }],
-      usbStrips: [strip("s", "COM9", { ledCount: 90 })],
+      usbStrips: [strip("s", "COM9", { lightId: "desk", ledCount: 90 })],
       laidOut: { template: "bedroom", edited: true },
     });
     expect(roomVersion(said)).toBe(roomVersion(full));

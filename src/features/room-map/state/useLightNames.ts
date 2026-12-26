@@ -2,23 +2,24 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { lightName, lightsOf } from "@/features/lights/model/lights";
-import { portOf } from "@/features/lights/model/stripRows";
+import { savedStripsOf } from "@/features/lights/model/stripRows";
 import { sameRows, useLightRows } from "@/features/lights/state/lightsStore";
 import type { LightRow } from "@/shared/contracts/lights";
 
 import { type LightNames, lightNames } from "../model/lightNames";
 
-/** Two saved on one port are the first of them, whose switch the drawing has (`useUsbStripStatus`). */
-const onPorts = (rows: readonly LightRow[] | null) =>
-  lightsOf(rows ?? []).flatMap(({ name, kind, brand, ordinal }, at) => {
-    const port = portOf(rows![at]!);
-    return port ? [{ port, light: { name, kind, brand, ordinal } }] : [];
+const drawable = (rows: readonly LightRow[] | null) => {
+  const saved = new Map(savedStripsOf(rows ?? []).map(({ id, transport }) => [id, { id, transport }]));
+  return lightsOf(rows ?? []).flatMap(({ id, name, kind, brand, ordinal }) => {
+    const strip = saved.get(id);
+    return strip ? [{ ...strip, light: { name, kind, brand, ordinal } }] : [];
   });
+};
 
 /** The names both faces say: the user's in the room, else a lamp's as the bridge has it and a strip's as Devices has
  *  it, else a number. */
 export function useLightNames(lamps: ReadonlyMap<number, string>): LightNames {
   const { t } = useTranslation();
-  const strips = useLightRows(onPorts, sameRows);
-  return useMemo(() => lightNames(lamps, new Map([...strips].reverse().map(({ port, light }) => [port, lightName(light, t)])), t), [lamps, strips, t]);
+  const strips = useLightRows(drawable, sameRows);
+  return useMemo(() => lightNames(lamps, strips.map(({ light, ...strip }) => ({ ...strip, name: lightName(light, t) })), t), [lamps, strips, t]);
 }
