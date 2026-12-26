@@ -202,6 +202,7 @@ impl Driver for Twinkly {
         answers: true,
         apart: ms(0),
     };
+    const SIGNS_IN: bool = true;
     type Light = Rgbx8;
     type Session = Session;
 

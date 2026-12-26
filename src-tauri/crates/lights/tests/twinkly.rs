@@ -262,6 +262,9 @@ impl Fake for Lights {
     fn tells_a_person(&self, which: u8) -> bool {
         which > 0
     }
+    fn logins(&self) -> u32 {
+        self.logins.into()
+    }
 }
 
 impl Lights {
