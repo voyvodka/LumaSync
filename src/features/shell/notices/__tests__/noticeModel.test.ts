@@ -38,7 +38,7 @@ describe("currentNoticeView", () => {
 
 describe("saidOnView", () => {
   it("counts on the lights' words only where the lights are listed", () => {
-    expect(saidOnView({ uiMode: "compact", activeSection: SECTION_IDS.DEVICES })).toEqual(["lights", "compact"]);
+    expect(saidOnView({ uiMode: "compact", activeSection: SECTION_IDS.DEVICES })).toEqual(["lights"]);
     expect(saidOnView({ uiMode: "full", activeSection: SECTION_IDS.LIGHTS })).toEqual(["lights"]);
     for (const activeSection of [SECTION_IDS.DEVICES, SECTION_IDS.ROOM_MAP, SECTION_IDS.SYSTEM]) {
       expect(saidOnView({ uiMode: "full", activeSection })).toEqual([]);

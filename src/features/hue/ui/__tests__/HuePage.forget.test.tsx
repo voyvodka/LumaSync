@@ -64,7 +64,7 @@ function hueState(overrides: Partial<UseHueOnboardingResult>): UseHueOnboardingR
     selectBridge: () => {},
     forgetBridge: async () => null,
     setManualIp: () => {},
-    submitManualIp: noop,
+    submitManualIp: async () => null,
     recheckBridge: noop,
     pair: noop,
     refreshAreas: noop,
@@ -77,10 +77,13 @@ function hueState(overrides: Partial<UseHueOnboardingResult>): UseHueOnboardingR
   };
 }
 
+const onForgotten = vi.fn<(result: HueForgetStatus) => void>();
+
 function renderCategory(hue: UseHueOnboardingResult) {
   return render(
     <HuePage
       isActive
+      onForgotten={onForgotten}
       hue={hue}
       channelPlacements={[]}
       onPositionChange={async () => {}}
@@ -120,8 +123,10 @@ describe("HuePage — Forget", () => {
     expect(selectBridge).not.toHaveBeenCalled();
   });
 
-  it("forgets on confirmation and says what is left to do on the bridge", async () => {
-    const forgetBridge = vi.fn(async () => forgotten("HUE_FORGET_OK"));
+  // The page goes with the bridge, so what became of it is said on the page that takes its place.
+  it.each(["HUE_FORGET_OK", "HUE_FORGET_PARTIAL"] as const)("forgets on confirmation and hands on how it went (%s)", async (code) => {
+    onForgotten.mockClear();
+    const forgetBridge = vi.fn(async () => forgotten(code));
     const user = userEvent.setup();
     renderCategory(hueState({ forgetBridge }));
 
@@ -129,25 +134,23 @@ describe("HuePage — Forget", () => {
     await user.click(screen.getByTestId("hue-forget-confirm-yes"));
 
     expect(forgetBridge).toHaveBeenCalledTimes(1);
-    const note = await screen.findByTestId("hue-forget-result");
-    expect(note).toHaveTextContent("hue:page.forgetResult.ok");
-    expect(within(note).queryByRole("button", { name: "hue:page.codeTip" })).toBeNull();
+    await waitFor(() => expect(onForgotten).toHaveBeenCalledExactlyOnceWith(forgotten(code)));
+    expect(screen.queryByTestId("hue-forget-result")).toBeNull();
   });
 
-  it.each([
-    ["HUE_FORGET_PARTIAL", "hue:page.forgetResult.partial"],
-    ["HUE_FORGET_FAILED", "hue:page.forgetResult.failed"],
-  ] as const)("reports %s with its code as a caption", async (code, copy) => {
+  it("stays with a failure, and says it with its code as a caption", async () => {
+    onForgotten.mockClear();
     const user = userEvent.setup();
-    renderCategory(hueState({ forgetBridge: async () => forgotten(code) }));
+    renderCategory(hueState({ forgetBridge: async () => forgotten("HUE_FORGET_FAILED") }));
 
     await forget(user);
     await user.click(screen.getByTestId("hue-forget-confirm-yes"));
 
     const note = await screen.findByTestId("hue-forget-result");
-    expect(note).toHaveTextContent(copy);
+    expect(note).toHaveTextContent("hue:page.forgetResult.failed");
     await user.click(within(note).getByRole("button", { name: "hue:page.codeTip" }));
-    expect(screen.getByTestId("hue-fault-code")).toHaveTextContent(code);
+    expect(screen.getByTestId("hue-fault-code")).toHaveTextContent("HUE_FORGET_FAILED");
+    expect(onForgotten).not.toHaveBeenCalled();
   });
 
   it("a bridge with no key is only let go of: nothing to confirm, nothing to forget", async () => {

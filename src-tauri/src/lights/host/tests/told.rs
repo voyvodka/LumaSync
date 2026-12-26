@@ -201,6 +201,7 @@ fn what_an_earlier_run_left_is_owed_before_anything_is_wanted() {
         identity: None,
         before: Some(serde_json::json!(77)),
         darkened: false,
+        ends_dark: false,
         at: 1_000_000,
     };
     home.journal.owes("lamp", &owed);

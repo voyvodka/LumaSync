@@ -106,7 +106,7 @@ function Harness() {
     discover: noop,
     selectBridge: () => {},
     setManualIp: () => {},
-    submitManualIp: noop,
+    submitManualIp: async () => null,
     recheckBridge: noop,
     pair: pairMock,
     refreshAreas: noop,

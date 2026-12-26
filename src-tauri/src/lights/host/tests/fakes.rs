@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lights::driver::{
-    ask, ms, secs, txt, Before, Card, Driver, Duration, End, Frame, Heard, Held, Link, Look, Met,
-    News, Out, Outcome, Pace, Part, Request, Seek, Setup, To, Trouble, UserStep, Wire,
+    ask, ms, secs, txt, Before, Card, Driver, Duration, End, Frame, Heard, Held, Hid, Link, Look,
+    Met, News, Out, Outcome, Pace, Part, Request, Seek, Setup, To, Trouble, UserStep, Wire,
 };
 use lights::life::Want;
 use lights::light::{Profile, Rgb8};
@@ -427,7 +427,7 @@ impl Board {
 impl Driver for Board {
     const CARD: Card = Card {
         brand: "board",
-        seek: Seek::ByHand,
+        seek: Seek::Hid(&[Hid::id(0xB0A2, 1).usage(0xFF00, 1)]),
         wire: Wire::Hid { feature: false },
         answers: true,
         apart: ms(1),
@@ -498,7 +498,7 @@ pub(super) struct BoardFake {
 }
 
 impl BoardFake {
-    fn hear(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
+    pub(super) fn hear(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
         self.got.push(bytes.to_vec());
         match bytes[0] {
             b'R' => Some([&b"r"[..], &self.register].concat()),

@@ -13,7 +13,7 @@ import { STRIP_PAGE_VIEW, stripViewOf } from "../model/stripState";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
 import type { LightAdding } from "../state/useLightAdding";
 import { useSavedWledSink } from "../useSavedWledSink";
-import { WledAddressRow } from "./AddStripRows";
+import { WledAddressRow } from "./WledAddressRow";
 import { StripFlash } from "./StripFlash";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
 import { StripLayoutRow } from "./StripLayoutRow";
@@ -38,8 +38,6 @@ export interface WledStripPageProps {
   onNavigateToRoomMap?: () => void;
   /** Opens the page that gives the strip another device. */
   onChangeDevice: () => void;
-  autoFlash?: boolean;
-  onAutoFlashDone?: () => void;
 }
 
 /**
@@ -57,8 +55,6 @@ export function WledStripPage({
   capturedDisplay = null,
   onNavigateToRoomMap,
   onChangeDevice,
-  autoFlash = false,
-  onAutoFlashDone,
 }: WledStripPageProps) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -99,8 +95,6 @@ export function WledStripPage({
         label={isUnlit ? "retry" : "flash"}
         primary={isUnlit}
         onProblem={setFlashProblem}
-        auto={autoFlash}
-        onAutoDone={onAutoFlashDone}
       />
     ) : view.action === "connect" || view.action === "retry" ? (
       <RowButton primary onClick={() => void retry()} data-testid="strip-connect">
@@ -150,7 +144,7 @@ export function WledStripPage({
 
         <Reveal open={asksAddress}>
           {asksAddress ? (
-            <WledAddressRow moves into={light.id} adding={adding} primary={false} blocked={trying} />
+            <WledAddressRow light={light.id} adding={adding} blocked={trying} />
           ) : null}
         </Reveal>
 

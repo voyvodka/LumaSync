@@ -3,14 +3,17 @@ import { StrictMode, createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LightsSnapshot } from "@/shared/contracts/lights";
+import type { ShellState } from "@/shared/contracts/shell";
 import { lightsNow, stripRow } from "@/test/lights";
 
 const loadShellStateMock = vi.fn();
+const saveShellStateMock = vi.hoisted(() => vi.fn<(patch: Partial<ShellState>) => Promise<void>>());
 
 vi.mock("../windowLifecycle", () => ({
   initWindowLifecycle: vi.fn(() => Promise.resolve()),
   framedUiMode: () => "compact",
   loadShellState: () => loadShellStateMock(),
+  saveShellState: saveShellStateMock,
 }));
 const showAtLaunchMock = vi.hoisted(() => vi.fn<() => Promise<void>>(() => Promise.resolve()));
 /** A page reload finds the window placed; a launch does not. */
@@ -33,8 +36,6 @@ function sink(overrides: Partial<ShellBootstrapSink> = {}): ShellBootstrapSink {
     t: ((key: string) => key) as unknown as ShellBootstrapSink["t"],
     setUIMode: vi.fn(),
     setActiveSection: vi.fn(),
-    setHasCompletedOnboarding: vi.fn(),
-    setOnboardingBootFacts: vi.fn<ShellBootstrapSink["setOnboardingBootFacts"]>(),
     setHueStartConfig: vi.fn(),
     restoreLighting: vi.fn().mockResolvedValue(undefined),
     ...overrides,
@@ -54,6 +55,7 @@ describe("useShellBootstrap", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     readRegistryMock.mockResolvedValue(null);
     readLightsMock.mockResolvedValue(lightsNow());
+    saveShellStateMock.mockResolvedValue(undefined);
     loadShellStateMock.mockResolvedValue({
       uiMode: "compact",
       lightingMode: { kind: "ambilight", ambilight: { brightness: 0.6 } },
@@ -63,15 +65,13 @@ describe("useShellBootstrap", () => {
 
   // The window shows once `initWindowLifecycle` resolves; what its first frame draws must already
   // be the stored values, not defaults that settle a moment later.
-  it("reads the lights and sets the stored onboarding and Hue facts before the window is shown", async () => {
+  it("reads the lights and sets the stored Hue facts before the window is shown", async () => {
     const { initWindowLifecycle } = await import("../windowLifecycle");
     const bag = sink();
     let setBeforeShow: unknown[] = [];
     vi.mocked(initWindowLifecycle).mockImplementationOnce(() => {
       setBeforeShow = [
         readLightsMock.mock.settledResults.length,
-        vi.mocked(bag.setHasCompletedOnboarding).mock.calls.length,
-        vi.mocked(bag.setOnboardingBootFacts).mock.calls.length,
         vi.mocked(bag.setHueStartConfig).mock.calls.length,
       ];
       return Promise.resolve();
@@ -80,7 +80,45 @@ describe("useShellBootstrap", () => {
     renderHook(() => useShellBootstrap(bag));
 
     await waitFor(() => expect(initWindowLifecycle).toHaveBeenCalled());
-    expect(setBeforeShow).toEqual([1, 1, 1, 1]);
+    expect(setBeforeShow).toEqual([1, 1]);
+  });
+
+  describe("the first start", () => {
+    const openedOnce = { uiMode: "full", hasCompletedOnboarding: true };
+    const boot = async (stored: Partial<ShellState>, lights: LightsSnapshot | null) => {
+      loadShellStateMock.mockResolvedValue(stored);
+      readLightsMock.mockResolvedValue(lights);
+      const bag = sink();
+      const { result } = renderHook(() => useShellBootstrap(bag));
+      await waitFor(() => expect(result.current.bootstrapDone).toBe(true));
+      return bag;
+    };
+
+    const windowOf = (bag: ShellBootstrapSink) => vi.mocked(bag.setUIMode).mock.calls.map(([mode]) => mode);
+
+    it("opens the full window, and saves that only once it shows", async () => {
+      const { initWindowLifecycle } = await import("../windowLifecycle");
+      let savedBefore = -1;
+      vi.mocked(initWindowLifecycle).mockImplementationOnce(async () => {
+        savedBefore = saveShellStateMock.mock.calls.length;
+      });
+      const bag = await boot({}, lightsNow());
+      expect(windowOf(bag)).toEqual(["full"]);
+      expect(vi.mocked(initWindowLifecycle).mock.calls[0]?.[0]).toMatchObject({ state: openedOnce });
+      expect(savedBefore).toBe(0);
+      expect(saveShellStateMock.mock.calls).toEqual([[openedOnce]]);
+    });
+
+    it.each<[string, Partial<ShellState>, LightsSnapshot | null]>([
+      ["a light", {}, lightsNow(stripRow("ready"))],
+      ["a window that was chosen", { uiMode: "compact" }, lightsNow()],
+      ["the first steps of an older build done", { hasCompletedOnboarding: true }, lightsNow()],
+      ["lights nobody could read", {}, null],
+    ])("is none with %s, which stays as it is", async (_what, stored, lights) => {
+      const bag = await boot(stored, lights);
+      expect(windowOf(bag)).toEqual(["compact"]);
+      expect(saveShellStateMock).not.toHaveBeenCalled();
+    });
   });
 
   it("asks for the restore once, with the saved mode", async () => {
@@ -125,19 +163,6 @@ describe("useShellBootstrap", () => {
 
     await waitFor(() => expect(result.current.bootstrapDone).toBe(true));
     expect(bag.restoreLighting).toHaveBeenCalledWith({ lightingMode: { kind: "off" } });
-    // An Off choice is not lighting that ran, so the guide's last step still stands.
-    expect(bag.setOnboardingBootFacts).toHaveBeenCalledWith({ outputRemembered: false, hasRunLighting: false });
-  });
-
-  it("tells the guide what is remembered and that a saved mode ran", async () => {
-    readLightsMock.mockResolvedValue(lightsNow(stripRow("notConnected")));
-    loadShellStateMock.mockResolvedValue({ lightingMode: { kind: "solid" } });
-    const bag = sink();
-
-    const { result } = renderHook(() => useShellBootstrap(bag));
-
-    await waitFor(() => expect(result.current.bootstrapDone).toBe(true));
-    expect(bag.setOnboardingBootFacts).toHaveBeenCalledWith({ outputRemembered: true, hasRunLighting: true });
   });
 
   // Rust may have the strip connected before the window opens; unread, it would show as no light.

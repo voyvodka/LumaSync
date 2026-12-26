@@ -137,7 +137,6 @@ export function ShellNoticeSlot({
           replaced={shownPlace.current.replaced}
           wrapped={shownExpanded}
           showSecondary={!compact || shownExpanded}
-          labelDismiss={!compact}
           stackActions={compact}
           onDismiss={handleDismiss}
           toggle={canExpand ? toggle : undefined}
@@ -154,7 +153,6 @@ export function ShellNoticeSlot({
                 entry={entry}
                 wrapped
                 showSecondary
-                labelDismiss={!compact}
                 stackActions={compact}
                 onDismiss={handleDismiss}
               />

@@ -81,6 +81,23 @@ describe("useHueOnboardingCore — discovery", () => {
       expect(result.current.state.selectedBridgeId).toBeNull();
     });
 
+    // The list of lights looks by itself: what it asks, and that it fails, is nobody's press.
+    it("keeps a look of its own in the home network, and out of the state word", async () => {
+      discoverBridgesMock.mockRejectedValueOnce(new Error("no network"));
+      const { result } = await mount();
+      const before = result.current.state.status;
+      await act(async () => {
+        await result.current.discover({ localOnly: true });
+      });
+      expect(discoverBridgesMock).toHaveBeenLastCalledWith({ localOnly: true });
+      expect(result.current.state.status).toEqual(before);
+      discoverBridgesMock.mockResolvedValue(discovered(LIVING));
+      await act(async () => {
+        await result.current.discover();
+      });
+      expect(discoverBridgesMock.mock.lastCall?.[0]?.localOnly ?? false).toBe(false);
+    });
+
     it("selects the only bridge a scan finds", async () => {
       discoverBridgesMock.mockResolvedValue(discovered(LIVING));
       const { result } = await mount();

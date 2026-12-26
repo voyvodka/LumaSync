@@ -248,8 +248,8 @@ In a choice that names both kinds the cables stay, and of two devices the first.
 The window lets go of nothing by itself. It used to: after each connect every other local output was disconnected
 and a write put the new device on the strip that was on, so a second strip took the first one's row, layout and
 name, and a WLED device deleted the strips. A light is now added or given another device by its command alone
-(`contracts-and-state.md`, "A light is added from what was found"), every row stays, and the window says what was
-switched off beside it by comparing the list before and after (`useLightSwitches`).
+(`contracts-and-state.md`, "A light is added from what was found"), every row stays, and the window
+asks before a light that is added switches others off (`givesWay` in `features/setup/`).
 Letting go of a port (`disconnect_serial_with`) marks the entry first (so no mode applied meanwhile plans the port again),
 takes `usb` out of a running mode the way an unplug does (session only), paints the strip black if
 the mode was lighting it — stopping only stops writing, and a Solid colour would stay lit on a strip
@@ -412,9 +412,9 @@ advertise and naming a public address would have the app fetch from it unasked. 
 shared registry in `network/mdns.rs`, as the Hue browse does — a second mDNS daemon in the process
 makes one responder silently miss replies on macOS. `find_light_at` asks the one address
 typed, for a network that drops multicast. The search runs while the
-add page is open (`useLightSearch` asks for it every 20 s, and Rust ends it 30 s after the last time), so what
-turns up later joins the list and there is nothing to press. The page says in a word how it stands: nothing
-found, not possible here, or that it did not run, and only then Search again. A strip whose device does not
+list that adds a light is open (`useLightSearch` asks for it every 20 s, and Rust ends it 30 s after the last time), so what
+turns up later joins the list and there is nothing to press. The page says what to do when nothing is found,
+that no search is possible here, or that it did not run, and only then Search again. A strip whose device does not
 answer offers the address row on its own page, since a router can give it another one: after a try that failed,
 and while its probes stay unanswered, since a send over UDP never unbinds a device that moved.
 

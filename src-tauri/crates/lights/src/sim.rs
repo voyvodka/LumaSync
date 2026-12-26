@@ -668,7 +668,12 @@ impl<D: Driver, F: Fake> Host<D, F> {
         let was = std::mem::replace(&mut self.life, Self::life());
         if was.owes() {
             let has_state = self.journal.is_some();
-            let life = Self::life().owing(End::PutBack, has_state, away, self.world.now);
+            let end = if was.ends_dark() {
+                End::Dark
+            } else {
+                End::PutBack
+            };
+            let life = Self::life().owing(end, has_state, away, self.world.now);
             self.life = if was.is_darkened() {
                 life.darkened()
             } else {

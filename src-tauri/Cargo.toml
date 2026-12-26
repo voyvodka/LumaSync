@@ -49,6 +49,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # `usbportinfo-location`: the place of a port in the USB tree tells a board without a serial number from
 # another one with the same chip (`lights/host/cable.rs`).
 serialport = { version = "4.10", features = ["usbportinfo-location"] }
+# USB lights that are HID devices (`lights/host/hid.rs`). hidraw and not libusb, which takes a device from its
+# driver. macOS gives a device to one program alone without `macos-shared-device`.
+hidapi = { version = "2.6", default-features = false, features = ["linux-static-hidraw", "windows-native", "macos-shared-device"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 # Both already in the tree through reqwest; named directly for the Hue bridge
 # certificate verifier (`commands::hue::bridge_identity`), which reqwest takes

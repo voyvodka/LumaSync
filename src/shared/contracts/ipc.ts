@@ -183,7 +183,7 @@ export interface CommandMap {
   update_display_overlay_preview: Command<{ preview: OverlayPreviewPayload }, DisplayOverlayCommandResult>;
 
   // --- hue: onboarding ----------------------------------------------------
-  discover_hue_bridges: NoArgs<HueDiscoveryResponse>;
+  discover_hue_bridges: Command<{ localOnly?: boolean }, HueDiscoveryResponse>;
   verify_hue_bridge_ip: Command<{ bridgeIp: string }, HueVerifyBridgeIpResponse>;
   pair_hue_bridge: Command<{ bridgeIp: string }, HuePairBridgeResponse>;
   validate_hue_credentials: Command<

@@ -63,7 +63,7 @@ export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHu
     discover: noop,
     selectBridge: () => {},
     setManualIp: () => {},
-    submitManualIp: noop,
+    submitManualIp: async () => null,
     recheckBridge: noop,
     pair: noop,
     refreshAreas: noop,

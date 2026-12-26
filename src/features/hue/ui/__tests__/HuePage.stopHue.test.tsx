@@ -61,7 +61,7 @@ function hueState(runtimeStatus: HueRuntimeStatusView): UseHueOnboardingResult {
     discover: noop,
     selectBridge: () => {},
     setManualIp: () => {},
-    submitManualIp: noop,
+    submitManualIp: async () => null,
     recheckBridge: noop,
     pair: noop,
     refreshAreas: noop,
