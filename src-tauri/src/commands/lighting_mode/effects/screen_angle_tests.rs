@@ -258,6 +258,8 @@ fn a_screen_flat_on_a_wall_is_never_refused() {
                     }));
                     let read = room_aware_hue_samples(&geometry, &lamp);
                     assert!(read.is_some(), "{:?}", geometry.tv);
+                    let (x, y) = geometry.tv.screen_point(&geometry.dimensions);
+                    assert!((0.0..=width).contains(&x) && (0.0..=depth).contains(&y));
                     asked += 1;
                 }
             }
