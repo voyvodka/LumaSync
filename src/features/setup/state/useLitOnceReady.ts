@@ -49,7 +49,9 @@ function standingOf(id: LightId | null, rows: readonly LightRow[] | null): Stand
 export function useLitOnceReady({ lightsOff, turnOn, lastOutcome }: LitOnceReadyInput): void {
   const wanted = usePressedLight();
   useEffect(() => {
-    const stop = lightAdded.subscribe(({ id }) => pressed.set(id));
+    const stop = lightAdded.subscribe(({ id, replaced }) => {
+      if (!replaced) pressed.set(id);
+    });
     return () => {
       stop();
       pressed.set(null);

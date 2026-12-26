@@ -123,3 +123,15 @@ it("does nothing for a strip nobody added now, or one that had its layout", () =
   listed(laidOut);
   expect(turnOn).not.toHaveBeenCalled();
 });
+
+// "Connect" gives a listed strip another controller. One with no layout counted as new, and the room came on after Off.
+it.each([
+  ["on", bare],
+  ["switched off, and on again within the minute", stripRow("off", { id: "tv", layout: null })],
+])("leaves the lights off when a strip that is %s only gets another controller", (_how, strip) => {
+  mount();
+  listed(strip);
+  act(() => lightAdded.emit({ id: "tv", replaced: true }));
+  listed(bare);
+  expect(turnOn).not.toHaveBeenCalled();
+});

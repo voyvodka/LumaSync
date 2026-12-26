@@ -5,6 +5,8 @@ import { createEventBus, type EventBus } from "@/shared/lib/eventBus";
  *  or on a replug is none. */
 export interface LightAdded {
   id: LightId;
+  /** It only got another device: whoever had the lights off keeps them off. */
+  replaced?: boolean;
 }
 
 export const lightAdded: EventBus<LightAdded> = createEventBus("lightAdded");

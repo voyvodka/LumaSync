@@ -128,7 +128,7 @@ export function moveOnto(...given: Parameters<typeof replaceLightDevice>): Promi
       const alone = stripRows(before).every((row) => row.id === id);
       await placeMoved(old ? portOf(old) : null, port, alone);
     }
-    lightAdded.emit({ id });
+    lightAdded.emit({ id, replaced: old !== undefined && old.brand !== null });
     return { kind: "added", id };
   });
 }
