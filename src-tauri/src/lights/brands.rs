@@ -93,11 +93,14 @@ impl LightBrand {
         let ip = saved.and_then(address);
         match self.card()?.seek {
             Seek::Here => Some(Place::Here),
-            // By its serial number a device is known under any name, so also without one.
+            // By its serial number a device is known under any name, so also without a name.
             Seek::Serial(_) if ip.is_none() && (saved.is_some() || has_usb) => {
                 Some(Place::Port(saved.unwrap_or_default().to_string()))
             }
-            Seek::Serial(_) | Seek::Hid(_) => None,
+            Seek::Serial(_) => None,
+            // Its address is the system's path to it, another one after each plug.
+            Seek::Hid(_) => (ip.is_none() && (saved.is_some() || has_usb))
+                .then(|| Place::Hid(saved.unwrap_or_default().to_string())),
             Seek::Ask { .. } | Seek::Mdns(_) | Seek::ByHand => ip.map(Place::Net),
         }
     }

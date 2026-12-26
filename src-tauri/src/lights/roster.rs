@@ -2,8 +2,8 @@
 //! of themselves back into the file. What a light is told is `lighting_mode::driven`'s, how it is driven the
 //! host's. docs/architecture/contracts-and-state.md, "A brand light has a thread".
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use ::lights::driver::{Setup, Variant};
@@ -16,12 +16,12 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::brand_rows::{self, BrandRow, Known, KnownShape, SavedBrand, Settings};
 use super::host::{
-    found_again, strips_of, Cables, Found, Host, Hosted, Journal, Key, LightSpec, Place, Plug,
-    Report, Secret, JOURNAL_FILE,
+    found_again, strips_of, Cables, Finder, Found, Host, Hosted, Journal, Key, LightSpec, Place,
+    Plug, Report, Secret, JOURNAL_FILE,
 };
 use super::list::{locked, note_changed, LightsState};
 use super::saved::{self, Saved};
-use super::search::offers;
+use super::search::{finder, offers};
 use super::wire::{LightBrand, LightHardware};
 use crate::commands::device_connection::SerialPortDescriptor;
 use crate::commands::hue::credential_store::{default_store, SecretStore};
@@ -127,6 +127,8 @@ pub(crate) struct Roster {
     threads: Box<dyn Threads>,
     kept: Mutex<BTreeMap<String, Kept>>,
     pace: Mutex<Pace>,
+    /// One for good: whoever lists HID devices has a thread that can hang.
+    finder: OnceLock<Finder>,
     /// Who this installation is to a light, until the file says it.
     me: [u8; 16],
 }
@@ -137,6 +139,7 @@ impl Roster {
             threads,
             kept: Mutex::default(),
             pace: Mutex::default(),
+            finder: OnceLock::new(),
             me: uuid::Uuid::new_v4().into_bytes(),
         }
     }
@@ -326,25 +329,47 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
     is_other
 }
 
-/// The system's ports as they are listed now, which the watcher asks for all the time.
+/// The system's ports as they are listed now, which the watcher asks for all the time. The HID devices are asked
+/// for here, and only where a light of the list is one: that can take a second.
 pub(crate) fn ports_listed<R: Runtime>(app: &AppHandle<R>, ports: &[SerialPortDescriptor]) {
     let Some(roster) = app.try_state::<Roster>() else {
         return;
     };
-    let plugs: Vec<(&str, Plug)> = ports
+    let is_hid = |kept: &&Kept| matches!(kept.drive.place, Place::Hid(_));
+    let of_hid: BTreeSet<&str> = {
+        let kept = locked(&roster.kept);
+        let hids = kept.values().filter(is_hid);
+        hids.map(|kept| kept.drive.brand.name()).collect()
+    };
+    let hids = if of_hid.is_empty() {
+        Vec::new()
+    } else {
+        let brands: Vec<&str> = of_hid.into_iter().collect();
+        let finder = roster.finder.get_or_init(|| finder(app));
+        finder.plugged(&brands)
+    };
+    let hids: Vec<(&str, Option<Plug>)> = hids
         .iter()
-        .filter_map(|port| Some((port.name.as_str(), port.plug()?)))
+        .filter_map(|one| match &one.place {
+            Place::Hid(path) => Some((path.as_str(), Some(one.plug.clone()))),
+            _ => None,
+        })
         .collect();
+    let ports = ports.iter().map(|port| (port.name.as_str(), port.plug()));
+    let ports: Vec<(&str, Option<Plug>)> = ports.collect();
     for kept in locked(&roster.kept).values_mut() {
-        let Place::Port(was_at) = &kept.drive.place else {
-            continue;
+        let (listed, was_at) = match &kept.drive.place {
+            Place::Port(port) => (&ports, port),
+            Place::Hid(path) => (&hids, path),
+            Place::Net(_) | Place::Here => continue,
         };
         let is_there = match &kept.drive.plug {
             Some(plug) => {
-                let plugs = plugs.iter().map(|(port, plug)| (*port, plug));
+                let plugs = listed.iter();
+                let plugs = plugs.filter_map(|(at, plug)| Some((*at, plug.as_ref()?)));
                 found_again(plugs, was_at, plug).is_some()
             }
-            None => ports.iter().any(|port| port.name == *was_at),
+            None => listed.iter().any(|(at, _)| at == was_at),
         };
         let state = kept.light.report().state;
         let cable = &mut kept.cable;
@@ -405,8 +430,8 @@ impl Learned {
             Some(Place::Net(ip)) => {
                 row.insert("address".into(), ip.to_string().into());
             }
-            Some(Place::Port(port)) => {
-                row.insert("address".into(), port.into());
+            Some(Place::Port(path) | Place::Hid(path)) => {
+                row.insert("address".into(), path.into());
             }
             _ => {}
         }

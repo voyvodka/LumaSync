@@ -2492,6 +2492,7 @@
           {"id": "unheard", "brand": "govee", "address": "192.168.1.60", "on": true},
           {"id": "keychain", "brand": "nanoleaf", "address": "192.168.1.60", "on": true},
           {"id": "taken-port", "brand": "skydimo", "address": "COM7", "on": true},
+          {"id": "no-permission", "brand": "skydimo", "address": "COM7", "on": true},
           {"id": "taken-port-for-good", "brand": "skydimo", "address": "COM7", "on": true},
           {"id": "refused", "brand": "govee", "address": "192.168.1.60", "on": true}
         ]}},
@@ -2512,6 +2513,7 @@
           "unheard": {"state": "Opening", "trouble": "Unheard"},
           "keychain": {"state": "Opening", "trouble": "Refused(KEYS_LOCKED)"},
           "taken-port": {"state": "Opening", "trouble": "Refused(TAKEN)"},
+          "no-permission": {"state": "Opening", "trouble": "Refused(NO_PERMISSION)"},
           "taken-port-for-good": {"state": "Blocked(Refused(TAKEN))"},
           "refused": {"state": "Opening", "trouble": "Refused(401)"}
         }
@@ -2535,6 +2537,7 @@
           {"id": "unheard", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "unheard", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
           {"id": "keychain", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "keychainLocked", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
           {"id": "taken-port", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "portInUse", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "no-permission", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "permissionDenied", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
           {"id": "taken-port-for-good", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "portInUse", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
           {"id": "refused", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "REFUSED(401)", "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null}
         ]

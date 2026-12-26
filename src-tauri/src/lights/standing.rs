@@ -5,7 +5,7 @@ use ::lights::driver::{Trouble, UserStep};
 use ::lights::life::State;
 
 use super::brand_rows::{BrandRow, SavedBrand};
-use super::host::{Report, KEYS_LOCKED, TAKEN};
+use super::host::{Report, KEYS_LOCKED, NO_PERMISSION, TAKEN};
 use super::saved::{address, Device, Hue, Strip};
 use super::wire::{LightReason, LightState};
 use crate::commands::hue::health::HueBridgeVerdict;
@@ -125,6 +125,9 @@ fn of_trouble(trouble: Trouble, on_a_cable: bool) -> Standing {
         Trouble::Cancelled => Standing::just(LightState::Opening),
         Trouble::Refused(KEYS_LOCKED) => Standing::blocked(LightReason::KeychainLocked),
         Trouble::Refused(TAKEN) if on_a_cable => Standing::blocked(LightReason::PortInUse),
+        Trouble::Refused(NO_PERMISSION) if on_a_cable => {
+            Standing::blocked(LightReason::PermissionDenied)
+        }
         Trouble::Refused(code) => {
             Standing::blocked(LightReason::Fault).saying(format!("REFUSED({code})"))
         }

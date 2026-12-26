@@ -1,6 +1,6 @@
 use std::sync::mpsc::{channel, Sender};
 
-use ::lights::driver::{End, Met, Pace};
+use ::lights::driver::{End, Met, Pace, Seek};
 use ::lights::life::Want;
 use tauri::async_runtime::block_on;
 
@@ -209,7 +209,7 @@ fn only_a_row_this_build_can_drive_has_a_thread() {
         json!({ "id": "later", "brand": "wiz", "address": "192.168.1.60", "on": true }),
         json!({ "id": "wall", "brand": "hologram", "on": true }),
         json!({ "id": "far", "brand": "govee", "address": "bars.local", "on": true }),
-        json!({ "id": "hid", "brand": "nanoleaf_usb", "address": "COM3", "on": true }),
+        json!({ "id": "hid", "brand": "nanoleaf_usb", "on": true }),
     ];
     // Two strips and Hue are lights too, and the list ends at 32.
     for n in 0..26 {
@@ -668,6 +668,40 @@ fn a_kit_is_told_once_when_its_port_is_there_again() {
     light.says(|report| report.state = State::Unplugged);
     assert_eq!(rings(&own()), 1);
     assert_eq!(rings(&own()), 0);
+}
+
+/// It has a path of the system in place of a port, and nobody lists such devices for a list without one.
+#[test]
+fn a_hid_device_is_told_when_it_is_plugged_in_again() {
+    let id = ::lights::drivers::BRANDS
+        .iter()
+        .find_map(|brand| match brand.card.seek {
+            Seek::Hid([id, ..]) if brand.card.brand == "nanoleaf_usb" => Some(id),
+            _ => None,
+        })
+        .unwrap();
+    let plug = Plug {
+        vid: id.vid.unwrap(),
+        pid: id.pid.unwrap(),
+        serial: Some("5A7B2210".into()),
+        location: None,
+    };
+    let edge = json!({ "id": "edge", "brand": "nanoleaf_usb", "address": "hid-1", "on": true, "usb": { "vid": plug.vid, "pid": plug.pid, "serial": "5A7B2210" } });
+    let (rig, fake) = rig(&["nanoleaf_usb"], json!([edge]));
+    let (spec, light) = fake.last("edge");
+    assert_eq!(spec.place, Place::Hid("hid-1".into()));
+    let air = Arc::clone(&rig.app.state::<BrandsHandle>().air);
+    let rings = || {
+        let before = light.rings();
+        ports_listed(&rig.handle(), &[]);
+        light.rings() - before
+    };
+    assert_eq!(rings(), 0);
+    air.plugs("hid-2", plug, id.usage.unwrap_or_default(), None);
+    assert_eq!(rings(), 1, "under another path");
+    assert_eq!(rings(), 0);
+    air.unplugs("hid-2");
+    assert_eq!(rings(), 0);
 }
 
 // ---------------------------------------------------------------------------

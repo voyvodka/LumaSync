@@ -9,7 +9,7 @@ use ::lights::life::State;
 use ::lights::shape::Shape;
 use serde_json::{json, Map, Value};
 
-use super::host::{Facts, Report, KEYS_LOCKED, TAKEN};
+use super::host::{Facts, Report, KEYS_LOCKED, NO_PERMISSION, TAKEN};
 use super::list::{rows_of, BrandReports};
 use super::saved::{self, Saved};
 use super::standing::{left_out_of_a_run, port_trouble, Answered, HueFacts};
@@ -303,6 +303,7 @@ fn troubles() -> Vec<(String, Trouble)> {
     let ours = [
         ("Refused(KEYS_LOCKED)", Trouble::Refused(KEYS_LOCKED)),
         ("Refused(TAKEN)", Trouble::Refused(TAKEN)),
+        ("Refused(NO_PERMISSION)", Trouble::Refused(NO_PERMISSION)),
     ];
     let ours = ours.map(|(name, trouble)| (name.to_string(), trouble));
     named.chain(ours).collect()

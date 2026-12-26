@@ -381,7 +381,8 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
   or cannot be read:** an empty one would throw away how each lamp was before a crash.
 - *A plug that is out and in.* Its thread does not look again by itself, since a board that hangs is listed all the
   while. The port watcher tells it (`ports_listed`) when its port comes, and once when it stands there unplugged with its
-  port listed, which is a plug that was quicker than the watcher.
+  port listed, which is a plug that was quicker than the watcher. HID devices go by the same rule, with the system's
+  path in place of the port. They are asked for only while a light of the list is one.
 
 **In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
 never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user
@@ -439,7 +440,7 @@ The first line that fits counts:
 | a brand light: no thread for it, or one that ended on a panic | `blocked`, `fault` |
 | a brand light: nothing runs | `ready`, with the reason of the last try where that failed |
 | a brand light is opened: another one answers there; silent; its answers do not get here | `silent`: `otherDevice`; `noAnswer`; `unheard` |
-| a brand light is opened: the keychain is locked; its port is taken; it said no, or something unreadable | `blocked`: `keychainLocked`; `portInUse`; `fault` with `REFUSED(n)` or `GARBLED(what)` |
+| a brand light is opened: the keychain is locked; its port is taken; the system lets nobody at it; it said no, or something unreadable | `blocked`: `keychainLocked`; `portInUse`; `permissionDenied`; `fault` with `REFUSED(n)` or `GARBLED(what)` |
 | a brand light only the user can help | `blocked`, by `UserStep` and `Trouble`, one `match` each with no default |
 
 `detail` carries the code itself. A port's code is text, so no compiler asks for one that is added: a test
