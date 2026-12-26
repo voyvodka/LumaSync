@@ -10,7 +10,9 @@
 //! - Linux, and Windows before 2004: nothing can exclude a window, so no light is
 //!   set on the screen there. The delay is, its overlay being a bar alone.
 
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+#[cfg(target_os = "windows")]
+use tauri::Manager;
+use tauri::{AppHandle, Runtime, WebviewWindow};
 
 use crate::commands::ambilight_capture;
 

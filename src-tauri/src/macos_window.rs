@@ -309,22 +309,6 @@ pub fn drag_from_mouse<R: tauri::Runtime>(window: &tauri::Window<R>) {
     }
 }
 
-/// The app in front, when it is not this one.
-pub fn frontmost_other_app() -> Option<i32> {
-    objc2_app_kit::NSWorkspace::sharedWorkspace()
-        .frontmostApplication()
-        .map(|app| app.processIdentifier())
-        .filter(|pid| *pid != std::process::id() as i32)
-}
-
-pub fn activate_app(pid: i32) {
-    if let Some(app) =
-        objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
-    {
-        app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
-    }
-}
-
 /// A mouse button is held, anywhere on the screen.
 pub fn a_button_is_down() -> bool {
     // SAFETY: a class message with no receiver state.
