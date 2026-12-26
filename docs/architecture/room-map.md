@@ -1726,6 +1726,13 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   turned down too, since the light count is fixed. The two-way archetypes (`up_and_down*`,
   `twilight*`, `pendant_long`) keep their one-way drawing until a fixture of their own: a new
   `HueFixture` value, and with it a room-map contract change.
+- **Every archetype the bridge can name has the nearest fixture** (`FAMILY_OF` in `model/lampFamily.ts`). A word
+  not listed draws as a bulb, so each new kind of Hue lamp was one until it was added: a Neon, an OmniGlow and
+  the wall panels stood in the room as bare bulbs. `fixtures/lamp_archetypes.json` lists all 74 CLIP v2 gives a
+  light, and holds to it both the drawing and the height a light is offered at in an area (`hue/areas/place.rs`).
+  A light with several channels in its area shows several colours and is no bulb: with a word nobody knows, or
+  none, it is a strip. "Panels" are a wall light until a fixture of their own, and which shape they have the
+  word does not say.
 - **A light at the ceiling is drawn as one that hangs there** (`scene/lamps.ts`). A spot at the
   ceiling is a downlight — a trim ring round a lens that stands proud of it, since the camera only
   ever sees the ceiling from above — and a bulb there hangs on a short cord from a socket. Both,

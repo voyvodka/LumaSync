@@ -69,4 +69,13 @@ describe("useHueLampFamilies", () => {
     expect(seen.size).toBeGreaterThan(1);
     expect(result.current.get(0)).toBe("bulb");
   });
+
+  it("takes a light of an unknown kind that has several channels for a strip", async () => {
+    api.names.mockResolvedValue({ ...answered, lights: [{ id: "new", name: "New", archetype: "hue_lantern_2030" }, answered.lights[1]] });
+    const zone = (index: number, id: string) => ({ ...channels[0]!, index, channelId: index, lightIds: [id] });
+    const area = [zone(0, "new"), zone(1, "new"), zone(2, "new"), zone(3, "bulb")];
+    const { result } = renderHook(() => useHueLampFamilies(area));
+    await waitFor(() => expect(result.current.size).toBe(4));
+    expect([...result.current.values()]).toEqual(["lightstrip", "lightstrip", "lightstrip", "bulb"]);
+  });
 });
