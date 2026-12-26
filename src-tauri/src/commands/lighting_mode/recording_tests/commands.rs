@@ -535,6 +535,7 @@ fn cable_and_wled_pages() -> impl Iterator<Item = Page> {
         ("commands-cable-and-wled", of(vec![cable(), panel(20)])),
         ("commands-wled-and-cable", of(vec![panel(20), cable()])),
     ])
+    .map(Page::cable_first)
 }
 
 fn hue_pages() -> impl Iterator<Item = Page> {

@@ -96,6 +96,16 @@ impl Page {
         std::fs::write(self.file(), self.lines.join("\n") + "\n").expect("the page is written");
     }
 
+    /// What the cable is sent before what the rest is, within each step: a cable and a WLED device do not wait
+    /// for each other, so which of the two is first says nothing.
+    pub(super) fn cable_first(mut self) -> Self {
+        let is_note = |line: &String| line.starts_with('#');
+        for step in self.lines.split_mut(is_note) {
+            step.sort_by_key(|line| !line.starts_with("COM"));
+        }
+        self
+    }
+
     /// What one output of it is sent.
     pub(super) fn of(mut self, output: &str) -> Self {
         let is_its =
@@ -288,6 +298,21 @@ mod tests {
                 assert!(difference(&recorded, &page_of(math, frames)).is_some());
             }
         }
+    }
+
+    #[test]
+    fn which_of_a_cable_and_a_device_is_first_says_nothing_and_the_order_of_each_does() {
+        let off = |lines: &[&str]| {
+            let mut page = Page::new("a page");
+            page.note("off");
+            lines.iter().for_each(|line| page.says(line));
+            page.note("on");
+            page.says("wled 9 2 2");
+            page.cable_first().lines
+        };
+        let recorded = off(&["COM-TEST 9 1 1", "wled 9 0 0", "wled:off"]);
+        assert_eq!(off(&["wled 9 0 0", "wled:off", "COM-TEST 9 1 1"]), recorded);
+        assert_ne!(off(&["COM-TEST 9 1 1", "wled:off", "wled 9 0 0"]), recorded);
     }
 
     /// The other system's math moves a light by a step here and there, and nothing else.

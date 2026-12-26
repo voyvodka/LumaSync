@@ -316,7 +316,10 @@ fn a_second_and_a_third_strip_are_added_beside_the_first_which_stays_lit() {
                 "strip-2: lit setZoneCount"
             ]
         );
-        assert!([B, C].iter().all(|port| machine.lit(port)), "{kind:?}");
+        // An effect on one LED is dark now and then.
+        wait_until("a new strip stays dark", || {
+            [B, C].iter().all(|port| machine.lit(port))
+        });
         for id in ["strip-1", "strip-2"] {
             lay_out(&rig, id);
         }
