@@ -1402,6 +1402,7 @@ export function RoomMapEditor({
                 }
               : null
           }
+          zoneBounds={{ shown: showHueZones, onChange: setShowHueZones }}
           room={{
             dimensions: docConfig.dimensions,
             onDimensionsChange: handleDimensionsChange,
@@ -1413,13 +1414,9 @@ export function RoomMapEditor({
             onShowGridChange: setShowGrid,
             gridStrokeWidth,
             onGridStrokeWidthChange: setGridStrokeWidth,
-            showHueZones,
-            onShowHueZonesChange: setShowHueZones,
             gridDrawn: above || flat,
             wallsPulled: room3d,
             // Spread over what is stored, so a value from a newer build survives a pick of the other.
-            onCopy: rooms.onCopy,
-            copyFull: rooms.full,
             surfaces: {
               value: config.surfaces,
               onChange: (patch) =>

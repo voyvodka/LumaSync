@@ -24,6 +24,30 @@
     color: var(--lm-ink-faint);
   }
   .subheading { margin-top: 6px; font-weight: 500; }
+  .headed {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 32px;
+  }
+  .headed .heading { margin-block: 0; }
+  .eye {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+    color: var(--lm-ink-faint);
+    transition: color var(--lm-dur-quick), background var(--lm-dur-quick);
+  }
+  .eye svg { width: 14px; height: 14px; }
+  .eye[aria-pressed="true"] { color: var(--lm-amber); }
+  .eye:hover { background: rgb(255 255 255 / 4%); }
+  .eye:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--lm-focus-ring-inset);
+  }
 
   .row {
     display: flex;

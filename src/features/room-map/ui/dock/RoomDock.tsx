@@ -77,6 +77,8 @@ export interface RoomDockProps extends CardSource {
   /** The Hue side of the room, or `null` for a room with no bridge, area, light or zone. */
   hue: PaletteHueArea | null;
   room: RoomSettings;
+  /** Whether every zone's bounds are drawn, or only the selected one's. */
+  zoneBounds: { shown: boolean; onChange: (shown: boolean) => void };
   templates?: DockTemplates;
   /** `additive`: added to the selection, or taken from it. */
   onSelect: (objectId: string, additive?: boolean) => void;
@@ -371,6 +373,7 @@ export function RoomDock(props: RoomDockProps) {
                   zones={zones}
                   selectedId={selectedId}
                   group={group?.ids}
+                  zoneBounds={props.zoneBounds}
                   activeHueZoneId={activeHueZoneId}
                   // The list stays, for the next one.
                   onAdd={(objectId) => props.onSelect(objectId, true)}
@@ -405,31 +408,7 @@ export function RoomDock(props: RoomDockProps) {
                   onClose={() => setRoomOpen(false)}
                   anchorRef={roomRef}
                   id={roomId}
-                  settings={{
-                    ...props.room,
-                    onCopy: () => {
-                      props.room.onCopy();
-                      // The panel goes with the press; the keys are the new room's.
-                      onFocusEditor();
-                    },
-                  }}
-                  onTemplates={
-                    props.templates &&
-                    (() => {
-                      setRoomOpen(false);
-                      openTemplates(roomRef.current);
-                    })
-                  }
-                  onAddImage={
-                    add.onAddImage &&
-                    ((event) =>
-                      fromDock(event, () => {
-                        setRoomOpen(false);
-                        // A cancelled picker selects nothing to land on; the rail keeps focus instead.
-                        roomRef.current?.focus();
-                        add.onAddImage?.();
-                      }))
-                  }
+                  settings={props.room}
                 />
               </Suspense>
             )}
@@ -468,6 +447,7 @@ export function RoomDock(props: RoomDockProps) {
             onSelectTv={(event) => fromDock(event, add.onSelectTv)}
             onAddStrip={(event) => fromDock(event, add.onAddStrip)}
             onAddZone={(event) => fromDock(event, () => add.onAddZone(event.detail === 0))}
+            onAddImage={add.onAddImage && ((event) => fromDock(event, () => add.onAddImage?.()))}
             onTemplates={props.templates && ((event) => openTemplates(event.currentTarget))}
             templatesOpen={templatesOpen}
             templatesId={templatesId}

@@ -222,8 +222,7 @@ has their old places; with nothing else to say, its press opens Devices. A heigh
 whole in `ShellState.roomLayouts` (`shared/contracts/roomLayouts.ts`), at most twelve. A file without
 that key is one room; it gets the key with its second one or with a name. `useRooms` holds the operations
 over `model/roomLayouts.ts`, and `RoomPicker` shows them: the open room's name beside View | Edit, in both
-faces, from the second room on. With one room nothing of this is on screen but "Copy this room" in the
-room's panel.
+faces and with one room too, since its list is where that one is copied and a new one is laid out from a template.
 
 - **A template never takes the place of a room worked on.** It opens as a new room beside it, and the line
   over the dock says which one is kept, with the way back. `isRoomWorkedOn` decides: a typed name says so
@@ -584,8 +583,8 @@ ratio). What each drag meets:
   met on both axes at once, by distance, and outranks the per-axis targets — it is the pair being set
   up; its guide is tagged "symmetric".
 
-⌥ held moves free for that drag (Figma and Blender suspend snapping with a held key the same way); "Snap to objects" in the room
-panel turns it off for good (`roomMapSnapToObjects`, absent ⇒ on). The grid's snap is separate: it
+⌥ held moves free for that drag (Figma and Blender suspend snapping with a held key the same way); the magnet beside undo and redo
+turns it off for good (`roomMapSnapToObjects`, absent ⇒ on). The grid's snap is separate: it
 follows "Show grid", and the nearer of a piece's two sides takes a line (`sideToGrid`). In the 3D room the TV meets only side-to-side targets, because its scene box is the glass,
 not the footprint the map stores, and the carry hint names ⌥ while snapping is on.
 
@@ -819,6 +818,20 @@ every edge. Now each kind says its card once as data (`ui/dock/card.ts`, built b
 `ui/objects/`) and one bar lays them all out (`CardBar`), so a new kind cannot bring a layout of its
 own:
 
+- *The models are picked by their pictures* (`objects/ModelGrid.tsx`): a row of three, or four to a row where there are
+  more, under the one that goes by the piece's size and place. The pictures are drawn from the 3D models by
+  `node scripts/build/model-pictures.mjs` and committed as WebP (`objects/modelPictures/`), since drawing them in the
+  app would open a second WebGL context for a list, and starting one there takes longer than reading the list. Beside
+  them `made.json` keeps what each model was made of: its points, its box and its mean colour.
+  `mock/__tests__/modelPictures.test.ts` fails for a model without a picture, one that went, and one whose points,
+  size or colour changed since; run the script again and look at the pictures. A change that leaves all three as they
+  were is not noticed. They are files of their own, not inlined, so the card's chunk does not grow with them.
+- *The quarter turn sits in the box of the angle* (`angleField`'s `action`): a button apart from the number it steps
+  read as another thing. A desk's angle is under "More", so its button stays in the row, and a group and a TV that
+  hangs have no angle to sit in.
+- *The room's panel holds the room*: height, shape, floor and walls, and the grid where one is drawn. What is done in it
+  stands where it is used: the magnet over the room, the eye that draws every zone's bounds over the Hue lights in
+  "Objects", a floor plan among the furniture in "Add", and a copy or a template under the room's name.
 - *Three looks for three things.* A box is a value to change, a filled button does something, plain
   text only tells. Amber is at most one button, and only where it is what to do next: a house light's
   "Use a Hue light", a strip off its wall.

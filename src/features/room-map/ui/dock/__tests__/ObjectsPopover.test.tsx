@@ -36,7 +36,7 @@ const config: RoomMapConfig = {
   ],
 };
 
-function Harness(props: { selectedId?: string | null; activeHueZoneId?: string | null; empty?: boolean; group?: ReadonlySet<string> }) {
+function Harness(props: { selectedId?: string | null; activeHueZoneId?: string | null; empty?: boolean; bounds?: boolean; group?: ReadonlySet<string> }) {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   return (
     <>
@@ -53,6 +53,7 @@ function Harness(props: { selectedId?: string | null; activeHueZoneId?: string |
         selectedId={props.selectedId ?? null}
         activeHueZoneId={props.activeHueZoneId ?? null}
         group={props.group}
+        zoneBounds={{ shown: props.bounds ?? true, onChange: setBounds }}
         onAdd={add}
         onSelect={select}
         onSelectZone={selectZone}
@@ -64,6 +65,7 @@ function Harness(props: { selectedId?: string | null; activeHueZoneId?: string |
 const select = vi.fn<(objectId: string) => void>();
 const add = vi.fn<(objectId: string) => void>();
 const selectZone = vi.fn<(zoneId: string) => void>();
+const setBounds = vi.fn<(shown: boolean) => void>();
 
 const list = () => within(screen.getByRole("dialog", { name: "roomMap:dock.objects" }));
 
@@ -76,6 +78,7 @@ describe("ObjectsPopover", () => {
     expect(names).toEqual([
       "roomMap:objectPanel.tvLabel",
       "Couch",
+      "roomMap:settings.showHueZones",
       'Couch, roomMap:view.lightCount {"count":1}',
       "Shelf",
       "Floor lamp",
@@ -113,8 +116,20 @@ describe("ObjectsPopover", () => {
     expect(marked.map((row) => row.textContent)).toEqual(["roomMap:objectPanel.tvLabel", "Couch"]);
   });
 
-  it("says when the room is empty", () => {
+  it("draws every zone's bounds or the selected one's by the eye over the Hue lights, and stays open", () => {
+    const { rerender } = render(<Harness />);
+    const eye = () => list().getByRole("button", { name: "roomMap:settings.showHueZones" });
+    expect(eye()).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(eye());
+    expect(setBounds).toHaveBeenLastCalledWith(false);
+    expect(select).not.toHaveBeenCalled();
+    rerender(<Harness bounds={false} />);
+    expect(eye()).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("says when the room is empty, with nothing to draw the bounds of", () => {
     render(<Harness empty />);
+    expect(list().queryByTestId("objects-zone-bounds")).toBeNull();
     expect(list().getByText("roomMap:objectPanel.empty")).toBeInTheDocument();
   });
 });

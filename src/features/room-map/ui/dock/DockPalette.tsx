@@ -36,6 +36,7 @@ export interface DockPaletteProps {
   onSelectTv: Press;
   onAddStrip: Press;
   onAddZone: Press;
+  onAddImage?: Press;
   /** Opens the room templates, where the editor offers them. */
   onTemplates?: Press;
   templatesOpen?: boolean;
@@ -45,7 +46,7 @@ export interface DockPaletteProps {
   room: RoomSize;
 }
 
-export function DockPalette({ config, screen, onAddWallItem, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onTemplates, templatesOpen = false, templatesId, hue, drop, room }: DockPaletteProps) {
+export function DockPalette({ config, screen, onAddWallItem, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onAddImage, onTemplates, templatesOpen = false, templatesId, hue, drop, room }: DockPaletteProps) {
   const { t } = useTranslation();
   const addRef = useRef<HTMLButtonElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -135,6 +136,15 @@ export function DockPalette({ config, screen, onAddWallItem, onAddPieces, onAddM
             onSelectTv={closing(onSelectTv)}
             onAddStrip={closing(onAddStrip)}
             onAddZone={closing(onAddZone)}
+            onAddImage={
+              onAddImage &&
+              ((event) => {
+                setOpen(false);
+                // A cancelled picker selects nothing to land on.
+                addRef.current?.focus();
+                onAddImage(event);
+              })
+            }
           />
         </Suspense>
       )}

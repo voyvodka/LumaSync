@@ -35,7 +35,6 @@ beforeAll(() => Promise.all([import("../RoomPanel"), import("../ObjectsPopover")
 
 const spies = {
   onFocusEditor: vi.fn<() => void>(),
-  onCopy: vi.fn<() => void>(),
   onAddFurniture: vi.fn<(type: string) => void>(),
   onAddImage: vi.fn<() => void>(),
   onPreview: vi.fn<(template: RoomMapConfig | null) => void>(),
@@ -97,6 +96,7 @@ function Harness({
       onAddZone: vi.fn<(keyboard: boolean) => void>(),
     },
     hue: null,
+    zoneBounds: { shown: true, onChange: vi.fn<(shown: boolean) => void>() },
     room: {
       dimensions: DEFAULT_ROOM_MAP.dimensions,
       onDimensionsChange: vi.fn<RoomDockProps["room"]["onDimensionsChange"]>(),
@@ -110,11 +110,7 @@ function Harness({
       onShowGridChange: vi.fn<(show: boolean) => void>(),
       gridStrokeWidth: 1,
       onGridStrokeWidthChange: vi.fn<(width: number) => void>(),
-      showHueZones: true,
-      onShowHueZonesChange: vi.fn<(show: boolean) => void>(),
       surfaces: { value: undefined, onChange: vi.fn<RoomDockProps["room"]["surfaces"]["onChange"]>() },
-      onCopy: spies.onCopy,
-      copyFull: false,
     },
     onSelect: setSelectedId,
     onSelectZone: vi.fn<(zoneId: string) => void>(),
@@ -210,24 +206,14 @@ describe("RoomDock", () => {
     expect(screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" })).toBeInTheDocument();
   });
 
-  it("copies the room from its panel, which closes, and hands the keys to the room that opens", async () => {
+  it("lays a floor plan down from Add, whose button keeps the keys for a picker that is given up", async () => {
     render(<Harness />);
-    const room = screen.getByRole("button", { name: "roomMap:dock.room" });
-    fireEvent.click(room);
-    fireEvent.click(await screen.findByTestId("room-panel-copy"));
-    expect(spies.onCopy).toHaveBeenCalledTimes(1);
-    expect(room).toHaveAttribute("aria-expanded", "false");
-    expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
-  });
-
-  it("adds an image from the room panel, which closes for it", async () => {
-    render(<Harness />);
-    const room = screen.getByRole("button", { name: "roomMap:dock.room" });
-    fireEvent.click(room);
-    fireEvent.click(await screen.findByTestId("room-add-image"));
+    const add = screen.getByTestId("palette-add");
+    fireEvent.click(add);
+    fireEvent.click(await screen.findByTestId("palette-plan"));
     expect(spies.onAddImage).toHaveBeenCalledTimes(1);
-    expect(room).toHaveAttribute("aria-expanded", "false");
-    expect(room).toHaveFocus();
+    expect(add).toHaveAttribute("aria-expanded", "false");
+    expect(add).toHaveFocus();
   });
 
   // The focused button goes with the card it was in; the keys must not be left with nowhere.
@@ -474,10 +460,9 @@ describe("RoomDock", () => {
       expect(spies.onPreview).toHaveBeenLastCalledWith(null);
     });
 
-    it("opens from the room's settings too, and applying hands the keys to the editor", async () => {
-      render(<Harness initial="sofa" />);
-      fireEvent.click(screen.getByRole("button", { name: "roomMap:dock.room" }));
-      fireEvent.click(await screen.findByRole("button", { name: "roomMap:settings.templates" }));
+    it("hands the keys to the editor as one is applied", async () => {
+      render(<Harness />);
+      fireEvent.click(screen.getByTestId("palette-templates"));
       await drawer();
       fireEvent.click(screen.getByTestId("template-fullroom"));
       expect(spies.onApply).toHaveBeenCalledWith(expect.objectContaining({ dimensions: expect.objectContaining({ widthMeters: 5.5 }) }));

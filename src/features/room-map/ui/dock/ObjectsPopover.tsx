@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 
 import type { HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
-import { IconLockClosed } from "@/shared/ui/icons";
+import { IconButton } from "@/shared/ui/IconButton/IconButton";
+import { IconEye, IconEyeOff, IconLockClosed } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 
 import { buildObjectList, type ObjectRowEntry } from "../../model/objectList";
@@ -25,6 +26,7 @@ export interface ObjectsPopoverProps {
   /** Everything selected, when more than one object is. */
   group?: ReadonlySet<string>;
   activeHueZoneId: string | null;
+  zoneBounds: { shown: boolean; onChange: (shown: boolean) => void };
   /** ⇧ with the press, or with Enter: one more of a group, or one less. */
   onAdd: (objectId: string) => void;
   onSelect: (objectId: string, event: MouseEvent<HTMLButtonElement>) => void;
@@ -36,7 +38,7 @@ export interface ObjectsPopoverProps {
  * hidden under the dock, and the keyboard's way to select one at all. ↑/↓, Home and End move
  * between rows; a press selects and closes, and with ⇧ adds to the selection and stays.
  */
-export function ObjectsPopover({ open, onClose, anchorRef, id, config, zones, selectedId, group, activeHueZoneId, onAdd, onSelect, onSelectZone }: ObjectsPopoverProps) {
+export function ObjectsPopover({ open, onClose, anchorRef, id, config, zones, selectedId, group, activeHueZoneId, zoneBounds, onAdd, onSelect, onSelectZone }: ObjectsPopoverProps) {
   const { t } = useTranslation();
   const listRef = useRef<HTMLDivElement | null>(null);
   const rows = buildObjectList(config, t);
@@ -92,7 +94,19 @@ export function ObjectsPopover({ open, onClose, anchorRef, id, config, zones, se
             {room.map((entry) => row(entry, TYPE_DOT_COLOR[entry.type]))}
             {(lights.length > 0 || zones.length > 0) && (
               <>
-                <h3 className={styles.heading}>{t("roomMap:objects.hueLights")}</h3>
+                <div className={styles.headed}>
+                  <h3 className={styles.heading}>{t("roomMap:objects.hueLights")}</h3>
+                  {zones.length > 0 && (
+                    <IconButton
+                      className={styles.eye}
+                      label={t("roomMap:settings.showHueZones")}
+                      aria-pressed={zoneBounds.shown}
+                      icon={zoneBounds.shown ? <IconEye /> : <IconEyeOff />}
+                      onClick={() => zoneBounds.onChange(!zoneBounds.shown)}
+                      data-testid="objects-zone-bounds"
+                    />
+                  )}
+                </div>
                 {zones.map((zone, i) => {
                   const colour = getZoneColor(zone, i);
                   const members = lights.filter((entry) => entry.zoneId === zone.id);
