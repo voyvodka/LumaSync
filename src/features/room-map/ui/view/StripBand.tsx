@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import { PAINT_LENGTH } from "@/shared/contracts/painting";
@@ -7,13 +7,13 @@ import { type Rgb, rgbToHex } from "@/shared/lib/color";
 import { cx } from "@/shared/lib/cx";
 
 import type { Reach } from "../../model/lightParts";
-import { bandPath, type BandRun, placeUnder, type SeenRun, type Spot, spotAt, stripBand } from "../../model/stripBand";
+import { bandPath, type BandRun, isRound, placeUnder, type SeenRun, type Spot, spotAt, stripBand } from "../../model/stripBand";
 import type { RoomSight } from "./roomSight";
 import styles from "./StripBand.module.css";
 import { CATCH_PX, type LightAlong, useStretchHand } from "./useStretchHand";
 
-/** A strip whose ends are this close goes all the way round. */
-const RING_PX = 40;
+/** Within this of an end the pointer has it. */
+const END_PX = 15;
 
 const isAt = (a: Spot, b: Spot) => Math.abs(a.x - b.x) < 0.05 && Math.abs(a.y - b.y) < 0.05;
 
@@ -53,14 +53,14 @@ export function StripBand({ config, strips, strip, along, all, sight }: { config
     return sight.listen(look);
   }, [runs, sight]);
 
-  const [first, last] = [seen[0]?.a, seen[seen.length - 1]?.b];
   const { isHeld, take, handlers } = useStretchHand({
     along,
     placeAt: (clientX, clientY) => {
       const { left, top } = rootRef.current!.getBoundingClientRect();
       return placeUnder(seen, { x: clientX - left, y: clientY - top }, CATCH_PX);
     },
-    isRing: first !== undefined && last !== undefined && seen.length > 2 && Math.hypot(first.x - last.x, first.y - last.y) < RING_PX,
+    // A stand leaves its ends apart, and it goes round all the same.
+    isRing: isRound(config, strip),
     ref: lineRef,
   });
 
@@ -83,6 +83,11 @@ export function StripBand({ config, strips, strip, along, all, sight }: { config
   const joints = seen.flatMap(({ a, b, from, to }, i) => [{ at: a, place: from }, ...(i === seen.length - 1 ? [{ at: b, place: to - 1 }] : [])]);
   const ends = chosen ? [{ end: "from", at: spotAt(seen, chosen.from, true), stays: chosen.to }, { end: "to", at: spotAt(seen, chosen.to), stays: chosen.from }] : [];
 
+  const isUnder = (event: PointerEvent, at: Spot | null | undefined) => {
+    const { left, top } = rootRef.current!.getBoundingClientRect();
+    return !!at && Math.hypot(event.clientX - left - at.x, event.clientY - top - at.y) <= END_PX;
+  };
+
   return (
     <svg ref={rootRef} className={cx(styles.band, isHeld && styles.held)} aria-hidden="true" data-testid="strip-band">
       <path className={styles.ground} d={whole} />
@@ -97,8 +102,8 @@ export function StripBand({ config, strips, strip, along, all, sight }: { config
       {ends.map(
         ({ end, at, stays }) =>
           at && (
-            <g key={end} className={styles.end} transform={`translate(${at.x.toFixed(1)} ${at.y.toFixed(1)})`} onPointerDown={(event) => take(event, stays)} data-end={end}>
-              <circle r={15} className={styles.reach} />
+            <g key={end} className={styles.end} transform={`translate(${at.x.toFixed(1)} ${at.y.toFixed(1)})`} onPointerDown={(event) => take(event, stays, ends.every((one) => isUnder(event, one.at)))} data-end={end}>
+              <circle r={END_PX} className={styles.reach} />
               <circle r={8} className={styles.knob} />
             </g>
           ),

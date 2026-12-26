@@ -1,16 +1,18 @@
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PAINT_LENGTH } from "@/shared/contracts/painting";
 import { cx } from "@/shared/lib/cx";
 
-import { isSameReach, type LightSide, partsIn, stepped } from "../../model/lightParts";
+import { isSameReach, type LightSide, partsIn, reachBetween, stepped } from "../../model/lightParts";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import styles from "./LightBar.module.css";
 import { reachName, SIDE_KEY } from "./reachName";
 import { CATCH_PX, type LightAlong, useStretchHand } from "./useStretchHand";
 
 const FAR = 10;
+/** Within this of an end the pointer has it. */
+const END_PX = 14;
 
 const percent = (at: number) => `${(at / PAINT_LENGTH) * 100}%`;
 
@@ -49,6 +51,20 @@ export function LightBar({ along, all, background }: { along: LightAlong; all: s
   const nameOf = ({ name }: LightSide) => (typeof name === "number" ? String(name) : t(SIDE_KEY[name]));
   const { tileProps } = usePaletteKeys([sides.map((_, at) => String(at))]);
 
+  const isUnder = (event: PointerEvent, end: number) => {
+    const { left, width } = barRef.current!.getBoundingClientRect();
+    return Math.abs(event.clientX - left - (end / PAINT_LENGTH) * width) <= END_PX;
+  };
+  const onSide = (side: LightSide) => {
+    if (sides.length > 1 || chosen) {
+      toggle(side);
+      return;
+    }
+    // The only side is the whole light: its first LED is taken instead, for the arrows to go on from.
+    onChoose(reachBetween(0, 0, parts));
+    toKeys.current = true;
+  };
+
   const said = chosen && partsIn(chosen, parts);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!chosen) return;
@@ -77,7 +93,7 @@ export function LightBar({ along, all, background }: { along: LightAlong; all: s
             {...tileProps(String(at))}
             aria-pressed={isSameReach(chosen, side)}
             style={{ left: percent(side.from), width: percent(side.to - side.from) }}
-            onClick={() => toggle(side)}
+            onClick={() => onSide(side)}
           >
             {isZoned ? <span className="sr-only">{t("roomMap:view.list.zone", { number: side.name })}</span> : null}
             <span aria-hidden={isZoned || undefined}>{nameOf(side)}</span>
@@ -111,8 +127,8 @@ export function LightBar({ along, all, background }: { along: LightAlong; all: s
               onKeyDown={onKeyDown}
               data-testid="light-bar-stretch"
             >
-              <b onPointerDown={(event) => take(event, chosen.to)} data-end="from" />
-              <b onPointerDown={(event) => take(event, chosen.from)} data-end="to" />
+              <b onPointerDown={(event) => take(event, chosen.to, isUnder(event, chosen.to))} data-end="from" />
+              <b onPointerDown={(event) => take(event, chosen.from, isUnder(event, chosen.from))} data-end="to" />
             </span>
           </>
         )}

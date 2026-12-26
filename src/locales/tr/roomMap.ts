@@ -102,6 +102,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
         bottom: "alt",
         left: "sol",
       },
+      full: "Daha fazla renk sığmıyor.",
       withoutColour: "{{name}}: ötekilerle birlikte",
       hueTogether: "Tüm Hue ışıkları birlikte",
       back: "Listeye dön",

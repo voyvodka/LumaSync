@@ -46,9 +46,10 @@ export function zoneParts(count: number): LightParts | null {
 /** The nearest edge between two parts to a place on the light. */
 export const edgeAt = (place: number, { count }: LightParts): number => edgeOf(Math.round((clamp(place, 0, PAINT_LENGTH) * count) / PAINT_LENGTH), count);
 
-/** The same, but caught by a corner, or by the edge of a colour, within `catches`. */
+/** The same, but caught by a corner, or by the edge of a colour, within `catches`. A colour from another LED count ends
+ *  within an LED: the edge beside it is taken, so a stretch always has one. */
 export function caughtAt(place: number, parts: LightParts, colours: readonly Reach[], catches: number): number {
-  const edges = [...parts.sides, ...colours].flatMap(({ from, to }) => [from, to]);
+  const edges = [...parts.sides, ...colours].flatMap(({ from, to }) => [edgeAt(from, parts), edgeAt(to, parts)]);
   const [near] = edges.map((edge) => ({ edge, off: Math.abs(edge - place) })).sort((a, b) => a.off - b.off);
   return near && near.off <= catches ? near.edge : edgeAt(place, parts);
 }

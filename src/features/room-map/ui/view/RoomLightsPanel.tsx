@@ -343,6 +343,11 @@ function Picked({ only, count, total, controls, paints, back }: { only: ListedLi
           {blink.failure}
         </p>
       )}
+      {paints.isFull && (
+        <p className={styles.why} role="status" data-testid="list-full">
+          {t("roomMap:view.list.full")}
+        </p>
+      )}
       <LightPaintControls paints={paints} />
       {paints.without.length > 0 && (
         <p className={styles.without} data-testid="list-without">

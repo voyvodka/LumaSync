@@ -22,15 +22,20 @@ export interface BandRun extends Reach {
   b: ScenePoint;
 }
 
-/** `runs` with how much of the strip each has, by its LEDs. */
+const between = (a: number, b: number, k: number) => a + (b - a) * k;
+
+/** `runs` with how much of the strip each has, by its LEDs. The last is cut where the lit ones end: what is left over
+ *  lies on there, dark. */
 function shared(runs: readonly { a: ScenePoint; b: ScenePoint; leds: number }[], all: number): BandRun[] {
   let walked = 0;
   const reached = () => Math.min(Math.round((walked * PAINT_LENGTH) / all), PAINT_LENGTH);
   return runs.flatMap(({ a, b, leds }) => {
     const from = reached();
+    const lit = Math.min(1, Math.max(0, all - walked) / Math.max(leds, 1));
     walked += leds;
     const to = reached();
-    return to > from ? [{ a, b, from, to }] : [];
+    const end = lit < 1 ? { x: between(a.x, b.x, lit), y: between(a.y, b.y, lit), z: between(a.z, b.z, lit) } : b;
+    return to > from ? [{ a, b: end, from, to }] : [];
   });
 }
 
@@ -51,6 +56,9 @@ function roundScreen(config: RoomMapConfig, tape: PlacedTape): BandRun[] {
   );
 }
 
+/** It goes round the screen it is behind, so its first LED lies near its last. */
+export const isRound = (config: RoomMapConfig, strip: UsbStripPlacement): boolean => backlightOf(config)?.strip === strip;
+
 /**
  * The strip from its first LED to the last that is lit, in the scene's own metres: round the screen it is behind, else
  * along its run. Empty for one nobody laid out, which has no stretches, and for one wound round a pole, half of which
@@ -59,7 +67,7 @@ function roundScreen(config: RoomMapConfig, tape: PlacedTape): BandRun[] {
 export function stripBand(config: RoomMapConfig, strips: readonly SavedStrip[], strip: UsbStripPlacement): BandRun[] {
   const tape = placementTape(strip, config.usbStrips, strips);
   if (!tape || stripCoil(config, strip)) return [];
-  if (backlightOf(config)?.strip === strip) return roundScreen(config, tape);
+  if (isRound(config, strip)) return roundScreen(config, tape);
   const point = (p: { x: number; y: number; z: number }) => roomToScene(p.x, p.y, p.z, config.dimensions);
   const { taped } = layTape(legsThrough(drawnStripPath(config, strip)), tape.leds, isShapedStrip(strip) ? resolveStripDensity(strip) : undefined);
   return shared(taped.map(({ leg, leds }) => ({ a: point(leg.a), b: point(leg.b), leds })), tape.leds - tape.spare);
@@ -76,7 +84,6 @@ export interface SeenRun extends Reach {
   b: Spot;
 }
 
-const between = (a: number, b: number, k: number) => a + (b - a) * k;
 const on = ({ a, b, from, to }: SeenRun, place: number): Spot => {
   const k = (place - from) / (to - from);
   return { x: between(a.x, b.x, k), y: between(a.y, b.y, k) };

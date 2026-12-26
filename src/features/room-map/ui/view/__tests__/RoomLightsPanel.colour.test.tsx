@@ -264,6 +264,42 @@ describe("the light end to end, in the dock's card", () => {
     expect(sent).toEqual([]);
   });
 
+  it("is the whole light again when one is picked anew", () => {
+    open({ kind: "solid", solid: SOLID });
+    row(/^Desk/);
+    fireEvent.click(side("roomMap:view.list.sides.right"));
+    row(/^Lamp/);
+    row(/^Desk/);
+    expect(stretch()).toBeNull();
+  });
+
+  it("says that no more colours fit, sends none, and takes it back at the next change that fits", () => {
+    const desk = Array.from({ length: 32 }, (_, i) => ({ from: i * 300, to: i * 300 + 200, r: i, g: 0, b: 0 }));
+    const { sent } = open({ kind: "solid", solid: { ...SOLID, painted: { desk } } });
+    row(/^Desk/);
+    drag(385, 395);
+    recent("#0000FF");
+    expect(screen.getByTestId("list-full")).toHaveTextContent("roomMap:view.list.full");
+    expect(sent).toEqual([]);
+    fireEvent.keyDown(screen.getByTestId("light-bar-stretch"), { key: "Escape" });
+    expect(screen.queryByTestId("list-full")).toBeNull();
+    recent("#0000FF");
+    expect(last(sent)?.solid?.painted).toEqual({ desk: own({ r: 0, g: 0, b: 255 }) });
+  });
+
+  it("splits a strip of a single side by the keys", () => {
+    lightsStore.ingest(lightsNow(stripRow("lit", { id: "desk", layout: { ...LAYOUT, counts: { top: 40, right: 0, bottom: 0, left: 0 }, totalLeds: 40 } })));
+    open({ kind: "solid", solid: SOLID });
+    row(/^Desk/);
+    fireEvent.click(side("roomMap:view.list.sides.top"));
+    const slider = screen.getByTestId("light-bar-stretch");
+    expect(document.activeElement).toBe(slider);
+    fireEvent.keyDown(slider, { key: "ArrowRight", shiftKey: true });
+    expect(stretch()).toBe('roomMap:view.list.ledsOf {"from":1,"to":2}');
+    fireEvent.click(side("roomMap:view.list.sides.top"));
+    expect(stretch()).toBeNull();
+  });
+
   it("goes by the zones of a lamp that has several, and starts whole on the next light", () => {
     const { sent } = open({ kind: "solid", solid: SOLID });
     row(/^Lamp/);

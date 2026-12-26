@@ -28,8 +28,15 @@ describe("a strip end to end", () => {
 it("is caught by a corner and the edge of a colour, and lies between two LEDs elsewhere", () => {
   expect(caughtAt(2620, STRIP, [], 200)).toBe(2500);
   expect(caughtAt(2620, STRIP, [], 50)).toBe(2500);
-  expect(caughtAt(3900, STRIP, [{ from: 0, to: 3777 }], 200)).toBe(3777);
+  expect(caughtAt(3900, STRIP, [{ from: 0, to: 3777 }], 200)).toBe(3750);
   expect(caughtAt(3900, STRIP, [], 200)).toBe(4000);
+});
+
+it("holds an LED between a corner and the edge of a colour from another LED count", () => {
+  const colours = [{ from: 0, to: 2560 }];
+  const reach = reachBetween(caughtAt(2500, STRIP, colours, 40), caughtAt(2570, STRIP, colours, 40), STRIP)!;
+  expect(partsIn(reach, STRIP)).toEqual({ first: 10, last: 10 });
+  expect(reach).toEqual({ from: 2500, to: 2750 });
 });
 
 it("is a part long at least, and the whole light when it reaches both ends", () => {

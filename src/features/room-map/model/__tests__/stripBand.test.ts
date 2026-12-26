@@ -60,6 +60,16 @@ describe("the band of a strip", () => {
     expect([runs[0]!.from, runs[1]!.to]).toEqual([0, 10_000]);
   });
 
+  it("ends where the lit LEDs do, before what is left over", () => {
+    const line = { ...BEHIND, startX: 0.01, startY: 1, endX: 0.01, endY: 3, mountHeightMeters: 1 };
+    const config = { ...ROOM, tvAnchor: undefined, usbStrips: [line] };
+    const [all] = band(config);
+    const [lit, ...rest] = band(config, [{ ...saved[0]!, tape: { leds: 50 } }]);
+    expect(rest).toEqual([]);
+    expect([lit!.from, lit!.to]).toEqual([0, 10_000]);
+    expect((lit!.b.z - lit!.a.z) / (all!.b.z - all!.a.z)).toBeCloseTo(40 / 50, 6);
+  });
+
   it("is none for one nobody laid out", () => {
     expect(band(ROOM, [])).toEqual([]);
   });

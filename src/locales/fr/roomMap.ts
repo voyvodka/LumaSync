@@ -102,6 +102,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
         bottom: "bas",
         left: "gauche",
       },
+      full: "Plus de place pour d’autres couleurs.",
       withoutColour: "{{name}} : avec les autres",
       hueTogether: "Toutes les lampes Hue ensemble",
       back: "Retour à la liste",

@@ -1,7 +1,7 @@
 // The colour of each light in the list under Solid: its own where it is painted, else that of all.
-import { isSamePainted, PAINT_LENGTH, type Painted, type PaintLook } from "@/shared/contracts/painting";
+import { isSamePainted, normalizePainted, PAINT_LENGTH, type Painted, type PaintLook } from "@/shared/contracts/painting";
 import { type Rgb, rgbToHex } from "@/shared/lib/color";
-import { paint } from "@/shared/lib/painting";
+import { paint, tryPaint } from "@/shared/lib/painting";
 
 import type { Reach } from "./lightParts";
 
@@ -17,29 +17,34 @@ export function ownLook(painted: Painted | null | undefined, key: string, { from
   return look;
 }
 
-/** These lights whole, or that stretch of them, in `colour`, each as bright as it was. */
-export function colourLights(painted: Painted | null | undefined, keys: readonly string[], colour: Pick<PaintLook, "r" | "g" | "b" | "kelvin">, reach: Reach = WHOLE): Painted {
-  return keys.reduce<Painted>((all, key) => {
-    const share = ownLook(all, key, reach)?.share;
-    return paint(all, key, share === undefined ? colour : { ...colour, share }, reach.from, reach.to);
-  }, painted ?? {});
+/** `step` for each of these lights; null as soon as one of them can take no more, so nothing is done to half of them. */
+const eachOf = (painted: Painted | null | undefined, keys: readonly string[], step: (now: Painted, key: string) => Painted | null) =>
+  keys.reduce<Painted | null>((now, key) => now && step(now, key), normalizePainted(painted) ?? {});
+
+/** These lights whole, or that stretch of them, in `colour`, each as bright as it was; null where a limit is in the way. */
+export function colourLights(painted: Painted | null | undefined, keys: readonly string[], colour: Pick<PaintLook, "r" | "g" | "b" | "kelvin">, reach: Reach = WHOLE): Painted | null {
+  return eachOf(painted, keys, (now, key) => {
+    const share = ownLook(now, key, reach)?.share;
+    return tryPaint(now, key, share === undefined ? colour : { ...colour, share }, reach.from, reach.to);
+  });
 }
 
-/** These lights, or that stretch of them, at `share` percent of everybody's brightness, in the colours they have. */
-export function dimLights(painted: Painted | null | undefined, keys: readonly string[], share: number, all: Pick<PaintLook, "r" | "g" | "b" | "kelvin">, { from, to }: Reach = WHOLE): Painted {
+/** These lights, or that stretch of them, at `share` percent of everybody's brightness, in the colours they have; null
+ *  where a limit is in the way. */
+export function dimLights(painted: Painted | null | undefined, keys: readonly string[], share: number, all: Pick<PaintLook, "r" | "g" | "b" | "kelvin">, { from, to }: Reach = WHOLE): Painted | null {
   const isOfAll = (look: PaintLook) => isSamePainted(paint({}, "one", look), paint({}, "one", all));
-  return keys.reduce<Painted>((now, key) => {
+  return eachOf(painted, keys, (now, key) => {
     const own = (now[key] ?? []).filter((one) => one.from < to && one.to > from);
     const reached = own.map(({ from: a, to: b, share: _was, ...look }) => ({ look, from: Math.max(a, from), to: Math.min(b, to) }));
     // Back at everybody's brightness, what has everybody's colour goes along with that again.
-    if (share >= 100) return reached.reduce<Painted>((laid, one) => paint(laid, key, isOfAll(one.look) ? null : one.look, one.from, one.to), now);
-    return reached.reduce<Painted>((laid, one) => paint(laid, key, { ...one.look, share }, one.from, one.to), paint(now, key, { ...all, share }, from, to));
-  }, painted ?? {});
+    if (share >= 100) return reached.reduce<Painted | null>((laid, one) => laid && tryPaint(laid, key, isOfAll(one.look) ? null : one.look, one.from, one.to), now);
+    return reached.reduce<Painted | null>((laid, one) => laid && tryPaint(laid, key, { ...one.look, share }, one.from, one.to), tryPaint(now, key, { ...all, share }, from, to));
+  });
 }
 
-/** These lights, or that stretch of them, in the colour of all again. */
-export function likeTheOthers(painted: Painted | null | undefined, keys: readonly string[], { from, to }: Reach = WHOLE): Painted {
-  return keys.reduce<Painted>((all, key) => paint(all, key, null, from, to), painted ?? {});
+/** These lights, or that stretch of them, in the colour of all again; null where a limit is in the way. */
+export function likeTheOthers(painted: Painted | null | undefined, keys: readonly string[], { from, to }: Reach = WHOLE): Painted | null {
+  return eachOf(painted, keys, (now, key) => tryPaint(now, key, null, from, to));
 }
 
 /** A CSS background for what a light has of its own, over the colour of all where it has none; null with none. */

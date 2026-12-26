@@ -99,6 +99,7 @@ export default {
         bottom: "bottom",
         left: "left",
       },
+      full: "No room for more colours.",
       withoutColour: "{{name}}: with the others",
       hueTogether: "All Hue lights together",
       back: "Back to the list",
