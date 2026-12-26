@@ -28,6 +28,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Tray: on/off, Ambilight, Solid, Effect | built in Rust (`tray_request`), never through a window; the kind alone, `origin: "tray"` |
 | Tray: a scene | built in Rust (`play_from_tray`), as a window sends one: `retune_lighting` `{ payload, scene }` over the kind that runs, else `apply_outputs` `{ mode, scene, origin: "tray" }` |
 | Tray: a brightness step | `retune_lighting` from Rust (`dim_from_tray`), the running payload at that brightness; over a test picture `apply_outputs` `{ mode, origin: "tray" }` with it |
+| A program outside the app | `set_lights_from_outside` `{ mode, scene, brightness, lights }` (`outputs/outside.rs`; below, "A program outside the app") |
 | Test patterns (LED Setup) | `apply_outputs` `{ targets, origin: "leaseHue" }` around each run |
 | Test pictures (the preview's bar) | built in Rust (`start_preview_scene`): `borrow_hue_for_picture` and `return_hue_from_pictures` around the scene |
 | Hue page: Stop, Stop retrying, Retry stop | `apply_outputs` `{ lights: { hue: false }, origin: "user" }`; while the lights are off, the Off once more |
@@ -288,6 +289,27 @@ carries it along unchanged.
   still, and no choice of a light. Asked of the
   session and of the lights, since a picture is on its way before it lights anything and off the screen before
   it has given the lights back.
+
+**A program outside the app asks, and gives way** (`outputs/outside.rs`, `set_lights_from_outside`). What it asks for goes
+the ways of a press: a mode by its kind, a scene as the tray plays it, a brightness as the tray dims, and what runs
+already is retuned. So it saves what that press would save, and nothing else. A test compares the two over every start.
+What differs is who comes first:
+
+- *Somebody else has the lights: `OUTPUTS_HELD`, and nothing is touched.* That is a lock, a sleep or a dark display,
+  the light of an app, and the user trying the lights out (a test, a picture, LED Setup, a scene being edited: what holds
+  the rule for apps back too). A press ends most of these; a program may not. An app's light can be dimmed, for its run
+  alone as by the slider, and a light can be switched beside it. Where the lights stay on behind a lock, only a mode that
+  follows the screen is refused.
+- *Whatever the user presses, switches or drags after it wins.* The newest ticket and the look are noted as the request
+  comes in and asked again before it does anything, for a mode under the lock its ticket is taken with: it can have waited
+  for a start, or for a scene's response to be saved.
+- *It takes no turn that is still to come.* It waits five seconds for what is under way, then it is `starting`. An Off
+  does not wait, as in the tray.
+- *It is no choice by hand.* An app that comes to the front afterwards still gets its light.
+- *A mode with a brightness comes up at that brightness.* Turned on first and dimmed after, a dark room would be lit at the
+  old one in between.
+- Its origin is `user`, since what it leads to is the user's light from then on, and no notice is raised: who asked is
+  told by the answer.
 
 **A reconnect that finds another app on the area stops under its own code.** The reconnect monitor
 re-reads readiness before each attempt and must not take over a foreign session; when the active

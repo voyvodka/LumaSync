@@ -770,6 +770,22 @@ export const lightingRuntimeHandlers = {
   },
 
   [LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME]: () => snapshot(),
+  // `outputs/outside.rs`, without its waits and its tickets.
+  [LIGHTING_RUNTIME_COMMANDS.SET_FROM_OUTSIDE]: ({ request }): ApplyOutputsResult => {
+    const held = appsWorld().before !== null && request.mode ? "app" : isTesting() ? "hand" : null;
+    if (held) return reply("OUTPUTS_HELD", emptyOutcome(), held);
+    const runs = getWorld().lighting.mode;
+    const { kind, ...look } = request.mode ?? runs;
+    const own = request.mode ? (request.scene?.level ?? null) : sceneLevel;
+    const at = request.brightness ?? own ?? sharedBrightness();
+    const lit = <T extends { brightness: number }>(payload: T | null | undefined) => (payload ? { ...payload, brightness: at } : undefined);
+    const mode = { kind, solid: lit(look.solid ?? runs.solid), ambilight: lit(look.ambilight ?? runs.ambilight), effect: lit(look.effect ?? runs.effect) };
+    const response = request.scene ? look.ambilight?.lightingSmoothingPreset : undefined;
+    if (response) patchShellStateAsRust({ lightingIntensityPreset: response });
+    return lightingRuntimeHandlers[LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS]({
+      request: { mode: request.mode || kind !== "off" ? mode : null, scene: own === null ? null : { level: at }, lights: request.lights, origin: LIGHTING_ORIGIN.USER },
+    });
+  },
 } satisfies TypedHandlers;
 
 /** Test seam: the session selection is module state. */

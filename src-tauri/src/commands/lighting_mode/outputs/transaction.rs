@@ -1866,8 +1866,8 @@ pub(crate) async fn apply_outputs_with<R: Runtime>(
     app: &AppHandle<R>,
     request: ApplyOutputsRequest,
 ) -> Result<ApplyOutputsResult, String> {
-    let adjusts = adjusts_what_runs(app, &request);
-    apply_outputs_saving(app, request, SaveTargets::Changes, adjusts, None).await
+    let by = AskedBy::hand(adjusts_what_runs(app, &request));
+    apply_outputs_saving(app, request, SaveTargets::Changes, by, None).await
 }
 
 /// `apply_outputs_with` for a request that is known to change the look that runs and to pick no light.
@@ -1875,7 +1875,14 @@ pub(super) async fn adjust_outputs_with<R: Runtime>(
     app: &AppHandle<R>,
     request: ApplyOutputsRequest,
 ) -> Result<ApplyOutputsResult, String> {
-    apply_outputs_saving(app, request, SaveTargets::Changes, true, None).await
+    apply_outputs_saving(
+        app,
+        request,
+        SaveTargets::Changes,
+        AskedBy::hand(true),
+        None,
+    )
+    .await
 }
 
 /// The rest of a choice that switches lights, for one whose write also changed the lights themselves: `choice`
@@ -1893,7 +1900,14 @@ pub(crate) async fn follow_switched<R: Runtime>(
         scene: None,
     };
     let saved = Some((NamedLights::of(choice), switched));
-    apply_outputs_saving(app, request, SaveTargets::Changes, false, saved).await
+    apply_outputs_saving(
+        app,
+        request,
+        SaveTargets::Changes,
+        AskedBy::hand(false),
+        saved,
+    )
+    .await
 }
 
 /// The user's outputs are `targets` from here on, whatever this session made of them: forgetting a
@@ -1909,16 +1923,39 @@ pub(crate) async fn choose_targets_outright<R: Runtime>(
         origin: LightingOrigin::User,
         scene: None,
     };
-    apply_outputs_saving(app, request, SaveTargets::Outright, false, None).await
+    apply_outputs_saving(
+        app,
+        request,
+        SaveTargets::Outright,
+        AskedBy::hand(false),
+        None,
+    )
+    .await
 }
 
-async fn apply_outputs_saving<R: Runtime>(
+/// Whose request it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AskedBy {
+    /// The user's, or the app's own. `adjusts`: it changes the look that runs and picks no light.
+    Hand { adjusts: bool },
+    /// A program outside the app, which asked when `since` was the newest ticket.
+    Outside { since: u64 },
+}
+
+impl AskedBy {
+    pub(super) fn hand(adjusts: bool) -> Self {
+        Self::Hand { adjusts }
+    }
+}
+
+pub(super) async fn apply_outputs_saving<R: Runtime>(
     app: &AppHandle<R>,
     request: ApplyOutputsRequest,
     save: SaveTargets,
-    adjusts: bool,
+    by: AskedBy,
     saved: Option<(NamedLights, Switched)>,
 ) -> Result<ApplyOutputsResult, String> {
+    let adjusts = by == AskedBy::hand(true);
     let changes = request
         .mode
         .as_ref()
@@ -1950,7 +1987,7 @@ async fn apply_outputs_saving<R: Runtime>(
             Err(NotSwitched::NotSaved(error)) => return Ok(not_saved(app, error)),
         },
     };
-    let request = Request {
+    let mut request = Request {
         mode: request.mode,
         targets,
         lights: named,
@@ -1962,8 +1999,10 @@ async fn apply_outputs_saving<R: Runtime>(
     }
     let state = app.state::<LightingRuntimeState>();
 
-    // A mode chosen while away is what runs on return.
-    let put_out = if request.mode.is_some() && request.origin.is_choice() {
+    // A mode chosen while away is what runs on return. One asked for from outside is refused then, and it is no
+    // choice that keeps the light of an app out.
+    let by_hand = matches!(by, AskedBy::Hand { .. });
+    let put_out = if by_hand && request.mode.is_some() && request.origin.is_choice() {
         if !adjusts {
             // Before the ticket: an answer of the rule for apps made until now is late from here on.
             crate::app_light::hand_choice(app);
@@ -1976,6 +2015,31 @@ async fn apply_outputs_saving<R: Runtime>(
     let persisted = shell_state::persisted(app);
     let running = state.snapshot.read().mode;
     let running_kind = running.kind;
+    let saved_now = || shell_state::persisted(app);
+    let outside = match by {
+        AskedBy::Outside { since } if request.mode.is_some() => {
+            let arrived = state.outputs.record_from_outside(
+                since,
+                &request,
+                running_kind,
+                persisted.as_ref(),
+                saved_now,
+            );
+            match arrived {
+                Err(status) if request.lights.is_none() => {
+                    return Ok(untouched(app, status));
+                }
+                Err(_) => {
+                    // The lights are switched by now, and what runs follows them.
+                    request.mode = None;
+                    request.scene = None;
+                    None
+                }
+                Ok(arrival) => Some(arrival),
+            }
+        }
+        _ => None,
+    };
     let Arrival {
         ticket,
         to_save,
@@ -1986,11 +2050,11 @@ async fn apply_outputs_saving<R: Runtime>(
         first_launch,
         taken,
         carries_on,
-    } = state
-        .outputs
-        .record_arrival(&request, running_kind, persisted.as_ref(), save, || {
-            shell_state::persisted(app)
-        });
+    } = outside.unwrap_or_else(|| {
+        state
+            .outputs
+            .record_arrival(&request, running_kind, persisted.as_ref(), save, saved_now)
+    });
     if adjusts && taken.is_some() {
         // An app's light started just now, and is over all the same.
         crate::app_light::hand_choice(app);
@@ -2200,10 +2264,18 @@ async fn apply_outputs_saving<R: Runtime>(
 
 /// Nothing was switched, since it could not be saved, and what runs still runs.
 fn not_saved<R: Runtime>(app: &AppHandle<R>, reason: String) -> ApplyOutputsResult {
-    let state = app.state::<LightingRuntimeState>();
     warn!("[outputs] the lights were not switched: {reason}");
+    untouched(app, refused_status(reason))
+}
+
+/// An answer that took no ticket.
+pub(super) fn untouched<R: Runtime>(
+    app: &AppHandle<R>,
+    status: CommandStatus,
+) -> ApplyOutputsResult {
+    let state = app.state::<LightingRuntimeState>();
     ApplyOutputsResult {
-        status: refused_status(reason),
+        status,
         request_id: state.outputs.lease_id(),
         snapshot: state.snapshot.read(),
         outcome: ApplyOutputsOutcome::default(),

@@ -16,6 +16,8 @@ import type { CommandStatusOf } from "./status";
 
 export const LIGHTING_RUNTIME_COMMANDS = {
   APPLY_OUTPUTS: "apply_outputs",
+  /** What a program outside the app asks for. It gives way to whoever has the lights. */
+  SET_FROM_OUTSIDE: "set_lights_from_outside",
   RETUNE_LIGHTING: "retune_lighting",
   GET_LIGHTING_RUNTIME: "get_lighting_runtime",
 } as const;
@@ -74,6 +76,10 @@ export const LIGHTING_OUTPUTS_STATUS = {
   /** `targets` named an output that does not exist or `lights` a light, or both came in one request;
    *  nothing was recorded, saved or touched. */
   OUTPUTS_INVALID_REQUEST: "OUTPUTS_INVALID_REQUEST",
+  /** Asked from outside while somebody else has the lights; nothing was recorded, saved or touched. `details` says who:
+   *  `away` (a lock, a sleep, a dark display), `app`, `hand` (the user tries them out: a test, a picture, LED Setup, an
+   *  edit of a scene), or `starting`, a change that is under way. */
+  OUTPUTS_HELD: "OUTPUTS_HELD",
 } as const;
 
 export type LightingOutputsStatusCode =
@@ -161,6 +167,23 @@ export interface ApplyOutputsRequest {
   origin: LightingOrigin;
   /** `mode` is a scene. Absent, a payload of the mode's own kind chooses the user's brightness. */
   scene?: ScenePlay | null;
+}
+
+/**
+ * What a program outside the app asks for, as one change. A mode comes up as its button brings it, a scene as the tray
+ * plays it, and what runs already is only retuned. One that names nothing asks whether somebody has the lights. The
+ * answer is an {@link ApplyOutputsResult}; a choice of the user's made after it wins, `OUTPUTS_SUPERSEDED`.
+ */
+export interface OutsideRequest {
+  /** The kind alone brings that mode's last look. The brightness in a payload is not read. */
+  mode?: LightingModeConfig | null;
+  /** `mode` is a scene. The response in its Ambilight payload, or the default one, is saved as the user's, as for one
+   *  that is pressed. */
+  scene?: ScenePlay | null;
+  /** `[0, 1]`: what `mode` comes up at, or what runs is dimmed to. While Off it is passed over. */
+  brightness?: number | null;
+  /** As in {@link ApplyOutputsRequest}. */
+  lights?: Record<LightId, boolean> | null;
 }
 
 /** What `lighting://runtime-changed` carries and `get_lighting_runtime` returns. */
