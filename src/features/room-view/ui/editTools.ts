@@ -8,6 +8,7 @@ import { redrawnStrip } from "../model/stripDrag";
 import { createAsidePictures } from "./asidePictures";
 import type { RoomScene } from "./roomScene";
 import type { EditKit } from "./scene/editKit";
+import { createFloorLaying } from "./scene/floorLaying";
 import { createFloorPlans } from "./scene/floorPlans";
 import { buildSnapGuides } from "./scene/snapGuides";
 import { createStripShaping, type ShapingDeps } from "./stripShaping";
@@ -18,6 +19,7 @@ export const editTools = (kit: EditKit) => ({
   pieceNudges,
   redrawnStrip,
   createAsidePictures,
+  createFloorLaying: () => createFloorLaying(kit),
   createFloorPlans: () => createFloorPlans(kit),
   buildSnapGuides: (dims: RoomDimensions) => buildSnapGuides(kit, dims),
   createStripShaping: (deps: ShapingDeps) => createStripShaping(kit, deps),

@@ -77,6 +77,7 @@ import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
 import { compileScene } from "./scene/compile";
 import { EDIT_KIT } from "./scene/editKit";
 import { finishMaterial } from "./scene/finishes";
+import type { FloorLaying } from "./scene/floorLaying";
 import type { FloorPlans } from "./scene/floorPlans";
 import { furnitureParts } from "./scene/furniture";
 import { firstSurfaceHit } from "./scene/surfaceHit";
@@ -529,6 +530,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       // Damping moves the camera a little on every update; keep drawing only while it does.
       const moving = orbit.update();
       cut(room, performance.now());
+      const laying = floorLaying?.step(now);
       pixelsPerMetre = host.clientHeight / ((camera.top - camera.bottom) / camera.zoom);
       room.setPixelsPerMetre(pixelsPerMetre);
       room.faceCamera(camera.quaternion, camera);
@@ -550,7 +552,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         host.setAttribute("data-ready", "");
         handlers.drawn();
       }
-      if (moving || room.settling()) request();
+      if (moving || room.settling() || laying) request();
       if (watch) timeFrame(now);
       if (isLive) timeLive(began);
       isLive = false;
@@ -1774,6 +1776,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     };
     closeHooks.push(endMorph);
     let floorPlans: FloorPlans | null = null;
+    let floorLaying: FloorLaying | null = null;
     closeHooks.push(() => floorPlans?.dispose());
     let plansNow: { plans: readonly FloorPlan[]; faded: boolean } = { plans: [], faded: false };
     /** They lie there from above alone, where the calm room is drawn. */
@@ -2000,7 +2003,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         morph = startMorph(plan, (objectId) => current.lift(objectId, false), leaving);
       }
       stopPaint();
-      const paint = before && !plan && ready && !prefersReducedMotion() ? room.repaintFrom(before) : null;
+      const eases = before && was && !plan && ready && !prefersReducedMotion();
+      if (eases && sameSize) (floorLaying ??= edit()?.createFloorLaying() ?? null)?.take(before.scene, room.scene, was, config, camera);
+      else floorLaying?.end();
+      const paint = eases ? room.repaintFrom(before) : null;
       if (paint) {
         stopPaint = play(PAINT_MS, (t) => {
           paint(easeOut(t));
