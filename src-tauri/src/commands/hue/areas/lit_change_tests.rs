@@ -19,7 +19,7 @@ use super::super::super::lighting_mode::{
     open_hue_for_a_test, play, settled, start, stop_lighting_blocking, strip_is_dark, unplug,
     wait_until, with_preview, with_the_rule, LightingModeConfig,
     LightingModeKind::{self, Ambilight, Effect, Off, Solid},
-    Rig, RigSetup, YOURS,
+    LightingRuntimeState, Rig, RigSetup, YOURS,
 };
 use super::super::super::local_outputs::LocalOutputRegistry;
 use super::super::super::preview::scene::stop_preview_scene;
@@ -849,6 +849,50 @@ fn a_light_switched_while_its_area_is_deleted_ends_as_one_switched_after_it() {
         }
     }
     hold(wrong);
+}
+
+/// The delete looked for a stream alone, and took the area from a Hue whose start was still waiting for its turn.
+#[test]
+fn an_area_stays_for_a_hue_that_was_switched_on_again_and_has_not_started_yet() {
+    for over in [
+        Over::Mode(Solid, BOTH),
+        Over::App("campfire", Solid, BOTH),
+        Over::App("campfire", Off, BOTH),
+    ] {
+        for pressed in [Press::Lights(BOTH), Press::HueRestarted] {
+            let case = format!("over {over:?}, {pressed:?}");
+            let house = set_up(over);
+            let rig = &house.rig;
+            let gate = rig.hue.hold_stops();
+            let stops = rig.hue.stops_entered();
+            let deleted = deleting(&house);
+            wait_until("Hue lets go", || rig.hue.stops_entered() > stops);
+            // Between the release and the press, so that the delete goes on before the press has the lights.
+            let app = rig.handle();
+            let (go_on, told) = std::sync::mpsc::channel::<()>();
+            let ahead = std::thread::spawn(move || {
+                let state = app.state::<LightingRuntimeState>();
+                let _turn = state.hold_transition_for_tests();
+                let _ = told.recv_timeout(FAR_OFF / 2);
+            });
+            waits_its_turn(rig, 0);
+            let on_its_way = press(rig, pressed);
+            gate.add_permits(64);
+
+            let deleted = block_on(deleted).unwrap();
+            assert!(!rig.hue.streaming(), "{case}: it started before");
+            go_on.send(()).unwrap();
+            ahead.join().unwrap();
+            for sent in on_its_way {
+                block_on(sent).unwrap();
+            }
+            assert_eq!(deleted.status.code, "HUE_AREA_STILL_LIT", "{case}");
+            assert!(rig.hue.streaming(), "{case}");
+            assert_eq!(rig.hue.live_area().as_deref(), Some("area-1"), "{case}");
+            let again = block_on(deleting(&house)).unwrap().status.code;
+            assert_eq!(again, "HUE_AREA_DELETED", "{case}: the way on");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
