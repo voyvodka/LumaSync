@@ -93,7 +93,8 @@ fn borrowed_lights_something<R: Runtime>(app: &AppHandle<R>) -> Result<bool, Str
     let state = app.state::<LightingRuntimeState>();
     let owner = state.lock_owner_recovered();
     let drives_strip = owner.strips.running().next().is_some();
-    Ok(drives_strip || running_targets(&owner.active_mode).contains(&OutputTarget::Hue))
+    let mode = &owner.active_mode;
+    Ok(drives_strip || mode.with_lights || running_targets(mode).contains(&OutputTarget::Hue))
 }
 
 fn borrowed_on_gone_output<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {

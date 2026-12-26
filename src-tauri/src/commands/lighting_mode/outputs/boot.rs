@@ -687,8 +687,10 @@ pub(super) async fn refuse_local_output<R: Runtime>(
     let Some(intent) = state.outputs.admit_refusal(hue_paired(app)) else {
         return Ok(None);
     };
-    let selected = &intent.targets;
-    info!("[outputs] the saved port was refused; this session goes on with {selected:?}");
+    info!(
+        "[outputs] the saved port was refused; this session goes on with {:?}",
+        intent.targets
+    );
     state.snapshot.publish(app, |snapshot| {
         snapshot.select(&intent);
         snapshot.usb_held_out_reason = Some(UsbHeldOutReason::PortRefused);
@@ -696,13 +698,14 @@ pub(super) async fn refuse_local_output<R: Runtime>(
     let Some(wait) = take_boot_sink_wait(&state) else {
         return Ok(None);
     };
-    if selected.is_empty() && !wait.returning {
+    let nothing_is_left = state.outputs.has_no_light(&intent);
+    if nothing_is_left && !wait.returning {
         // Nothing is left to bring the launch up on.
         let (status, outcome) = (start_failed_status(None), ApplyOutputsOutcome::default());
         answer_left_choice(app, wait.since, wait.kind, status, outcome);
     }
     // Hue has a wait of its own, which resumes the launch once the bridge is ready.
-    if selected.is_empty() || state.outputs.hue_waits_to_join() {
+    if nothing_is_left || state.outputs.hue_waits_to_join() {
         return Ok(None);
     }
     let Some(ticket) = admit_strip_resume(&state, &wait) else {

@@ -151,6 +151,14 @@ pub(super) fn connect_missing<R: Runtime>(
     Some(answer)
 }
 
+/// A light that is on is there now, for a mode to run on while a strip that was switched on is still opening.
+pub(crate) fn has_something_to_light<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let outputs = &app.state::<LightingRuntimeState>().outputs;
+    let on_hue = outputs.intent().targets.contains(&OutputTarget::Hue)
+        && hue_driver_for(app).output_live().current().is_some();
+    on_hue || usb_available(app) || outputs.driven.any_on()
+}
+
 /// For a turn whose mode has nothing else to run on. Not past a newer request, an Off say, which plans with
 /// what is there.
 pub(super) async fn wait_for_strips<R: Runtime>(
@@ -309,7 +317,7 @@ pub(crate) async fn follow_saved_strips<R: Runtime>(app: &AppHandle<R>, ran: boo
     state
         .snapshot
         .publish(app, |snapshot| snapshot.select(&intent));
-    if !intent.has_no_light() {
+    if !state.outputs.has_no_light(&intent) {
         return;
     }
     state
@@ -317,7 +325,8 @@ pub(crate) async fn follow_saved_strips<R: Runtime>(app: &AppHandle<R>, ran: boo
         .cancel_boot_sink_wait("the last light was forgotten");
     // A mode that is still to run has a turn of its own to answer.
     let nothing_to_run = intent.kind == LightingModeKind::Off;
-    let ended = nothing_to_run && (ran || intent.is_every_light_off(saved.as_ref()));
+    let ended =
+        nothing_to_run && (ran || state.outputs.is_every_light_off(&intent, saved.as_ref()));
     if ended && !state.outputs.ends_with_its_return() && !state.is_closing() {
         persist_lights_out(app);
     }

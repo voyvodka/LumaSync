@@ -212,8 +212,7 @@ impl LightingRuntimeSnapshot {
         let mut driven = Vec::new();
         if mode.kind != LightingModeKind::Off {
             let targets = mode.targets.as_deref().unwrap_or_default();
-            // Absent or empty targets mean USB: a mode saved before targets existed.
-            if targets.is_empty() || targets.iter().any(|t| t == "usb") {
+            if mode.drives_usb() {
                 driven.push(OutputTarget::Usb);
             }
             if hue_live && targets.iter().any(|t| t == "hue") {

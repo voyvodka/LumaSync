@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::snapshot::OutputTarget;
 use crate::commands::hue_intensity::{HueIntensityPreset, LightingSmoothingPreset};
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
@@ -586,6 +587,11 @@ pub struct LightingModeConfig {
     /// saved with the mode. Stamped by `stamp_stand_in`.
     #[serde(skip)]
     pub saved_hardware: SavedHardware,
+    /// Lights with a thread of their own take part, so naming no output is no fall-back to USB
+    /// (`drives_usb`). Every apply says it anew from what is on by then (`ApplyRequest::lights_on`), and
+    /// `payload_for` of a plan that names none.
+    #[serde(skip)]
+    pub with_lights: bool,
 }
 
 /// A saved strip's speed and white tone, as saved.
@@ -594,6 +600,18 @@ pub struct SavedHardware {
     /// Not the speed to send at: `LightingModeConfig::serial_baud` is.
     pub serial_baud: Option<u32>,
     pub white_tone: LedWhiteTone,
+}
+
+impl LightingModeConfig {
+    /// The mode is for the strips. Naming no output meant them before there were others, and still does for
+    /// a mode that has no light of its own.
+    pub(super) fn drives_usb(&self) -> bool {
+        let targets = self.targets.as_deref().unwrap_or_default();
+        targets
+            .iter()
+            .any(|target| target == OutputTarget::Usb.as_str())
+            || (targets.is_empty() && !self.with_lights)
+    }
 }
 
 fn without_screen(room: &Option<RoomSampling>) -> bool {
@@ -617,6 +635,7 @@ impl Default for LightingModeConfig {
             color_order: None,
             room_geometry: None,
             saved_hardware: SavedHardware::default(),
+            with_lights: false,
         }
     }
 }
@@ -692,6 +711,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
     let chip_type = config.chip_type;
     let color_order = config.color_order;
     let saved_hardware = config.saved_hardware;
+    let with_lights = config.with_lights;
     let level = config.level;
     match config.kind {
         LightingModeKind::Off => LightingModeConfig {
@@ -718,6 +738,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                     hue_intensity_preset: incoming.hue_intensity_preset,
                     output_delay_ms: incoming.output_delay_ms,
                 }),
+                with_lights,
                 effect: None,
                 level,
                 targets,
@@ -743,6 +764,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                     }
                     .resolved(),
                 ),
+                with_lights,
                 ambilight: None,
                 effect: None,
                 level,
@@ -764,6 +786,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 solid: None,
                 ambilight: None,
                 effect: Some(normalize_effect(effect)),
+                with_lights,
                 level,
                 targets,
                 // An effect captures nothing: no display to follow.

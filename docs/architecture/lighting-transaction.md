@@ -6,7 +6,7 @@ the order they move in. Implementation in `src-tauri/src/commands/lighting_mode/
 away edges, settings saves and the tray; `lease.rs` the Hue lease of tests and pictures; `boot.rs` the launch
 restore's waits and a strip's later join; `bridge_wait.rs` an Off behind a slow bridge call;
 `wled_off.rs` a WLED switch-off; `gone_output.rs` the end of a test or scene whose output went; `app_light.rs`
-the light of an app over the user's own; `area_change.rs` Hue's pause while its area's lights change), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
+the light of an app over the user's own; `area_change.rs` Hue's pause while its area's lights change), `driven.rs` (the lights no target names), `snapshot.rs` (what runs), `tuning.rs` (retunes), `hue_driver.rs` (Hue start and
 stop), `config_check.rs` (what a mode must pass before it starts) — and
 `commands/hue/hue_config.rs` (the Hue start request from saved state). Contract in
 `src/shared/contracts/lightingRuntime.ts`.
@@ -1023,6 +1023,32 @@ into a `BTreeSet<OutputTarget>` (ordered `usb, hue`, deduped by construction), a
 does not know answers `OUTPUTS_INVALID_REQUEST` with nothing recorded, saved or touched. It used to
 be dropped, and a selection that lost its only real output started a capture worker driving
 nothing. `apply_mode_change` refuses the same way for a mode that reaches it by another road.
+
+**A mode can run with no output named.** `usb` and `hue` stay the only two targets. A light with a thread of
+its own ([`light-host.md`](light-host.md)) is none of them: no turn ever waits for it and it can fail no mode,
+so it needs no place in the order this file is about. What the transaction asks of it is one question,
+`Driven::any_on()`: is one of them switched on. No brand is lit yet, so the answer is always no, and with that
+answer every place below does what it did before there was a question.
+
+- *A mode that names nothing meant USB*, since one saved before targets existed says so. It still does, unless
+  such a light takes part (`with_lights`, never on the wire and never saved). One helper reads it,
+  `LightingModeConfig::drives_usb`; the snapshot, the retunes, the black frame and the apply all ask that one.
+- *`with_lights` is said by the apply*, from `ApplyRequest::lights_on`. A test, a scene and a blink build the mode
+  they interrupted anew for its return, and a mark set only where a mode is first built would be lost at the end of
+  the first of them. `payload_for` says it as well, of a plan with no output in it: a light can go off between the
+  plan and the apply, and until its own turn the mode is then for nothing, rather than for a strip that is off.
+- *It is no part of what tells one worker from another* (`worker_identity`), so the first of these lights that is
+  switched on and the last that goes off restart nothing.
+- *Whether the session has a light* is asked of `OutputsState` (`has_no_light`, `is_every_light_off`), not of the
+  intent, which a launch writes from nothing.
+- *What is missing leaves the mode on them*, as it leaves it on the other output: a strip that is not there or will
+  not start, a bridge that refuses, an area that moved, the last unplug. The strip is then `missing` and joins when
+  it connects, and Hue is left out with its reason. A refused port brings no Hue in for the strip beside them. A
+  strip that is connected and not laid out still refuses the choice, as it does beside Hue.
+- *A test that names one* is no test on the screen alone, and a lock ends it. With no strip to size its picture it is
+  drawn for 60 LEDs round the screen. The scene that measures the delay does not count them: nothing measures it there.
+
+`driven_tests.rs` runs each of these with such a light and without one.
 
 **A light along the sides of the screen** is placed by the sides it lies along, each perhaps turned round
 (`Area::Sides`, `worker/hosted/sides.rs`). The run goes clockwise as seen from the front and begins behind the widest

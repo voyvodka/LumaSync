@@ -178,13 +178,15 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         // No worker reads them; the payload carries the level already.
         solid: _,
         level: _,
+        // Such a light comes and goes under the running worker: the first one that is switched on, and the
+        // last one off, restarts nothing.
+        with_lights: _,
     } = mode;
     // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
     // alone must not restart it. The speed is the one sent at, not the one saved.
-    let drives_usb = targets
-        .as_ref()
-        .is_none_or(|targets| targets.is_empty() || targets.iter().any(|target| target == "usb"));
-    let hardware = drives_usb.then(|| (mode.serial_baud(), saved_hardware.white_tone));
+    let hardware = mode
+        .drives_usb()
+        .then(|| (mode.serial_baud(), saved_hardware.white_tone));
     (
         kind,
         targets,
@@ -278,6 +280,9 @@ pub(super) struct ApplyRequest {
     pub(super) mode: LightingModeConfig,
     /// The connected outputs with their saved setups; `primary` is what the "usb" channel writes.
     pub(super) strips: StripSet,
+    /// A light with a thread of its own is switched on, whatever the mode's targets. Said here for every
+    /// mode, since a mode that is built for its return after a test knows nothing of it.
+    pub(super) lights_on: bool,
     /// The Hue runtime's live slot, whatever the mode's targets.
     pub(super) hue_output: Option<Arc<HueOutputLive>>,
     /// For a mode already running on Hue: a reconnecting stream does not refuse the strip its new
@@ -306,6 +311,7 @@ impl ApplyRequest {
         Self {
             mode: LightingModeConfig::default(),
             strips: StripSet::default(),
+            lights_on: false,
             hue_output: None,
             waive_hue_gate: false,
             restart_dead_worker: false,
@@ -375,6 +381,7 @@ fn apply_mode_change_inner(
     let ApplyRequest {
         mode,
         strips,
+        lights_on,
         hue_output,
         waive_hue_gate,
         restart_dead_worker,
@@ -386,7 +393,8 @@ fn apply_mode_change_inner(
         twin_sink,
         preview_gate,
     } = request;
-    let normalized_next = normalize_mode_config(mode);
+    let mut normalized_next = normalize_mode_config(mode);
+    normalized_next.with_lights |= lights_on && normalized_next.kind != LightingModeKind::Off;
     let correction = normalized_next.color_correction.clone().unwrap_or_default();
 
     // Universal calibration diagnostic — dump the led_calibration shape
@@ -439,10 +447,8 @@ fn apply_mode_change_inner(
         }
     }
 
-    // Derive target flags from the requested targets list.
-    // Empty/None targets = legacy behavior: USB is required (backward compat).
     let requested_targets = normalized_next.targets.clone().unwrap_or_default();
-    let needs_usb = requested_targets.is_empty() || requested_targets.iter().any(|t| t == "usb");
+    let needs_usb = normalized_next.drives_usb();
     let needs_hue = requested_targets.iter().any(|t| t == "hue");
     // The caller hands over the Hue runtime's live slot whatever the targets.
     // A worker given it while not targeting Hue would sample and send Hue every
@@ -1064,6 +1070,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         ApplyRequest {
             mode: payload,
             strips,
+            lights_on: runtime_state.outputs.driven.any_on(),
             hue_output: Some(hue_output),
             waive_hue_gate,
             restart_dead_worker,
@@ -1227,10 +1234,7 @@ pub(crate) fn blank_usb_after_off<R: Runtime>(
 
 /// Every strip the run that ended drove, each with its own record; taken, so a second Off paints nothing.
 fn ended_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) -> Vec<ActiveStrip> {
-    let targets = ended.targets.as_deref().unwrap_or_default();
-    let drove_usb = ended.kind != LightingModeKind::Off
-        && (targets.is_empty() || targets.iter().any(|target| target == "usb"));
-    if !drove_usb {
+    if ended.kind == LightingModeKind::Off || !ended.drives_usb() {
         return Vec::new();
     }
     app.try_state::<LightingRuntimeState>()
