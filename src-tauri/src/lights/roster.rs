@@ -3,6 +3,7 @@
 //! host's. docs/architecture/contracts-and-state.md, "A brand light has a thread".
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -19,8 +20,8 @@ use super::host::{
     found_again, is_plugged, strips_of, Cables, Finder, Found, Host, Hosted, Journal, Key,
     LightSpec, Place, Plug, Report, Secret, JOURNAL_FILE,
 };
-use super::list::{locked, note_changed, LightsState};
-use super::saved::{self, Saved};
+use super::list::{locked, note_changed, LightsState, SAVED_KEYS};
+use super::saved::{self, trimmed, Saved};
 use super::search::{finder, offers};
 use super::wire::{LightBrand, LightHardware};
 use crate::commands::device_connection::SerialPortDescriptor;
@@ -118,6 +119,13 @@ impl Kept {
     }
 }
 
+/// How a light that has a thread is.
+pub(super) struct Said {
+    pub report: Report,
+    /// It goes on a cable, and the system does not list it.
+    pub is_out: bool,
+}
+
 #[derive(Default)]
 struct Pace {
     scheduled: bool,
@@ -131,6 +139,7 @@ pub(crate) struct Roster {
     pace: Mutex<Pace>,
     /// One for good: whoever lists HID devices has a thread that can hang.
     finder: OnceLock<Finder>,
+    asks_hids: AtomicBool,
     /// Who this installation is to a light, until the file says it.
     me: [u8; 16],
 }
@@ -142,13 +151,18 @@ impl Roster {
             kept: Mutex::default(),
             pace: Mutex::default(),
             finder: OnceLock::new(),
+            asks_hids: AtomicBool::new(false),
             me: uuid::Uuid::new_v4().into_bytes(),
         }
     }
 
-    pub(super) fn report(&self, id: &str) -> Option<Report> {
-        let light = Arc::clone(&locked(&self.kept).get(id)?.light);
-        Some(light.report())
+    pub(super) fn said_of(&self, id: &str) -> Option<Said> {
+        let kept = locked(&self.kept);
+        let kept = kept.get(id)?;
+        Some(Said {
+            report: kept.light.report(),
+            is_out: kept.cable.is_out,
+        })
     }
 }
 
@@ -264,8 +278,15 @@ fn me_in(state: &Map<String, Value>) -> Option<[u8; 16]> {
 /// a light's thread asks the store too: nothing here waits for one. What runs is applied again where a light came
 /// or went, or is driven otherwise. Not where one was switched, which has a turn of its own, nor for its name, for
 /// what an Off does to it or for what it said itself.
-pub(crate) fn follow_rows<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) {
-    if follow(app, state) {
+///
+/// `keys`: what the write changed. A strip can have a row's id, and with a strip or a bridge more the list ends
+/// sooner.
+pub(crate) fn follow_rows<'k, R: Runtime>(
+    app: &AppHandle<R>,
+    mut keys: impl Iterator<Item = &'k str>,
+    state: &Map<String, Value>,
+) {
+    if keys.any(|key| SAVED_KEYS.contains(&key)) && follow(app, state) {
         note_settings_saved(app, [LIGHT_ROWS_CHANGED]);
     }
 }
@@ -277,6 +298,9 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
     ) else {
         return false;
     };
+    if !state.contains_key(LIGHTS_KEY) && locked(&roster.kept).is_empty() {
+        return false;
+    }
     let mut is_other = false;
     let told = &lighting.outputs.driven;
     let (saved, offered) = (saved::read(state), offers(app));
@@ -331,50 +355,92 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
     is_other
 }
 
-/// The system's ports as they are listed now, which the watcher asks for all the time. The HID devices are asked
-/// for here, and only where a light of the list is one: that can take a second.
+/// The system's ports as they are listed now, which the watcher asks for all the time. HID devices are listed
+/// beside it: one that hangs would hold up the news of a strip.
 pub(crate) fn ports_listed<R: Runtime>(app: &AppHandle<R>, ports: &[SerialPortDescriptor]) {
     let Some(roster) = app.try_state::<Roster>() else {
         return;
     };
-    let is_hid = |kept: &&Kept| matches!(kept.drive.place, Place::Hid(_));
-    let of_hid: BTreeSet<&str> = {
-        let kept = locked(&roster.kept);
-        let hids = kept.values().filter(is_hid);
-        hids.map(|kept| kept.drive.brand.name()).collect()
-    };
-    let hids = if of_hid.is_empty() {
-        Vec::new()
-    } else {
-        let brands: Vec<&str> = of_hid.into_iter().collect();
-        let finder = roster.finder.get_or_init(|| finder(app));
-        finder.plugged(&brands)
-    };
     let ports = ports.iter().map(|port| (port.name.as_str(), port.plug()));
     let ports: Vec<(&str, Option<Plug>)> = ports.collect();
-    for kept in locked(&roster.kept).values_mut() {
-        let brand = kept.drive.brand.name();
-        let is_there = match (&kept.drive.place, &kept.drive.plug) {
-            (Place::Port(port), Some(plug)) => {
+    let is_there = |drive: &Drive| {
+        let Place::Port(port) = &drive.place else {
+            return None;
+        };
+        Some(match &drive.plug {
+            Some(plug) => {
                 let plugs = ports.iter();
                 let plugs = plugs.filter_map(|(at, plug)| Some((*at, plug.as_ref()?)));
                 found_again(plugs, port, plug).is_some()
             }
-            (Place::Port(port), None) => ports.iter().any(|(at, _)| at == port),
-            (Place::Hid(path), plug) => {
-                let of_the_brand = hids.iter().filter(|on| on.brand == brand).cloned();
-                is_plugged(&of_the_brand.collect::<Vec<_>>(), path, plug.as_ref())
+            None => ports.iter().any(|(at, _)| at == port),
+        })
+    };
+    roster.plugs_are(app, is_there);
+    look_at_hids(app, &roster);
+}
+
+/// Asks for the HID devices, where a light of the list is one and nobody asks already.
+fn look_at_hids<R: Runtime>(app: &AppHandle<R>, roster: &Roster) {
+    let brands: BTreeSet<&'static str> = {
+        let kept = locked(&roster.kept);
+        let hids = kept
+            .values()
+            .filter(|kept| matches!(kept.drive.place, Place::Hid(_)));
+        hids.map(|kept| kept.drive.brand.name()).collect()
+    };
+    if brands.is_empty() || roster.asks_hids.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let of = app.clone();
+    later(app, async move {
+        let app = of.clone();
+        let looked = tauri::async_runtime::spawn_blocking(move || {
+            brands.iter().for_each(|brand| hids_are(&app, brand));
+        });
+        if let Err(error) = looked.await {
+            warn!("[lights] the look at the HID devices died: {error}");
+        }
+        let roster = of.state::<Roster>();
+        roster.asks_hids.store(false, Ordering::SeqCst);
+    });
+}
+
+fn hids_are<R: Runtime>(app: &AppHandle<R>, brand: &str) {
+    let roster = app.state::<Roster>();
+    // A list that did not come is no empty one: the device that hangs in it would seem to come back.
+    let Ok(plugged) = roster.finder.get_or_init(|| finder(app)).plugged(brand) else {
+        return;
+    };
+    roster.plugs_are(app, |drive| match &drive.place {
+        Place::Hid(path) if drive.brand.name() == brand => {
+            Some(is_plugged(&plugged, path, drive.plug.as_ref()))
+        }
+        _ => None,
+    });
+}
+
+impl Roster {
+    /// `is_there`: whether that light is plugged in; `None` where this listing does not say.
+    fn plugs_are<R: Runtime>(&self, app: &AppHandle<R>, is_there: impl Fn(&Drive) -> Option<bool>) {
+        let mut is_news = false;
+        for kept in locked(&self.kept).values_mut() {
+            let Some(is_there) = is_there(&kept.drive) else {
+                continue;
+            };
+            let state = kept.light.report().state;
+            let cable = &mut kept.cable;
+            cable.is_told &= state != State::Lit;
+            let was_out = std::mem::replace(&mut cable.is_out, !is_there);
+            is_news |= was_out == is_there;
+            let waits = state == State::Unplugged && !cable.is_told;
+            if is_there && (was_out || waits) {
+                cable.is_told = true;
+                kept.light.slot.found(Found::Again);
             }
-            (Place::Net(_) | Place::Here, _) => continue,
-        };
-        let state = kept.light.report().state;
-        let cable = &mut kept.cable;
-        cable.is_told &= state != State::Lit;
-        let came = std::mem::replace(&mut cable.is_out, !is_there) && is_there;
-        let waits = state == State::Unplugged && is_there && !cable.is_told;
-        if came || waits {
-            cable.is_told = true;
-            kept.light.slot.found(Found::Again);
+        }
+        if is_news {
+            note_changed(app);
         }
     }
 }
@@ -416,7 +482,9 @@ impl Learned {
     fn goes_into(self, row: &mut Map<String, Value>) {
         if let Some(identity) = self.identity {
             // The first that answered is the one. Another one there is a stranger, and the host says so.
-            row.entry("identity").or_insert_with(|| identity.into());
+            if row.get("identity").and_then(trimmed).is_none() {
+                row.insert("identity".into(), identity.into());
+            }
         }
         let Ok(Value::Object(known)) = serde_json::to_value(&self.known) else {
             return;
@@ -484,6 +552,9 @@ pub(super) fn learn<R: Runtime>(app: &AppHandle<R>) {
     ) else {
         return;
     };
+    if locked(&roster.kept).is_empty() {
+        return;
+    }
     let is_news = store.with_state(|state| {
         state.is_some_and(|state| {
             learned(app, &roster, state).get(LIGHTS_KEY) != state.get(LIGHTS_KEY)

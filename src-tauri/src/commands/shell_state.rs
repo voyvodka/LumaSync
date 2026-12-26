@@ -1224,20 +1224,12 @@ fn emit_changed<R: Runtime>(
             changed.revision
         );
     }
-    let is_of_the_lights =
-        |key: &str| changed.set.contains_key(key) || changed.remove.iter().any(|gone| gone == key);
-    // A strip can have a row's id, and the list has an end.
-    if is_of_the_lights(LIGHTS_KEY) || is_of_the_lights("ledStrips") {
-        crate::lights::follow_rows(app, transition.after);
-    }
-    crate::lights::note_saved(
-        app,
-        changed
-            .set
-            .keys()
-            .chain(&changed.remove)
-            .map(String::as_str),
-    );
+    let keys = || {
+        let keys = changed.set.keys().chain(&changed.remove);
+        keys.map(String::as_str)
+    };
+    crate::lights::follow_rows(app, keys(), transition.after);
+    crate::lights::note_saved(app, keys());
     crate::app_light::note_saved(app, changed, transition.after);
 }
 

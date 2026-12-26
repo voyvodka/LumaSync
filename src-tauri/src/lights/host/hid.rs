@@ -207,14 +207,12 @@ impl HidDevices {
     }
 
     /// What is plugged in of this brand. Nothing is opened. A device that another brand names by its ids is
-    /// that brand's, whatever it can do besides.
-    pub(super) fn plugged(&self, card: &'static Card) -> Vec<Plugged> {
+    /// that brand's, whatever it can do besides. `Err`: nobody can tell now, which is no empty list.
+    pub(super) fn plugged(&self, card: &'static Card) -> Outcome<Vec<Plugged>> {
         let Seek::Hid(ids) = card.seek else {
-            return Vec::new();
+            return Err(Trouble::Unsupported);
         };
-        let Ok(listed) = self.lists.reads(card, &Arc::default()) else {
-            return Vec::new();
-        };
+        let listed = self.lists.reads(card, &Arc::default())?;
         let is_anothers = |on: &&Listed| {
             let names = |id: &Hid| (id.vid, id.pid) == (Some(on.plug.vid), Some(on.plug.pid));
             BRANDS.iter().any(|other| {
@@ -227,13 +225,13 @@ impl HidDevices {
         };
         let ours = of_the_brand(ids, &listed).into_iter();
         let ours = ours.filter(|on| !is_anothers(on));
-        ours.map(|on| Plugged {
+        let ours = ours.map(|on| Plugged {
             brand: card.brand,
             place: Place::Hid(on.path.clone()),
             plug: on.plug.clone(),
             name: on.name.clone(),
-        })
-        .collect()
+        });
+        Ok(ours.collect())
     }
 
     /// `path` and `plug` as [`Ways::open`](super::way::Ways::open) has them.
