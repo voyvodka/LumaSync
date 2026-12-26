@@ -118,7 +118,7 @@ impl LightingTuning {
     pub(super) fn show_in(&self, mode: &mut LightingModeConfig) {
         match mode.kind {
             LightingModeKind::Solid if self.solid.is_some() => {
-                mode.solid = self.solid.clone().map(SolidColorPayload::resolved);
+                mode.solid = self.solid.clone().map(SolidColorPayload::shown);
             }
             LightingModeKind::Ambilight if self.ambilight.is_some() => {
                 mode.ambilight = self.ambilight.clone();
