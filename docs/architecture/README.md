@@ -37,7 +37,7 @@ in an area needs both.
 | Looking up a protocol spec or a reference project | [`references.md`](references.md) |
 | Calling a Tauri plugin or core API from the frontend, or adding a window | [`ui-and-shell.md`](ui-and-shell.md#capabilities) |
 | Working on the room-map editor, zone geometry, or channel placement | [`room-map.md`](room-map.md) |
-| Changing what a program outside the editor can read or change of the rooms | [`room-calls.md`](room-calls.md) |
+| Changing what a program outside the editor can read or change of the rooms, or ask of the lights | [`room-calls.md`](room-calls.md) |
 | Chasing a runtime bug with no obvious cause | [`../debugging.md`](../debugging.md), then the area file above |
 | About to change something that looks odd | The area file — it may be deliberate, and the reason is recorded |
 

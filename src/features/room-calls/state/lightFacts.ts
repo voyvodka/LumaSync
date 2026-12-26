@@ -65,7 +65,7 @@ async function lampsOfArea(ip: string, key: string, areaId: string): Promise<Are
   return { read: { areaId, channels }, lamps };
 }
 
-function bridgeOf(stored: ShellState): { ip: string; key: string } | null {
+export function bridgeOf(stored: ShellState): { ip: string; key: string } | null {
   const ip = stored.lastHueBridge?.ip;
   // An empty app key is the keychain's signal; the commands resolve it there.
   return ip && (stored.credentialStorageBackend === "keychain" || stored.hueAppKey) ? { ip, key: stored.hueAppKey ?? "" } : null;
