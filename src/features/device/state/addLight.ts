@@ -1,9 +1,11 @@
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { lightWhyOf } from "@/features/lights/model/lightState";
-import { portOf } from "@/features/lights/model/stripRows";
+import { portOf, stripRows } from "@/features/lights/model/stripRows";
 import { lightAdded } from "@/features/lights/state/lightAdded";
 import { addFoundLight, askAddress, replaceLightDevice, retryOneLight } from "@/features/lights/state/lightCommands";
 import { lightsStore } from "@/features/lights/state/lightsStore";
+import { shellStore } from "@/features/persistence/shellStore";
+import { stripsOf } from "@/features/strips/model/stripSelectors";
 import {
   ADD_LIGHT_STATUS,
   FIND_LIGHT_STATUS,
@@ -57,7 +59,14 @@ function refused(result: LightDeviceResult<AddLightStatusCode | ReplaceLightStat
 }
 
 const rows = (): readonly LightRow[] => lightsStore.store.get().snapshot?.lights ?? [];
-const ports = (lights: readonly LightRow[]) => lights.flatMap((light) => portOf(light) ?? []);
+/** A controller that says nothing is taken for Adalight, which most ready-made ones run and which cannot answer. */
+const saidNothing = ({ firmware, brand }: LightRow) => firmware === null && brand === LIGHT_BRAND.ADALIGHT;
+
+/** Whether the light `id` ever ran on something: one that did keeps that under a controller that says nothing. */
+async function hasFirmware(id: LightId): Promise<boolean> {
+  const saved = stripsOf(await shellStore.load()).find((strip) => strip.id === id);
+  return saved?.hardware.firmwareProfile !== undefined;
+}
 
 /** Whatever goes wrong comes back as a line: nothing here throws. */
 async function told(what: string, attempt: () => Promise<AddOutcome>): Promise<AddOutcome> {
@@ -81,9 +90,8 @@ export function addFound(foundId: string): Promise<AddOutcome> {
     const light = result.snapshot.lights.find((row) => row.id === id);
     const port = light ? portOf(light) : null;
     if (light && port !== null) {
-      // A controller that says nothing starts on Adalight, which most ready-made ones run and which cannot answer.
-      markFirmwareAssumed(port, light.firmware === null && light.brand === LIGHT_BRAND.ADALIGHT);
-      await placeAdded(port, ports(before));
+      markFirmwareAssumed(port, saidNothing(light));
+      await placeAdded(port, stripRows(before).length === 0);
     }
     lightAdded.emit({ id, before });
     return { kind: "added", id };
@@ -94,14 +102,16 @@ export function addFound(foundId: string): Promise<AddOutcome> {
 export function moveOnto(id: LightId, foundId: string): Promise<AddOutcome> {
   return told("giving the light another device", async () => {
     const before = rows();
+    const old = before.find((row) => row.id === id);
+    const first = old?.brand === null && !(await hasFirmware(id));
     const result = await replaceLightDevice(id, foundId);
     if (result.status.code !== REPLACE_LIGHT_STATUS.REPLACED) return refused(result);
-    const old = before.find((row) => row.id === id);
     const now = result.snapshot.lights.find((row) => row.id === id);
     const port = now ? portOf(now) : null;
-    if (port !== null) {
-      markFirmwareAssumed(port, false);
-      await placeMoved(old ? portOf(old) : null, port);
+    if (now && port !== null) {
+      markFirmwareAssumed(port, first && saidNothing(now));
+      const alone = stripRows(before).every((row) => row.id === id);
+      await placeMoved(old ? portOf(old) : null, port, alone);
     }
     lightAdded.emit({ id, before });
     return { kind: "added", id };

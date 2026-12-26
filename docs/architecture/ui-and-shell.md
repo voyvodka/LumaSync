@@ -814,8 +814,9 @@ without one has nothing but that page.
 What the user adds also gets a place in the room map (`device/model/usbStripRoster.ts`): nothing is
 written if a placement already names the port, and a new one takes its LED count from that strip's layout (60
 before there is one). A placement drawn before strips carried a port is adopted rather
-than duplicated, but only when that is unambiguous — it is the one unlinked placement, and there was no
-other USB strip; otherwise a second controller would relabel the first one's strip. A strip that is given another
+than duplicated, but only when that is unambiguous — it is the one unlinked placement, and there is no
+other strip light of any kind; otherwise a second controller would relabel the first one's strip. A WLED light's
+drawing never has a port, so a USB strip added beside it gets a place of its own. A strip that is given another
 port takes its placement along (`moveStripToPort`). The write goes through `shellStore.update`, a
 revision-guarded replace, because a plain save of `roomMap` would revert Hue channels or zones written
 between its read and its write. A strip that comes back by itself writes nothing, so an existing setup

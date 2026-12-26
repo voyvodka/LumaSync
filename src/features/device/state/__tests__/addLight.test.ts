@@ -4,7 +4,9 @@ import type * as lightsApi from "@/features/lights/lightsApi";
 import { lightAdded, type LightAdded } from "@/features/lights/state/lightAdded";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { AddLightStatusCode, FindLightStatusCode, LightDeviceResult, LightRow, LightsSnapshot, ReplaceLightStatusCode } from "@/shared/contracts/lights";
-import { foundWled, lightsFound, lightsNow, stripRow } from "@/test/lights";
+import type { ShellState } from "@/shared/contracts/shell";
+import type { LedStrip } from "@/shared/contracts/strips";
+import { foundWled, hueRow, lightsFound, lightsNow, stripRow } from "@/test/lights";
 
 import type * as roster from "../../model/usbStripRoster";
 import { addAt, addFound, moveOnto } from "../addLight";
@@ -18,8 +20,10 @@ const mocks = vi.hoisted(() => ({
   retryLight: vi.fn<typeof lightsApi.retryLight>(),
   ensure: vi.fn<typeof roster.ensureStripForPort>(async () => []),
   move: vi.fn<typeof roster.moveStripToPort>(async () => {}),
+  load: vi.fn<() => Promise<ShellState>>(),
 }));
 vi.mock("@/features/lights/lightsApi", () => mocks);
+vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: mocks.load } }));
 vi.mock("../../model/usbStripRoster", () => ({ ensureStripForPort: mocks.ensure, moveStripToPort: mocks.move }));
 
 const desk = stripRow("lit", { id: "desk", address: "COM3" });
@@ -45,6 +49,7 @@ lightAdded.subscribe((event) => heard.push(event));
 beforeEach(() => {
   vi.clearAllMocks();
   heard.length = 0;
+  mocks.load.mockResolvedValue({} as ShellState);
   lightsStore.ingest(lightsNow(desk));
 });
 
@@ -54,9 +59,21 @@ describe("adding what was found", () => {
     expect(await addFound("usb:COM4")).toEqual({ kind: "added", id: "shelf" });
     expect(mocks.addLight).toHaveBeenCalledExactlyOnceWith("usb:COM4");
     // A placement without a port belongs to the strip that was there first.
-    expect(mocks.ensure).toHaveBeenCalledExactlyOnceWith("COM4", "COM3");
+    expect(mocks.ensure).toHaveBeenCalledExactlyOnceWith("COM4", false);
     expect(heard).toEqual([{ id: "shelf", before: [desk] }]);
     expect(lightsStore.store.get().snapshot?.lights.map(({ id }) => id)).toEqual(["desk", "shelf"]);
+  });
+
+  // A drawing without a port was the WLED light's, and became the new strip's.
+  it.each<[string, LightRow, boolean]>([
+    ["a WLED light", stripRow("lit", { id: "panel", brand: "wled", address: "10.0.0.7" }), false],
+    ["a light without a controller", stripRow("noController", { id: "wall", brand: null, address: null }), false],
+    ["Hue alone", hueRow(), true],
+  ])("lets it take a drawing without a port only when it is the first strip light: beside %s", async (_, before, itsOwn) => {
+    lightsStore.ingest(lightsNow(before));
+    mocks.addLight.mockResolvedValue(answer<AddLightStatusCode>("LIGHT_ADDED", lightsNow(before, shelf), { lightId: "shelf" }));
+    await addFound("usb:COM4");
+    expect(mocks.ensure).toHaveBeenCalledExactlyOnceWith("COM4", itsOwn);
   });
 
   it("says a silent controller was taken for Adalight, and not one that answered", async () => {
@@ -102,8 +119,35 @@ describe("giving a light another device", () => {
     );
     expect(await moveOnto("desk", "usb:COM9")).toEqual({ kind: "added", id: "desk" });
     expect(mocks.replaceLight).toHaveBeenCalledExactlyOnceWith("desk", "usb:COM9");
-    expect(mocks.move).toHaveBeenCalledExactlyOnceWith("COM3", "COM9");
+    expect(mocks.move).toHaveBeenCalledExactlyOnceWith("COM3", "COM9", true);
     expect(mocks.ensure).not.toHaveBeenCalled();
+  });
+
+  it("leaves a drawing without a port to the other light", async () => {
+    const wall = stripRow("noController", { id: "wall", brand: null, address: null });
+    lightsStore.ingest(lightsNow(stripRow("lit", { id: "panel", brand: "wled", address: "10.0.0.7" }), wall));
+    mocks.replaceLight.mockResolvedValue(
+      answer<ReplaceLightStatusCode>("LIGHT_REPLACED", lightsNow({ ...shelf, id: "wall" }), { lightId: "wall" }),
+    );
+    await moveOnto("wall", "usb:COM4");
+    expect(mocks.move).toHaveBeenCalledExactlyOnceWith(null, "COM4", false);
+  });
+
+  const bare = stripRow("noController", { id: "wall", brand: null, address: null });
+  const heardFrom = { version: "1.4", versionRaw: 0x0104, profile: "adalight", pixelLayout: "rgb" } as const;
+  it.each<[string, LightRow, LedStrip["hardware"], Partial<LightRow>, boolean]>([
+    ["a first controller that says nothing", bare, {}, {}, true],
+    ["a first controller that answered", bare, {}, { firmware: heardFrom }, false],
+    ["a light saved with Adalight before it had one", bare, { firmwareProfile: "adalight" }, {}, false],
+    ["a light that had another", desk, {}, {}, false],
+  ])("says whether Adalight was assumed for %s", async (_, before, hardware, patch, assumed) => {
+    lightsStore.ingest(lightsNow(before));
+    const saved: LedStrip = { id: before.id, enabled: true, transport: null, hardware };
+    mocks.load.mockResolvedValue({ ledStrips: [saved] } as unknown as ShellState);
+    const now = { ...shelf, id: before.id, ...patch };
+    mocks.replaceLight.mockResolvedValue(answer<ReplaceLightStatusCode>("LIGHT_REPLACED", lightsNow(now), { lightId: before.id }));
+    await moveOnto(before.id, "usb:COM4");
+    expect(firmwareAssumed("COM4")).toBe(assumed);
   });
 
   it("leaves the room alone for a WLED device, and for one that would not open", async () => {

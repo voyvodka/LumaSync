@@ -118,16 +118,10 @@ describe("withStripForPort", () => {
 
   // A legacy drawn strip came back on COM3 (nothing written); the user
   // then connected COM4, and the COM3 strip was relabelled COM4.
-  it("leaves an unlinked strip to the port that was driving it", () => {
+  it("leaves an unlinked strip to the light that was there before", () => {
     const drawn = strip();
-    const { roomMap: next } = withStripForPort(roomMap([drawn]), PORT, 90, () => "usb-new", "/dev/cu.usbserial-9");
+    const { roomMap: next } = withStripForPort(roomMap([drawn]), PORT, 90, () => "usb-new", false);
     expect(next.usbStrips).toEqual([drawn, expect.objectContaining({ stripId: "usb-new", portName: PORT })]);
-  });
-
-  it("adopts it when the port connecting is the one that was driving it", () => {
-    const drawn = strip();
-    const { roomMap: next } = withStripForPort(roomMap([drawn]), PORT, 90, () => "usb-new", PORT);
-    expect(next.usbStrips).toEqual([{ ...drawn, portName: PORT, ledsPerMeter: null }]);
   });
 
   it("adopts none when two unlinked strips could each be this one", () => {
@@ -199,6 +193,18 @@ describe("moveStripToPort", () => {
     stateRef.current = { roomMap: roomMap([other]) };
     await moveStripToPort(from, PORT);
     expect(stateRef.current.roomMap!.usbStrips).toEqual([other, expect.objectContaining({ portName: PORT })]);
+  });
+
+  it("takes a drawing without a port for its own only when it is the one strip light", async () => {
+    const drawn = strip();
+    for (const from of [null, "COM7"]) {
+      stateRef.current = { roomMap: roomMap([drawn]) };
+      await moveStripToPort(from, PORT, false);
+      expect(stateRef.current.roomMap!.usbStrips).toEqual([drawn, expect.objectContaining({ portName: PORT })]);
+      stateRef.current = { roomMap: roomMap([drawn]) };
+      await moveStripToPort(from, PORT, true);
+      expect(stateRef.current.roomMap!.usbStrips).toEqual([expect.objectContaining({ stripId: drawn.stripId, portName: PORT })]);
+    }
   });
 
   it("writes nothing when a strip in the room has the new port already", async () => {

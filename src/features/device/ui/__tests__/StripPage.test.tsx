@@ -672,7 +672,7 @@ describe("StripPage — the room map", () => {
 
     fireEvent.click(screen.getByTestId("strip-more"));
     fireEvent.click(await screen.findByRole("button", { name: "device:strip.action.addToMap" }));
-    await waitFor(() => expect(ensure).toHaveBeenCalledWith(PORT, PORT));
+    await waitFor(() => expect(ensure).toHaveBeenCalledWith(PORT, true));
   });
 
   it("offers nothing when a placement already names the port", async () => {

@@ -29,16 +29,15 @@ async function written(portName: string, write: Promise<unknown>): Promise<void>
   }
 }
 
-/** A strip that was added on `portName`. With `others` there, a placement without a port is not taken for its. */
-export const placeAdded = (portName: string, others: readonly string[]) =>
-  written(portName, ensureStripForPort(portName, others[0] ?? null));
+/** A strip that was added on `portName`. `alone`: it is the one strip light, so a placement without a port is its. */
+export const placeAdded = (portName: string, alone: boolean) => written(portName, ensureStripForPort(portName, alone));
 
 /** A strip that was on `from` until now, or on nothing. */
-export const placeMoved = (from: string | null, to: string) => written(to, moveStripToPort(from, to));
+export const placeMoved = (from: string | null, to: string, alone: boolean) => written(to, moveStripToPort(from, to, alone));
 
-/** One that is there already: a launch writes none, so it can be missing until the user asks. The port is its own
- *  previous one, since a placement without a port is this strip's when it is the only one. */
-export const addToRoomMap = (portName: string) => written(portName, ensureStripForPort(portName, portName));
+/** One that is there already: a launch writes none, so it can be missing until the user asks. A placement without a
+ *  port is this strip's when it is the only one. */
+export const addToRoomMap = (portName: string) => written(portName, ensureStripForPort(portName, true));
 
 export function useRosterFailed(portName: string): boolean {
   return useStoreSelector(rosterFailed, (failed) => failed.has(portName));
