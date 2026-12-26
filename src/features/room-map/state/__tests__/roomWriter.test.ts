@@ -5,7 +5,7 @@ import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap
 import type { ShellState } from "@/shared/contracts/shell";
 
 import { switchRoom } from "../../model/roomLayouts";
-import { createRoomMap, type OutsideWrite, type OutsideWriteResult, type RoomMap, writeFromOutside } from "../roomWriter";
+import { createRoomMap, type OutsideWrite, type OutsideWriteResult, type RoomMap, type RoomMapView, writeFromOutside } from "../roomWriter";
 
 type Rooms = Pick<ShellState, "roomMap" | "roomLayouts">;
 
@@ -15,6 +15,8 @@ const file = vi.hoisted(() => ({
   writes: 0,
   gate: null as Promise<void> | null,
   full: false,
+  /** What another window writes between the read and the write, once. */
+  meanwhile: null as (() => void) | null,
   saved: new Set<() => void>(),
 }));
 
@@ -23,6 +25,11 @@ vi.mock("@/features/persistence/shellStore", () => ({
     load: async () => structuredClone(file.state),
     update: async (fn: (current: Record<string, unknown>) => Record<string, unknown> | null) => {
       if (file.gate) await file.gate;
+      if (file.meanwhile) {
+        fn(structuredClone(file.state));
+        file.meanwhile();
+        file.meanwhile = null;
+      }
       const partial = fn(structuredClone(file.state));
       if (partial === null) return file.state;
       if (file.full) throw new Error("disk full");
@@ -97,6 +104,20 @@ afterEach(async () => {
   for (const listener of [...file.saved]) listener();
   await settle();
   vi.restoreAllMocks();
+});
+
+describe("a save that lands", () => {
+  it("shows nothing new, or the room was rendered once more for it", async () => {
+    const map = createRoomMap();
+    const show = vi.fn<(view: RoomMapView) => void>();
+    closing.push(map.open(show));
+    await settle();
+    show.mockClear();
+    map.apply("a", add("mine"));
+    await settle();
+    expect(file.writes).toBe(1);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("a write from outside the editor, into the room on screen", () => {
@@ -294,10 +315,21 @@ describe("a write from outside the editor that is not made", () => {
   });
 
   it("writes nothing for a room that is gone, or one that is so already", async () => {
+    const { map } = await openMap();
+    const shownSame = write({ edit: (now) => ({ furniture: [...now.furniture] }) });
     const gone = write({ roomId: "deleted" });
     const same = write({ roomId: "b", edit: (now) => ({ furniture: [...now.furniture] }) });
     await settle();
-    expect([gone.said, same.said]).toEqual(["gone", "written"]);
+    expect([shownSame.said, gone.said, same.said]).toEqual(["written", "gone", "written"]);
+    expect(map.view().map.past).toEqual([]);
+    expect(file.writes).toBe(0);
+  });
+
+  it("says that the room is gone when another window deletes it as it is written", async () => {
+    file.meanwhile = () => (file.state = { ...file.state, roomLayouts: { activeId: "a", rooms: [{ id: "a" }] } });
+    const asked = write({ roomId: "b" });
+    await settle();
+    expect(asked.said).toBe("gone");
     expect(file.writes).toBe(0);
   });
 

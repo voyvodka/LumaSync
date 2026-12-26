@@ -153,9 +153,9 @@ function settleOnNextSave(): void {
   );
 }
 
-/** One edit into the room it was made in, after any that room is still owed. `null` from `edit` writes
- *  nothing at all. What was written is returned, `null` for a room that is gone as well. */
-async function storeEdit(roomId: string, edit: (room: RoomMapConfig) => RoomMapConfig | null): Promise<Partial<RoomLayoutsWrite> | null> {
+/** One edit into the room it was made in, after any that room is still owed. `null` from `edit` drops it, and
+ *  then nothing at all is written; nothing is either for a room that is gone. */
+async function storeEdit(roomId: string, edit: (room: RoomMapConfig) => RoomMapConfig | null) {
   const due = owed.filter((one) => one.roomId === roomId);
   const made: { write: Partial<RoomLayoutsWrite> | null; dropped: boolean } = { write: null, dropped: false };
   await shellStore.update((current) => {
@@ -169,7 +169,7 @@ async function storeEdit(roomId: string, edit: (room: RoomMapConfig) => RoomMapC
     return made.write;
   });
   if (!made.dropped) owed = owed.filter((one) => !due.includes(one));
-  return made.write;
+  return made;
 }
 
 /** The room after `action`, for one that is not on screen. */
@@ -199,8 +199,8 @@ export type OutsideWriteResult = "written" | "unsaved" | "failed" | "refused" | 
 export function writeFromOutside({ roomId, edit, until }: OutsideWrite): Promise<OutsideWriteResult> {
   const isLate = () => Date.now() > until;
   const store = async (): Promise<OutsideWriteResult> => {
-    let said: OutsideWriteResult = "gone";
-    const write = await storeEdit(roomId, (room) => {
+    let said: OutsideWriteResult = "written";
+    const { write, dropped } = await storeEdit(roomId, (room) => {
       // Here and not before the file's turn, which can be long in coming.
       if (isLate()) {
         said = "late";
@@ -212,7 +212,7 @@ export function writeFromOutside({ roomId, edit, until }: OutsideWrite): Promise
       return next === room ? null : next;
     });
     if (write) screen?.wroteElsewhere(write.roomLayouts);
-    return said;
+    return write || dropped ? said : "gone";
   };
   return new Promise((resolve) => {
     const ask = () =>
@@ -271,6 +271,8 @@ export function createRoomMap(): RoomMap {
   /** `null` while the map is closed. */
   let show: ((view: RoomMapView) => void) | null = null;
   const set = (part: Partial<RoomMapView>) => {
+    // Every save that lands clears the error, and one with none to clear must not render the room again.
+    if ((Object.keys(part) as (keyof RoomMapView)[]).every((key) => Object.is(view[key], part[key]))) return;
     view = { ...view, ...part };
     show?.(view);
   };
@@ -389,7 +391,7 @@ export function createRoomMap(): RoomMap {
       const patch = edit(before.config);
       if (patch === null) return "refused";
       const map = roomMapReducer(before, { type: "apply", patch });
-      if (map !== before) set({ map });
+      set({ map });
       // One that an earlier save could not write is still to be saved, though nothing changes now.
       if (map.saveSeq === before.saveSeq && unsaved === null) return "written";
       return (await writeRoom(map.roomId, map.config)) ? "written" : "unsaved";
@@ -503,8 +505,6 @@ export function createRoomMap(): RoomMap {
       window.removeEventListener("pointerup", letGo, true);
       window.removeEventListener("pointercancel", letGo, true);
       stopMoves();
-      held = false;
-      letOthersIn();
     };
   };
 

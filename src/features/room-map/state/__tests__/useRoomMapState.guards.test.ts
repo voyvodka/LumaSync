@@ -1,4 +1,5 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type HueZone, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
@@ -143,6 +144,22 @@ describe("useRoomMapState — before its room is read", () => {
     const flat: HueZone = { id: "z", name: "Desk", entertainmentAreaId: "area-1", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.9, scaleY: 0.2, scaleZ: 0.5, channelIndices: [], borderColor: "#fff" };
     const { result } = await open({ roomMap: room({ zones: [flat] }) });
     expect(isCubeZone(result.current.config.zones[0]!, result.current.config.dimensions)).toBe(true);
+  });
+});
+
+// StrictMode closes a map and opens it again as it mounts, which the app does in development.
+describe("useRoomMapState — under StrictMode", () => {
+  it("reads the room, saves an edit once and undoes it in one step", async () => {
+    file.state = { roomMap: room({ furniture: [piece("mine")] }) };
+    const { result } = renderHook(() => useRoomMapState(), { wrapper: StrictMode });
+    await settle();
+    expect(result.current).toMatchObject({ loading: false, config: { furniture: [piece("mine")] } });
+    await edit(result.current, (now) => ({ furniture: [...now.furniture, piece("new")] }));
+    expect(file.writes).toBe(1);
+    act(() => result.current.undo());
+    await settle();
+    expect(onDisk().roomMap?.furniture).toEqual([piece("mine")]);
+    expect(result.current.canUndo).toBe(false);
   });
 });
 
