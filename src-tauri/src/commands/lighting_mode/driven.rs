@@ -66,7 +66,7 @@ impl DrivenLight {
 #[derive(Clone)]
 pub(crate) struct Still {
     payload: SolidColorPayload,
-    plan: EncoderPlan,
+    correction: ColorCorrectionConfig,
 }
 
 impl std::fmt::Debug for Still {
@@ -79,14 +79,16 @@ impl Still {
     pub(crate) fn new(payload: SolidColorPayload, correction: &ColorCorrectionConfig) -> Self {
         Self {
             payload,
-            plan: EncoderPlan::new(correction),
+            correction: correction.clone(),
         }
     }
 
-    /// Every light has the one colour, as every strip and Hue have.
+    /// Every light has the one colour, as every strip and Hue have. The correction is worked out here, so that
+    /// a drag costs nothing where there is no such light.
     fn of(&self, _light: &DrivenLight) -> Drawn {
         let SolidColorPayload { r, g, b, .. } = self.payload;
-        let colour = self.plan.correct_precise([r, g, b].map(f32::from));
+        let plan = EncoderPlan::new(&self.correction);
+        let colour = plan.correct_precise([r, g, b].map(f32::from));
         plain(colour, self.payload.brightness.clamp(0.0, 1.0))
     }
 }
@@ -504,10 +506,17 @@ impl Driven {
 
     /// Something else runs, or nothing. With nothing the lights are not told yet: the turn can fail on one
     /// output and go on without it, and whoever ends the lights says how (`ends`).
-    pub(crate) fn runs(&self, run: Option<Run>) {
+    pub(crate) fn runs(&self, mut run: Option<Run>) {
         let mut told = self.lock();
         if told.is_closed {
             return;
+        }
+        // A choice that was refused left what ran, and a drag may have changed its colour since it began.
+        let goes_on = |was: &&mut Run| run.as_ref().is_some_and(|run| run.source == was.source);
+        let shown = told.run.as_mut().filter(goes_on);
+        let shown = shown.and_then(|was| was.still.take());
+        if let (Some(run), Some(shown)) = (&mut run, shown) {
+            run.still = Some(shown);
         }
         let is_lit = run.is_some();
         told.run = run;

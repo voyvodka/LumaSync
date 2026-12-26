@@ -14,12 +14,12 @@ use super::app_light_life_tests::{
     ambilight, boot, closes, kind_only, scenes, solid, starts, with_the_rule,
 };
 use super::blink::{blink_strip, BlinkRefusal};
-use super::driven::{DrivenLight, Still};
+use super::driven::{DrivenLight, Still, LIGHT_ROWS_CHANGED};
 use super::gone_output_tests::away_changes;
 use super::led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
 use super::outputs::{
-    apply_outputs_with, drop_local_output, refresh_running_with, ApplyOutputsRequest, Gone,
-    LightingOrigin,
+    apply_outputs_with, drop_local_output, note_settings_saved, refresh_running_with,
+    ApplyOutputsRequest, Gone, LightingOrigin,
 };
 use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::test_support::{Rig, RigSetup};
@@ -349,7 +349,105 @@ fn a_test_is_drawn_for_as_many_leds_as_the_lamp_it_names_has() {
     sides(150);
     let laid_out = layout();
     assert_eq!((laid_out.total_leds, laid_out.counts.left), (150, 75));
+    sides(1);
+    assert_eq!(layout().total_leds, 60, "a picture has two LEDs at least");
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
+}
+
+/// What is not beside the lamp would be black in a picture that is drawn along its side alone.
+#[test]
+fn a_test_that_names_another_light_too_is_drawn_round_the_screen() {
+    let (rig, _) = with_a_lamp();
+    puts(&rig, "shelf", 3);
+    change(&rig, LAMP, |light| {
+        light.area = Area::along(&[LedSegment::Left], false);
+    });
+    for other in ["shelf", "hue"] {
+        let test = json!({
+            "pattern": { "kind": "guide" }, "brightness": 1.0, "lights": [LAMP, other],
+        });
+        let test = start_led_test_pattern(rig.handle(), serde_json::from_value(test).unwrap());
+        assert!(block_on(test).unwrap().active);
+        assert_eq!(rig.running().led_calibration.unwrap().total_leds, 60);
+    }
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+}
+
+/// The strip is not there, so what is asked for changes nothing, and what runs is said once more.
+#[test]
+fn a_refused_request_leaves_the_lamp_the_colour_it_was_dragged_to() {
+    let rig = Rig::new(RigSetup {
+        serial_connected: false,
+        ..RigSetup::default()
+    });
+    let lamp = puts(&rig, LAMP, 5);
+    choose(&rig, Solid, Some(&[]));
+    retune(
+        &rig,
+        json!({ "solid": { "r": 0, "g": 0, "b": 255, "brightness": 0.25 } }),
+    );
+    let blue = next(&lamp).light;
+    let request = ApplyOutputsRequest {
+        mode: None,
+        targets: Some(vec!["usb".to_string()]),
+        lights: None,
+        origin: LightingOrigin::User,
+        scene: None,
+    };
+    block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
+    assert_eq!(rig.running().kind, Solid);
+    assert!(lamp.given().is_none_or(|given| given.light == blue));
+
+    for on in [false, true] {
+        change(&rig, LAMP, |light| light.on = on);
+        block_on(async { drop(rig.state().take_turn().await) });
+    }
+    assert_eq!(next(&lamp).light, blue);
+}
+
+/// Whoever places a light has a test on to see where it is.
+#[test]
+fn a_light_that_is_added_or_moved_under_a_test_or_a_scene_is_drawn_at_once() {
+    for is_scene in [false, true] {
+        for over in [Off, Solid] {
+            let (rig, lamp) = with_a_lamp();
+            choose(&rig, over, Some(&["usb"]));
+            let run = if is_scene {
+                block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+                None
+            } else {
+                let test = json!({ "pattern": { "kind": "guide" }, "brightness": 1.0 });
+                let test = serde_json::from_value(test).unwrap();
+                let test = block_on(start_led_test_pattern(rig.handle(), test)).unwrap();
+                assert!(test.active);
+                test.run_id
+            };
+            next(&lamp);
+            let first = lamp.wished().unwrap().source;
+
+            let desk = puts(&rig, "desk", 2);
+            note_settings_saved(&rig.handle(), [LIGHT_ROWS_CHANGED]);
+            assert_eq!(next(&desk).light.len(), 2);
+            follows_the_run(&rig, &lamp);
+            assert!(lamp.wished().unwrap().source > first);
+            rig.wait_for_rest();
+            let (still_runs, is_same) = {
+                let state = rig.state();
+                let owner = state.lock_owner_recovered();
+                let preview = &owner.preview;
+                let runs = preview.has_the_lights();
+                (runs, run.is_none_or(|run| run == preview.test_run))
+            };
+            assert!(still_runs && is_same);
+
+            if is_scene {
+                stop_scene_lighting(&rig.handle()).unwrap();
+            } else {
+                block_on(stop_led_test_pattern(rig.handle())).unwrap();
+            }
+            assert_eq!(rig.running().kind, over);
+        }
+    }
 }
 
 #[test]

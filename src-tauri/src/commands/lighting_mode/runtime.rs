@@ -275,8 +275,9 @@ impl LightingRuntimeOwner {
             return None;
         }
         let preview = &self.preview;
-        let named = preview.test_lights.clone();
-        let named = named.filter(|_| preview.active_test_pattern.is_some());
+        let test = preview.test_payload.as_ref();
+        let test = test.filter(|_| preview.active_test_pattern.is_some());
+        let named = test.and_then(|test| test.lights.clone());
         let shown = match named {
             // The delay is measured on the strips and Hue.
             _ if preview.latency_worker => Shown::Only(Vec::new()),

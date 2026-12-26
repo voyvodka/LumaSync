@@ -1108,8 +1108,11 @@ one of these lights, on or off: one that is off is not open and reads nothing. S
 restarts nothing, and only a light that is added, placed anew or has another thread does (`draws_for`). Its pictures
 carry the number of the run, and a light takes them once it was told that number. Solid has no worker. `Driven` keeps
 the whole choice (`Still`), asks it for each light and gives the colour with the word that lights it, so one that comes
-later has it at once; a retune changes it in place (`Driven::fill`). A test that names such a light is drawn for as
-many LEDs as that light has along the screen.
+later has it at once; a retune changes it in place (`Driven::fill`). The start's own colour is not taken again
+for the same run: a refused choice says once more what runs, and a drag may have changed it. A test that names such a
+light alone is drawn for as many LEDs as that light has along the screen; with another light or Hue beside it, it is
+drawn round the screen, or what is not at that side would be black. A light that is added or placed anew under a test
+or a scene has that started again (`draw_borrowed_anew`), as whoever places one looks at the test to see where it is.
 
 *A blink of such a light is beside the run* (`Driven::blink`). It takes no turn, stops nothing and restarts nothing: the
 light follows a source of its own for three beats and is then given its own word again, or what the run shows now. A

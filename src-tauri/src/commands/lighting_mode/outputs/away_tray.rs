@@ -109,8 +109,8 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
     Some(AwayTurn { ticket, kind })
 }
 
-/// A turn with nothing in it, whose end tells the lights that no target names what holds now: a light that
-/// was changed while nothing runs, or paused with nothing to come back to.
+/// A turn whose end tells the lights that no target names what holds now: a light that was changed while
+/// nothing runs, or paused with nothing to come back to. A test or a scene is drawn for them anew in it.
 fn settle_the_lights<R: Runtime>(app: &AppHandle<R>) {
     if app
         .state::<LightingRuntimeState>()
@@ -122,7 +122,12 @@ fn settle_the_lights<R: Runtime>(app: &AppHandle<R>) {
     }
     let of = app.clone();
     later(app, async move {
-        drop(of.state::<LightingRuntimeState>().take_turn().await);
+        let state = of.state::<LightingRuntimeState>();
+        let turn = state.take_turn().await;
+        if let Err(error) = blocking(&of, super::super::preview_scene::draw_borrowed_anew).await {
+            warn!("[outputs] a changed light is not in the test or the scene that runs: {error}");
+        }
+        drop(turn);
     });
 }
 
@@ -238,9 +243,11 @@ pub fn note_settings_saved<'k, R: Runtime>(
         }
         match refresh_running_with(&app).await {
             Ok(Some(result)) => info!("[outputs] settings refresh: {}", result.status.code),
-            Ok(None) if lights => settle_the_lights(&app),
             Ok(None) => {}
             Err(error) => warn!("[outputs] settings refresh failed: {error}"),
+        }
+        if lights {
+            settle_the_lights(&app);
         }
     });
 }

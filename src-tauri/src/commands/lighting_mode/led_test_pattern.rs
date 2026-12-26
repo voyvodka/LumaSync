@@ -145,7 +145,7 @@ pub(super) fn test_pattern_ambilight(brightness: f32) -> AmbilightPayload {
 
 /// Request payload for `start_led_test_pattern` — which synthetic pattern to
 /// run, at what speed/brightness, and which output channels to drive.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartLedTestPatternPayload {
     pub pattern: TestPatternKind,
@@ -331,10 +331,16 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
         if strips.driven.is_empty() && led_calibration.is_none() {
             led_calibration = first_layout;
         }
-        if !names_a_strip && led_calibration.is_none() {
-            let light = ids.iter().find_map(|id| driven.light(id));
-            // As many as it has where that is known, so that none is passed over.
-            led_calibration = light.map(|light| light.layout().unwrap_or_else(round_the_screen));
+        let names_one_of_them = ids.iter().any(|id| driven.has(id));
+        if !names_a_strip && led_calibration.is_none() && names_one_of_them {
+            // Alone it is drawn for as many as it has, so that none is passed over. Another light, or Hue, may
+            // be where such a layout has no LED, and a picture has two at least.
+            let own = match &ids[..] {
+                [alone] => driven.light(alone).and_then(|light| light.layout()),
+                _ => None,
+            };
+            let own = own.filter(|layout| layout.total_leds > 1);
+            led_calibration = Some(own.unwrap_or_else(round_the_screen));
         }
     }
     let hue_available = hue_runtime_state
@@ -428,7 +434,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
                 .store(0f32.to_bits(), Ordering::Relaxed);
             owner.preview.test_prior = Some(owner.active_mode.clone());
         }
-        owner.preview.test_lights.clone_from(&payload.lights);
+        owner.preview.test_payload = Some(payload);
     }
 
     let result = apply_and_broadcast(

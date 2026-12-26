@@ -7,6 +7,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Runtime};
 
 use super::config::LightingModeConfig;
+use super::led_test_pattern::StartLedTestPatternPayload;
 use super::runtime::LightingRuntimeState;
 use super::sampling::strip_for_worker;
 use super::strip_set::resolve_strips;
@@ -54,8 +55,8 @@ pub(super) struct PreviewRuntime {
     /// The running worker measures for the latency scene, so a switch to or
     /// from it rebuilds the worker rather than retuning it.
     pub(super) latency_worker: bool,
-    /// The lights the newest test names, where it names any. Read only while one runs.
-    pub(super) test_lights: Option<Vec<String>>,
+    /// What the newest test was started with, its lights among it. Read only while one runs.
+    pub(super) test_payload: Option<StartLedTestPatternPayload>,
 }
 
 impl PreviewRuntime {
