@@ -1,7 +1,7 @@
 // The captured screen: a TV on its wall mount, its feet or a unit, or a monitor on its stand, the
 // picture it shows and the light it throws. Picture and glow are one drawing in the shader, so the
 // wall takes its colours from the edge of the picture beside it, as the strip behind a screen does.
-import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, type DataTexture, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
+import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, type DataTexture, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
 
 import { backlightOf } from "@/features/room-map/model/backlight";
 import { type StripShape, stripShape, TAPE_INSET_M } from "@/features/strips/model/stripShape";
@@ -12,6 +12,7 @@ import {
   resolveScreenAspect,
   resolveStripDensity,
   SCREEN_KINDS,
+  resolveScreenRotation,
   stripPoints,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
@@ -19,7 +20,9 @@ import {
 import { type FurnitureModel, screenBend } from "../../model/furnitureModel";
 import { paletteColour } from "../../model/roomMood";
 import { roomToScene, type ScenePoint } from "../../model/roomSpace";
-import { screenHold } from "../../model/screenHold";
+import { wallAtBack } from "../../model/deskWall";
+import { facingFoot } from "../../model/screenFrame";
+import { heldFacingFoot, screenHold } from "../../model/screenHold";
 import { KIT } from "./accentKit";
 import type * as Accents from "./accents";
 import { BLOOM_LAYER, glowPass, OVERLAY } from "./bloom";
@@ -69,6 +72,8 @@ export interface ScreenBuild {
   soft: DataTexture;
   /** Footprints (centre and half sizes in the scene) that shade the floor. */
   footprints: Array<{ x: number; z: number; hw: number; hd: number; shade: number }>;
+  /** Puts what is drawn where the screen stands turned, `place` a floor shade; null for one with no angle. */
+  turned: { by: number; place: Matrix4 } | null;
   /** The backlight's tape on the panel's back; null with no strip there, or before LED Setup has its layout. */
   rim: RimTape | null;
 }
@@ -162,8 +167,8 @@ function pictureMaterial(uniforms: Record<string, { value: unknown }>, spill: bo
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", spill ? varyings + PICTURE : varyings)
-      // The camera's way in the world: a room is drawn without perspective, so one for the whole glass.
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nlmAt = uv;\nlmFacing = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);\n${spill ? SPILL_COLOUR : ""}`);
+      // The camera's way as the glass stands: a room is drawn without perspective, so one for the whole of it.
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nlmAt = uv;\nlmFacing = vec3(modelViewMatrix[0][2], modelViewMatrix[1][2], modelViewMatrix[2][2]);\n${spill ? SPILL_COLOUR : ""}`);
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", varyings + PICTURE + (spill ? "" : DARK_GLASS)).replace("#include <color_fragment>", spill ? SPILL : GLASS);
   };
   material.customProgramCacheKey = () => `lm-screen-${spill}`;
@@ -213,8 +218,10 @@ export function buildScreen(
   row: LiveRow = UNREAD,
 ): ScreenBuild | null {
   const tv = config.tvAnchor;
-  const hold = screenHold(config, models, !accents);
-  if (!tv || !hold) return null;
+  const held = screenHold(config, models, !accents);
+  if (!tv || !held) return null;
+  // Built as one that faces the room from the TV wall, and turned to where it stands at the end.
+  const hold = heldFacingFoot(held);
   const { kind, width, height, mount, unit, support, gap, toWall, by } = hold;
   const monitor = kind === SCREEN_KINDS.MONITOR;
   const centre = roomToScene(hold.x, hold.y, mount, config.dimensions);
@@ -332,7 +339,7 @@ export function buildScreen(
           z: wallZ + 0.012,
           gap: Math.max(toWall + rear, 0.01),
           // Round the whole screen by its layout; without one as far as the strip runs, and never less than a hand of it.
-          ...(shape ? { from: 0, to: 1, edges: tapedEdges(shape, width, height) } : { ...stripRun(lit, tv.x, width), edges: [1, 1, 1, 1] as const }),
+          ...(shape ? { from: 0, to: 1, edges: tapedEdges(shape, width, height) } : { ...stripRun(stripPoints(lit).map(facingFoot(tv)), tv.x, width), edges: [1, 1, 1, 1] as const }),
         }
       : null;
   if (backlight) {
@@ -352,6 +359,14 @@ export function buildScreen(
     ? rimTape(shape, { width, height, bend: curve === null ? null : (x) => bend(x, curve) }, ledMaterial({ ...uniforms, ...row, lmLed }), ledMaterial({ ...uniforms, ...row, lmLed }, true))
     : null;
   for (const part of rim ? [rim.group, rim.through] : []) part.position.set(centre.x, mount, centre.z - depth / 2);
+
+  const angle = hold.turn === undefined ? 0 : (-hold.turn * Math.PI) / 180;
+  const turned = angle === 0 ? null : { by: angle, place: new Matrix4().makeTranslation(centre.x, 0, centre.z).multiply(new Matrix4().makeRotationY(angle)).multiply(new Matrix4().makeTranslation(-centre.x, 0, -centre.z)) };
+  const behind = turned && wallAtBack({ id: "", type: "other", x: hold.x - width / 2, y: hold.y - tv.height / 2, width, height: tv.height, rotation: resolveScreenRotation(tv) }, config);
+  if (turned) {
+    for (const part of parts) part.geometry.applyMatrix4(turned.place);
+    for (const object of [panel, ...(rim ? [rim.group, rim.through] : [])]) object.applyMatrix4(turned.place);
+  }
 
   // A frame stands out past the glass: measured from the glass, its brightest hand fell behind the wood.
   const rail = styled?.rail ?? 0;
@@ -383,8 +398,8 @@ export function buildScreen(
       const reach = 0.8 + backlight.gap;
       sheets.push(
         sheet(
-          Math.max(-wall.width / 2 - centre.x, -glassW / 2 - reach),
-          Math.min(wall.width / 2 - centre.x, glassW / 2 + reach),
+          Math.max(behind?.left ?? -wall.width / 2 - centre.x, -glassW / 2 - reach),
+          Math.min(behind?.right ?? wall.width / 2 - centre.x, glassW / 2 + reach),
           Math.max(0.02 - midY, -glassH / 2 - reach),
           Math.min(wall.top - midY, glassH / 2 + reach),
           reach,
@@ -406,6 +421,7 @@ export function buildScreen(
     }
     // Drawn black in the glow pass, level with a strip on the same wall, it cut that strip's halo.
     mesh.userData[OVERLAY] = true;
+    if (turned) mesh.applyMatrix4(turned.place);
     return mesh;
   };
 
@@ -414,7 +430,7 @@ export function buildScreen(
     light();
   };
 
-  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, live, soft: soft.texture, footprints, rim };
+  return { layout: { centre, width, height, backlight }, parts, panel, spill, paint, live, soft: soft.texture, footprints, turned, rim };
 }
 
 /** A strip with no mode running keeps this white on the wall. */
@@ -437,8 +453,8 @@ function tapedEdges({ runs }: StripShape, width: number, height: number): [numbe
 
 /** How far across the screen the strip runs, 0 its left edge and 1 its right; one within a tenth of
  *  an edge is taken as following it round. */
-function stripRun(strip: UsbStripPlacement, left: number, width: number): { from: number; to: number } {
-  const xs = stripPoints(strip).map((p) => (p.x - left) / width);
+function stripRun(points: readonly { x: number }[], left: number, width: number): { from: number; to: number } {
+  const xs = points.map((p) => (p.x - left) / width);
   const [from, to] = [Math.min(...xs), Math.max(...xs)];
   return { from: Math.abs(from) < 0.1 ? 0 : Math.min(Math.max(from, -0.4), 0.85), to: Math.abs(to - 1) < 0.1 ? 1 : Math.max(Math.min(to, 1.4), 0.15) };
 }

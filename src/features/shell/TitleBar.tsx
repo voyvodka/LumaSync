@@ -5,7 +5,7 @@
  *   macOS:       [80px traffic-light spacer] [app name] ——— [compact toggle]
  *   Windows/Linux: [app name]                 ——— [compact toggle] [— □ ✕]
  *
- * On an errand the toggle is "‹ Compact" in words: it leads back, it chooses nothing.
+ * On an errand the toggle leads back and chooses nothing: the same icon, whose tip says so.
  *
  * The whole bar is a `data-tauri-drag-region`: Tauri's injected script drags
  * the window on a press and zooms/maximizes it on a double-click. Interactive
@@ -31,7 +31,6 @@ import {
 } from "./windowApi";
 import { detectPlatform, handleDragRegionPress, type Platform } from "./windowDragApi";
 import { SECTION_ORDER, type SectionId } from "@/shared/contracts/shell";
-import { cx } from "@/shared/lib/cx";
 import { moveTabFocus } from "@/shared/lib/tablistKeys";
 import styles from "./TitleBar.module.css";
 
@@ -84,9 +83,8 @@ export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSecti
   }, [platform]);
 
   const toggleVariant = uiMode === "compact" ? "to-full" : "to-compact";
-  const leadsBack = onErrand && uiMode === "full";
   const toggleTitle = t(
-    toggleVariant === "to-full" ? "settings:nav.switchToFull" : leadsBack ? "settings:nav.backToCompact" : "settings:nav.switchToCompact",
+    toggleVariant === "to-full" ? "settings:nav.switchToFull" : onErrand ? "settings:nav.backToCompact" : "settings:nav.switchToCompact",
   );
   const handleToggle = () => void onSwitchUIMode(uiMode === "compact" ? "full" : "compact");
 
@@ -138,9 +136,8 @@ export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSecti
         <SectionTabs active={activeSection} onChange={onSectionChange} locked={navLocked} />
       )}
 
-      {/* Spacer — pushes right cluster to the edge. It gives back part of the gaps on its two sides: at
-          the smallest full size the tabs, an update, the switch and the way back fill the bar. */}
-      <div data-tauri-drag-region className="min-w-0 flex-1" style={uiMode === "full" ? { margin: "0 -8px" } : undefined} />
+      {/* Spacer — pushes right cluster to the edge. */}
+      <div data-tauri-drag-region className="min-w-0 flex-1" />
 
       {/* Right cluster: compact/full toggle (+ window controls on win/linux). */}
       <div className="flex shrink-0 items-center" style={{ height: "100%" }}>
@@ -160,20 +157,12 @@ export function TitleBar({ uiMode, onErrand = false, onSwitchUIMode, activeSecti
           onClick={handleToggle}
           title={toggleTitle}
           aria-label={toggleTitle}
-          className={cx(styles.toggle, leadsBack && styles.back)}
+          className={styles.toggle}
           inert={navLocked}
           data-locked={navLocked || undefined}
           data-testid="ui-mode-toggle"
         >
-          {leadsBack ? (
-            <>
-              <span aria-hidden>‹</span> {t("settings:nav.compact")}
-            </>
-          ) : toggleVariant === "to-full" ? (
-            <ExpandIcon />
-          ) : (
-            <CollapseIcon />
-          )}
+          {toggleVariant === "to-full" ? <ExpandIcon /> : <CollapseIcon />}
         </button>
 
         {!isMac && (

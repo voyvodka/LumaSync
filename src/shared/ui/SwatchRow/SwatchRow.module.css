@@ -1,0 +1,69 @@
+@layer primitives {
+  .row {
+    --disc: 20px;
+    position: relative;
+    display: flex;
+    gap: 2px;
+  }
+  /* A 32 px hit area around the disc. */
+  .swatch {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+  }
+  .swatch:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--lm-focus-ring);
+  }
+  .swatch:disabled { cursor: not-allowed; opacity: 0.4; }
+  .disc {
+    display: block;
+    width: var(--disc);
+    height: var(--disc);
+    /* Black is a disc on a dark ground too. */
+    border: 1px solid color-mix(in srgb, var(--lm-ink) 28%, transparent);
+    border-radius: 50%;
+    transition: box-shadow var(--lm-dur-quick);
+  }
+  .swatch:hover:not(:disabled, [aria-checked="true"]) .disc { box-shadow: 0 0 0 2px var(--lm-bg), 0 0 0 3px var(--lm-ink-faint); }
+
+  /* Set off from the disc by a gap of the ground, so the pick reads by shape as well as by colour. It passes over
+     the discs between, which it leaves as they are: only the gap is painted. */
+  .ring {
+    position: absolute;
+    top: calc(var(--disc) / -2);
+    left: calc(var(--disc) / -2);
+    width: var(--disc);
+    height: var(--disc);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--lm-bg), 0 0 0 4px var(--lm-amber);
+    pointer-events: none;
+  }
+  .ring[hidden] { display: none; }
+  .ring[data-placed] { transition: transform var(--lm-dur-base) var(--lm-ease-out); }
+  .ring[data-check]::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 7px);
+    left: calc(50% - 4px);
+    width: 6px;
+    height: 10px;
+    border: solid var(--lm-ink);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    filter: drop-shadow(0 0 1px var(--lm-bg)) drop-shadow(0 0 1px var(--lm-bg));
+  }
+
+  :global(:root[data-reduced-motion]) :is(.disc, .ring) { transition: none; }
+
+  @media (forced-colors: active) {
+    .disc { forced-color-adjust: none; }
+    .ring { outline: 2px solid Highlight; outline-offset: 2px; }
+  }
+}

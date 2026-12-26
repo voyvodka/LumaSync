@@ -11,7 +11,7 @@ import { furnitureObjectId } from "../../model/objectId";
 import { pieceNames } from "../../model/objectList";
 import { outsideOutline } from "../../model/roomFootprint";
 import type { CardRender } from "../dock/card";
-import { deleteVerb, duplicateVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
+import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
 import { STYLE_UNSEEN, useScreenFields } from "./screenFields";
@@ -55,40 +55,22 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
     note: unseen ? t(STYLE_UNSEEN[unseen]) : undefined,
     // In a room with no screen the lights go by one made up on the front wall: there it is what to do next.
     main: lock.main ?? (canFollow(config) ? { label: t("roomMap:inspector.followScreen"), accent: !config.tvAnchor, testId: "follow-monitor", onPress: () => actions.onFollowMonitor(item.id) } : undefined),
+    stick: {
+      key: "height",
+      label: t("roomMap:inspector.heightLabel"),
+      hint: model.part ? t("roomMap:inspector.tvMountHeightDeskHint", { metres: formatNumber(middle(STAND), 2) }) : undefined,
+      kind: "height",
+      value: base + model.mount,
+      min: lowest,
+      max: Math.max(Math.min(config.dimensions.heightMeters, base + MOST_TOP - tall / 2), lowest),
+      fallback: { inUse: resolveFurnitureTop(item) === undefined, onRestore: (held) => update({ topMeters: undefined }, held) },
+      disabled: locked,
+      onChange: (height, { held }) => update({ topMeters: mm(height - base + tall / 2) }, held),
+    },
     quick: [
       size,
       { ...shape, rank: 1 },
-      {
-        key: "angle",
-        label: t("roomMap:inspector.furnitureRotationLabel"),
-        kind: "number",
-        span: 2,
-        rank: 1,
-        unit: "°",
-        decimals: 0,
-        step: 1,
-        min: 0,
-        max: 359,
-        normalize: (degrees) => ((degrees % 360) + 360) % 360,
-        value: item.rotation ?? 0,
-        disabled: locked,
-        onCommit: (rotation, held) => update({ rotation }, held),
-      },
-      {
-        key: "height",
-        label: t("roomMap:inspector.heightLabel"),
-        hint: model.part ? t("roomMap:inspector.tvMountHeightDeskHint", { metres: formatNumber(middle(STAND), 2) }) : undefined,
-        kind: "height",
-        span: 4,
-        narrow: 3,
-        rank: 2,
-        value: base + model.mount,
-        min: lowest,
-        max: Math.max(Math.min(config.dimensions.heightMeters, base + MOST_TOP - tall / 2), lowest),
-        fallback: { inUse: resolveFurnitureTop(item) === undefined, onRestore: (held) => update({ topMeters: undefined }, held) },
-        disabled: locked,
-        onChange: (height, { held }) => update({ topMeters: mm(height - base + tall / 2) }, held),
-      },
+      angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held)),
     ],
     more: [
       {

@@ -360,6 +360,7 @@ describe("RoomDock", () => {
       render(<Harness initial="furniture-sofa" group={group()} />);
       expect(screen.getByTestId("dock-card-name")).toHaveTextContent('roomMap:dock.groupSelected {"count":2}');
       expect(screen.getByText("Couch, Armchair")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /^common:hintFor/ }));
       expect(screen.getByText("roomMap:dock.groupHint")).toBeInTheDocument();
       expect(screen.queryByRole("spinbutton")).toBeNull();
       expect(screen.queryByTestId("dock-more")).toBeNull();
@@ -399,7 +400,7 @@ describe("RoomDock", () => {
       fireEvent.click(button);
       expect(none.onDelete).not.toHaveBeenCalled();
       // Where every one is locked, a drag moves none.
-      expect(screen.queryByText("roomMap:dock.groupHint")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^common:hintFor/ })).toBeNull();
     });
   });
 
@@ -427,7 +428,7 @@ describe("RoomDock", () => {
       expect(screen.queryByTestId("height-stick")).toBeNull();
     });
 
-    it("is not there in the flat picture, for a locked screen, or for several", async () => {
+    it("is not there while a template is on show, or for several", async () => {
       const { unmount } = render(<Harness initial="tv" />);
       expect(screen.queryByTestId("height-stick")).toBeNull();
       unmount();
@@ -436,14 +437,14 @@ describe("RoomDock", () => {
       expect(screen.queryByTestId("height-stick")).toBeNull();
     });
 
-    // An undo that locks the light again takes the stick, and focus with it: the next undo went nowhere.
-    it("hands the keys back to the editor when it goes with the focus on it, and only then", async () => {
+    // An undo that locks the light again holds the stick, with the focus on it: the next undo went nowhere.
+    it("hands the keys back to the editor when it is locked with the focus on it, and only then", async () => {
       const edit = { current: (_edit: (map: RoomMapConfig) => RoomMapConfig) => {} };
       const lock = (locked: boolean) => act(() => edit.current((map) => ({ ...map, tvAnchor: { ...map.tvAnchor!, locked } })));
       render(<Harness initial="tv" followSpot={follow} onMapRef={edit} />);
       await screen.findByTestId("height-stick");
       lock(true);
-      expect(screen.queryByTestId("height-stick")).toBeNull();
+      expect(screen.getByTestId("height-stick")).toHaveAttribute("data-held");
       expect(spies.onFocusEditor).not.toHaveBeenCalled();
       lock(false);
       act(() => within(screen.getByTestId("height-stick")).getByRole("slider").focus());
@@ -451,7 +452,7 @@ describe("RoomDock", () => {
       expect(spies.onFocusEditor).toHaveBeenCalledTimes(1);
     });
 
-    it("hands the keys back too when the 3D room gives way to the flat picture", async () => {
+    it("hands the keys back too when a template takes the room's place", async () => {
       const { rerender } = render(<Harness initial="tv" followSpot={follow} />);
       act(() => within(screen.getByTestId("height-stick")).getByRole("slider").focus());
       rerender(<Harness initial="tv" />);

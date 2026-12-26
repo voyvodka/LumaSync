@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueAreaChannelInfo } from "@/features/hue/hueOnboardingApi";
@@ -37,7 +37,7 @@ import { parseSkippedChannelIds } from "@/features/hue/model/hueWritebackResult"
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
 import { Menu } from "@/shared/ui/Menu/Menu";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
-import { RowButton, RowNote, rowStyles, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
+import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 import styles from "./HuePage.module.css";
@@ -179,7 +179,6 @@ export function HueChannels({
   onIdentify,
 }: Props) {
   const { t } = useTranslation();
-  const busyNoteId = useId();
 
   // Stable refs so the effects below do not cycle on new array identities.
   const placementsRef = useRef<HueChannelPlacement[]>(placements ?? []);
@@ -400,8 +399,8 @@ export function HueChannels({
   // Same pairing prerequisites as the save, but not its streaming gate: a stream blinks its own lights.
   const identifyEnabled = hasSaveAction && onIdentify !== undefined;
   const actionBusy = isSaving || isPulling;
-  // Said on the page, not in a tooltip: a disabled button shows no title.
-  const busyNote = isStreaming && !isStale && hasSaveAction ? t("hue:channelMap.streamingNote") : null;
+  // Under the two it holds back, not in a tooltip: a disabled button shows no title.
+  const busyNote = isStreaming && !isStale ? t("hue:channelMap.streamingNote") : undefined;
 
   const value = loading
     ? t("hue:channelMap.loading")
@@ -433,12 +432,12 @@ export function HueChannels({
                   <Menu
                     label={t("hue:channelMap.more")}
                     testId="hue-channels-more"
+                    note={busyNote}
                     items={[
                       {
                         id: "pull",
                         label: t("hue:channelMap.pullFromBridge"),
                         disabled: bridgeBusy || actionBusy,
-                        describedBy: busyNote ? busyNoteId : undefined,
                         onSelect: () => void runPull(),
                         confirm: {
                           title: t("hue:channelMap.pullConfirmTitle"),
@@ -453,7 +452,6 @@ export function HueChannels({
                         id: "save",
                         label: t("hue:channelMap.saveToBridgeMenu"),
                         disabled: bridgeBusy || actionBusy,
-                        describedBy: busyNote ? busyNoteId : undefined,
                         onSelect: () => void runSave(),
                         confirm: {
                           title: t("hue:channelMap.saveConfirmTitle"),
@@ -482,13 +480,6 @@ export function HueChannels({
               <RowNote tone="status" testId="hue-channels-sync-note">
                 {t(heldByZone ? "hue:channelMap.sync.heldByZone" : "hue:channelMap.sync.localAhead")}
               </RowNote>
-            </Reveal>
-            <Reveal open={busyNote !== null}>
-              {busyNote ? (
-                <p className={rowStyles.note} id={busyNoteId} data-testid="hue-chmap-streaming-note">
-                  {busyNote}
-                </p>
-              ) : null}
             </Reveal>
             <Reveal open={persistError === true}>
               <RowNote tone="error">{t("hue:channelMap.saveError")}</RowNote>

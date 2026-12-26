@@ -114,40 +114,19 @@ export function HueZoneCard({ zone, source, children }: { zone: HueZone; source:
         },
       },
     ],
-    // In 3D the cube itself is raised; seen from straight above it has only this.
     stick: {
       key: "base",
       label: t("roomMap:inspector.zoneHeightLabel"),
       kind: "height",
-      span: 2,
-      rank: 3,
       value: base,
       min: 0,
       max: highest,
       disabled: !sized || highest <= 0,
-      onChange: (metres) => step(raisedTo(metres), true),
+      onChange: (metres, { typed }) => step(raisedTo(metres), !typed),
       onRelease: drag.release,
       onCancel: drag.cancel,
     },
-    more: [
-      {
-        key: "base",
-        label: t("roomMap:inspector.zoneHeightLabel"),
-        kind: "number",
-        span: 2,
-        rank: 3,
-        unit: "m",
-        min: 0,
-        max: highest,
-        value: base,
-        disabled: !sized,
-        testId: "hue-zone-height-input",
-        onScrubEnd: drag.release,
-        onCommit: (metres, held) => {
-          if (metres !== undefined) step(raisedTo(metres), held);
-        },
-      },
-    ],
+    more: [],
     verbs: [deleteVerb(t, () => actions.onDeleteHueZone(zone.id))],
     moreVerbs: [],
   });

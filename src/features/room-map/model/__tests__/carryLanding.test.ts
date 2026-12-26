@@ -116,7 +116,7 @@ describe("landCarriedWith", () => {
   });
 
   // The preview turns them round the desk's middle (`liftPiece`), so letting go must not move them.
-  it("turns a desk's speakers and computer round it as it lands, and leaves its monitor facing the room", () => {
+  it("turns a desk's speakers, computer and monitor round it as it lands", () => {
     const speaker = { id: "sp", type: "other" as const, variant: "speaker" as const, x: 2.315, y: 0.25, width: 0.17, height: 0.2, rotation: 180 };
     const loaded: RoomMapConfig = { ...config, furniture: [desk, speaker] };
     const patch = landCarriedWith(loaded, furnitureObjectId("desk"), 2.5, 2, 90, ["tv", furnitureObjectId("sp")], ctx)!;
@@ -126,7 +126,8 @@ describe("landCarriedWith", () => {
     // It stood 0.6 m to the desk's right; a quarter turn clockwise puts that below its middle.
     expect(landed.x + landed.width / 2).toBeCloseTo(2.5, 1);
     expect(landed.y + landed.height / 2).toBeCloseTo(2.6, 1);
-    expect(patch.tvAnchor?.x).toBeCloseTo(2);
+    // 12.5 cm before the desk's middle to its sitter's back, so to the right of it now.
+    expect(patch.tvAnchor).toMatchObject({ x: expect.closeTo(2.325, 2), y: expect.closeTo(1.775, 2), rotation: 270 });
   });
 });
 
@@ -215,23 +216,14 @@ describe("a monitor on a turned desk", () => {
   const desk = { id: "d", type: "table" as const, variant: "desk" as const, x: 1.5, y: 1.5, width: 2, height: 0.7 };
   const monitor = { x: 1.55, y: 1.6, width: 0.7, height: 0.06, screenKind: "monitor" as const };
   const map: RoomMapConfig = { ...base, hueChannels: [], usbStrips: [], furniture: [desk], tvAnchor: monitor };
-  const box = (landed: Partial<RoomMapConfig> | null) => {
-    const { x, y, width, height } = landed!.tvAnchor!;
-    return [x, y, x + width, y + height];
-  };
 
-  it("stays on its top, moved no further than it has to be", () => {
-    const landed = turnedBy(map, "furniture-d", 90);
-    // The top now runs from 2.15 to 2.85 across.
-    const [x0, y0, x1] = box(landed);
-    expect(x0).toBeCloseTo(2.15);
-    expect(x1).toBeCloseTo(2.85);
-    expect(y0).toBeCloseTo(1.6);
-    expect(landed!.tvAnchor).toMatchObject({ width: 0.7, height: 0.06 });
-  });
-
-  it("keeps its place beside the middle wherever the top is under it still", () => {
-    expect(box(turnedBy({ ...map, tvAnchor: { ...monitor, x: 2.2 } }, "furniture-d", 90))[0]).toBeCloseTo(2.2);
-    expect(box(turnedBy(map, "furniture-d", 15))[0]).toBeCloseTo(1.55);
+  // It faced the room whatever its desk did, and one left of the middle hung beside a long desk turned to the wall.
+  it("stays over the same spot of the top, whatever the turn", () => {
+    for (const degrees of [15, 90, 200, 270]) {
+      const { x, y, width, height } = turnedBy(map, "furniture-d", degrees)!.tvAnchor!;
+      const [dx, dy, a] = [x + width / 2 - 2.5, y + height / 2 - 1.85, (degrees * Math.PI) / 180];
+      expect([dx * Math.cos(a) + dy * Math.sin(a), dy * Math.cos(a) - dx * Math.sin(a)]).toEqual([expect.closeTo(-0.6, 2), expect.closeTo(-0.22, 2)]);
+      expect([width, height]).toEqual([0.7, 0.06]);
+    }
   });
 });

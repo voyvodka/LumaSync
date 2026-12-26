@@ -75,9 +75,12 @@ export function frameMarks({ x, y, width, height, turn }: { x: number; y: number
 
 /** Where the word of the strip behind the screen goes: before the screen, else behind the strip, else beside the two,
  *  where none of `taken` stands and not past `floor`; with no such place, behind the strip past all that stands there. */
-export function placeScreenWord({ x, y, width }: { x: number; y: number; width: number }, word: number, taken: readonly LabelBox[], floor: number): LabelBox {
+export function placeScreenWord({ x, y, width, tall = 0 }: { x: number; y: number; width: number; tall?: number }, word: number, taken: readonly LabelBox[], floor: number): LabelBox {
   const box = (left: number, top: number): LabelBox => ({ left: Math.round(left), top: Math.round(top), width: word, height: CHIP_PX });
-  const spots = [box(x - word / 2, y + OFF_PX), box(x - word / 2, y - OVER_STRIP_PX - CHIP_PX), box(x + width / 2 + OFF_PX, y - CHIP_PX / 2), box(x - width / 2 - OFF_PX - word, y - CHIP_PX / 2)];
+  // One that stands sideways is as tall on the screen as another is wide, and its strip is beside it.
+  const half = tall / 2;
+  const off = OFF_PX + (tall > width ? OVER_STRIP_PX - OFF_PX : 0);
+  const spots = [box(x - word / 2, y + half + OFF_PX), box(x - word / 2, y - half - OVER_STRIP_PX - CHIP_PX), box(x + width / 2 + off, y - CHIP_PX / 2), box(x - width / 2 - off - word, y - CHIP_PX / 2)];
   const free = spots.find((at) => at.top + CHIP_PX <= floor && !taken.some((other) => meet(at, other)));
   if (free) return free;
   const behind = spots[1]!;
@@ -115,7 +118,7 @@ const GAP_CHIP = { width: 52, height: 22 };
 const CLEAR_PX = { side: 28, end: 32, named: 58, inside: 10 };
 
 /** Where a picked piece's distance to one side goes, in pixels. */
-export function placeGap(gap: PieceGap, box: PieceBox, scale: number, floor: number, isScreen: boolean): LabelBox {
+export function placeGap(gap: PieceGap, box: PieceBox, scale: number, floor: number, { screen: isScreen, knob }: { screen: boolean; knob: boolean }): LabelBox {
   const { hx, hy } = coveredHalf(box);
   const [left, top] = [((gap.from.x + gap.until.x) / 2) * scale - GAP_CHIP.width / 2, ((gap.from.y + gap.until.y) / 2) * scale - GAP_CHIP.height / 2];
   const [cx, cy] = [(box.x + box.w / 2) * scale, (box.y + box.h / 2) * scale];
@@ -128,7 +131,7 @@ export function placeGap(gap: PieceGap, box: PieceBox, scale: number, floor: num
       case "right":
         return { left: isScreen ? beside.right : Math.max(left, beside.right), top };
       case "top": {
-        const { over } = placeName({ cy, halfY: hy * scale, knob: isScreen ? null : { half: (box.h / 2) * scale, turn: box.r } }, floor);
+        const { over } = placeName({ cy, halfY: hy * scale, knob: !knob ? null : { half: (box.h / 2) * scale, turn: box.r } }, floor);
         return { left, top: Math.min(top, cy - hy * scale - (over ? CLEAR_PX.named : CLEAR_PX.end) - GAP_CHIP.height) };
       }
       case "bottom": {

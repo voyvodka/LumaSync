@@ -3,17 +3,19 @@ import { useTranslation } from "react-i18next";
 
 import { toneCss } from "@/features/room-view/model/furnitureModel";
 import { hexCss } from "@/features/room-view/model/roomMood";
+import { screenReach, turnedAbout } from "@/features/room-view/model/screenFrame";
 import type { AboveFrame, AboveHeld } from "@/features/room-view/ui/aboveView";
-import { FURNITURE_TONES, type RoomCorner, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { FURNITURE_TONES, resolveScreenRotation, type RoomCorner, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
 import { CHIP_PX, frameMarks, heightBefore, type LabelBox, nameLine, placeGap, placeHeights, placeScreenWord, placeWallName } from "../../model/aboveLabels";
-import { type AboveMarks, BEHIND_PX, fannedLights, ringRadius, type StripMark, type UnderMark, type WallMark } from "../../model/aboveMarks";
+import { type AboveMarks, BEHIND_PX, fannedLights, ringRadius, screenEnds, type StripMark, type UnderMark, type WallMark } from "../../model/aboveMarks";
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "../../model/objectId";
 import { pieceGaps } from "../../model/pieceGaps";
 import { carried, coveredHalf } from "../../model/pieceGeometry";
 import { anchorWallItem } from "../../model/roomStructures";
+import { ownsItsAngle } from "../../model/screenTurned";
 import { ROOM_MAP_FOOT_PX } from "../dock/dockGeometry";
 import { WordsFloorContext } from "../objects/selectionLayer";
 import { polePoints } from "../../model/stripWrap";
@@ -100,9 +102,9 @@ export function AboveOverlay({ feed, onMenu, panning, under, onPassed, ...rest }
 export function AboveLayer({ frame, layer, ...rest }: AboveMarksProps & { frame: AboveFrame; layer?: Pick<ComponentProps<"div">, "ref" | "onContextMenu"> & { "data-panning"?: boolean } }) {
   const { pxPerMetre, held, strip, squares } = frame;
   const floor = frame.height === undefined ? Number.POSITIVE_INFINITY : frame.height - ROOM_MAP_FOOT_PX - Math.round(frame.y);
-  const { left, top, width } = placeWord({ ...rest, held }, pxPerMetre, floor) ?? {};
+  const { left, top, width, moved } = placeWord({ ...rest, held }, pxPerMetre, floor) ?? {};
   // The same box while its numbers are: the floor goes with the view, and the marks are drawn again only where the word goes elsewhere.
-  const word = useMemo(() => (left === undefined || top === undefined || width === undefined ? null : { left, top, width, height: CHIP_PX }), [left, top, width]);
+  const word = useMemo(() => (left === undefined || top === undefined || width === undefined ? null : { left, top, width, height: CHIP_PX, moved }), [left, top, width, moved]);
   return (
     <div className={styles.overlay} data-testid="room-above" {...layer}>
       <div className={styles.plan} style={{ transform: `translate(${Math.round(frame.x)}px, ${Math.round(frame.y)}px)` }}>
@@ -133,7 +135,7 @@ const Marks = memo(function Marks({
   away,
   grid,
   children,
-}: AboveMarksProps & Pick<AboveFrame, "held" | "strip" | "squares"> & { scale: number; word: LabelBox | null }) {
+}: AboveMarksProps & Pick<AboveFrame, "held" | "strip" | "squares"> & { scale: number; word: PlacedWord | null }) {
   const { t } = useTranslation();
   /** What is in the hand is drawn where the hand has it, and what goes with it there too. */
   const moved = (id: string, desk = id): string | undefined => {
@@ -141,11 +143,13 @@ const Marks = memo(function Marks({
     const [x, y] = [held.pivot.x * scale, held.pivot.y * scale];
     return `translate(${held.dx * scale}px, ${held.dy * scale}px) translate(${x}px, ${y}px) rotate(${held.turn}deg) translate(${-x}px, ${-y}px)`;
   };
-  /** The screen's own strip goes with the screen, which turns with nothing: turned with the desk, the one lay across the other. */
+  /** The screen's own strip goes with the screen, which can turn further than its desk. */
   const movedStrip = ({ id, behind }: Pick<StripMark, "id" | "behind">): string | undefined => {
     if (!behind || !held?.ids.includes(TV_ANCHOR_OBJECT_ID)) return moved(id);
-    const { x, y } = held.aside ?? { x: 0, y: 0 };
-    return `translate(${(held.dx + x) * scale}px, ${(held.dy + y) * scale}px)`;
+    const at = screenOf(marks);
+    const [x, y] = [at.x * scale, at.y * scale];
+    const further = (held.screenTurn ?? held.turn) - held.turn;
+    return `${moved(TV_ANCHOR_OBJECT_ID)} translate(${x}px, ${y}px) rotate(${further}deg) translate(${-x}px, ${-y}px)`;
   };
   /** A picture the window or the door in the hand goes over, where it would hang. */
   const sentAside = (mark: WallMark): WallMark => {
@@ -262,7 +266,7 @@ const Marks = memo(function Marks({
         );
       })}
       {own && screenWord && (
-        <span className={cx(styles.chip, styles.over)} aria-hidden="true" data-above-height={own.id} style={{ left: screenWord.left, top: screenWord.top, transform: movedStrip(own) }}>
+        <span className={cx(styles.chip, styles.over)} aria-hidden="true" data-above-height={own.id} style={{ left: screenWord.left, top: screenWord.top, transform: screenWord.moved }}>
           {away.get(own.id)!}
         </span>
       )}
@@ -290,17 +294,28 @@ const Marks = memo(function Marks({
   );
 });
 
+/** The screen as it is marked, or as its own strip lies. */
+function screenOf({ screen, strips }: Pick<AboveMarks, "screen" | "strips">): NonNullable<AboveMarks["screen"]> {
+  const own = strips.find((strip) => strip.behind)?.points ?? [{ x: 0, y: 0 }];
+  const [a, b] = [own[0]!, own[own.length - 1]!];
+  return screen ?? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x) };
+}
+
+/** A word, and how far it goes from there with what is in the hand. */
+type PlacedWord = LabelBox & { moved: string | undefined };
+
 /** The word of the screen's own strip, clear of all that stands round the one picked piece as the hand has it: its name and
  *  its distances, the handles of a desk under the screen. From where the strip is stored, and moved with it after. */
-function placeWord({ marks, held, picked, config, away }: Pick<AboveMarksProps, "marks" | "picked" | "config" | "away"> & { held: AboveHeld | null }, scale: number, floor: number): LabelBox | null {
+function placeWord({ marks, held, picked, config, away }: Pick<AboveMarksProps, "marks" | "picked" | "config" | "away"> & { held: AboveHeld | null }, scale: number, floor: number): PlacedWord | null {
   const own = marks.strips.find((strip) => strip.behind && away.has(strip.id));
   if (!own) return null;
-  const [a, b] = [own.points[0]!, own.points[own.points.length - 1]!];
-  const at = marks.screen ?? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, width: Math.abs(b.x - a.x) };
-  // Its desk turned, the screen may stand aside of where it did.
-  const by = held?.ids.includes(TV_ANCHOR_OBJECT_ID) ? { dx: held.dx + (held.aside?.x ?? 0), dy: held.dy + (held.aside?.y ?? 0), turn: 0 } : null;
-  const [dx, dy] = [(by?.dx ?? 0) * scale, (by?.dy ?? 0) * scale];
-  const screen = { x: at.x * scale + dx, y: at.y * scale + dy, width: at.width * scale };
+  const at = screenOf(marks);
+  // Its desk turned, the screen stands elsewhere round that one's middle.
+  const by = held?.ids.includes(TV_ANCHOR_OBJECT_ID) ? held : null;
+  const there = by ? turnedAbout(by.pivot, by.turn)({ x: at.x, y: at.y }) : at;
+  const [dx, dy] = [(by ? there.x + by.dx - at.x : 0) * scale, (by ? there.y + by.dy - at.y : 0) * scale];
+  const covers = screenReach(at.width, (marks.screen?.turn ?? 0) + (by ? (by.screenTurn ?? by.turn) : 0));
+  const screen = { x: at.x * scale + dx, y: at.y * scale + dy, width: 2 * covers.x * scale, tall: 2 * covers.y * scale };
   const word = textWidth(away.get(own.id)!);
   const [alone] = picked.size === 1 ? picked : [];
   const piece = config.furniture.find((f) => furnitureObjectId(f.id) === alone);
@@ -308,15 +323,17 @@ function placeWord({ marks, held, picked, config, away }: Pick<AboveMarksProps, 
   const taken: LabelBox[] = [];
   if (piece ?? tv) {
     const { x, y, width: w, height: h } = (piece ?? tv)!;
-    const box = carried({ x, y, w, h, r: piece?.rotation ?? 0 }, piece ? (held?.ids.includes(alone!) ? held : null) : by);
+    const box = carried({ x, y, w, h, r: piece ? (piece.rotation ?? 0) : resolveScreenRotation(tv!) }, held?.ids.includes(alone!) ? held : null);
     const middle = { x: (box.x + w / 2) * scale, y: (box.y + h / 2) * scale };
+    const knob = piece !== undefined || ownsItsAngle(config);
     // The screen's frame is drawn where the room has it, which on a desk is not where it is stored.
-    const named = { cy: piece ? middle.y : screen.y, halfY: coveredHalf(box).hy * scale, knob: piece ? { half: (h / 2) * scale, turn: box.r } : null };
-    taken.push(nameLine(named, floor, middle.x, 2 * (w * scale + word)), ...pieceGaps(config, alone!, box).map((gap) => placeGap(gap, box, scale, floor, !piece)));
-    if (piece) taken.push(...frameMarks({ ...middle, width: w * scale, height: h * scale, turn: box.r }));
+    const framed = piece ? middle : { x: screen.x, y: screen.y };
+    const named = { cy: framed.y, halfY: coveredHalf(box).hy * scale, knob: knob ? { half: (h / 2) * scale, turn: box.r } : null };
+    taken.push(nameLine(named, floor, middle.x, 2 * (w * scale + word)), ...pieceGaps(config, alone!, box).map((gap) => placeGap(gap, box, scale, floor, { screen: !piece, knob })));
+    if (knob) taken.push(...frameMarks({ ...framed, width: w * scale, height: h * scale, turn: box.r }));
   } else if (alone === own.id) taken.push({ left: screen.x - screen.width / 2, top: screen.y, width: screen.width, height: 2 * CHIP_PX });
   const box = placeScreenWord(screen, word, taken, floor);
-  return { ...box, left: box.left - dx, top: box.top - dy };
+  return { ...box, left: box.left - dx, top: box.top - dy, moved: by ? `translate(${dx}px, ${dy}px)` : undefined };
 }
 
 function Height({ id, left, top, before, transform, children }: { id: string; left: number; top: number; before: number; transform: string | undefined; children: string }) {
@@ -342,14 +359,14 @@ function Tape({ mark, scale, screen, stops, picked }: { mark: StripMark; scale: 
   if (mark.pole) return <polygon points={polePoints(mark.pole, scale, 3 / scale)} className={cx(styles.pole, picked && styles.picked)} strokeWidth={4} />;
   const behind = mark.behind && screen;
   const points = behind
-    ? [-1, 1].map((side) => ({ x: (screen.x + (side * screen.width) / 2) * scale, y: screen.y * scale - BEHIND_PX }))
+    ? screenEnds(screen, BEHIND_PX / scale).map(({ x, y }) => ({ x: x * scale, y: y * scale }))
     : mark.points.map((p) => ({ x: p.x * scale, y: p.y * scale }));
   const line = points.length === 1 ? `M${points[0]!.x} ${points[0]!.y}h0.01` : points.map((p, i) => `${i ? "L" : "M"}${p.x} ${p.y}`).join("");
   const colours = `above-stops-${mark.id}`;
   return (
     <g strokeLinecap="round" strokeLinejoin="round">
       {behind && (
-        <linearGradient id={colours} gradientUnits="userSpaceOnUse" x1={points[0]!.x} x2={points[1]!.x}>
+        <linearGradient id={colours} gradientUnits="userSpaceOnUse" x1={points[0]!.x} x2={points[1]!.x} {...(screen.turn && { y1: points[0]!.y, y2: points[1]!.y })}>
           {stops.map((stop, i) => (
             <stop key={i} offset={stops.length > 1 ? i / (stops.length - 1) : 0} stopColor={hexCss(stop)} />
           ))}

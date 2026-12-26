@@ -2,10 +2,11 @@ import { type ReactNode, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { FurnitureModel } from "@/features/room-view/model/furnitureModel";
+import { facingOf } from "@/features/room-view/model/screenFrame";
 import type { ScreenHold } from "@/features/room-view/model/screenHold";
 import type { AboveHeld } from "@/features/room-view/ui/aboveView";
 import type { HeldShape } from "@/features/room-view/ui/RoomView3D";
-import type { FurniturePlacement, RoomMapConfig, TvAnchorPlacement } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, resolveScreenRotation, type RoomMapConfig, screenTurn, type TvAnchorPlacement } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
 import { placeGap } from "../../model/aboveLabels";
@@ -14,6 +15,7 @@ import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID } from "../../mod
 import { atGap, type PieceGap, pieceGaps } from "../../model/pieceGaps";
 import { fitsSized, pieceStopped } from "../../model/innerStop";
 import { carried, type PieceBox, roomBoxOf, slidInside, wallHeld } from "../../model/pieceGeometry";
+import { ownsItsAngle } from "../../model/screenTurned";
 import { LEAST_SIDE_M, leastSize, SIZE_STEP_M, sizedTo } from "../../model/pieceSizing";
 import { DecimalField } from "../DecimalField";
 import { SelectionFrame } from "../objects/SelectionFrame";
@@ -100,31 +102,36 @@ function Furniture({ config, piece, name, by, models, scale, onHold, onFurniture
   return (
     <>
       <SelectionFrame {...inPixels(at, scale)} label={`${name} · ${panel ? `${formatNumber(at.w, 2)} m` : size(at.w, at.h)}`} editable={!plain && !piece.locked && !by} locked={piece.locked === true} zoom={1} ends={panel} {...sizing} {...turning} />
-      {!plain && <Gaps config={config} objectId={id} box={at} from={piece} scale={scale} still={by !== null || held !== null || piece.locked === true} onMove={onMove} nameOf={nameOf} />}
+      {!plain && <Gaps config={config} objectId={id} box={at} from={piece} knob scale={scale} still={by !== null || held !== null || piece.locked === true} onMove={onMove} nameOf={nameOf} />}
     </>
   );
 }
 
 function Screen({ config, screen, name, by, hold, scale, onHold, onTvChange, onMove, nameOf, plain }: AbovePickedProps & { screen: TvAnchorPlacement; name: string; by: AboveHeld | null }) {
   const { widthMeters, depthMeters } = config.dimensions;
-  const stored: PieceBox = { x: screen.x, y: screen.y, w: screen.width, h: screen.height, r: 0 };
-  const { box, held, sizing } = usePieceHandles(stored, {
+  // A knob stands at a piece's front, which faces the TV wall at 0; without one either end is as good.
+  const turns = ownsItsAngle(config);
+  const stored: PieceBox = { x: screen.x, y: screen.y, w: screen.width, h: screen.height, r: turns ? resolveScreenRotation(screen) : screenTurn(screen) };
+  const { box, held, sizing, turning } = usePieceHandles(stored, {
     pxPerMetre: scale,
     least: () => LEAST_SIDE_M,
     step: 0,
     ratio: false,
     fits: fitsSized(screen, config),
-    show: (to) => onHold(TV_ANCHOR_OBJECT_ID, to && heldShape(to, stored, widthMeters, depthMeters)),
-    done: (to) => onTvChange({ ...screen, x: to.x, y: to.y, width: to.w, height: to.h }),
+    turned: (rotation) => {
+      const { x, y } = pieceStopped(screen, slidInside({ ...screen, rotation }, roomBoxOf(config)), config);
+      return { ...stored, x, y, r: rotation };
+    },
+    show: (to, turned) => onHold(TV_ANCHOR_OBJECT_ID, to && { ...heldShape({ ...to, x: to.x + off.x, y: to.y + off.y }, stored, widthMeters, depthMeters), ...(turned && { rides: true }) }),
+    done: (to, turned) => onTvChange(turned ? { ...screen, rotation: to.r } : { ...screen, x: to.x, y: to.y, width: to.w, height: to.h }),
   });
   // A monitor is drawn at its desk's back, wherever on the desk it is stored.
-  const off = hold ? hold.y - (screen.y + screen.height / 2) : 0;
-  // Its desk may be turned: it faces the room as it did.
-  const at = carried(box, by && { ...by, dx: by.dx + (by.aside?.x ?? 0), dy: by.dy + (by.aside?.y ?? 0), turn: 0 });
+  const off = hold ? { x: hold.x - (screen.x + screen.width / 2), y: hold.y - (screen.y + screen.height / 2) } : { x: 0, y: 0 };
+  const at = carried(box, by);
   return (
     <>
-      <SelectionFrame {...inPixels({ ...at, y: at.y + off }, scale)} label={`${name} · ${formatNumber(at.w, 2)} m`} editable={!plain && !screen.locked && !by} locked={screen.locked === true} zoom={1} ends {...sizing} />
-      {!plain && <Gaps config={config} objectId={TV_ANCHOR_OBJECT_ID} box={at} from={screen} scale={scale} still={by !== null || held !== null || screen.locked === true} onMove={onMove} nameOf={nameOf} />}
+      <SelectionFrame {...inPixels({ ...at, x: at.x + off.x, y: at.y + off.y }, scale)} label={`${name} · ${formatNumber(at.w, 2)} m`} editable={!plain && !screen.locked && !by} locked={screen.locked === true} zoom={1} ends {...sizing} {...(turns && turning)} />
+      {!plain && <Gaps config={config} objectId={TV_ANCHOR_OBJECT_ID} box={at} from={screen} knob={turns} scale={scale} still={by !== null || held !== null || screen.locked === true} onMove={onMove} nameOf={nameOf} />}
     </>
   );
 }
@@ -137,7 +144,7 @@ const heldShape = (to: PieceBox, was: PieceBox, roomWidth: number, roomDepth: nu
   scaleZ: to.h / was.h,
 });
 
-function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { config: RoomMapConfig; objectId: string; box: PieceBox; from: { x: number; y: number }; scale: number; still: boolean } & Pick<AbovePickedProps, "onMove" | "nameOf">) {
+function Gaps({ config, objectId, box, from, knob, scale, still, onMove, nameOf }: { config: RoomMapConfig; objectId: string; box: PieceBox; from: { x: number; y: number }; knob: boolean; scale: number; still: boolean } & Pick<AbovePickedProps, "onMove" | "nameOf">) {
   const { t } = useTranslation();
   const gaps = pieceGaps(config, objectId, box);
   const floor = useContext(WordsFloorContext);
@@ -158,7 +165,7 @@ function Gaps({ config, objectId, box, from, scale, still, onMove, nameOf }: { c
       {gaps.map((gap) => {
         const label = gap.to === null ? t("roomMap:above.toWall") : t("roomMap:above.toPiece", { name: nameOf(gap.to) });
         return (
-          <span key={gap.side} className={styles.gap} data-gap={gap.side} data-still={still || undefined} data-reach={still ? undefined : "field"} style={placeGap(gap, box, scale, floor, objectId === TV_ANCHOR_OBJECT_ID)}>
+          <span key={gap.side} className={styles.gap} data-gap={gap.side} data-still={still || undefined} data-reach={still ? undefined : "field"} style={placeGap(gap, box, scale, floor, { screen: objectId === TV_ANCHOR_OBJECT_ID, knob })}>
             {still ? (
               <span className={styles.gapStill}>{`${formatNumber(gap.metres, 2)} m`}</span>
             ) : (
@@ -205,7 +212,11 @@ function WallName({ mark: { on }, scale, text }: { mark: WallMark; scale: number
 }
 
 function StripName({ mark, screen, scale, text }: { mark: StripMark; screen: AboveMarks["screen"]; scale: number; text: string }) {
-  if (mark.behind && screen) return <Name left={screen.x * scale} top={screen.y * scale - BEHIND_PX + 10} away={{ x: 0, y: 1 }}>{text}</Name>;
+  if (mark.behind && screen) {
+    const ahead = facingOf(screen.turn ?? 0);
+    const off = BEHIND_PX - 10;
+    return <Name left={screen.x * scale - ahead.x * off} top={screen.y * scale - ahead.y * off} away={Math.abs(ahead.x) > Math.abs(ahead.y) ? { x: ahead.x, y: 0 } : { x: 0, y: ahead.y }}>{text}</Name>;
+  }
   const [xs, ys] = [mark.points.map((p) => p.x), mark.points.map((p) => p.y)];
   const [x, y] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
   // Its height stands past the wall, or under a run that is on none.

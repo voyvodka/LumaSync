@@ -1,6 +1,7 @@
 // The 3D room. Draws only on a change, and hands back everything — context included — on unmount. The rules it follows are
 // in docs/architecture/ui-and-shell.md, "Per-window bundles".
 import { carriedTo } from "@/features/room-map/model/carryLanding";
+import { facesCarriedTo } from "@/features/room-map/model/screenTurned";
 import { carryGroup, groupStep } from "@/features/room-map/model/groupMove";
 import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
@@ -44,7 +45,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFacing, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFacing, resolveScreenRotation, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
 
 import { LAMP_COLOURS } from "../model/lampColours";
@@ -55,7 +56,7 @@ import { needsAccents } from "../model/accentNeed";
 import { CARRIED_KINDS, draggedFrom, pressStartsCarry } from "../model/carryIntent";
 import { lightPickHalf, type Pickable, type PickKind, pickObject, rayBoxDistance } from "../model/picking";
 import { classifyFurniture, type FurnitureModel } from "../model/furnitureModel";
-import { pieceNudges } from "../model/pieceNudge";
+import { hungAnew, pieceNudges } from "../model/pieceNudge";
 import { hueChannelScenePoint, roomToScene, tvMountHeight, zoneSceneBox } from "../model/roomSpace";
 import { redrawnStrip } from "../model/stripDrag";
 import { planMorph } from "../model/templateMorph";
@@ -65,12 +66,14 @@ import { isWindowVisible } from "@/features/shell/windowVisibility";
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 import { prefersReducedMotion } from "@/shared/lib/motion";
+import { nextTurn, SLICE_MS } from "@/shared/lib/nextTurn";
 import { pressedLetter } from "@/shared/lib/pressedLetter";
 
 import { createLiveFade } from "./liveFade";
-import { buildRoomScene, disposeScene, type LiveStripColours, type RoomScene } from "./roomScene";
+import { buildRoomScene, disposeScene, type LiveStripColours, type RoomScene, roomSteps } from "./roomScene";
 import type * as Accents from "./scene/accents";
 import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
+import { compileScene } from "./scene/compile";
 import { finishMaterial } from "./scene/finishes";
 import { createFloorPlans } from "./scene/floorPlans";
 import { furnitureParts } from "./scene/furniture";
@@ -164,6 +167,8 @@ export interface RoomDropTarget extends CardTarget {
   /** The next room, of another size, is drawn from above with all of it where it stands on screen now: `by` is how
    *  far everything in it moved on the plan. */
   stay(by: PlanPoint): void;
+  /** Gives up a room asked for that is not on show yet, and says whether there was one. */
+  giveUp(): boolean;
   /** What a press at a client point would be on, if anything. */
   pieceAt(clientX: number, clientY: number): string | null;
   /** How far round the room the camera stands (radians from the plan's foot), for keys meant as seen. */
@@ -186,6 +191,8 @@ interface DrawnBy {
   lampFamilies: ReadonlyMap<number, LampFamily>;
   strips: readonly SavedStrip[];
 }
+
+const sameDrawn = (a: DrawnBy, b: DrawnBy) => a.lampFamilies === b.lampFamilies && a.strips === b.strips;
 
 /** Everything selected when it is more than one, each with whether it moves with the rest. */
 export type GroupMembers = ReadonlyMap<string, boolean>;
@@ -241,9 +248,10 @@ let sessionCamera: { position: Vector3; target: Vector3; zoom: number; room: str
 let sessionAbove: { target: Vector3; share: number; room: string } | null = null;
 const roomKey = (config: RoomMapConfig) => `${config.dimensions.widthMeters}x${config.dimensions.depthMeters}`;
 const sameRoom = (a: RoomMapConfig, b: RoomMapConfig) => {
-  const keys = Object.keys(a) as (keyof RoomMapConfig)[];
+  const keys = Object.keys({ ...a, ...b }) as (keyof RoomMapConfig)[];
   // The floor plans are laid under the room by themselves (`plans`), so moving one builds nothing.
-  return keys.length === Object.keys(b).length && keys.every((key) => key === "imageLayers" || a[key] === b[key]);
+  // Read from the file again, as each time the page is opened, it is the same room in new objects.
+  return keys.every((key) => key === "imageLayers" || a[key] === b[key] || JSON.stringify(a[key]) === JSON.stringify(b[key]));
 };
 export interface Snapping {
   on: boolean;
@@ -270,6 +278,11 @@ const LAND_MS = 200;
  *  motion is (`--lm-dur-slow`, an ease-out); a jump read as the view breaking. */
 const CAMERA_MOVE_MS = 320;
 const MOOD_MS = 900;
+/** A new paint comes in as the picker's ring lands (`--lm-dur-slow`). */
+const PAINT_MS = 320;
+/** What paints a thing and changes nothing else of it. */
+const PAINTS = new Set(["tone", "borderColor", "deskLegTone", "curtainTone", "surfaces", "laidOut"]);
+const unpainted = (config: RoomMapConfig) => JSON.stringify(config, (key, value: unknown) => (PAINTS.has(key) ? undefined : value));
 /** A picture of the strips' own colours is looked at after the first, and is slow when that look comes later than the second, or
  *  when it is not done by the third: a strong GPU half asleep takes 20 ms for a large window. */
 const LIVE_LOOK_MS = 20;
@@ -440,6 +453,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     };
 
     let ready = false;
+    /** The picture on the canvas stays while a new room's programs are made: linked by its first frame, they held the
+     *  whole page for up to a second. */
+    let compiling = 0;
     let shown = false;
     let lost = false;
     const watch = lean || calm ? null : createFrameWatch();
@@ -491,7 +507,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     };
     const draw = (now: number) => {
       frame = 0;
-      if (!room || lost) return;
+      if (!room || lost || compiling > 0) return;
       const began = performance.now();
       // By the time gone, since three damps by the frame: at ten a second a turn let go drifted on for ten seconds.
       orbit.dampingFactor = 1 - (1 - DAMPING) ** Math.max(1, Math.min(now - drewAt, MAX_DAMPED_MS) / (1000 / 60));
@@ -525,40 +541,42 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (isLive) timeLive(began);
       isLive = false;
     };
-    /** Where a light or the screen stands on screen; null for anything else, and for one in the hand. */
+    /** Where a light, a picture or a screen stands on screen; null for anything else, and for one in the hand. */
     const spotOf = (objectId: string | null) => {
       if (carry || turning || !room || !builtConfig) return null;
       const stage = { width: host.clientWidth, height: host.clientHeight };
       const tall = builtConfig.dimensions.heightMeters;
       if (objectId === null) {
-        // Its base has a stick from above alone: in 3D the cube itself is raised.
-        const zone = above && !zoneDrag ? builtConfig.zones.find((z) => z.id === zoneMarks?.held) : undefined;
+        const zone = !zoneDrag ? builtConfig.zones.find((z) => z.id === zoneMarks?.held) : undefined;
         if (!zone) return null;
         const { centre, size } = zoneSceneBox(zone, builtConfig.dimensions);
         return { ...standingSpot({ id: `zone-${zone.id}`, centre, half: [size.x / 2, size.y / 2, size.z / 2], angle: 0 }, camera, stage, tall), above };
       }
-      const item = room.pickables.find((p) => p.id === objectId && STICKS.has(p.kind));
+      const item = room.pickables.find((p) => p.id === objectId && (STICKS.has(p.kind) || p.raised));
       return item ? { ...standingSpot(item, camera, stage, tall, slid.of(objectId)), above } : null;
     };
     const frameNow = (): AboveFrame | null => {
-      if (!shownConfig) return null;
-      const dims = shownConfig.dimensions;
+      const drawn = drawnConfig ?? shownConfig;
+      if (!drawn) return null;
+      const dims = drawn.dimensions;
       const held = carry?.moved ? carry : null;
-      const round = handled?.to.rides && handled.lifted.riders.length > 0 ? handled : null;
+      const round = handled?.to.rides ? handled : null;
+      // The strip behind the screen is part of it here, and a mark of its own from above.
+      const goes = round ? [...round.lifted.riders, ...(room?.pickables ?? []).flatMap(({ id, around }) => (around === round.id ? [id] : []))] : [];
       return {
         pxPerMetre: pixelsPerMetre,
         ...planCorner(camera, dims, { width: host.clientWidth, height: host.clientHeight }),
         height: host.clientHeight,
-        drawn: drawnConfig ?? shownConfig,
+        drawn,
         // The piece in its handles is drawn by them; what goes round with it only here.
-        held: round
+        held: round && goes.length > 0
           ? {
-              ids: round.lifted.riders,
+              ids: goes,
               dx: round.to.x - round.lifted.pivot.x,
               dy: round.to.z - round.lifted.pivot.z,
               turn: (round.to.turn * 180) / Math.PI,
               pivot: sceneToPlan(round.lifted.pivot.x, round.lifted.pivot.z, dims),
-              aside: round.lifted.aside(),
+              screenTurn: ((room?.screenTurns(handled!.id, round.to.turn) ?? round.to.turn) * 180) / Math.PI,
             }
           : held && {
               ids: held.from ? [...goers()] : [held.id, ...(held.lifted?.riders ?? [])],
@@ -566,7 +584,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
               dy: held.ghost.position.z - held.origin.z,
               turn: held.turn,
               pivot: sceneToPlan(held.origin.x, held.origin.z, dims),
-              aside: held.lifted?.aside(),
+              screenTurn: held.kind === "furniture" ? ((room?.screenTurns(held.id, (held.turn * Math.PI) / 180) ?? 0) * 180) / Math.PI : held.turn,
               pictures: held.onWall?.shown,
             },
         strip: shaping.now(),
@@ -580,7 +598,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       lighten();
     };
     const request = () => {
-      if (ready && frame === 0 && !closed && !away) frame = requestAnimationFrame(draw);
+      if (ready && compiling === 0 && frame === 0 && !closed && !away) frame = requestAnimationFrame(draw);
     };
     /** Hands `step` how far through `ms` it is, 0 to 1, each frame until it is through or stopped by what this returns. */
     const play = (ms: number, step: (t: number) => void) => {
@@ -815,6 +833,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       tried: boolean;
       moved: boolean;
       turn: number;
+      /** How far the hand turned the screen, which a wall it hangs on may have otherwise. */
+      asked: number;
       angle: number;
       rises: boolean;
       fromY: number;
@@ -972,12 +992,13 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (c.rises || c.kind === "furniture") c.lifted.reshape(1, 1, 0, c.rise + c.seat);
       renderer.shadowMap.needsUpdate = shadows;
     };
-    // While a piece of furniture is carried, the wheel or R turns it in 15° steps (⇧R in 90°);
-    // the TV and the lights keep the axes they have.
+    // While a piece of furniture or the screen is carried, the wheel or R turns it in 15° steps (⇧R in 90°);
+    // the lights keep the axes they have.
     const turnCarry = (by: number, free: boolean) => {
-      if (!carry || carry.kind !== "furniture" || carry.from) return;
+      if (!carry || (carry.kind !== "furniture" && carry.kind !== "tv") || carry.from) return;
       if (!carry.tried) lift(carry);
-      carry.turn = (((carry.turn + by) % 360) + 360) % 360;
+      carry.asked = (((carry.asked + by) % 360) + 360) % 360;
+      carry.turn = carry.asked;
       carry.moved = true;
       carry.ghost.visible = true;
       carry.ghost.rotation.y = -(carry.angle + (carry.turn * Math.PI) / 180);
@@ -1153,6 +1174,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           tried: false,
           moved: false,
           turn: 0,
+          asked: 0,
           angle: item.angle,
           rises,
           fromY: item.centre.y,
@@ -1320,7 +1342,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const { widthMeters: w, depthMeters: d } = cfg.dimensions;
       const px = c.ghost.position.x + c.storedDx + w / 2;
       const py = c.ghost.position.z + c.storedDz + d / 2;
-      const turned = c.kind === "furniture" ? (c.angle * 180) / Math.PI + c.turn : 0;
+      const turned = c.kind === "furniture" || c.kind === "tv" ? (c.angle * 180) / Math.PI + c.turn : 0;
       const dragged: ObjectRect =
         c.kind === "light" && !c.wound
           ? { id: c.id, x: px, y: py, w: 0, h: 0 }
@@ -1332,14 +1354,16 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         hold: c.hold,
       });
       // The screen's box is its glass, not the footprint the map stores: only its side-to-side holds.
-      const guides = c.kind === "tv" ? result.guides.filter((g) => g.axis === "x") : result.guides;
-      c.hold = c.kind === "tv" ? { ...(result.hold.x ? { x: result.hold.x } : {}) } : result.hold;
-      if (result.snapX !== null) c.ghost.position.x += result.snapX - dragged.x;
-      if (result.snapY !== null && c.kind !== "tv") c.ghost.position.z += result.snapY - dragged.y;
+      const sideways = Math.abs(Math.sin((turned * Math.PI) / 180)) > Math.SQRT1_2;
+      const holds = { x: c.kind !== "tv" || !sideways, y: c.kind !== "tv" || sideways };
+      const guides = result.guides.filter((g) => holds[g.axis]);
+      c.hold = c.kind === "tv" ? (sideways ? { y: result.hold.y } : { x: result.hold.x }) : result.hold;
+      if (holds.x && result.snapX !== null) c.ghost.position.x += result.snapX - dragged.x;
+      if (holds.y && result.snapY !== null) c.ghost.position.z += result.snapY - dragged.y;
       const { grid } = handlers.snapping();
       const reach = snapReach(SNAP_ENGAGE_PX, mpp);
-      if (result.snapX === null) c.ghost.position.x += sideToGrid(dragged.x - w / 2, dragged.w, grid, reach);
-      if (result.snapY === null && c.kind !== "tv") c.ghost.position.z += sideToGrid(dragged.y - d / 2, dragged.h, grid, reach);
+      if (holds.x && result.snapX === null) c.ghost.position.x += sideToGrid(dragged.x - w / 2, dragged.w, grid, reach);
+      if (holds.y && result.snapY === null) c.ghost.position.z += sideToGrid(dragged.y - d / 2, dragged.h, grid, reach);
       return { guides, mirror: guides.some((g) => g.kind === "mirror") };
     };
     // What is on a wall stays on one, the nearest to the pointer, where the map would put it.
@@ -1380,7 +1404,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       } else if (builtConfig) {
         const { widthMeters: w, depthMeters: d } = builtConfig.dimensions;
         const at = { x: c.ghost.position.x + c.storedDx + w / 2, y: c.ghost.position.z + c.storedDz + d / 2 };
-        const to = carriedTo(builtConfig, c.id, at, c.turn);
+        if (c.kind === "tv" && builtConfig.tvAnchor) {
+          c.turn = facesCarriedTo(builtConfig, at, c.asked) - resolveScreenRotation(builtConfig.tvAnchor);
+          c.ghost.rotation.y = -(c.angle + (c.turn * Math.PI) / 180);
+        }
+        const to = carriedTo(builtConfig, c.id, at, c.kind === "tv" ? c.asked : c.turn);
         c.ghost.position.x += to.x - at.x;
         c.ghost.position.z += to.y - at.y;
       }
@@ -1665,6 +1693,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     let drawnConfig: RoomMapConfig | null = null;
     let shownBy: DrawnBy | null = null;
     let builtConfig: RoomMapConfig | null = null;
+    let builtBy: DrawnBy | null = null;
     let builtAt = 0;
     const slid = createSlidPieces();
     /** What the scene marks: from straight above not the one alone with a frame and handles drawn over it. */
@@ -1680,9 +1709,43 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     };
     let settle: ReturnType<typeof setTimeout> | null = null;
     let morphNext = false;
+    let stopPaint = () => {};
     let staying: PlanPoint | null = null;
     /** The strip drawn anew in the room that stands, which waits to be built again with it. */
     let redrawn: string | null = null;
+    /** So do the windows, doors and pictures drawn anew in it. */
+    let rehung = false;
+    /** The room being built a slice at a time, while the one before stands. Let go of, it leaves nothing behind. */
+    let making: { config: RoomMapConfig; by: DrawnBy; steps: ReturnType<typeof roomSteps> } | null = null;
+    /** The first room's wait for its programs. */
+    let opening: Promise<void> | null = null;
+    const optionsOf = (by: DrawnBy) => ({ shadows: shadows && !calm, lambert, calm, ...by, accents: accents ?? undefined });
+    /** Builds on what is being made for as long as `more` lets it, and shows it once it is done. */
+    const makeOn = (more: () => boolean) => {
+      const mine = making;
+      if (!mine) return;
+      let step = mine.steps.next();
+      while (!step.done && more()) step = mine.steps.next();
+      if (!step.done) return;
+      making = null;
+      put(mine.config, mine.by, step.value);
+    };
+    const make = async (config: RoomMapConfig, by: DrawnBy) => {
+      const mine = { config, by, steps: roomSteps(config, optionsOf(by)) };
+      making = mine;
+      try {
+        // What came in as the page opened, the bridge's lights above all: the room is seen first, and then with them.
+        if (room && !ready) await opening;
+        while (making === mine && !closed) {
+          const until = performance.now() + SLICE_MS;
+          makeOn(() => performance.now() < until);
+          if (making === mine) await nextTurn();
+        }
+      } catch (error) {
+        if (making === mine) making = null;
+        handlers.fail(error);
+      }
+    };
     const holding = new Scene();
     let morph: Morph | null = null;
     let morphFrame = 0;
@@ -1700,27 +1763,30 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     const layPlans = () => (above && calm ? floorPlans.show(plansNow.plans, plansNow.faded) : floorPlans.show([], false));
     // Out of the scene before it is disposed: a held card's buffers outlive the room it floats in.
     let detachDrop = () => {};
-    const settleLater = () => {
+    const settleLater = (ms = SETTLE_MS) => {
       if (settle !== null) clearTimeout(settle);
       settle = setTimeout(() => {
         settle = null;
-        buildShown();
-      }, SETTLE_MS);
+        buildShown(true);
+      }, ms);
     };
     closeHooks.push(() => {
       if (settle !== null) clearTimeout(settle);
     });
     // Before a carry lifts from the scene: lifting a slid piece again would copy its emptied spans.
     const settleNow = () => {
+      if (room) makeOn(() => true);
       if (settle === null) return;
       clearTimeout(settle);
       settle = null;
       buildShown();
     };
     // Off `show`'s own guard, so a failed deferred build is reported as an immediate one is.
-    const buildShown = () => {
+    const buildShown = (inSlices = room === null) => {
       try {
-        if (shownConfig && shownBy) build(shownConfig, shownBy);
+        if (!shownConfig || !shownBy) return;
+        if (inSlices) void make(shownConfig, shownBy);
+        else build(shownConfig, shownBy);
       } catch (error) {
         handlers.fail(error);
       }
@@ -1728,16 +1794,27 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     const show = (config: RoomMapConfig, by: DrawnBy, morphing = false) => {
       if (closed) return;
       // Adopted across a face switch, or an applied preview's copy: rebuilding would cut its morph short.
-      const sameBy = by.lampFamilies === shownBy?.lampFamilies && by.strips === shownBy.strips;
+      const sameBy = shownBy !== null && sameDrawn(by, shownBy);
       if (shownConfig && sameRoom(config, shownConfig) && sameBy) {
         if (drawnConfig === shownConfig) drawnConfig = config;
+        if (builtConfig === shownConfig) builtConfig = config;
+        if (making) making.config = config;
         shownConfig = config;
         request();
         return;
       }
       undoLanding = null;
+      making = null;
       shownConfig = config;
       shownBy = by;
+      // Back before the other room was there: the one that stands is it.
+      if (room && builtConfig && builtBy && sameDrawn(by, builtBy) && sameRoom(config, builtConfig) && !slid.any() && redrawn === null && !rehung) {
+        morphNext = false;
+        builtConfig = config;
+        drawnConfig = config;
+        request();
+        return;
+      }
       if (morphing) morphNext = true;
       if (accents === undefined && needsAccents(config)) {
         // The room before stays up meanwhile, and a first one waits, so nothing pops into it.
@@ -1746,8 +1823,10 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         });
         return;
       }
+      // Its colour alone goes over from the old one, which takes the whole room built anew.
+      const painted = builtConfig !== null && unpainted(builtConfig) === unpainted(config);
       if (room && builtConfig && sameBy && !carry && !shaping.held() && !morphNext) {
-        const nudges = redrawn === null ? pieceNudges(builtConfig, config) : null;
+        const nudges = redrawn === null && !rehung ? pieceNudges(builtConfig, config) : null;
         // A gliding piece is already lifted out; lifting it again would copy its emptied spans.
         if (nudges) endMorph();
         if (nudges && slid.slide(room, nudges)) {
@@ -1757,7 +1836,16 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           settleLater();
           return;
         }
-        const strip = nudges || slid.any() ? null : redrawnStrip(builtConfig, config);
+        const hung = nudges || painted || slid.any() || redrawn !== null ? null : hungAnew(builtConfig, config);
+        if (hung && room.rehang(config, hung)) {
+          endMorph();
+          rehung = true;
+          drawnConfig = config;
+          redraw();
+          settleLater();
+          return;
+        }
+        const strip = nudges || slid.any() || rehung ? null : redrawnStrip(builtConfig, config);
         if (strip && (redrawn === null || redrawn === strip.stripId)) {
           endMorph();
           redrawn = strip.stripId;
@@ -1768,14 +1856,23 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           settleLater();
           return;
         }
-        if (performance.now() - builtAt < REBUILD_GAP_MS) {
-          settleLater();
+        const since = performance.now() - builtAt;
+        if (since < REBUILD_GAP_MS) {
+          // Waiting for a run of colours to rest, the piece kept the one the run began with.
+          if (!painted) settleLater();
+          else if (settle === null) settleLater(REBUILD_GAP_MS - since);
           return;
         }
       }
-      build(config, by);
+      // Another room, or the same with its lamps known now, is no answer to a hand on this one: it may take its slices.
+      if (!room || !ready || morphNext || !sameBy || painted) void make(config, by);
+      else build(config, by);
     };
     const build = (config: RoomMapConfig, by: DrawnBy) => {
+      making = null;
+      put(config, by, buildRoomScene(config, optionsOf(by)));
+    };
+    const put = (config: RoomMapConfig, by: DrawnBy, next: RoomScene) => {
       if (settle !== null) clearTimeout(settle);
       settle = null;
       const waiting = slid.take();
@@ -1785,6 +1882,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const plan = morphNext && room && was && !prefersReducedMotion() ? planMorph(was, config) : null;
       morphNext = false;
       builtConfig = config;
+      builtBy = by;
       // Rebuilt by another writer mid-carry: put the piece down first, while its buffers still exist.
       putDownPiece();
       if (carry || zoneDrag || grab || shaping.held()) {
@@ -1795,7 +1893,9 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         dropPoint(false);
       }
       redrawn = null;
+      rehung = false;
       const first = room === null;
+      const before = room;
       const stood = room?.standing;
       const sameSize = roomKey(config) === shownRoom;
       const leaving: LiftedPiece[] = [];
@@ -1818,7 +1918,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const seenAt = pixelsPerMetre;
       const stays = above && was ? staying : null;
       staying = null;
-      room = buildRoomScene(config, { shadows: shadows && !calm, lambert, calm, ...by, accents: accents ?? undefined });
+      room = next;
       room.setThrows(editing);
       floorPlans.lay(room.scene, config.dimensions);
       layPlans();
@@ -1844,10 +1944,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         shownRoom = roomKey(config);
       } else if (roomKey(config) !== shownRoom) {
         // Kept from before any dolly to a light, or each return from a template would zoom in further.
+        const bound = home ?? goal;
         stopMove();
         endTurn();
         const seenBy = above ? "above:" : "";
-        const pose = home ?? { position: camera.position.clone(), target: looked, zoom: camera.zoom };
+        const pose = bound ?? { position: camera.position.clone(), target: looked, zoom: camera.zoom };
         views.set(seenBy + shownRoom, above ? { ...pose, zoom: pose.zoom / wholeRoom } : pose);
         home = null;
         const back = views.get(seenBy + roomKey(config));
@@ -1869,31 +1970,49 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       if (plan) {
         const current = room;
         for (const lifted of leaving) lifted.rehome(current.scene);
-        morph = startMorph(plan, (objectId) => current.lift(objectId, false), leaving, performance.now());
-        const step = () => {
-          if (!morph || closed) return;
-          const running = morph.step(performance.now());
-          redraw();
-          morphFrame = running ? requestAnimationFrame(step) : 0;
-          if (!running) morph = null;
-        };
-        morphFrame = requestAnimationFrame(step);
+        morph = startMorph(plan, (objectId) => current.lift(objectId, false), leaving);
+      }
+      stopPaint();
+      const paint = before && !plan && ready && !prefersReducedMotion() ? room.repaintFrom(before) : null;
+      if (paint) {
+        stopPaint = play(PAINT_MS, (t) => {
+          paint(easeOut(t));
+          request();
+        });
       }
       renderer.shadowMap.needsUpdate = shadows;
       builtAt = performance.now();
-      if (!first) {
-        fit();
-        return;
+      // Before it can draw: opened over a slower view it already takes the pointer, at the size and camera shown.
+      fit();
+      const drawable = readyToDraw(room, plan !== null);
+      if (first) opening = drawable;
+    };
+    const readyToDraw = async (current: RoomScene, morphs: boolean) => {
+      compiling++;
+      try {
+        await (bloom && !calm ? bloom.compile(current.scene, camera) : compileScene(renderer, current.scene, camera));
+      } catch (error) {
+        if (!ready) {
+          handlers.fail(error);
+          return;
+        }
+        console.warn("[LumaSync] room 3D: its programs are made as it is drawn:", error);
+      } finally {
+        compiling--;
       }
-      const begin = async (current: RoomScene) => {
-        // Before it can draw: opened over a slower view it already takes the pointer, at the size and camera shown.
-        fit();
-        await (bloom && !calm ? bloom.compile(current.scene, camera) : renderer.compileAsync(current.scene, camera));
-        if (closed) return;
-        ready = true;
-        fit();
-      };
-      begin(room).catch((error: unknown) => handlers.fail(error));
+      if (closed) return;
+      const opens = !ready;
+      ready = true;
+      if (opens) fit();
+      else request();
+      if (morphs && morph && room === current) morphFrame = requestAnimationFrame(playMorph);
+    };
+    const playMorph = () => {
+      if (!morph || closed) return;
+      const running = morph.step(performance.now());
+      redraw();
+      morphFrame = running ? requestAnimationFrame(playMorph) : 0;
+      if (!running) morph = null;
     };
 
     // Held by its handles: stretched as it was built, and built anew as it is let go.
@@ -1933,7 +2052,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       // Taken down again before it goes: the lamps and what hangs are in the picture as it turns.
       if (!up && calm) {
         calm = false;
-        if (shownConfig && shownBy && room) buildShown();
+        if (room || making) buildShown();
       }
       if (!room) {
         there();
@@ -2030,6 +2149,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       }
       const centre = roomToScene(piece.x + piece.width / 2, piece.y + piece.height / 2, 0, dims);
       dropGhost.group.position.set(centre.x, 0, centre.z);
+      // A screen's block is built straight; the pieces have their angle in them.
+      if (!model) dropGhost.group.rotation.y = -((piece.rotation ?? 0) * Math.PI) / 180;
       const lift = floorLift(room.pickables, null, centre.x, centre.z, Math.hypot(piece.width, piece.height) / 2);
       for (const floor of dropGhost.floors) floor.position.y = lift;
       const colour = ghost.valid ? CARRY_COLOUR : REFUSED_COLOUR;
@@ -2069,6 +2190,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       pieceAt: (clientX, clientY) => pickAt(rayAt(clientX, clientY)),
       preview: previewDrop,
       settle: settleDrop,
+      giveUp() {
+        if (!making || !room || !builtConfig || !builtBy) return false;
+        making = null;
+        morphNext = false;
+        shownConfig = builtConfig;
+        shownBy = builtBy;
+        return true;
+      },
       holdZone(zoneId, zone) {
         if (!room || !builtConfig) return;
         const { widthMeters, depthMeters } = builtConfig.dimensions;

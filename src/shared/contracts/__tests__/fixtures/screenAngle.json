@@ -1,0 +1,1285 @@
+{
+  "rooms": [
+    {
+      "name": "a TV on its wall",
+      "roomMap": {
+        "dimensions": {
+          "widthMeters": 5.13,
+          "depthMeters": 4.37,
+          "heightMeters": 2.57
+        },
+        "furniture": [],
+        "usbStrips": [],
+        "hueChannels": [
+          {
+            "channelIndex": 0,
+            "channelId": 1,
+            "entertainmentAreaId": "area-1",
+            "x": -0.83,
+            "y": 0.91,
+            "z": -0.37,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 1,
+            "channelId": 2,
+            "entertainmentAreaId": "area-1",
+            "x": 0.77,
+            "y": 0.63,
+            "z": 0.21,
+            "zOrigin": "bridge"
+          },
+          {
+            "channelIndex": 2,
+            "channelId": 3,
+            "entertainmentAreaId": "area-1",
+            "x": -0.41,
+            "y": -0.87,
+            "z": 0
+          },
+          {
+            "channelIndex": 3,
+            "channelId": 4,
+            "entertainmentAreaId": "area-1",
+            "x": 1,
+            "y": -1,
+            "z": 1,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 4,
+            "channelId": 5,
+            "entertainmentAreaId": "area-1",
+            "x": 0.07,
+            "y": 0.33,
+            "z": -1,
+            "zOrigin": "user"
+          }
+        ],
+        "zones": [],
+        "imageLayers": [],
+        "tvAnchor": {
+          "x": 1.837,
+          "y": 0.013,
+          "width": 1.223,
+          "height": 0.08
+        }
+      },
+      "readBefore": {
+        "effect": [
+          "be9150f1 3f7e7a15 beef73c0 00000000",
+          "3cd5d288 3f7e7a15 3d8a9bca 3f000000",
+          "3e459d32 3f7e7a15 be15faa9 3f800000",
+          "bf547ae1 3f68f5c3 bebd70a4 3f4ccccd",
+          "3f451eb8 3f2147ae 3e570a3d 3ecccccd",
+          "bed1eb85 bf5eb852 be4ccccd 00000000",
+          "3f800000 bf800000 3f800000 3e4ccccd",
+          "3d8f5c29 3ea8f5c3 bf800000 3f19999a"
+        ],
+        "geometry": "{\"dimensions\":{\"widthMeters\":5.13,\"depthMeters\":4.37,\"heightMeters\":2.57},\"tv\":{\"x\":1.837,\"y\":0.013,\"width\":1.223,\"height\":0.08},\"huePlacements\":[{\"channelId\":1,\"positionX\":-0.83,\"positionY\":0.91,\"positionZ\":-0.37},{\"channelId\":2,\"positionX\":0.77,\"positionY\":0.63,\"positionZ\":0.21},{\"channelId\":3,\"positionX\":-0.41,\"positionY\":-0.87},{\"channelId\":4,\"positionX\":1.0,\"positionY\":-1.0,\"positionZ\":1.0},{\"channelId\":5,\"positionX\":0.07,\"positionY\":0.33,\"positionZ\":-1.0}]}",
+        "samples": [
+          "bf800000 be59999a 3f36f6e6",
+          "3f800000 3eaeeeef 3f2d6540",
+          "bf800000 00000000 3ed3aec7",
+          "3f800000 3f800000 3e800000",
+          "3ef7e0da bf800000 3f3f39a5"
+        ]
+      },
+      "drawnBefore": {
+        "edits": "236ae31a",
+        "fromAbove": "55acafed",
+        "hold": "4d7c3f5f",
+        "picks": "03783fc3",
+        "room": "cc0a2111"
+      }
+    },
+    {
+      "name": "an L, its monitor on a desk",
+      "roomMap": {
+        "dimensions": {
+          "widthMeters": 5.13,
+          "depthMeters": 4.37,
+          "heightMeters": 2.57
+        },
+        "furniture": [
+          {
+            "id": "desk",
+            "type": "table",
+            "variant": "desk",
+            "x": 1.3,
+            "y": 0.02,
+            "width": 1.6,
+            "height": 0.7
+          }
+        ],
+        "usbStrips": [],
+        "hueChannels": [
+          {
+            "channelIndex": 0,
+            "channelId": 1,
+            "entertainmentAreaId": "area-1",
+            "x": -0.83,
+            "y": 0.91,
+            "z": -0.37,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 1,
+            "channelId": 2,
+            "entertainmentAreaId": "area-1",
+            "x": 0.77,
+            "y": 0.63,
+            "z": 0.21,
+            "zOrigin": "bridge"
+          },
+          {
+            "channelIndex": 2,
+            "channelId": 3,
+            "entertainmentAreaId": "area-1",
+            "x": -0.41,
+            "y": -0.87,
+            "z": 0
+          },
+          {
+            "channelIndex": 3,
+            "channelId": 4,
+            "entertainmentAreaId": "area-1",
+            "x": 1,
+            "y": -1,
+            "z": 1,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 4,
+            "channelId": 5,
+            "entertainmentAreaId": "area-1",
+            "x": 0.07,
+            "y": 0.33,
+            "z": -1,
+            "zOrigin": "user"
+          }
+        ],
+        "zones": [],
+        "imageLayers": [],
+        "footprint": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 5.13,
+            "y": 0
+          },
+          {
+            "x": 5.13,
+            "y": 2.2
+          },
+          {
+            "x": 3.1,
+            "y": 2.2
+          },
+          {
+            "x": 3.1,
+            "y": 4.37
+          },
+          {
+            "x": 0,
+            "y": 4.37
+          }
+        ],
+        "tvAnchor": {
+          "x": 1.777,
+          "y": 0.115,
+          "width": 0.598,
+          "height": 0.05,
+          "screenKind": "monitor",
+          "mountHeightMeters": 1.113
+        }
+      },
+      "readBefore": {
+        "effect": [
+          "be9d4af4 3f7286bd be878ba8 00000000",
+          "be1f689e 3f7286bd bb4270c0 3f000000",
+          "bd97b427 3f7286bd bddc84c3 3f800000",
+          "bf547ae1 3f68f5c3 bebd70a4 3f4ccccd",
+          "3f451eb8 3f2147ae 3e570a3d 3ecccccd",
+          "bed1eb85 bf5eb852 be091089 00000000",
+          "3f800000 bf800000 3f800000 3e4ccccd",
+          "3d8f5c29 3ea8f5c3 bf800000 3f19999a"
+        ],
+        "geometry": "{\"dimensions\":{\"widthMeters\":5.13,\"depthMeters\":4.37,\"heightMeters\":2.57},\"tv\":{\"x\":1.777,\"y\":0.115,\"width\":0.598,\"height\":0.05,\"mountHeightMeters\":1.113},\"huePlacements\":[{\"channelId\":1,\"positionX\":-0.83,\"positionY\":0.91,\"positionZ\":-0.37},{\"channelId\":2,\"positionX\":0.77,\"positionY\":0.63,\"positionZ\":0.21},{\"channelId\":3,\"positionX\":-0.41,\"positionY\":-0.87},{\"channelId\":4,\"positionX\":1.0,\"positionY\":-1.0,\"positionZ\":1.0},{\"channelId\":5,\"positionX\":0.07,\"positionY\":0.33,\"positionZ\":-1.0}]}",
+        "samples": [
+          "bf800000 be8b97ab 3f450718",
+          "3f800000 3e9b44e9 3f24424e",
+          "bf800000 00000000 3ee4b64a",
+          "3f800000 3f800000 3e800000",
+          "3f800000 bf800000 3f3de063"
+        ]
+      },
+      "drawnBefore": {
+        "edits": "101caf13",
+        "fromAbove": "329e407a",
+        "hold": "5d4d444f",
+        "picks": "97ba17f5",
+        "room": "6f7fe58c"
+      }
+    },
+    {
+      "name": "an L, its screen at the inner wall",
+      "roomMap": {
+        "dimensions": {
+          "widthMeters": 5.13,
+          "depthMeters": 4.37,
+          "heightMeters": 2.57
+        },
+        "furniture": [],
+        "usbStrips": [],
+        "hueChannels": [
+          {
+            "channelIndex": 0,
+            "channelId": 1,
+            "entertainmentAreaId": "area-1",
+            "x": -0.83,
+            "y": 0.91,
+            "z": -0.37,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 1,
+            "channelId": 2,
+            "entertainmentAreaId": "area-1",
+            "x": 0.77,
+            "y": 0.63,
+            "z": 0.21,
+            "zOrigin": "bridge"
+          },
+          {
+            "channelIndex": 2,
+            "channelId": 3,
+            "entertainmentAreaId": "area-1",
+            "x": -0.41,
+            "y": -0.87,
+            "z": 0
+          },
+          {
+            "channelIndex": 3,
+            "channelId": 4,
+            "entertainmentAreaId": "area-1",
+            "x": 1,
+            "y": -1,
+            "z": 1,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 4,
+            "channelId": 5,
+            "entertainmentAreaId": "area-1",
+            "x": 0.07,
+            "y": 0.33,
+            "z": -1,
+            "zOrigin": "user"
+          }
+        ],
+        "zones": [],
+        "imageLayers": [],
+        "footprint": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 5.13,
+            "y": 0
+          },
+          {
+            "x": 5.13,
+            "y": 2.2
+          },
+          {
+            "x": 3.1,
+            "y": 2.2
+          },
+          {
+            "x": 3.1,
+            "y": 4.37
+          },
+          {
+            "x": 0,
+            "y": 4.37
+          }
+        ],
+        "tvAnchor": {
+          "x": 1.777,
+          "y": 2.236,
+          "width": 1.1,
+          "height": 0.08,
+          "screenKind": "tv",
+          "mountHeightMeters": 1.41
+        }
+      },
+      "readBefore": {
+        "effect": [
+          "be9d4af4 bcbf358b be12ed14 00000000",
+          "bce92508 bcbf358b 3ead12ed 3f000000",
+          "3df91d0b bcbf358b 3e14eb15 3f800000",
+          "bf547ae1 3f68f5c3 bebd70a4 3f4ccccd",
+          "3f451eb8 3f2147ae 3e570a3d 3ecccccd",
+          "bed1eb85 bf5eb852 3dc738c7 00000000",
+          "3f800000 bf800000 3f800000 3e4ccccd",
+          "3d8f5c29 3ea8f5c3 bf800000 3f19999a"
+        ],
+        "geometry": "{\"dimensions\":{\"widthMeters\":5.13,\"depthMeters\":4.37,\"heightMeters\":2.57},\"tv\":{\"x\":1.777,\"y\":2.236,\"width\":1.1,\"height\":0.08,\"mountHeightMeters\":1.41},\"huePlacements\":[{\"channelId\":1,\"positionX\":-0.83,\"positionY\":0.91,\"positionZ\":-0.37},{\"channelId\":2,\"positionX\":0.77,\"positionY\":0.63,\"positionZ\":0.21},{\"channelId\":3,\"positionX\":-0.41,\"positionY\":-0.87},{\"channelId\":4,\"positionX\":1.0,\"positionY\":-1.0,\"positionZ\":1.0},{\"channelId\":5,\"positionX\":0.07,\"positionY\":0.33,\"positionZ\":-1.0}]}",
+        "samples": [
+          "bf800000 beda0927 3ee46e19",
+          "3f800000 3dffbc33 3ef9213a",
+          "bf800000 00000000 3f1b49ed",
+          "3f800000 3f800000 3e8e57d9",
+          "3f4259bd bf800000 3f2d3bcc"
+        ]
+      },
+      "drawnBefore": {
+        "edits": "e92d8a3f",
+        "fromAbove": "890a35b0",
+        "hold": "bc1a6732",
+        "picks": "0995eb72",
+        "room": "093d48ca"
+      }
+    },
+    {
+      "name": "a TV at the 0.40 m it still hangs at",
+      "roomMap": {
+        "dimensions": {
+          "widthMeters": 5.13,
+          "depthMeters": 4.37,
+          "heightMeters": 2.57
+        },
+        "furniture": [],
+        "usbStrips": [],
+        "hueChannels": [
+          {
+            "channelIndex": 0,
+            "channelId": 1,
+            "entertainmentAreaId": "area-1",
+            "x": -0.83,
+            "y": 0.91,
+            "z": -0.37,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 1,
+            "channelId": 2,
+            "entertainmentAreaId": "area-1",
+            "x": 0.77,
+            "y": 0.63,
+            "z": 0.21,
+            "zOrigin": "bridge"
+          },
+          {
+            "channelIndex": 2,
+            "channelId": 3,
+            "entertainmentAreaId": "area-1",
+            "x": -0.41,
+            "y": -0.87,
+            "z": 0
+          },
+          {
+            "channelIndex": 3,
+            "channelId": 4,
+            "entertainmentAreaId": "area-1",
+            "x": 1,
+            "y": -1,
+            "z": 1,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 4,
+            "channelId": 5,
+            "entertainmentAreaId": "area-1",
+            "x": 0.07,
+            "y": 0.33,
+            "z": -1,
+            "zOrigin": "user"
+          }
+        ],
+        "zones": [],
+        "imageLayers": [],
+        "tvAnchor": {
+          "x": 1.501,
+          "y": 0.36,
+          "width": 1.223,
+          "height": 0.08,
+          "screenKind": "tv",
+          "mountHeightMeters": 1.6
+        }
+      },
+      "readBefore": {
+        "effect": [
+          "bed4629c 3f55d24e bcb8adb8 00000000",
+          "bdd6d207 3f55d24e 3f0347eb 3f000000",
+          "3d7de774 3f55d24e 3e98eb8f 3f800000",
+          "bf547ae1 3f68f5c3 bebd70a4 3f4ccccd",
+          "3f451eb8 3f2147ae 3e570a3d 3ecccccd",
+          "bed1eb85 bf5eb852 3e7b04fb 00000000",
+          "3f800000 bf800000 3f800000 3e4ccccd",
+          "3d8f5c29 3ea8f5c3 bf800000 3f19999a"
+        ],
+        "geometry": "{\"dimensions\":{\"widthMeters\":5.13,\"depthMeters\":4.37,\"heightMeters\":2.57},\"tv\":{\"x\":1.501,\"y\":0.36,\"width\":1.223,\"height\":0.08,\"mountHeightMeters\":1.6},\"huePlacements\":[{\"channelId\":1,\"positionX\":-0.83,\"positionY\":0.91,\"positionZ\":-0.37},{\"channelId\":2,\"positionX\":0.77,\"positionY\":0.63,\"positionZ\":0.21},{\"channelId\":3,\"positionX\":-0.41,\"positionY\":-0.87},{\"channelId\":4,\"positionX\":1.0,\"positionY\":-1.0,\"positionZ\":1.0},{\"channelId\":5,\"positionX\":0.07,\"positionY\":0.33,\"positionZ\":-1.0}]}",
+        "samples": [
+          "bf800000 befcf1aa 3f3c2dad",
+          "3f800000 bce72b05 3f26007d",
+          "bf7ad46b 00000000 3eece239",
+          "3f800000 3f800000 3e8b5f68",
+          "3f800000 bf800000 3f357e15"
+        ]
+      },
+      "drawnBefore": {
+        "edits": "f1d2a2bc",
+        "fromAbove": "13ad7e6c",
+        "hold": "13d414e0",
+        "picks": "6e166492",
+        "room": "1dc51298"
+      }
+    },
+    {
+      "name": "a named strip lying askew",
+      "roomMap": {
+        "dimensions": {
+          "widthMeters": 5.13,
+          "depthMeters": 4.37,
+          "heightMeters": 2.57
+        },
+        "furniture": [],
+        "usbStrips": [
+          {
+            "stripId": "askew",
+            "startX": 1.95,
+            "startY": 0.01,
+            "endX": 2.947,
+            "endY": 0.11,
+            "ledCount": 60
+          }
+        ],
+        "hueChannels": [
+          {
+            "channelIndex": 0,
+            "channelId": 1,
+            "entertainmentAreaId": "area-1",
+            "x": -0.83,
+            "y": 0.91,
+            "z": -0.37,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 1,
+            "channelId": 2,
+            "entertainmentAreaId": "area-1",
+            "x": 0.77,
+            "y": 0.63,
+            "z": 0.21,
+            "zOrigin": "bridge"
+          },
+          {
+            "channelIndex": 2,
+            "channelId": 3,
+            "entertainmentAreaId": "area-1",
+            "x": -0.41,
+            "y": -0.87,
+            "z": 0
+          },
+          {
+            "channelIndex": 3,
+            "channelId": 4,
+            "entertainmentAreaId": "area-1",
+            "x": 1,
+            "y": -1,
+            "z": 1,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 4,
+            "channelId": 5,
+            "entertainmentAreaId": "area-1",
+            "x": 0.07,
+            "y": 0.33,
+            "z": -1,
+            "zOrigin": "user"
+          }
+        ],
+        "zones": [],
+        "imageLayers": [],
+        "tvAnchor": {
+          "x": 1.837,
+          "y": 0.02,
+          "width": 1.223,
+          "height": 0.08,
+          "screenKind": "tv",
+          "backlightStripId": "askew"
+        }
+      },
+      "readBefore": {
+        "effect": [
+          "be9150f1 3f7da821 beef73c0 00000000",
+          "3cd5d288 3f7da821 3d8a9bca 3f000000",
+          "3e459d32 3f7da821 be15faa9 3f800000",
+          "bf547ae1 3f68f5c3 bebd70a4 3f4ccccd",
+          "3f451eb8 3f2147ae 3e570a3d 3ecccccd",
+          "bed1eb85 bf5eb852 be4ccccd 00000000",
+          "3f800000 bf800000 3f800000 3e4ccccd",
+          "3d8f5c29 3ea8f5c3 bf800000 3f19999a"
+        ],
+        "geometry": "{\"dimensions\":{\"widthMeters\":5.13,\"depthMeters\":4.37,\"heightMeters\":2.57},\"tv\":{\"x\":1.837,\"y\":0.02,\"width\":1.223,\"height\":0.08},\"huePlacements\":[{\"channelId\":1,\"positionX\":-0.83,\"positionY\":0.91,\"positionZ\":-0.37},{\"channelId\":2,\"positionX\":0.77,\"positionY\":0.63,\"positionZ\":0.21},{\"channelId\":3,\"positionX\":-0.41,\"positionY\":-0.87},{\"channelId\":4,\"positionX\":1.0,\"positionY\":-1.0,\"positionZ\":1.0},{\"channelId\":5,\"positionX\":0.07,\"positionY\":0.33,\"positionZ\":-1.0}]}",
+        "samples": [
+          "bf800000 be59999a 3f36e8a0",
+          "3f800000 3eaeeeef 3f2d64dc",
+          "bf800000 00000000 3ed3da3b",
+          "3f800000 3f800000 3e800000",
+          "3ef7e0da bf800000 3f3f5bc1"
+        ]
+      },
+      "drawnBefore": {
+        "edits": "7bbddf4a",
+        "fromAbove": "5ca12e7e",
+        "hold": "d6cbc9c9",
+        "picks": "2435b5fc",
+        "room": "37393e4c"
+      }
+    },
+    {
+      "name": "a guessed strip behind it",
+      "roomMap": {
+        "dimensions": {
+          "widthMeters": 5.13,
+          "depthMeters": 4.37,
+          "heightMeters": 2.57
+        },
+        "furniture": [],
+        "usbStrips": [
+          {
+            "stripId": "behind",
+            "startX": 1.85,
+            "startY": 0.06,
+            "endX": 3.047,
+            "endY": 0.06,
+            "ledCount": 60,
+            "portName": "COM3"
+          }
+        ],
+        "hueChannels": [
+          {
+            "channelIndex": 0,
+            "channelId": 1,
+            "entertainmentAreaId": "area-1",
+            "x": -0.83,
+            "y": 0.91,
+            "z": -0.37,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 1,
+            "channelId": 2,
+            "entertainmentAreaId": "area-1",
+            "x": 0.77,
+            "y": 0.63,
+            "z": 0.21,
+            "zOrigin": "bridge"
+          },
+          {
+            "channelIndex": 2,
+            "channelId": 3,
+            "entertainmentAreaId": "area-1",
+            "x": -0.41,
+            "y": -0.87,
+            "z": 0
+          },
+          {
+            "channelIndex": 3,
+            "channelId": 4,
+            "entertainmentAreaId": "area-1",
+            "x": 1,
+            "y": -1,
+            "z": 1,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 4,
+            "channelId": 5,
+            "entertainmentAreaId": "area-1",
+            "x": 0.07,
+            "y": 0.33,
+            "z": -1,
+            "zOrigin": "user"
+          }
+        ],
+        "zones": [],
+        "imageLayers": [],
+        "tvAnchor": {
+          "x": 1.837,
+          "y": 0.02,
+          "width": 1.223,
+          "height": 0.08,
+          "screenKind": "tv"
+        }
+      },
+      "readBefore": {
+        "effect": [
+          "be9150f1 3f7da821 beef73c0 00000000",
+          "3cd5d288 3f7da821 3d8a9bca 3f000000",
+          "3e459d32 3f7da821 be15faa9 3f800000",
+          "bf547ae1 3f68f5c3 bebd70a4 3f4ccccd",
+          "3f451eb8 3f2147ae 3e570a3d 3ecccccd",
+          "bed1eb85 bf5eb852 be4ccccd 00000000",
+          "3f800000 bf800000 3f800000 3e4ccccd",
+          "3d8f5c29 3ea8f5c3 bf800000 3f19999a"
+        ],
+        "geometry": "{\"dimensions\":{\"widthMeters\":5.13,\"depthMeters\":4.37,\"heightMeters\":2.57},\"tv\":{\"x\":1.837,\"y\":0.02,\"width\":1.223,\"height\":0.08},\"huePlacements\":[{\"channelId\":1,\"positionX\":-0.83,\"positionY\":0.91,\"positionZ\":-0.37},{\"channelId\":2,\"positionX\":0.77,\"positionY\":0.63,\"positionZ\":0.21},{\"channelId\":3,\"positionX\":-0.41,\"positionY\":-0.87},{\"channelId\":4,\"positionX\":1.0,\"positionY\":-1.0,\"positionZ\":1.0},{\"channelId\":5,\"positionX\":0.07,\"positionY\":0.33,\"positionZ\":-1.0}]}",
+        "samples": [
+          "bf800000 be59999a 3f36e8a0",
+          "3f800000 3eaeeeef 3f2d64dc",
+          "bf800000 00000000 3ed3da3b",
+          "3f800000 3f800000 3e800000",
+          "3ef7e0da bf800000 3f3f5bc1"
+        ]
+      },
+      "drawnBefore": {
+        "edits": "1a41314a",
+        "fromAbove": "ca7ba890",
+        "hold": "d6cbc9c9",
+        "picks": "576cc773",
+        "room": "37393e4c"
+      }
+    },
+    {
+      "name": "a second monitor turned in",
+      "roomMap": {
+        "dimensions": {
+          "widthMeters": 5.13,
+          "depthMeters": 4.37,
+          "heightMeters": 2.57
+        },
+        "furniture": [
+          {
+            "id": "desk",
+            "type": "table",
+            "variant": "desk",
+            "x": 1.3,
+            "y": 0.02,
+            "width": 1.6,
+            "height": 0.7
+          },
+          {
+            "id": "second",
+            "type": "other",
+            "variant": "monitor",
+            "x": 2.21,
+            "y": 0.09,
+            "width": 0.598,
+            "height": 0.2,
+            "rotation": 200
+          }
+        ],
+        "usbStrips": [],
+        "hueChannels": [
+          {
+            "channelIndex": 0,
+            "channelId": 1,
+            "entertainmentAreaId": "area-1",
+            "x": -0.83,
+            "y": 0.91,
+            "z": -0.37,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 1,
+            "channelId": 2,
+            "entertainmentAreaId": "area-1",
+            "x": 0.77,
+            "y": 0.63,
+            "z": 0.21,
+            "zOrigin": "bridge"
+          },
+          {
+            "channelIndex": 2,
+            "channelId": 3,
+            "entertainmentAreaId": "area-1",
+            "x": -0.41,
+            "y": -0.87,
+            "z": 0
+          },
+          {
+            "channelIndex": 3,
+            "channelId": 4,
+            "entertainmentAreaId": "area-1",
+            "x": 1,
+            "y": -1,
+            "z": 1,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 4,
+            "channelId": 5,
+            "entertainmentAreaId": "area-1",
+            "x": 0.07,
+            "y": 0.33,
+            "z": -1,
+            "zOrigin": "user"
+          }
+        ],
+        "zones": [],
+        "imageLayers": [],
+        "tvAnchor": {
+          "x": 1.501,
+          "y": 0.115,
+          "width": 0.6,
+          "height": 0.05,
+          "screenKind": "monitor",
+          "label": "Main"
+        }
+      },
+      "readBefore": {
+        "effect": [
+          "bed4629c 3f7286bd bea9a32a 00000000",
+          "be868988 3f7286bd bd8ca68e 3f000000",
+          "be393cfc 3f7286bd be31e7b2 3f800000",
+          "bf547ae1 3f68f5c3 bebd70a4 3f4ccccd",
+          "3f451eb8 3f2147ae 3e570a3d 3ecccccd",
+          "bed1eb85 bf5eb852 be4ccccd 00000000",
+          "3f800000 bf800000 3f800000 3e4ccccd",
+          "3d8f5c29 3ea8f5c3 bf800000 3f19999a"
+        ],
+        "geometry": "{\"dimensions\":{\"widthMeters\":5.13,\"depthMeters\":4.37,\"heightMeters\":2.57},\"tv\":{\"x\":1.501,\"y\":0.115,\"width\":0.6,\"height\":0.05},\"huePlacements\":[{\"channelId\":1,\"positionX\":-0.83,\"positionY\":0.91,\"positionZ\":-0.37},{\"channelId\":2,\"positionX\":0.77,\"positionY\":0.63,\"positionZ\":0.21},{\"channelId\":3,\"positionX\":-0.41,\"positionY\":-0.87},{\"channelId\":4,\"positionX\":1.0,\"positionY\":-1.0,\"positionZ\":1.0},{\"channelId\":5,\"positionX\":0.07,\"positionY\":0.33,\"positionZ\":-1.0}]}",
+        "samples": [
+          "bf800000 be59999a 3f50ad92",
+          "3f800000 3eaeeeef 3f1dc716",
+          "bf757619 00000000 3eefe183",
+          "3f800000 3f800000 3e800000",
+          "3f800000 bf800000 3f3dacaa"
+        ]
+      },
+      "drawnBefore": {
+        "edits": "a4db03a0",
+        "fromAbove": "835c4c65",
+        "hold": "5b0fef73",
+        "picks": "5999a164",
+        "room": "dd4a11cc"
+      }
+    },
+    {
+      "name": "a desk an older build turned, its monitor still to the room",
+      "roomMap": {
+        "dimensions": {
+          "widthMeters": 5.13,
+          "depthMeters": 4.37,
+          "heightMeters": 2.57
+        },
+        "furniture": [
+          {
+            "id": "desk",
+            "type": "table",
+            "variant": "desk",
+            "x": 4,
+            "y": 1.8,
+            "width": 1.6,
+            "height": 0.7,
+            "rotation": 90
+          }
+        ],
+        "usbStrips": [],
+        "hueChannels": [
+          {
+            "channelIndex": 0,
+            "channelId": 1,
+            "entertainmentAreaId": "area-1",
+            "x": -0.83,
+            "y": 0.91,
+            "z": -0.37,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 1,
+            "channelId": 2,
+            "entertainmentAreaId": "area-1",
+            "x": 0.77,
+            "y": 0.63,
+            "z": 0.21,
+            "zOrigin": "bridge"
+          },
+          {
+            "channelIndex": 2,
+            "channelId": 3,
+            "entertainmentAreaId": "area-1",
+            "x": -0.41,
+            "y": -0.87,
+            "z": 0
+          },
+          {
+            "channelIndex": 3,
+            "channelId": 4,
+            "entertainmentAreaId": "area-1",
+            "x": 1,
+            "y": -1,
+            "z": 1,
+            "zOrigin": "user"
+          },
+          {
+            "channelIndex": 4,
+            "channelId": 5,
+            "entertainmentAreaId": "area-1",
+            "x": 0.07,
+            "y": 0.33,
+            "z": -1,
+            "zOrigin": "user"
+          }
+        ],
+        "zones": [],
+        "imageLayers": [],
+        "tvAnchor": {
+          "x": 4.4,
+          "y": 2.1,
+          "width": 0.6,
+          "height": 0.05,
+          "screenKind": "monitor"
+        }
+      },
+      "readBefore": {
+        "effect": [
+          "3f37246e 3d1f5749 bea9a32a 00000000",
+          "3f5e10f7 3d1f5749 bd8ca68e 3f000000",
+          "3f73067c 3d1f5749 be31e7b2 3f800000",
+          "bf547ae1 3f68f5c3 bebd70a4 3f4ccccd",
+          "3f451eb8 3f2147ae 3e570a3d 3e4ccccd",
+          "bed1eb85 bf5eb852 be4ccccd 00000000",
+          "3f800000 bf800000 3f800000 3ecccccd",
+          "3d8f5c29 3ea8f5c3 bf800000 3f19999a"
+        ],
+        "geometry": "{\"dimensions\":{\"widthMeters\":5.13,\"depthMeters\":4.37,\"heightMeters\":2.57},\"tv\":{\"x\":4.4,\"y\":2.1,\"width\":0.6,\"height\":0.05},\"huePlacements\":[{\"channelId\":1,\"positionX\":-0.83,\"positionY\":0.91,\"positionZ\":-0.37},{\"channelId\":2,\"positionX\":0.77,\"positionY\":0.63,\"positionZ\":0.21},{\"channelId\":3,\"positionX\":-0.41,\"positionY\":-0.87},{\"channelId\":4,\"positionX\":1.0,\"positionY\":-1.0,\"positionZ\":1.0},{\"channelId\":5,\"positionX\":0.07,\"positionY\":0.33,\"positionZ\":-1.0}]}",
+        "samples": [
+          "bf800000 be59999a 3eb62e20",
+          "bf087d9f 3eaeeeef 3f4e781d",
+          "bf800000 00000000 3ef7130c",
+          "3f800000 3f800000 3f1e0238",
+          "bf800000 bf800000 3f2ee5e3"
+        ]
+      },
+      "drawnBefore": {
+        "edits": "d6bcb1be",
+        "fromAbove": "f1bc61aa",
+        "hold": "33688b5f",
+        "picks": "04da25c8",
+        "room": "2f8ec71a"
+      }
+    }
+  ],
+  "turned": {
+    "dimensions": {
+      "widthMeters": 4,
+      "depthMeters": 5,
+      "heightMeters": 2.5
+    },
+    "monitor": {
+      "x": 3.56,
+      "y": 2.475,
+      "width": 0.6,
+      "height": 0.05,
+      "mountHeightMeters": 1.02,
+      "screenKind": "monitor"
+    },
+    "lamps": [
+      {
+        "lamp": "the front of the room",
+        "x": 0.4,
+        "y": 0.4
+      },
+      {
+        "lamp": "the back of the room",
+        "x": 0.4,
+        "y": 4.6
+      },
+      {
+        "lamp": "beside the monitor",
+        "x": 3.9,
+        "y": 1.9
+      },
+      {
+        "lamp": "behind the sitter",
+        "x": 1.5,
+        "y": 2.6
+      }
+    ],
+    "cases": [
+      {
+        "name": "on the right wall",
+        "rotation": 270,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": -7.0,
+            "affinity": 0.370951
+          },
+          {
+            "lamp": "the back of the room",
+            "across": 7.0,
+            "affinity": 0.370951
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": -2.0,
+            "affinity": 0.907209
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": 0.333333,
+            "affinity": 0.630949
+          }
+        ]
+      },
+      {
+        "name": "on the left wall",
+        "rotation": 90,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": 7.0,
+            "affinity": 0.372391
+          },
+          {
+            "lamp": "the back of the room",
+            "across": -7.0,
+            "affinity": 0.372391
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": 2.0,
+            "affinity": 0.905921
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": -0.333333,
+            "affinity": 0.635672
+          }
+        ]
+      },
+      {
+        "name": "on the back wall",
+        "rotation": 0,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": 11.533333,
+            "affinity": 0.371335
+          },
+          {
+            "lamp": "the back of the room",
+            "across": 11.533333,
+            "affinity": 0.375352
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": -0.133333,
+            "affinity": 0.903035
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": 7.866667,
+            "affinity": 0.634425
+          }
+        ]
+      },
+      {
+        "name": "on the TV wall",
+        "rotation": 180,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": -11.533333,
+            "affinity": 0.375352
+          },
+          {
+            "lamp": "the back of the room",
+            "across": -11.533333,
+            "affinity": 0.371335
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": 0.133333,
+            "affinity": 0.91076
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": -7.866667,
+            "affinity": 0.634097
+          }
+        ]
+      },
+      {
+        "name": "turned to 200",
+        "rotation": 200,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": -13.231929,
+            "affinity": 0.374875
+          },
+          {
+            "lamp": "the back of the room",
+            "across": -8.443647,
+            "affinity": 0.371112
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": -0.558748,
+            "affinity": 0.91072
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": -7.278242,
+            "affinity": 0.633244
+          }
+        ]
+      },
+      {
+        "name": "turned to 160",
+        "rotation": 160,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": -8.443647,
+            "affinity": 0.375387
+          },
+          {
+            "lamp": "the back of the room",
+            "across": -13.231929,
+            "affinity": 0.3716
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": 0.809333,
+            "affinity": 0.910285
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": -7.506255,
+            "affinity": 0.634859
+          }
+        ]
+      },
+      {
+        "name": "turned to 225",
+        "rotation": 225,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": -13.105046,
+            "affinity": 0.373753
+          },
+          {
+            "lamp": "the back of the room",
+            "across": -3.205551,
+            "affinity": 0.370929
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": -1.319933,
+            "affinity": 0.909966
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": -5.326871,
+            "affinity": 0.632204
+          }
+        ]
+      },
+      {
+        "name": "turned to 315",
+        "rotation": 315,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": 3.205551,
+            "affinity": 0.370929
+          },
+          {
+            "lamp": "the back of the room",
+            "across": 13.105046,
+            "affinity": 0.373753
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": -1.508494,
+            "affinity": 0.904508
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": 5.798276,
+            "affinity": 0.632433
+          }
+        ]
+      },
+      {
+        "name": "turned to 45",
+        "rotation": 45,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": 13.105046,
+            "affinity": 0.37194
+          },
+          {
+            "lamp": "the back of the room",
+            "across": 3.205551,
+            "affinity": 0.374802
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": 1.319933,
+            "affinity": 0.903595
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": 5.326871,
+            "affinity": 0.635777
+          }
+        ]
+      },
+      {
+        "name": "turned to 135",
+        "rotation": 135,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": -3.205551,
+            "affinity": 0.374802
+          },
+          {
+            "lamp": "the back of the room",
+            "across": -13.105046,
+            "affinity": 0.37194
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": 1.508494,
+            "affinity": 0.909064
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": -5.798276,
+            "affinity": 0.635543
+          }
+        ]
+      },
+      {
+        "name": "turned to 275.5",
+        "rotation": 275.5,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": -5.862352,
+            "affinity": 0.370923
+          },
+          {
+            "lamp": "the back of the room",
+            "across": 8.073194,
+            "affinity": 0.371306
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": -2.003572,
+            "affinity": 0.906861
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": 1.085785,
+            "affinity": 0.631069
+          }
+        ]
+      },
+      {
+        "name": "turned to 10",
+        "rotation": 10,
+        "lamps": [
+          {
+            "lamp": "the front of the room",
+            "across": 12.573653,
+            "affinity": 0.371464
+          },
+          {
+            "lamp": "the back of the room",
+            "across": 10.142579,
+            "affinity": 0.375427
+          },
+          {
+            "lamp": "beside the monitor",
+            "across": 0.215989,
+            "affinity": 0.902976
+          },
+          {
+            "lamp": "behind the sitter",
+            "across": 7.689272,
+            "affinity": 0.634819
+          }
+        ]
+      }
+    ]
+  },
+  "stored": [
+    {
+      "rotation": 270,
+      "faces": 270
+    },
+    {
+      "rotation": 0,
+      "faces": 0
+    },
+    {
+      "rotation": 180,
+      "faces": 180
+    },
+    {
+      "rotation": 540,
+      "faces": 180
+    },
+    {
+      "rotation": -180,
+      "faces": 180
+    },
+    {
+      "rotation": -90,
+      "faces": 270
+    },
+    {
+      "rotation": 630,
+      "faces": 270
+    },
+    {
+      "rotation": 1e+300,
+      "faces": 0.0
+    },
+    {
+      "rotation": "abc",
+      "faces": 180
+    },
+    {
+      "rotation": "270",
+      "faces": 180
+    },
+    {
+      "rotation": null,
+      "faces": 180
+    },
+    {
+      "rotation": [
+        90
+      ],
+      "faces": 180
+    },
+    {
+      "rotation": {
+        "deg": 90
+      },
+      "faces": 180
+    },
+    {
+      "rotation": true,
+      "faces": 180
+    }
+  ]
+}

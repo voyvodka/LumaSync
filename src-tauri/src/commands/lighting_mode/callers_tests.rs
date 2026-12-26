@@ -427,6 +427,8 @@ fn a_save_the_mode_does_not_read_refreshes_nothing() {
 
     let asked_for = rig.state().outputs.refreshes_asked_for();
     note_settings_saved(&rig.handle(), ["lastSection", "ledPreviewPopupCenterX"]);
+    // The rooms the lights do not follow, and the copies of any.
+    note_settings_saved(&rig.handle(), ["roomLayouts", "roomCopies"]);
     assert_eq!(rig.state().outputs.refreshes_asked_for(), asked_for);
 
     note_settings_saved(&rig.handle(), ["roomMap"]);

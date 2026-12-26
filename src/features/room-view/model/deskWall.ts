@@ -23,20 +23,25 @@ function wallAt(item: FurniturePlacement, nx: number, ny: number, outline: Retur
 
 /** How far behind the middle of a piece a wall runs along its back: Infinity with none, and for one it stands
  *  askew to. Its front is what is toward the TV wall while it is not turned. */
-export function wallBehind(item: FurniturePlacement, config: Pick<RoomMapConfig, "dimensions" | "footprint">): number {
+export const wallBehind = (item: FurniturePlacement, config: Pick<RoomMapConfig, "dimensions" | "footprint">): number => wallAtBack(item, config)?.off ?? Number.POSITIVE_INFINITY;
+
+/** That wall, and where it ends to the left and to the right of the middle for who the piece faces. */
+export function wallAtBack(item: FurniturePlacement, config: Pick<RoomMapConfig, "dimensions" | "footprint">): { off: number; left: number; right: number } | null {
   const a = ((item.rotation ?? 0) * Math.PI) / 180;
   const [bx, by] = [-Math.sin(a), Math.cos(a)];
   const [x, y] = [item.x + item.width / 2, item.y + item.height / 2];
   const outline = resolveRoomFootprint(config);
-  const away = outline.map((p, i) => {
+  const away = outline.flatMap((p, i) => {
     const q = outline[(i + 1) % outline.length]!;
     const length = Math.hypot(q.x - p.x, q.y - p.y) || 1;
     const [dx, dy] = [(q.x - p.x) / length, (q.y - p.y) / length];
     const along = (x - p.x) * dx + (y - p.y) * dy;
     const off = (p.x - x) * bx + (p.y - y) * by;
-    return Math.abs(dx * bx + dy * by) < 0.02 && along >= 0 && along <= length && off >= 0 ? off : Number.POSITIVE_INFINITY;
+    if (Math.abs(dx * bx + dy * by) >= 0.02 || along < 0 || along > length || off < 0) return [];
+    const ends = [p, q].map((end) => (x - end.x) * by + (end.y - y) * bx);
+    return [{ off, left: Math.min(...ends), right: Math.max(...ends) }];
   });
-  return Math.min(...away);
+  return away.sort((one, two) => one.off - two.off)[0] ?? null;
 }
 
 /** Which of its edges a desk there can hang from: the one behind it, for a corner desk only with a wall along its

@@ -6,7 +6,7 @@ import type { EffectColor, EffectPayload } from "@/shared/contracts/mode";
 import { HsvColorPicker } from "@/shared/ui/HsvColorPicker/HsvColorPicker";
 import { IconCloseSmall } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
-import { Segmented } from "@/shared/ui/Segmented/Segmented";
+import { SwatchRow } from "@/shared/ui/SwatchRow/SwatchRow";
 import { rgbToHex } from "@/shared/lib/color";
 import { useSideScroll } from "@/shared/lib/useSideScroll";
 import { customColorsOf, hexToColor, paletteOf, paletteSwatch } from "../../model/effectSwatch";
@@ -31,7 +31,7 @@ export function PaletteStrip({ effect, disabled = false, onPick }: PaletteStripP
   const custom = current === PALETTE_IDS.CUSTOM;
   const rowRef = useRef<HTMLDivElement | null>(null);
 
-  // The swatches are one line that scrolls sideways; `Segmented` draws the list, so it is found in the row.
+  // The swatches are one line that scrolls sideways; `SwatchRow` draws the list, so it is found in the row.
   const listRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     listRef.current = rowRef.current?.querySelector<HTMLElement>('[role="radiogroup"]') ?? null;
@@ -40,18 +40,16 @@ export function PaletteStrip({ effect, disabled = false, onPick }: PaletteStripP
 
   return (
     <div ref={rowRef} className={styles.paletteRow} data-more={more}>
-      <Segmented
+      <SwatchRow
         className={styles.palettes}
-        itemClassName={styles.palette}
-        ariaLabel={t("lights:effect.palette")}
+        label={t("lights:effect.palette")}
         value={current}
         disabled={disabled}
         onChange={(palette) => onPick(palette, palette === PALETTE_IDS.CUSTOM ? customColorsOf(effect) : undefined)}
-        options={PALETTE_ORDER.map((palette) => ({
+        swatches={PALETTE_ORDER.map((palette) => ({
           value: palette,
-          label: <span className={styles.paletteDot} style={{ background: paletteSwatch(palette, effect) }} />,
-          ariaLabel: t(`lights:effect.palettes.${palette}`),
-          title: t(`lights:effect.palettes.${palette}`),
+          name: t(`lights:effect.palettes.${palette}`),
+          fill: paletteSwatch(palette, effect),
           testId: `palette-${palette}`,
         }))}
       />

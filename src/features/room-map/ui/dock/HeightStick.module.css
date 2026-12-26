@@ -20,6 +20,10 @@
     --from-y: clamp(0%, (var(--high, 1) - var(--from)) * var(--per), 100%);
     --to-y: clamp(0%, (var(--high, 1) - var(--to)) * var(--per), 100%);
   }
+  /* Locked: it says how high, and holds still. */
+  .stick[data-held] .track { cursor: not-allowed; }
+  .stick[data-held] .value > .number { cursor: not-allowed; }
+  .stick[data-held] :is(.fill, .thumb) { background: var(--lm-ink-dim); }
   @keyframes stick-in { from { opacity: 0; } }
 
   .track {
@@ -79,24 +83,43 @@
     top: var(--at-y);
     left: 34px;
     display: flex;
-    gap: 4px;
+    align-items: center;
     /* What `placeStick` keeps free beside the stick. */
     max-width: 104px;
-    padding: 3px 7px;
-    border-radius: 6px;
-    background: var(--lm-panel-2);
-    box-shadow: inset 0 0 0 1px var(--lm-line-2);
+    height: 32px;
     color: var(--lm-ink);
     font: 500 11.5px/14px var(--lm-sans);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    pointer-events: none;
     transform: translateY(-50%);
   }
-  .value > * { flex-shrink: 0; }
+  /* A plate 22 px tall in a 32 px target, a value to press as a card's is. */
+  .value::before {
+    content: "";
+    position: absolute;
+    inset: 5px 0;
+    border-radius: 6px;
+    background: var(--lm-panel-2);
+    box-shadow: inset 0 0 0 1px var(--lm-line-2);
+    transition: box-shadow var(--lm-dur-quick);
+  }
+  .value:hover::before { box-shadow: inset 0 0 0 1px var(--lm-ink-faint); }
+  .stick[data-held] .value::before { box-shadow: inset 0 0 0 1px var(--lm-line-2); }
+  .value > .number {
+    flex-shrink: 0;
+    gap: 3px;
+    padding: 0 8px;
+    cursor: text;
+  }
+  .value > .number::after { right: 8px; bottom: 7px; left: 8px; }
+  .value > .number input { font-size: 11.5px; }
+  .value > .number > span { font-size: 11.5px; }
   .value > .standing {
+    position: relative;
     flex-shrink: 1;
     min-width: 0;
+    margin-left: -4px;
+    padding-right: 7px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -127,7 +150,10 @@
     white-space: nowrap;
     transition: color var(--lm-dur-quick);
   }
-  .stop:hover .stopWord { color: var(--lm-ink); }
+  .stop:hover .stopWord,
+  .stop:focus-visible .stopWord { color: var(--lm-ink); }
+  .stop:focus-visible { outline: 2px solid transparent; }
+  .stop:focus-visible .stopWord { box-shadow: var(--lm-focus-ring); }
   .stick[data-side="left"] :is(.value, .stop) { right: 34px; left: auto; }
 
   /* From straight above it is on a scale of its own, over whatever stands beside the light: on a plate, with its
@@ -169,7 +195,7 @@
   .stick[data-above][data-side="left"] .underName { right: 34px; left: auto; }
 
   :global(:root[data-reduced-motion]) .stick { animation: none; }
-  :global(:root[data-reduced-motion]) .stopWord { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.stopWord, .value::before) { transition: none; }
 
   @media (forced-colors: active) {
     .line { background: GrayText; }
@@ -179,7 +205,7 @@
     .thumb { border-color: Canvas; background: Highlight; }
     .stick[data-above]::before { border: 1px solid CanvasText; background: Canvas; }
     .track:focus-visible { outline: 2px solid Highlight; }
-    .value { border: 1px solid CanvasText; background: Canvas; }
+    .value::before { border: 1px solid CanvasText; background: Canvas; }
     .stopWord { border: 1px solid ButtonBorder; }
   }
 }

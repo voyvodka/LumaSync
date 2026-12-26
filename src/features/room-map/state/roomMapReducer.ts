@@ -7,6 +7,7 @@ import type { NumberedLights } from "../model/hueLightNumbers";
 import { parseObjectId } from "../model/objectId";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { roomObjectAdapter } from "../model/roomObjectKinds";
+import { facingSaid } from "../model/screenTurned";
 
 export const MAX_HISTORY = 50;
 
@@ -142,8 +143,9 @@ function joinsOpenGesture(
   return next.continued === true || next.at - open.at <= GESTURE_COALESCE_MS;
 }
 
-/** A piece saved without a rotation stands as one at 0° does, which is what a whole turn leaves it at. */
-const asSeen = (key: string, value: unknown) => (key === "rotation" && value === 0 ? undefined : value);
+/** A piece saved without a rotation stands as one at 0° does, which is what a whole turn leaves it at. The screen's own
+ *  0 is the back wall, and none is the front one. */
+const asSeen = (of: keyof RoomMapConfig) => (key: string, value: unknown) => (of !== "tvAnchor" && key === "rotation" && value === 0 ? undefined : value);
 
 /** Whether two rooms are the same to look at. Where the room came from is no part of that, or a drag
  *  given up would leave an undo step behind. */
@@ -151,7 +153,7 @@ export function changesNothing(from: RoomMapConfig, to: RoomMapConfig): boolean 
   const keys = new Set([...Object.keys(from), ...Object.keys(to)]) as Set<keyof RoomMapConfig>;
   keys.delete("laidOut");
   for (const key of keys) {
-    if (from[key] !== to[key] && JSON.stringify(from[key], asSeen) !== JSON.stringify(to[key], asSeen)) return false;
+    if (from[key] !== to[key] && JSON.stringify(from[key], asSeen(key)) !== JSON.stringify(to[key], asSeen(key))) return false;
   }
   return true;
 }
@@ -237,7 +239,7 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       const from = (action.fromFirstSize && firstSizes.get(began)) || began;
       const partial = resolvePatch(action.patch, state.config, from);
       const merged = action.replace ? (partial as RoomMapConfig) : { ...state.config, ...partial };
-      const settled = settleStrips(merged, action.replace ? null : from);
+      const settled = facingSaid(from, settleStrips(merged, action.replace ? null : from));
       // An arrow held against a wall rebuilt the array it left as it was: no undo step, no save.
       // It still ends the gesture it does not join, or the drag's next step would join the one before.
       if (changesNothing(state.config, settled)) {

@@ -1,0 +1,20 @@
+{
+  "roomMap": { "imageLayers": [] },
+  "roomLayouts": { "activeId": "c", "rooms": [{ "id": "c" }] },
+  "roomCopies": {
+    "changed": [
+      { "roomId": "c", "at": 1, "left": "LEFT", "config": { "dimensions": {}, "imageLayers": [{ "id": "i", "path": "/app/room-map-backgrounds/changed.png" }] } }
+    ],
+    "removed": [
+      {
+        "id": "b",
+        "name": "Salon",
+        "number": { "of": "name:Salon", "n": 1 },
+        "place": 1,
+        "at": 2,
+        "config": { "dimensions": {}, "imageLayers": [{ "id": "i", "path": "/app/room-map-backgrounds/removed.png" }] },
+        "before": { "at": 1, "left": "LEFT", "config": { "dimensions": {}, "imageLayers": [{ "id": "i", "path": "/app/room-map-backgrounds/before.png" }] } }
+      }
+    ]
+  }
+}

@@ -269,8 +269,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     roomHeight: "Hauteur de la pièce",
     roomHeightHint: "Du sol au plafond. Définit à quelle hauteur de l’écran les lampes Hue prennent leur couleur.",
     addImage: "Ajouter une image…",
-    templates: "Modèles…",
-    templatesHint: "Une pièce que vous avez modifiée est conservée ; le modèle s’ouvre à côté.",
+    templates: "Nouvelle pièce à partir d’un modèle…",
   },
   persistError: "Le plan n’a pas pu être enregistré. Des modifications peuvent être perdues au redémarrage.",
   persistRetry: "Réessayer",
@@ -560,6 +559,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     delete: "Supprimer",
     rotate: "Tourner de 15°",
     rotateQuarter: "Tourner de 90°",
+    nextWall: "Accrocher au mur suivant",
   },
   carryHint: {
     turn: "tourner",

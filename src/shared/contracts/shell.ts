@@ -15,6 +15,7 @@ import type {
 import type { LightingSmoothingPreset } from "./lighting";
 import type { LightId } from "./lights";
 import type { RoomMapConfig } from "./roomMap";
+import type { StoredRoomCopies } from "./roomCopies";
 import type { StoredRoomLayouts } from "./roomLayouts";
 import type { ColourName, StoredScene } from "./scenes";
 import type { LedStrip } from "./strips";
@@ -408,6 +409,11 @@ export interface ShellState {
    * as one implicit room. Additive, no schema bump.
    */
   roomLayouts?: StoredRoomLayouts;
+  /**
+   * What takes a change from outside the editor back. Rust reads it only for image paths and to follow a
+   * Hue area's id. Kept out of `DEFAULT_SHELL_STATE`: absent reads as none. Additive, no schema bump.
+   */
+  roomCopies?: StoredRoomCopies;
   /**
    * The last mode that lit something, which Lights' power button turns back on. Written by Rust
    * (`persist_mode`) with every lit choice, from any window or the tray; an Off leaves it. Absent

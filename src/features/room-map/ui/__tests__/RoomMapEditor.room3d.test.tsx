@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { lightsNow, stripRow } from "@/test/lights";
 import type { RoomDropTarget, RoomView3DProps } from "@/features/room-view/ui/RoomView3D";
-import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueZone, resolveScreenRotation, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { furnitureObjectId, hueChannelObjectId, usbStripObjectId } from "../../model/objectId";
 import { __resetEditStage } from "../RoomMapEditor";
@@ -152,10 +152,9 @@ describe("RoomMapEditor in 3D — a desk turned by itself", () => {
   const round = () => {
     const { furniture: [d, sp], tvAnchor: tv } = room.props!.config;
     const from = (piece: { x: number; y: number; width: number; height: number }) => [piece.x + piece.width / 2 - 2.3, piece.y + piece.height / 2 - 1.85].map((v) => Math.round(v * 100) / 100 + 0);
-    return { desk: [...from(d!), d!.rotation ?? 0], speaker: [...from(sp!), sp!.rotation ?? 0], tv: from(tv!) };
+    return { desk: [...from(d!), d!.rotation ?? 0], speaker: [...from(sp!), sp!.rotation ?? 0], tv: [...from(tv!), resolveScreenRotation(tv!)] };
   };
-  // The monitor faces the room, so it keeps its place beside the middle: as it does in the hand.
-  const QUARTER = { desk: [0, 0, 90], speaker: [0.15, -0.5, 90], tv: [0, -0.22] };
+  const QUARTER = { desk: [0, 0, 90], speaker: [0.15, -0.5, 90], tv: [0.22, 0, 270] };
   const pull = async (dx: number, dy: number) => {
     await act(async () => room.props!.onFrame!({ pxPerMetre: 100, x: 0, y: 0, held: null, strip: null, squares: [] }));
     const knob = screen.getByTestId("frame-rotate");
@@ -191,13 +190,29 @@ describe("RoomMapEditor in 3D — a desk turned by itself", () => {
     expect(undoable()).toBe(false);
   });
 
-  it.each([[false, 0.45], [true, 0.1]])("takes the monitor off the wall with the desk, unless it is locked (%s)", async (locked, y) => {
+  it.each([[false, 0.67], [true, 0.1]])("takes the monitor off the wall with the desk, unless it is locked (%s)", async (locked, y) => {
     const root = await open({ furniture: [{ ...DESK, y: 0 }, { ...SPEAKER, y: 0.1, locked: true }], tvAnchor: { ...TV, y: 0.1, locked } });
     await press(root, "r", { shiftKey: true });
     // Half its width out, where half its depth had been.
     expect(furniture()).toMatchObject({ rotation: 90, y: 0.35 });
     expect(room.props!.config.tvAnchor!.y).toBeCloseTo(y);
     expect(room.props!.config.furniture[1]).toMatchObject({ x: 1.7, y: 0.1 });
+  });
+
+  it("leaves a TV that hangs over its unit by R, and takes it to the next wall by the menu", async () => {
+    const unit = { id: "u", type: "storage" as const, variant: "tvUnit" as const, x: 1.5, y: 0.02, width: 1.5, height: 0.4, rotation: 180 };
+    const tv = { x: 1.6, y: 0, width: 1.2, height: 0.08, screenKind: "tv" as const, mountHeightMeters: 1.5 };
+    const root = await open({ furniture: [unit], tvAnchor: tv }, false);
+    act(() => room.props!.onPick?.("tv"));
+    await press(root, "r");
+    await press(root, "r", { shiftKey: true });
+    expect(room.props!.config.tvAnchor).toEqual(tv);
+    expect(undoable()).toBe(false);
+    act(() => room.props!.onMenu?.("tv", 200, 200));
+    const item = screen.getByRole("menuitem", { name: "roomMap:contextMenu.nextWall" });
+    expect(item).not.toHaveTextContent(/R$/);
+    await act(async () => item.click());
+    expect(resolveScreenRotation(room.props!.config.tvAnchor!)).toBe(270);
   });
 
   // Every step went on from the last, so what a wall had pushed aside stayed there.
@@ -836,8 +851,20 @@ describe("RoomMapEditor in 3D — a room that stops", () => {
     act(() => room.props!.onFail(new Error("no WebGL")));
     expect([corner(), whole(), drags()]).toEqual(["roomMap:inspector.usbCornerFlatHint", "roomMap:view.cameraFlatHint", undefined]);
     await act(async () => screen.getByTestId("dock-room").click());
+    fireEvent.click((await screen.findAllByRole("button", { name: /^common:hintFor/ }))[1]!);
     expect(await screen.findByText("roomMap:shape.flatHint")).toBeInTheDocument();
     expect(screen.queryByText("roomMap:shape.planHintRect")).toBeNull();
+  });
+
+  // The stick is the one place a height is set, so the flat picture has it too.
+  it("keeps the height stick beside what is picked", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await openEdit({ structures: [{ id: "p", kind: "picture", x: 1, y: 0, width: 1, heightMeters: 0.6, bottomMeters: 1.2 }] });
+    act(() => room.props!.onPick?.("picture-p"));
+    expect(await screen.findByTestId("height-stick")).toBeInTheDocument();
+    act(() => room.props!.onFail(new Error("no WebGL")));
+    expect(await screen.findByTestId("height-stick")).toBeInTheDocument();
+    expect(screen.getAllByRole("slider")).toHaveLength(1);
   });
 
   it("keeps the line closed once dismissed, with View still a way to try again", async () => {

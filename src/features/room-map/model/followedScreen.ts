@@ -6,9 +6,11 @@ import {
   type FurniturePlacement,
   FURNITURE_VARIANTS,
   resolveFurnitureVariant,
+  resolveScreenRotation,
   type RoomMapConfig,
   SCREEN_KINDS,
   type TvAnchorPlacement,
+  withScreenRotation,
 } from "@/shared/contracts/roomMap";
 
 import { anotherScreen, handedTo, tvEdited } from "./backlight";
@@ -34,7 +36,7 @@ function standingAs(models: ReadonlyMap<string, FurnitureModel>, item: Furniture
   return item && model?.kind === "monitor" ? { item, model } : null;
 }
 
-const hungAs = ({ item, model }: Standing) => ({ y: middleOf(item).y, mount: model.base + model.mount, height: model.tall });
+const hungAs = ({ item, model }: Standing) => ({ ...middleOf(item), mount: model.base + model.mount, height: model.tall });
 
 /** That monitor as the screen the lights follow, in `role`, what a later build wrote on the anchor. Middle to middle, since the two are not as deep and Rust reads the anchor's own edge. The height stays
  *  unsaid only where both it and the screen before it stand on a desk: unsaid, it is 40% of the room off one. */
@@ -42,7 +44,8 @@ function asScreen(config: RoomMapConfig, role: Partial<TvAnchorPlacement>, { ite
   const { x, y } = middleOf(item);
   const { depth } = SCREEN_FOOTPRINT.monitor;
   const unsaid = item.topMeters === undefined && model.part !== null && wasOnDesk;
-  const anchor: TvAnchorPlacement = {
+  // A piece with no angle faces the TV wall, where a screen with none faces away from it.
+  const anchor = withScreenRotation({
     ...role,
     x: mm(x - item.width / 2),
     y: mm(y - depth / 2),
@@ -56,11 +59,11 @@ function asScreen(config: RoomMapConfig, role: Partial<TvAnchorPlacement>, { ite
     locked: item.locked,
     // Past the ceiling the worker takes no geometry at all, and every light falls back to the bridge's place for it.
     mountHeightMeters: unsaid ? undefined : mm(Math.min(model.base + model.mount, config.dimensions.heightMeters)),
-  };
+  }, item.rotation ?? 0);
   return tvEdited({ ...config, tvAnchor: anchor }, {}).tvAnchor ?? anchor;
 }
 
-/** The screen that was followed as `item`'s body, facing the room as it did. */
+/** The screen that was followed as `item`'s body, facing where it did. */
 function asPiece(after: RoomMapConfig, item: FurniturePlacement, tv: TvAnchorPlacement, hold: ScreenHold, bothOnDesk: boolean): FurniturePlacement {
   const { width } = hold;
   const { depth } = MONITOR_SIZE;
@@ -70,7 +73,7 @@ function asPiece(after: RoomMapConfig, item: FurniturePlacement, tv: TvAnchorPla
     y: mm(hold.y - depth / 2),
     width,
     height: depth,
-    rotation: 180,
+    rotation: resolveScreenRotation(tv),
     screenAspect: tv.screenAspect,
     screenStyle: tv.screenStyle,
     label: tv.label,

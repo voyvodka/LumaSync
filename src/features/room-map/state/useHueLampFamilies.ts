@@ -15,9 +15,12 @@ import { parseCommandError } from "@/shared/contracts/status";
 /** Test seam — the cache is module state, shared with the light names. */
 export function __resetHueLampFamilyCache(): void {
   __resetHueLightCache();
+  last = { ids: "", families: NONE };
 }
 
 const NONE: ReadonlyMap<number, LampFamily> = new Map();
+/** As read last. The room opened again starts with them: without, every lamp was built as a bulb and then once more. */
+let last = { ids: "", families: NONE };
 
 const archetypesOf = (lights: readonly HueLightName[]): Readonly<Record<string, string | null>> =>
   Object.fromEntries(lights.map((light) => [light.id, light.archetype]));
@@ -25,7 +28,7 @@ const archetypesOf = (lights: readonly HueLightName[]): Readonly<Record<string, 
 /** Each Hue channel's lamp shape (channel index → family), read from the bridge only while
  *  the room is open: the view draws by it and the inspector names it. It shares the light names'
  *  session cache, so the Hue page's read serves it and its Revalidate refreshes it.
- *  Until the answer lands, or without one, the map is empty and every light draws as a bulb. */
+ *  Until the first answer lands, or without one, the map is empty and every light draws as a bulb. */
 export function useHueLampFamilies(channels: readonly HueAreaChannelInfo[]): ReadonlyMap<number, LampFamily> {
   const lightIds = useMemo(() => [...new Set(channels.flatMap((channel) => channel.lightIds))].sort(), [channels]);
   const [archetypes, setArchetypes] = useState<{ ids: string; value: Readonly<Record<string, string | null>> } | null>(null);
@@ -67,7 +70,13 @@ export function useHueLampFamilies(channels: readonly HueAreaChannelInfo[]): Rea
   }, [idsKey]);
 
   return useMemo(() => {
-    if (archetypes === null || archetypes.ids !== idsKey) return NONE;
-    return new Map(channels.map((channel) => [channel.index, channelLampFamily(channel.lightIds, archetypes.value)]));
+    if (archetypes?.ids !== idsKey) return channels.length === 0 || last.ids === idsKey ? last.families : NONE;
+    // The bridge gives a light a channel for each of its colours.
+    const zones = new Map<string, number>();
+    for (const id of channels.flatMap((channel) => channel.lightIds)) zones.set(id, (zones.get(id) ?? 0) + 1);
+    const read = new Map(channels.map((channel) => [channel.index, channelLampFamily(channel.lightIds, archetypes.value, zones)]));
+    const same = read.size === last.families.size && [...read].every(([index, family]) => last.families.get(index) === family);
+    last = { ids: idsKey, families: same ? last.families : read };
+    return last.families;
   }, [archetypes, channels, idsKey]);
 }

@@ -73,7 +73,6 @@ const settings: Catalogue<typeof enSettings> = {
   },
   nav: {
     switchToCompact: "Kompakt pencere",
-    compact: "Kompakt",
     backToCompact: "Kompakt pencereye dön",
     switchToFull: "Tam pencere",
     sections: {

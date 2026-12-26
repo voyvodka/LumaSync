@@ -266,8 +266,7 @@ export default {
     roomHeight: "Room height",
     roomHeightHint: "Floor to ceiling. Sets how high Hue lights sample the screen.",
     addImage: "Add image…",
-    templates: "Templates…",
-    templatesHint: "A room you worked on is kept; the template opens beside it.",
+    templates: "New room from a template…",
   },
   persistError: "Map could not be saved. Changes may be lost on restart.",
   persistRetry: "Try again",
@@ -557,6 +556,7 @@ export default {
     delete: "Delete",
     rotate: "Rotate 15°",
     rotateQuarter: "Rotate 90°",
+    nextWall: "Hang on the next wall",
   },
   carryHint: {
     turn: "rotate",

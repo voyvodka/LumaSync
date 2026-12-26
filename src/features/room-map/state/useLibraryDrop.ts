@@ -7,6 +7,7 @@ import { extraAt, type NewPiece, standsOnTop } from "../model/furnitureKinds";
 import { type DropRect, dropRect, type LibraryCard, type LibraryDrop } from "../model/libraryDrop";
 import { furnitureTile } from "../model/paletteTiles";
 import { outsideOutline } from "../model/roomFootprint";
+import { screenDropped } from "../model/screenTurned";
 
 /** The room as it is drawn, in 3D or flat, and the marks over it: not the stage, over which the dock and the corner float. */
 export const DROP_SURFACE = '[data-testid="room-view-3d"], [data-testid="room-above"], [data-testid="room-flat"]';
@@ -28,14 +29,18 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
   latest.current = args;
 
   return useMemo(() => {
-    const rectAt = (card: LibraryCard, clientX: number, clientY: number): DropRect | null => {
+    const rectAt = (card: LibraryCard, clientX: number, clientY: number): (DropRect & { rotation?: number }) | null => {
       const { rootRef, config, targetRef } = latest.current;
       const surface = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>(DROP_SURFACE);
       if (!surface || !rootRef.current?.contains(surface)) return null;
       const room = { width: config.dimensions.widthMeters, depth: config.dimensions.depthMeters };
       const floor = targetRef.current?.floorAt(clientX, clientY);
       // The scene sits on the room's middle; the plan counts from its top-left corner.
-      return floor ? dropRect(card, { x: floor.x + room.width / 2, y: floor.z + room.depth / 2 }, room) : null;
+      if (!floor) return null;
+      const at = { x: floor.x + room.width / 2, y: floor.z + room.depth / 2 };
+      if (card.kind === "furniture") return dropRect(card, at, room);
+      const { x, y, width, height, rotation } = screenDropped(config, card.kind, at);
+      return { x, y, width, depth: height, ...(rotation !== undefined && { rotation }) };
     };
 
     const fits = (rect: DropRect) => !outsideOutline(rect.x + rect.width / 2, rect.y + rect.depth / 2, latest.current.outline);
@@ -56,7 +61,7 @@ export function useLibraryDrop(args: LibraryDropArgs): LibraryDrop {
         const valid = fits(rect);
         const tile = card.kind === "furniture" ? furnitureTile(card.type, card.variant) : null;
         latest.current.targetRef.current?.preview({
-          piece: { ...(card.kind === "furniture" && standsOnTop(card.variant) ? extraAt(card.variant, rect) : { type: tile?.type ?? "other", ...(tile?.piece.variant && { variant: tile.piece.variant }), x: rect.x, y: rect.y, width: rect.width, height: rect.depth }), id: "library-drop" },
+          piece: { ...(card.kind === "furniture" && standsOnTop(card.variant) ? extraAt(card.variant, rect) : { type: tile?.type ?? "other", ...(tile?.piece.variant && { variant: tile.piece.variant }), x: rect.x, y: rect.y, width: rect.width, height: rect.depth, ...(rect.rotation !== undefined && { rotation: rect.rotation }) }), id: "library-drop" },
           model: tile?.model ?? null,
           valid,
         });

@@ -1,3 +1,5 @@
+import { CABINET_PAINT, FRIDGE_STEEL, LEG_STEEL } from "../../model/furnitureModel";
+
 /** One material palette for the whole room: an evening interior — slate and caramel upholstery
  *  and warm woods, so the lights carry the colour, not the furniture. The floor and walls are the
  *  room's own choice (`model/surfaceColours.ts`). */
@@ -18,10 +20,10 @@ export const PALETTE = {
   oak: 0xb88d63,
   oakDark: 0x93694a,
   walnut: 0x6b4a33,
-  lacquer: 0xddd5c9,
+  lacquer: CABINET_PAINT,
   handle: 0x3a3a3c,
 
-  metal: 0x2b2d31,
+  metal: LEG_STEEL,
   metalSoft: 0x5c6168,
   bezel: 0x121315,
   panel: 0x18223a,
@@ -33,6 +35,6 @@ export const PALETTE = {
   keyboard: 0x2e3035,
 
   stone: 0xd9d6cf,
-  steel: 0xc4c8cd,
+  steel: FRIDGE_STEEL,
   glassBlack: 0x18191c,
 } as const;

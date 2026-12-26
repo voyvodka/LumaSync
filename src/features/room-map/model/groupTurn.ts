@@ -9,6 +9,7 @@ import {
   type RoomMapConfig,
   stripPoints,
   type UsbStripPlacement,
+  withScreenRotation,
 } from "@/shared/contracts/roomMap";
 
 import { backlightOf } from "./backlight";
@@ -19,6 +20,7 @@ import { hueChannelZRange, hueToPlanMetres, moveHueChannelToWorld, planMetresToH
 import { shiftAllInside } from "./insideWalls";
 import { stripExtent, wallHeld } from "./pieceGeometry";
 import { boxAround, type Box, legBoxes, pointBox } from "./roomGroups";
+import { deskUnderScreen, facesAfter } from "./screenTurned";
 import { withPoints } from "./stripPath";
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
@@ -34,8 +36,7 @@ const middleOfBox = ({ x0, x1, y0, y1 }: Box): RoomCorner => ({ x: (x0 + x1) / 2
  * that middle. It is the mean of theirs, which a turn leaves where it is, so key after key goes round one spot; the
  * middle of the box round them would wander. Past a wall, an inner one too, they come in as one by the shortest way;
  * null where the room has no place for them turned so. What `groupStep` leaves or lets go by its own rule keeps it: a
- * locked one stays and a light in a zone stops at its edge. A picture stays on its wall, and the screen's place goes
- * round while it faces as it did, since it has no direction to store. `base` is the map the gesture began on, which says
+ * locked one stays and a light in a zone stops at its edge. A picture stays on its wall. `base` is the map the gesture began on, which says
  * which strip is the screen's light: half way round, another may lie behind it.
  */
 export function turnGroup(cfg: RoomMapConfig, picked: Members, members: Members, hueAreaId: string | null, degrees: number, base: RoomMapConfig = cfg): GroupMoved | null {
@@ -67,7 +68,7 @@ export function turnGroup(cfg: RoomMapConfig, picked: Members, members: Members,
   };
 
   const pieces = new Map(furniture.map((f) => [f, { ...put(f), rotation: ((((f.rotation ?? 0) + degrees) % 360) + 360) % 360 }]));
-  const screen = tv && put(tv);
+  const screen = tv && withScreenRotation(put(tv), facesAfter(tv, degrees, deskUnderScreen(cfg, members)));
   const runs = new Map(strips.filter((strip) => strip.stripId !== behind && !poles.includes(strip)).map((strip) => [strip, withPoints(strip, round)]));
   const boxes = [
     ...[...pieces.values()].flatMap((piece) => coveredPieces(wallHeld(piece))).map(boxAround),

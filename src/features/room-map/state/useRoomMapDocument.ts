@@ -1,10 +1,11 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
 
 import { lightsOnShow } from "../model/hueChannelScope";
-import { type RoomMapHueArea, useRoomMapHueArea } from "./useRoomMapHueArea";
+import { isAreaRead, type RoomMapHueArea } from "../model/roomHueArea";
+import { useRoomMapHueArea } from "./useRoomMapHueArea";
 import { type UseRoomMapHueChannelsReturn, useRoomMapHueChannels } from "./useRoomMapHueChannels";
 import { type UseRoomMapStateReturn, useRoomMapState } from "./useRoomMapState";
 import { type UseRoomsReturn, useRooms } from "./useRooms";
@@ -34,6 +35,7 @@ const NO_STRIPS: readonly SavedStrip[] = [];
 export function useRoomMapDocument(): RoomMapDocument {
   const state = useRoomMapState();
   const area = useRoomMapHueArea();
+  const [mapWasRead] = useState(state.loading);
   const strips = useSavedStrips();
   const hue = useRoomMapHueChannels({
     roomId: state.roomId,
@@ -72,7 +74,7 @@ export function useRoomMapDocument(): RoomMapDocument {
     [state.config, visibleHueChannels],
   );
 
-  // Waited for with the map: read a moment later, they had the room built twice as it opened.
-  const loading = state.loading || strips === null;
+  // Waited for with the map: read a moment later, each had the room built twice as it opened.
+  const loading = state.loading || strips === null || (mapWasRead && !isAreaRead(area));
   return { ...state, ...area, undo, canUndo, loading, hue, rooms, notice, visibleHueChannels, scopedConfig, savedStrips: strips ?? NO_STRIPS };
 }

@@ -118,13 +118,20 @@ const OVERHEAD: &[&str] = &["ceiling", "tavan", "tavanda", "tavandaki"];
 fn hangs(archetype: &str) -> bool {
     archetype.starts_with("ceiling_")
         || archetype.starts_with("pendant_")
-        || matches!(archetype, "recessed_ceiling" | "hue_centris")
+        || archetype.starts_with("recessed_ceiling")
+        || archetype == "hue_centris"
+}
+
+/// One long light from the floor up.
+fn is_a_pole(archetype: &str) -> bool {
+    matches!(archetype, "hue_signe" | "vertical_tube")
 }
 
 fn stands_on_the_floor(archetype: &str) -> bool {
     archetype.starts_with("floor_")
         || archetype.starts_with("up_and_down")
-        || matches!(archetype, "bollard" | "hue_signe")
+        || archetype == "bollard"
+        || is_a_pole(archetype)
 }
 
 /// Behind the screen, whatever it is called.
@@ -149,7 +156,7 @@ fn standing_at(light: &Unplaced, x: f64, y: f64) -> Vec<HueAreaPoint> {
     if !light.is_long {
         return vec![HueAreaPoint { x, y, z }];
     }
-    let mut ends = if light.archetype == "hue_signe" {
+    let mut ends = if is_a_pole(light.archetype) {
         STANDING.map(|z| HueAreaPoint { x, y, z })
     } else if y.abs() < 0.5 && x.abs() > 0.5 {
         [-STRIP_REACH, STRIP_REACH].map(|by| HueAreaPoint { x, y: y + by, z })
@@ -308,6 +315,25 @@ mod tests {
         assert_eq!(xs, [-0.8, -0.8, 0.8]);
     }
 
+    /// `lampFamily.ts` draws by the same table: a light the room hangs from the ceiling must not be
+    /// offered beside the screen.
+    #[test]
+    fn every_archetype_has_the_height_of_the_look_the_room_gives_it() {
+        let looks: std::collections::HashMap<String, Vec<String>> =
+            serde_json::from_str(include_str!("../fixtures/lamp_archetypes.json")).unwrap();
+        for (look, archetypes) in &looks {
+            let height = match look.as_str() {
+                "ceiling" | "pendant" => CEILING,
+                "floorLamp" | "signe" => FLOOR_LAMP_HEIGHT,
+                _ => SCREEN_HEIGHT,
+            };
+            for archetype in archetypes {
+                let got = guesses(&[lamp("x", archetype)])[0].0[0].z;
+                assert_eq!(got, height, "{archetype} as {look}");
+            }
+        }
+    }
+
     #[test]
     fn a_light_stands_as_high_and_the_way_its_kind_does() {
         let height = |archetype: &str| guesses(&[lamp("x", archetype)])[0].0[0].z;
@@ -326,6 +352,15 @@ mod tests {
         assert!(close(
             &long("Signe right", "hue_signe"),
             &[at(0.8, 0.9, -0.9), at(0.8, 0.9, 0.2)]
+        ));
+        assert!(close(
+            &long("Tube left", "vertical_tube"),
+            &[at(-0.8, 0.9, -0.9), at(-0.8, 0.9, 0.2)]
+        ));
+        // A long one of a kind not known here lies as a strip does.
+        assert!(close(
+            &long("New back", "hue_lantern_2030"),
+            &[at(-0.4, -0.8, -0.2), at(0.4, -0.8, -0.2)]
         ));
         assert!(close(
             &long("Strip back", "hue_lightstrip"),

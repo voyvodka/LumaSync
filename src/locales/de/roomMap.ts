@@ -269,8 +269,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     roomHeight: "Raumhöhe",
     roomHeightHint: "Vom Boden bis zur Decke. Bestimmt, wie weit oben am Bildschirm Hue-Lampen ihre Farbe holen.",
     addImage: "Bild hinzufügen…",
-    templates: "Vorlagen…",
-    templatesHint: "Ein bearbeiteter Raum bleibt erhalten; die Vorlage öffnet sich daneben.",
+    templates: "Neuer Raum aus Vorlage…",
   },
   persistError: "Der Plan ließ sich nicht speichern. Änderungen gehen beim Neustart vielleicht verloren.",
   persistRetry: "Erneut versuchen",
@@ -560,6 +559,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     delete: "Löschen",
     rotate: "Um 15° drehen",
     rotateQuarter: "Um 90° drehen",
+    nextWall: "An die nächste Wand hängen",
   },
   carryHint: {
     turn: "drehen",

@@ -83,7 +83,9 @@ import {
   type FootprintShape,
   footprintMinimumSize,
 } from "../model/roomFootprint";
-import { backlightOf, tvEdited } from "../model/backlight";
+import { backlightOf } from "../model/backlight";
+import { screenEdited } from "../model/carryLanding";
+import { hangsAsTv, staysOnKey } from "../model/screenTurned";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { removeStripCorner } from "../model/stripCorners";
 import { refitRetapedStrip } from "../model/stripFit";
@@ -232,6 +234,8 @@ export function RoomMapEditor({
   } = doc;
   // A template the drawer rests on is shown in place of the room; nothing of it is saved until applied.
   const [template, setTemplate] = useState<RoomMapConfig | null>(null);
+  /** What was on show before it. */
+  const templateBefore = useRef<RoomMapConfig | null>(null);
   // Each change to or from a template is one the 3D room plays out piece by piece.
   const [morphKey, setMorphKey] = useState(0);
   const [seenRoom, setSeenRoom] = useState(roomSeq);
@@ -391,8 +395,12 @@ export function RoomMapEditor({
     () => ({
       onPreview: (next: RoomMapConfig | null) => {
         if (next === template) return;
+        templateBefore.current = template;
         setTemplate(next);
         setMorphKey((key) => key + 1);
+      },
+      onMoveOn: () => {
+        if (roomDropRef.current?.giveUp()) setTemplate(templateBefore.current);
       },
       onApply: (next: RoomMapConfig) => {
         const done = rooms.onPick(next, { shown: layOut(docConfig, next) });
@@ -654,7 +662,7 @@ export function RoomMapEditor({
     [stripPoint, pointStrip, apply, asSeen],
   );
   const handleTvSelect = useCallback(() => pick(TV_ANCHOR_OBJECT_ID, false), [pick]);
-  const handleTvChange = useCallback((updated: TvAnchorPlacement) => apply((cfg) => tvEdited(cfg, updated)), [apply]);
+  const handleTvChange = useCallback((updated: TvAnchorPlacement) => apply((cfg) => screenEdited(cfg, updated)), [apply]);
   // With nothing on the plan picked: the zone being edited, else the eye.
   const handleRoomArrow = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -736,7 +744,7 @@ export function RoomMapEditor({
         e.preventDefault();
         nudgePoint(e.key === "PageUp" ? 1 : -1, e.shiftKey, e.repeat);
       } else if (letter === "r" && !e.metaKey && !e.ctrlKey) {
-        rotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat);
+        rotate(e.shiftKey ? QUARTER_TURN_DEG : TURN_DEG, e.repeat, true);
       } else if (grouped && ARROW_DIRECTIONS[e.key]) {
         e.preventDefault();
         nudgeGroup(asSeen(ARROW_DIRECTIONS[e.key]!), e.shiftKey, e.repeat);
@@ -888,7 +896,7 @@ export function RoomMapEditor({
     }
 
     if (many ? groupTurns : adapter?.rotateBy) {
-      const turn = (label: string, shortcut: string, degrees: number) => ({
+      const turn = (label: string, shortcut: string | undefined, degrees: number) => ({
         label,
         shortcut,
         onClick: () => {
@@ -896,10 +904,12 @@ export function RoomMapEditor({
           rotate(degrees);
         },
       });
-      actions.push(
-        turn(t("roomMap:contextMenu.rotate"), "R", TURN_DEG),
-        turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : `${t("common:keys.shift")}+R`, QUARTER_TURN_DEG),
-      );
+      if (!many && parsed?.kind === "tv" && hangsAsTv(scopedConfig)) actions.push(turn(t("roomMap:contextMenu.nextWall"), staysOnKey(scopedConfig) ? undefined : "R", TURN_DEG));
+      else
+        actions.push(
+          turn(t("roomMap:contextMenu.rotate"), "R", TURN_DEG),
+          turn(t("roomMap:contextMenu.rotateQuarter"), IS_MAC ? "⇧R" : `${t("common:keys.shift")}+R`, QUARTER_TURN_DEG),
+        );
     }
 
     if (adapter?.remove) {
@@ -943,7 +953,7 @@ export function RoomMapEditor({
     // A chip or swatch group selects on every arrow key; the gesture keeps a run of them one
     // undo step and one save, as the zone inspector's fields do.
     onUpdateTvAnchor: (patch, held) => {
-      apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
+      apply((_cfg, base) => screenEdited(base, patch), fieldGesture("tv", patch, held));
     },
     onFollowMonitor: (id) => {
       const patch = handleFollowMonitor(id);
@@ -1192,6 +1202,7 @@ export function RoomMapEditor({
             onMovePiece={landCarriedPiece}
             onMoveGroup={handleRoomGroupMove}
             onBox={handleMarquee}
+            onSpot={reportSpot}
             dropRef={flatDropRef}
           >
             {(frame) => (
@@ -1249,7 +1260,7 @@ export function RoomMapEditor({
         <CornerControls
           roomAware={roomAware}
           // From above the room is always in full daylight.
-          daylight={stage === EDIT_STAGES.ROOM}
+          daylight={room3d && (stage === EDIT_STAGES.ROOM || "full")}
           stage={room3d ? { value: stage, onChange: changeStage, flat: contrast } : undefined}
           view={{
             onZoomIn: () => sendCamera("in"),
@@ -1318,7 +1329,7 @@ export function RoomMapEditor({
           selectedId={docSelectedId}
           activeHueZoneId={activeHueZoneId}
           group={groupSelection()}
-          followSpot={!flat && !preview ? followSpot : null}
+          followSpot={preview ? null : followSpot}
           blinkOf={blinkOf}
           channels={visibleHueChannels}
           areaChannels={areaChannels}
