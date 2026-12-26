@@ -35,6 +35,21 @@ const archetypesOf = (lights: readonly HueLightName[]): Readonly<Record<string, 
 
 const sameEntries = <V,>(a: ReadonlyMap<number, V>, b: ReadonlyMap<number, V>) => a.size === b.size && [...a].every(([index, value]) => b.get(index) === value);
 
+export function lampsAsRead(channels: readonly HueAreaChannelInfo[], lights: readonly HueLightName[]): HueLamps {
+  const archetypes = archetypesOf(lights);
+  // The bridge gives a light a channel for each of its colours.
+  const zones = new Map<string, number>();
+  for (const id of channels.flatMap((channel) => channel.lightIds)) zones.set(id, (zones.get(id) ?? 0) + 1);
+  const families = new Map(channels.map((channel) => [channel.index, channelLampFamily(channel.lightIds, archetypes, zones)]));
+  const names = new Map(
+    channels.flatMap(({ index, lightIds: ids }): [number, string][] => {
+      const own = lights.filter(({ id }) => ids.includes(id)).flatMap(({ name }) => name || []);
+      return own.length > 0 ? [[index, own.join(", ")]] : [];
+    }),
+  );
+  return { families, names };
+}
+
 /** Each Hue channel's lamp shape and name, read from the bridge only while
  *  the room is open: the view draws by the shape and the inspector names it. It shares the light names'
  *  session cache, so the Hue page's read serves it and its Revalidate refreshes it.
@@ -81,17 +96,7 @@ export function useHueLampFamilies(channels: readonly HueAreaChannelInfo[]): Hue
 
   return useMemo(() => {
     if (known?.ids !== idsKey) return channels.length === 0 || last.ids === idsKey ? last : { families: NONE, names: NO_NAMES };
-    const archetypes = archetypesOf(known.lights);
-    // The bridge gives a light a channel for each of its colours.
-    const zones = new Map<string, number>();
-    for (const id of channels.flatMap((channel) => channel.lightIds)) zones.set(id, (zones.get(id) ?? 0) + 1);
-    const read = new Map(channels.map((channel) => [channel.index, channelLampFamily(channel.lightIds, archetypes, zones)]));
-    const names = new Map(
-      channels.flatMap(({ index, lightIds: ids }): [number, string][] => {
-        const own = known.lights.filter(({ id }) => ids.includes(id)).flatMap(({ name }) => name || []);
-        return own.length > 0 ? [[index, own.join(", ")]] : [];
-      }),
-    );
+    const { families: read, names } = lampsAsRead(channels, known.lights);
     // The same maps while they say the same: the room is built again for a new one.
     last = { ids: idsKey, families: sameEntries(read, last.families) ? last.families : read, names: sameEntries(names, last.names) ? last.names : names };
     return last;

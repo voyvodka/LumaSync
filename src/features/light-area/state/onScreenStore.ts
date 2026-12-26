@@ -50,6 +50,10 @@ export const useIsOnScreen = () => useStoreSelector(store, ({ session }) => sess
 
 export const useCanSetOnScreen = () => useStoreSelector(store, ({ isRefused }) => !isRefused && detectPlatform() !== "linux");
 
+export function sayOnScreenTrouble(trouble: OnScreenTrouble): void {
+  for (const listener of listeners) listener(trouble);
+}
+
 /** Opens it from the main window. What went wrong is said by the shell, whichever page asked. */
 export async function setOnScreen(payload: OpenOnScreenPayload): Promise<OnScreenResult> {
   const result = await openOnScreen(payload);
@@ -59,7 +63,7 @@ export async function setOnScreen(payload: OpenOnScreenPayload): Promise<OnScree
   const trouble = TROUBLES.find((one) => one === code);
   if (trouble) {
     console.warn(`[LumaSync] nothing is set on the screen: ${code}`, result.status.details ?? "");
-    for (const listener of listeners) listener(trouble);
+    sayOnScreenTrouble(trouble);
   }
   return result;
 }

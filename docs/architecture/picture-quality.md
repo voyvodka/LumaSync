@@ -447,7 +447,7 @@ off. That gives the strip exact bytes — the scene stage and the black-border c
 needs no screen-recording permission, and runs the same pipeline rather than a fork of it. The
 original concept drew a full-screen animation for capture to sample, which needs the app's own
 windows excluded from capture on every platform (`SCContentFilter`, `SetWindowDisplayAffinity`).
-The cost is that a test says nothing about capture or its latency. "Colour picture" and the flash of "Try" (`ui-and-shell.md`, "Set on the screen") are that
+The cost is that a test says nothing about capture or its latency. "Test picture" and the flash of "Try" (`ui-and-shell.md`, "Set on the screen") are that
 original concept, built now that the exclusion exists: a full-screen window capture sees, through
 the whole pipeline and the user's own settings — black-border crop and scene stage included — with
 the app's other windows kept out (`capture-source.md`). They are kept out of the capture-rate history:

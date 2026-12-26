@@ -1069,7 +1069,7 @@ the record of every part of the lamp. A record is needed for that, so the Hue pa
 never seen. An end takes the unsaved ones with it, and the room is read from the file again.
 
 **Nothing of ours is in what the lights follow, but for the picture that is meant to be.** The overlay is kept out of
-the capture ([`capture-source.md`](capture-source.md)). "Colour picture" and "Try" have a window under it that Ambilight
+the capture ([`capture-source.md`](capture-source.md)). "Test picture" and "Try" have a window under it that Ambilight
 sees (`PictureApp`), black until its lights are up. Where a window cannot be kept out, on Linux and on Windows before
 2004, there is no button, and the drawing on the Hue page is dragged instead.
 

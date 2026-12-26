@@ -18,7 +18,7 @@ import { AllLightsGlyph } from "./AllLightsGlyph";
 import styles from "./RoomLightsPanel.module.css";
 import { LightPaintControls, WHITE_LESS_PX } from "./LightPaintControls";
 import { reachName } from "./reachName";
-import type { LightControls } from "./useLightControls";
+import type { LightControls, OnScreenPress } from "./useLightControls";
 import type { LightPaint } from "./useLightPaint";
 
 const NARROW = "(width < 1000px) or (height < 720px)";
@@ -37,6 +37,8 @@ export interface RoomLightsPanelProps {
   /** What the lights glow in now; null while they are off. */
   colour: string | null;
   controlsOf: (one: ListedLight) => LightControls;
+  /** Sets the lamps on the real screen, the first one picked; null where that is not to be had. */
+  onScreenOfAll?: OnScreenPress | null;
   paints: LightPaint;
   /** `additive`: one more of them, or one less. */
   onPick: (id: string, additive: boolean) => void;
@@ -52,7 +54,7 @@ export interface RoomLightsPanelProps {
  * The room's lights in a list beside it, and under the list the colour of what is picked and what can be done with it. It is no
  * popover: a press in the room picks a light and leaves it open. In a small window the two take turns in one place.
  */
-export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, controlsOf, paints, onPick, onPickAll, onHint, takesFocus = false, onClose }: RoomLightsPanelProps) {
+export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, controlsOf, onScreenOfAll = null, paints, onPick, onPickAll, onHint, takesFocus = false, onClose }: RoomLightsPanelProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const isNarrow = useMediaQuery(NARROW);
@@ -280,6 +282,7 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
           count={picked.length}
           total={listed.length}
           controls={only && controlsOf(only)}
+          onScreenOfAll={onScreenOfAll}
           back={
             shown === "one" ? (
               <IconButton
@@ -301,10 +304,11 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
 
 /** What is picked, by name, and what can be done with it. As tall for all of them as for one: the list over it stays
  *  where it is pressed. */
-function Picked({ only, count, total, controls, paints, back }: { only: ListedLight | null; count: number; total: number; controls: LightControls | null; paints: LightPaint; back: ReactNode }) {
+function Picked({ only, count, total, controls, onScreenOfAll, paints, back }: { only: ListedLight | null; count: number; total: number; controls: LightControls | null; onScreenOfAll: OnScreenPress | null; paints: LightPaint; back: ReactNode }) {
   const { t } = useTranslation();
   const lights = (n: number) => t("roomMap:view.lightCount", { count: n });
-  const { blink = null, turn = null, onScreen = null } = controls ?? {};
+  const { blink = null, turn = null } = controls ?? {};
+  const onScreen = only ? (controls?.onScreen ?? null) : count === 0 ? onScreenOfAll : null;
   const { along } = paints;
   const focus = useKeptFocus<HTMLDivElement>(`${paints.takeBack?.label}:${paints.elsewhere !== null}`);
   const line = only ? (only.word ? t(only.word) : (turn?.hint ?? null)) : count === 0 ? lights(total) : null;
@@ -338,9 +342,22 @@ function Picked({ only, count, total, controls, paints, back }: { only: ListedLi
             data-testid="list-blink"
           />
         )}
-        {onScreen && <IconButton label={t("hue:look.setWhere")} icon={<IconOnScreen />} className={styles.blink} disabled={onScreen.blocked} onClick={onScreen.onPress} data-testid="list-on-screen" />}
         {only && turn && <Toggle checked={turn.on} label={turn.hint ? `${only.light.name}. ${turn.hint}` : only.light.name} disabled={turn.busy} onChange={turn.onChange} data-testid="list-switch" />}
       </div>
+      {onScreen && (
+        <button
+          type="button"
+          className={styles.onScreen}
+          // Not `disabled`: the reason is its tooltip.
+          aria-disabled={onScreen.blocked !== null || undefined}
+          title={onScreen.blocked ?? t("hue:look.setWhere")}
+          onClick={onScreen.blocked === null ? onScreen.onPress : undefined}
+          data-testid="list-on-screen"
+        >
+          <IconOnScreen />
+          {t("hue:look.set")}
+        </button>
+      )}
       {blink?.failure && (
         <p className={styles.why} role="status">
           {blink.failure}

@@ -45,7 +45,8 @@ export function SettingsPage(env: SettingsEnv) {
       <div className={styles.scroll}>
         {/* Keyed by page: the new page's rows arrive with a small rise. */}
         <section key={page} className={cx(pageStyles.page, styles.content)} aria-labelledby={headingId}>
-          <div className={styles.head}>
+          {/* About has the app's own name for a title, and the rail says the page. */}
+          <div className={page === "about" ? "sr-only" : styles.head}>
             <h1 id={headingId} className={pageStyles.title}>
               {t(labelKey)}
             </h1>

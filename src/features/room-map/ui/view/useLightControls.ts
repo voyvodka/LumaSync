@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -10,6 +11,7 @@ import type { ListedLight } from "../../model/lightList";
 import { parseObjectId } from "../../model/objectId";
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { StripBlink } from "../../state/useStripBlink";
+import { awayWordOf, type LightNow } from "../../state/useUsbStripStatus";
 import { type Blink, hueBlink } from "./hueBlink";
 
 export interface LightSwitch {
@@ -20,13 +22,24 @@ export interface LightSwitch {
   onChange: (on: boolean) => void;
 }
 
+export interface OnScreenPress {
+  /** What keeps it from being set, or null. */
+  blocked: string | null;
+  onPress: () => void;
+}
+
+export function onScreenPress(now: LightNow, t: TFunction, onPress: () => void): OnScreenPress {
+  const away = awayWordOf(now);
+  return { blocked: now.off ? t("hue:look.turnOnFirst") : away && t(away), onPress };
+}
+
 /** What can be done with a light where it is shown, in the dock's card and under the list. */
 export interface LightControls {
   blink: Blink;
   /** `null` for one that has none, and whose way on is its page on Devices. */
   turn: LightSwitch | null;
   /** Sets which part of the picture it takes its colour from, on the real screen: a Hue lamp's alone. */
-  onScreen: { blocked: boolean; onPress: () => void } | null;
+  onScreen: OnScreenPress | null;
 }
 
 /** A Hue light blinks through the bridge and is on with all of Hue; a strip flashes white and has a switch of its own. */
@@ -67,7 +80,7 @@ export function useLightControls({ identify, blink, canIdentify, setOnScreen, ch
                 hint: group === "hue" ? t("roomMap:view.list.hueTogether") : null,
                 onChange: (on) => void actions.switchLight({ id: lightId }, on),
               },
-        onScreen: setOnScreen && channelId != null ? { blocked: now.away, onPress: () => setOnScreen(channelId) } : null,
+        onScreen: setOnScreen && channelId != null ? onScreenPress(now, t, () => setOnScreen(channelId)) : null,
       };
     },
     [t, actions, busy, identify, blink, canIdentify, setOnScreen, channels],

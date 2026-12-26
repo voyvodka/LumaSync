@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { setOnScreen, useIsOnScreen } from "@/features/light-area/state/onScreenStore";
@@ -25,6 +26,8 @@ interface AmbilightStageProps {
   disabled?: boolean;
   /** The serial link's frame ceiling, said when it holds the strip back. */
   linkNote?: string | null;
+  /** Where each lamp looks; for the page alone. */
+  lamps?: ReactNode;
   onChange: (next: AmbilightPayload) => void;
 }
 
@@ -37,6 +40,7 @@ export function AmbilightStage({
   dense = false,
   disabled = false,
   linkNote = null,
+  lamps,
   onChange,
 }: AmbilightStageProps) {
   const { t } = useTranslation();
@@ -123,6 +127,7 @@ export function AmbilightStage({
             testId="ambilight-delay"
           />
         )}
+        {lamps}
       </StageGrid>
       {/* role="status", never "alert": the ceiling is derived once at worker start, a steady fact. */}
       <StageNote open={Boolean(linkNote)}>{linkNote ? <Callout tone="warning">{linkNote}</Callout> : null}</StageNote>
