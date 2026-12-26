@@ -885,6 +885,37 @@ fn a_lock_that_overtakes_an_unplug_still_leaves_hue_to_join() {
     }
 }
 
+/// The cable is pulled while the launch still asks the bridge, with nothing lit yet: the unplug asked Hue once
+/// and gave it up for the session.
+#[test]
+fn an_unplug_while_the_launch_asks_the_bridge_leaves_hue_to_come() {
+    let rig = launch_rig(json!(["usb", "hue"]));
+    let state = rig.state();
+    rig.set_serial_connected(true);
+    for _ in 0..3 {
+        bridge_is_silent(&rig);
+    }
+    let gate = rig.hue.hold_starts();
+    let mut boot = user(None, None);
+    boot.origin = LightingOrigin::Boot;
+    let launch = send(&rig, boot);
+    wait_until("the launch asks the bridge", || {
+        rig.hue.starts_entered() == 1
+    });
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    let unplug = unplug(&rig);
+    gate.add_permits(8);
+    answer(launch);
+    block_on(unplug).unwrap().unwrap();
+
+    wait_until("Hue is waited for", || state.outputs.waits_for_the_bridge());
+    rig.hue.rescript_starts(&[]);
+    note_hue_reachable(&rig.handle(), true);
+    wait_until("the mode comes up on Hue", || {
+        state.snapshot.read().active_targets == [Hue]
+    });
+}
+
 /// The cable went back in and out again before the bridge answered the first unplug, which had taken the wait
 /// back: the second saw none, asked Hue once and gave it up for the session.
 #[test]

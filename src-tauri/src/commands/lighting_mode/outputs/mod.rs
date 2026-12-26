@@ -1266,9 +1266,11 @@ impl OutputsState {
         if !intent.known || !concerned || (!runs && is_all_there_is) {
             return None;
         }
-        // An unplug before this one took the wait back, and a bridge that has not answered its turn has
-        // answered nobody.
-        let hue_asked = runs && intent.launching && intent.targets.contains(&OutputTarget::Hue);
+        // The launch itself still asks the bridge, or an unplug before this one that took its wait back: a
+        // bridge that has not answered them has answered nobody.
+        let hue_asked = intent.launching
+            && intent.kind != LightingModeKind::Off
+            && intent.targets.contains(&OutputTarget::Hue);
         let hue_to_join = hue_waits || hue_asked;
         if hue_to_join {
             intent.bring(OutputTarget::Hue);
