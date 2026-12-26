@@ -167,7 +167,7 @@ describe("Popover", () => {
     });
     vi.stubGlobal("innerHeight", 540);
     const capOf = (node: HTMLElement) => Number.parseFloat(node.closest<HTMLElement>('[role="dialog"]')?.style.maxHeight || "700");
-    const scroller = (node: HTMLElement) => node.dataset.list !== undefined || (!childScrolls && node.querySelector(":scope > [data-list]") !== null);
+    const scroller = (node: HTMLElement) => node.dataset.list !== undefined || (!childScrolls && node.querySelector(":scope > * > [data-list]") !== null);
     const box = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return Math.min(700, capOf(this)); });
     const client = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return Math.min(700, capOf(this)); });
     const scroll = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return scroller(this) ? 700 : Math.min(700, capOf(this)); });

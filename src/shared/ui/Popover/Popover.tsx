@@ -262,7 +262,7 @@ export function Popover({ open, onClose, anchorRef, side = "above", width = 240,
     >
       {/* The scroller is inside, so a capped popover keeps its notch: overflow would clip it. */}
       <div className={cx(styles.content, childScrolls && styles.childScrolls)}>
-        <NestContext.Provider value={nest}>{children}</NestContext.Provider>
+        <NestContext.Provider value={nest}>{childScrolls ? children : <div className={styles.inner}>{children}</div>}</NestContext.Provider>
       </div>
     </div>,
     document.body,
