@@ -28,7 +28,8 @@ pub(crate) use builder::{build_hue_sender, SpawnedHueSender};
 pub use channels::HueGamutType;
 pub(crate) use channels::{
     apply_channel_placements, fetch_area_channels, fetch_light_metadata_for_channels,
-    fetch_lights_for_channels, light_key, parse_channel_position, HueLightFetch, HueLightMetadata,
+    fetch_lights_for_channels, light_key, name_fixtures, parse_channel_position, HueLightFetch,
+    HueLightMetadata,
 };
 pub(crate) use entertainment::{
     deactivate_with_token, is_shutdown_signaled, signal_shutdown_complete, wait_for_shutdown,

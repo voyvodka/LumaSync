@@ -419,7 +419,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     modelAuto: "Otomatik · {{model}}",
     modelInfo: "Otomatik, modeli parçanın boyutundan ve çevresinden okur. Sabit kalması için birini seç.",
     hueModelAutoUnknown: "Otomatik",
-    hueModelInfo: "Otomatik, ışığı köprünün verdiği adla çizer. Köprü yalnızca lambanın içindeki ampulü biliyorsa birini seç.",
+    hueModelInfo: "Otomatik, ışığı köprünün verdiği adla çizer; model, ışığın ekranın ne kadarına baktığını da belirler. Köprü yalnızca lambanın içindeki ampulü biliyorsa birini seç.",
     lampSearch: "Ada veya modele göre ara",
     lampSearchNone: "Bu adda bir lamba yok. Seninkine en çok benzeyeni seç.",
     hueSeatOn: "{{name}} üstüne koy",
@@ -557,7 +557,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
   roomAware: {
     label: "Odaya duyarlı",
     ariaLabel: "Odaya duyarlı: nasıl çalışır",
-    body: "Her Hue ışığı rengini ekranın, bulunduğu yere en yakın bölümünden alır. Yüksekliği ekranın hangi kısmının örnekleneceğini seçer: zemine yakınsa alt kenar, tavana yakınsa üst kenar. TV'ye uzaklığı ise o noktayı mı yoksa genel ortam rengini mi ne ölçüde izleyeceğini belirler.",
+    body: "Her Hue ışığı rengini ekranın kendi tarafından, en çok da bulunduğu yere en yakın bölümden alır. Yüksekliği ekranın hangi kısmının örnekleneceğini seçer: zemine yakınsa alt kenar, tavana yakınsa üst kenar. TV'ye uzaklığı ise o noktayı mı yoksa genel ortam rengini mi ne ölçüde izleyeceğini belirler.",
     why: "Ekran, haritada TV'nin durduğu yerdedir. TV yoksa ön duvarın ortasında sayılır.",
     pausedLabel: "Odaya duyarlı · duraklatıldı",
     pausedAriaLabel: "Odaya duyarlı duraklatıldı: neden",

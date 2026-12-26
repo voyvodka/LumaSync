@@ -33,6 +33,7 @@ fn hue_channel(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel
         position_x: x,
         position_y: y,
         position_z: z,
+        fixture: None,
     }
 }
 
@@ -173,6 +174,7 @@ fn a_room_without_a_tv_draws_its_lights_where_the_map_puts_them() {
     let placed = HueChannelPlacementOverride {
         channel_id: 0,
         light_key: None,
+        fixture: None,
         standing: Default::default(),
         position_x: 0.95,
         position_y: -0.6,

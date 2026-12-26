@@ -18,19 +18,19 @@ COM-TEST 115200 183 afe6f259 62157
 # and the test ends
 COM-TEST 115200 183 e75704a3 3330
 # the screen is followed
-COM-TEST 115200 183 41b59e51 28568
+COM-TEST 115200 183 a4bfc919 28200
 # a test over the followed screen
 COM-TEST 115200 183 afe6f259 62157
 # and the test ends
-COM-TEST 115200 183 41b59e51 28568
+COM-TEST 115200 183 a4bfc919 28200
 # the screen locks while it is followed
 COM-TEST 115200 183 12275683 1341
 # and is unlocked again
-COM-TEST 115200 183 41b59e51 28568
+COM-TEST 115200 183 a4bfc919 28200
 # an effect
 COM-TEST 115200 183 12275683 1341
 # the screen again
-COM-TEST 115200 183 41b59e51 28568
+COM-TEST 115200 183 a4bfc919 28200
 # a solid colour after it
 COM-TEST 115200 183 64f2383b 28745
 # off
@@ -44,7 +44,7 @@ COM-TEST 115200 183 12275683 1341
 COM-TEST 115200 183 12275683 1341
 hue:stop:mode_control
 # the screen from the dark
-COM-TEST 115200 183 41b59e51 28568
+COM-TEST 115200 183 a4bfc919 28200
 # off from the screen
 COM-TEST 115200 183 12275683 1341
 hue:stop:mode_control
@@ -57,5 +57,5 @@ COM-TEST is let go of
 COM-TEST 115200 183 dba337dd 43321
 # the app quits
 # another day begins
-COM-TEST 115200 183 4f417445 35825
+COM-TEST 115200 183 f584401f 35456
 # the app quits

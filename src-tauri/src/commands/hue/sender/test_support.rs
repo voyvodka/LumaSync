@@ -13,5 +13,6 @@ pub(super) fn bridge_channel(channel_id: u8) -> HueAreaChannel {
         position_x: 0.0,
         position_y: 0.0,
         position_z: None,
+        fixture: None,
     }
 }

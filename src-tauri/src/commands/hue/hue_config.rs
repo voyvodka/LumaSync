@@ -11,7 +11,7 @@ use super::state_store::{
 };
 use crate::commands::shell_state::PersistedShellState;
 use crate::models::room_map::{
-    RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement, ZoneRelativePosition,
+    HueFixture, RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement, ZoneRelativePosition,
 };
 
 /// `credentialStorageBackend` value that alone proves a pairing: the keys left
@@ -201,6 +201,10 @@ pub fn to_channel_placements(
                 position_y: y as f32,
                 position_z,
                 light_key: non_empty(channel.light_key.as_deref()).map(str::to_string),
+                fixture: channel
+                    .fixture
+                    .as_ref()
+                    .and_then(|fixture| HueFixture::deserialize(fixture).ok()),
                 standing,
             })
         })
@@ -403,6 +407,11 @@ mod tests {
                 }
                 (got_z, want_z) => panic!("{what}.positionZ: got {got_z:?}, expected {want_z:?}"),
             }
+            assert_eq!(
+                got.fixture.map(|fixture| serde_json::json!(fixture)),
+                want.get("fixture").cloned(),
+                "{what}.fixture"
+            );
         }
     }
 

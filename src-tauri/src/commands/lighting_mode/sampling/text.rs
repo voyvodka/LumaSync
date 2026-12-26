@@ -149,6 +149,21 @@ pub(super) fn guarded_from(height: usize) -> usize {
     height * 3 / 4
 }
 
+/// The same for a light that looks at much of the picture (`soft.rs`). It has what is above the lowest
+/// quarter in sight as well, and a thing that sinks across a border there would go out before its eyes: so
+/// letters are looked for from further up, and more and more until it cannot be seen that they are.
+pub(super) fn guarded_from_afar(height: usize) -> usize {
+    height * 3 / 5
+}
+/// How much of a letter in `row` counts as one for such a light.
+pub(super) fn guard_from_afar(row: usize, height: usize) -> f32 {
+    guarded_at(row, guarded_from_afar(height), 0.09 * height as f32)
+}
+
+fn guarded_at(row: usize, from: usize, over: f32) -> f32 {
+    1.0 - even_steps(1.0 - (row as f32 - from as f32) / over)
+}
+
 /// From 0 to 1 as light that grows by even steps for the eye.
 fn even_steps(at: f32) -> f32 {
     at.clamp(0.0, 1.0).powi(3)
@@ -169,7 +184,7 @@ const SOLID: f32 = 0.74;
 /// With less of it, no part at all in the end, it is the light of the whole, held to this many times
 /// what is behind the letters.
 const ENOUGH: f32 = 0.05;
-const OVER_BEHIND: f32 = 1.25;
+pub(super) const OVER_BEHIND: f32 = 1.25;
 /// Light as good as none.
 const NO_LIGHT: f32 = 0.0015;
 
@@ -279,7 +294,8 @@ struct Widths {
     beside: Vec<u8>,
 }
 
-/// Where letters stand in the lowest quarter of a frame, away from its sides.
+/// Where letters stand in the lower part of a frame, away from its sides: in its lowest quarter for a light
+/// that reads what is beside it, and from three fifths down for one that looks at much of the picture.
 #[derive(Default)]
 pub(super) struct TextGuard {
     step: usize,
@@ -312,8 +328,12 @@ pub(super) struct Letter {
     /// How much of it is picture all the same: by how wide the thing is, and how close to where nothing
     /// is looked for.
     pub(super) picture: f32,
-    /// How much of it the letter covers.
+    /// The same before anything is made of where it stands: up and down it does not say yet.
+    pub(super) from_afar: f32,
+    /// How much of it the letter covers, by the brightest letter of the lowest quarter.
     pub(super) ink: f32,
+    /// The same by the brightest of them all, which may stand further up.
+    pub(super) ink_from_afar: f32,
     /// How much of a letter is beside it, in its faint edge or past it.
     pub(super) beside: f32,
 }
@@ -324,20 +344,15 @@ impl TextGuard {
         self.found = false;
     }
 
-    /// Looks for letters in `frame` from `from_row` down.
-    pub(super) fn read(
-        &mut self,
-        frame: &CapturedFrame,
-        (rows, cols): &ContentBounds,
-        from_row: usize,
-    ) {
+    /// Looks for letters in `frame`.
+    pub(super) fn read(&mut self, frame: &CapturedFrame, (rows, cols): &ContentBounds) {
         let (w, h) = (frame.width as usize, frame.height as usize);
         self.found = false;
         self.step = (w.max(h) / CELLS).max(1);
         let side = cols.len() * 3 / 40 / self.step * self.step;
-        // The same cells wherever it begins, so a lamp beside the strip does not change what is a letter.
+        // The lowest quarter begins with a cell.
         let top = guarded_from(h);
-        let from_row = top + from_row.saturating_sub(top) / self.step * self.step;
+        let from_row = top - (top - guarded_from_afar(h)) / self.step * self.step;
         self.rows = from_row.max(rows.start).min(rows.end)..rows.end;
         self.cols = cols.start + side..cols.end - side;
         self.words = self.cells().div_ceil(64);
@@ -396,7 +411,7 @@ impl TextGuard {
         }
         if self.found {
             self.leave_rims();
-            let brightest = self.keep_short();
+            let brightest = self.keep_short(top);
             self.spread();
             self.weigh(h, brightest);
         }
@@ -427,8 +442,9 @@ impl TextGuard {
         &self.levels[start..start + self.cells()]
     }
 
-    /// Leaves as ink what is no part of something long, and says how bright the brightest of it is.
-    fn keep_short(&mut self) -> u8 {
+    /// Leaves as ink what is no part of something long, and says how bright the brightest of it is, of
+    /// all and of what is from row `top` down.
+    fn keep_short(&mut self, top: usize) -> [u8; 2] {
         let mut long = std::mem::take(&mut self.long);
         long.clear();
         long.resize(LONG - 1, 0);
@@ -440,10 +456,14 @@ impl TextGuard {
         take_off_thin(&mut long, &mut self.spare, &[1, 2, 4, 8, 8], &[1]);
         self.reach_from(&mut long);
         self.long = long;
-        let (apart, mut brightest) = (self.cells() + 1, 0);
+        let (apart, mut brightest) = (self.cells() + 1, [0; 2]);
+        let first = top.saturating_sub(self.rows.start) / self.step;
         self.keep(|guard, line, cell, level| {
             let short = stands_out(level, guard.long[line * apart + cell]);
-            brightest = brightest.max(if short { level } else { 0 });
+            if short {
+                brightest[0] = brightest[0].max(level);
+                brightest[1] = brightest[1].max(if line >= first { level } else { 0 });
+            }
             short
         });
         brightest
@@ -473,7 +493,7 @@ impl TextGuard {
 
     /// Says of what is ink or near it what it counts as. A yes or no for any of it, and a small thing
     /// that moves or grows by a pixel would switch the lights.
-    fn weigh(&mut self, height: usize, brightest: u8) {
+    fn weigh(&mut self, height: usize, [of_all, lowest]: [u8; 2]) {
         let (cells, words, padded) = (self.cells(), self.words, self.padded);
         let mut lines = self.ink.chunks(words).enumerate();
         let has_ink =
@@ -614,14 +634,13 @@ impl TextGuard {
         letters.resize(cells * (self.ink.len() / words), Letter::default());
         for (line, near) in self.near.chunks(words).enumerate() {
             let row = self.rows.start + line * self.step;
-            let from_top = (row - guarded_from(height)) as f32 / (NEAR_THE_TOP * height as f32);
-            let guarded = 1.0 - even_steps(1.0 - from_top);
+            let guarded = guarded_at(row, guarded_from(height), NEAR_THE_TOP * height as f32);
             each(near, words, |_, cell| {
                 let from_side = cell.min(cells - 1 - cell) as f32 + 0.5;
-                let guarded = if from_side < side {
-                    guarded * (1.0 - even_steps(1.0 - from_side / side))
+                let inside = if from_side < side {
+                    1.0 - even_steps(1.0 - from_side / side)
                 } else {
-                    guarded
+                    1.0
                 };
                 // Near ink and with none of its own, it may lie a line outside of those looked at.
                 let here = (line + RIM - first) * padded + cell + RIM;
@@ -632,9 +651,13 @@ impl TextGuard {
                 } else {
                     0.0
                 };
+                let thin = (1.0 - wide) * inside;
+                let ink = |most: u8| covered(levels[here], behind_at(line, cell), most);
                 letters[line * cells + cell] = Letter {
-                    picture: 1.0 - (1.0 - wide) * guarded,
-                    ink: covered(levels[here], behind_at(line, cell), brightest),
+                    picture: 1.0 - thin * guarded,
+                    from_afar: 1.0 - thin,
+                    ink: ink(lowest),
+                    ink_from_afar: ink(of_all),
                     beside: share(beside),
                 };
             });
@@ -720,6 +743,18 @@ impl TextGuard {
         })
     }
 
+    /// Whether anything of `row` lies under letters.
+    pub(super) fn has_letters(&self, row: usize) -> bool {
+        self.letters_in(row).next().is_some()
+    }
+
+    /// How bright, in code, it is behind whatever is thin at a place that `at` finds a letter at.
+    pub(super) fn behind(&self, row: usize, col: usize) -> u8 {
+        let line = (row - self.rows.start) / self.step;
+        let cell = (col - self.cols.start) / self.step;
+        self.behind[(line + RIM + 1 - THICK) * self.padded + cell + RIM + 1 - THICK]
+    }
+
     /// `None` where the picture is.
     pub(super) fn at(&self, row: usize, col: usize) -> Option<Letter> {
         if !self.rows.contains(&row) || !self.cols.contains(&col) {
@@ -730,6 +765,14 @@ impl TextGuard {
         let near = self.near[line * self.words + cell / 64] >> (cell % 64) & 1 == 1;
         near.then(|| self.letters[line * self.cells() + cell])
     }
+}
+
+/// How much of an area and no letters the white of a region of `weight` is, by its ink and what is under
+/// the letters with their rims.
+pub(super) fn area_share(ink: f32, with_rims: f32, weight: f32) -> f32 {
+    let area = smoothstep(LETTERS, AREA, ink / weight.max(1e-6))
+        * smoothstep(STROKES, SOLID, ink / with_rims.max(1e-6));
+    even_steps(area)
 }
 
 /// The light of one region, what is under letters apart from the rest.
@@ -745,23 +788,6 @@ pub(super) struct Region {
 }
 
 impl Region {
-    #[inline(always)]
-    pub(super) fn add(&mut self, light: [f32; 3], weight: f32, under: Option<Letter>) {
-        let letter = under.unwrap_or(Letter {
-            picture: 1.0,
-            ..Letter::default()
-        });
-        let (picture, text) = (weight * letter.picture, weight * (1.0 - letter.picture));
-        for c in 0..3 {
-            self.picture[c] += picture * light[c];
-            self.text[c] += text * light[c];
-        }
-        self.picture_weight += picture;
-        self.text_weight += text;
-        self.ink_weight += text * letter.ink;
-        self.letter_weight += text * letter.beside;
-    }
-
     /// The region's light. `behind` is the luminance behind its letters, asked for only where there is
     /// too little beside them to go by.
     pub(super) fn light(&self, behind: impl FnOnce() -> f32) -> [f32; 3] {
@@ -773,13 +799,7 @@ impl Region {
         if self.text_weight <= 0.0 {
             return whole;
         }
-        let area = smoothstep(LETTERS, AREA, self.ink_weight / weight)
-            * smoothstep(
-                STROKES,
-                SOLID,
-                self.ink_weight / self.letter_weight.max(1e-6),
-            );
-        let area = even_steps(area);
+        let area = area_share(self.ink_weight, self.letter_weight, weight);
         let beside = smoothstep(0.0, ENOUGH, self.picture_weight / weight);
         let mut picture = [0.0; 3];
         if beside > 0.0 {
@@ -824,7 +844,6 @@ mod tests {
         guard.read(
             &CapturedFrame::new(w as u32, h as u32, pixels),
             &(0..h, 0..w),
-            h * 3 / 4,
         );
         guard
     }
@@ -850,8 +869,27 @@ mod tests {
                 }
             }
         }
-        let outside = |r: usize, c: usize| r < 270 || !(48..592).contains(&c);
+        let outside = |r: usize, c: usize| r < 216 || !(48..592).contains(&c);
         assert!(!read(640, 360, outside).found(), "above, and at the sides");
+    }
+
+    /// A little above the lowest quarter it is one for a light that sees much of the picture alone.
+    #[test]
+    fn a_letter_further_up_is_one_from_afar() {
+        let counts = |row: usize| {
+            let letter = read(640, 360, |r, c| r == row && c == 300).at(row, 300);
+            letter.map(|letter| {
+                (
+                    letter.picture,
+                    guard_from_afar(row, 360) * (1.0 - letter.from_afar),
+                )
+            })
+        };
+        assert_eq!(counts(200), None);
+        let (near, afar) = counts(224).expect("a letter");
+        assert!(near == 1.0 && (0.2..0.8).contains(&afar), "{near} {afar}");
+        assert_eq!(counts(256), Some((1.0, 1.0)));
+        assert_eq!(counts(320), Some((0.0, 1.0)));
     }
 
     fn row_col_apart(row: usize, col: usize, to_row: usize, to_col: usize) -> usize {

@@ -419,7 +419,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     modelAuto: "Auto · {{model}}",
     modelInfo: "Auto erkennt das Modell an der Größe und an dem, was daneben steht. Ein selbst gewähltes bleibt.",
     hueModelAutoUnknown: "Auto",
-    hueModelInfo: "Auto zeichnet die Lampe so, wie die Bridge sie nennt. Selbst wählen, wenn die Bridge nur das Leuchtmittel in der Leuchte kennt.",
+    hueModelInfo: "Auto zeichnet die Lampe so, wie die Bridge sie nennt; das Modell bestimmt auch, wie viel vom Bildschirm sie aufnimmt. Selbst wählen, wenn die Bridge nur das Leuchtmittel in der Leuchte kennt.",
     lampSearch: "Nach Name oder Modell suchen",
     lampSearchNone: "Keine Leuchte mit diesem Namen. Wähle die, die deiner am ähnlichsten sieht.",
     hueSeatOn: "Auf {{name}} stellen",
@@ -557,7 +557,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
   roomAware: {
     label: "Raumanpassung",
     ariaLabel: "Raumanpassung: So funktioniert sie",
-    body: "Jede Hue-Lampe nimmt ihre Farbe von der Stelle des Bildschirms, die ihr am nächsten ist. Ihre Höhe bestimmt, wie weit oben das ist, vom unteren Rand nahe dem Boden bis zum oberen nahe der Decke; ihr Abstand zum Fernseher bestimmt, wie stark sie dieser Stelle statt der Gesamtstimmung folgt.",
+    body: "Jede Hue-Lampe nimmt ihre Farbe von ihrer Seite des Bildschirms, am meisten von der Stelle, die ihr am nächsten ist. Ihre Höhe bestimmt, wie weit oben diese liegt, vom unteren Rand nahe dem Boden bis zum oberen nahe der Decke; ihr Abstand zum Fernseher bestimmt, wie stark sie dieser Stelle statt der Gesamtstimmung folgt.",
     why: "Der Bildschirm steht dort, wo der Fernseher im Plan steht. Ohne Fernseher gilt die Mitte der vorderen Wand.",
     pausedLabel: "Raumanpassung · pausiert",
     pausedAriaLabel: "Raumanpassung ist pausiert: Grund",

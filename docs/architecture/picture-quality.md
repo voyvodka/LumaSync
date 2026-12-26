@@ -22,8 +22,8 @@ they read (`Reads`):
 
 - `Strip`, the edge of the picture beside each LED, or a box round it. It is read in `sample`, while
   the worker still holds the frame source.
-- `Points`, a window at a place on the picture for each zone, with the window's size and how much of
-  the whole picture's ambience each zone takes. It is read in `analyze`. Hue is a stage of points
+- `Points`, a place on the picture for each zone, with how far it looks round there and how much of
+  the whole picture's ambience it takes. It is read in `analyze`. Hue is a stage of points
   (`hue_sample_table` places them); a bulb or a wall of panels is another, and costs no new path.
 
 Hue's stage stands behind those the worker asked for and is there without a stream too, with no points:
@@ -74,8 +74,8 @@ These edges are deliberate:
   Now an LED keeps its place on the screen, and one beside a bar takes the picture's nearest edge —
   the sides of a letterbox, the top and bottom of a pillarbox. Hyperion offers both and stretches by
   default; Hue lamps still spread over the picture, having a place in the room and not on the screen.
-- The setting is read after capture, so switching detection off reaches a strip one frame after
-  the lights at points and the scene stage.
+- The setting is read after capture, so switching detection off reaches the lights one frame after
+  the scene stage.
 - The worker's warm-up frame is sampled before the pipeline exists and is never cropped; the
   strip's smoother fades away from it over roughly the first second.
 - A synthetic test frame is mostly black and the detector would crop it. Test patterns stay exact
@@ -110,13 +110,47 @@ Ordinary pictures gain a little by it, white on black a lot: a tenth in white we
   bright one is the small difference of two large ones.
 - *An LED takes its whole pitch*, and at least 5 % of the edge. With a fixed window ten LEDs on a side
   left more than half of it unseen, and a small thing moving along it blinked.
-- *A Hue lamp takes 30 % of the picture each way* (`HUE_SAMPLE_WINDOW`) round its place, every fourth pixel.
+- *A lamp takes its side of the picture*, the near part most: the next decision.
 - *What is painted for the LEDs keeps the narrow box* (`SampleWindow::Box`), so a test pattern arrives
-  byte for byte, and a strip without a layout the box that is the whole picture.
+  byte for byte, and a strip without a layout the box that is the whole picture. A lamp reads a painted picture
+  in a box of 30 % each way (`painted_box`): the light that runs through a test has to pass it, not dawn on it.
+
+**A light judges its side as a whole.** `sampling/soft.rs`. A lamp took a box of 30 % of the picture each way,
+every pixel alike, and half of it fell off the screen for one that stands beside it. Such a lamp judged a
+spot of 4 % of the picture: a ball that crossed it turned it from blue to brown and back, and it never saw the
+sky over a dark foreground. Chosen by the maintainer from pictures of four ways:
+
+- *Most at its place, falling smoothly to nothing* (`bell`, a raised cosine), as far up and down on the glass
+  as sideways. There is no edge for a thing to jump over. Measured on eight made-up clips and four of film, the
+  largest step a frame asks of a lamp is 0.40 of what it was, the two sides stay 0.77 as far apart, and
+  the colour keeps 0.98 of its strength. A cut is followed as fast as before.
+- *What the lamp is says how far*, as a share of the picture's width: one colour of a light that shows several
+  0.25, a lamp that lights one patch of wall 0.4, a bulb 0.5, a strip of one colour 0.6, a ceiling or hanging
+  lamp 0.8 (`reach_of`). The numbers are first guesses. A light that is a wall of zones keeps a part as wide
+  as its zones lie apart (`hosted.rs`).
+- *What it is* is the user's word in the room map, else the bridge's `metadata.archetype`, else a bulb (`hue.md`).
+- *Never by how far a lamp stands from a wall, and never by what is playing or what moves.* It is one way of
+  reading for every picture, and no part of it is left out for standing still. Neither is a gap to fill: both
+  were decided against.
+- *The picture is read once, into 32 by 18 cells*, and every light sums cells, so one lamp more costs next to
+  nothing. Every fourth pixel is read, two rows set between each other, from both ends to the middle: a picture
+  and the same on its head read alike, which is what the text guard is held to.
+- *The scene stage no longer relates the lamps* (`LightTopology::Apart`). What they look at overlaps already, and
+  relating them on top made one grey of a warm left and a cool right.
+
+- *A strip round the screen takes a third of its light from deeper in* (`DEEP_SHARE`, `Grid::deepen`). Its edge is
+  6 % deep and sees the border of a picture and nothing else. So a band 27 % of the picture's height deep and
+  12 % of its width each way along the edge is mixed in, falling to nothing on every side; two thirds stay the
+  sharp edge, and left, right, top and bottom still differ. An LED of a strip with few of them looks as far
+  along as the next one, so no part of a side is out of sight. What is painted for the LEDs has its edge alone.
+
+The price, chosen with it: a small light, a tenth of the old box, moves the lamp beside it by about half as
+much, and a white panel along the bottom no longer fills the lamp below it.
 
 **Text is not light.** `sampling/text.rs`. With a mean of light a line of subtitles over a dark scene
-would lift the lamp below it by 31 L\*; with a mean of codes it was 11. So letters are looked for in the
-lowest quarter of the frame, away from the sides, and what lies under them counts for nothing.
+would lift the lamp below it by 31 L\*; with a mean of codes it was 11. So letters are looked for low
+in the frame, away from the sides, and what lies under them counts for nothing: in the lowest quarter for an LED's
+own piece of the edge, and from three fifths of the height down for whatever looks at much of the picture.
 
 - *A letter is thin and brighter than what is behind it.* The frame is looked at in cells of two by two
   pixels, on one of 640. What is behind a letter is the picture with everything bright taken off that is
@@ -153,6 +187,15 @@ lowest quarter of the frame, away from the sides, and what lies under them count
   than what the darkest quarter of it shows and a quarter more. Large subtitles that fill the strip's whole
   depth leave nothing else, and taking what was left for the picture put the LEDs out over a bright scene.
 - *White that covers much and is solid is an area*, thin or not, and counts in full, with a fade between.
+
+- *A light that looks at much of the picture has a rule of its own* (`Letter::from_afar`, `Grid::leave_out_letters`).
+  Letters are looked for from three fifths of the height down, and more and more over a tenth of it: where that
+  began at the lowest quarter, a thin white thing that sank through the picture went out before a lamp's eyes.
+  Whether white is an area is asked for each cell of the small picture with those round it (`area_share`),
+  because over all that such a light sees no letters are ever dense. How much of a pixel a letter covers goes
+  by the brightest letter of all there, not of the lowest quarter. And where letters stand so close that less than a quarter of the
+  cells is beside them, a cell has the light behind them: of a page of small letters only a few reads are
+  left, and an LED would flicker with which.
 
 The known price, all of it low in the picture: small grey and white things under 9 pixels count for
 nothing, a glint on water or a thin white line of a drawing, and up to 12 for a part. Fine white detail
@@ -423,7 +466,7 @@ things, in this order, per frame:
    levels a channel one by one, so everything under code 64 was one level and a cut between two dark
    scenes read as no change: over a second to reach the lights.
 2. **Coherence** is an edge-preserving (bilateral) filter over the *chain of lights* — neighbours by strip
-   order for a USB strip, by position for a Hue set. Two lights blend in proportion to how close they are
+   order for a USB strip, by position for a wall of zones. Hue lamps are not related: what they look at overlaps. Two lights blend in proportion to how close they are
    *and* how similar their colours are, so a uniform sky wraps around a corner but a sky-over-grass
    boundary stays a step. "Similar" is a distance in Oklab (`difference_sq`): in luminance, as it was, 20
    beside 60 is a twenty-sixth of the scale, so every edge in a dark picture was averaged away. One unit
@@ -471,7 +514,7 @@ things, in this order, per frame:
 Cost, measured with the `#[ignore]`d `cost_on_a_full_frame` test on a 640×360 frame and 200 LEDs: about 28
 µs per frame in release — three orders of magnitude under the frame budget. Each pair of neighbours is
 worked out once for both. A strip's LEDs are related to five on either side, so a strip's cost goes with its
-length. Up to 32 lights at points, which takes in every Hue area, are each related to every other. In a
+length. Up to 32 zones at points are each related to every other. In a
 larger set (`LightTopology::at`) each is related to the eight nearest to it, and the usual gap between two
 counts as one light of a strip. All pairs of a wall of 600 zones are 180,000 a picture, and every strip and
 Hue would wait for them (the numbers are in
@@ -505,11 +548,11 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 | Dark blue, red, purple, brown: least light kept, mean hue shift | 62 %, 2.8°, now 91 %, 0.7° | 90 %, 2° |
 | Cut, 16 to 50 and 120 to 16: nine tenths of the way | 1,130 and 960 ms, now 280, 140 | 400 |
 | Cut, 16 to 200 | 165 ms, now 170 | 200 |
-| Flash on 2 % of the screen | 760 ms, now 235 | 300 |
+| Flash on 2 % of the screen | 760 ms, then 235, now 250 | 300 |
 | Pan at 200 and 800 px/s: behind the picture | 275, 154 ms, now 209, 77 | 240, 100 |
 | Whole picture flickering between 124 and 132 (3.21 L\* on the screen): step from frame to frame | 0.11 L\* | |
 | Still noisy grey 60: step from frame to frame, byte changes per LED and second | 0.07 L\*, 0.74, now 0.02, 0.003 | 0.05, 0.05 |
-| Hard edge 20 / 60 and 180 / 240: contrast left | 41 %, 75 %, now 75 %, 74 % | 70 %, 70 to 80 % |
+| Hard edge 20 / 60 and 180 / 240: contrast left. A third of a strip looks past it since it reads deeper in | 41 %, 75 %, then 75 %, 74 %, now 61 %, 64 % | 60 %, 62 to 80 % |
 | Area part white, at the top and the sides, and along the bottom from 75 % white on: light off by | 0.28, now 0.002 | 0.01 |
 | Small thing moving along a side of 10 LEDs: variation | 0.77, now 0.07 | 0.2 |
 | Saturation 0.5 to 2: lightness off by, hue shift | 0.039, 3.5°, now 0.000, 0.0° | 0.002, 0.5° |
@@ -518,9 +561,12 @@ What the clips read before that work and since, 164 LEDs, Moderate, 30 frames a 
 | One line fading in and out, white, yellow or grey: the most the lamp is lifted | +21 L\*, now 1.3 | |
 | Grey 172 with a fine grain, or large subtitles over grey 120: LEDs below off by | 70, 15 L\*, now 0.4, 0.0 | |
 | Page of small letters scrolling on a 1440p screen, made small as the capture does, at the top: step from frame to frame | 6.0 L\*, now 2.4 | 4.2 |
-| The same page at the bottom, where the letters count for nothing but now and then a row of them reads as light | 6.6 L\* | 4.2 |
+| The same page at the bottom, where the letters count for nothing but now and then a row of them reads as light | 6.6 L\*, now 5.1 | 4.2 |
 | White page scrolling past the bottom, letters 21, 42 and 84 pixels high: the same | 1.4, 2.7, 13.0 L\*, now 1.2, 2.3, 2.7 | 4.2 |
 | White thing 6 to 18 pixels wide moving along the bottom: largest step beyond the picture's own | 42 L\*, 50 in the card's picture, now 1.1, 0.8 | |
 | Square or disc 8 to 26 pixels wide, free of the edge, moving sideways or up: the same | 21 L\*, 18 in the card's picture, now 1.3, 0.1 | |
+| Small bright ball crossing the picture past a lamp: largest step asked of the lamp, and the most it leaves the scene's own colour, black beside white being 100 | 1.1, 7.0 | |
+| Two halves, warm and cool: how far the two lamps are apart, of how far the halves are | 79 % | |
+| White panel along the lowest 15 %, the lamp below it. A lamp looks at three times as much since it judges its side | 97 L\*, now 64 | |
 | Two seconds after a second's fade to black, the screen still since: a lamp behind the viewer | 13 % of full light, now 0 | 0 |
 | Two seconds after a cut to black, or to white: LEDs not there | all, now none | none |

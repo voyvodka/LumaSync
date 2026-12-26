@@ -42,8 +42,8 @@ use super::frame::HueAreaChannel;
 use super::retry::{next_backoff_ms, register_area_taken_over, register_transient_fault};
 use super::sender::{
     apply_channel_placements, build_hue_sender, deactivate_with_token, fetch_area_channels,
-    fetch_light_metadata_for_channels, wait_for_shutdown, DeactivateToken, HueLightMetadata,
-    ShutdownSignal, SpawnedHueSender,
+    fetch_light_metadata_for_channels, name_fixtures, wait_for_shutdown, DeactivateToken,
+    HueLightMetadata, ShutdownSignal, SpawnedHueSender,
 };
 use super::state_store::{
     acquire_hue_runtime, status_with, HueActiveStreamContext, HueRuntimeActionHint,
@@ -671,9 +671,10 @@ async fn internal_restart_stream(
     // 4b. Pre-fetch per-light gamut metadata. Graceful:
     //     any per-light fetch failure simply omits that light from the cache
     //     so the frame builder treats it as `HueGamutType::Other` (no clip).
-    let light_metadata = Arc::new(
-        fetch_light_metadata_for_channels(&request.bridge_ip, &request.username, &channels).await,
-    );
+    let light_metadata =
+        fetch_light_metadata_for_channels(&request.bridge_ip, &request.username, &channels).await;
+    name_fixtures(&mut channels, &light_metadata);
+    let light_metadata = Arc::new(light_metadata);
 
     // The build activates the area; a stop that landed during the fetches
     // must not see it activated only to be given back.
@@ -975,6 +976,7 @@ mod tests {
             position_x: 0.0,
             position_y: 0.0,
             position_z: None,
+            fixture: None,
         }]
     }
 
