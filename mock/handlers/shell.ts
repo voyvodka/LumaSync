@@ -96,6 +96,9 @@ function refuseWriteIfScenarioSaysSo(): void {
   }
 }
 
+/** `KEYS_OF_RUST` in `commands/shell_state.rs`. */
+const KEYS_OF_RUST = ["lights", "lightsUnread"];
+
 function announceShellStateChange(changed: ShellStateChanged): void {
   void emitMockEvent(SHELL_EVENTS.STATE_CHANGED, changed);
 }
@@ -164,6 +167,8 @@ export const shellHandlers = {
     };
   },
   [SHELL_COMMANDS.PATCH_SHELL_STATE]: ({ patch }) => {
+    const refused = KEYS_OF_RUST.find((key) => key in patch.set || (patch.remove as string[]).includes(key));
+    if (refused !== undefined) throw new Error(`SHELL_STATE_KEY_REFUSED: no window writes ${refused}`);
     refuseWriteIfScenarioSaysSo();
     ensureSeeded();
     const { lightingIntensityPreset, ...others } = patch.set;
@@ -188,6 +193,10 @@ export const shellHandlers = {
     refuseWriteIfScenarioSaysSo();
     const previous: Record<string, unknown> = shellStateBacking ?? {};
     const next = { ...request.state } as Record<string, unknown>;
+    for (const key of KEYS_OF_RUST) {
+      if (key in previous) next[key] = previous[key];
+      else delete next[key];
+    }
     const set = Object.fromEntries(
       Object.entries(next).filter(
         ([key, value]) => JSON.stringify(previous[key]) !== JSON.stringify(value),

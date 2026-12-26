@@ -127,6 +127,28 @@ fn a_stale_replace_is_refused_and_writes_nothing() {
     );
 }
 
+/// `lights` is Rust's alone: a window that saved what it had read would undo what a light said since.
+#[test]
+fn a_window_cannot_write_the_brand_lights() {
+    let app = app();
+    let main = main_webview(&app);
+    let changes = record_changes(&app);
+    for patch in [
+        json!({ "set": { "language": "en", "lights": { "rows": [] } } }),
+        json!({ "set": { "language": "en", "lightsUnread": 1 } }),
+        json!({ "remove": ["lights"] }),
+        json!({ "remove": ["language", "lightsUnread"] }),
+    ] {
+        let refused = invoke(&main, "patch_shell_state", json!({ "patch": patch }));
+        let why = refused.expect_err("such a patch is refused");
+        let why = why.as_str().unwrap();
+        assert!(why.starts_with("SHELL_STATE_KEY_REFUSED: "), "{why}");
+    }
+    let nothing = invoke(&main, "get_shell_state", json!({})).unwrap();
+    assert_eq!(nothing, json!({ "state": null, "revision": 0 }));
+    assert!(changes.lock().unwrap().is_empty());
+}
+
 /// The write waits for the store's lock and then for the disk. On an async
 /// worker either wait stalls every other command on that worker, so while a
 /// write is stuck the task that sent it must still be able to run others.
