@@ -78,7 +78,8 @@ blanks while the chunk is read.
 **A room is built in slices, and a press on another page wins over it.** `roomSteps` yields after each piece, light
 and merged mesh; `make` in `RoomView3D.tsx` works through it 8 ms at a time (`SLICE_MS`) and then lets the page have
 a turn (`nextTurn`), and the programs are asked for in the same way (`compileScene`). So it goes for a first room,
-another room or template, new lamp shapes, and the build after a run of edits. The room before stays, live, until the
+another room or template, new lamp shapes, and the build after a run of edits. What comes in while the page opens
+waits until the first room is on show. The room before stays, live, until the
 new one is whole: the next edit gives a half-built one up, and so does leaving the page. A press on the room that
 stands finishes it at once (`settleNow`), since a carry lifts from it. An edit with an answer to see now, as a piece
 added or turned, is still built in one go.

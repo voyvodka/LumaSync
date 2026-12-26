@@ -1697,6 +1697,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     let rehung = false;
     /** The room being built a slice at a time, while the one before stands. Let go of, it leaves nothing behind. */
     let making: { config: RoomMapConfig; by: DrawnBy; steps: ReturnType<typeof roomSteps> } | null = null;
+    /** The first room's wait for its programs. */
+    let opening: Promise<void> | null = null;
     const optionsOf = (by: DrawnBy) => ({ shadows: shadows && !calm, lambert, calm, ...by, accents: accents ?? undefined });
     /** Builds on what is being made for as long as `more` lets it, and shows it once it is done. */
     const makeOn = (more: () => boolean) => {
@@ -1712,6 +1714,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       const mine = { config, by, steps: roomSteps(config, optionsOf(by)) };
       making = mine;
       try {
+        // What came in as the page opened, the bridge's lights above all: the room is seen first, and then with them.
+        if (room && !ready) await opening;
         while (making === mine && !closed) {
           const until = performance.now() + SLICE_MS;
           makeOn(() => performance.now() < until);
@@ -1836,7 +1840,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         }
       }
       // Another room, or the same with its lamps known now, is no answer to a hand on this one: it may take its slices.
-      if (!room || morphNext || !sameBy) void make(config, by);
+      if (!room || !ready || morphNext || !sameBy) void make(config, by);
       else build(config, by);
     };
     const build = (config: RoomMapConfig, by: DrawnBy) => {
@@ -1946,7 +1950,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       builtAt = performance.now();
       // Before it can draw: opened over a slower view it already takes the pointer, at the size and camera shown.
       fit();
-      void readyToDraw(room, plan !== null);
+      const drawable = readyToDraw(room, plan !== null);
+      if (first) opening = drawable;
     };
     const readyToDraw = async (current: RoomScene, morphs: boolean) => {
       compiling++;
