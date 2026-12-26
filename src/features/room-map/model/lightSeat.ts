@@ -6,6 +6,7 @@ import { tvMountHeight } from "@/features/room-view/model/roomSpace";
 import type { FurniturePlacement, HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { hueToMetres, hueToPlanMetres, metresToHue, resolveHueChannelWorld, resolveHueChannelWorldZ, setHueChannelWorldZ } from "./hueChannelPosition";
+import { reachUpDown } from "./hueLamps";
 
 /** How far above a top a light still counts as standing on it: a Play bar's middle, a Go's dome. */
 export const SITTING_METRES = 0.15;
@@ -49,9 +50,11 @@ export function seatMovedLight(before: HueChannelPlacement, after: HueChannelPla
   const from = seatOf(before, config, models);
   const to = seatOf(after, config, models);
   if (from === to) return after;
-  const height = lightHeightMetres(before, config);
-  const above = height - from;
-  if (above <= SITTING_METRES) return atHeightMetres(after, config, to + Math.max(above, 0));
-  if (height < to) return atHeightMetres(after, config, to);
+  // A lamp of several zones stands on the lowest of them.
+  const { down } = reachUpDown(before, config);
+  const foot = lightHeightMetres(before, config) - down;
+  const above = foot - from;
+  if (above <= SITTING_METRES) return atHeightMetres(after, config, to + Math.max(above, 0) + down);
+  if (foot < to) return atHeightMetres(after, config, to + down);
   return after;
 }

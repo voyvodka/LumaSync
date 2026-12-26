@@ -23,6 +23,43 @@ a different zone let its dots drift out of their parent's box and the next save 
 that no longer round-tripped. If you touch one of the three, check the other two: they have to
 agree on which zone a channel belongs to or the contract breaks on save, not on screen.
 
+**A Hue lamp of several zones is one light in the room and stays one record a zone in the file.** The
+bridge gives a gradient strip, a Signe or a tube a channel for each part that has a colour of its own, and
+each channel has its record in `hueChannels`: the stream, room-aware sampling, Save to bridge and the numbers
+the bridge gives all go by those, and an older build reads them. The room used to draw and move each as a lamp
+of its own, three tubes for one. Which belong together is read from `lightKey`, `<service>:<segment>`, which
+stays when the bridge numbers its channels anew; a channel of two lamps, or one with no key yet, is a light by
+itself. Nothing about it is stored.
+
+It is one conversion at one place. `inLamps` (`model/hueLamps.ts`) turns the stored room into the one shown, and
+`useRoomMapDocument` hands that out as `config` and takes every edit back through `withSegments`; the reducer,
+history, saves, copies of a room and what the bridge says stay on the records. So nothing behind the document
+asks how many zones a light has: a list, a card, a mark, a group and a snap see one light, under its first zone's
+number, in the middle of them all. A lamp remembers its records under a symbol, which a spread keeps and JSON
+drops, so it cannot reach the file. For the same reason two shown rooms are not compared by their JSON alone: a
+lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
+
+- An edit moves every zone by as much as it moved the lamp, in metres, and is held whole by a wall, the floor or
+  the edge of its room zone, where the first of them meets it. What was not changed is not rewritten, so a room
+  that is only opened stays as it is on disk. One longer than the room zone it joins stands with its middle in the
+  zone's middle, its ends out of it.
+- A name, a lock, a look and a facing are written to all of them. Before that they are the first zone's that has
+  one, and a lamp is locked while any of its zones is.
+- A lamp that lies along its zones has an angle and turns by R; its zones go round its middle. One whose zones are
+  on one spot faces a way, as before.
+- The lit part is cut into a piece for each zone (`scene/lampZones.ts`), each with its own channel's stop of a
+  palette, so the stops count the channels and not the lamps. The real lights are few: a lamp has one, in the mean
+  of its zones' colours.
+- **Zones someone carried apart are left where they are**, since that is where their light is taken from. A strip
+  is drawn through them, bend and all, as the bridge itself places one round a screen. A rigid lamp is drawn whole
+  in their middle, with a line through the places they are at (`astray`), and from above and in the flat picture
+  every lamp has that line. A move takes them all along as they stand. `everySegment` gives the records to what
+  asks where light really is: whether a speaker or a picture is in a lamp's way.
+
+`one_lamp.json` holds an area with a strip, a Signe, a tube and two bulbs as it stood and as it stood once each was
+moved, and what was sent for it, written down before the room knew of lamps. `channels_tests.rs` streams it,
+`save_load.rs` saves it to the bridge and `oneLamp.test.ts` makes the same moves on the lamps.
+
 **A Hue zone edit is checked before anything moves.** The rules — the size band, the walls, the ten
 lights an area carries, one area per zone — are pure functions in `model/hueZoneRules.ts` that return
 either the patch or a refusal, and nothing outside the editor knows them: Rust reads the stored zones

@@ -7,6 +7,7 @@ import type { AboveFrame } from "@/features/room-view/ui/aboveView";
 import { DEFAULT_ROOM_MAP, type FurniturePlacement, type HueZone, type RoomMapConfig, type RoomStructure } from "@/shared/contracts/roomMap";
 
 import { aboveMarks, stripMark } from "../../../model/aboveMarks";
+import { inLamps } from "../../../model/hueLamps";
 import { resolveRoomFootprint } from "@/shared/contracts/roomMap";
 import type { AboveFeed } from "../../../state/useAboveFrame";
 import { AboveOverlay, type AboveOverlayProps } from "../AboveOverlay";
@@ -529,5 +530,19 @@ describe("AbovePicked", () => {
     expect(screen.getByTestId("above-name")).toHaveTextContent("usb-s · COM3");
     show({ ...FRAME, strip: STRIP });
     expect(screen.queryByTestId("above-name")).toBeNull();
+  });
+});
+
+describe("AboveOverlay — a lamp of several zones", () => {
+  it("has one number, with a line through where its zones are that goes with it in the hand", () => {
+    const { hueChannels } = inLamps(room({ hueChannels: [lamp(4, -0.4, 0), lamp(5, 0, 0), lamp(6, 0.4, 0)].map((one, i) => ({ ...one, lightKey: `strip:${i}` })) }));
+    const { container } = draw({ hueChannels });
+    const run = container.querySelector<SVGGElement>("[data-run]")!;
+    expect(container.querySelectorAll("[data-run]")).toHaveLength(1);
+    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(screen.queryByText("5")).toBeNull();
+    expect([...run.querySelectorAll("circle")].map((zone) => Math.round(Number(zone.getAttribute("cx"))))).toEqual([150, 250, 350]);
+    show({ ...FRAME, held: { ids: ["hue-4"], dx: 0.5, dy: 0, turn: 0, pivot: { x: 2.5, y: 2 } } });
+    expect(run.style.transform).toContain("translate(50px, 0px)");
   });
 });

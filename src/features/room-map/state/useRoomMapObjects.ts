@@ -236,9 +236,9 @@ export function useRoomMapObjects({
       const ref = selectedId ? parseObjectId(selectedId) : null;
       if (!selectedId || !ref || !roomObjectAdapter(ref).rotateBy) return;
       const { press, patch } = stepTurn(config, degrees, held);
-      apply(patch((map, by) => turnedBy(map, selectedId, by)), { gesture: `turn:${selectedId}:${press}`, continued: held });
+      apply(patch((map, by) => turnedBy(map, selectedId, by, { hueAreaId })), { gesture: `turn:${selectedId}:${press}`, continued: held });
     },
-    [selectedId, config, apply, isLocked, stepTurn],
+    [selectedId, config, apply, isLocked, stepTurn, hueAreaId],
   );
 
   const handleDuplicate = useCallback(

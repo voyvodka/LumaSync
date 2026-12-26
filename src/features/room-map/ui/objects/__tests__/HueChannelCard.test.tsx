@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import type { HueChannelPlacement, HueZone, RoomMapConfig } from "@/shared/contracts/roomMap";
 
+import { inLamps } from "../../../model/hueLamps";
 import type { Blink } from "../../view/hueBlink";
 import { type CardSource, fetchHueCards } from "../../dock/DockCard";
 import { cardActions, dragHeight, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
@@ -452,5 +453,35 @@ describe("HueChannelCard — a drag across its values", () => {
     const { actions } = show();
     dragHeight([2]);
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("HueChannelCard — a lamp of several zones", () => {
+  const lamp = (places: ReadonlyArray<readonly [number, number, number]>, over: Partial<HueChannelPlacement> = {}) => {
+    const hueChannels = places.map(([x, y, z], i): HueChannelPlacement => ({ ...CHANNEL, ...over, channelIndex: i, channelId: i, lightKey: `lamp:${i}`, x, y, z }));
+    const config = inLamps({ ...ROOM, hueChannels, zones: [] });
+    return renderCard({ kind: "hueChannel", channel: config.hueChannels[0]! }, { config, channels: config.hueChannels });
+  };
+
+  it("is raised as far as its lowest and its highest zone can go", () => {
+    lamp([[0.5, 0.5, -0.8], [0.5, 0.5, 0], [0.5, 0.5, 0.8]], { fixture: "signe" });
+    expect(Number(slider().getAttribute("aria-valuemin"))).toBeCloseTo(1);
+    expect(Number(slider().getAttribute("aria-valuemax"))).toBeCloseTo(1.5);
+    expect(Number(slider().getAttribute("aria-valuenow"))).toBeCloseTo(1.25);
+  });
+
+  it("is turned by a number or a press where it lies along its zones, and faces a way where it stands on a spot", () => {
+    const { actions } = lamp([[0, 0.2, 0], [0, 0, 0], [0, -0.2, 0]], { fixture: "tube" });
+    openMore();
+    const angle = field("roomMap:inspector.furnitureRotationLabel");
+    expect(angle.value).toBe("90");
+    type(angle, "120");
+    expect(actions.onTurnHueLamp.mock.lastCall?.slice(0, 2)).toEqual([0, 120]);
+    fireEvent.click(screen.getByRole("button", { name: /contextMenu\.rotate/ }));
+    expect(actions.onRotate).toHaveBeenCalledOnce();
+    cleanup();
+    lamp([[0.5, 0.5, -0.8], [0.5, 0.5, 0.8]], { fixture: "signe" });
+    openMore();
+    expect(field("roomMap:inspector.hueFacingLabel")).toBeInTheDocument();
   });
 });

@@ -9,6 +9,7 @@ import { type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueF
 
 import { decorLightNames, listDecorLights } from "./decorLight";
 import { hueChannelName } from "./hueChannelLabel";
+import { firstZone } from "./hueLamps";
 import { decorLightObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 import { resolveInspectorTarget } from "./resolveInspectorTarget";
 import { screenName } from "./screenName";
@@ -67,7 +68,7 @@ function hueLight(channel: HueChannelPlacement, sources: ViewLightSources, t: TF
     unread: liveChannelIds === null && channel.channelId != null,
     unmatched: channel.channelId == null,
     stripId: null,
-    glow: lampColourCss(config.hueChannels.indexOf(channel)),
+    glow: lampColourCss(firstZone(config.hueChannels, channel)),
   };
 }
 

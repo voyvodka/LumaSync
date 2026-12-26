@@ -4,6 +4,7 @@ import { carriedTo } from "@/features/room-map/model/carryLanding";
 import { facesCarriedTo } from "@/features/room-map/model/screenTurned";
 import { carryGroup, groupStep } from "@/features/room-map/model/groupMove";
 import { hueToMetres, metresToHue, moveHueChannelToWorld, planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
+import { everySegment } from "@/features/room-map/model/hueLamps";
 import { lightHeightMetres, pieceUnder, seatMovedLight, SITTING_METRES } from "@/features/room-map/model/lightSeat";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import { furnitureObjectId, hueChannelObjectId, parseObjectId, usbStripObjectId } from "@/features/room-map/model/objectId";
@@ -247,11 +248,14 @@ let sessionCamera: { position: Vector3; target: Vector3; zoom: number; room: str
 /** The same for the view from above, its zoom as a share of the one that shows the whole room. */
 let sessionAbove: { target: Vector3; share: number; room: string } | null = null;
 const roomKey = (config: RoomMapConfig) => `${config.dimensions.widthMeters}x${config.dimensions.depthMeters}`;
+/** As it is written: one lamp stands for all its zones, and where each is does not show in it. */
+const spelled = (config: RoomMapConfig): RoomMapConfig => ({ ...config, hueChannels: everySegment(config) });
 const sameRoom = (a: RoomMapConfig, b: RoomMapConfig) => {
   const keys = Object.keys({ ...a, ...b }) as (keyof RoomMapConfig)[];
   // The floor plans are laid under the room by themselves (`plans`), so moving one builds nothing.
   // Read from the file again, as each time the page is opened, it is the same room in new objects.
-  return keys.every((key) => key === "imageLayers" || a[key] === b[key] || JSON.stringify(a[key]) === JSON.stringify(b[key]));
+  const [as, bs] = [spelled(a), spelled(b)];
+  return keys.every((key) => key === "imageLayers" || a[key] === b[key] || JSON.stringify(as[key]) === JSON.stringify(bs[key]));
 };
 export interface Snapping {
   on: boolean;
@@ -282,7 +286,7 @@ const MOOD_MS = 900;
 const PAINT_MS = 320;
 /** What paints a thing and changes nothing else of it. */
 const PAINTS = new Set(["tone", "borderColor", "deskLegTone", "curtainTone", "surfaces", "laidOut"]);
-const unpainted = (config: RoomMapConfig) => JSON.stringify(config, (key, value: unknown) => (PAINTS.has(key) ? undefined : value));
+const unpainted = (config: RoomMapConfig) => JSON.stringify(spelled(config), (key, value: unknown) => (PAINTS.has(key) ? undefined : value));
 /** A picture of the strips' own colours is looked at after the first, and is slow when that look comes later than the second, or
  *  when it is not done by the third: a strong GPU half asleep takes 20 ms for a large window. */
 const LIVE_LOOK_MS = 20;

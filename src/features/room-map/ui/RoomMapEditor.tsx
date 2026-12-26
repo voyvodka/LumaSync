@@ -10,6 +10,7 @@ import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { hueOverhead } from "../model/hueHang";
+import { inLamps, lampAngle, storedRoom } from "../model/hueLamps";
 import type { AboveHeld } from "@/features/room-view/ui/aboveView";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import type { CardTarget, GroupMembers, RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
@@ -41,7 +42,7 @@ import { useForcedColors } from "@/shared/lib/useForcedColors";
 
 import { driveDecorWithHue, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
-import { roomOnShow, zonesOnShow } from "../model/hueChannelScope";
+import { findScopedHueChannel, roomOnShow, zonesOnShow } from "../model/hueChannelScope";
 import { planMetresToHue, setHueChannelWorldZ } from "../model/hueChannelPosition";
 import { onPlan, PLAN_PX_PER_METRE, planPatch, type PlanRect } from "../model/floorPlan";
 import { movedLights } from "../model/movedLights";
@@ -84,7 +85,7 @@ import {
   footprintMinimumSize,
 } from "../model/roomFootprint";
 import { backlightOf } from "../model/backlight";
-import { screenEdited } from "../model/carryLanding";
+import { screenEdited, turnedBy } from "../model/carryLanding";
 import { hangsAsTv } from "../model/screenTurned";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
 import { removeStripCorner } from "../model/stripCorners";
@@ -258,7 +259,7 @@ export function RoomMapEditor({
   const layOut = useCallback((over: RoomMapConfig, from: RoomMapConfig) => {
     const last = laid.current;
     if (last?.over === over && last.template === from) return last.room;
-    const room = applyRoomTemplate(over, from);
+    const room = inLamps(applyRoomTemplate(storedRoom(over), from));
     laid.current = { over, template: from, room };
     return room;
   }, []);
@@ -842,7 +843,8 @@ export function RoomMapEditor({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the changed room is the trigger.
   useLayoutEffect(() => {
     const edited = shapeEdited.current && shownFootprint.current !== docConfig.footprint;
-    const before = sizeTyped.current ? roomBeforeSizes(docConfig) : undefined;
+    const sized = sizeTyped.current ? roomBeforeSizes(storedRoom(docConfig)) : undefined;
+    const before = sized && inLamps(sized);
     shapeEdited.current = false;
     sizeTyped.current = false;
     shownFootprint.current = docConfig.footprint;
@@ -895,7 +897,8 @@ export function RoomMapEditor({
       });
     }
 
-    if (many ? groupTurns : adapter?.rotateBy) {
+    const lamp = parsed?.kind === "hue" ? visibleHueChannels.find((ch) => ch.channelIndex === parsed.channelIndex) : undefined;
+    if (many ? groupTurns : adapter?.rotateBy && (!lamp || lampAngle(lamp, docConfig) !== null)) {
       const turn = (label: string, shortcut: string, degrees: number) => ({
         label,
         shortcut,
@@ -992,6 +995,12 @@ export function RoomMapEditor({
     },
     // A held arrow in X or Y steps many times; the gesture keeps it one undo step and one save.
     onMoveObject: (id, x, y, held) => handleUpdatePosition(id, x, y, { gesture: `move:${id}`, continued: held }),
+    onTurnHueLamp: (channelIndex, angle, held) =>
+      apply((cfg) => {
+        const lamp = findScopedHueChannel(cfg.hueChannels, hueAreaId, channelIndex);
+        const lies = lamp ? lampAngle(lamp, cfg) : null;
+        return (lies !== null && turnedBy(cfg, hueChannelObjectId(channelIndex), angle - lies, { hueAreaId })) || {};
+      }, fieldGesture(`hue:${channelIndex}`, { angle }, held)),
     onUpdateHueChannel: (channelIndex, patch, worldZ, held) => {
       // The shown area's channel: the same index names another light in every other area.
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);

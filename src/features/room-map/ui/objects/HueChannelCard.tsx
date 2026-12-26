@@ -19,13 +19,14 @@ import {
 } from "../../model/hueChannelPosition";
 import { autoHueFacing } from "../../model/hueFacing";
 import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
+import { lampAngle, reachUpDown } from "../../model/hueLamps";
 import { lightStopped } from "../../model/innerStop";
 import { lightHeightMetres, pieceUnder, SITTING_METRES } from "../../model/lightSeat";
 import { hueChannelObjectId } from "../../model/objectId";
 import { getZoneColor } from "../../model/zoneColor";
 import { useHeldEdit } from "../../state/useHeldEdit";
 import type { CardRender, Field, HeightStop } from "../dock/card";
-import { lockParts, positionFields } from "../dock/cardFields";
+import { angleField, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
 import styles from "../dock/CardParts.module.css";
 import type { CardSource } from "../dock/DockCard";
 import { IconIdentify } from "../dock/dockIcons";
@@ -73,8 +74,12 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const at = drag.held ?? { x: world.x, y: world.y, z: worldZ };
   const plan = hueToPlanMetres(at, widthMeters, depthMeters);
 
-  const range = hueChannelZRange(channel, config.zones);
+  const reach = hueChannelZRange(channel, config.zones);
   const metres = (z: number) => hueToMetres(z, heightMeters);
+  // Its middle goes as far as leaves the lowest and the highest of its zones where a light can be.
+  const { down, up } = reachUpDown(channel, config);
+  const lowest = reach.min + (2 * down) / heightMeters;
+  const range = { ...reach, min: lowest, max: Math.max(reach.max - (2 * up) / heightMeters, lowest) };
   const toZ = (m: number) => clamp(metresToHue(m, heightMeters), range.min, range.max);
   const height = metres(clamp(at.z, range.min, range.max));
   const setHeight = (m: number) => actions.onHueChannelHeightChange(channelIndex, toZ(m));
@@ -97,9 +102,9 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
       ? {
           label: seatName,
           title: t("roomMap:inspector.hueSeatOn", { name: seatName }),
-          at: seat.top,
-          on: height >= seat.top - 0.02 && height - seat.top <= SITTING_METRES,
-          onPress: () => setHeight(seat.top),
+          at: seat.top + down,
+          on: height - down >= seat.top - 0.02 && height - down - seat.top <= SITTING_METRES,
+          onPress: () => setHeight(seat.top + down),
         }
       : hangsAt !== null
         ? {
@@ -116,14 +121,17 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const bridgeChannel = channelId == null ? undefined : areaChannels.find((c) => c.channelId === channelId);
   const zoneIndex = channel.zoneId ? zones.findIndex((z) => z.id === channel.zoneId) : -1;
   const zone = zones[zoneIndex];
-  const limit = range.zone && (range.min > -1 || range.max < 1) ? range.zone : null;
+  const limit = reach.zone && (reach.min > -1 || reach.max < 1) ? reach.zone : null;
   const blink = blinkOf({ id, lightIds: bridgeChannel?.lightIds ?? [], ghost, unread });
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
   const online = hueBridgeStatus === "connected";
   const band =
     at.z <= -0.34 ? t("roomMap:inspector.hueHeightFloor") : at.z >= 0.34 ? t("roomMap:inspector.hueHeightCeiling") : t("roomMap:inspector.hueHeightEye");
 
-  const facing: Field = ONE_SIDED.has(drawnAs)
+  const lies = ONE_SIDED.has(drawnAs) ? null : lampAngle(channel, config);
+  const facing: Field = lies !== null
+    ? angleField(t, Math.round(lies) % 360, locked, (angle, held) => angle !== undefined && actions.onTurnHueLamp(channelIndex, angle, held))
+    : ONE_SIDED.has(drawnAs)
     ? {
         key: "facing",
         label: t("roomMap:inspector.hueFacingLabel"),
@@ -258,7 +266,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         { bounds: { x: widthMeters, y: depthMeters }, onScrubEnd: drag.release },
       ),
     ],
-    verbs: [],
+    verbs: lies === null ? [] : [rotateVerb(t, actions.onRotate, locked)],
     moreVerbs: [
       ...(seat && !hung && hangsAt !== null
         ? [{ key: "hang", label: t("roomMap:inspector.hueHang"), icon: <IconHang />, disabled: locked, onPress: () => setHeight(hangsAt) }]

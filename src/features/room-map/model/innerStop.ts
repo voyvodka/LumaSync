@@ -4,6 +4,7 @@ import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { type FurniturePlacement, type HueChannelPlacement, resolveRoomFootprint, resolveStripWrap, type RoomCorner, type RoomMapConfig, stripPoints, translateStrip, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { hueChannelZRange, hueToPlanMetres, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
+import { segmentSpots } from "./hueLamps";
 import { boxInside, INTO_WALL_M, runInside, shiftAllInside, stepInside, wallsOf } from "./insideWalls";
 import { type PieceBox, wallHeld } from "./pieceGeometry";
 import { boxAround, legBoxes, moved, pointBox, shared, type Box, type Shift } from "./roomGroups";
@@ -63,12 +64,13 @@ export function stripStopped<T extends UsbStripPlacement>(from: T, to: T, room: 
   return by.x === whole.x && by.y === whole.y ? to : translateStrip(from, by.x, by.y);
 }
 
-/** The same for a light, held in the room's box too. */
-export function pointStopped(from: RoomCorner, to: RoomCorner, room: Walls): RoomCorner {
+/** The same for a light, held in the room's box too: whole, where it stands on several `spots`. */
+export function pointStopped(from: RoomCorner, to: RoomCorner, room: Walls, spots: readonly RoomCorner[] = [from]): RoomCorner {
   const { widthMeters, depthMeters } = room.dimensions;
-  const x = Math.min(Math.max(to.x, 0), widthMeters);
-  const y = Math.min(Math.max(to.y, 0), depthMeters);
-  const by = stopped([pointBox(from)], { x: x - from.x, y: y - from.y }, resolveRoomFootprint(room));
+  const [xs, ys] = [spots.map((spot) => spot.x - from.x), spots.map((spot) => spot.y - from.y)];
+  const x = Math.min(Math.max(to.x, -Math.min(...xs)), widthMeters - Math.max(...xs));
+  const y = Math.min(Math.max(to.y, -Math.min(...ys)), depthMeters - Math.max(...ys));
+  const by = stopped(spots.map(pointBox), { x: x - from.x, y: y - from.y }, resolveRoomFootprint(room));
   return { x: from.x + by.x, y: from.y + by.y };
 }
 
@@ -97,6 +99,6 @@ export function lightStopped(channel: HueChannelPlacement, to: { x: number; y: n
   if (hueChannelZRange(channel, room.zones).zone) return to;
   const { widthMeters: w, depthMeters: d } = room.dimensions;
   const there = hueToPlanMetres(to, w, d);
-  const at = pointStopped(hueToPlanMetres(resolveHueChannelWorld(channel, room.zones), w, d), there, room);
+  const at = pointStopped(hueToPlanMetres(resolveHueChannelWorld(channel, room.zones), w, d), there, room, segmentSpots(channel, room));
   return Math.hypot(at.x - there.x, at.y - there.y) < 1e-6 ? to : planMetresToHue(at.x, at.y, w, d);
 }

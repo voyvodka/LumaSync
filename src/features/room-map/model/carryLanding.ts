@@ -6,6 +6,7 @@ import { tvEdited } from "./backlight";
 import { decorLightHeight, findDecorLight, setDecorLightHeight } from "./decorLight";
 import { hueChannelZRange, hueToPlanMetres, metresToHue, planMetresToHue, resolveHueChannelWorld, setHueChannelWorldZ } from "./hueChannelPosition";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
+import { segmentSpots } from "./hueLamps";
 import { pieceStopped, pointStopped, stripStopped } from "./innerStop";
 import { shiftAllInside } from "./insideWalls";
 import { lightHeightMetres } from "./lightSeat";
@@ -51,7 +52,7 @@ export function carriedTo(config: RoomMapConfig, objectId: string, to: RoomCorne
       const channel = findScopedHueChannel(config.hueChannels, hueAreaId, ref.channelIndex);
       if (!channel || hueChannelZRange(channel, config.zones).zone) return to;
       const { widthMeters, depthMeters } = config.dimensions;
-      return pointStopped(hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters), to, config);
+      return pointStopped(hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters), to, config, segmentSpots(channel, config));
     }
     case "decor": {
       const light = findDecorLight(config, ref.structureId);
@@ -252,9 +253,9 @@ function broughtIn(strip: UsbStripPlacement, room: RoomMapConfig): UsbStripPlace
 const turned = (rotation: number | undefined, by: number) => ((((rotation ?? 0) + by) % 360) + 360) % 360;
 
 /** A piece turned on its spot, held at the walls, with what stands on it. Null for what has no angle of its own. */
-export function turnedBy(config: RoomMapConfig, objectId: string, degrees: number): Partial<RoomMapConfig> | null {
+export function turnedBy(config: RoomMapConfig, objectId: string, degrees: number, ctx: RoomObjectContext = { hueAreaId: null }): Partial<RoomMapConfig> | null {
   const ref = parseObjectId(objectId);
-  const landed = ref && roomObjectAdapter(ref).rotateBy?.(config, ref, degrees);
+  const landed = ref && roomObjectAdapter(ref).rotateBy?.(config, ref, degrees, ctx);
   // A TV gone to the next wall turned as far as that is.
   const by = ref?.kind === "tv" && landed?.tvAnchor ? resolveScreenRotation(landed.tvAnchor) - resolveScreenRotation(config.tvAnchor!) : degrees;
   return landed ? takenAlong(config, objectId, landed, by, ridersOf(config, new Set([objectId]))) : null;

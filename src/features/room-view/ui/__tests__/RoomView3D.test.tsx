@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { carryGroup } from "@/features/room-map/model/groupMove";
 import { landCarried } from "@/features/room-map/model/carryLanding";
+import { inLamps } from "@/features/room-map/model/hueLamps";
 import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
 import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
@@ -399,6 +400,23 @@ describe("RoomView3D", () => {
       rerender(view(room(1), { morphKey: 1 }));
       await rest();
       expect(builds.scene).toBe(scene);
+      expect(builds.count).toBe(1);
+      unmount();
+    });
+
+    // Its middle stays, and that is all the room shows of it to a reader.
+    it("builds again for a lamp turned on its spot", async () => {
+      const { rerender, unmount, view } = await open();
+      const lamp = (along: readonly (readonly [number, number])[]) =>
+        inLamps({ ...room(1), hueChannels: along.map(([x, y], i) => ({ channelIndex: i, channelId: i, lightKey: `tube:${i}`, x, y, z: 0, fixture: "tube" as const })) });
+      rerender(view(lamp([[0, 0.2], [0, -0.2]])));
+      await rest();
+      builds.count = 0;
+      rerender(view(lamp([[0, 0.2], [0, -0.2]])));
+      await rest();
+      expect(builds.count).toBe(0);
+      rerender(view(lamp([[-0.2, 0], [0.2, 0]])));
+      await rest();
       expect(builds.count).toBe(1);
       unmount();
     });

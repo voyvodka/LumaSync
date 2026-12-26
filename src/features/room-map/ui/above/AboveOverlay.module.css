@@ -42,6 +42,7 @@
   .pole { fill: var(--lm-zone-6); fill-opacity: 0.35; stroke: var(--lm-zone-6); }
   .picked { stroke: var(--lm-amber); }
 
+  .zone { fill: rgb(255 255 255 / 85%); }
   .square { fill: var(--lm-ink); stroke: var(--lm-bg); stroke-width: 2; }
   .square[data-square="leg"] { fill: var(--lm-bg); stroke: var(--lm-ink); stroke-width: 1.5; }
   .square[data-picked] { fill: var(--lm-amber); }
@@ -111,6 +112,7 @@
     .pole { fill: Canvas; }
     .leds { stroke: Canvas; }
     .picked { stroke: Highlight; }
+    .zone { fill: CanvasText; }
     .square { fill: Canvas; stroke: CanvasText; }
     .square[data-picked] { fill: Highlight; }
     .number {

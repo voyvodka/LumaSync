@@ -17,6 +17,7 @@ import { backlightOf } from "./backlight";
 import { groupedBox } from "./groupedPole";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { scopeHueChannels } from "./hueChannelScope";
+import { segmentsOf } from "./hueLamps";
 import { cutsOf, overlaps } from "./insideWalls";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId, parseObjectId, pictureObjectId, usbStripObjectId } from "./objectId";
@@ -110,7 +111,7 @@ function copiedOnFloor(
   const all = [...rugs, ...pieces, ...runs];
 
   const others = cfg.furniture.filter((f) => !furniture.includes(f));
-  const lamps = scopeHueChannels(cfg.hueChannels, hueAreaId).flatMap((channel) => {
+  const lamps = scopeHueChannels(cfg.hueChannels, hueAreaId).flatMap((lamp) => segmentsOf(lamp, cfg)).flatMap((channel) => {
     const { x, y } = hueToPlanMetres(resolveHueChannelWorld(channel, cfg.zones), widthMeters, depthMeters);
     return lightHeightMetres(channel, cfg) < STANDS_M ? [grown({ x0: x, x1: x, y0: y, y1: y }, LAMP_M)] : [];
   });

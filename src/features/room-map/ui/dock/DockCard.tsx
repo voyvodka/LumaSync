@@ -67,6 +67,8 @@ export interface CardActions {
   /** A typed position, in the kind's own units: a strip by its start point, a Hue channel in the cube. */
   onMoveObject: (objectId: string, x: number, y: number, held?: boolean) => void;
   onHueChannelHeightChange: (channelIndex: number, worldZ: number, held?: boolean) => void;
+  /** The way a lamp of several zones lies, in the plan's degrees: they go round its middle. */
+  onTurnHueLamp: (channelIndex: number, angle: number, held?: boolean) => void;
   onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture">, worldZ?: number, held?: boolean) => void;
   onUpdateDecorLight: (structureId: string, patch: { fixture: DecorLightFixture }) => void;
   /** Metres; `undefined` hangs it where its fixture hangs. */

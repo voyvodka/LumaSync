@@ -8,6 +8,7 @@ import { DESK_LEGS, type FurniturePlacement, type RoomCorner, resolveDeskStyle, 
 
 import { type Extra, EXTRA_SIZE, extraAt, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
+import { everySegment } from "./hueLamps";
 import { lightHeightMetres } from "./lightSeat";
 import { furnitureObjectId } from "./objectId";
 import { floorSpot } from "./floorSpot";
@@ -73,7 +74,7 @@ function standing(config: RoomMapConfig, piece: NewPiece): { base: number; on: s
 function clearOfLamps(config: RoomMapConfig, x: number, y: number, base: number): boolean {
   const { widthMeters, depthMeters } = config.dimensions;
   const { width, depth } = EXTRA_SIZE.speaker;
-  return config.hueChannels.every((channel) => {
+  return everySegment(config).every((channel) => {
     const at = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
     const height = lightHeightMetres(channel, config);
     const beside = Math.abs(at.x - x) >= width / 2 + LAMP_REACH || Math.abs(at.y - y) >= depth / 2 + LAMP_REACH;
