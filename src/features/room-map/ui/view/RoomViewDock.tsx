@@ -24,8 +24,8 @@ export interface RoomViewDockProps {
   selected: { light: ViewLight; now?: LightNow; controls: LightControls | null } | null;
   /** How many are picked together; their card says no more. */
   several: number;
-  /** The lights of the list, and how many of them can be lit. */
-  count: { all: number; on: number; hue: number };
+  /** The lights of the list, how many of them can be lit, and how many have a colour of their own now. */
+  count: { all: number; on: number; hue: number; painted: number };
   /** How bright the room's lights are, 0–1; null while they are off. */
   level: number | null;
   /** What they glow in now, for the drawing of them all. */
@@ -175,10 +175,12 @@ export function RoomViewDock({ hue, selected, several, count, level, colour, lis
                   level === null
                     ? { text: t("roomMap:view.hover.off"), tone: "idle" }
                     : {
-                        text:
-                          count.on < count.all
-                            ? t("roomMap:view.list.onOf", { on: count.on, total: count.all, percent })
-                            : `${t("roomMap:view.hover.on", { percent })} · ${t("roomMap:view.lightCount", { count: count.all })}`,
+                        text: [
+                          ...(count.on < count.all
+                            ? [t("roomMap:view.list.onOf", { on: count.on, total: count.all, percent })]
+                            : [t("roomMap:view.hover.on", { percent }), t("roomMap:view.lightCount", { count: count.all })]),
+                          ...(count.painted > 0 ? [t("lights:solid.ownColours", { count: count.painted })] : []),
+                        ].join(" · "),
                         tone: count.on > 0 ? "live" : "idle",
                       },
                 roomy: true,

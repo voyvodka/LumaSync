@@ -25,6 +25,7 @@ const light = (over: Partial<ViewLight> & Pick<ViewLight, "id" | "kind" | "name"
   unread: false,
   unmatched: false,
   stripId: null,
+  paintKey: null,
   ...over,
 });
 const SHELF = light({ id: "hue-0", kind: "hue", name: "Shelf", family: "floorLamp", zone: "Sofa" });
@@ -38,7 +39,7 @@ function props(over: Partial<RoomViewDockProps> = {}): RoomViewDockProps {
     hue: null,
     selected: null,
     several: 0,
-    count: { all: 2, on: 2, hue: 1 },
+    count: { all: 2, on: 2, hue: 1, painted: 0 },
     level: 0.8,
     colour: "#ffcc88",
     names: NAMES,
@@ -68,19 +69,19 @@ describe("RoomViewDock", () => {
   });
 
   it("counts those that are on while one of them is not, and says off when the room is", () => {
-    const view = render(<RoomViewDock {...props({ count: { all: 25, on: 23, hue: 12 } })} />);
+    const view = render(<RoomViewDock {...props({ count: { all: 25, on: 23, hue: 12, painted: 0 } })} />);
     expect(screen.getByText('roomMap:view.list.onOf {"on":23,"total":25,"percent":80}')).toBeInTheDocument();
     view.rerender(<RoomViewDock {...props({ level: null })} />);
     expect(screen.getByText("roomMap:view.hover.off")).toBeInTheDocument();
   });
 
   it("says where lights are added in a room without any, and why there is no Hue light", () => {
-    const view = render(<RoomViewDock {...props({ count: { all: 0, on: 0, hue: 0 } })} />);
+    const view = render(<RoomViewDock {...props({ count: { all: 0, on: 0, hue: 0, painted: 0 } })} />);
     expect(screen.getByText("roomMap:view.lights.empty")).toBeInTheDocument();
     const area: PaletteHueArea = { state: { kind: "not-configured", orphanedAreaId: false }, zoneCount: 0, lightCount: 0, channelsStatus: null, refreshing: false };
-    view.rerender(<RoomViewDock {...props({ count: { all: 1, on: 1, hue: 0 }, hue: area })} />);
+    view.rerender(<RoomViewDock {...props({ count: { all: 1, on: 1, hue: 0, painted: 0 }, hue: area })} />);
     expect(screen.getByText("roomMap:hueZones.areaState.notConfiguredTitle")).toBeInTheDocument();
-    view.rerender(<RoomViewDock {...props({ count: { all: 1, on: 1, hue: 1 }, hue: area })} />);
+    view.rerender(<RoomViewDock {...props({ count: { all: 1, on: 1, hue: 1, painted: 0 }, hue: area })} />);
     expect(screen.queryByText("roomMap:hueZones.areaState.notConfiguredTitle")).toBeNull();
   });
 

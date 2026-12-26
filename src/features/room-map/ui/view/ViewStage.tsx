@@ -4,9 +4,11 @@ import { useTranslation } from "react-i18next";
 import { stripLedCount, withStripForPort } from "@/features/device/model/usbStripRoster";
 import { lightsOf, type Light } from "@/features/lights/model/lights";
 import { lightsStore, sameRows, useLightRows } from "@/features/lights/state/lightsStore";
+import { useRunningLightingMode } from "@/features/mode/state/lightingControl";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import { hexCss } from "@/features/room-view/model/roomMood";
 import type { LightRow } from "@/shared/contracts/lights";
+import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 
 import { backlightOf } from "../../model/backlight";
 import { deriveHueAreaState } from "../../model/hueAreaState";
@@ -81,6 +83,8 @@ export function ViewStage({
   const identify = useHueIdentify(hueBridgeIp);
   const blink = useStripBlink();
   const mood = useRoomMood();
+  const running = useRunningLightingMode();
+  const painted = running?.kind === LIGHTING_MODE_KIND.SOLID ? running.solid?.painted : null;
   // Of an effect one of its colours: their mean is a grey that read as off.
   const colour = mood.level > 0 ? hexCss(mood.palette?.[0] ?? mood.lamp) : null;
 
@@ -167,6 +171,7 @@ export function ViewStage({
     // A strip drawn for no light glows with the rest.
     on: listed.filter(({ word }) => word === null).length,
     hue: listed.filter(({ group }) => group === "hue").length,
+    painted: painted ? listed.filter(({ paintKey }) => paintKey !== null && painted[paintKey]).length : 0,
   };
   /** The port of a strip that has no place in the room: what a place there is known by. */
   const port = only?.group === "apart" ? only.now.port : null;

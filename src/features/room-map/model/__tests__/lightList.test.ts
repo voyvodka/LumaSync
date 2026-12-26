@@ -22,6 +22,7 @@ const light = (over: Pick<ViewLight, "id" | "kind" | "name"> & Partial<ViewLight
   unread: false,
   unmatched: false,
   stripId: null,
+  paintKey: null,
   ...over,
 });
 const place = (stripId: string, portName?: string): UsbStripPlacement => ({ stripId, startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 60, portName });

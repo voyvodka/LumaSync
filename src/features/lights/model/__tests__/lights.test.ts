@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { brandRow, hueLight, hueRow, stripLight, stripRow } from "@/test/lights";
 
-import { hasOwnLight, lightName, lightSwitch, lightToFix, lightsOf, noneIsOn, savedStripId, type Light } from "../lights";
+import { hasOwnLight, lightName, lightSwitch, lightToFix, lightsOf, noneIsOn, paintedCount, savedStripId, type Light } from "../lights";
 
 const strip = stripLight("lit");
 const hue = hueLight("lit");
@@ -143,4 +143,12 @@ describe("lightName", () => {
     const rows = [stripRow("lit", { id: "a" }), hueRow(), stripRow("lit", { id: "b" }), stripRow("lit", { id: "c", name: "Desk" })];
     expect(lightsOf(rows).map((light) => lightName(light, t))).toEqual(["lights:light.strip 1", "lights:light.hue", "lights:light.strip 2", "Desk"]);
   });
+});
+
+it("counts the painted lights that are there, a Hue lamp by the bridge", () => {
+  const one = [{ from: 0, to: 10_000, r: 1, g: 2, b: 3 }];
+  const painted = { "strip-1": one, gone: one, "hue:a": one, "hue:b": one };
+  expect(paintedCount(painted, [stripLight()])).toBe(1);
+  expect(paintedCount(painted, [stripLight(), hueLight()])).toBe(3);
+  expect(paintedCount(undefined, [stripLight()])).toBe(0);
 });

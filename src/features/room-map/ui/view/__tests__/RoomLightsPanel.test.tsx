@@ -13,7 +13,8 @@ vi.mock("react-i18next", () => ({
 
 const listed = (id: string, name: string, group: LightGroupId = "hue", over: Partial<ListedLight> = {}): ListedLight => ({
   id,
-  light: { id, kind: group === "hue" ? "hue" : "usb", name, zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null },
+  light: { id, kind: group === "hue" ? "hue" : "usb", name, zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null, paintKey: null },
+  paintKey: group === "hue" ? `hue:${id}` : id,
   lightId: group === "hue" ? "hue" : id,
   group,
   look: "bulb",

@@ -118,6 +118,16 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Only where a light has a colour of its own: what is as the others are says nothing. */
+  .dot,
+  .stretches {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 25%);
+  }
+  .stretches { width: 40px; height: 8px; border-radius: 4px; }
   .tick {
     display: grid;
     flex-shrink: 0;
@@ -152,7 +162,8 @@
     padding: 8px 12px;
     border-top: 1px solid var(--lm-line-2);
   }
-  .alone { padding-left: 4px; border-top: 0; }
+  .alone { border-top: 0; }
+  .alone .controls { margin-left: -8px; }
   .controls {
     display: flex;
     align-items: center;
@@ -169,6 +180,39 @@
   }
   .title { color: var(--lm-ink); font: 600 13px/18px var(--lm-sans); }
   .line { color: var(--lm-ink-dim); font: 400 11px/14px var(--lm-sans); }
+  /* In the line's place, so nothing moves as it comes; its press reaches past the words. */
+  .takeBack {
+    position: relative;
+    max-width: 100%;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    color: var(--lm-amber);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .takeBack::before { position: absolute; inset: -4px -8px -8px; content: ""; }
+  .takeBack:hover { text-decoration: underline; }
+  .takeBack:focus-visible { outline: 2px solid transparent; border-radius: 4px; box-shadow: var(--lm-focus-ring); }
+
+  /* Several are picked in a small window: on to their colour. */
+  .on {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-top: 1px solid var(--lm-line-2);
+    background: transparent;
+    color: var(--lm-ink-dim);
+    cursor: pointer;
+  }
+  .on:hover { background: rgb(255 255 255 / 5%); }
+  .on:focus-visible { outline: 2px solid transparent; box-shadow: var(--lm-focus-ring-inset); }
+  .on svg { rotate: 180deg; }
   .blink[aria-disabled="true"] { color: var(--lm-ink-faint); cursor: default; }
   .blinking { color: var(--lm-amber); }
   .why {
@@ -187,6 +231,11 @@
     .row:focus-visible,
     .head:focus-visible,
     .search:focus-within { outline: 2px solid Highlight; }
+    .dot,
+    .stretches { forced-color-adjust: none; border: 1px solid CanvasText; }
+    .takeBack { color: LinkText; }
+    .takeBack:focus-visible,
+    .on:focus-visible { outline: 2px solid Highlight; }
     .tick { border: 1px solid CanvasText; }
     .tick:has(svg) { background: Highlight; }
   }

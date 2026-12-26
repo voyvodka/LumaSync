@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
 import { plainText } from "@/shared/lib/plainText";
+import { useKeptFocus } from "@/shared/lib/useKeptFocus";
 import { useMediaQuery } from "@/shared/lib/useMediaQuery";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconCheck } from "@/shared/ui/icons";
@@ -15,7 +16,9 @@ import { IconBack, IconIdentify, IconSearch } from "../dock/dockIcons";
 import { LampGlyph } from "../objects/LampGlyph";
 import { AllLightsGlyph } from "./AllLightsGlyph";
 import styles from "./RoomLightsPanel.module.css";
+import { LightPaintControls } from "./LightPaintControls";
 import type { LightControls } from "./useLightControls";
+import { type LightPaint, useLightPaint } from "./useLightPaint";
 
 const NARROW = "(width < 1000px) or (height < 720px)";
 const BOTTOM_PX = DOCK_BOTTOM_PX + DOCK_HEIGHT_PX + 8;
@@ -42,7 +45,7 @@ export interface RoomLightsPanelProps {
 }
 
 /**
- * The room's lights in a list beside it, and under the list what can be done with the one that is picked. It is no
+ * The room's lights in a list beside it, and under the list the colour of what is picked and what can be done with it. It is no
  * popover: a press in the room picks a light and leaves it open. In a small window the two take turns in one place.
  */
 export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, controlsOf, onPick, onPickAll, onHint, onClose }: RoomLightsPanelProps) {
@@ -57,13 +60,20 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
   const only = picked.length === 1 ? picked[0]! : null;
   const ticks = picked.length > 1;
 
+  const paints = useLightPaint(picked);
+
   const onlyId = only?.id ?? null;
   const [page, setPage] = useState<"list" | "one">("list");
   const [seen, setSeen] = useState(onlyId);
+  // Picked in the room; a press in the list says itself which of the two it leads to.
   if (seen !== onlyId) {
     setSeen(onlyId);
     setPage(onlyId === null ? "list" : "one");
   }
+  const leadOn = (ids: readonly string[]) => {
+    setSeen(ids.length === 1 ? ids[0]! : null);
+    setPage("one");
+  };
   const shown = isNarrow ? page : "both";
 
   const { tileProps } = usePaletteKeys([[ALL], ...groups.flatMap((group) => [...(group.hasHead ? [[headId(group.id)]] : []), ...group.lights.map((one) => [one.id])])]);
@@ -101,11 +111,18 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
 
   const press = (rowId: string, event: MouseEvent<HTMLButtonElement>) => {
     const onTick = event.target instanceof Element && event.target.closest("[data-tick]") !== null;
-    byKeys.current = event.detail === 0;
-    if (!event.shiftKey && !onTick && rowId === onlyId) setPage("one");
-    onPick(rowId, event.shiftKey || onTick);
+    const adds = event.shiftKey || onTick;
+    if (!adds) {
+      byKeys.current = event.detail === 0;
+      leadOn([rowId]);
+    } else {
+      // More of them may follow: the list stays.
+      const next = isPicked.has(rowId) ? [...isPicked].filter((one) => one !== rowId) : [...isPicked, rowId];
+      setSeen(next.length === 1 ? next[0]! : null);
+    }
+    onPick(rowId, adds);
   };
-  const row = (one: ListedLight, tile = tileProps(one.id)) => (
+  const row = (one: ListedLight, tile = tileProps(one.id), own = paints.backgroundOf(one)) => (
     <button
       key={one.id}
       type="button"
@@ -129,11 +146,12 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
           {isPicked.has(one.id) && <IconCheck />}
         </span>
       )}
-      <span className={styles.glyph}>
+      <span className={styles.glyph} style={own?.isWhole && paints.isOn && one.word === null ? ({ "--lights-now": own.css } as CSSProperties) : undefined}>
         <LampGlyph look={one.look} />
       </span>
       <span className={styles.name}>{one.light.name}</span>
       {one.word && <span className={styles.word}>{t(one.word)}</span>}
+      {own && <span className={own.isWhole ? styles.dot : styles.stretches} style={{ background: own.css }} role="img" aria-label={t("roomMap:view.list.ownColour")} />}
     </button>
   );
 
@@ -173,11 +191,18 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
             </label>
           )}
           <div className={styles.pinned}>
-            <button type="button" {...tileProps(ALL)} className={styles.row} data-row={ALL} aria-pressed={isAll} onClick={() => onPickAll([])}>
+            <button type="button" {...tileProps(ALL)} className={styles.row} data-row={ALL} aria-pressed={isAll}
+              onClick={(event) => {
+                byKeys.current = event.detail === 0;
+                leadOn([]);
+                onPickAll([]);
+              }}
+            >
               <span className={styles.glyph}>
                 <AllLightsGlyph />
               </span>
               <span className={styles.name}>{t("roomMap:view.list.all")}</span>
+              {paints.isOn && <span className={styles.dot} style={{ background: paints.all }} aria-hidden="true" />}
             </button>
           </div>
           <div className={styles.list}>
@@ -192,7 +217,9 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
                     onClick={(event) => {
                       byKeys.current = event.detail === 0;
                       const ids = lights.map((one) => one.id);
-                      onPickAll(event.shiftKey ? [...new Set([...isPicked, ...ids])] : ids);
+                      const next = event.shiftKey ? [...new Set([...isPicked, ...ids])] : ids;
+                      if (!event.shiftKey) leadOn(next);
+                      onPickAll(next);
                     }}
                   >
                     <span className={styles.name}>{label}</span>
@@ -210,9 +237,24 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
           </div>
         </>
       )}
-      {(shown === "both" || (shown === "one" && only)) && (
+      {/* One leads on by its press, several once there are no more to add. */}
+      {shown === "list" && ticks && (
+        <button
+          type="button"
+          className={styles.on}
+          onClick={(event) => {
+            byKeys.current = event.detail === 0;
+            setPage("one");
+          }}
+        >
+          <span className={styles.title}>{t("roomMap:view.lightCount", { count: picked.length })}</span>
+          <IconBack />
+        </button>
+      )}
+      {shown !== "list" && (
         <Picked
           only={only}
+          paints={paints}
           count={picked.length}
           total={listed.length}
           controls={only && controlsOf(only)}
@@ -237,18 +279,25 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
 
 /** What is picked, by name, and what can be done with it. As tall for all of them as for one: the list over it stays
  *  where it is pressed. */
-function Picked({ only, count, total, controls, back }: { only: ListedLight | null; count: number; total: number; controls: LightControls | null; back: ReactNode }) {
+function Picked({ only, count, total, controls, paints, back }: { only: ListedLight | null; count: number; total: number; controls: LightControls | null; paints: LightPaint; back: ReactNode }) {
   const { t } = useTranslation();
   const lights = (n: number) => t("roomMap:view.lightCount", { count: n });
   const { blink = null, turn = null } = controls ?? {};
+  const focus = useKeptFocus<HTMLDivElement>(`${paints.takeBack?.label}:${paints.elsewhere !== null}`);
   const line = only ? (only.word ? t(only.word) : (turn?.hint ?? null)) : count === 0 ? lights(total) : null;
   return (
-    <div className={cx(styles.picked, back !== null && styles.alone)}>
+    <div {...focus} className={cx(styles.picked, back !== null && styles.alone)}>
       <div className={styles.controls}>
         {back}
         <span className={styles.who}>
           <span className={styles.title}>{only ? only.light.name : count > 0 ? lights(count) : t("roomMap:view.list.all")}</span>
-          {line && <span className={styles.line}>{line}</span>}
+          {paints.takeBack ? (
+            <button type="button" className={cx(styles.line, styles.takeBack)} onClick={paints.takeBack.onPress} data-testid="list-take-back">
+              {t(paints.takeBack.label)}
+            </button>
+          ) : (
+            line && <span className={styles.line}>{line}</span>
+          )}
         </span>
         {blink && (
           <IconButton
@@ -270,6 +319,7 @@ function Picked({ only, count, total, controls, back }: { only: ListedLight | nu
           {blink.failure}
         </p>
       )}
+      <LightPaintControls paints={paints} />
     </div>
   );
 }

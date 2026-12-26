@@ -6,6 +6,7 @@ import type { TFunction } from "i18next";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
 import { type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueFixture } from "@/shared/contracts/roomMap";
+import { huePaintKey } from "@/shared/lib/painting";
 
 import { backlightOf } from "./backlight";
 import { decorLightNames, listDecorLights } from "./decorLight";
@@ -37,6 +38,8 @@ export interface ViewLight {
   unmatched: boolean;
   /** USB only: the strip's own id. */
   stripId: string | null;
+  /** Hue only: what the lamp's own colour is kept under; null for a channel of no one lamp. */
+  paintKey: string | null;
 }
 
 export interface ViewLightSources {
@@ -65,6 +68,7 @@ function hueLight(channel: HueChannelPlacement, sources: ViewLightSources): View
     unread: liveChannelIds === null && channel.channelId != null,
     unmatched: channel.channelId == null,
     stripId: null,
+    paintKey: huePaintKey(channel.lightKey ?? info?.lightKey),
   };
 }
 
@@ -85,6 +89,7 @@ export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLi
     unread: false,
     unmatched: false,
     stripId: null,
+    paintKey: null,
   }));
   const usb = config.usbStrips.map<ViewLight>((strip) => ({
     id: usbStripObjectId(strip.stripId),
@@ -98,6 +103,7 @@ export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLi
     unread: false,
     unmatched: false,
     stripId: strip.stripId,
+    paintKey: null,
   }));
   return [...hue, ...decor, ...usb];
 }

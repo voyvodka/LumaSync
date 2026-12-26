@@ -28,6 +28,19 @@ function isSameSolidDraft(left: SolidDraft, right: SolidDraft): boolean {
   );
 }
 
+const isPainted = ({ painted }: SolidDraft) => painted != null && Object.keys(painted).length > 0;
+const isSameColour = (a: SolidDraft, b: SolidDraft) =>
+  a.kelvin != null || b.kelvin != null ? a.kelvin === b.kelvin : a.r === b.r && a.g === b.g && a.b === b.b;
+
+/** The painting that a colour for all of them last took back, and the colour that did. Whichever page it was done
+ *  on, both can put it back: until the lights show anything else. */
+let before: { look: SolidDraft; by: SolidDraft } | null = null;
+
+/** Test seam. */
+export function __forgetPaintingForTests(): void {
+  before = null;
+}
+
 export interface UseSolidColorDraftOptions {
   incoming: SolidDraft;
   onCommit: (draft: SolidDraft) => void;
@@ -43,18 +56,24 @@ export function useSolidColorDraft({ incoming, onCommit }: UseSolidColorDraftOpt
     setDraft((prev) => (isSameSolidDraft(prev, incoming) ? prev : incoming));
   }, [incoming.brightness, incoming.b, incoming.g, incoming.r, incoming.kelvin, JSON.stringify(incoming.painted ?? {})]);
 
-  /** A picked colour is Colour, not White: it drops the temperature. */
-  const setColor = (color: { r: number; g: number; b: number }) => {
-    const { kelvin: _white, ...rest } = draft;
-    const next = { ...rest, ...color, painted: {} };
+  const send = (next: SolidDraft) => {
     setDraft(next);
     throttle.push(next);
   };
+  const isOver = before !== null && !isPainted(draft) && isSameColour(draft, before.by);
+  const sendForAll = (next: SolidDraft) => {
+    before = isPainted(draft) ? { look: draft, by: next } : isOver ? { ...before!, by: next } : null;
+    send(next);
+  };
+
+  /** A picked colour is Colour, not White: it drops the temperature. */
+  const setColor = (color: { r: number; g: number; b: number }) => {
+    const { kelvin: _white, ...rest } = draft;
+    sendForAll({ ...rest, ...color, painted: {} });
+  };
 
   const setKelvin = (kelvin: number) => {
-    const next = { ...draft, ...kelvinToRgb(kelvin), kelvin, painted: {} };
-    setDraft(next);
-    throttle.push(next);
+    sendForAll({ ...draft, ...kelvinToRgb(kelvin), kelvin, painted: {} });
   };
 
   const setBrightness = (brightness: number) => {
@@ -63,8 +82,20 @@ export function useSolidColorDraft({ incoming, onCommit }: UseSolidColorDraftOpt
     const { painted, ...bare } = next;
     // A colour just picked may not be sent yet, and this takes its place.
     const takesItBack = painted != null && Object.keys(painted).length === 0;
-    throttle.push(takesItBack ? next : bare);
+    throttle.push(takesItBack || throttle.isPending() ? next : bare);
   };
 
-  return { draft, setColor, setKelvin, setBrightness };
+  /** Lights in colours of their own, the colour of all as it is; `{}` where none is left. */
+  const setPainted = (painted: Painted) => send({ ...draft, painted });
+
+  /** The painting the last colour for all took back, with the colour there was under it; null where there is none. */
+  const putBack = isOver
+    ? () => {
+        const { look } = before!;
+        before = null;
+        send({ ...look, brightness: draft.brightness });
+      }
+    : null;
+
+  return { draft, setColor, setKelvin, setBrightness, setPainted, putBack };
 }

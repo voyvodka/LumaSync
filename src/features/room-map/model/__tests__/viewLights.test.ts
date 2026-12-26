@@ -73,6 +73,15 @@ describe("buildViewLights", () => {
     expect(unread()["hue-0"]).toBe(false);
   });
 
+  it("knows a lamp's own colour by the lamp, from the room or from the bridge, and not by a channel of two", () => {
+    const keyed = (lightKey?: string, fromBridge?: string) => {
+      const channels = [{ ...config.hueChannels[1]!, lightKey }];
+      const [info] = sources().areaChannels;
+      return buildViewLights(sources({ config: { ...config, hueChannels: channels }, areaChannels: [{ ...info!, lightKey: fromBridge }] }), t)[0]!.paintKey;
+    };
+    expect([keyed("svc:0"), keyed(undefined, "svc:2"), keyed("a:0+b:0"), keyed()]).toEqual(["hue:svc", "hue:svc", null, null]);
+  });
+
   it("guesses nothing the bridge has not said", () => {
     const lights = buildViewLights(sources(), t);
     const unmatched = lights.find((l) => l.id === "hue-1");

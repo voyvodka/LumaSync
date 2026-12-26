@@ -23,6 +23,8 @@ export interface ListedLight {
   light: ViewLight;
   /** Whose switch it has: a Hue lamp's is all of Hue. `null` for a drawing of none. */
   lightId: LightId | null;
+  /** What its own colour is kept under: the light, or the Hue lamp. `null` for one that can have none. */
+  paintKey: string | null;
   group: LightGroupId;
   look: LampFamily;
   now: LightNow;
@@ -53,14 +55,14 @@ const lookOf = ({ brand }: Light): LampFamily => (brand === null ? "bulb" : LOOK
 
 export const unplacedId = (light: LightId): string => `light-${light}`;
 
-const UNKNOWN = { zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null };
+const UNKNOWN = { zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null, paintKey: null };
 
 export function listLights({ lights, strips, stripStatus, hueNow, owned, nowOf }: LightListSources, t: TFunction): ListedLight[] {
   const placed = new Set<LightId | null>();
   const inRoom = lights.flatMap((light): ListedLight[] => {
     if (light.kind === "hue") {
       const word = light.ghost ? "roomMap:inspector.hueGhostShort" : awayWordOf(hueNow);
-      return [{ id: light.id, light, lightId: hueNow.id && HUE_LIGHT_ID, group: "hue", look: light.family ?? "bulb", now: hueNow, word }];
+      return [{ id: light.id, light, lightId: hueNow.id && HUE_LIGHT_ID, paintKey: light.paintKey, group: "hue", look: light.family ?? "bulb", now: hueNow, word }];
     }
     const strip = light.kind === "usb" ? strips.find(({ stripId }) => stripId === light.stripId) : undefined;
     if (!strip) return [];
@@ -68,13 +70,13 @@ export function listLights({ lights, strips, stripStatus, hueNow, owned, nowOf }
     placed.add(now.id);
     // One drawn for no light glows with the rest, and nothing is wrong with it.
     const word = now.status === "unlinked" ? null : awayWordOf(now);
-    return [{ id: light.id, light, lightId: now.id, group: "strips", look: "lightstrip", now, word }];
+    return [{ id: light.id, light, lightId: now.id, paintKey: now.id, group: "strips", look: "lightstrip", now, word }];
   });
   const apart = owned
     .filter(({ id, kind, reason }) => kind !== "hue" && reason !== LIGHT_REASON.NO_DEVICE && !placed.has(id))
     .map((own): ListedLight => {
       const [id, now] = [unplacedId(own.id), nowOf(own.id)];
-      return { id, light: { ...UNKNOWN, id, kind: "usb", name: lightName(own, t) }, lightId: own.id, group: "apart", look: lookOf(own), now, word: awayWordOf(now) };
+      return { id, light: { ...UNKNOWN, id, kind: "usb", name: lightName(own, t) }, lightId: own.id, paintKey: own.id, group: "apart", look: lookOf(own), now, word: awayWordOf(now) };
     });
   return [...inRoom, ...apart];
 }

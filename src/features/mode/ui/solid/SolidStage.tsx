@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { SolidColorPayload } from "@/shared/contracts/mode";
+import type { Painted } from "@/shared/contracts/painting";
 import { parseHex, rgbToHex } from "@/shared/lib/color";
 import { useArrivals } from "@/shared/lib/useArrivals";
 import { useFlip } from "@/shared/lib/useFlip";
@@ -9,6 +10,7 @@ import { HexField } from "@/shared/ui/HsvColorPicker/HexField";
 import { useRecentColors } from "@/shared/ui/HsvColorPicker/recentColors";
 import { HsvColorPicker } from "@/shared/ui/HsvColorPicker/HsvColorPicker";
 import { Popover } from "@/shared/ui/Popover/Popover";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
 import { ChoiceStrip } from "@/shared/ui/ChoiceStrip/ChoiceStrip";
 import { Stage, StageGrid, StageRow } from "@/shared/ui/Stage/Stage";
@@ -16,12 +18,14 @@ import { DEFAULT_WHITE_KELVIN, KelvinSlider, type SolidTone } from "./SolidWhite
 import { useSolidColorDraft, type SolidDraft } from "./useSolidColorDraft";
 import styles from "./SolidStage.module.css";
 
-interface SolidStageProps {
+export interface SolidStageProps {
   solid: SolidColorPayload;
   /** The compact window: the colour opens in a popover from its swatch. */
   dense?: boolean;
   disabled?: boolean;
   onCommit: (solid: SolidDraft) => void;
+  /** Lights that have colours of their own: how many of a painting are there, and where they are chosen. */
+  own?: { countOf: (painted: Painted | null | undefined) => number; onOpen: () => void };
 }
 
 /** Solid's stage: how bright, then a colour or a white. */
@@ -30,9 +34,10 @@ export function SolidStage({
   dense = false,
   disabled = false,
   onCommit,
+  own,
 }: SolidStageProps) {
   const { t } = useTranslation();
-  const { draft, setColor, setKelvin, setBrightness } = useSolidColorDraft({ incoming: solid, onCommit });
+  const { draft, setColor, setKelvin, setBrightness, putBack } = useSolidColorDraft({ incoming: solid, onCommit });
   const tone: SolidTone = draft.kelvin != null ? "white" : "colour";
   // White reopens at the temperature it last had, Colour on the colour it had; a solid first seen
   // as White has only its white.
@@ -47,6 +52,7 @@ export function SolidStage({
   useFlip(bodyRef, [tone], { resize: true });
   const { arrived, settled } = useArrivals([tone]);
 
+  const painted = own?.countOf(draft.painted) ?? 0;
   const hex = rgbToHex(draft);
   const pickColour = (next: string) => {
     const rgb = parseHex(next);
@@ -144,6 +150,18 @@ export function SolidStage({
           ),
         )}
       </div>
+      <Reveal open={own !== undefined && !disabled && (painted > 0 || putBack !== null)}>
+        {painted > 0 ? (
+          <button type="button" className={styles.own} onClick={own?.onOpen} data-testid="solid-own-colours">
+            {t("lights:solid.ownColours", { count: painted })}
+            <span aria-hidden="true"> ›</span>
+          </button>
+        ) : (
+          <button type="button" className={styles.own} onClick={putBack ?? undefined} data-testid="solid-previous-colours">
+            {t("lights:solid.previousColours")}
+          </button>
+        )}
+      </Reveal>
     </Stage>
   );
 }

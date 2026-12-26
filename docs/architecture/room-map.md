@@ -369,13 +369,12 @@ room's panel.
 A room that opens refreshes the running mode as any `roomMap` save does. Nothing is pushed to the bridge;
 Devices compares it with the open room and may say "not saved" until the first room is open again.
 
-**View changes the light of every light at once, never of one.** The corner's lights button (`view/RoomLights.tsx`)
+**The corner's lights button is for every light at once, the list for one.** The button (`view/RoomLights.tsx`)
 opens `QuickLights` — the column the tray window draws — in a popover: mode, brightness, Solid's
 colour and white, the effect. It writes through the same lighting control as Lights, so the room's
-mood follows on the next frame. A single light's colour is not offered: the running mode drives every
-output, and a per-light override would need a contract the modes do not have. Scenes stay off it;
-they are a page's choice, and the popover keeps to what the room changes as you watch. A single light can be
-switched and blinked, where it is picked ("View has its lights in a list" below).
+mood follows on the next frame. Scenes stay off it;
+they are a page's choice, and the popover keeps to what the room changes as you watch. A single light is switched,
+blinked and, under Solid, coloured where it is picked ("View has its lights in a list" below).
 
 **There is one room, in 3D, and no 2D plan beside it.** Earlier builds drew the room a second time as a
 plan. Whatever the room gained had to be drawn twice, and the two drifted: a gesture, a snap or a mark was in
@@ -1035,6 +1034,14 @@ it was left for the session.
 - *Under the list* is what is done to the one picked: its switch and Blink, which the dock's card then leaves out. A
   Hue lamp's switch is all of Hue's and says so. The place is as tall with nothing picked, so no row moves under a
   second press. In a window under 1000 px wide or 720 high the two take turns in one place, and ‹ leads back.
+- *Its colour* is there too, under Solid (`useLightPaint`, `model/lightColours.ts`, `contracts-and-state.md` for how it
+  is kept). With nothing picked the wheel is everybody's, the one of the Lights page, and takes back what single lights
+  had. With lights picked it is theirs alone, and "Brightness" is a share beside everybody's: a warm white has no darker
+  shade, so without one there is no dim white lamp. A dot stands only by a light that has a colour of its own, stretches
+  as a bar. "Same as the others" takes what is picked back, "Previous colours" what a colour for all last took, as long
+  as nothing else has come (`useSolidColorDraft`, so it stands on the Lights page as well); both have the place of the
+  line under the name, so nothing moves. In a film or an effect the colours are kept and not seen: the wheel's place
+  says so and leads to Solid, with the kind alone, which brings them back.
 - *A strip with no place in the room* gets one by its port (`withStripForPort`), as it would when it is added, and Edit
   opens on it. The room knows a strip by its port alone, so a WLED device and a light of another brand have no such
   button.
