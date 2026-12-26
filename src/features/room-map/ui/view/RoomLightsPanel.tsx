@@ -1,0 +1,275 @@
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { cx } from "@/shared/lib/cx";
+import { plainText } from "@/shared/lib/plainText";
+import { useMediaQuery } from "@/shared/lib/useMediaQuery";
+import { IconButton } from "@/shared/ui/IconButton/IconButton";
+import { IconCheck } from "@/shared/ui/icons";
+import { Toggle } from "@/shared/ui/Toggle/Toggle";
+
+import { groupLights, type ListedLight, LONG_LIST } from "../../model/lightList";
+import { usePaletteKeys } from "../../state/usePaletteKeys";
+import { DOCK_BOTTOM_PX, DOCK_HEIGHT_PX, LIGHTS_PANEL_PX, ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
+import { IconBack, IconIdentify, IconSearch } from "../dock/dockIcons";
+import { LampGlyph } from "../objects/LampGlyph";
+import { AllLightsGlyph } from "./AllLightsGlyph";
+import styles from "./RoomLightsPanel.module.css";
+import type { LightControls } from "./useLightControls";
+
+const NARROW = "(width < 1000px) or (height < 720px)";
+const BOTTOM_PX = DOCK_BOTTOM_PX + DOCK_HEIGHT_PX + 8;
+const HIGHEST = `calc(100% - ${BOTTOM_PX + ROOM_MAP_FIT_INSETS.top}px)`;
+const ALL = "all";
+const headId = (group: string) => `group-${group}`;
+
+export interface RoomLightsPanelProps {
+  id: string;
+  ref?: Ref<HTMLElement>;
+  listed: readonly ListedLight[];
+  picked: readonly ListedLight[];
+  /** Nothing is picked, a light the list does not have neither. */
+  isAll: boolean;
+  /** What the lights glow in now; null while they are off. */
+  colour: string | null;
+  controlsOf: (one: ListedLight) => LightControls;
+  /** `additive`: one more of them, or one less. */
+  onPick: (id: string, additive: boolean) => void;
+  onPickAll: (ids: readonly string[]) => void;
+  /** What the pointer or the keys are on, for the room to ring. */
+  onHint: (id: string | null) => void;
+  onClose: () => void;
+}
+
+/**
+ * The room's lights in a list beside it, and under the list what can be done with the one that is picked. It is no
+ * popover: a press in the room picks a light and leaves it open. In a small window the two take turns in one place.
+ */
+export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, controlsOf, onPick, onPickAll, onHint, onClose }: RoomLightsPanelProps) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const isNarrow = useMediaQuery(NARROW);
+  const isLong = listed.length >= LONG_LIST;
+  const words = isLong ? plainText(query).split(/\s+/).filter(Boolean) : [];
+  const found = listed.filter(({ light }) => words.every((word) => plainText(light.name).includes(word)));
+  const groups = groupLights(found, t).map((group) => ({ ...group, hasHead: isLong || group.id === "apart" }));
+  const isPicked = useMemo(() => new Set(picked.map((one) => one.id)), [picked]);
+  const only = picked.length === 1 ? picked[0]! : null;
+  const ticks = picked.length > 1;
+
+  const onlyId = only?.id ?? null;
+  const [page, setPage] = useState<"list" | "one">("list");
+  const [seen, setSeen] = useState(onlyId);
+  if (seen !== onlyId) {
+    setSeen(onlyId);
+    setPage(onlyId === null ? "list" : "one");
+  }
+  const shown = isNarrow ? page : "both";
+
+  const { tileProps } = usePaletteKeys([[ALL], ...groups.flatMap((group) => [...(group.hasHead ? [[headId(group.id)]] : []), ...group.lights.map((one) => [one.id])])]);
+  const rootRef = useRef<HTMLElement | null>(null);
+  const rowOf = (rowId: string) => rootRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowId)}"]`);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new pick, or the list back in its place, brings its row in sight
+  useEffect(() => {
+    if (onlyId !== null) rowOf(onlyId)?.scrollIntoView?.({ block: "nearest" });
+  }, [onlyId, shown]);
+
+  // The page that went took the focus with it.
+  const wasShown = useRef(shown);
+  const byKeys = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page in place is the trigger
+  useEffect(() => {
+    if (wasShown.current === shown) return;
+    wasShown.current = shown;
+    if (!byKeys.current) return;
+    byKeys.current = false;
+    if (shown === "one") rootRef.current?.querySelector<HTMLElement>("[data-back]")?.focus();
+    else rowOf(onlyId ?? ALL)?.focus();
+  }, [shown]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (query !== "" && shown !== "one") setQuery("");
+    else if (picked.length > 0) {
+      byKeys.current = shown === "one";
+      onPickAll([]);
+      rowOf(ALL)?.focus();
+    } else onClose();
+  };
+
+  const press = (rowId: string, event: MouseEvent<HTMLButtonElement>) => {
+    const onTick = event.target instanceof Element && event.target.closest("[data-tick]") !== null;
+    byKeys.current = event.detail === 0;
+    if (!event.shiftKey && !onTick && rowId === onlyId) setPage("one");
+    onPick(rowId, event.shiftKey || onTick);
+  };
+  const row = (one: ListedLight, tile = tileProps(one.id)) => (
+    <button
+      key={one.id}
+      type="button"
+      {...tile}
+      onFocus={() => {
+        tile.onFocus();
+        onHint(one.id);
+      }}
+      onBlur={() => onHint(null)}
+      onPointerEnter={() => onHint(one.id)}
+      onPointerLeave={() => onHint(null)}
+      className={styles.row}
+      data-row={one.id}
+      data-away={one.word !== null || undefined}
+      aria-pressed={isPicked.has(one.id)}
+      title={one.light.name}
+      onClick={(event) => press(one.id, event)}
+    >
+      {ticks && (
+        <span className={styles.tick} data-tick="" aria-hidden="true">
+          {isPicked.has(one.id) && <IconCheck />}
+        </span>
+      )}
+      <span className={styles.glyph}>
+        <LampGlyph look={one.look} />
+      </span>
+      <span className={styles.name}>{one.light.name}</span>
+      {one.word && <span className={styles.word}>{t(one.word)}</span>}
+    </button>
+  );
+
+  return (
+    <aside
+      ref={(element) => {
+        rootRef.current = element;
+        if (typeof ref === "function") ref(element);
+        else if (ref) ref.current = element;
+      }}
+      id={id}
+      className={styles.panel}
+      // As tall whatever is found, so the field stays where it is typed in.
+      style={{ width: LIGHTS_PANEL_PX, bottom: BOTTOM_PX, maxHeight: HIGHEST, height: isLong && shown !== "one" ? HIGHEST : undefined, "--lights-now": colour ?? "var(--lm-ink-faint)" } as CSSProperties}
+      aria-label={t("roomMap:view.lights.label")}
+      onKeyDown={onKeyDown}
+      data-testid="room-lights-panel"
+    >
+      {shown !== "one" && (
+        <>
+          {isLong && (
+            <label className={styles.search}>
+              <IconSearch />
+              <input
+                type="text"
+                value={query}
+                placeholder={t("roomMap:view.list.search", { total: listed.length })}
+                aria-label={t("roomMap:view.list.search", { total: listed.length })}
+                spellCheck={false}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowDown") return;
+                  event.preventDefault();
+                  rootRef.current?.querySelector<HTMLElement>('[data-row][tabindex="0"]')?.focus();
+                }}
+              />
+            </label>
+          )}
+          <div className={styles.pinned}>
+            <button type="button" {...tileProps(ALL)} className={styles.row} data-row={ALL} aria-pressed={isAll} onClick={() => onPickAll([])}>
+              <span className={styles.glyph}>
+                <AllLightsGlyph />
+              </span>
+              <span className={styles.name}>{t("roomMap:view.list.all")}</span>
+            </button>
+          </div>
+          <div className={styles.list}>
+            {groups.map(({ id: group, label, hasHead, lights }) => (
+              <div key={group} role="group" aria-label={label}>
+                {hasHead && (
+                  <button
+                    type="button"
+                    {...tileProps(headId(group))}
+                    className={styles.head}
+                    aria-label={`${label}, ${t("roomMap:view.lightCount", { count: lights.length })}`}
+                    onClick={(event) => {
+                      byKeys.current = event.detail === 0;
+                      const ids = lights.map((one) => one.id);
+                      onPickAll(event.shiftKey ? [...new Set([...isPicked, ...ids])] : ids);
+                    }}
+                  >
+                    <span className={styles.name}>{label}</span>
+                    <span>{lights.length}</span>
+                  </button>
+                )}
+                {lights.map((one) => row(one))}
+              </div>
+            ))}
+            {found.length === 0 && listed.length > 0 && (
+              <p className={styles.none} role="status">
+                {t("roomMap:view.list.none")}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+      {(shown === "both" || (shown === "one" && only)) && (
+        <Picked
+          only={only}
+          count={picked.length}
+          total={listed.length}
+          controls={only && controlsOf(only)}
+          back={
+            shown === "one" ? (
+              <IconButton
+                label={t("roomMap:view.list.back")}
+                icon={<IconBack />}
+                data-back=""
+                onClick={(event) => {
+                  byKeys.current = event.detail === 0;
+                  setPage("list");
+                }}
+              />
+            ) : null
+          }
+        />
+      )}
+    </aside>
+  );
+}
+
+/** What is picked, by name, and what can be done with it. As tall for all of them as for one: the list over it stays
+ *  where it is pressed. */
+function Picked({ only, count, total, controls, back }: { only: ListedLight | null; count: number; total: number; controls: LightControls | null; back: ReactNode }) {
+  const { t } = useTranslation();
+  const lights = (n: number) => t("roomMap:view.lightCount", { count: n });
+  const { blink = null, turn = null } = controls ?? {};
+  const line = only ? (only.word ? t(only.word) : (turn?.hint ?? null)) : count === 0 ? lights(total) : null;
+  return (
+    <div className={cx(styles.picked, back !== null && styles.alone)}>
+      <div className={styles.controls}>
+        {back}
+        <span className={styles.who}>
+          <span className={styles.title}>{only ? only.light.name : count > 0 ? lights(count) : t("roomMap:view.list.all")}</span>
+          {line && <span className={styles.line}>{line}</span>}
+        </span>
+        {blink && (
+          <IconButton
+            label={t(blink.busy ? "hue:channelMap.identifying" : "roomMap:view.identify")}
+            title={blink.blocked ?? t(blink.busy ? "hue:channelMap.identifying" : "roomMap:view.identifyHint")}
+            icon={<IconIdentify />}
+            className={cx(styles.blink, blink.busy && styles.blinking)}
+            // Not `disabled`: the reason is its tooltip.
+            aria-disabled={blink.blocked !== null || undefined}
+            aria-busy={blink.busy || undefined}
+            onClick={blink.blocked !== null || blink.busy ? undefined : blink.onPress}
+            data-testid="list-blink"
+          />
+        )}
+        {only && turn && <Toggle checked={turn.on} label={turn.hint ? `${only.light.name}. ${turn.hint}` : only.light.name} disabled={turn.busy} onChange={turn.onChange} data-testid="list-switch" />}
+      </div>
+      {blink?.failure && (
+        <p className={styles.why} role="status">
+          {blink.failure}
+        </p>
+      )}
+    </div>
+  );
+}

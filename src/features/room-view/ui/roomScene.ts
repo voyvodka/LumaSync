@@ -950,18 +950,23 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     if (drawn) scene.add(...drawn.objects);
   };
 
+  /** Brings the strip behind the screen out through it while it is marked, alone or with others. */
+  const showsThrough = () => {
+    const seen = pickables.some((p) => p.through && (p.id === marked || groupMarks.has(p.id)));
+    const rim = screen?.rim;
+    if (!rim || seen === rim.through.visible) return false;
+    rim.through.visible = seen;
+    rim.showThrough(1);
+    return true;
+  };
+
   return {
     scene,
     pickables,
     select(objectId) {
       marked = objectId;
       const changed = mark.select(objectId);
-      const seen = pickables.some((p) => p.through && p.id === objectId);
-      const rim = screen?.rim;
-      if (!rim || seen === rim.through.visible) return changed;
-      rim.through.visible = seen;
-      rim.showThrough(1);
-      return true;
+      return showsThrough() || changed;
     },
     selectGroup(objectIds) {
       let changed = false;
@@ -980,7 +985,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
         groupMarks.set(id, other);
         changed = true;
       }
-      return changed;
+      return showsThrough() || changed;
     },
     showThrough(share) {
       if (!screen?.rim?.through.visible) return false;

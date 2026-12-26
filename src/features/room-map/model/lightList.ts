@@ -1,0 +1,95 @@
+// The lights as View lists them: those the room draws, a strip behind the screen once, and those with no place in it.
+import type { TFunction } from "i18next";
+
+import type { TranslationKey } from "@/features/i18n/catalogue";
+import { lightName, type Light } from "@/features/lights/model/lights";
+import type { LampFamily } from "@/features/room-view/model/lampFamily";
+import lightBrands from "@/shared/contracts/lightBrands.json";
+import { HUE_LIGHT_ID, LIGHT_REASON, type LightBrandInfo, type LightId } from "@/shared/contracts/lights";
+import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
+
+import { awayWordOf, type LightNow } from "../state/useUsbStripStatus";
+import type { ViewLight } from "./viewLights";
+
+/** From this many on the list has a search field, and its groups their heads. */
+export const LONG_LIST = 9;
+
+export type LightGroupId = "hue" | "strips" | "apart";
+
+export interface ListedLight {
+  /** The room's object id, or one of its own (`unplacedId`). */
+  id: string;
+  /** As the room and the card know it; made up for one with no place there. */
+  light: ViewLight;
+  /** Whose switch it has: a Hue lamp's is all of Hue. `null` for a drawing of none. */
+  lightId: LightId | null;
+  group: LightGroupId;
+  look: LampFamily;
+  now: LightNow;
+  /** What it says while it cannot be lit. */
+  word: TranslationKey | null;
+}
+
+export interface LightListSources {
+  lights: readonly ViewLight[];
+  strips: readonly UsbStripPlacement[];
+  stripStatus: (strip: UsbStripPlacement) => LightNow;
+  hueNow: LightNow;
+  /** Every light the user has; empty until they are read. */
+  owned: readonly Light[];
+  nowOf: (id: LightId) => LightNow;
+}
+
+const LOOK: Readonly<Record<LightBrandInfo["form"], LampFamily>> = {
+  strip: "lightstrip",
+  bars: "playBar",
+  bulb: "bulb",
+  panels: "hexPanels",
+  box: "lightstrip",
+  keyboard: "lightLines",
+  board: "lightLines",
+};
+const lookOf = ({ brand }: Light): LampFamily => (brand === null ? "bulb" : LOOK[(lightBrands[brand] as LightBrandInfo).form]);
+
+export const unplacedId = (light: LightId): string => `light-${light}`;
+
+const UNKNOWN = { zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null };
+
+export function listLights({ lights, strips, stripStatus, hueNow, owned, nowOf }: LightListSources, t: TFunction): ListedLight[] {
+  const placed = new Set<LightId | null>();
+  const inRoom = lights.flatMap((light): ListedLight[] => {
+    if (light.kind === "hue") {
+      const word = light.ghost ? "roomMap:inspector.hueGhostShort" : awayWordOf(hueNow);
+      return [{ id: light.id, light, lightId: hueNow.id && HUE_LIGHT_ID, group: "hue", look: light.family ?? "bulb", now: hueNow, word }];
+    }
+    const strip = light.kind === "usb" ? strips.find(({ stripId }) => stripId === light.stripId) : undefined;
+    if (!strip) return [];
+    const now = stripStatus(strip);
+    placed.add(now.id);
+    const own = owned.find(({ id }) => id === now.id);
+    // One drawn for no light glows with the rest, and nothing is wrong with it.
+    const word = now.status === "unlinked" ? null : awayWordOf(now);
+    return [{ id: light.id, light: own ? { ...light, name: lightName(own, t) } : light, lightId: now.id, group: "strips", look: "lightstrip", now, word }];
+  });
+  const apart = owned
+    .filter(({ id, kind, reason }) => kind !== "hue" && reason !== LIGHT_REASON.NO_DEVICE && !placed.has(id))
+    .map((own): ListedLight => {
+      const [id, now] = [unplacedId(own.id), nowOf(own.id)];
+      return { id, light: { ...UNKNOWN, id, kind: "usb", name: lightName(own, t) }, lightId: own.id, group: "apart", look: lookOf(own), now, word: awayWordOf(now) };
+    });
+  return [...inRoom, ...apart];
+}
+
+export interface LightGroup {
+  id: LightGroupId;
+  label: string;
+  lights: readonly ListedLight[];
+}
+
+/** What has no place in the room comes last, whatever it is. */
+export function groupLights(listed: readonly ListedLight[], t: TFunction): LightGroup[] {
+  const heads = { hue: lightBrands.hue.label, strips: t("roomMap:view.list.strips"), apart: t("roomMap:view.list.unplaced") };
+  return (["hue", "strips", "apart"] as const)
+    .map((id) => ({ id, label: heads[id], lights: listed.filter(({ group }) => group === id) }))
+    .filter(({ lights }) => lights.length > 0);
+}

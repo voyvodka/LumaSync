@@ -369,12 +369,13 @@ room's panel.
 A room that opens refreshes the running mode as any `roomMap` save does. Nothing is pushed to the bridge;
 Devices compares it with the open room and may say "not saved" until the first room is open again.
 
-**View changes every light at once, never one.** The corner's lights button (`view/RoomLights.tsx`)
+**View changes the light of every light at once, never of one.** The corner's lights button (`view/RoomLights.tsx`)
 opens `QuickLights` — the column the tray window draws — in a popover: mode, brightness, Solid's
 colour and white, the effect. It writes through the same lighting control as Lights, so the room's
 mood follows on the next frame. A single light's colour is not offered: the running mode drives every
 output, and a per-light override would need a contract the modes do not have. Scenes stay off it;
-they are a page's choice, and the popover keeps to what the room changes as you watch.
+they are a page's choice, and the popover keeps to what the room changes as you watch. A single light can be
+switched and blinked, where it is picked ("View has its lights in a list" below).
 
 **There is one room, in 3D, and no 2D plan beside it.** Earlier builds drew the room a second time as a
 plan. Whatever the room gained had to be drawn twice, and the two drifted: a gesture, a snap or a mark was in
@@ -992,8 +993,10 @@ about a piece, and Edit is one switch away — and a furniture or image selectio
 View but left stored for the way back. The selection's mark (`scene/selection.ts`) is moved, never
 rebuilt: a floor outline under a piece, a frame in front of the screen, and for a light a ring that
 faces the camera, never under 20 px, with a faint copy drawn through whatever stands in front. The
-View dock is the editor's box (`ui/dock/DockFrame.tsx`) without a rail: the lights as one row of chips, or one
-light's card in the editor's parts, with Blink, how it stands now, and the way to its place in Edit. What stops
+View dock is the editor's box (`ui/dock/DockFrame.tsx`): the button of the list, and beside it all the lights in a
+line, or one light's card in the editor's parts, with Blink, "Turn on" for one that is off, how it stands now, and the
+way to its place in Edit. The screen is the strip behind it, in the room and in the list, so a press on it picks that
+strip; one no strip lights is furniture here. What stops
 a light (offline, no port) comes before how bright it is, since a narrow card cuts the line's end.
 Edit's Hue card has the same Blink from the same answer (`view/hueBlink.ts`): a running stream blinks its own
 lights (`hue.md`), so the button is held only where there is no bridge or no matched light, and while another
@@ -1008,6 +1011,30 @@ and in the flat picture, picked or not, under the pointer in 3D, and on its card
 linked to no port, which glows with the mode: a room can be planned before its strips are there;
 and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. The lamps' colours are placeholders;
 while a mode runs they have their own, as the strips do ("The room shows the strips' own colours", below).
+
+**View has its lights in a list beside the room, not in a row under it.** The row held six of twenty lights and said
+nothing of the rest. "Lights", at the dock's left end where Edit has "Objects", opens `RoomLightsPanel`: a chunk of its
+own, read as the button is reached, 272 px wide from the face switch down to the dock, shut at every start and kept as
+it was left for the session.
+
+- *It is no popover.* A press in the room picks a light, and must leave the list open. The room moves into the part
+  left free (`leftInset`, eased as a camera move is, the canvas never resized), so no light stands under it; where that
+  part is narrower than the room is wide, the room is drawn smaller.
+- *What is in it* (`model/lightList.ts`): the Hue lamps, the strips the room draws, and under "Not in the room" every
+  other light the user has. The house's own lights are not: nothing drives them, and they are picked in the room. A
+  name is the user's in the room, else the bridge's for the lamp, else the channel's number; a strip has the name every
+  page has for it. A word stands only by one that cannot be lit. From nine lights on there is a search field and each
+  group has a head, whose press picks the group.
+- *What is picked* (`useLightPick`) is the selection both faces share while it is one light of the room. Several, and
+  one with no place in the room, are kept beside it, and are let go of once anything else is selected. ⇧ adds one, in
+  the list and in the room; from two on every row has a tick, so the pointer alone will do. The row the pointer or the
+  keys are on rings its light (`hintedId`), the strip behind the screen through the screen.
+- *Under the list* is what is done to the one picked: its switch and Blink, which the dock's card then leaves out. A
+  Hue lamp's switch is all of Hue's and says so. The place is as tall with nothing picked, so no row moves under a
+  second press. In a window under 1000 px wide or 720 high the two take turns in one place, and ‹ leads back.
+- *A strip with no place in the room* gets one by its port (`withStripForPort`), as it would when it is added, and Edit
+  opens on it. The room knows a strip by its port alone, so a WLED device and a light of another brand have no such
+  button.
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
 `roomMap.footprint` holds 4, 6 or 8 corners of an orthogonal outline (an L, U or T) in plan metres,
@@ -2248,7 +2275,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   the bulbs to frosted glass, the TV to dark glass and its backlight out; Solid lights every lamp in
   its colour at its brightness, never below a floor so 1% still glows; an effect spreads its palette
   over the room, lamp *i* and strip *i* taking stop *i* mod *n*, the sky and the backlight from the
-  stops' mean, and the dock's discs draw the palette (the mean of a rainbow is a grey that read as
+  stops' mean, and the list's drawings its first stop (the mean of a rainbow is a grey that read as
   off) — one middle colour for every lamp had made Effect indistinguishable from Solid white, and
   with no effect chosen yet the room plays the default one, as the contract reads it; Ambilight dims the room to a cinema violet, its lamps low and cool — what a screen throws
   into a dark room. Three levels move apart: the lamps, the
@@ -2287,9 +2314,9 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   replacing View drawing none), while a third or less lost the small lights' direction. A switch
   between the two faces eases the strength as a mood change eases, and jumps under reduced motion;
   the meshes are the same ones.
-- **The camera travels to what is picked.** A light or the screen picked in the room or the dock
+- **The camera travels to what is picked.** A light or the screen picked in the room or the list
   draws the camera most of the way to it at once and then settles (760 ms, an exponential ease-out),
-  framed 1.55× closer with the light at the middle of the part the dock leaves free. Aiming 70% of
+  framed 1.55× closer with the light at the middle of the part the dock and the list leave free. Aiming 70% of
   the way from the room's centre instead centred the view on neither. Clearing the pick travels back to where the
   camera was; turning or zooming by hand in between (OrbitControls' `start`) forgets the way back, so
   a view the user set is never taken from them. A piece of furniture picked to be carried does not
@@ -2297,7 +2324,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   same zoom (`clearOfDock`), and back once the piece is let go. Fitting the room higher for the piece
   was rejected, since every pick would then zoom. Over a light or the screen the pointer shows a chip with its name and whether it
   is lit (`HoverChip`), placed by transform so following the pointer re-renders nothing; it is
-  `aria-hidden`, the dock listing the same lights with their state.
+  `aria-hidden`, the list having the same lights with their state.
 - **The glow comes from the bulbs alone.** `scene/bloom.ts` draws the room a second time at half
   resolution with every material black but the bulbs (`BLOOM_LAYER`), blurs that and adds it over
   the room, so a sofa in front of a lamp still hides its glow. A brightness threshold could not pick

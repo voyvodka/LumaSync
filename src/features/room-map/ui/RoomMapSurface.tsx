@@ -144,7 +144,7 @@ export function RoomMapSurface({
     setCardsBack(empty && (face === ROOM_FACES.VIEW || firstPick));
   }
   // Edit reads them too: a Hue light's inspector names the model the bridge reports.
-  const lampFamilies = useHueLampFamilies(doc.hue.areaChannels);
+  const lamps = useHueLampFamilies(doc.hue.areaChannels);
 
   const noteFailure = useCallback((next: typeof failure) => {
     failure = next;
@@ -363,7 +363,7 @@ export function RoomMapSurface({
             {face === ROOM_FACES.VIEW ? (
               <ViewStage
                 doc={doc}
-                lampFamilies={lampFamilies}
+                lamps={lamps}
                 roomAware={roomAware}
                 hueReachable={hueReachable}
                 onEdit={() => {
@@ -382,7 +382,7 @@ export function RoomMapSurface({
                 hueReachable={hueReachable}
                 roomAware={roomAware}
                 focusOnMount={editTakesFocus}
-                lampFamilies={lampFamilies}
+                lampFamilies={lamps.families}
                 room3d={!failed}
                 onRoomFail={handleViewFail}
                 roomFailure={roomFailure}

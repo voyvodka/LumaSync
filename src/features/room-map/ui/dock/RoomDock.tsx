@@ -1,10 +1,9 @@
-import { createContext, type KeyboardEvent, lazy, type MouseEvent, type ReactNode, type Ref, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, type KeyboardEvent, lazy, type MouseEvent, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
 import type { FurnitureType, FurnitureVariant, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
-import { cx } from "@/shared/lib/cx";
 
 import { decorLightNames } from "../../model/decorLight";
 import type { NewPiece } from "../../model/furnitureKinds";
@@ -27,6 +26,8 @@ import { IconObjects, IconRoom } from "./dockIcons";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
 import type { PaletteHueArea } from "./HueAreaNote";
+import { RailButton } from "./RailButton";
+import railStyles from "./RailButton.module.css";
 import styles from "./RoomDock.module.css";
 import type { RoomSettings } from "./RoomPanel";
 
@@ -324,7 +325,7 @@ export function RoomDock(props: RoomDockProps) {
         }}
         onPageClick={onPageClick}
         rail={
-          <div className={styles.rail}>
+          <div className={railStyles.rail}>
             <RailButton
               ref={objectsRef}
               label={t("roomMap:dock.objects")}
@@ -494,46 +495,6 @@ function Arrival({ onArrive }: { onArrive: () => void }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the card's arrival is the trigger
   useLayoutEffect(onArrive, []);
   return null;
-}
-
-function RailButton({
-  ref,
-  label,
-  icon,
-  open,
-  controls,
-  testId,
-  onReach,
-  onClick,
-}: {
-  ref: Ref<HTMLButtonElement>;
-  label: string;
-  icon: ReactNode;
-  open: boolean;
-  controls?: string;
-  testId: string;
-  /** Pointed at or focused, before any press. */
-  onReach?: () => void;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className={cx(styles.railButton, open && styles.railOpen)}
-      aria-label={label}
-      title={label}
-      aria-expanded={open}
-      aria-controls={controls}
-      data-testid={testId}
-      onPointerEnter={onReach}
-      onFocus={onReach}
-      onClick={onClick}
-    >
-      {icon}
-      <span className={styles.railWord}>{label}</span>
-    </button>
-  );
 }
 
 const BesideContext = createContext<{ id: string | null; slot: HTMLElement | null; ceiling: number; follow: FollowSpot | null; below: { name: string; at: number } | null; onLeave: () => void }>({

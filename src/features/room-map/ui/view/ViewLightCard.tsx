@@ -1,44 +1,54 @@
-import type { MouseEvent } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
-import { IconButton } from "@/shared/ui/IconButton/IconButton";
-import { IconHouseLight, IconLed, IconTv } from "@/shared/ui/icons";
+import { IconHouseLight, IconLed } from "@/shared/ui/icons";
 
 import type { ViewLight } from "../../model/viewLights";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { awayWordOf, type LightNow } from "../../state/useUsbStripStatus";
-import type { Card } from "../dock/card";
+import type { Card, Main } from "../dock/card";
 import { driveMain } from "../dock/cardFields";
 import { IconMark, Identity, MainButton } from "../dock/CardParts";
 import parts from "../dock/CardParts.module.css";
-import { IconBack, IconIdentify } from "../dock/dockIcons";
+import { IconIdentify } from "../dock/dockIcons";
 import { Disc } from "../dock/DockParts";
-import { type Blink, blinkMain, blinkStatus } from "./hueBlink";
+import { blinkMain, blinkStatus } from "./hueBlink";
+import type { LightControls } from "./useLightControls";
 import styles from "./ViewLightCard.module.css";
 import { useViewLightFacts } from "./viewLightLabel";
 
 export interface ViewLightCardProps {
   light: ViewLight;
-  /** How it is now: the area for a Hue light, the strip for a strip or a screen's backlight. */
+  /** How it is now: the area for a Hue light, the strip's own light for a strip. */
   now?: LightNow;
   /** How bright the room's lights are, 0–1; null while they are off. */
   level: number | null;
-  /** A Hue light blinks through the bridge; a strip, or a screen through its backlight, flashes white.
-   *  A house light has none: nothing here drives it. */
-  blink: Blink | null;
-  onBack: (event: MouseEvent<HTMLButtonElement>) => void;
-  onEdit: () => void;
+  /** A house light has none: nothing here drives it. */
+  controls: LightControls | null;
+  /** The list is open, and has them under it. */
+  controlsAreBeside: boolean;
+  back: ReactNode;
+  onEdit?: () => void;
+  onPlace?: () => void;
   /** A house light's own action: the shown area's Hue lights, one of which takes its place. */
   drive?: { channels: readonly HueChannelPlacement[]; onDrive: (channelIndex: number) => void };
 }
 
-/** One light, opened from the row or from the room, in the editor's own card: what it is and how it
- *  stands, a way to find it in the room, and the way to its place in Edit. */
-export function ViewLightCard({ light, now, level, blink, onBack, onEdit, drive }: ViewLightCardProps) {
+/** One light, picked in the room or in the list, in the editor's own card: what it is and how it stands, what can be
+ *  done with it, and the way to its place in Edit. */
+export function ViewLightCard({ light, now, level, controls, controlsAreBeside, back, onEdit, onPlace, drive }: ViewLightCardProps) {
   const { t } = useTranslation();
   const facts = useViewLightFacts()(light);
-  const main = light.kind === "decor" ? drive && driveMain(t, drive.channels, drive.onDrive) : blink && blinkMain(blink, t, <IconIdentify />);
+  const blink = controlsAreBeside ? null : (controls?.blink ?? null);
+  const turn = controlsAreBeside ? null : (controls?.turn ?? null);
+
+  const main = (): Main | null | undefined => {
+    if (light.kind === "decor") return drive && driveMain(t, drive.channels, drive.onDrive);
+    // Switched off it cannot be seen to blink: first it is turned on.
+    if (turn?.on === false) return { label: t("shell:notices.actions.turnOn"), disabled: turn.busy, title: turn.hint ?? undefined, testId: "view-card-on", onPress: () => turn.onChange(true) };
+    return blink && blinkMain(blink, t, <IconIdentify />);
+  };
 
   /** `null` until the lights are read. */
   const standing = (): string | null => {
@@ -61,11 +71,10 @@ export function ViewLightCard({ light, now, level, blink, onBack, onEdit, drive 
     };
   };
 
+  const first = main();
   return (
     <div className={parts.bar}>
-      <div className={styles.back}>
-        <IconButton className={parts.icon} label={t("roomMap:view.back")} icon={<IconBack />} data-dock-first="" data-testid="view-card-back" onClick={onBack} />
-      </div>
+      {back}
       <div className={styles.who}>
         <Identity
           card={{
@@ -77,7 +86,9 @@ export function ViewLightCard({ light, now, level, blink, onBack, onEdit, drive 
               ) : light.kind === "hue" ? (
                 <Disc ghost={light.ghost} />
               ) : (
-                <IconMark colour={light.kind === "tv" ? TYPE_DOT_COLOR.tv : TYPE_DOT_COLOR.usb}>{light.kind === "tv" ? <IconTv /> : <IconLed />}</IconMark>
+                <IconMark colour={TYPE_DOT_COLOR.usb}>
+                  <IconLed />
+                </IconMark>
               ),
             name: light.name,
             status: status(),
@@ -90,8 +101,9 @@ export function ViewLightCard({ light, now, level, blink, onBack, onEdit, drive 
         </p>
       )}
       <div className={parts.tail}>
-        {main && <MainButton main={main} />}
-        <MainButton main={{ label: t("roomMap:view.edit"), testId: "view-card-edit", onPress: onEdit }} />
+        {first && <MainButton main={first} />}
+        {onPlace && <MainButton main={{ label: t("roomMap:view.list.place"), testId: "view-card-place", onPress: onPlace }} />}
+        {onEdit && <MainButton main={{ label: t("roomMap:view.edit"), testId: "view-card-edit", onPress: onEdit }} />}
       </div>
     </div>
   );
