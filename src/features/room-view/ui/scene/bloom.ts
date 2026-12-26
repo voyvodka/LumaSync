@@ -26,6 +26,8 @@ import {
   type WebGLRenderer,
 } from "three";
 
+import { compileScene } from "./compile";
+
 export const BLOOM_LAYER = 1;
 /** `userData` flag: hidden from the glow pass, whose black stand-in writes depth over the bulbs. */
 export const OVERLAY = "overlay";
@@ -181,25 +183,22 @@ export function createBloom(renderer: WebGLRenderer, multisample: boolean): Bloo
     },
     async compile(scene, camera) {
       // three keys programs on the render target and the shadow switch, so a canvas compile builds
-      // none these passes draw. `compileAsync` picks them before it returns: restore before the wait.
-      const was = renderer.getRenderTarget();
-      const shadowsWere = renderer.shadowMap.enabled;
-      const pending: Promise<unknown>[] = [];
-      renderer.setRenderTarget(roomTarget);
-      try {
-        pending.push(renderer.compileAsync(scene, camera));
-        renderer.shadowMap.enabled = false;
-        darken(scene);
-        try {
-          pending.push(renderer.compileAsync(scene, camera));
-        } finally {
-          restore();
+      // none these passes draw.
+      const as = (glow: boolean) => () => {
+        const was = renderer.getRenderTarget();
+        const shadowsWere = renderer.shadowMap.enabled;
+        renderer.setRenderTarget(roomTarget);
+        if (glow) {
+          renderer.shadowMap.enabled = false;
+          darken(scene);
         }
-      } finally {
-        renderer.shadowMap.enabled = shadowsWere;
-        renderer.setRenderTarget(was);
-      }
-      await Promise.all(pending);
+        return () => {
+          restore();
+          renderer.shadowMap.enabled = shadowsWere;
+          renderer.setRenderTarget(was);
+        };
+      };
+      await Promise.all([compileScene(renderer, scene, camera, as(false)), compileScene(renderer, scene, camera, as(true))]);
     },
     setSize(width, height) {
       const ratio = renderer.getPixelRatio();

@@ -283,6 +283,82 @@ describe("buildRoomScene — structures", () => {
     disposeScene(room.scene);
   });
 
+  describe("drawn anew on its wall", () => {
+    const pane = { id: "w", kind: "window" as const, x: 2.5, y: 0, width: 1, sillMeters: 0.9, heightMeters: 0.8 };
+    const door = { id: "d", kind: "door" as const, x: 0.7, y: 0, width: 0.8, heightMeters: 1.6, hinge: "left" as const, swing: "in" as const };
+    const picture = { id: "p", kind: "picture" as const, x: 4, y: 0, width: 0.6, bottomMeters: 0.8, heightMeters: 0.4 };
+    const config = (...over: object[]): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, structures: [pane, door, picture].map((item, i) => ({ ...item, ...over[i] })) });
+    const boxOf = (room: ReturnType<typeof buildRoomScene>, id: string) => {
+      const { centre, half } = room.pickables.find((p) => p.id === id)!;
+      return { centre, half: half.map((v) => Math.round(v * 1000) / 1000) };
+    };
+    /** Every point drawn on the TV wall's face, as the room is seen. */
+    const points = (room: ReturnType<typeof buildRoomScene>) => {
+      const seen = new Set<string>();
+      room.scene.updateMatrixWorld(true);
+      room.scene.traverseVisible((o) => {
+        if (!(o instanceof Mesh) || !(o.geometry as BufferGeometry).getAttribute("normal") || o.scale.y !== 1) return;
+        const at = (o.geometry as BufferGeometry).getAttribute("position");
+        for (let i = 0; i < at.count; i++) if (at.getY(i) > 0.3 && at.getZ(i) < -1.9) seen.add([at.getX(i), at.getY(i), at.getZ(i)].map((v) => v.toFixed(3)).join());
+      });
+      return seen;
+    };
+
+    it.each([
+      ["a wider window", [{ width: 1.4 }]],
+      ["a door in a wider gap", [{}, { width: 1 }]],
+      ["a picture put higher", [{}, {}, { bottomMeters: 1 }]],
+      ["all three", [{ sillMeters: 0.7 }, { heightMeters: 1.5 }, { width: 0.9 }]],
+    ])("looks as the room built with it: %s", (_, over) => {
+      const next = config(...over);
+      const room = buildRoomScene(config(), { ...OPTIONS, accents });
+      const built = buildRoomScene(next, { ...OPTIONS, accents });
+      const changed = new Set(["window-w", "door-d", "picture-p"].filter((__, i) => Object.keys(over[i] ?? {}).length > 0));
+      for (const each of [room, built]) each.cutWalls(new Vector3(0, 0, 1));
+      const drawables = meshes(room.scene).length;
+      expect(room.rehang(next, changed)).toBe(true);
+      for (const id of ["window-w", "door-d", "picture-p"]) expect(boxOf(room, id)).toEqual(boxOf(built, id));
+      expect(points(room)).toEqual(points(built));
+      // A run of steps leaves no more behind than the one.
+      const once = meshes(room.scene).length;
+      room.rehang(next, changed);
+      expect(meshes(room.scene)).toHaveLength(once);
+      expect(once).toBeGreaterThan(drawables);
+      room.rehang(config(), changed);
+      const first = buildRoomScene(config(), { ...OPTIONS, accents });
+      first.cutWalls(new Vector3(0, 0, 1));
+      expect(points(room)).toEqual(points(first));
+      for (const each of [room, built, first]) disposeScene(each.scene);
+    });
+
+    it("raises the walls with a window that goes over their top, and stays away with a wall cut down", () => {
+      const room = buildRoomScene(config(), { ...OPTIONS, accents });
+      const low = room.standing;
+      const from = { origin: { x: 0, y: 1.2, z: 1 }, direction: { x: 0, y: 0, z: -1 } };
+      expect(room.rehang(config({ heightMeters: 1.2 }), new Set(["window-w"]))).toBe(true);
+      expect(room.standing).toBeGreaterThan(low);
+      expect(pickObject(from, room.pickables)).toBe("window-w");
+      room.cutWalls(new Vector3(0, 0, -1));
+      expect(pickObject(from, room.pickables)).toBeNull();
+      const cut = points(room);
+      room.rehang(config({ heightMeters: 1 }), new Set(["window-w"]));
+      expect(points(room)).toEqual(cut);
+      expect(pickObject(from, room.pickables)).toBeNull();
+      room.cutWalls(new Vector3(0, 0, 1));
+      expect(pickObject(from, room.pickables)).toBe("window-w");
+      disposeScene(room.scene);
+    });
+
+    it("leaves one that goes to another wall, or is too small to draw, to a build", () => {
+      const room = buildRoomScene(config(), { ...OPTIONS, accents });
+      const before = points(room);
+      expect(room.rehang(config({ x: 0, y: 2 }), new Set(["window-w"]))).toBe(false);
+      expect(room.rehang(config({ heightMeters: 0.05 }), new Set(["window-w"]))).toBe(false);
+      expect(points(room)).toEqual(before);
+      disposeScene(room.scene);
+    });
+  });
+
   it("keeps a door's gap and sill in a cut wall, and nothing there to press", () => {
     const door = { id: "d", kind: "door" as const, x: 2.5, y: 0, width: 0.9, heightMeters: 2, hinge: "left" as const, swing: "in" as const };
     const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures: [door] }, OPTIONS);

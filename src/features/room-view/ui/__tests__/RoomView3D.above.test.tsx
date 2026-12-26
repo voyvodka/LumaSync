@@ -28,7 +28,12 @@ vi.mock("three", async (importOriginal) => {
     setClearColor = vi.fn<() => void>();
     setSize = vi.fn<() => void>();
     getContext = vi.fn<() => void>();
-    compileAsync = vi.fn<() => Promise<void>>(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    /** The programs of the first room; a later one is drawn with the same and waits for none. */
+    made = false;
+    compileAsync = vi.fn<() => Promise<void>>(async () => {
+      if (!this.made) await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      this.made = true;
+    });
     constructor() {
       if (gl.renderers.length >= gl.most) throw new Error("no second context");
       gl.renderers.push(this as never);
@@ -70,6 +75,12 @@ vi.mock("../roomScene", async (importOriginal) => {
     buildRoomScene: (...args: Parameters<typeof actual.buildRoomScene>) => {
       builds.calm.push(args[1].calm);
       const built = actual.buildRoomScene(...args);
+      builds.scene = built.scene;
+      return built;
+    },
+    roomSteps: function* (...args: Parameters<typeof actual.roomSteps>) {
+      builds.calm.push(args[1].calm);
+      const built = yield* actual.roomSteps(...args);
       builds.scene = built.scene;
       return built;
     },

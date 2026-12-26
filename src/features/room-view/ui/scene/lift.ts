@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Group, type Material, Mesh, type MeshBasicMaterial, type Object3D, type Scene, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Group, type Material, Mesh, type MeshBasicMaterial, type Object3D, type Scene, type TypedArray, Vector3 } from "three";
 
 import { TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
 
@@ -32,6 +32,7 @@ export interface LiftedPiece {
   /** Scaled across and up about the height `aboutY`, then raised: a screen resized in place. `scaleZ` for one
    *  whose depth is dragged too. */
   reshape(scaleX: number, scaleY: number, aboutY: number, raise: number, scaleZ?: number): void;
+  show(shown: boolean): void;
   restore(): void;
   /** Into another scene, for a piece that outlives the room it was lifted from. */
   rehome(scene: Scene): void;
@@ -86,6 +87,17 @@ function disposeMaterials(node: Object3D) {
   }
 }
 
+/** Where a merged mesh's indices reach its vertex `at`. */
+function firstIndexAt(array: TypedArray, at: number): number {
+  let [low, high] = [0, array.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (array[middle]! < at) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 function copySpan({ mesh, start, count }: Span): BufferGeometry {
   const source = mesh.geometry;
   const copy = new BufferGeometry();
@@ -94,10 +106,10 @@ function copySpan({ mesh, start, count }: Span): BufferGeometry {
     copy.setAttribute(name, new BufferAttribute(a.array.slice(start * a.itemSize, (start + count) * a.itemSize), a.itemSize, a.normalized));
   }
   if (source.index) {
-    const index: number[] = [];
-    const end = start + count;
-    for (const i of source.index.array) if (i >= start && i < end) index.push(i - start);
-    copy.setIndex(index);
+    const { array } = source.index;
+    // Merged part by part, so a span's indices lie together: looked for one by one, a room's lifts took 80 ms.
+    const from = firstIndexAt(array, start);
+    copy.setIndex(new BufferAttribute(Uint32Array.from(array.subarray(from, firstIndexAt(array, start + count)), (i) => i - start), 1));
   }
   return copy;
 }
@@ -164,6 +176,9 @@ export function liftPiece(home: Scene, piece: Liftable, riders: ReadonlyMap<stri
       stretch.scale.set(scaleX, scaleY, scaleZ);
       stretch.position.y = aboutY + raise;
       inner.position.y = -aboutY;
+    },
+    show(shown) {
+      pivot.visible = shown;
     },
     rehome(next) {
       for (const { lifted } of carried) lifted.rehome(next);

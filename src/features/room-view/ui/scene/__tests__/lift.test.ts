@@ -43,6 +43,15 @@ describe("liftPiece", () => {
     expect(Array.from(position)).toEqual(Array.from(new Float32Array(24).map((_, i) => i + 1)));
   });
 
+  it("copies a span out of the middle of a mesh with its own triangles alone", () => {
+    const geometry = new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(9 * 3).fill(1), 3));
+    geometry.setIndex([0, 1, 2, 5, 4, 3, 3, 4, 5, 6, 7, 8]);
+    const scene = new Scene();
+    liftPiece(scene, { spans: [{ mesh: new Mesh(geometry, new MeshBasicMaterial()), start: 3, count: 3 }], extras: [], pivot: { x: 0, z: 0 } });
+    const copy = scene.children[0]!.children[0]!.children[0]!.children[0] as Mesh;
+    expect(Array.from(copy.geometry.index!.array)).toEqual([2, 1, 0, 0, 1, 2]);
+  });
+
   it("moves a rider by as far as the piece, without turning it", () => {
     const scene = new Scene();
     const rider: Liftable = { spans: [], extras: [new Mesh()], pivot: { x: 1, z: -2 } };

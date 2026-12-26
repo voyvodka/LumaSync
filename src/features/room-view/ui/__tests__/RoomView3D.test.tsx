@@ -50,7 +50,12 @@ vi.mock("three", async (importOriginal) => {
     setSize = vi.fn<() => void>();
     getContext = vi.fn<() => unknown>(() => gl.context);
     // Resolved by a timer, as a real compile is, so an unmount can land before it.
-    compileAsync = vi.fn<() => Promise<void>>(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    /** The programs of the first room; a later one is drawn with the same and waits for none. */
+    made = false;
+    compileAsync = vi.fn<() => Promise<void>>(async () => {
+      if (!this.made) await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      this.made = true;
+    });
     constructor() {
       if (gl.throwOnCreate) throw new Error("no WebGL context");
       gl.renderers.push(this);
@@ -86,16 +91,14 @@ const builds = vi.hoisted(() => ({
 }));
 vi.mock("../roomScene", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../roomScene")>();
-  return {
-    ...actual,
-    buildRoomScene: (...args: Parameters<typeof actual.buildRoomScene>) => {
-      builds.count++;
-      builds.last = args[0];
-      if (builds.throwNext) {
-        builds.throwNext = false;
-        throw new Error("build failed");
-      }
-      const built = actual.buildRoomScene(...args);
+  const asked = (config: unknown) => {
+    builds.count++;
+    builds.last = config;
+    if (!builds.throwNext) return;
+    builds.throwNext = false;
+    throw new Error("build failed");
+  };
+  const watched = (built: ReturnType<typeof actual.buildRoomScene>) => {
       builds.scene = built.scene;
       const setMood = built.setMood.bind(built);
       built.setMood = (...mood: Parameters<typeof built.setMood>) => {
@@ -108,6 +111,16 @@ vi.mock("../roomScene", async (importOriginal) => {
         return setLive(colours, share, gain);
       };
       return built;
+  };
+  return {
+    ...actual,
+    buildRoomScene: (...args: Parameters<typeof actual.buildRoomScene>) => {
+      asked(args[0]);
+      return watched(actual.buildRoomScene(...args));
+    },
+    roomSteps: function* (...args: Parameters<typeof actual.roomSteps>) {
+      asked(args[0]);
+      return watched(yield* actual.roomSteps(...args));
     },
   };
 });
@@ -266,6 +279,31 @@ describe("RoomView3D", () => {
     expect(renderer?.forceContextLoss).toHaveBeenCalledTimes(1);
   });
 
+  // Built in one go, a large room held the whole page: a press on another one waited for it.
+  it("builds a room in slices, and lets go of it when the page is left meanwhile", async () => {
+    const clock = performance.now.bind(performance);
+    let late = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock() + (late += 5));
+    builds.scene = null;
+    const onFail = vi.fn<(error: unknown) => void>();
+    const { unmount } = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} />);
+    expect(builds.scene).toBeNull();
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(builds.scene).toBeNull();
+    expect(gl.renderers[0]!.forceContextLoss).toHaveBeenCalledOnce();
+
+    const again = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(builds.scene).not.toBeNull();
+    expect(onFail).not.toHaveBeenCalled();
+    again.unmount();
+  });
+
   it("keeps its renderer when the room map changes", () => {
     const onFail = vi.fn<(error: unknown) => void>();
     const { rerender, unmount } = render(<RoomView3D config={DEFAULT_ROOM_MAP} label="Room" onFail={onFail} />);
@@ -317,6 +355,71 @@ describe("RoomView3D", () => {
       rerender(view(room(1.4, 2.4)));
       expect(builds.count).toBe(2);
       unmount();
+    });
+
+    // Each step built the room again: a few pictures a second, and the wall item stood still between them.
+    it("draws a window resized step by step in place, and builds the latest room once the steps rest", async () => {
+      const pane = { id: "w", kind: "window" as const, x: 0, y: 2, width: 1, sillMeters: 0.9, heightMeters: 0.8 };
+      const { rerender, unmount, view } = await open();
+      const base = room(1);
+      const at = (width: number, over: Partial<RoomMapConfig> = {}): RoomMapConfig => ({ ...base, structures: [{ ...pane, width }], ...over });
+      rerender(view(at(1)));
+      await rest();
+      builds.count = 0;
+      const scene = builds.scene!;
+      const drawn = scene.children.length;
+      for (let i = 1; i <= 8; i++) rerender(view(at(1 + i * 0.05)));
+      expect(builds.count).toBe(0);
+      expect(scene.children).toHaveLength(drawn + 1);
+      await rest();
+      expect(builds.count).toBe(1);
+      expect((builds.last as RoomMapConfig).structures).toEqual([{ ...pane, width: expect.closeTo(1.4) }]);
+      // A piece slid while one is drawn anew is no nudge of the room as it was built.
+      await rest();
+      rerender(view(at(1.5)));
+      rerender(view(at(1.5, { furniture: [{ ...sofa, x: 1.2 }] })));
+      expect(builds.count).toBe(2);
+      expect(builds.last).toMatchObject({ furniture: [{ x: 1.2 }], structures: [{ width: 1.5 }] });
+      unmount();
+    });
+
+    it("builds nothing for the same room read again, nor for a template given up before it was on show", async () => {
+      const dropRef: { current: RoomDropTarget | null } = { current: null };
+      const { rerender, unmount, view } = await open({ dropRef });
+      rerender(view({ ...(JSON.parse(JSON.stringify(room(1))) as RoomMapConfig), footprint: undefined }));
+      expect(builds.count).toBe(0);
+      const scene = builds.scene!;
+      expect(dropRef.current!.giveUp()).toBe(false);
+      const clock = performance.now.bind(performance);
+      let late = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => clock() + (late += 5));
+      rerender(view({ ...room(1), furniture: [] }, { morphKey: 1 }));
+      expect(builds.scene).toBe(scene);
+      expect(dropRef.current!.giveUp()).toBe(true);
+      rerender(view(room(1), { morphKey: 1 }));
+      await rest();
+      expect(builds.scene).toBe(scene);
+      expect(builds.count).toBe(1);
+      unmount();
+    });
+
+    it("keeps the picture as it is until the programs a changed room needs are made", async () => {
+      const rect = sized();
+      const { rerender, unmount, view } = await open();
+      const renderer = gl.renderers[0]! as (typeof gl.renderers)[number] & { made: boolean };
+      renderer.made = false;
+      renderer.render.mockClear();
+      rerender(view(room(1, 2.4)));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(40);
+      });
+      expect(renderer.render).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(40);
+      });
+      expect(renderer.render).toHaveBeenCalled();
+      unmount();
+      rect.mockRestore();
     });
 
     it("frees the room it replaced only once the new one is drawn", async () => {

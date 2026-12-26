@@ -8,6 +8,7 @@ import { doorObjectId, pictureObjectId, windowObjectId } from "@/features/room-m
 import { decorLightHeight } from "@/features/room-map/model/decorLight";
 import { coveredHalf } from "@/features/room-map/model/pieceGeometry";
 import { anchorWallItem, DOOR_CASING_M, type WallAnchor, wallFacing } from "@/features/room-map/model/roomStructures";
+import { wallItemObjectId } from "@/features/room-map/model/wallItems";
 import {
   type BeamStructure,
   type ColumnStructure,
@@ -364,8 +365,8 @@ function standingBefore(p: Placed, half: number, config: RoomMapConfig): number 
 }
 
 /** Where every structure goes, under walls `standing` high: the doors' gaps in their walls, what is
- *  drawn on the walls' faces, and the columns and beams to build. */
-export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdge[], paint: WallColor, standing: number, accents?: typeof Accents): StructurePlan {
+ *  drawn on the walls' faces, and the columns and beams to build. `only`: of what is on a wall, those alone. */
+export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdge[], paint: WallColor, standing: number, accents?: typeof Accents, only?: ReadonlySet<string>): StructurePlan {
   const structures = resolveRoomStructures(config);
   const gaps = doorGaps(config, edges);
   const wallParts = new Map<number, Part[]>();
@@ -373,7 +374,7 @@ export function planStructures(config: RoomMapConfig, edges: readonly OutlineEdg
   const hang = (edge: number, pick: Pickable, parts: Part[], shut?: () => Part[]) => hangings.set(edge, [...(hangings.get(edge) ?? []), { pick, parts, shut }]);
   const top = standing - UNDER_WALL_TOP;
   for (const s of structures) {
-    if (!isWallStructure(s)) continue;
+    if (!isWallStructure(s) || (only && (s.kind === STRUCTURE_KINDS.NICHE || !only.has(wallItemObjectId(s))))) continue;
     const p = place(s, config, edges);
     if (!p) continue;
     if (s.kind === STRUCTURE_KINDS.PICTURE) {
