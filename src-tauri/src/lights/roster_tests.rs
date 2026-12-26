@@ -218,7 +218,8 @@ fn a_thread_gets_what_the_row_says() {
             "sides": [{ "side": "left" }, { "side": "right", "turned": true }, { "side": "left" }, { "side": "up" }],
             "known": { "zones": 15, "model": "H6056", "hasState": true },
         },
-        { "id": "round", "brand": "ddp", "address": "192.168.1.61", "layout": layout, "settings": { "zones": 9 } },
+        { "id": "round", "brand": "ddp", "address": "192.168.1.61", "layout": layout },
+        { "id": "counted", "brand": "ddp", "address": "192.168.1.62", "layout": layout, "settings": { "zones": 9 } },
         { "id": "tape", "brand": "awa", "address": "COM7", "usb": { "vid": 0x303A, "pid": 0x80C2, "serial": "5A7B2210", "location": "1-4" } },
         { "id": "lamp", "brand": "govee", "address": "192.168.1.63", "sides": [{ "side": "top" }], "layout": layout, "known": { "shape": "point" } },
         { "id": "all", "brand": "govee", "address": "192.168.1.64" },
@@ -255,6 +256,9 @@ fn a_thread_gets_what_the_row_says() {
     let round = told(&rig, "round").unwrap();
     assert!(!round.on && !round.restores);
     assert!(matches!(round.area, Area::Strip(ref layout) if layout.total_leds == total));
+
+    let (counted, _) = fake.last("counted");
+    assert_eq!(counted.setup.zones, Some(9), "the user counted since");
 
     let (tape, _) = fake.last("tape");
     assert_eq!(tape.place, Place::Port("COM7".into()));

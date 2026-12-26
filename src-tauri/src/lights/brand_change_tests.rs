@@ -61,6 +61,22 @@ fn a_light_takes_what_its_brand_and_its_shape_can_have() {
                 json!({ "hardware": { "colorOrder": "grb" }, "settings": { "variant": "drgb" } }),
             )),
         ),
+        (
+            &kit,
+            json!({ "layout": layout }),
+            Ok(with(
+                &kit,
+                json!({ "layout": layout, "settings": { "zones": layout["totalLeds"] } }),
+            )),
+        ),
+        (
+            &kit,
+            json!({ "layout": layout, "settings": { "zones": 7 } }),
+            Ok(with(
+                &kit,
+                json!({ "layout": layout, "settings": { "zones": 7 } }),
+            )),
+        ),
         (&bulb, json!({ "sides": both }), Err("sides")),
         (&kit, json!({ "sides": both }), Err("sides")),
         (

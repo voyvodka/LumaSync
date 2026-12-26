@@ -140,6 +140,13 @@ fn update_brand_row(
             placed = Some(field.as_str());
         }
     }
+    // The newest count is the one that is lit, and a layout says one.
+    let laid_out = set.get("layout").and_then(|layout| layout.get("totalLeds"));
+    if let (Some(brand), Some(total)) = (brand, laid_out) {
+        if brand.asks_for("zones") {
+            settings.entry("zones").or_insert_with(|| total.clone());
+        }
+    }
     if let Some(placed) = placed {
         for other in PLACES.iter().filter(|other| **other != placed) {
             set.insert((*other).into(), Value::Null);

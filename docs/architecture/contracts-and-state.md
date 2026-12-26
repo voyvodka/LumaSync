@@ -625,7 +625,8 @@ made in between, could lose the other.
   written like those stood on the page and not in the light. A name, or a layout that is the running one,
   applies nothing.
 - *A light of another brand takes what its entry names* (`lightBrands.json`), and its place. `layout` and
-  `sides` are two ways to say where it runs: one is said, and the same write clears the other. A lamp and panels
+  `sides` are two ways to say where it runs: one is said, and the same write clears the other. A layout says how many
+  LEDs there are as well, so it is written as the count too: whichever was said last is lit. A lamp and panels
   stand at one side and have no layout; nothing stands at more sides than it has zones. `afterOff` is only taken where
   the light has something to go back to.
 - *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;

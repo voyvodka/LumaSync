@@ -110,7 +110,7 @@ struct Drive {
     key: Option<String>,
     hardware: LightHardware,
     settings: Settings,
-    /// The total of its layout.
+    /// The total of its layout, for a light whose count nobody has said.
     laid_out: Option<u16>,
 }
 
@@ -316,7 +316,7 @@ fn spec(light: &Driven<'_>, me: [u8; 16], store: &Arc<dyn SecretStore>) -> Light
             part: drive.part,
             identity: drive.part_identity.clone(),
             model: row.known.model.clone(),
-            zones: drive.laid_out.or(drive.settings.zones),
+            zones: drive.settings.zones.or(drive.laid_out),
             known_zones: row.known.zones,
             blend: drive.settings.blend,
             variant: drive.settings.drgb.then_some(Variant::Drgb),
