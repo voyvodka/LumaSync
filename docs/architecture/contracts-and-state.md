@@ -419,7 +419,9 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
   the list was read, on a thread that may wait for the disk, and once in five seconds at most. Silence takes nothing
   back, and nothing is written into a row that is another light by now. An address or a cable the light itself moved to is
   no change of its row.
-- *Where it is.* `layout` counts before `sides`, and with neither it is the whole picture. A lamp
+- *Where it is.* Its place in the open room counts first (`room-map.md`, "A light of another brand stands as a Hue lamp
+  does"), but for the strip behind the screen that has a layout or sides. Then `layout`, then `sides`, and with none of
+  them it is one colour in all its zones. The row does not say it: `inRoom` is read from the room. A lamp
   and panels do not run along an edge, so a side means the quarter of the picture there. Which of these a light is, it
   says itself, so its place can change with the first answer, and then what runs is applied again.
 - *The journal is cleaned once*, at the start, by the ids of every row, whoever drives it. **Not where the list is missing

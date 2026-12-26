@@ -87,7 +87,7 @@ export function ViewLightCard({ light, now, level, controls, controlsAreBeside, 
                 <IconMark>
                   <IconHouseLight />
                 </IconMark>
-              ) : light.kind === "hue" ? (
+              ) : light.kind !== "usb" ? (
                 <Disc ghost={light.ghost} />
               ) : (
                 <IconMark colour={TYPE_DOT_COLOR.usb}>

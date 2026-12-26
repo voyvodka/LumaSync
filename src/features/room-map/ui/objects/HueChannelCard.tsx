@@ -6,6 +6,7 @@ import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 
 import { shownAngle } from "../../model/carryLanding";
+import { brandOf } from "../../model/brandLamps";
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelDotText, hueChannelIdLabel } from "../../model/hueChannelLabel";
 import {
@@ -25,9 +26,11 @@ import { isLampApart, lampSpots } from "../../model/lampTogether";
 import { lightHeightMetres, pieceUnder, SITTING_METRES } from "../../model/lightSeat";
 import { hueChannelObjectId } from "../../model/objectId";
 import { getZoneColor } from "../../model/zoneColor";
+import { canLook } from "../../state/lampsOnScreen";
 import { useHeldEdit } from "../../state/useHeldEdit";
+import { NO_LIGHT, stripWordOf } from "../../state/useUsbStripStatus";
 import type { CardRender, Field, HeightStop } from "../dock/card";
-import { angleField, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
+import { angleField, deleteVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
 import styles from "../dock/CardParts.module.css";
 import type { CardSource } from "../dock/DockCard";
 import { IconIdentify, IconOnScreen } from "../dock/dockIcons";
@@ -45,11 +48,14 @@ const PARTLY = "partly";
 const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 
-/** A Hue light: its height and zone in the bar, and the one thing asked of it most, which one it is. */
+/** A Hue light, or a lamp of another brand, which is in no zone and can go: its height and zone in the bar, and the one
+ *  thing asked of it most, which one it is. */
 export function HueChannelCard({ channel, source, children }: { channel: HueChannelPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
   const { config, zones, areaChannels, liveChannelIds, hueBridgeStatus, lampFamilies, actions, blinkOf, onSetOnScreen } = source;
   const { channelIndex, channelId } = channel;
+  const own = brandOf(channel);
+  const now = own && (own.lightId === undefined ? NO_LIGHT : source.nowOf(own.lightId));
   const { widthMeters, depthMeters, heightMeters } = config.dimensions;
   const id = hueChannelObjectId(channelIndex);
   const locked = !!channel.locked;
@@ -126,9 +132,10 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const zone = zones[zoneIndex];
   const partly = zone !== undefined && isPartlyIn(channel, zone.id);
   const limit = range.zone && Math.abs(range.zone.scaleZ) < 1 ? range.zone : null;
-  const blink = blinkOf({ id, lightIds: bridgeChannel?.lightIds ?? [], ghost, unread });
+  const blink = blinkOf({ id, lightIds: bridgeChannel?.lightIds ?? [], ghost, unread, ...(now && { now }) });
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
-  const online = hueBridgeStatus === "connected";
+  const online = (now?.status ?? hueBridgeStatus) === "connected";
+  const word = now && stripWordOf(now);
   const band =
     at.z <= -0.34 ? t("roomMap:inspector.hueHeightFloor") : at.z >= 0.34 ? t("roomMap:inspector.hueHeightCeiling") : t("roomMap:inspector.hueHeightEye");
 
@@ -176,14 +183,16 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     id,
     mark: (
       <Disc fill="rgb(255 255 255 / 80%)" ring={zone && getZoneColor(zone, zoneIndex)} ghost={ghost}>
-        {hueChannelDotText(channelId)}
+        {!own && hueChannelDotText(channelId)}
       </Disc>
     ),
     name: source.names.lamp(channel),
     onRename: locked ? undefined : (label) => actions.onRename(id, label),
     status:
       blinkStatus(blink, t) ??
-      (ghost
+      (now
+        ? { text: word ? t(word) : "", tone: now.status === "unknown" ? undefined : now.away ? "idle" : "live" }
+        : ghost
         ? { text: t("roomMap:inspector.hueGhostShort"), warn: true, title: t("roomMap:inspector.hueChannelGhostNote") }
         : channelId == null
           ? { text: t("roomMap:inspector.hueChannelUnresolved"), warn: true }
@@ -199,8 +208,8 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
             }),
     main: lock.main ?? blinkMain(blink, t, <IconIdentify />),
     lead:
-      onSetOnScreen && channelId != null && !ghost
-        ? { key: "onScreen", word: t("hue:look.set"), label: t("hue:look.setWhere"), icon: <IconOnScreen />, disabled: !online, onPress: () => onSetOnScreen(channelId) }
+      onSetOnScreen && canLook(channel) && !ghost
+        ? { key: "onScreen", word: t("hue:look.set"), label: t("hue:look.setWhere"), icon: <IconOnScreen />, disabled: !online, onPress: () => onSetOnScreen(channel) }
         : undefined,
     stick: {
       key: "height",
@@ -222,7 +231,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
       onRelease: drag.release,
       onCancel: drag.cancel,
     },
-    quick: [
+    quick: own ? [] : [
       {
         key: "zone",
         label: t("roomMap:inspector.hueZoneLabel"),
@@ -243,22 +252,26 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
       {
         key: "model",
         label: t("roomMap:inspector.modelLabel"),
-        caption: fixture ? undefined : t("roomMap:inspector.modelAutoLabel"),
-        hint: t("roomMap:inspector.hueModelInfo"),
+        caption: fixture || own ? undefined : t("roomMap:inspector.modelAutoLabel"),
+        hint: own ? undefined : t("roomMap:inspector.hueModelInfo"),
         kind: "pick",
         span: 3,
         rank: 3,
-        value: fixture ?? AUTO,
+        value: fixture ?? (own ? drawnAs : AUTO),
         shown: t(FAMILY_KEY[drawnAs]),
         disabled: locked,
         options: [
-          {
-            value: AUTO,
-            label: bridgeFixture ? t("roomMap:inspector.modelAuto", { model: t(FAMILY_KEY[bridgeFixture]) }) : t("roomMap:inspector.hueModelAutoUnknown"),
-          },
+          ...(own
+            ? []
+            : [
+                {
+                  value: AUTO,
+                  label: bridgeFixture ? t("roomMap:inspector.modelAuto", { model: t(FAMILY_KEY[bridgeFixture]) }) : t("roomMap:inspector.hueModelAutoUnknown"),
+                },
+              ]),
           ...FIXTURE_ORDER.map((value) => ({ value, label: t(FAMILY_KEY[value]) })),
         ],
-        panel: (pick) => <LampGrid picked={fixture ?? null} said={bridgeFixture} onPick={(look) => pick(look ?? AUTO)} />,
+        panel: (pick) => <LampGrid picked={fixture ?? (own ? drawnAs : null)} said={bridgeFixture} isSaid={!own} onPick={(look) => pick(look ?? AUTO)} />,
         panelWidth: LAMP_GRID_PX,
         onChange: (next) => {
           const picked = next === AUTO ? undefined : (next as LampFamily);
@@ -301,6 +314,7 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     ],
     verbs: [
       ...(lies === null ? [] : [rotateVerb(t, actions.onRotate, locked)]),
+      ...(own ? [deleteVerb(t, () => actions.onDelete(id), locked)] : []),
     ],
     moreVerbs: [
       ...(isLampApart(lampSpots(channel, config), drawnAs)

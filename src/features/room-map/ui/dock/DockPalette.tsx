@@ -9,6 +9,7 @@ import type { NewPiece } from "../../model/furnitureKinds";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import type { PlacedMonitor, PlacedScreen } from "../../model/placeAtWall";
 import type { NewWallItem } from "../../model/wallItems";
+import type { UnplacedLight } from "../../state/useLightPlacing";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { IconTemplates } from "./dockIcons";
 import styles from "./DockPalette.module.css";
@@ -36,6 +37,8 @@ export interface DockPaletteProps {
   /** The TV card once there is a TV: it takes you to the one there is. */
   onSelectTv: Press;
   onAddStrip: Press;
+  unplaced?: readonly UnplacedLight[];
+  onAddLight?: (id: string, event: MouseEvent<HTMLButtonElement>) => void;
   onAddZone: Press;
   onAddImage?: Press;
   /** Opens the room templates, where the editor offers them. */
@@ -47,7 +50,7 @@ export interface DockPaletteProps {
   room: RoomSize;
 }
 
-export function DockPalette({ config, screen, onAddWallItem, onAddHouseLamp, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onAddImage, onTemplates, templatesOpen = false, templatesId, hue, drop, room }: DockPaletteProps) {
+export function DockPalette({ config, screen, onAddWallItem, onAddHouseLamp, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, unplaced, onAddLight, onAddZone, onAddImage, onTemplates, templatesOpen = false, templatesId, hue, drop, room }: DockPaletteProps) {
   const { t } = useTranslation();
   const addRef = useRef<HTMLButtonElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -137,6 +140,8 @@ export function DockPalette({ config, screen, onAddWallItem, onAddHouseLamp, onA
             onAddScreen={closing(onAddScreen)}
             onSelectTv={closing(onSelectTv)}
             onAddStrip={closing(onAddStrip)}
+            unplaced={unplaced}
+            onAddLight={onAddLight && closing(onAddLight)}
             onAddZone={closing(onAddZone)}
             onAddImage={
               onAddImage &&

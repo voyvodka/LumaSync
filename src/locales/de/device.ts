@@ -138,6 +138,7 @@ const device: AddedCatalogue<typeof enDevice> = {
       label: "Platz",
       none: "Eine Farbe · noch kein Platz",
       screen: "Rund um den Bildschirm",
+      room: "Im Raum",
       show: "Platz zeigen",
       see: "Im Raum zeigen",
     },

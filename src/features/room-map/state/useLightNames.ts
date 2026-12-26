@@ -2,14 +2,14 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { lightName, lightsOf } from "@/features/lights/model/lights";
-import { savedStripsOf } from "@/features/lights/model/stripRows";
+import { roomStripsOf } from "@/features/lights/model/stripRows";
 import { sameRows, useLightRows } from "@/features/lights/state/lightsStore";
 import type { LightRow } from "@/shared/contracts/lights";
 
 import { type LightNames, lightNames } from "../model/lightNames";
 
 const drawable = (rows: readonly LightRow[] | null) => {
-  const saved = new Map(savedStripsOf(rows ?? []).map(({ id, transport }) => [id, { id, transport }]));
+  const saved = new Map(roomStripsOf(rows ?? []).map(({ id, transport }) => [id, { id, transport }]));
   return lightsOf(rows ?? []).flatMap(({ id, name, kind, called, ordinal }) => {
     const strip = saved.get(id);
     return strip ? [{ ...strip, light: { name, kind, called, ordinal } }] : [];

@@ -36,7 +36,7 @@ export interface LightNow {
 
 /** What is said of one that cannot be lit; null where it can, or nothing is known yet. */
 export function awayWordOf({ status, word, away }: LightNow): TranslationKey | null {
-  if (status === "unlinked") return "roomMap:inspector.usbNoPort";
+  if (status === "unlinked") return word ?? "roomMap:inspector.usbNoPort";
   return away ? (word ?? "roomMap:inspector.usbConnectionDisconnected") : null;
 }
 
@@ -88,6 +88,9 @@ function standingOf(row: Standing | undefined, port: string | null): LightNow {
     on: lightSwitch({ tone: view.tone, on: row.on }),
   };
 }
+
+/** A lamp's place whose light was forgotten. */
+export const NO_LIGHT: LightNow = { status: "unlinked", port: null, id: null, lit: false, word: "roomMap:inspector.lampNoLight", away: true, off: false, on: null };
 
 const UNKNOWN = { id: null, lit: false, word: null, away: false, off: false, on: null };
 

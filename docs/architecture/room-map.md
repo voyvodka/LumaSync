@@ -1337,9 +1337,34 @@ seconds. The damping is raised to the time gone since the last frame (`DAMPING`)
 60 Hz keeps three's own rate. A still room draws nothing: no frame is asked for unless something moved,
 the strips' colours among it.
 
+**A light of another brand stands as a Hue lamp does.** One lamp, or panels, is a `LampStructure` among
+`structures` (`kind: "lamp"`, the light's id, `x` and `y` in plan metres, a height over the floor); a row of zones is
+a strip that names it by `lightId`. What the light says it is decides, and its brand's form while it was never open
+(`model/placeLight.ts`). It is put there from "Not in the room" in the list and from Add.
+
+- *The editor sees lamps, not structures.* `inLamps` adds each to the shown room's lights and takes it out of
+  `structures`; `withSegments` writes a change of it back into its own record (`model/brandLamps.ts`). So all that is
+  done to a Hue lamp is done to it by the same code: the card, the picture tiles, carrying, hanging, turning, a desk
+  that takes it along, the 3D room. It is in no zone of the room, is of no area, and can be taken out.
+- *A list of structures an edit writes names no lamp*, because the shown room has none there, and the lamps are put
+  back. A light missing from a list of lights is taken out.
+- *Its number is made of the record's id*, above any a bridge gives, so a pick outlives an undo.
+- *The first record that names a light is its place.* A forgotten light leaves its place, and the next of its kind that
+  is put into the room takes the one place that waits.
+- *`structures` is saved record by record*, since a look set on the screen is written there while the editor is open. An
+  entry without an id stays as it is.
+- *Rust reads the places* (`models/light_places.rs`) and samples each zone as a Hue lamp at that point: panels by their
+  cells on a face along the wall they are nearest to, a strip evenly along its run, bends and heights with it. They go
+  with the room's geometry, so a drag restarts nothing. The strip behind the screen keeps the layout it was given round
+  it. Without a place every zone has one colour. A strip put there says its height; one that says none is as high as the
+  screen where it is behind it, and at the skirting elsewhere.
+- An older build keeps the record and draws nothing for it. A call from another program sees the lamp and does not
+  move it.
+
 **The room shows the strips' own colours.** In View, while a mode runs, each strip that is linked to a
 light has the colours that light is sent, 15 times a second: its LEDs and its line, and for the strip
-behind the screen the wall and the glass. So has each Hue lamp, zone by zone ("The lamps have theirs", below). The page asks with `subscribe_room_lights` and gets raw frames
+behind the screen the wall and the glass. So has each Hue lamp, zone by zone ("The lamps have theirs", below), and each light of another brand, which the layout names among the
+strips; one drawn as a lamp has the mean of its zones. The page asks with `subscribe_room_lights` and gets raw frames
 on a channel (`src/shared/contracts/roomLights.ts`); `RoomFeed` (`commands/room_feed.rs`) sends them. How the
 worker finds the time is in [`output-timing.md`](output-timing.md), "The 3D room has a beat of its own and
 no wake".
@@ -1578,7 +1603,7 @@ written into the room before the strip was found again.
 
 ## Gotchas
 
-- **Several writers store `roomMap`, and every one of them goes through `shellStore.update`.** The editor, the USB roster (a strip on a connect), LED Setup's copy of the count and the density, and the Devices channel map all write it. The editor used to save the whole config from its reducer — loaded once, saved again on unmount, never listening — so a strip the roster added or a count LED Setup synced while it was open was taken away by its next save; only `SettingsLayout` mounting one section at a time kept that from happening. Now the editor keeps a baseline (the map as it last loaded or saved it) and writes only what changed since, through `mergeEditorSave` (`model/roomMapMerge.ts`): top-level fields by reference, and `usbStrips` and `hueChannels` record by record — keyed by `stripId` and by area plus `channelIndex`, both under the file's numbers — because the other writers write those two. What the editor added or changed wins, what it deleted goes, everything else stays as stored. A record the editor changed takes only the fields it changed, so a `portName` the roster stamped or an `ledCount` LED Setup synced on the same strip stays. The first baseline is the stored map before the legacy-background conversion, so that conversion reaches the file. Saves run one after another in one queue for the window, the first at once so the unmount flush is under way before the editor goes, and each reads the baseline when it runs rather than when it was asked for: a save queued behind one that failed then writes the whole map, where it once wrote only its own change and lost the failed one's. Two writers changing the same field of the same record is still last-writer-wins. `verify:shell-contracts` fails on a `shellStore.save` or `saveShellState` that names `roomMap` or `hueBridgeSyncedPositions`. `roomMapVersion` was retired at schema 10 — everyone bumped it, nobody read it.
+- **Several writers store `roomMap`, and every one of them goes through `shellStore.update`.** The editor, the USB roster (a strip on a connect), LED Setup's copy of the count and the density, and the Devices channel map all write it. The editor used to save the whole config from its reducer — loaded once, saved again on unmount, never listening — so a strip the roster added or a count LED Setup synced while it was open was taken away by its next save; only `SettingsLayout` mounting one section at a time kept that from happening. Now the editor keeps a baseline (the map as it last loaded or saved it) and writes only what changed since, through `mergeEditorSave` (`model/roomMapMerge.ts`): top-level fields by reference, and `usbStrips`, `hueChannels` and `structures` record by record — keyed by `stripId`, by area plus `channelIndex` and by `id`, the lights under the file's numbers — because the other writers write those. What the editor added or changed wins, what it deleted goes, everything else stays as stored. A record the editor changed takes only the fields it changed, so a `portName` the roster stamped or an `ledCount` LED Setup synced on the same strip stays. The first baseline is the stored map before the legacy-background conversion, so that conversion reaches the file. Saves run one after another in one queue for the window, the first at once so the unmount flush is under way before the editor goes, and each reads the baseline when it runs rather than when it was asked for: a save queued behind one that failed then writes the whole map, where it once wrote only its own change and lost the failed one's. Two writers changing the same field of the same record is still last-writer-wins. `verify:shell-contracts` fails on a `shellStore.save` or `saveShellState` that names `roomMap` or `hueBridgeSyncedPositions`. `roomMapVersion` was retired at schema 10 — everyone bumped it, nobody read it.
 - **The TV anchor's `x`/`y` is the footprint's top-left corner, not its centre.** The contract says
   so, the canvas draws it so, and Rust's room-aware sampler adds half the width to find the screen
   centre. The one frontend reader that took it for the centre — the since-removed "LED counts from
@@ -1599,8 +1624,8 @@ written into the room before the strip was found again.
 - **Undo never takes a Hue light away.** No edit adds or removes one, so a light the bridge named after an
   edit is carried over the undo of it (`keepNamedLights`). Without that the lights went with the undo of a
   first template, and came back only when the map was opened again.
-- **A strip's height is the 3D room's alone.** `UsbStripPlacement.mountHeightMeters` is optional and
-  drawing-only: Rust reads a strip's id and port and nothing else, so there is no mirror. Absent, a
+- **A strip's height is the 3D room's alone**, unless it is a light of another brand. `UsbStripPlacement.mountHeightMeters` is optional and
+  drawing-only: Rust reads nothing of it for a strip, so there is no mirror. Absent, a
   strip within 25 cm of a wall runs at the skirting and one further out lies flat on the floor
   (`defaultStripHeight`, `model/stripWall.ts`), which its card shows as the field's placeholder.
   `resolveStripMountHeight` takes any finite height at or above the floor with no cap — a room can be
@@ -2107,7 +2132,7 @@ written into the room before the strip was found again.
 - **The room's own build — columns, beams, windows, doors, niches, and the house's own ceiling
   lights — is `RoomMapConfig.structures`**,
   one list keyed on `kind` (`STRUCTURE_KINDS`), drawn in the room and read by
-  nothing else; Rust carries it through a Hue forget untouched (`forget.rs` pins it).
+  nothing else, but for the lamps of other brands ("A light of another brand stands as a Hue lamp does"); Rust carries it through a Hue forget untouched (`forget.rs` pins it).
   `resolveRoomStructures` reads it and never writes: an unknown kind or a malformed entry is skipped
   for drawing and stays on disk, and a room resize moves every stored entry's plan points, a
   newer build's kind included (`moveStructures`, `sizedStructures`) — so every kind keeps its points in `x`/`y` or

@@ -4,6 +4,7 @@
 import { type LampFamily, ONE_SIDED } from "@/features/room-view/model/lampFamily";
 import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, type HueZone, isSameHueChannel, type RoomCorner, type RoomDimensions, type RoomMapConfig, resolveHueLookAt } from "@/shared/contracts/roomMap";
 
+import { buildOf, shownBrandLamps, withBrandLamps } from "./brandLamps";
 import { detachHueChannel, findBoundZone, hueChannelZRange, hueToPlanMetres, isOutsideRoom, resolveHueChannelWorld, resolveHueChannelWorldZ } from "./hueChannelPosition";
 
 type Room = Pick<RoomMapConfig, "zones" | "dimensions">;
@@ -343,6 +344,21 @@ function lampOf(list: readonly HueChannelPlacement[], { zones, dimensions }: Roo
   return lamp;
 }
 
+const everyLamp = new WeakMap<readonly HueChannelPlacement[], HueChannelPlacement[]>();
+
+/** The Hue lamps, and behind them those of other brands, as the one list the room has of its lights. */
+function lightsIn(config: RoomMapConfig): HueChannelPlacement[] {
+  const hue = lampsIn(config.hueChannels, config);
+  const others = shownBrandLamps(config);
+  if (others.length === 0) return hue;
+  const kept = everyLamp.get(hue);
+  if (kept?.length === hue.length + others.length && others.every((light, i) => light === kept[hue.length + i])) return kept;
+  others.forEach((light, i) => storedAt.set(light, config.hueChannels.length + i));
+  const lights = [...hue, ...others];
+  everyLamp.set(hue, lights);
+  return lights;
+}
+
 /** One light for each lamp, where its first record stands in the list and under its first zone's number. The same list
  *  where no lamp has more than one. */
 function lampsIn(channels: HueChannelPlacement[], room: Room): HueChannelPlacement[] {
@@ -368,12 +384,14 @@ function lampsIn(channels: HueChannelPlacement[], room: Room): HueChannelPlaceme
   return list;
 }
 
-/** The room as it is shown and edited: one light for each lamp. The same room where no lamp has several zones. */
+/** The room as it is shown and edited: one light for each lamp, those of other brands among them. The same room where no
+ *  lamp has several zones and none is of another brand. */
 export function inLamps(config: RoomMapConfig): RoomMapConfig {
   const kept = shownFor.get(config);
   if (kept) return kept;
-  const hueChannels = lampsIn(config.hueChannels, config);
-  const shown = hueChannels === config.hueChannels ? config : { ...config, hueChannels };
+  const hueChannels = lightsIn(config);
+  const structures = buildOf(config.structures);
+  const shown = hueChannels === config.hueChannels && structures === config.structures ? config : { ...config, hueChannels, ...(structures && { structures }) };
   shownFor.set(config, shown);
   storedFor.set(shown, config);
   return shown;
@@ -388,10 +406,13 @@ export function shownNumber(lights: readonly HueChannelPlacement[], channelIndex
   return (of ?? { channelIndex }).channelIndex;
 }
 
-/** A change to the lamps of `config` as one to its channels. */
-export function withSegments(config: RoomMapConfig, patch: Partial<RoomMapConfig>): Partial<RoomMapConfig> {
+/** A change to the lamps of `config` as one to its channels, and to the places of other brands' lamps. */
+export function withSegments(config: RoomMapConfig, change: Partial<RoomMapConfig>): Partial<RoomMapConfig> {
   const shown = lampsIn(config.hueChannels, config);
-  if (!patch.hueChannels || shown === config.hueChannels) return patch;
+  const patch = withBrandLamps(config, change);
+  if (!patch.hueChannels) return patch;
+  if (patch !== change && patch.hueChannels.length === shown.length && patch.hueChannels.every((light, i) => light === shown[i])) return { ...patch, hueChannels: config.hueChannels };
+  if (shown === config.hueChannels) return patch;
   if (patch.hueChannels === shown) return { ...patch, hueChannels: config.hueChannels };
   const room = { zones: patch.zones ?? config.zones, dimensions: patch.dimensions ?? config.dimensions };
   const written = patch.hueChannels.flatMap((light) => {

@@ -1,4 +1,4 @@
-import type { HueChannelPlacement, RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { HueChannelPlacement, RoomMapConfig, RoomStructure, UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { lightsSetAside } from "@/shared/contracts/roomMap";
 
 import { numberedAs } from "./hueLightNumbers";
@@ -7,6 +7,8 @@ const hueChannelKey = (channel: HueChannelPlacement) =>
   `${channel.entertainmentAreaId ?? ""}:${channel.channelIndex}`;
 // A light set aside has no number of its own.
 const asideKey = (light: HueChannelPlacement) => `${light.entertainmentAreaId ?? ""}:${light.lightKey ?? `#${light.channelIndex}`}`;
+// One without an id, of a build to come or damaged, is itself.
+const structureKey = (entry: RoomStructure) => (typeof (entry as RoomStructure | null)?.id === "string" ? `#${entry.id}` : JSON.stringify(entry));
 const usbStripKey = (strip: UsbStripPlacement) => strip.stripId;
 
 /** The fields of `from` → `to` that differ, removed ones as `undefined`. */
@@ -51,8 +53,8 @@ function mergeRecords<T extends object>(
 /**
  * The room map the editor's save writes: the stored one with only what the editor changed since
  * its own last save (`base`) applied — the USB roster, LED Setup's count sync and the Devices
- * channel map write `usbStrips` and `hueChannels` too, so those two merge record by record rather
- * than as whole arrays. Fields compare by reference, which the reducer keeps for anything an edit
+ * channel map write `usbStrips` and `hueChannels` too, and a lamp set on the screen writes its look into
+ * `structures`, so those merge record by record rather than as whole arrays. Fields compare by reference, which the reducer keeps for anything an edit
  * did not touch. A read may have renumbered the lights on file since `next` was made, so both of the
  * editor's rooms are first put under the file's numbers (`numberedAs`). A field the editor removed is
  * written `undefined`, so it leaves the file. With no `base` (nothing loaded, or the last save failed)
@@ -78,6 +80,11 @@ export function mergeEditorSave(
         is.hueChannels ?? [],
         hueChannelKey,
       );
+    } else if (key === "structures" && Array.isArray(stored.structures) && Array.isArray(base.structures) && Array.isArray(next.structures)) {
+      const at = new Map(next.structures.map((entry, i) => [structureKey(entry), i]));
+      const place = (entry: RoomStructure) => at.get(structureKey(entry)) ?? at.size;
+      // In the editor's order: an undo puts one back where it stood.
+      merged.structures = mergeRecords<RoomStructure>(stored.structures, base.structures, next.structures, structureKey).sort((a, b) => place(a) - place(b));
     } else if (key === "hueLightsAside") {
       const aside = mergeRecords(lightsSetAside(stored), lightsSetAside(was), lightsSetAside(is), asideKey);
       merged.hueLightsAside = aside.length > 0 ? aside : undefined;

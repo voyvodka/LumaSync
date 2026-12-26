@@ -8,6 +8,7 @@ import type { FurnitureType, FurnitureVariant, RoomMapConfig, ScreenKind } from 
 import { decorLightNames } from "../../model/decorLight";
 import { isRaisedPiece, type NewPiece } from "../../model/furnitureKinds";
 import { furnitureName } from "../../model/furnitureName";
+import { brandOf } from "../../model/brandLamps";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../../model/hueChannelPosition";
 import type { LibraryDrop } from "../../model/libraryDrop";
 import type { LightNames } from "../../model/lightNames";
@@ -26,6 +27,7 @@ import { IconObjects, IconRoom } from "./dockIcons";
 import type { DrawerBox } from "./dockGeometry";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
+import type { UnplacedLight } from "../../state/useLightPlacing";
 import type { PaletteHueArea } from "./HueAreaNote";
 import { RailButton } from "./RailButton";
 import railStyles from "./RailButton.module.css";
@@ -62,6 +64,8 @@ export interface DockAdd {
   onAddScreen: (placed: PlacedScreen) => void;
   onSelectTv: () => void;
   onAddStrip: () => void;
+  unplaced?: readonly UnplacedLight[];
+  onAddLight?: (id: string) => void;
   onAddImage?: () => void;
   /** `keyboard`: a draw needs a pointer, so a key press places the default zone. */
   onAddZone: (keyboard: boolean) => void;
@@ -111,7 +115,7 @@ function describe(target: CardTarget, config: RoomMapConfig, names: LightNames, 
     case "usb":
       return say(t("roomMap:inspector.typeUsb"), names.strip(target.strip));
     case "hueChannel":
-      return say(t("roomMap:inspector.typeHue"), names.lamp(target.channel));
+      return say(t(brandOf(target.channel) ? "roomMap:inspector.typeLamp" : "roomMap:inspector.typeHue"), names.lamp(target.channel));
     case "image":
       return say(t("roomMap:inspector.typeImage"), target.layer.label);
     case "decor":
@@ -451,6 +455,8 @@ export function RoomDock(props: RoomDockProps) {
             onAddScreen={(placed, event) => fromDock(event, () => add.onAddScreen(placed))}
             onSelectTv={(event) => fromDock(event, add.onSelectTv)}
             onAddStrip={(event) => fromDock(event, add.onAddStrip)}
+            unplaced={add.unplaced}
+            onAddLight={add.onAddLight && ((id, event) => fromDock(event, () => add.onAddLight!(id)))}
             onAddZone={(event) => fromDock(event, () => add.onAddZone(event.detail === 0))}
             onAddImage={add.onAddImage && ((event) => fromDock(event, () => add.onAddImage?.()))}
             onTemplates={props.templates && ((event) => openTemplates(event.currentTarget))}

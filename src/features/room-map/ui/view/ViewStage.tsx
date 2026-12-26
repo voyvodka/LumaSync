@@ -1,18 +1,16 @@
 import { type KeyboardEvent, lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { stripLedCount, withStripForPort } from "@/features/device/model/usbStripRoster";
 import { lightsOf, type Light } from "@/features/lights/model/lights";
-import { savedStripsOf } from "@/features/lights/model/stripRows";
-import { lightsStore, sameRows, useLightRows } from "@/features/lights/state/lightsStore";
+import { sameRows, useLightRows } from "@/features/lights/state/lightsStore";
 import { useRunningLightingMode } from "@/features/mode/state/lightingControl";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import { hexCss } from "@/features/room-view/model/roomMood";
-import { placementStrip } from "@/features/strips/model/placementStrip";
 import type { LightRow } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 
 import { backlightOf } from "../../model/backlight";
+import { brandOf } from "../../model/brandLamps";
 import { deriveHueAreaState } from "../../model/hueAreaState";
 import { zonesOnShow } from "../../model/hueChannelScope";
 import { driveDecorWithHue } from "../../model/decorLight";
@@ -21,12 +19,14 @@ import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "../../model
 import type { RoomAwareStatus } from "../../model/roomAware";
 import { stripFaces } from "../../model/stripFaces";
 import { buildViewLights, resolveViewSelection } from "../../model/viewLights";
+import { canLook } from "../../state/lampsOnScreen";
 import { useCameraCommand } from "../../state/useCameraCommand";
 import { useHoverChip } from "../../state/useHoverChip";
 import { useHueIdentify } from "../../state/useHueIdentify";
 import type { HueLamps } from "../../state/useHueLampFamilies";
 import { useLampOnScreen } from "../../state/useLampOnScreen";
 import { useLightNames } from "../../state/useLightNames";
+import { usePlaceLight } from "../../state/useLightPlacing";
 import { useLightPick } from "../../state/useLightPick";
 import { useLiveRoom } from "../../state/useLiveRoom";
 import { useRoomMood } from "../../state/useRoomMood";
@@ -57,7 +57,6 @@ export function __closeLightList(): void {
   listWasOpen = false;
 }
 
-const isStrip = ({ kind }: Light) => kind === "usb" || kind === "wled";
 const NO_LIGHTS: readonly Light[] = [];
 const ownedLights = (rows: readonly LightRow[] | null): readonly Light[] => (rows === null ? NO_LIGHTS : lightsOf(rows));
 
@@ -129,11 +128,18 @@ export function ViewStage({
   const together = useMemo(() => (inRoom.length > 1 ? new Map(inRoom.map((id) => [id, false])) : null), [inRoom]);
   const setOnScreen = useLampOnScreen({ areaId: hueAreaId, areaChannels: hue.areaChannels, placed: doc.visibleHueChannels, families: lamps.families, names });
   const firstLamp = hue.areaChannels[0]?.channelId;
-  const onScreenOfAll = setOnScreen && firstLamp !== undefined ? onScreenPress(hueNow, t, () => setOnScreen(firstLamp)) : null;
+  const firstOther = doc.visibleHueChannels.find((lamp) => brandOf(lamp) && canLook(lamp));
+  const onScreenOfAll = !setOnScreen
+    ? null
+    : firstLamp !== undefined
+      ? onScreenPress(hueNow, t, () => setOnScreen(firstLamp))
+      : firstOther
+        ? onScreenPress(nowOf(brandOf(firstOther)!.lightId!), t, () => setOnScreen(firstOther))
+        : null;
   const controlsOf = useLightControls({ identify, blink, canIdentify: hueBridgeConfigured && hueBridgeIp !== null, setOnScreen, channels: doc.visibleHueChannels });
   // A house light is picked in the room alone: the list has what LumaSync drives.
   const house = picked.length === 0 ? (lights.find((light) => light.id === viewSelectedId) ?? null) : null;
-  const hasHue = hueBridgeConfigured || !!hueAreaId || scopedConfig.hueChannels.length > 0;
+  const hasHue = hueBridgeConfigured || !!hueAreaId || scopedConfig.hueChannels.some((light) => !brandOf(light));
 
   const focusStage = useCallback(() => rootRef.current?.focus({ preventScroll: true }), []);
 
@@ -197,18 +203,9 @@ export function ViewStage({
     hue: listed.filter(({ group }) => group === "hue").length,
     painted: painted ? listed.filter(({ paintKey }) => paintKey !== null && painted[paintKey]).length : 0,
   };
-  /** The port of a strip that has no place in the room: what a place there is known by. */
-  const port = only?.group === "apart" ? only.now.port : null;
+  const placeLight = usePlaceLight(doc);
   const place = () => {
-    const lights = lightsStore.store.get().snapshot?.lights ?? [];
-    const row = lights.find(({ id }) => id === only?.lightId);
-    if (port === null || !row) return;
-    const saved = savedStripsOf(lights);
-    const { roomMap } = withStripForPort(doc.config, port, stripLedCount(row.layout ?? undefined, row.tape ?? undefined), () => `usb-${crypto.randomUUID()}`, owned.filter(isStrip).length === 1, saved);
-    doc.apply({ usbStrips: roomMap.usbStrips });
-    const placed = roomMap.usbStrips.find((strip) => placementStrip(strip, saved)?.id === row.id);
-    if (placed) select(usbStripObjectId(placed.stripId));
-    onEdit();
+    if (placeLight(only?.lightId ?? null)) onEdit();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -308,7 +305,7 @@ export function ViewStage({
         bar={along && only ? <Suspense fallback={null}><LightBar along={along} all={paints.all} background={paints.backgroundOf(only)?.css ?? null} /></Suspense> : null}
         onBack={() => pickAll([])}
         onEdit={only?.group === "apart" ? undefined : onEdit}
-        onPlace={port === null ? undefined : place}
+        onPlace={only?.group === "apart" ? place : undefined}
         onDrive={
           house
             ? (channelIndex) => {

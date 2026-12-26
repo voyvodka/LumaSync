@@ -373,6 +373,8 @@ A hosted light is a stage of the pipeline behind the strips, with a beat of its 
 
 - **It is there from the start and costs nothing until it is open.** Its facts then place its stage and wake the
   worker, and the frame on hand is read for its stage alone. No restart when it comes, goes or is something else.
+- **It reads where the room has it** (`placed_reads`), and is placed anew as the room changes, without a restart. The
+  zones glide on from what they show.
 - **Nothing is sent to another output for it.** A light that answers and then fails comes and goes every half a
   minute; `LatestFrame::wake` ends the worker's wait without putting the strips and Hue back on their beat. Nor
   is anything held back: a step that is the light's alone does not put off their refresh at rest.

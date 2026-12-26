@@ -7,7 +7,7 @@
  * `?picture=still` in the address holds the film still, for a measurement of the room at rest.
  */
 import type { PaintLook } from "../src/shared/contracts/painting";
-import { LIGHT_BRAND, LIGHT_STATE } from "../src/shared/contracts/lights";
+import { LIGHT_BRAND, LIGHT_STATE, type LightRow } from "../src/shared/contracts/lights";
 import type { EffectId } from "../src/shared/contracts/effects";
 import { DEFAULT_EFFECT, LIGHTING_MODE_KIND } from "../src/shared/contracts/mode";
 import { LIGHT_FRAME, ROOM_LIGHTS_EVENTS, type RoomLightsChannel, type RoomLightsLayout } from "../src/shared/contracts/roomLights";
@@ -35,10 +35,12 @@ let lastSent = "";
 let isStill = new URLSearchParams(globalThis.location?.search ?? "").get("picture") === "still";
 
 const isOff = () => getWorld().lighting.mode.kind === LIGHTING_MODE_KIND.OFF;
-const lit = () => lightRows().filter((row) => row.brand !== LIGHT_BRAND.HUE && row.state === LIGHT_STATE.LIT && row.layout);
+const lit = () => lightRows().filter((row) => row.brand !== LIGHT_BRAND.HUE && row.state === LIGHT_STATE.LIT && (row.layout || row.device));
+/** One that nobody laid out has the zones it says. */
+const ledsOf = (row: LightRow) => row.layout?.totalLeds ?? row.deviceZones ?? 1;
 
 function layoutNow(): RoomLightsLayout {
-  const strips = lit().map((row) => ({ id: row.id, leds: row.layout!.totalLeds }));
+  const strips = lit().map((row) => ({ id: row.id, leds: ledsOf(row) }));
   const lamps = lampsNow().map(({ channel }) => channel);
   if (!layout || JSON.stringify([layout.strips, layout.lamps]) !== JSON.stringify([strips, lamps])) {
     revision += 1;
@@ -103,8 +105,9 @@ export function roomColours(seconds: number): { leds: Rgb[]; lamps: Rgb[] } {
   };
   return {
     leds: lit().flatMap((row) => {
-      const looks = paintedParts(painted, row.id, row.layout!.totalLeds);
-      return stripShape(row.layout!, { width: 1.6, height: 0.9 }).leds.map(({ x, y }, i, all) => {
+      const looks = paintedParts(painted, row.id, ledsOf(row));
+      if (!row.layout) return Array.from({ length: ledsOf(row) }, (_, i): Rgb => (looks[i] ? own(looks[i]!) : shown(i / ledsOf(row), (i + 0.5) / ledsOf(row), 0.5)));
+      return stripShape(row.layout, { width: 1.6, height: 0.9 }).leds.map(({ x, y }, i, all) => {
         const look = looks[i];
         return look ? own(look) : shown(i / all.length, x / 1.6 + 0.5, y / 0.9 + 0.5);
       });

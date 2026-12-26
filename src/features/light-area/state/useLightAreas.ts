@@ -19,7 +19,7 @@ export function useLightAreas(areaId: string | undefined, lights: LightAreaAsk[]
   const [areas, setAreas] = useState<LightAreas | null>(null);
 
   useEffect(() => {
-    if (!areaId || lights.length === 0) return;
+    if (areaId === undefined || lights.length === 0) return;
     let asked = 0;
     let alive = true;
     const read = () => {

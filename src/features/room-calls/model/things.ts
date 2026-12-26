@@ -1,4 +1,5 @@
 // The things of a room by the ids they are called by, which say nothing of ports, addresses or the bridge's own ids.
+import { brandOf } from "@/features/room-map/model/brandLamps";
 import { lightsOnShow } from "@/features/room-map/model/hueChannelScope";
 import { inLamps, segmentOf } from "@/features/room-map/model/hueLamps";
 import type { HueAreaRead } from "@/features/room-map/model/hueLightNumbers";
@@ -120,6 +121,8 @@ export function thingsIn(config: RoomMapConfig, facts: LightFacts): Thing[] {
     ...config.furniture.filter(readable).map((item): Thing => ({ sort: "piece", id: pieceId(item.id), item })),
     ...(config.tvAnchor ? [{ sort: "screen" as const, id: SCREEN_ID, item: config.tvAnchor }] : []),
     ...lightsOnShow(inLamps(config).hueChannels, facts.areaId, facts.bridgeConfigured).map((item): Thing => {
+      const own = brandOf(item);
+      if (own) return { sort: "lamp", id: `lamp-${shortHash(own.lightId ?? own.structureId)}`, item, fact: undefined };
       const fact = lampFactOf(item, facts);
       return { sort: "lamp", id: fact?.light ?? lampId(item), item, fact };
     }),

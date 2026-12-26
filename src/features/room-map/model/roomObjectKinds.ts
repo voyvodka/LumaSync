@@ -3,11 +3,12 @@ import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/room
 import { findHueChannel, FURNITURE_VARIANTS, replaceHueChannel, resolveFurnitureVariant, resolveRoomFootprint, resolveStripWrap, translateStrip } from "@/shared/contracts/roomMap";
 
 import { backlightOf, tvEdited } from "./backlight";
+import { brandOf } from "./brandLamps";
 import { findDecorLight, moveDecorLight, removeDecorLight, updateDecorLight } from "./decorLight";
 import { moveHueChannelToWorld, nudgeHueChannel, resolveHueChannelWorld } from "./hueChannelPosition";
 import { seatMovedLight } from "./lightSeat";
 import { findScopedHueChannel, updateScopedHueChannel } from "./hueChannelScope";
-import { lampAngle, segmentSpots, turnedLamp } from "./hueLamps";
+import { inLamps, lampAngle, segmentSpots, turnedLamp } from "./hueLamps";
 import { lightStopped, pieceStopped, pointStopped, stripStopped } from "./innerStop";
 import { shiftAllInside } from "./insideWalls";
 import { copySpot } from "./makeWay";
@@ -246,16 +247,17 @@ export const ROOM_OBJECT_KINDS = {
     },
   },
   hue: {
-    exists: (config, ref) => config.hueChannels.some((c) => c.channelIndex === ref.channelIndex),
+    // Asked of the room as it is stored, which has a lamp of another brand among its structures.
+    exists: (config, ref) => [config, inLamps(config)].some(({ hueChannels }) => hueChannels.some((c) => c.channelIndex === ref.channelIndex)),
     isLocked: (config, ref, { hueAreaId }) =>
       !!findScopedHueChannel(config.hueChannels, hueAreaId, ref.channelIndex)?.locked,
     toggleLock: (config, ref, visibleHueChannels) => {
       const target = visibleHueChannels.find((ch) => ch.channelIndex === ref.channelIndex);
       return target ? { hueChannels: replaceHueChannel(config.hueChannels, { ...target, locked: !target.locked }) } : null;
     },
-    // Channels are bridge-managed, and a light leaves its zone through its zone picker.
-    // See docs/architecture/room-map.md for the bug that removing one caused.
-    remove: null,
+    // Of a lamp of another brand alone, which `canRemove` asks. Channels are bridge-managed, and a light leaves its zone
+    // through its zone picker. See docs/architecture/room-map.md for the bug that removing one caused.
+    remove: (config, ref) => (canRemove(config, ref) ? { hueChannels: config.hueChannels.filter((light) => light.channelIndex !== ref.channelIndex) } : {}),
     duplicate: null,
     moveTo: (config, ref, x, y, { hueAreaId }) => ({
       hueChannels: updateScopedHueChannel(config.hueChannels, hueAreaId, ref.channelIndex, (ch) => {
@@ -347,6 +349,12 @@ export const ROOM_OBJECT_KINDS = {
     },
   },
 } satisfies { [K in RoomObjectKind]: RoomObjectAdapter<K> };
+
+/** Whether the user can take it out of the room: a Hue light is the bridge's. */
+export function canRemove(config: RoomMapConfig, ref: RoomObjectRef): boolean {
+  if (ref.kind !== "hue") return roomObjectAdapter(ref).remove !== null;
+  return config.hueChannels.some((light) => light.channelIndex === ref.channelIndex && brandOf(light) !== null);
+}
 
 /** The row for a parsed id. The one cast that ties `ref.kind` to its row's parameter types. */
 export function roomObjectAdapter<K extends RoomObjectKind>(ref: RoomObjectRef<K>): RoomObjectAdapter<K> {

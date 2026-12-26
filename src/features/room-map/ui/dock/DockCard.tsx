@@ -12,11 +12,13 @@ import type {
   UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 import { FURNITURE_VARIANTS, resolveFurnitureVariant } from "@/shared/contracts/roomMap";
-import type { SavedStrip } from "@/features/strips/model/placementStrip";
+import type { RoomStrip } from "@/features/lights/model/stripRows";
 
 import type { BesideDesk } from "../../model/deskEdit";
 import type { InspectorTarget } from "../../model/resolveInspectorTarget";
 import type { WallItem, WallItemPatch } from "../../model/wallItems";
+import type { LightId } from "@/shared/contracts/lights";
+import type { SetLampOnScreen } from "../../state/lampsOnScreen";
 import type { LightNames } from "../../model/lightNames";
 import type { LightNow, UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
 import { FurnitureCard } from "../objects/FurnitureCard";
@@ -117,18 +119,20 @@ export interface CardSource {
   /** The strip's port and whether it is the connected one. */
   stripStatus: (strip: UsbStripPlacement) => LightNow;
   hueBridgeStatus: UsbStripConnectionStatus;
+  /** How a light of another brand is. */
+  nowOf: (id: LightId) => LightNow;
   /** The selected strip's point picked, 0 its start: the card's height is that point's. */
   stripPoint?: number | null;
   /** The room is the flat picture, where a strip has no squares to be shaped by. */
   flat?: boolean;
   /** The saved strips: a placement draws the one on its port. */
-  savedStrips: readonly SavedStrip[];
+  savedStrips: readonly RoomStrip[];
   names: LightNames;
   /** Each Hue channel's fixture as the bridge names it. */
   lampFamilies: ReadonlyMap<number, LampFamily>;
   blinkOf: (target: BlinkTarget) => Blink;
-  /** Where a Hue light takes its colour from, set on the real screen. `null` where that is not to be had. */
-  onSetOnScreen?: ((channelId: number) => void) | null;
+  /** Where a lamp takes its colour from, set on the real screen. `null` where that is not to be had. */
+  onSetOnScreen?: SetLampOnScreen | null;
   actions: CardActions;
 }
 

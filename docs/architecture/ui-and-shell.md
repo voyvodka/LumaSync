@@ -1050,6 +1050,10 @@ the slider itself, since the main window is hidden behind the flash on a single 
 (`set_on_screen_delay`), tried live and saved as it is let go. Beside it stands how long a flash takes to the lights, what is
 set included.
 
+A lamp of another brand that has a place in the room is set the same way and stands in the same bar. It has no channel, so
+the page that opens the session gives it a number from the top (255 down) and names the light beside it (`lightId`); where it
+looks is written to its record in the room. It needs no Hue: with none lit, only a Hue lamp is refused.
+
 **One Rust session owns it** (`commands/on_screen/session.rs`, `OnScreenSession`), told on `on-screen://session` to
 its windows and to the main one (`onScreenStore.ts`). While it is open Ambilight runs on the user's settings, borrowed
 from whatever ran ([`lighting-transaction.md`](lighting-transaction.md)), so the session is over with its lights and

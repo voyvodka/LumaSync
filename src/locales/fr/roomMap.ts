@@ -83,6 +83,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     list: {
       all: "Toutes",
       strips: "Rubans",
+      others: "Autres lampes",
       unplaced: "Sans place dans la pièce",
       place: "Placer dans la pièce",
       search: "Chercher parmi {{total}} lumières",
@@ -406,6 +407,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     typeFurniture: "Meuble",
     typeUsb: "Ruban USB",
     typeHue: "Lampe Hue",
+    typeLamp: "Lampe",
     typeImage: "Image",
     typeHueZone: "Zone Hue",
     typeDecor: "Lampe ordinaire",
@@ -510,6 +512,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     usbConnectedFallback: "En ligne",
     usbConnectionDisconnected: "Hors ligne",
     usbNoPort: "Aucun port",
+    lampNoLight: "Sa lampe n’est plus là",
     usbManage: "Ouvrir dans Appareils",
     usbConnect: "Connecter dans Appareils",
     usbLeds_one: "{{count}} LED",

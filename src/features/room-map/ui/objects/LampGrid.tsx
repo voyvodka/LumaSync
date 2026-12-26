@@ -19,13 +19,13 @@ export const LAMP_GRID_PX = modelGridWidth(COLUMNS) + 8;
 
 /** The looks a lamp can have, each lit in a small picture, with a field that finds one by its name or by the lamp's model. The
  *  first goes back to what the bridge says. */
-export function LampGrid({ picked, said, onPick }: { picked: LampFamily | null; said: LampFamily | null; onPick: (look: LampFamily | null) => void }) {
+export function LampGrid({ picked, said, isSaid = true, onPick }: { picked: LampFamily | null; said: LampFamily | null; /** Something else than the user can say what it is. */ isSaid?: boolean; onPick: (look: LampFamily | null) => void }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const gridRef = useRef<HTMLDivElement | null>(null);
   const noneId = useId();
   const found = findLooks(query, FIXTURE_ORDER, (look) => t(FAMILY_KEY[look]));
-  const hasAuto = query.trim() === "";
+  const hasAuto = isSaid && query.trim() === "";
   const looks = found.map(({ look }) => look);
   const rows = [...(hasAuto ? [[AUTO]] : []), ...Array.from({ length: Math.ceil(looks.length / COLUMNS) }, (_, i) => looks.slice(i * COLUMNS, (i + 1) * COLUMNS))];
   const { tileProps } = usePaletteKeys(rows);
@@ -46,7 +46,7 @@ export function LampGrid({ picked, said, onPick }: { picked: LampFamily | null; 
           if (event.key === "ArrowDown") {
             event.preventDefault();
             gridRef.current?.querySelector<HTMLElement>('button[tabindex="0"]')?.focus();
-          } else if (event.key === "Enter" && !hasAuto && looks[0]) {
+          } else if (event.key === "Enter" && query.trim() !== "" && looks[0]) {
             // Picking hands focus to the button that opened this, which the same press would open again.
             event.preventDefault();
             onPick(looks[0]);

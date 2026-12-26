@@ -1,5 +1,5 @@
 // What a room is built with, after its width or depth was typed: each on the wall it is set in.
-import { type LightStructure, type RoomMapConfig, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
+import { type RoomMapConfig, STRUCTURE_KINDS, STRUCTURE_LAMP } from "@/shared/contracts/roomMap";
 
 import { type Body, boxAround, goingAlong, pieceAround, placeBox, pointBox, type Shift, type SizedWalls, TOUCH_M } from "./roomGroups";
 import { type Going, type Laid, laidOnWalls, onWalls, wallSpan } from "./wallRow";
@@ -47,7 +47,7 @@ export function sizedStructures(stored: unknown, room: Outline, walls: SizedWall
     if (finite(x) && finite(y)) {
       const column = was.kind === STRUCTURE_KINDS.COLUMN && finite(width) && finite(depth);
       const box = column ? boxAround({ x: x - width / 2, y: y - depth / 2, width, height: depth, rotation: finite(rotation) ? rotation : 0 }) : pointBox({ x, y });
-      const lamp = (was as Partial<LightStructure>).kind === STRUCTURE_KINDS.LIGHT ? pieceAround(bodies, { x, y }, 0) : null;
+      const lamp = was.kind === STRUCTURE_KINDS.LIGHT || was.kind === STRUCTURE_LAMP ? pieceAround(bodies, { x, y }, 0) : null;
       // Over a piece it stays over it, whatever wall is near.
       const by = lamp ? shifts.get(lamp.id)! : goingAlong(box, null, walls);
       Object.assign(next, { x: Math.min(Math.max(mm(x + by.x), 0), widthMeters), y: Math.min(Math.max(mm(y + by.y), 0), depthMeters) });

@@ -10,6 +10,7 @@ import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 
+import { brandOf } from "../model/brandLamps";
 import { everySegment } from "../model/hueLamps";
 import { hueChannelObjectId, usbStripObjectId } from "../model/objectId";
 import { unlitStrips, type UsbStripStatus } from "./useUsbStripStatus";
@@ -22,6 +23,20 @@ export interface LiveRoom {
 }
 
 const NONE: ReadonlySet<string> = new Set();
+const DARK = new Uint8Array(3);
+
+/** The one colour a lamp is drawn in, of all it shows. */
+function meanOf(colours: Uint8Array): Uint8Array {
+  const count = Math.floor(colours.length / 3);
+  if (count < 2) return colours;
+  const mean = [0, 1, 2].map((channel) => {
+    let sum = 0;
+    for (let i = channel; i < count * 3; i += 3) sum += colours[i]!;
+    return Math.round(sum / count);
+  });
+  return Uint8Array.from(mean);
+}
+
 const isAnyLit = (rows: readonly LightRow[] | null) => rows?.some(({ state }) => state === LIGHT_STATE.LIT) ?? false;
 
 /**
@@ -44,8 +59,16 @@ export function useLiveRoom(config: RoomMapConfig, stripStatus: UsbStripStatus["
     () => new Map(everySegment(config).flatMap((zone): [number, string][] => (zone.channelId == null ? [] : [[zone.channelId, hueChannelObjectId(zone.channelIndex)]]))),
     [config],
   );
+  /** The lamps of other brands, by the light each is. */
+  const others = useMemo(
+    () => new Map(config.hueChannels.flatMap((lamp): [string, LightId][] => {
+      const id = brandOf(lamp)?.lightId;
+      return id === undefined ? [] : [[hueChannelObjectId(lamp.channelIndex), id]];
+    })),
+    [config.hueChannels],
+  );
   const runs = running !== null && running.kind !== LIGHTING_MODE_KIND.OFF;
-  const { driven, listen } = useRoomLights(runs && presence === "visible" && lights.size + zones.size > 0 && !prefersReducedMotion());
+  const { driven, listen } = useRoomLights(runs && presence === "visible" && lights.size + zones.size + others.size > 0 && !prefersReducedMotion());
 
   // The run's own word where the room asks for its colours, and else how the lights are. The list and the mode
   // come one after the other: a list with nothing lit says nothing of a mode that runs.
@@ -81,10 +104,12 @@ export function useLiveRoom(config: RoomMapConfig, stripStatus: UsbStripStatus["
               const objectId = zones.get(channel);
               return objectId === undefined ? [] : [[objectId, own] as const];
             }),
+            // One the run leaves out is dark, or it would glow as the rest do.
+            ...[...others].map(([objectId, id]) => [objectId, meanOf(colours.strips.get(id) ?? DARK)] as const),
           ])),
         ),
     }),
-    [listen, lights, zones],
+    [listen, lights, zones, others],
   );
   return { live, unlit };
 }

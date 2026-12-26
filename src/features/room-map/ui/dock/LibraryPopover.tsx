@@ -20,9 +20,11 @@ import { screenKindName } from "../../model/screenName";
 import { type NewWallItem, WALL_ITEM_LABEL, type WallItem } from "../../model/wallItems";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { useCardDrag } from "../../state/useCardDrag";
+import type { UnplacedLight } from "../../state/useLightPlacing";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { DecorGlyph } from "../objects/DecorGlyph";
 import { FurnitureGlyph } from "../objects/FurnitureGlyph";
+import { LampGlyph } from "../objects/LampGlyph";
 import { PictureGlyph } from "../objects/PictureGlyph";
 import { DoorGlyph, WindowGlyph } from "../objects/WallGlyphs";
 import { ScreenGlyph } from "../objects/ScreenGlyph";
@@ -60,6 +62,9 @@ export interface LibraryPopoverProps {
   onAddScreen: (placed: PlacedScreen, event: MouseEvent<HTMLButtonElement>) => void;
   onSelectTv: Press;
   onAddStrip: Press;
+  /** The user's lights that are nowhere in the room yet. */
+  unplaced?: readonly UnplacedLight[];
+  onAddLight?: (id: string, event: MouseEvent<HTMLButtonElement>) => void;
   onAddZone: Press;
   /** A picture of the floor plan to lay under the room; absent where nothing would show it. */
   onAddImage?: Press;
@@ -80,7 +85,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddHouseLamp, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onAddImage, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddHouseLamp, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, unplaced = [], onAddLight, onAddZone, onAddImage, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -195,6 +200,9 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
             : []),
         ]
       : [
+          ...(onAddLight
+            ? unplaced.map(({ id: light, name, look }) => ({ id: `light-${light}`, name, label: t("roomMap:palette.add", { name }), glyph: <LampGlyph look={look} />, onClick: (event: MouseEvent<HTMLButtonElement>) => onAddLight(light, event) }))
+            : []),
           {
             id: "strip",
             name: t("roomMap:palette.strip"),

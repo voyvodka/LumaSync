@@ -134,7 +134,7 @@ export function leadsOn(light: Pick<Standing, "brand" | "reason"> & LightView): 
 
 /** A light of another brand that nobody has given a place: it takes one colour until the room has it. */
 export function needsPlace({ device, layout }: Pick<Standing, "device" | "layout">): boolean {
-  return device != null && layout == null && (device.sides?.length ?? 0) === 0;
+  return device != null && !device.inRoom && layout == null && (device.sides?.length ?? 0) === 0;
 }
 
 const STRIP_BRANDS: readonly (LightBrand | null)[] = [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT, LIGHT_BRAND.WLED];

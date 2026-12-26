@@ -137,6 +137,7 @@ const device: Catalogue<typeof enDevice> = {
       label: "Yeri",
       none: "Tek renk · yeri yok",
       screen: "Ekranın çevresinde",
+      room: "Odada",
       show: "Yerini göster",
       see: "Odada göster",
     },

@@ -89,7 +89,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   // One that is off is not asked to connect: its page has its switch.
   const manage = actions.onManageUsb && { label: online || off ? t("roomMap:inspector.usbManage") : t("roomMap:inspector.usbConnect"), onPress: actions.onManageUsb };
   const { onOpenLedSetup } = actions;
-  const openSetup = saved && onOpenLedSetup && (() => onOpenLedSetup(saved.id));
+  const openSetup = saved && !saved.isBrand && onOpenLedSetup && (() => onOpenLedSetup(saved.id));
   const setup = backlight && openSetup ? { label: t("roomMap:inspector.usbLedSetup"), accent: !shape, onPress: openSetup } : undefined;
   const raised = resolveStripRises(strip) !== null;
   const point = stripPoint === null ? undefined : stripPath(strip)[stripPoint];

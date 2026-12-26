@@ -6,6 +6,7 @@ import type { Aimed } from "@/features/room-view/ui/aboveView";
 import { type RoomCorner, type RoomMapConfig, STRUCTURE_KINDS } from "@/shared/contracts/roomMap";
 
 import { backlightOf } from "./backlight";
+import { brandOf } from "./brandLamps";
 import { listDecorLights } from "./decorLight";
 import { hueChannelDotText } from "./hueChannelLabel";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
@@ -126,7 +127,7 @@ export function aboveMarks(
         const at = hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters);
         const spots = segmentSpots(channel, config);
         const id = hueChannelObjectId(channel.channelIndex);
-        return { id, ...at, number: hueChannelDotText(channel.channelId), overhead: overhead.has(channel.channelIndex), zoneIds: cubesOf(channel), ...(runOf(spots) && { run: spots }) };
+        return { id, ...at, number: brandOf(channel) ? null : hueChannelDotText(channel.channelId), overhead: overhead.has(channel.channelIndex), zoneIds: cubesOf(channel), ...(runOf(spots) && { run: spots }) };
       }),
       ...listDecorLights(config).map((light): LightMark => ({ id: decorLightObjectId(light.id), x: light.x, y: light.y, number: null, overhead: true, zoneIds: [] })),
     ],
