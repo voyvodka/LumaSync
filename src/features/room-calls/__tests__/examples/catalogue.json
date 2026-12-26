@@ -90,7 +90,9 @@
        "shapes": ["straight", "curved", "cornerLeft", "cornerRight"],
        "legs": ["frame", "wood", "lift", "drawers", "wall"],
        "legs_colours": ["white", "black"],
-       "shapes_least": {"straight": [0.1, 0.1], "curved": [0.9, 0.55], "cornerLeft": [1.2, 1], "cornerRight": [1.2, 1]}
+       "legs_heights": {"lift": [0.6, 1.3]},
+       "shapes_least": {"straight": [0.1, 0.1], "curved": [0.9, 0.55], "cornerLeft": [1.2, 1], "cornerRight": [1.2, 1]},
+       "shapes_usual": {"straight": [1.4, 0.7], "curved": [1.4, 0.7], "cornerLeft": [1.6, 1.4], "cornerRight": [1.6, 1.4]}
       },
       {
        "kind": "dining_table",

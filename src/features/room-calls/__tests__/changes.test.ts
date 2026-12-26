@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { initI18n } from "@/features/i18n/i18n";
 import { put } from "@/test/storedFile";
 
+import { catalogue } from "../model/catalogue";
 import { lampId } from "../model/things";
 import type { CalledRoom, Refusal } from "../model/wire";
 import { change, okOf, readRoom } from "./asking";
@@ -164,6 +165,19 @@ describe("the table of changes", () => {
     expect(await change(roomId, changes)).toEqual({ no });
     expect(await readRoom(roomId)).toEqual(before);
   });
+});
+
+it("a desk is as large and as high as the catalogue says of its shape and its legs", async () => {
+  const desk = catalogue().kinds.find(({ kind }) => kind === "desk")!;
+  const put = (more: object) => change(LIVING, [{ do: "clear" }, { do: "put", kind: "desk", at: [2.3, 2.4], ...more }], { trial: true });
+  for (const shape of desk.shapes!) {
+    const { room, made } = okOf(await put({ shape }));
+    expect(room.pieces.find(({ id }) => id === made[0])?.size.slice(0, 2)).toEqual(desk.shapes_usual![shape]);
+  }
+  const [low, high] = desk.legs_heights!.lift!;
+  for (const height of [low, high]) expect(okOf(await put({ legs: "lift", size: [1.4, 0.7, height] })).room.pieces[1]?.size[2]).toBe(height);
+  expect((await put({ legs: "lift", size: [1.4, 0.7, low - 0.05] })).no?.code).toBe("does_not_fit");
+  expect((await put({ legs: "lift", size: [1.4, 0.7, high + 0.05] })).no).toMatchObject({ code: "does_not_fit", most: high });
 });
 
 describe("a room of another size", () => {

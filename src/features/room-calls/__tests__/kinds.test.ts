@@ -72,6 +72,11 @@ describe("the limits a caller is told", () => {
     expect(all.kinds.filter(({ shapes_least }) => shapes_least)).toHaveLength(1);
   });
 
+  it("give each shape the size a new one comes in, and the heights of legs that lift", () => {
+    expect(size("desk")).toMatchObject({ shapes_usual: { straight: [1.4, 0.7], curved: [1.4, 0.7], cornerLeft: [1.6, 1.4], cornerRight: [1.6, 1.4] }, legs_heights: { lift: [0.6, 1.3] } });
+    expect(all.kinds.filter(({ shapes_usual, legs_heights }) => shapes_usual || legs_heights)).toHaveLength(1);
+  });
+
   it("have every opening, its usual size between the least and the most", () => {
     expect(Object.keys(all.opening_sizes).sort()).toEqual([...all.openings].sort());
     for (const { usual, least, most } of Object.values(all.opening_sizes)) usual.forEach((side, i) => expect(side >= least[i]! && side <= most[i]!).toBe(true));
