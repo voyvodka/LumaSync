@@ -59,14 +59,18 @@ export function BrandLightPage({ isActive, light, name, adding, onSwitch, onShow
   const headingId = useId();
   const [aside, setAside] = useState<Aside>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  // The button that was pressed went with what the page showed before, and focus with it.
+  const seenAside = useRef(aside);
   useEffect(() => {
-    if (aside !== null) headingRef.current?.focus();
+    if (seenAside.current === aside) return;
+    seenAside.current = aside;
+    headingRef.current?.focus();
   }, [aside]);
   const back = () => setAside(null);
 
   // It let us in: the row says so before the page does.
-  const isLocked = light.reason === LIGHT_REASON.ALLOW_LOCAL_CONTROL;
-  if (aside === "permit" && !isLocked) setAside(null);
+  const isAskedAgain = light.state === LIGHT_STATE.OPENING;
+  if (aside === "permit" && !isAskedAgain && light.reason !== LIGHT_REASON.ALLOW_LOCAL_CONTROL) setAside(null);
 
   if (aside !== null) {
     return (
@@ -80,7 +84,7 @@ export function BrandLightPage({ isActive, light, name, adding, onSwitch, onShow
         {/* Waited for only while it is looked at. */}
         {aside === "pair" && isActive ? <PairLight of={{ id: light.id }} onPaired={back} /> : null}
         {aside === "permit" ? (
-          <PermitLight wish={permitWishOf(light.brand)} isBusy={light.state === LIGHT_STATE.OPENING} onTry={() => void retry(light.id)} />
+          <PermitLight wish={permitWishOf(light.brand)} isBusy={isAskedAgain} onTry={() => void retry(light.id)} />
         ) : null}
         {aside === "report" ? <ReportLight light={light.id} brand={infoOf(light.brand).label} /> : null}
       </section>
@@ -88,7 +92,7 @@ export function BrandLightPage({ isActive, light, name, adding, onSwitch, onShow
   }
   return (
     <section className={pageStyles.page} hidden={!isActive} aria-labelledby={headingId} data-testid="brand-light-page">
-      <StripName stripId={light.id} name={name} renamed={light.name !== null} headingId={headingId} />
+      <StripName stripId={light.id} name={name} renamed={light.name !== null} headingId={headingId} headingRef={headingRef} />
       <div className={pageStyles.rows}>
         <DeviceRow light={light} name={name} onSwitch={onSwitch} onAside={setAside} onChangeDevice={onChangeDevice} />
         <PlaceRow light={light} onShow={onShowPlace} />

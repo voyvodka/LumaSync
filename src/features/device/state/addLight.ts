@@ -183,7 +183,8 @@ export function addAt(address: string, light: LightId | null, { brand, settings,
       return { kind: "opened", id: own };
     }
     if (found !== undefined && asksFirst(found)) return { kind: "asked" };
-    if (found?.needs) return { kind: "needs", what: found.needs, foundId };
+    // A light that is given another device has its count.
+    if (found?.needs && (light === null || found.needs !== "zones")) return { kind: "needs", what: found.needs, foundId };
     if (light !== null) return moveOnto(light, foundId);
     return found?.maybeLightId != null ? { kind: "asked" } : addFound(foundId);
   });

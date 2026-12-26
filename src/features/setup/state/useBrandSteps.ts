@@ -2,9 +2,9 @@ import { useTranslation } from "react-i18next";
 
 import type { AddNeed, AddOutcome } from "@/features/device/state/addLight";
 import type { LightAdding } from "@/features/device/state/useLightAdding";
-import { takeBackLight } from "@/features/lights/state/lightCommands";
+import { changeLight, takeBackLight } from "@/features/lights/state/lightCommands";
 import { lightsStore } from "@/features/lights/state/lightsStore";
-import { LIGHT_BRAND, type FoundLight, type LightBrand, type LightId, type LightSettings } from "@/shared/contracts/lights";
+import { LIGHT_BRAND, UPDATE_LIGHT_STATUS, type FoundLight, type LightBrand, type LightId, type LightSettings } from "@/shared/contracts/lights";
 
 import { LIST, NOBODY, NOTHING_TYPED, type DetailsStep, type Said, type SeenStep, type Step, type TypedLight } from "../model/addStep";
 import { isTyped, type BrandTile } from "../model/brandCatalogue";
@@ -16,6 +16,15 @@ const OWN_CABLE: readonly LightBrand[] = [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADAL
 export interface ChosenPart {
   foundId: string;
   settings?: LightSettings;
+}
+
+async function saveSettings(id: LightId, settings: LightSettings): Promise<boolean> {
+  try {
+    return (await changeLight(id, { settings })) === UPDATE_LIGHT_STATUS.UPDATED;
+  } catch (error) {
+    console.error("[LumaSync] saving what was said of the light failed:", error);
+    return false;
+  }
 }
 
 interface BrandStepsInput {
@@ -37,7 +46,10 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges,
   /** The step for what a light needs first. */
   const askFor = (what: AddNeed, foundId: string, said?: Said) => {
     const device = lightsStore.store.get().snapshot?.found.find((each) => each.foundId === foundId);
-    if (device === undefined) return;
+    if (device === undefined) {
+      setStep(LIST);
+      return;
+    }
     const brand = said?.brand ?? device.brands[0]!;
     const name = rowName({ kind: "light", key: foundId, found: device }, t);
     if (what === "pairing") setStep({ at: "pair", foundId, name, said });
@@ -47,7 +59,7 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges,
   };
 
   /** Where an add leads, beside the page that `adding` opens by itself. */
-  const follow = (outcome: AddOutcome | null, said?: Said, typed: TypedLight | null = null) => {
+  const follow = (outcome: AddOutcome | null, said?: Said, from: DetailsStep | null = null) => {
     if (outcome === null || outcome.kind === "problem") return;
     if (outcome.kind === "needs") {
       askFor(outcome.what, outcome.foundId, said);
@@ -64,7 +76,7 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges,
       return;
     }
     const brand = lightsStore.store.get().snapshot?.lights.find(({ id }) => id === outcome.id)?.brand;
-    if (brand) setStep({ at: "seen", id: outcome.id, brand, typed });
+    if (brand) setStep({ at: "seen", id: outcome.id, brand, from });
   };
 
   const lightIt = async (foundId: string, said?: Said): Promise<AddOutcome | null> => {
@@ -79,6 +91,8 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges,
   /** What the user said of a light that cannot. Comes back with a line when it led nowhere. */
   const askDetails = async (details: DetailsStep, typed: TypedLight, settings: LightSettings): Promise<string | null> => {
     const said = { brand: details.brand, settings };
+    // Rust takes a replaced light's count from its row, and asks only where that has none.
+    if (details.foundId !== null && into !== undefined && !(await saveSettings(into, settings))) return t("device:light.notSaved");
     const working =
       details.foundId === null
         ? adding.addAt(typed.address, into ?? null, { ...said, asksFirst })
@@ -90,20 +104,23 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges,
       const { message, code } = outcome.problem;
       return t(NOBODY.includes(code) ? "setup:address.nobody" : message);
     }
-    follow(outcome, said, details.foundId === null ? typed : null);
+    follow(outcome, said, { ...details, typed });
     return null;
   };
 
-  /** A light nobody saw is no light: it leaves the list, and what was said of it is asked again. */
-  const answerSeen = async ({ id, brand, typed }: SeenStep, isLit: boolean, there: readonly string[]) => {
+  /** A light nobody saw is no light: it leaves the list, and what was said of it is asked again. Comes back with a line
+   *  when it is still there. */
+  const answerSeen = async ({ id, brand, from }: SeenStep, isLit: boolean, there: readonly string[]): Promise<string | null> => {
     if (isLit) {
       onLit(id);
       setStep(LIST);
       adding.done(id);
-      return;
+      return null;
     }
-    setStep(typed === null ? { at: "brand", tile: brand, since: there } : { at: "details", brand, foundId: null, lacks: null, typed, isDark: true });
-    await takeBackLight(id);
+    // The first start's page goes as soon as no step holds it and there is a light: this one has to be gone by then.
+    if (!(await takeBackLight(id))) return t("device:strip.forgetLightFailed");
+    setStep(from === null ? { at: "brand", tile: brand, since: there } : { ...from, isDark: true });
+    return null;
   };
 
   /** A brand whose light is not in the list. `there`: what is, by now. */
@@ -115,7 +132,8 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges,
 
   /** The brand of a device that several share. */
   const pickFor = (foundId: string, tile: BrandTile) => {
-    if (tile !== "usb") void lightIt(foundId, { brand: tile });
+    // Why it failed stands on its row.
+    if (tile !== "usb") void lightIt(foundId, { brand: tile }).then((outcome) => outcome?.kind === "problem" && setStep(LIST));
   };
 
   /** All that were chosen of one device, one after another. What fails stays on the page, with why. */

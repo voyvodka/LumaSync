@@ -43,9 +43,14 @@ export async function forgetOneLight(id: LightId, name: string): Promise<ForgetL
   return code;
 }
 
-/** Out of the list again, a light that was added a moment ago and that nobody saw. There is nothing to say of it. */
-export async function takeBackLight(id: LightId): Promise<void> {
-  await answered(forgetLight(id)).catch((error: unknown) => console.error("[LumaSync] taking the light back failed:", error));
+/** Out of the list again, a light that was added a moment ago and that nobody saw. False where it is still there. */
+export async function takeBackLight(id: LightId): Promise<boolean> {
+  try {
+    return (await answered(forgetLight(id))) !== FORGET_LIGHT_STATUS.NOT_SAVED;
+  } catch (error) {
+    console.error("[LumaSync] taking the light back failed:", error);
+    return false;
+  }
 }
 
 /** The whole answer of a command that says more than a code; its list is taken like any other. */

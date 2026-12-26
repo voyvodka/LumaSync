@@ -733,7 +733,11 @@ setup, turn on), with one page for strips and another for the bridge; the first 
   it does not. A brand that is picked says what it wants, and the search goes on: a light of it that comes while the page
   looks on is lit without a press, after 1.5 s in which no second one came. One that was there already waits for a press.
 - *A light that can never say that it is lit* (`confirmed: false`) blinks, and the user is asked once whether it lit up.
-  "No" takes it out of the list and brings back what was typed.
+  "No" takes it out of the list and brings back what was typed, its count alone where the light was found. The first
+  start's page goes as soon as there is a light and no step holds it, so the light is out before the step changes.
+- *A light that is given another device is not asked for its count*: `replace_light` takes that from the light's row, and
+  the light's page has it to change. Only brands that could take its place are offered.
+- *What comes by itself is lit only while its page is looked at*, and a button is waited for only there too.
 - *A device with several lights asks once which of them* (`LightParts`): all are meant, one press lights them one after
   another, and what did not open stays there with why. Two of one name are numbered, since a light can only blink once it
   is in the list.
