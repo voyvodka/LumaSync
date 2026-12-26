@@ -367,7 +367,10 @@ impl Alone {
             &spec.setup,
             &self.slot,
         )?;
-        self.spec.setup.usb = way.plug().map(|(_, plug)| plug.device());
+        if let Some((place, plug)) = way.plug() {
+            self.spec.setup.usb = Some(plug.device());
+            self.spec.setup.system_lights_it = self.ways.system_lights(&place);
+        }
         let settles = way.settles();
         if !settles.is_zero() {
             self.asks(card, &mut *way, |link| link.pause(settles))?;

@@ -111,6 +111,8 @@ pub struct Life {
     /// opened again and again.
     keep_open: bool,
     want: Want,
+    /// `want` was said since this life began. Before that it is how an earlier one meant to end.
+    is_told: bool,
     phase: Phase,
     linked: bool,
     rung: usize,
@@ -133,6 +135,7 @@ impl Life {
             cable,
             keep_open,
             want: Want::Left(End::PutBack),
+            is_told: false,
             phase: Phase::Shut {
                 again: Duration::ZERO,
             },
@@ -170,7 +173,15 @@ impl Life {
 
     /// `pressed`: the user chose it. That tries at once and takes a light back; nothing else does.
     pub fn wants(&mut self, want: Want, pressed: bool, now: Duration) {
-        if want == Want::Paused && self.want != Want::Lit {
+        let is_first = !std::mem::replace(&mut self.is_told, true);
+        // An Off that was never heard. The first word is only that nobody wants the light lit.
+        if is_first && self.owed && self.ends_dark() && want != Want::Lit {
+            return;
+        }
+        // A light that is on its way back or off stays so. One that has a new life while the screen is locked
+        // is told so first of all.
+        let can_pause = self.want == Want::Lit || (is_first && self.owed);
+        if want == Want::Paused && !can_pause {
             return;
         }
         let was = std::mem::replace(&mut self.want, want);
@@ -435,6 +446,11 @@ impl Life {
     /// It is dark for a pause. Saved beside what was saved of it, for [`Life::darkened`].
     pub fn is_darkened(&self) -> bool {
         self.darkened
+    }
+
+    /// The last word is Off, for an app that ends before the light has heard it: [`Life::owing`].
+    pub fn ends_dark(&self) -> bool {
+        self.want == Want::Left(End::Dark)
     }
 
     fn settled(&mut self) {

@@ -54,6 +54,8 @@ pub(super) struct PreviewRuntime {
     /// The running worker measures for the latency scene, so a switch to or
     /// from it rebuilds the worker rather than retuning it.
     pub(super) latency_worker: bool,
+    /// The lights the newest test names, where it names any. Read only while one runs.
+    pub(super) test_lights: Option<Vec<String>>,
 }
 
 impl PreviewRuntime {
