@@ -269,17 +269,19 @@ impl Search {
         });
         let others = self.of_others().map(|(found_id, found, seen)| {
             let on_the_network = found.address.filter(|_| !found.brand.is_hid());
+            let is_the_only_one = self.parts.contains_key(&found_id);
             let name = match found.part {
-                Some(Part { ref name, .. }) => name.clone(),
-                None => found.met.name,
+                Some(Part { ref name, .. }) if !is_the_only_one => name.clone(),
+                _ => found.met.name,
             };
+            let part = found.part.filter(|_| !is_the_only_one);
             FoundLight {
                 found_id,
                 brands: vec![found.brand],
                 device_name: name,
                 model: found.met.model,
                 address: on_the_network.unwrap_or_default(),
-                part: found.part.map(|part| part.part),
+                part: part.map(|part| part.part),
                 device_zones: found.said.zones.map(u32::from),
                 light_id: light_on(&seen),
                 maybe_light_id: None,
@@ -349,7 +351,12 @@ impl Search {
                 let (mut found, mut seen) = (found.clone(), seen.clone());
                 found.part = Some(part.clone());
                 seen.part = Some(part.clone());
-                (format!("{id}#{}", part.part), found, seen)
+                // The only one is the device itself.
+                let id = match parts.len() {
+                    1 => id.clone(),
+                    _ => format!("{id}#{}", part.part),
+                };
+                (id, found, seen)
             });
             each.collect()
         })
@@ -826,7 +833,7 @@ fn joins<R: Runtime, T>(app: &AppHandle<R>, join: impl FnOnce(&mut Search) -> T)
     joined
 }
 
-/// `found_id` has these lights, which take its place in what was found. False where it has gone.
+/// `found_id` has these lights, and several take its place in what was found. False where it has gone.
 pub(super) fn has_parts<R: Runtime>(app: &AppHandle<R>, found_id: &str, parts: Vec<Part>) -> bool {
     joins(app, |search| {
         let is_there = search.of_others().any(|(id, ..)| id == found_id);

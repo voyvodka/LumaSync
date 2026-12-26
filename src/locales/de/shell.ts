@@ -115,6 +115,7 @@ const shell: AddedCatalogue<typeof enShell> = {
         oneWled: "{{name}} ist ausgeschaltet – vorerst läuft nur ein WLED-Gerät",
       },
       switchNotSaved: "Nicht gespeichert – nichts wurde geändert",
+      lightPuttingBack: "Das Licht wurde entfernt – es kehrt noch in seinen alten Zustand zurück",
       usbUnsupportedFallback: "Der USB-Streifen ließ sich nicht öffnen – nur Hue läuft",
       usbUnsupportedNoFallback: "Der USB-Streifen ließ sich nicht öffnen, und kein anderes Licht ist eingerichtet",
       hueColorNoLights: "Hue-Farbe nicht angewendet – im Entertainment-Bereich gibt es keine geeigneten Lampen",

@@ -138,6 +138,8 @@ pub struct LightsState {
     pub(super) sockets: Sockets,
     /// One for good: whoever lists HID devices has a thread that can hang.
     pub(super) finder: OnceLock<Finder>,
+    /// Held while a found device is asked how it is and saved.
+    pub(super) adding: tokio::sync::Mutex<()>,
     /// Held from a count to its publish, so an older one is never published last.
     counting: Mutex<()>,
 }

@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::brand_rows::{self, of_plug, Known, Seen};
 use super::commands::off_the_workers;
 use super::host::{LightSpec, Plug};
-use super::list::{snapshot, strips_now};
+use super::list::{snapshot, strips_now, LightsState};
 use super::roster::{Roster, Threads};
 use super::saved::{self, Device, Saved, MOST_LIGHTS};
 use super::search::{self, ask_device, Asked, Candidate, Found};
@@ -649,7 +649,7 @@ async fn asks<R: Runtime, T: Send + 'static>(
 ) -> Outcome<T> {
     let (app, row) = (app.clone(), row.clone());
     let asked = tauri::async_runtime::spawn_blocking(move || match app.try_state::<Roster>() {
-        Some(roster) => roster.asks(&row, ask),
+        Some(roster) => roster.asks(&app, &row, ask),
         None => Err(Trouble::Unsupported),
     });
     asked.await.unwrap_or_else(|error| {
@@ -658,9 +658,40 @@ async fn asks<R: Runtime, T: Send + 'static>(
     })
 }
 
-/// One of the brands that have a thread of their own. Its row is written with what it said, and the write starts
-/// its thread.
+/// What is saved now has this light already, or has no room for it.
+fn is_no_place<R: Runtime>(app: &AppHandle<R>, seen: &Seen) -> Option<Add> {
+    let (saved, local) = strips_now(app);
+    let holder = saved.light_on(seen, &local, &search::offers(app));
+    let is_one = holder.map(Add::AlreadyAdded);
+    is_one.or_else(|| is_full(&saved).then_some(Add::LimitReached))
+}
+
+/// One of the brands that have a thread of their own. One at a time: a second look at a kit would find its port
+/// taken by the first.
 async fn add_of_a_brand<R: Runtime>(
+    app: &AppHandle<R>,
+    found_id: &str,
+    found: Found,
+    seen: Seen,
+    settings: LightSettings,
+) -> Add {
+    let added = {
+        let lights = app.state::<LightsState>();
+        let _one_at_a_time = lights.adding.lock().await;
+        // Whoever was ahead can have added it.
+        match is_no_place(app, &seen) {
+            Some(refused) => refused,
+            None => look_and_save(app, found_id, found, seen, settings).await,
+        }
+    };
+    if let Add::Added(id) = &added {
+        follows(app, id, true).await;
+    }
+    added
+}
+
+/// Its row is written with what it said, and the write starts its thread.
+async fn look_and_save<R: Runtime>(
     app: &AppHandle<R>,
     found_id: &str,
     mut found: Found,
@@ -678,20 +709,26 @@ async fn add_of_a_brand<R: Runtime>(
         })
         .await;
         let mut parts = match parts {
+            Ok(parts) if parts.is_empty() => {
+                return Add::NotOpened(LightReason::NoDevice, None);
+            }
             Ok(parts) => parts,
             Err(trouble) => return not_looked_at(brand, trouble),
         };
-        if parts.len() > 1 {
-            return match search::has_parts(app, found_id, parts) {
-                true => Add::HasParts,
-                false => Add::Gone,
-            };
+        if let [only] = &mut parts[..] {
+            // It is the device itself, by whatever name that has.
+            only.name = only.name.take().or(found.met.name.clone());
         }
-        let Some(only) = parts.pop() else {
-            return Add::NotOpened(LightReason::NoDevice, None);
-        };
-        seen.part = Some(only.clone());
-        found.part = Some(only);
+        let has_several = parts.len() > 1;
+        let is_there = search::has_parts(app, found_id, parts.clone());
+        if has_several {
+            return if is_there { Add::HasParts } else { Add::Gone };
+        }
+        found.part = parts.pop();
+        seen.part.clone_from(&found.part);
+        if let Some(refused) = is_no_place(app, &seen) {
+            return refused;
+        }
     }
     let mut row = new_row(&found, said);
     let looked = match asks(app, &row, |threads, light| threads.looks_at(light)).await {
@@ -725,7 +762,7 @@ async fn add_of_a_brand<R: Runtime>(
     };
     let ((_, local), offered) = (strips_now(app), search::offers(app));
     let saved = save(app, move |state| {
-        // The question takes seconds, in which another window can have added it.
+        // The question takes seconds, in which another window can have added a strip.
         let lights = saved::read(state);
         if let Some(id) = lights.light_on(&seen, &local, &offered) {
             return Err(Add::AlreadyAdded(id));
@@ -737,13 +774,7 @@ async fn add_of_a_brand<R: Runtime>(
         Ok(Add::Added(id))
     });
     match saved.await {
-        Ok(Ok(added)) => {
-            if let Add::Added(id) = &added {
-                follows(app, id, true).await;
-            }
-            added
-        }
-        Ok(Err(refused)) => refused,
+        Ok(Ok(result) | Err(result)) => result,
         Err(error) => Add::NotSaved(error),
     }
 }

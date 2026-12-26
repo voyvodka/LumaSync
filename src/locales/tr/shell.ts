@@ -114,6 +114,7 @@ const shell: Catalogue<typeof enShell> = {
         oneWled: "{{name}} kapatıldı — şimdilik yalnızca bir WLED cihazı çalışabiliyor",
       },
       switchNotSaved: "Değişiklik kaydedilemedi — hiçbir şey değişmedi",
+      lightPuttingBack: "Işık unutuldu — eski hâline dönmesi sürüyor",
       usbUnsupportedFallback: "USB şerit açılamadı — yalnızca Hue'ya geçildi",
       usbUnsupportedNoFallback: "USB şerit açılamadı ve kurulu başka ışık yok",
       hueColorNoLights: "Hue rengi uygulanmadı — eğlence alanında adreslenebilir ışık yok",

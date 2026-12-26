@@ -181,8 +181,9 @@ impl Roster {
     }
 
     /// Asks the light that `row` would be, before there is one. Blocks.
-    pub(super) fn asks<T>(
+    pub(super) fn asks<R: Runtime, T>(
         &self,
+        app: &AppHandle<R>,
         row: &Map<String, Value>,
         ask: impl FnOnce(&dyn Threads, LightSpec) -> Outcome<T>,
     ) -> Outcome<T> {
@@ -194,7 +195,9 @@ impl Roster {
         });
         let brands: Vec<_> = brands.collect();
         let light = driven_in(&saved, &brands).next();
-        let spec = light.map(|light| spec(&light, self.me));
+        let me =
+            (app.state::<ShellStateStore>()).with_state(|state| state.and_then(brand_rows::me));
+        let spec = light.map(|light| spec(&light, me.unwrap_or(self.me)));
         ask(&*self.threads, spec.ok_or(Trouble::Unsupported)?)
     }
 

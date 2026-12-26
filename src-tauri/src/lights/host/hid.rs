@@ -2,6 +2,8 @@
 //! into a device that hangs. Whoever writes waits a second at most.
 //! docs/architecture/light-host.md, "A HID device".
 
+#[cfg(target_os = "windows")]
+mod hardware;
 mod system;
 
 use std::io::ErrorKind;

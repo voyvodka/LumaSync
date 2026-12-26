@@ -106,6 +106,8 @@ const device: Catalogue<typeof enDevice> = {
       gone: "Artık orada değil. Tak ya da tekrar ara.",
       tooMany: "En fazla 32 ışık olabilir.",
       notSaved: "Değişiklik kaydedilemedi. Hiçbir şey değişmedi.",
+      needsSetting: "Önce onunla ilgili bir bilgi daha gerekiyor. Hiçbir şey değişmedi.",
+      hasParts: "Birden çok ışığı var. Onları listeden tek tek ekle.",
       failed: "Eklenemedi. Hiçbir şey değişmedi.",
     },
     wledProtocol: "{{port}} portuna {{protocol}} gönderir.",

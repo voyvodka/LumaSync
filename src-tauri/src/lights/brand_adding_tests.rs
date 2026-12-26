@@ -115,7 +115,7 @@ fn an_added_light_is_saved_with_what_it_said_and_lit_by_what_runs() {
         assert_eq!(wished.pressed, lit);
         assert_eq!(thread.given().is_some(), lit, "its colour came with it");
         drop(asked);
-        assert_eq!(code(&adds(&rig, &id, None, None, None)), "LIGHT_ALREADY_ADDED");
+        assert_eq!(code(&adds(&rig, &id, None, None)), "LIGHT_ALREADY_ADDED");
     }
 }
 
@@ -158,6 +158,59 @@ fn what_keeps_a_light_from_being_added_is_said_and_nothing_is_saved() {
     let typed = find(&rig.handle(), "ddp");
     assert_eq!(code(&adds(&rig, &typed, None, None)), "LIGHT_ADDED");
     assert_eq!(rows(&rig)[0]["settings"], json!({ "zones": 60 }));
+    // It is asked by whom the file says we are, as its thread will be.
+    let asked = fake.asked.lock().unwrap();
+    let ours = uuid::Uuid::parse_str(ME).unwrap().into_bytes();
+    assert!(asked.iter().all(|spec| spec.setup.me == ours));
+}
+
+/// Two windows, or an impatient hand: the second one waits, and finds the light in the list.
+#[test]
+fn of_two_adds_at_once_one_asks_the_light_and_both_name_it() {
+    let (rig, fake) = rig(&["yeelight"], json!([]));
+    *fake.says.lock().unwrap() = Ok(lamp());
+    let id = find(&rig.handle(), "yeelight");
+    let held = fake.holds.lock().unwrap();
+    let adds: Vec<_> = (0..2)
+        .map(|_| {
+            let (app, id) = (rig.handle(), id.clone());
+            std::thread::spawn(move || block_on(add_light(app, id, None, None, None)))
+        })
+        .collect();
+    wait_until("nobody asks the light", || {
+        !fake.asked.lock().unwrap().is_empty()
+    });
+    drop(held);
+    let answers = adds.into_iter().map(|add| add.join().unwrap());
+    let (mut codes, ids): (Vec<_>, Vec<_>) = answers
+        .map(|answer| (code(&answer), answer.light_id))
+        .unzip();
+    codes.sort();
+    assert_eq!(codes, ["LIGHT_ADDED", "LIGHT_ALREADY_ADDED"]);
+    assert!(ids[0].is_some() && ids[0] == ids[1]);
+    assert_eq!(fake.asked.lock().unwrap().len(), 1);
+    assert_eq!(rows(&rig).len(), 1);
+}
+
+/// A strip is added beside it, by a way that waits for nothing here.
+#[test]
+fn a_list_that_fills_up_while_a_light_is_asked_takes_it_no_more() {
+    let (rig, fake) = rig(&["yeelight"], json!([]));
+    *fake.says.lock().unwrap() = Ok(lamp());
+    let id = find(&rig.handle(), "yeelight");
+    let held = fake.holds.lock().unwrap();
+    let app = rig.handle();
+    let add = std::thread::spawn(move || block_on(add_light(app, id, None, None, None)));
+    wait_until("nobody asks the light", || {
+        !fake.asked.lock().unwrap().is_empty()
+    });
+    let full: Vec<_> = (0..32)
+        .map(|n| json!({ "id": format!("strip-{n}") }))
+        .collect();
+    rig.seed(json!({ "ledStrips": full }));
+    drop(held);
+    assert_eq!(code(&add.join().unwrap()), "LIGHT_LIMIT_REACHED");
+    assert!(rows(&rig).is_empty() && fake.started.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -252,7 +305,7 @@ fn a_board_with_headers_is_found_by_the_search_and_each_header_is_a_light() {
     *fake.parts.lock().unwrap() = vec![header(0, "Header 1"), header(1, "Header 2")];
     *fake.says.lock().unwrap() = Ok(lamp());
     assert_eq!(
-        code(&adds(&rig, &board.found_id, None, None, None)),
+        code(&adds(&rig, &board.found_id, None, None)),
         "LIGHT_HAS_PARTS"
     );
     assert!(rows(&rig).is_empty());
@@ -272,11 +325,11 @@ fn a_board_with_headers_is_found_by_the_search_and_each_header_is_a_light() {
     let is_a_light: Vec<_> = found(&rig).into_iter().map(|one| one.light_id).collect();
     assert_eq!(is_a_light, [None, Some(id.clone())]);
     assert_eq!(
-        code(&adds(&rig, &parts[1].found_id, None, None, None)),
+        code(&adds(&rig, &parts[1].found_id, None, None)),
         "LIGHT_ALREADY_ADDED"
     );
     assert_eq!(
-        code(&adds(&rig, &parts[0].found_id, None, None, None)),
+        code(&adds(&rig, &parts[0].found_id, None, None)),
         "LIGHT_ADDED"
     );
 
@@ -291,6 +344,47 @@ fn a_board_with_headers_is_found_by_the_search_and_each_header_is_a_light() {
     assert_eq!(row(&id).device_name.as_deref(), Some("Header 2"));
     assert_eq!(rows(&rig)[0]["known"]["name"], json!("Header 2"));
     assert_eq!(row(&id).address, None);
+}
+
+/// Nothing says before that it has no other, and then it is the light itself.
+#[test]
+fn a_board_with_one_header_is_the_light_once_it_was_added() {
+    let (rig, fake) = rig(&["asus"], json!([]));
+    let (plug, usage) = is_plug_of("asus");
+    let air = Arc::clone(&rig.app.state::<BrandsHandle>().air);
+    air.plugs("hid-1", plug, usage, Some("AURA"));
+    searches(&rig);
+    wait_until("the board is not found", || found(&rig).len() == 1);
+    let id = found(&rig)[0].found_id.clone();
+    *fake.parts.lock().unwrap() = vec![Part::default()];
+    *fake.says.lock().unwrap() = Ok(lamp());
+    let light = adds(&rig, &id, None, None).light_id;
+    assert!(light.is_some());
+    let [board] = &found(&rig)[..] else {
+        panic!("one board")
+    };
+    assert_eq!((&board.found_id, &board.light_id), (&id, &light));
+    assert_eq!(rows(&rig)[0]["known"]["name"], json!("AURA"));
+    assert_eq!(
+        (board.part, board.device_name.as_deref()),
+        (None, Some("AURA"))
+    );
+
+    // Another search knows nothing of its parts, and the light is asked no second time.
+    let looks = fake.asked.lock().unwrap().len();
+    crate::lights::search::stop(&rig.handle());
+    block_on(start_light_search(rig.handle()));
+    wait_until("the board is not found", || found(&rig).len() == 1);
+    let again = adds(&rig, &id, None, None);
+    assert_eq!(
+        (code(&again), again.light_id),
+        ("LIGHT_ALREADY_ADDED".into(), light)
+    );
+    assert_eq!(
+        fake.asked.lock().unwrap().len(),
+        looks + 1,
+        "for its parts alone"
+    );
 }
 
 /// Its path is another one after each plug, and it is the same light.

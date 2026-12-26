@@ -38,6 +38,8 @@ struct Fake {
     asked: Mutex<Vec<LightSpec>>,
     says: Mutex<Outcome<Looked>>,
     parts: Mutex<Vec<Part>>,
+    /// No light says how it is while this is held.
+    holds: Mutex<()>,
 }
 
 impl Default for Fake {
@@ -49,6 +51,7 @@ impl Default for Fake {
             asked: Mutex::default(),
             says: Mutex::new(Ok(Looked::default())),
             parts: Mutex::default(),
+            holds: Mutex::default(),
         }
     }
 }
@@ -75,6 +78,7 @@ impl Threads for Arc<Fake> {
 
     fn looks_at(&self, light: LightSpec) -> Outcome<Looked> {
         self.asked.lock().unwrap().push(light);
+        drop(self.holds.lock().unwrap());
         self.says.lock().unwrap().clone()
     }
 

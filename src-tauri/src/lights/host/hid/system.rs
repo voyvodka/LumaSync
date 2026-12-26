@@ -6,6 +6,8 @@ use std::time::Duration;
 use hidapi::{DeviceInfo, HidApi, HidDevice, HidError, MAX_REPORT_DESCRIPTOR_SIZE};
 use lights::driver::Hid;
 
+#[cfg(target_os = "windows")]
+use super::hardware;
 use super::{Handle, Hids, Listed, Shut};
 use crate::lights::host::way::Plug;
 
@@ -14,7 +16,7 @@ pub(super) struct SystemHids;
 type Asks<T> = Box<dyn FnOnce(&mut HidApi) -> Result<T, HidError> + Send>;
 
 /// Nothing of hidapi's is shared here, so a device that hangs while it is asked for its name holds nobody
-/// else. The list is kept because making one asks every device of the computer for its name.
+/// else. The list is kept because making one asks every device of the computer for its name, which is done once.
 #[cfg(target_os = "windows")]
 fn asks<T: Send + 'static>(asks: Asks<T>) -> Result<T, HidError> {
     use std::sync::{Mutex, PoisonError};
@@ -65,11 +67,11 @@ fn asks<T: Send + 'static>(asks: Asks<T>) -> Result<T, HidError> {
 
 impl Hids for SystemHids {
     fn listed(&self, ids: &'static [Hid]) -> Result<Vec<Listed>, String> {
+        let devices = devices(ids)?;
         let lists: Asks<Vec<Listed>> = Box::new(move |api| {
             api.reset_devices()?;
-            for id in ids {
-                // 0 is any.
-                api.add_devices(id.vid.unwrap_or(0), id.pid.unwrap_or(0))?;
+            for (vid, pid) in devices {
+                api.add_devices(vid, pid)?;
             }
             Ok(api.device_list().map(listed).collect())
         });
@@ -95,6 +97,36 @@ impl Hids for SystemHids {
     fn lights_itself(&self, path: &str) -> bool {
         dynamic_lighting(path)
     }
+}
+
+/// Vendor and product of those to ask for their names; 0 is any.
+#[cfg(not(target_os = "windows"))]
+fn devices(ids: &[Hid]) -> Result<Vec<(u16, u16)>, String> {
+    let any = |id: &Hid| (id.vid.unwrap_or(0), id.pid.unwrap_or(0));
+    Ok(ids.iter().map(any).collect())
+}
+
+/// Vendor and product of those to ask for their names. A brand that is known by a usage alone would have every
+/// keyboard and mouse asked: Windows says of each without opening it what it is used for.
+#[cfg(target_os = "windows")]
+fn devices(ids: &[Hid]) -> Result<Vec<(u16, u16)>, String> {
+    let mut devices = std::collections::BTreeSet::new();
+    let known = ids.iter().filter_map(|id| Some((id.vid?, id.pid?)));
+    devices.extend(known);
+    let by_usage = ids.iter().filter(|id| id.vid.is_none() || id.pid.is_none());
+    if by_usage.clone().next().is_some() {
+        let all = hardware::plugged().map_err(|error| error.to_string())?;
+        let fits = |on: &hardware::Known| {
+            by_usage.clone().any(|id| {
+                id.vid.is_none_or(|vid| vid == on.vid)
+                    && id.pid.is_none_or(|pid| pid == on.pid)
+                    && id.usage.is_none_or(|usage| usage == on.usage)
+            })
+        };
+        let fitting = all.iter().filter(|on| fits(on));
+        devices.extend(fitting.map(|on| (on.vid, on.pid)));
+    }
+    Ok(devices.into_iter().collect())
 }
 
 /// The person's own switches, one for all devices and one for each. Never written.

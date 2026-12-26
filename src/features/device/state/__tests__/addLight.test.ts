@@ -54,6 +54,15 @@ beforeEach(() => {
 });
 
 describe("adding what was found", () => {
+  it.each([
+    ["LIGHT_NEEDS_SETTING", "device:strip.add.needsSetting"],
+    ["LIGHT_HAS_PARTS", "device:strip.add.hasParts"],
+  ] as const)("says what %s asks of the user", async (code, message) => {
+    mocks.addLight.mockResolvedValue(answer<AddLightStatusCode>(code, lightsNow(desk)));
+    expect(await addFound("usb:COM4")).toMatchObject({ kind: "problem", problem: { message, code } });
+    expect(heard).toEqual([]);
+  });
+
   it("makes a second strip beside the first, puts it in the room, and tells who listens", async () => {
     mocks.addLight.mockResolvedValue(added(shelf));
     expect(await addFound("usb:COM4")).toEqual({ kind: "added", id: "shelf" });

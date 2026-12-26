@@ -1,4 +1,12 @@
-import type { LightBrand, LightChange, LightCommandResult, LightId, LightsSnapshot } from "@/shared/contracts/lights";
+import {
+  FORGET_LIGHT_STATUS,
+  type ForgetLightStatusCode,
+  type LightBrand,
+  type LightChange,
+  type LightCommandResult,
+  type LightId,
+  type LightsSnapshot,
+} from "@/shared/contracts/lights";
 
 import {
   addLight,
@@ -11,6 +19,7 @@ import {
   stopLightSearch,
   updateLight,
 } from "../lightsApi";
+import { lightPuttingBack } from "./lightPuttingBack";
 import { lightsStore } from "./lightsStore";
 
 /** Every answer brings the list as it is by then, so the pages need not wait for the event. */
@@ -25,7 +34,11 @@ async function answered<TCode extends string>(command: Promise<LightCommandResul
 export const changeLight = (id: LightId, change: LightChange) => answered(updateLight(id, change));
 export const blinkOneLight = (id: LightId) => answered(blinkLight(id));
 export const retryOneLight = (id: LightId) => answered(retryLight(id));
-export const forgetOneLight = (id: LightId) => answered(forgetLight(id));
+export async function forgetOneLight(id: LightId): Promise<ForgetLightStatusCode> {
+  const code = await answered(forgetLight(id));
+  if (code === FORGET_LIGHT_STATUS.PARTIAL) lightPuttingBack.emit(true);
+  return code;
+}
 
 /** The whole answer of a command that says more than a code; its list is taken like any other. */
 async function taken<T extends { snapshot: LightsSnapshot }>(command: Promise<T>): Promise<T> {

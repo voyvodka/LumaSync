@@ -303,7 +303,9 @@ which fit if hidapi is no longer looked after.
 - **On macOS and Linux one thread lists and opens for all.** The C library keeps its last error for the whole
   process in one place, and on macOS the list belongs to the thread that read it first, which must not end.
 - Making hidapi's list asks every HID device of the computer for its name, reading it for one brand asks only the
-  devices of that brand. So on Windows the list is made once and kept.
+  devices of that brand. So on Windows the list is made once and kept. A brand that is known by a usage alone, as a
+  `lamp_array` is, has no ids to go by: which devices have that usage is read from the hardware ids Windows keeps
+  (`hid/hardware.rs`), and only those are asked, or a search would ask every keyboard and mouse every five seconds.
 - Windows' list has the socket's name where a device has no serial number. It has a `&` in it and is dropped.
 
 **Linux lets only its administrator open a HID device.** `udev/60-lumasync.rules` gives the devices of the lights

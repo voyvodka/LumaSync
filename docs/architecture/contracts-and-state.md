@@ -578,7 +578,10 @@ comes with two `brands`: which of them it is shows when it is added.
 - *A device with several lights* answers `LIGHT_HAS_PARTS`, and its headers stand in `found` in its place, each a
   light of its own. Which brands have some says `parts` in `lightBrands.json`, held against the drivers by a test, so no
   other device is opened once more for the question. The name of a header stays the row's, whatever the board calls
-  itself.
+  itself. One that turns out to have a single light is that light, under the `foundId` it had.
+- *One light of another brand is added at a time* (`LightsState::adding`). A second question to a kit would find its port
+  taken by the first, and say so of a light that is in the list a moment later. Strips do not wait for it, so the write
+  looks once more at whether there is room.
 - *An older file* whose saved outputs name nothing it could light has its strip on (`strips_chosen`). The first
   write of a list would turn that into a choice against it, so `edit_rows` writes the outputs down with it.
 - *On the window's side* `device/state/addLight.ts` turns each answer into the light to open or one line to say.
@@ -610,7 +613,7 @@ made in between, could lose the other.
 - *A light of another brand is let go of by the write itself*, which takes its thread: the host puts the light back
   for up to 30 s. Then comes the turn of a switch-off, which ends a mode whose last light it was, for the next launch
   too. The command waits 3 s for the light; one that still shows ours by then is `LIGHT_FORGET_PARTIAL`, and is out of
-  the list all the same. What is owed to it is no longer tried after the app was started again, since no row names it.
+  the list all the same. Its page went with it, so the shell says it (`lightPuttingBack`). What is owed to it is no longer tried after the app was started again, since no row names it.
 - *Blink* is a test that names its strip (`device-output.md`, "Blink is a short test"). The lights of Hue
   blink one by one and its bridge is forgotten on its own page, so both are `LIGHT_UNSUPPORTED` for it.
 

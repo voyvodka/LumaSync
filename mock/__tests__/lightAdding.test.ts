@@ -5,6 +5,7 @@ import {
   LIGHTS_COMMANDS,
   type AddLightStatusCode,
   type FindLightResult,
+  type LightBrand,
   type LightDeviceResult,
   type LightsSnapshot,
   type ReplaceLightStatusCode,
@@ -81,6 +82,15 @@ describe("adding a light in the mock", () => {
 
     open("three-strips");
     expect(says()).toEqual(["desk: lit", "shelf: lit", "bed: lit"]);
+  });
+
+  it("makes no strip of a light of another brand", () => {
+    open("second-strip-found");
+    const as = (brand: LightBrand) => lightsHandlers[LIGHTS_COMMANDS.ADD_LIGHT]({ foundId: "usb:COM11", brand });
+    expect(as("skydimo")).toMatchObject({ status: { code: "LIGHT_NEEDS_SETTING", details: "brand" }, lightId: null });
+    expect(says()).toEqual(["desk: lit"]);
+    expect(as("adalight").status.code).toBe("LIGHT_ADDED");
+    expect(lightRows()[1]).toMatchObject({ brand: "adalight" });
   });
 
   it("adds a WLED device beside the strips, which stay on", () => {
