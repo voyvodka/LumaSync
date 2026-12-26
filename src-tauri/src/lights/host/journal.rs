@@ -29,6 +29,9 @@ pub(super) struct Owed {
     pub(super) before: Option<Value>,
     /// It is dark for a pause.
     pub(super) darkened: bool,
+    /// The last word was Off, and it has not heard that yet. No journal of an earlier build says so.
+    #[serde(default)]
+    pub(super) ends_dark: bool,
     /// When the app last knew it to be its own, in seconds of the wall clock.
     pub(super) at: u64,
 }
@@ -308,8 +311,24 @@ mod tests {
             identity: Some("aa".to_string()),
             before: Some(json!({ "on": true })),
             darkened: false,
+            ends_dark: true,
             at: 7,
         }
+    }
+
+    #[test]
+    fn a_journal_of_an_earlier_build_owes_a_light_what_it_was() {
+        let folder = Folder::new();
+        let owed =
+            r#"{"brand":"govee","identity":"aa","before":{"on":true},"darkened":false,"at":7}"#;
+        let file =
+            format!(r#"{{"version":1,"owed":{{"lamp":{owed}}},"held":{{}},"startedAt":null}}"#);
+        std::fs::write(folder.file(), file).unwrap();
+        let expected = Owed {
+            ends_dark: false,
+            ..lamp()
+        };
+        assert_eq!(Journal::at(folder.file()).owed("lamp"), Some(expected));
     }
 
     #[test]

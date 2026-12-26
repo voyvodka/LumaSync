@@ -6,12 +6,14 @@
 mod asked;
 mod cable;
 mod finder;
+mod hid;
 mod journal;
 mod light;
 mod limits;
 mod names;
 mod net;
 mod script;
+mod shared;
 mod slot;
 mod sockets;
 mod time;
@@ -29,10 +31,11 @@ use lights::life;
 use lights::shape::{CountFrom, Shape};
 
 pub(crate) use asked::{Errand, Looked};
-pub(crate) use cable::{found_again, usable, Cables, TAKEN};
+pub(crate) use cable::{found_again, Cables, TAKEN};
 #[cfg(test)]
 pub(crate) use finder::Air;
 pub(crate) use finder::{Finder, Searching, Sighting};
+pub(crate) use hid::{Plugged, NO_PERMISSION};
 pub(crate) use journal::{Journal, JOURNAL_FILE};
 use light::Light;
 use net::Net;

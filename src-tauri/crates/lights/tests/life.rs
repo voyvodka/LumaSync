@@ -404,6 +404,64 @@ fn an_off_ends_a_pause_and_a_pause_wakes_no_light_that_is_off() {
     assert_eq!(life.next(secs(11), true), Step::Wait(None));
 }
 
+/// A light whose row changed, or that an app is killed over, has a new life, and the first word it is given
+/// is the one it had.
+#[test]
+fn a_pause_is_the_first_word_of_a_new_life_too() {
+    let owing = |end| Life::new(false, false).owing(end, true, secs(1), ms(0));
+    let mut life = owing(End::PutBack).darkened();
+    life.wants(Want::Paused, false, secs(1));
+    assert_eq!(life.next(secs(1), true), Step::Wait(None), "it stays dark");
+    assert!(life.owes() && life.is_darkened());
+    life.wants(Want::Left(End::PutBack), false, secs(9));
+    assert_eq!(life.next(secs(9), true), Step::Open);
+
+    // One that was lit at the time goes dark, and what was saved of it stands.
+    let mut life = owing(End::PutBack);
+    life.wants(Want::Paused, false, secs(1));
+    life.looked(Some(true), None);
+    assert_eq!(life.next(secs(1), true), Step::Leave(End::Dark));
+    life.left(End::Dark);
+    assert!(life.owes() && life.is_darkened());
+
+    // Not once it was told how it ends, or that end would not come.
+    for end in [End::PutBack, End::Dark] {
+        let mut life = owing(End::PutBack);
+        life.wants(Want::Left(end), false, secs(1));
+        life.wants(Want::Paused, false, secs(2));
+        life.looked(Some(true), None);
+        assert_eq!(life.next(secs(2), true), Step::Leave(end));
+    }
+
+    let mut life = network();
+    life.wants(Want::Paused, false, secs(1));
+    assert_eq!(
+        life.next(secs(1), true),
+        Step::Wait(None),
+        "nothing is owed"
+    );
+}
+
+/// The first word of a run to a light nobody wants lit is that it is as it was.
+#[test]
+fn an_off_that_was_not_heard_is_still_one_in_the_next_life() {
+    for word in [Want::Left(End::PutBack), Want::Paused, OFF] {
+        let mut life = Life::new(false, false).owing(End::Dark, true, secs(1), ms(0));
+        life.wants(word, false, ms(0));
+        assert!(life.ends_dark());
+        life.looked(Some(true), None);
+        assert_eq!(life.next(ms(0), true), Step::Leave(End::Dark), "{word:?}");
+        life.left(End::Dark);
+        assert!(!life.owes(), "{word:?}");
+    }
+
+    let mut life = Life::new(false, false).owing(End::Dark, true, secs(1), ms(0));
+    life.wants(Want::Lit, false, ms(0));
+    life.looked(Some(true), None);
+    life.wants(Want::Left(End::PutBack), false, secs(1));
+    assert_eq!(life.next(secs(1), true), Step::Leave(End::PutBack));
+}
+
 /// The screen is unlocked while the last answer of `leave` is on its way.
 #[test]
 fn a_pause_that_ends_while_the_light_goes_dark_loses_nothing() {
