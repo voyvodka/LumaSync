@@ -144,16 +144,20 @@ export type RefusalCode =
   | "full"
   | "last_room"
   | "busy"
+  | "too_fast"
   | "not_reached"
+  | "needs_permission"
   | "unknown_call"
   | "not_understood"
   | "failed";
 
-/** `about`: an id, or a place in the call as `changes.2.under`. `most`: the most that is possible. */
+/** `about`: an id, or a place in the call as `changes.2.under`. `most`: the most that is possible. `wait_ms`: how long
+ *  until it can be asked again. */
 export interface Refusal {
   code: RefusalCode;
   about?: string;
   most?: number;
+  wait_ms?: number;
 }
 
 /** Thrown inside a call, whose answer it is: nothing of the call is done. */

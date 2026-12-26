@@ -1,7 +1,7 @@
-# The rooms, for a program outside the editor
+# The rooms and the lights, for a program outside the editor
 
 `src/features/room-calls/` answers one call at a time, as JSON in and JSON out: it reads the rooms, tries a change of
-them, and makes it. `answerCall` is the only way in. Nothing in the app imports it yet, so it is in no bundle; what comes
+them, and makes it. It reads and sets the lights too. `answerCall` is the only way in. Nothing in the app imports it yet, so it is in no bundle; what comes
 to call it loads it with `import()`, so that neither the start of the app nor the 3D room carries it.
 
 ## What a room is called by
@@ -67,6 +67,38 @@ to call it loads it with `import()`, so that neither the start of the app nor th
 - **There are two ways back.** `put_back` is all that was done from outside, and lasts until the user decides. `undo` is
   the last change alone (`undoFromOutside`), for as long as the app runs and nobody has edited the room since. In the room
   on screen it is the user's own undo, with its redo; made while the map was closed, the way back is a step there.
+
+## The lights
+
+- **They are asked through the transaction** (`askLights.ts` over `set_lights_from_outside`; who gives way to whom is in
+  `lighting-transaction.md`, "A program outside the app"). What is shown, the brightness and one light's switch go as one
+  request. A blink comes after it: a strip's own, or the bridge's identify for one lamp.
+- **The answer is how the lights are,** read once no change is under way, and never what was asked. A choice of the user's
+  that came after it, no light switched on, a brightness while they are off: none of these is a refusal, since the lights
+  say it.
+- **A refusal means that nothing changed.** Everything that can be known is therefore asked first: the light, the scene,
+  the effect, the permission. A blink that fails after the rest was done is only logged.
+- **No blink over somebody else.** It is refused as `busy` like the rest, and also while an app has the lights, though these
+  can be dimmed then: a blink would take them away from it. After a change that a newer one overtook there is none.
+- **The permission to see the screen is never asked for from here.** A start would raise the system's question.
+- **Two seconds from the end of one change to the next,** since lights that flash can harm people. Refusals do not count.
+- **The page may not call `set_lights_from_outside` yet:** no window has the grant while no code can reach it. It comes with
+  what brings the calls (`capabilities/default.json`, `capability_policy.rs`).
+- **After 26 seconds the answer is how far the lights are,** a Hue that is still starting among them. The change goes on.
+
+## Who brings the calls, and the page
+
+`answerCall` needs the main window's page. What is known of it, by reading:
+
+- **Closed to the tray** the window is hidden and the page runs on (`prevent_close`, `hide_page`). WebView2 is told that it
+  is hidden, so its timers come a second late, and after five minutes a chain of them once a minute. A call uses single
+  timers and events alone, and works in slices without a timer (`nextTurn`). Events from Rust are not held back.
+- **Started with the login** there is a page too: the window is made hidden and loads as any other. It needs seconds for it,
+  and an event sent before its listener is there is lost. So Rust keeps a call until the page has asked for calls.
+- **WebKit may stop a hidden page** after some minutes (macOS 14 on, `inactiveSchedulingPolicy`), which nothing here turns
+  off. What brings the calls has to set `backgroundThrottling` for the main window, and look at it on a Mac first.
+- **Loaded anew, or gone with its process,** the page forgets the call it had (`main_page_loads_anew`). Rust answers
+  `failed` for it, or for one that has no answer after 29 seconds, and does not ask again: it may have been done.
 
 ## Where a call and the editor differ
 

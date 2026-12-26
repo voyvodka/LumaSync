@@ -6,8 +6,8 @@ import { put } from "@/test/storedFile";
 import { catalogue } from "../model/catalogue";
 import { lampId } from "../model/things";
 import type { CalledRoom, Refusal } from "../model/wire";
-import { change, okOf, readRoom } from "./asking";
-import { AREA, LAMP_KEY, stored } from "./fixtures/rooms";
+import { change, okOf, onFile, readRoom } from "./asking";
+import { AREA, LAMP_KEY, stored, strips } from "./fixtures/rooms";
 
 vi.mock("@/features/persistence/shellStore", async () => ({ shellStore: (await import("@/test/storedFile")).shellStore }));
 vi.mock("@/features/hue/hueOnboardingApi", async (load) => ({ ...(await load<object>()), getHueAreaChannels: () => Promise.reject(new Error("no bridge here")) }));
@@ -179,6 +179,23 @@ it("a desk is as large and as high as the catalogue says of its shape and its le
   for (const height of [low, high]) expect(okOf(await put({ legs: "lift", size: [1.4, 0.7, height] })).room.pieces[1]?.size[2]).toBe(height);
   expect((await put({ legs: "lift", size: [1.4, 0.7, low - 0.05] })).no?.code).toBe("does_not_fit");
   expect((await put({ legs: "lift", size: [1.4, 0.7, high + 0.05] })).no).toMatchObject({ code: "does_not_fit", most: high });
+});
+
+describe("a strip that is laid", () => {
+  const layout = { counts: { top: 34, right: 18, bottom: 34, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 104 } as const;
+  const run = [{ do: "strip", light: STRIP, points: [[0.1, 0.1, 0.2], [3, 0.1, 0.2]] }];
+
+  it.each([
+    [{ leds: 180, ledsPerMeter: 60 }, { ledCount: 180, ledsPerMeter: 60 }],
+    // Nothing is known of the density: the word that a hand has laid it.
+    [undefined, { ledCount: 104, ledsPerMeter: null }],
+  ])("has the LEDs and the density of the strip itself, not the older copy of its place: %o", async (tape, has) => {
+    for (const room of [LIVING, STUDY]) {
+      put({ ...stored(), ledStrips: strips.map((strip) => (strip.id === STRIP ? { ...strip, layout, tape } : strip)) });
+      okOf(await change(room, run));
+      expect(onFile(room).usbStrips.map(({ ledCount, ledsPerMeter }) => ({ ledCount, ledsPerMeter }))).toEqual([has]);
+    }
+  });
 });
 
 describe("a room of another size", () => {

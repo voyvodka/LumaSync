@@ -55,7 +55,7 @@ describe("what comes in", () => {
     ["fields that are no fields", "room", [], { code: "not_understood", about: "" }],
     ["a room by a number", "room", { room: 1 }, { code: "not_understood", about: "room" }],
     ["a room there is not", "room", { room: "room-9" }, { code: "not_found", about: "room-9" }],
-    ["lights to be set", "lights", { set: { brightness: 1 } }, { code: "not_understood", about: "set" }],
+    ["nothing to be set of the lights", "lights", { set: {} }, { code: "not_understood", about: "set" }],
     ["a change without a word on whether it is one", "change", { room: "room-1", seen: "x", changes: [] }, { code: "not_understood", about: "trial" }],
     ["a change of a room nobody read", "change", { room: "room-1", trial: false, changes: [] }, { code: "not_understood", about: "seen" }],
     ["a new room without its word", "change", { room: "new", trial: false, changes: [] }, { code: "not_understood", about: "once" }],
