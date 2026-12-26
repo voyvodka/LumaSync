@@ -9,6 +9,7 @@ mod finder;
 mod journal;
 mod light;
 mod limits;
+mod names;
 mod net;
 mod script;
 mod slot;

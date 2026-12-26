@@ -146,7 +146,7 @@ out of the bytes, which adds up exactly.
   Beside the stream one is open at a time: while it is, the next one is left out. It is given up after
   8 s.
 - `seek` sends the card's question to the light itself, twice and 400 ms apart, and only then to the group once
-  (`SEEKS`). It hands over the answer that came from this light. The simulator asks by the same list.
+  (`SEEKS`). A brand found by mDNS has no question to one address, so there it is the group alone. It hands over the answer that came from this light. The simulator asks by the same list.
 - `NeedsPairing` comes from the app for a path with `{token}` only when there is no key. While the keychain cannot be
   read the light is not opened at all.
 - `{token}` in a path is replaced by the saved secret, and logs carry the path as written. A `Request`

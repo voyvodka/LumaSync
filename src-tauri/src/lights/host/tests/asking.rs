@@ -288,6 +288,20 @@ fn a_button_nobody_presses_is_waited_for_a_minute() {
     ));
 }
 
+/// Which step it is stands in the light's mDNS record and nowhere else.
+#[test]
+fn a_light_without_a_button_asks_for_its_own_step() {
+    let home = Home::new();
+    let lamp = home.net.lamp(at(7), Lamp::new("a", 9));
+    lamp.lock().unwrap().has_no_button = true;
+    let errand = home
+        .host
+        .pair_by(home.spec::<Paired>(at(7)), with::<Paired, _>);
+    home.clock.run_for(secs(61));
+    let step = Trouble::NeedsUser(UserStep::AllowLocalControl);
+    assert_eq!(errand.waits(), Err(step));
+}
+
 #[test]
 fn a_pairing_stops_within_fifty_milliseconds() {
     let home = Home::new();

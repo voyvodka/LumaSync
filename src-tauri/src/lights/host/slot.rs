@@ -349,6 +349,11 @@ impl Slot {
         state.sights.clear();
     }
 
+    /// A search begins beside a stream: only what was seen before it is gone.
+    pub(super) fn forget_sights(&self) {
+        self.lock().sights.clear();
+    }
+
     /// Another connection: what the last one left is not this one's.
     pub(super) fn forget_connection(&self) {
         let mut state = self.lock();

@@ -24,6 +24,7 @@ worker ──► StripOutput (serial, WLED) ........ the sinks and the writer th
 | `sockets.rs` | The UDP sockets, whom a question goes to, and where anything may be sent at all |
 | `asked.rs` | A light that is only asked something: how it is, its parts, a login |
 | `finder.rs` | Looking for lights that are in no list, with no `Host` around it |
+| `names.rs` | Found by an mDNS record, or as a program that listens on this computer |
 | `limits.rs` | How much a device may say of itself |
 | `journal.rs` | `lights-before.json` |
 | `lighting_mode/worker/hosted.rs` | The worker's side |
@@ -170,6 +171,8 @@ the lights at the address it came from. Without one an acknowledgement could not
 |---|---|
 | `Link::seek`, at each start of a light whose driver needs its search reply | its address, twice; then, if it was silent, the group once (`lights::driver::SEEKS`) |
 | a light that was silent three times in a row, or whose address has another one | the group of its own brand, once a try |
+| a light that falls silent while it is lit | the same, at once and then every 30 s |
+| a light whose key is refused at its address | the same, before a person is asked to pair again |
 | `Finder::asks` | as its caller says |
 | `Finder::at` | one address, up to three times, and never a group |
 
@@ -180,7 +183,26 @@ not costs 0.8 s and the one question to its group at each start.
 `Finder` needs no `Host`, only the `Sockets`, which are handed to both: two tables would bind a brand's port
 twice. It has a thread for each brand it asks for, each with a slot of its own, so an answer is read by the brand
 that was asked and by no other. What `asks` returns is the search: dropped, its sockets go at once. It knows
-nothing of which brands are offered, and answers for those that are found by a question (`Seek::Ask`).
+nothing of which brands are offered.
+
+**A name is asked of everybody or of nobody.** mDNS has no question to one address, so for a brand that is found
+that way `Asked::Only` answers `Unsupported`, and `Link::seek` goes to the group: only a pairing uses it there, when
+somebody stands at the light. The browser is Hue's and WLED's, because a process has one daemon
+(`network/mdns.rs`). `MdnsRegistry::listen` ends it a quarter of a second after the last who listens; the two that
+are read by the round stay as they were, or a second round would not know what the first resolved. A record over
+1 kB is dropped, and a value cannot pass for two lines.
+
+**A Nanoleaf cannot be told from another one by asking it.** Its answers carry no name it is found by. So:
+
+- The name is taken from the record at its address when it is added (`Host::probe`). Without it the light is lost as
+  soon as the router gives it another address.
+- A refused key may mean that another one of its kind is there by now. The light is looked for by its name first,
+  also when the refusal comes in the middle of a stream. Only when it is nowhere else it needs pairing. Until then
+  its key has gone once to the device at the old address, in the home network.
+- Its record may still name the address it had, so that one does not count while it is looked for.
+
+A program on this computer (`Seek::Here`) is one try to connect to its port. That it listens is all that is known of
+it then.
 
 ### Who owns a port
 
@@ -274,9 +296,8 @@ A hosted light is a stage of the pipeline behind the strips, with a beat of its 
   there for it.
 - On Windows a brand that asks for a port's own product name (`Usb::product`) opens nothing. The listing has the
   driver's name for the port in its place.
-- **A light that is lit when its address changes is `Silent` and stays there.** Only an opening that fails looks
-  elsewhere, and a silent light is sent to and not opened again until it answers. The next Off and on finds it.
-- mDNS is asked neither by `Link::seek` nor by `Finder`. A driver that has its light found that way does without.
+- **A light that never answered in a session is not called silent**, because some are mute while they stream. Whose
+  address changes in its first seconds is found by the next Off and on.
 
 ## How it is tested
 

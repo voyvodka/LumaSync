@@ -35,8 +35,8 @@ fn a_search_asks_for_the_brands_it_was_given_and_for_no_other() {
     let finder = Finder::over(&air);
     assert!(!air.is_heard());
     let (heard, tells) = keeps();
-    // Neither a brand of a later build nor one that is found another way is asked for.
-    let brands = ["twinkly", "of a later build", "nanoleaf", "ddp"];
+    // Neither a brand of a later build nor one that never answers is asked for.
+    let brands = ["twinkly", "of a later build", "skydimo", "ddp"];
     let mut searching: Searching = finder.asks(&brands, Asked::Everybody, tells);
     assert_eq!(air.asked(), [("twinkly", Asked::Everybody)]);
     wait_until("it is heard", || heard.lock().unwrap().len() == 1);
@@ -114,6 +114,19 @@ fn an_address_is_asked_and_never_a_group_also_when_nobody_is_there() {
     assert_eq!(asked.len(), 6);
     assert!(asked.iter().all(|(_, to)| *to == Asked::Only(at(9))));
     assert!(!air.is_heard());
+}
+
+#[test]
+fn a_brand_that_is_known_by_its_name_is_not_asked_for_at_one_address() {
+    let air = Arc::<Air>::default();
+    let record = b"name=Shapes\nid=AA:BB\nmd=NL42";
+    air.light("nanoleaf", at(9), record);
+    assert_eq!(looks_at(&air, &["nanoleaf"]).0, None);
+    assert!(air.asked().is_empty());
+    let (heard, tells) = keeps();
+    let _searching = Finder::over(&air).asks(&["nanoleaf"], Asked::Everybody, tells);
+    wait_until("it is heard", || heard.lock().unwrap().len() == 1);
+    assert_eq!(heard.lock().unwrap()[0].place, at(9));
 }
 
 #[test]

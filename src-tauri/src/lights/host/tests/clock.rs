@@ -1,13 +1,14 @@
 //! Time for the lights' real threads: it stands still while any of them works and goes on to whatever
 //! is due next once all of them wait. So a run is the same on every machine.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use super::super::slot::Slot;
 use super::super::time::HostTime;
-use crate::test_wait::FAR_OFF;
+use crate::test_wait::{Gate, FAR_OFF};
 
 type Event = Box<dyn FnOnce() + Send>;
 
@@ -30,6 +31,24 @@ struct State {
 pub(super) struct Clock {
     state: Mutex<State>,
     moved: Condvar,
+    me: Weak<Clock>,
+}
+
+/// One thread less for the clock, once this one is gone.
+struct Leaves(Weak<Clock>);
+
+impl Drop for Leaves {
+    fn drop(&mut self) {
+        if let Some(clock) = self.0.upgrade() {
+            clock.lock().threads -= 1;
+            clock.stirs();
+        }
+    }
+}
+
+thread_local! {
+    /// Dropped behind everything else a thread does, when whoever waits for its end sees it ended.
+    static LEAVES: RefCell<Vec<Leaves>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The same for the same moment, whoever waits for it.
@@ -157,20 +176,45 @@ impl HostTime for Clock {
         1_000_000 + self.now().as_secs()
     }
 
+    /// A thread that ends works until it is gone. Counted out sooner, the time of the next one, which waits
+    /// for that, ran on without it: seconds went by before a busy machine let it end.
     fn counts(&self, begins: bool) {
-        let mut state = self.lock();
         if begins {
-            state.threads += 1;
+            self.lock().threads += 1;
+            self.stirs();
         } else {
-            state.threads -= 1;
+            LEAVES.with_borrow_mut(|leaves| leaves.push(Leaves(self.me.clone())));
         }
-        state.change += 1;
-        self.moved.notify_all();
     }
 }
 
 impl Clock {
     pub(super) fn new() -> Arc<Self> {
-        Arc::default()
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            ..Self::default()
+        })
     }
+
+    fn stirs(&self) {
+        self.lock().change += 1;
+        self.moved.notify_all();
+    }
+}
+
+#[test]
+fn time_waits_for_a_thread_that_is_on_its_way_out() {
+    let (clock, gate) = (Clock::new(), Gate::default());
+    clock.counts(true);
+    let (time, stands) = (Arc::clone(&clock), gate.clone());
+    let thread = std::thread::spawn(move || {
+        time.counts(false);
+        stands.pass();
+    });
+    gate.wait_for_one();
+    assert_eq!(clock.threads(), 1, "it is not gone yet");
+    gate.open();
+    clock.run_for(Duration::from_secs(1));
+    assert!(thread.is_finished());
+    assert_eq!(clock.threads(), 0);
 }
