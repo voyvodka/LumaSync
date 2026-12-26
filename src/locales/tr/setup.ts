@@ -54,6 +54,13 @@ const setup: Catalogue<typeof enSetup> = {
   parts: {
     title: "Hangileri yansın?",
     nameless: "Işık",
+    kind: {
+      keyboard: "Klavye",
+      mouse: "Fare",
+      graphicsCard: "Ekran kartı",
+      memory: "Bellek",
+      motherboard: "Anakart",
+    },
     light_one: "{{count}} parçayı yak",
     light_other: "{{count}} parçayı yak",
   },

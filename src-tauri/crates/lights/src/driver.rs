@@ -83,6 +83,18 @@ pub struct Part {
     pub identity: Option<String>,
     /// As the device says it. `None`: the app counts them.
     pub name: Option<String>,
+    /// Only where the device says that too.
+    pub kind: Option<PartKind>,
+}
+
+/// What a part is, of those that are told apart at a glance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartKind {
+    Keyboard,
+    Mouse,
+    GraphicsCard,
+    Memory,
+    Motherboard,
 }
 
 /// A part of a connection that the app has taken and not put back: it is lit, or dark after an Off.

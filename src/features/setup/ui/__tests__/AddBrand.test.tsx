@@ -15,6 +15,7 @@ vi.mock("react-i18next", () => ({
 }));
 const api = vi.hoisted(() => ({
   addLight: vi.fn<typeof lightsApi.addLight>(),
+  blinkFound: vi.fn<typeof lightsApi.blinkFound>(),
   blinkLight: vi.fn<typeof lightsApi.blinkLight>(),
   findLightAt: vi.fn<typeof lightsApi.findLightAt>(),
   forgetLight: vi.fn<typeof lightsApi.forgetLight>(),
@@ -38,7 +39,7 @@ const OFFERED: LightBrand[] = ["govee", "nanoleaf", "wiz", "ddp", "skydimo", "aw
 const GOVEE = foundWled("10.0.0.7", { foundId: "govee:1", brands: ["govee"], deviceName: null, model: "H619A" });
 const PANELS = foundWled("10.0.0.8", { foundId: "nanoleaf:1", brands: ["nanoleaf"], deviceName: "Shapes", needs: "pairing" });
 const KIT = foundUsb("COM9", { foundId: "usb:COM9", brands: ["skydimo", "awa"] });
-const device = (confirmed: boolean): LightDevice => ({ called: "Govee", model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed, colorOrder: null });
+const device = (confirmed: boolean): LightDevice => ({ called: "Govee", partKind: null, model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed, colorOrder: null });
 
 const onDone = vi.fn<(id: string) => void>();
 const discover = vi.fn<UseHueOnboardingResult["discover"]>(async () => {});
@@ -283,6 +284,29 @@ describe("a device with several lights", () => {
     // The one that was left out can still be lit.
     expect(screen.getAllByTestId("found-row").map(({ dataset }) => dataset.row)).toEqual(["openrgb:1#1"]);
     expect(screen.getAllByTestId("lit-row").map(({ dataset }) => dataset.light)).toEqual(["light-0", "light-2"]);
+  });
+
+  it("blinks the one of two that are called the same, and says what each is", async () => {
+    PARTS[0] = part(0, "RAM", { partKind: "memory", deviceZones: 8 });
+    await open(RIG);
+    await pressRow("openrgb:1");
+    await wait(1_000);
+    const rows = screen.getAllByTestId("light-part");
+    expect(rows[0]).toHaveTextContent("setup:parts.kind.memory · ");
+    // The keyboard is the only one of its name.
+    expect(screen.getAllByTestId("part-blink")).toHaveLength(2);
+    let ends = (_code: "LIGHT_BLINKED" | "LIGHT_NOT_REACHED") => {};
+    api.blinkFound.mockImplementation(() => new Promise((resolve) => (ends = (code) => resolve(says(code)))));
+    const bulb = within(rows[1]!).getByTestId("part-blink");
+    fireEvent.click(bulb);
+    fireEvent.click(bulb);
+    expect(api.blinkFound).toHaveBeenCalledExactlyOnceWith("openrgb:1#1");
+    expect(rows[1]).toHaveTextContent("device:strip.action.flashing");
+    await act(async () => ends("LIGHT_NOT_REACHED"));
+    expect(rows[1]).toHaveTextContent("device:light.blinkNotSent");
+    fireEvent.click(bulb);
+    await act(async () => ends("LIGHT_BLINKED"));
+    expect(rows[1]).not.toHaveTextContent("device:light.blinkNotSent");
   });
 
   it("stays on the one that did not open, and says why", async () => {

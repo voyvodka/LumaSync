@@ -1,10 +1,11 @@
 //! What is set on a light of another brand, the blink and the try that find it, and the report of it.
 
-use super::adding::lamp;
+use super::adding::{lamp, searches};
 use super::*;
 use crate::commands::led_output::LedColorOrder;
+use crate::lights::adding::add_light;
 use crate::lights::change::{update_in, Refusal};
-use crate::lights::commands::{blink_light, retry_light, update_light};
+use crate::lights::commands::{blink_found, blink_light, retry_light, update_light};
 use crate::lights::reporting::report_light;
 
 fn offered(names: &[&str]) -> Vec<LightBrand> {
@@ -217,6 +218,66 @@ fn a_blink_finds_the_light_with_a_thread_and_says_when_it_is_not_reached() {
     assert_eq!(blink("bars"), "LIGHT_NOT_REACHED Off", "it never opened");
     fake.last("bars").1.says(|report| report.state = State::Lit);
     assert_eq!(blink("bars"), "LIGHT_BLINKED");
+}
+
+/// Of two memory sticks of one name each can be told before either is a light.
+#[test]
+fn a_found_part_blinks_and_is_put_back_before_it_is_a_light() {
+    let (rig, fake) = rig(&["asus", "openrgb"], json!([]));
+    let air = Arc::clone(&rig.app.state::<BrandsHandle>().air);
+    air.light("openrgb", Place::Here, b"");
+    searches(&rig);
+    let found = || {
+        let mut found = snapshot(&rig.handle()).found;
+        found.retain(|one| one.found_id.starts_with("openrgb"));
+        found
+    };
+    wait_until("OpenRGB is not found", || found().len() == 1);
+    let whole = found()[0].found_id.clone();
+    let blink = |id: &str| code(&block_on(blink_found(rig.handle(), id.into())).status);
+    assert_eq!(blink(&whole), "LIGHT_UNSUPPORTED", "nobody opened it yet");
+    assert_eq!(blink("openrgb:gone"), "LIGHT_NOT_FOUND");
+
+    let stick = |part: u16| Part {
+        part,
+        identity: Some(format!("stick {part}")),
+        name: Some("Memory".into()),
+        ..Part::default()
+    };
+    *fake.parts.lock().unwrap() = vec![stick(0), stick(1)];
+    *fake.says.lock().unwrap() = Ok(lamp());
+    let add =
+        |id: &str| code(&block_on(add_light(rig.handle(), id.into(), None, None, None)).status);
+    assert_eq!(add(&whole), "LIGHT_HAS_PARTS");
+    let [first, second] = &found()[..] else {
+        panic!("both sticks are there")
+    };
+    assert_eq!(add(&first.found_id), "LIGHT_ADDED");
+    assert_eq!(blink(&first.found_id), "LIGHT_UNSUPPORTED", "it is a light");
+
+    let id = format!("blink:{}", second.found_id);
+    let ended = || fake.ended.lock().unwrap().contains(&id);
+    let driver = {
+        let (fake, id) = (Arc::clone(&fake), id.clone());
+        std::thread::spawn(move || {
+            wait_until("no thread was started for it", || fake.starts_of(&id) == 1);
+            let (spec, light) = fake.last(&id);
+            light.says(|report| report.state = State::Lit);
+            wait_until("it is not put back", || {
+                fake.ended.lock().unwrap().contains(&id)
+            });
+            let wished = light.wished().unwrap();
+            light.is_gone();
+            (spec, wished)
+        })
+    };
+    assert_eq!(blink(&second.found_id), "LIGHT_BLINKED");
+    let (spec, wished) = driver.join().unwrap();
+    assert!(ended());
+    assert_eq!((spec.brand.as_str(), spec.setup.part), ("openrgb", 1));
+    assert_eq!((wished.want, wished.pressed), (Want::Lit, true));
+    let rows = rig.saved("lights").unwrap()["rows"].clone();
+    assert_eq!(rows.as_array().unwrap().len(), 1, "nothing is written down");
 }
 
 #[test]

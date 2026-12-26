@@ -408,6 +408,7 @@ fn brand_lights_nobody_named_are_told_apart_by_a_number() {
     let calls_itself = |id: &str, name: &str| LightRow {
         device: Some(LightDevice {
             called: name.into(),
+            part_kind: None,
             model: None,
             shape: None,
             sides: None,

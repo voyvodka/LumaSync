@@ -81,6 +81,10 @@ export async function blinkLight(id: LightId): Promise<LightCommandResult<BlinkL
   return invokeCommand(LIGHTS_COMMANDS.BLINK_LIGHT, { id });
 }
 
+export async function blinkFound(foundId: string): Promise<LightCommandResult<BlinkLightStatusCode>> {
+  return invokeCommand(LIGHTS_COMMANDS.BLINK_FOUND, { foundId });
+}
+
 export async function retryLight(id: LightId): Promise<LightCommandResult<RetryLightStatusCode>> {
   return invokeCommand(LIGHTS_COMMANDS.RETRY_LIGHT, { id });
 }

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import { LIGHT_BRAND, type LightBrand, type LightBrandInfo } from "@/shared/contracts/lights";
+import { LIGHT_BRAND, type LightBrand, type LightBrandInfo, type LightPartKind } from "@/shared/contracts/lights";
 
 import { infoOf } from "../model/brandCatalogue";
 import { isUnnamedUsb, type FoundRow } from "../model/foundRows";
@@ -71,6 +71,32 @@ const FORM_MARK: Record<LightBrandInfo["form"], ReactNode> = {
   board: BOARD,
 };
 
+/** `other`: whatever hangs on a header or a hub, most often LEDs in a row. */
+const PART_MARK: Record<LightPartKind | "other", ReactNode> = {
+  other: STRIP,
+  keyboard: KEYBOARD,
+  mouse: mark(
+    <>
+      <rect x="4.6" y="2" width="6.8" height="12" rx="3.4" />
+      <path d="M8 4.7v2" />
+    </>,
+  ),
+  graphicsCard: mark(
+    <>
+      <rect x="1.5" y="4.5" width="13" height="7" rx="1.3" />
+      <circle cx="5.6" cy="8" r="1.7" />
+      <circle cx="10.6" cy="8" r="1.7" />
+    </>,
+  ),
+  memory: mark(
+    <>
+      <rect x="1.5" y="5" width="13" height="5" rx=".9" />
+      <path d="M4.5 10v2M7 10v2M9.5 10v2M12 10v2M4.5 7.5h2M9 7.5h2.5" />
+    </>,
+  ),
+  motherboard: BOARD,
+};
+
 const OWN_MARK: Partial<Record<LightBrand, ReactNode>> = {
   openrgb: KEYBOARD,
   twinkly: mark(
@@ -94,10 +120,12 @@ export function BulbMark() {
 export function RowMark({ row }: { row: FoundRow }) {
   if (row.kind === "bridge") return BULB;
   if (isUnnamedUsb(row.found)) return USB;
-  return <BrandMark brand={row.found.brands[0] ?? LIGHT_BRAND.WLED} />;
+  return <BrandMark brand={row.found.brands[0] ?? LIGHT_BRAND.WLED} part={row.found.part === null ? null : (row.found.partKind ?? "other")} />;
 }
 
-export function BrandMark({ brand }: { brand: LightBrand }) {
+/** `part`: what one of several lights on a device is, which says more than whose it is. */
+export function BrandMark({ brand, part = null }: { brand: LightBrand; part?: LightPartKind | "other" | null }) {
+  if (part !== null) return PART_MARK[part];
   return brand === LIGHT_BRAND.WLED ? WIFI : (OWN_MARK[brand] ?? FORM_MARK[infoOf(brand).form]);
 }
 

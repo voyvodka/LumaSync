@@ -54,6 +54,13 @@ const setup: AddedCatalogue<typeof enSetup> = {
   parts: {
     title: "Lesquelles allumer ?",
     nameless: "Lumière",
+    kind: {
+      keyboard: "Clavier",
+      mouse: "Souris",
+      graphicsCard: "Carte graphique",
+      memory: "Mémoire",
+      motherboard: "Carte mère",
+    },
     light_one: "Allumer {{count}} élément",
     light_other: "Allumer {{count}} éléments",
   },

@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use super::host::{found_again, plugged_at, Plug, Plugged};
 use super::saved::{address, hardware, trimmed};
 use super::switch::LightChoice;
-use super::wire::{LightBrand, LightHardware, LightVariant, HUE_LIGHT_ID};
+use super::wire::{LightBrand, LightHardware, LightPartKind, LightVariant, HUE_LIGHT_ID};
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegment};
 use crate::commands::lighting_mode::PlaceSide;
 use crate::commands::local_outputs::LocalFacts;
@@ -65,6 +65,7 @@ pub(super) struct Known {
     pub name: Option<String>,
     pub shape: Option<KnownShape>,
     pub has_state: Option<bool>,
+    pub part_kind: Option<LightPartKind>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -93,6 +94,7 @@ impl Known {
             name: met.and_then(|met| met.name.clone()),
             shape: shape.map(KnownShape::of),
             has_state,
+            part_kind: None,
         }
     }
 }
@@ -289,6 +291,7 @@ fn known(value: &Value) -> Known {
         name: trimmed(&value["name"]).map(str::to_string),
         shape: KnownShape::deserialize(&value["shape"]).ok(),
         has_state: value["hasState"].as_bool(),
+        part_kind: LightPartKind::deserialize(&value["partKind"]).ok(),
     }
 }
 

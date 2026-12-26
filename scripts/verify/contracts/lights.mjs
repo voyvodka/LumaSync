@@ -21,6 +21,7 @@ for (const [rustSource, rustEnum, tsSource, tsConst] of [
   [rustWire, "LightReason", lightsSource, "LIGHT_REASON"],
   [rustWire, "LightSearchState", lightsSource, "LIGHT_SEARCH_STATE"],
   [rustWire, "LightCountFrom", lightsSource, "LIGHT_COUNT_FROM"],
+  [rustWire, "LightPartKind", lightsSource, "LIGHT_PART_KIND"],
   // `afterOff` of the Hue row.
   [rustRestore, "HueLightsAfterStop", hueSource, "HUE_OFF_BEHAVIOR"],
 ]) {

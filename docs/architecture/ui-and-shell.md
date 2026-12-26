@@ -735,8 +735,9 @@ setup, turn on), with one page for strips and another for the bridge; the first 
 - *A light that can never say that it is lit* (`confirmed: false`) blinks, and the user is asked once whether it lit up.
   "No" takes it out of the list and brings back what was typed.
 - *A device with several lights asks once which of them* (`LightParts`): all are meant, one press lights them one after
-  another, and what did not open stays there with why. Two of one name are numbered, since a light can only blink once it
-  is in the list.
+  another, and what did not open stays there with why. A row says the part's own name, which it keeps as a light, and
+  under it what it is, with a drawing of that. Two of one name are numbered, and have a bulb each: a press blinks that
+  one, which is as it was after (`blink_found`).
 - *A light of another brand stays in the list once it is lit* (`LitRow`), with the way to its place in the room, so three
   bulbs can be added one after another. A strip leaves for LED Setup, which it needs before anything else. At the first
   start the page then waits for "Done".

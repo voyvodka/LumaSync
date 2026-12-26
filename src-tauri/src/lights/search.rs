@@ -93,7 +93,7 @@ pub(super) struct Found {
 
 impl Found {
     /// What stands between it and an add, as far as that is known before it is opened.
-    fn needs(&self) -> Option<LightNeeds> {
+    pub(super) fn needs(&self) -> Option<LightNeeds> {
         if self.brand.needs_a_key() {
             return self.key.is_none().then_some(LightNeeds::Pairing);
         }
@@ -268,6 +268,7 @@ impl Search {
             variant: None,
             address: port.clone(),
             part: None,
+            part_kind: None,
             needs: match &brands_on(listed, offered)[..] {
                 [only] => (only.lacks(LightSettings::default()) == Some("zones"))
                     .then_some(LightNeeds::Zones),
@@ -286,6 +287,7 @@ impl Search {
             variant: None,
             address: ip.to_string(),
             part: None,
+            part_kind: None,
             needs: None,
             device_zones: (device.led_count > 0).then_some(u32::from(device.led_count)),
             light_id: light_on(&seen_as_wled(device)),
@@ -307,6 +309,7 @@ impl Search {
                 model: found.met.model,
                 variant: found.said.variant,
                 address: on_the_network.unwrap_or_default(),
+                part_kind: part.as_ref().and_then(|part| Some(part.kind?.into())),
                 part: part.map(|part| part.part),
                 needs,
                 device_zones: found.said.zones.map(u32::from),

@@ -2,7 +2,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { AddProblem } from "@/features/device/state/addLight";
+import { FLASH_PROBLEM_KEYS, flashFound } from "@/features/device/state/stripFlash";
+import type { TranslationKey } from "@/features/i18n/catalogue";
+import type { LightPartKind } from "@/shared/contracts/lights";
 import { cx } from "@/shared/lib/cx";
+import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { RowButton } from "@/shared/ui/SettingRow/SettingRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
@@ -13,7 +17,15 @@ import type { FoundRow } from "../model/foundRows";
 import { isCount } from "../model/lightNumber";
 import type { ChosenPart } from "../state/useBrandSteps";
 import styles from "./AddLight.module.css";
-import { RowMark } from "./drawings";
+import { BulbMark, RowMark } from "./drawings";
+
+const KIND = {
+  keyboard: "setup:parts.kind.keyboard",
+  mouse: "setup:parts.kind.mouse",
+  graphicsCard: "setup:parts.kind.graphicsCard",
+  memory: "setup:parts.kind.memory",
+  motherboard: "setup:parts.kind.motherboard",
+} as const satisfies Record<LightPartKind, TranslationKey>;
 
 export type PartRow = Extract<FoundRow, { kind: "light" }>;
 
@@ -33,12 +45,14 @@ export function LightParts({ parts, isBusy, problemOf, onLight }: LightPartsProp
   const [counts, setCounts] = useState<Readonly<Record<string, string>>>({});
   const [isAsked, setIsAsked] = useState(false);
   const chosen = parts.filter(({ key }) => !left.has(key));
+  const [blinking, setBlinking] = useState<string | null>(null);
+  const [notBlinked, setNotBlinked] = useState<{ key: string; why: TranslationKey } | null>(null);
   const names = parts.map(({ found }) => found.deviceName ?? t("setup:parts.nameless"));
+  const isAlone = (at: number) => names.indexOf(names[at]!) === names.lastIndexOf(names[at]!);
   /** Two of one name are told apart by a number. */
   const nameAt = (at: number) => {
     const name = names[at]!;
-    const isAlone = names.indexOf(name) === names.lastIndexOf(name);
-    return isAlone ? name : `${name} ${names.slice(0, at + 1).filter((each) => each === name).length}`;
+    return isAlone(at) ? name : `${name} ${names.slice(0, at + 1).filter((each) => each === name).length}`;
   };
   const lacks = ({ key, found }: PartRow) => found.needs === "zones" && !isCount(counts[key] ?? "");
   const light = () => {
@@ -46,6 +60,21 @@ export function LightParts({ parts, isBusy, problemOf, onLight }: LightPartsProp
     setIsAsked(true);
     if (chosen.some(lacks)) return;
     onLight(chosen.map(({ key, found }) => ({ foundId: key, ...(found.needs === "zones" ? { settings: { zones: Number(counts[key]) } } : {}) })));
+  };
+  const blink = async (key: string) => {
+    if (blinking !== null) return;
+    setNotBlinked(null);
+    setBlinking(key);
+    const outcome = await flashFound(key);
+    setBlinking(null);
+    if (outcome !== "lit") setNotBlinked({ key, why: outcome === "notSent" ? "device:light.blinkNotSent" : FLASH_PROBLEM_KEYS[outcome] });
+  };
+  /** What it is, and how many LEDs it has: under its name. */
+  const about = ({ key, found }: PartRow) => {
+    if (blinking === key) return t("device:strip.action.flashing");
+    const kind = found.partKind === null ? null : t(KIND[found.partKind]);
+    const leds = found.deviceZones === null ? null : t("lights:dock.rows.leds", { count: found.deviceZones });
+    return [kind, leds].filter(Boolean).join(" · ");
   };
   return (
     <>
@@ -69,8 +98,12 @@ export function LightParts({ parts, isBusy, problemOf, onLight }: LightPartsProp
                   <span className={styles.place} data-tone="fault">
                     {t(problem.word)}
                   </span>
-                ) : found.deviceZones !== null ? (
-                  <span className={styles.place}>{t("lights:dock.rows.leds", { count: found.deviceZones })}</span>
+                ) : notBlinked?.key === key ? (
+                  <span className={styles.place} data-tone="fault" role="status">
+                    {t(notBlinked.why)}
+                  </span>
+                ) : about(part) !== "" ? (
+                  <span className={styles.place}>{about(part)}</span>
                 ) : null}
               </span>
               {found.needs === "zones" ? (
@@ -87,6 +120,18 @@ export function LightParts({ parts, isBusy, problemOf, onLight }: LightPartsProp
                   data-testid="part-count"
                 />
               ) : null}
+              {/* A number tells two of one name apart in the list, and only the light itself which is which. */}
+              {isAlone(at) ? null : (
+                <IconButton
+                  label={`${t("device:strip.action.flash")}: ${name}`}
+                  icon={<BulbMark />}
+                  className={styles.blink}
+                  aria-disabled={blinking !== null || isBusy || undefined}
+                  aria-busy={blinking === key || undefined}
+                  onClick={() => (isBusy ? undefined : void blink(key))}
+                  data-testid="part-blink"
+                />
+              )}
               <Toggle
                 checked={isOn}
                 label={name}

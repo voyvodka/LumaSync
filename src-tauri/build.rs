@@ -81,6 +81,7 @@ const APP_COMMANDS: &[&str] = &[
     "get_light_brands",
     "replace_light",
     "update_light",
+    "blink_found",
     "blink_light",
     "retry_light",
     "forget_light",

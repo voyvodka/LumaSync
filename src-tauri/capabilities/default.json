@@ -129,6 +129,7 @@
     "allow-add-light",
     "allow-replace-light",
     "allow-update-light",
+    "allow-blink-found",
     "allow-blink-light",
     "allow-retry-light",
     "allow-forget-light",

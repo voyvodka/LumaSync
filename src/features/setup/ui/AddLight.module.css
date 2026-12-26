@@ -49,6 +49,10 @@
   .place { font-size: 12px; color: var(--lm-ink-dim); overflow-wrap: anywhere; }
   .own { min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; color: var(--lm-ink-dim); }
   .row .partCount { width: 108px; }
+  .row .blink { color: var(--lm-ink-dim); }
+  .row .blink:is(:hover, :focus-visible):not([aria-disabled]) { color: var(--lm-ink); }
+  .row .blink[aria-disabled] { opacity: 0.5; }
+  .row .blink[aria-busy] { opacity: 1; color: var(--lm-amber); }
   .litPlace { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--lm-ink-dim); }
   .litPlace svg { color: var(--lm-green); }
   :is(.place, .litPlace)[data-tone="fault"] { color: var(--lm-amber); }

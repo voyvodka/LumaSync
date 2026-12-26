@@ -208,6 +208,7 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("add_light", MAIN_ONLY),
     ("replace_light", MAIN_ONLY),
     ("update_light", MAIN_ONLY),
+    ("blink_found", MAIN_ONLY),
     ("blink_light", MAIN_ONLY),
     ("retry_light", MAIN_ONLY),
     ("forget_light", MAIN_ONLY),

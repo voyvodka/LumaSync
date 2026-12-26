@@ -51,6 +51,13 @@ export default {
   parts: {
     title: "Which should light up?",
     nameless: "Light",
+    kind: {
+      keyboard: "Keyboard",
+      mouse: "Mouse",
+      graphicsCard: "Graphics card",
+      memory: "Memory",
+      motherboard: "Motherboard",
+    },
     light_one: "Light {{count}} part",
     light_other: "Light {{count}} parts",
   },

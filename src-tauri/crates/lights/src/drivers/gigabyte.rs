@@ -215,6 +215,7 @@ impl Driver for Gigabyte {
         Ok(headers
             .map(|(part, header)| Part {
                 part,
+                kind: None,
                 identity: None,
                 name: Some(header.name.to_owned()),
             })

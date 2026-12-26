@@ -5,7 +5,10 @@ use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::lights::adding::{add_light, find_light_at, start_light_search};
 use crate::lights::commands::{forget_brand_row, forget_light};
 use crate::lights::search::WledBrowseHandle;
-use crate::lights::wire::{FoundLight, LightDeviceResult, LightSettings, LightVariant};
+use crate::lights::wire::{
+    FoundLight, LightDeviceResult, LightPartKind, LightSettings, LightVariant,
+};
+use ::lights::driver::PartKind;
 
 const LAMP: &str = "192.168.1.9";
 const LAMP_SAYS: &[u8] =
@@ -312,8 +315,8 @@ fn a_board_with_headers_is_found_by_the_search_and_each_header_is_a_light() {
 
     let header = |part, name: &str| Part {
         part,
-        identity: None,
         name: Some(name.into()),
+        ..Part::default()
     };
     *fake.parts.lock().unwrap() = vec![header(0, "Header 1"), header(1, "Header 2")];
     *fake.says.lock().unwrap() = Ok(lamp());
@@ -418,6 +421,7 @@ fn a_controller_that_appears_after_the_add_can_be_added_in_the_same_search() {
         part,
         identity: Some(name.to_lowercase()),
         name: Some(name.into()),
+        kind: (name == "Mouse").then_some(PartKind::Mouse),
     };
     *fake.parts.lock().unwrap() = vec![controller(0, "Keyboard")];
     *fake.says.lock().unwrap() = Ok(lamp());
@@ -436,11 +440,13 @@ fn a_controller_that_appears_after_the_add_can_be_added_in_the_same_search() {
         "LIGHT_ADDED"
     );
     assert_eq!(rows(&rig).len(), 2);
+    let kinds: Vec<_> = parts.iter().map(|one| one.part_kind).collect();
+    let mouse = Some(LightPartKind::Mouse);
+    assert_eq!(kinds, [mouse, None]);
     let lights = snapshot(&rig.handle()).lights;
-    let called = lights
-        .into_iter()
-        .filter_map(|light| Some(light.device?.called));
-    assert_eq!(called.collect::<Vec<_>>(), ["Keyboard", "Mouse"]);
+    let devices = lights.into_iter().filter_map(|light| light.device);
+    let said: Vec<_> = devices.map(|on| (on.called, on.part_kind)).collect();
+    assert_eq!(said, [("Keyboard".into(), None), ("Mouse".into(), mouse)]);
 }
 
 /// Of one that is typed nobody else says what it runs, and the user knows it by that.

@@ -314,6 +314,14 @@ export const lightsHandlers = {
     return answer(BLINK_LIGHT_STATUS.BLINKED, "The light blinked.");
   },
 
+  [LIGHTS_COMMANDS.BLINK_FOUND]: async ({ foundId }) => {
+    const found = lightsSnapshot().found.find((each) => each.foundId === foundId);
+    if (found === undefined) return answer(BLINK_LIGHT_STATUS.NOT_FOUND, "It is not there any more.");
+    if (found.lightId !== null || brandById(foundId) === undefined) return answer(BLINK_LIGHT_STATUS.UNSUPPORTED, "It is a light already, or none that can blink before it is one.");
+    await new Promise((done) => setTimeout(done, 1_500));
+    return answer(BLINK_LIGHT_STATUS.BLINKED, "The light blinked.");
+  },
+
   [LIGHTS_COMMANDS.RETRY_LIGHT]: ({ id }) => {
     const light = row(id);
     if (light === undefined) return answer(RETRY_LIGHT_STATUS.NOT_FOUND, "There is no such light.");

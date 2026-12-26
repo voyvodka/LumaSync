@@ -442,6 +442,7 @@ impl Driver for Board {
             part: part as u16,
             identity: None,
             name: Some("h".repeat(1000)),
+            kind: None,
         };
         Ok((0..register.len()).map(part).collect())
     }

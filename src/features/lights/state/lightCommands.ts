@@ -9,6 +9,7 @@ import {
 
 import {
   addLight,
+  blinkFound,
   blinkLight,
   findLightAt,
   forgetLight,
@@ -35,6 +36,8 @@ async function answered<TCode extends string>(command: Promise<LightCommandResul
 /** What the user sets on one light. The pages read it back from the list. */
 export const changeLight = (id: LightId, change: LightChange) => answered(updateLight(id, change));
 export const blinkOneLight = (id: LightId) => answered(blinkLight(id));
+/** One that was found and is no light yet. */
+export const blinkFoundLight = (foundId: string) => answered(blinkFound(foundId));
 export const retryOneLight = (id: LightId) => answered(retryLight(id));
 /** `name`: what the user knew it by, for the word on one that is still being put back. */
 export async function forgetOneLight(id: LightId, name: string): Promise<ForgetLightStatusCode> {

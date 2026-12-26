@@ -1,5 +1,6 @@
 //! What crosses to the window: `src/shared/contracts/lights.ts`.
 
+use ::lights::driver::PartKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -191,6 +192,29 @@ pub struct SavedLightSettings {
     pub blend: Option<bool>,
 }
 
+/// `LIGHT_PART_KIND`: what one of several lights on a device is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightPartKind {
+    Keyboard,
+    Mouse,
+    GraphicsCard,
+    Memory,
+    Motherboard,
+}
+
+impl From<PartKind> for LightPartKind {
+    fn from(kind: PartKind) -> Self {
+        match kind {
+            PartKind::Keyboard => Self::Keyboard,
+            PartKind::Mouse => Self::Mouse,
+            PartKind::GraphicsCard => Self::GraphicsCard,
+            PartKind::Memory => Self::Memory,
+            PartKind::Motherboard => Self::Motherboard,
+        }
+    }
+}
+
 /// `LIGHT_COUNT_FROM`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -206,6 +230,8 @@ pub enum LightCountFrom {
 pub struct LightDevice {
     /// Until the user names it.
     pub called: String,
+    /// What it is, for one of several on a device that says so.
+    pub part_kind: Option<LightPartKind>,
     pub model: Option<String>,
     pub shape: Option<KnownShape>,
     pub sides: Option<Vec<LightPlaceSide>>,
@@ -264,6 +290,7 @@ pub struct FoundLight {
     pub address: String,
     /// Which light of its device, for one that has several.
     pub part: Option<u16>,
+    pub part_kind: Option<LightPartKind>,
     /// What stands between it and an add.
     pub needs: Option<LightNeeds>,
     pub device_zones: Option<u32>,

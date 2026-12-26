@@ -76,7 +76,7 @@ describe("adding what was found", () => {
   });
 
   it("knows a light that can never say that it is lit", async () => {
-    const box = brandRow("lit", { id: "box", brand: "ddp", device: { called: "DDP", model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: false, colorOrder: null } });
+    const box = brandRow("lit", { id: "box", brand: "ddp", device: { called: "DDP", partKind: null, model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: false, colorOrder: null } });
     mocks.addLight.mockResolvedValue(added(box));
     expect(await addFound("ddp:10.0.0.9")).toEqual({ kind: "added", id: "box", unsure: true });
     expect(mocks.ensure).not.toHaveBeenCalled();

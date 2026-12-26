@@ -67,7 +67,7 @@ describe("lightViewOf", () => {
   });
 
   it("has one colour for a light of another brand until it has a place, and leads there", () => {
-    const device = { called: "Govee", model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed: true, colorOrder: null } as const;
+    const device = { called: "Govee", partKind: null, model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed: true, colorOrder: null } as const;
     const lit = brandRow("lit", { device: { ...device, counts: [] } });
     expect(lightViewOf(lit)).toBe(LIGHT_VIEW.oneColour);
     expect(leadsOn({ ...lit, ...lightViewOf(lit) })).toBe(true);

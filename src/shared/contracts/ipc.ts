@@ -279,6 +279,7 @@ export interface CommandMap {
   report_light: Command<{ id: LightId; seen: LightSeen }, LightReportResult>;
   update_light: Command<{ id: LightId; change: LightChange }, LightCommandResult<UpdateLightStatusCode>>;
   blink_light: Command<{ id: LightId }, LightCommandResult<BlinkLightStatusCode>>;
+  blink_found: Command<{ foundId: string }, LightCommandResult<BlinkLightStatusCode>>;
   retry_light: Command<{ id: LightId }, LightCommandResult<RetryLightStatusCode>>;
   forget_light: Command<{ id: LightId }, LightCommandResult<ForgetLightStatusCode>>;
 

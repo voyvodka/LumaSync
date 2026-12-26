@@ -54,6 +54,13 @@ const setup: AddedCatalogue<typeof enSetup> = {
   parts: {
     title: "Welche sollen leuchten?",
     nameless: "Licht",
+    kind: {
+      keyboard: "Tastatur",
+      mouse: "Maus",
+      graphicsCard: "Grafikkarte",
+      memory: "Arbeitsspeicher",
+      motherboard: "Mainboard",
+    },
     light_one: "{{count}} Teil einschalten",
     light_other: "{{count}} Teile einschalten",
   },

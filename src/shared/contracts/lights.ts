@@ -48,6 +48,9 @@ export const LIGHTS_COMMANDS = {
   UPDATE_LIGHT: "update_light",
   /** Three beats of white on this light alone, over whatever runs. Answers once they are over. */
   BLINK_LIGHT: "blink_light",
+  /** The same on a light of another brand that was found and is not in the list yet: which of two that are called the
+   *  same it is. Answers once it is as it was. */
+  BLINK_FOUND: "blink_found",
   /** One try now, also for a light that waits for the user, or that the running mode asked and did not
    *  get. Hue gets a fresh stream, also in place of one that is up. Answers before it is over: the list says
    *  what comes of it. */
@@ -185,7 +188,8 @@ export const LIGHT_REASON = {
   NEWER_VERSION: "newerVersion",
   /** This build knows its brand and does not drive it. */
   NOT_OFFERED: "notOffered",
-  /** A search finds it, and its answers to questions never arrive: a firewall, or another program that has them. */
+  /** A search finds it, and its answers to questions never arrive: another program has them, or a firewall that
+   *  nobody can ask. */
   UNHEARD: "unheard",
   PRESS_BUTTON: "pressButton",
   ALLOW_LOCAL_CONTROL: "allowLocalControl",
@@ -272,12 +276,24 @@ export const LIGHT_COUNT_FROM = {
 
 export type LightCountFrom = (typeof LIGHT_COUNT_FROM)[keyof typeof LIGHT_COUNT_FROM];
 
+/** What one of several lights on a device is, where that says so: each has a drawing. */
+export const LIGHT_PART_KIND = {
+  KEYBOARD: "keyboard",
+  MOUSE: "mouse",
+  GRAPHICS_CARD: "graphicsCard",
+  MEMORY: "memory",
+  MOTHERBOARD: "motherboard",
+} as const;
+
+export type LightPartKind = (typeof LIGHT_PART_KIND)[keyof typeof LIGHT_PART_KIND];
+
 /** What only a light of another brand has: what it says of itself, now or when it was last open, and what was set on
  *  it. */
 export interface LightDevice {
   /** Its name until the user gives it one: one of several on a device by its own, any other by its maker. Two that are
    *  called the same are told apart by a number. */
   called: string;
+  partKind: LightPartKind | null;
   model: string | null;
   /** One lamp, a row of zones, or panels that know their places. */
   shape: "point" | "chain" | "surface" | null;
@@ -315,6 +331,7 @@ export interface FoundLight {
   /** Which light of its device, for one that has several. Known once the device was added: it answers with
    *  `LIGHT_HAS_PARTS`, and its lights stand here in its place. */
   part: number | null;
+  partKind: LightPartKind | null;
   needs: LightNeeds | null;
   /** How many LEDs it says it has, or the user said with its address. */
   deviceZones: number | null;
@@ -456,7 +473,8 @@ export const BLINK_LIGHT_STATUS = {
   /** A test or a preview scene has the lights. */
   BUSY: "LIGHT_BUSY",
   NOT_FOUND: "LIGHT_NOT_FOUND",
-  /** The Hue area: its lights blink one by one, `identify_hue_lights`. */
+  /** The Hue area: its lights blink one by one, `identify_hue_lights`. Of what was found: a strip, a light of the
+   *  list, or a device whose lights are not told one by one yet. */
   UNSUPPORTED: "LIGHT_UNSUPPORTED",
 } as const;
 

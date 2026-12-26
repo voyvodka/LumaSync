@@ -207,6 +207,11 @@ impl Roster {
         self.threads.stops_pairing();
     }
 
+    /// Puts a light back that was started by [`Self::asks`] and is in no list.
+    pub(super) fn ends(&self, id: &str) {
+        self.threads.ends(id);
+    }
+
     /// Asks the light that `row` would be, before there is one. Blocks.
     pub(super) fn asks<R: Runtime, T>(
         &self,

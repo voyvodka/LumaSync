@@ -599,6 +599,7 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
         matches!(row.brand, SavedBrand::Known(brand) if brand.takes_hardware("colorOrder"));
     LightDevice {
         called: called(row),
+        part_kind: known.part_kind,
         model: met
             .and_then(|met| met.model.clone())
             .or(known.model.clone()),

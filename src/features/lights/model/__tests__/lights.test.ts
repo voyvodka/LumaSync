@@ -98,7 +98,7 @@ describe("lights this build does not drive", () => {
   });
 
   it("go by what Rust says each is called: one of several on a device by its own name, a controller by what it runs", () => {
-    const device = { model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed: true, colorOrder: null } as const;
+    const device = { partKind: null, model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed: true, colorOrder: null } as const;
     const part = (id: string, name: string) => brandRow("lit", { id, brand: "openrgb", deviceName: name, device: { ...device, counts: [], called: name } });
     const runs = { ...device, counts: [], called: "ESPHome", settings: { variant: "drgb" } } as const;
     const box = (patch: Partial<LightRow>) => brandRow("lit", { brand: "ddp", device: { ...runs, counts: [] }, ...patch });

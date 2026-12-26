@@ -19,8 +19,8 @@ use super::search::{self, ask_device, Asked, Candidate, Found};
 use super::standing::{of_a_refusal, port_trouble};
 use super::switch::{edit_rows, switch_lights, LightChoice, Switched};
 use super::wire::{
-    FindLightResult, LightBrand, LightDeviceResult, LightReason, LightSettings, LightState,
-    LightsSnapshot, UsbLightBrand, HUE_LIGHT_ID,
+    FindLightResult, LightBrand, LightDeviceResult, LightPartKind, LightReason, LightSettings,
+    LightState, LightsSnapshot, UsbLightBrand, HUE_LIGHT_ID,
 };
 use crate::commands::allowed_boards::{to_keep, to_saved, UsbBoard};
 use crate::commands::device_connection::open_for_a_new_light;
@@ -581,7 +581,7 @@ fn keep_allowed(state: &mut Map<String, Value>, id: &str, board: Option<Plug>) {
     }
 }
 
-enum Who {
+pub(super) enum Who {
     AStrip(Candidate, Option<UsbLightBrand>),
     OfABrand(Found),
 }
@@ -595,7 +595,7 @@ fn strip_named(name: &str) -> Option<UsbLightBrand> {
 }
 
 /// `named`: what the user says it is. `Err`: the user has to say it, or said what it cannot be.
-fn who_is_it(candidate: Candidate, named: Option<&str>) -> Result<Who, &'static str> {
+pub(super) fn who_is_it(candidate: Candidate, named: Option<&str>) -> Result<Who, &'static str> {
     let (port, plug, brands) = match candidate {
         Candidate::Other(found) => return Ok(Who::OfABrand(found)),
         // The yes was to a strip's controller.
@@ -835,6 +835,8 @@ async fn look_and_save<R: Runtime>(
     let shape = looked.facts.as_ref().map(|facts| &facts.shape);
     let mut known = Known::of(looked.met.as_ref(), shape, looked.has_state);
     known.model = known.model.or(found.met.model);
+    let kind = found.part.as_ref().and_then(|part| part.kind);
+    known.part_kind = kind.map(LightPartKind::from);
     known.name = match found.part {
         Some(part) => part.name,
         None => known.name.or(found.met.name),
@@ -1280,6 +1282,7 @@ mod tests {
             light_id: None,
             maybe_light_id: Some("desk".into()),
             part: None,
+            part_kind: None,
             needs: None,
         };
         let wled = FoundLight {
@@ -1293,6 +1296,7 @@ mod tests {
             light_id: Some("panel".into()),
             maybe_light_id: None,
             part: None,
+            part_kind: None,
             needs: None,
         };
         let lamp = FoundLight {
@@ -1306,6 +1310,7 @@ mod tests {
             light_id: None,
             maybe_light_id: None,
             part: None,
+            part_kind: None,
             needs: None,
         };
         let header = FoundLight {
@@ -1319,6 +1324,7 @@ mod tests {
             light_id: None,
             maybe_light_id: None,
             part: Some(1),
+            part_kind: None,
             needs: Some(LightNeeds::Zones),
         };
         assert_eq!(json!([usb, wled, lamp, header]), fixture["found"]);

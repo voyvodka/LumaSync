@@ -25,6 +25,7 @@ use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::shell_state;
 use crate::commands::test_pattern::TestPatternKind;
+use crate::lights::host::Hosted;
 
 /// Long enough on to see where it is, short enough off to read as one signal.
 const BEAT_ON: Duration = Duration::from_millis(350);
@@ -120,34 +121,59 @@ async fn blink_hosted<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), Bl
         NoBlink::Blinks => BlinkRefusal::Busy,
         NoBlink::NotThere => BlinkRefusal::NotReached(None),
     })?;
+    match beats(&light.light, |white| light.shows(white)).await {
+        Beats::All => {
+            info!("[blink] {id} blinked");
+            Ok(())
+        }
+        Beats::CutShort => cut_short(app),
+        Beats::Never(None) => cut_short(app).and(Err(BlinkRefusal::NotReached(None))),
+        Beats::Never(state) => Err(BlinkRefusal::NotReached(
+            state.map(|state| format!("{state:?}")),
+        )),
+    }
+}
+
+/// What became of the three beats.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Beats {
+    All,
+    /// Something else was wanted of the light after it was seen.
+    CutShort,
+    /// It was not lit in time, and how it is instead; `None` where something else was wanted of it before.
+    Never(Option<State>),
+}
+
+/// Waits until `light`, which is wanted lit, is, and shows it the beats. `shows`: white or dark, and `false` once that
+/// is no longer wanted.
+pub(crate) async fn beats(light: &Hosted, shows: impl Fn(bool) -> bool) -> Beats {
     let from = tokio::time::Instant::now();
     loop {
-        let state = light.light.report().state;
+        let state = light.report().state;
         if state == State::Lit {
             break;
         }
-        if !light.shows(true) {
-            return cut_short(app).and(Err(BlinkRefusal::NotReached(None)));
+        if !shows(true) {
+            return Beats::Never(None);
         }
-        if from.elapsed() >= OPENS_WITHIN {
-            return Err(BlinkRefusal::NotReached(Some(format!("{state:?}"))));
+        if from.elapsed() >= OPENS_WITHIN || matches!(state, State::Blocked(_)) {
+            return Beats::Never(Some(state));
         }
         tokio::time::sleep(LOOKS).await;
     }
     for beat in 0..BEATS {
-        if !light.shows(true) {
-            return cut_short(app);
+        if !shows(true) {
+            return Beats::CutShort;
         }
         tokio::time::sleep(BEAT_ON).await;
         if beat + 1 < BEATS {
-            if !light.shows(false) {
-                return cut_short(app);
+            if !shows(false) {
+                return Beats::CutShort;
             }
             tokio::time::sleep(BEAT_OFF).await;
         }
     }
-    info!("[blink] {id} blinked");
-    Ok(())
+    Beats::All
 }
 
 /// Something else was wanted of the light before the blink was over. It was seen by then.
