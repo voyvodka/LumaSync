@@ -44,6 +44,15 @@ describe("buildDiagnostics", () => {
     );
   });
 
+  it("says how many LEDs the strip has where some are left over, and how close they are where that is known", () => {
+    const line = (tape: DiagnosticsInput["tape"]) => buildDiagnostics({ ...BASE, tape }).split("\n")[4];
+    const edges = "LED layout: 164 LEDs (top 60, right 22, bottom 60, left 22)";
+    expect(line({ leds: 240, ledsPerMeter: 60 })).toBe(`${edges} · strip: 240 LEDs, 60 per metre`);
+    expect(line({ leds: 240 })).toBe(`${edges} · strip: 240 LEDs`);
+    expect(line({ ledsPerMeter: 60 })).toBe(`${edges} · strip: 164 LEDs, 60 per metre`);
+    expect([line({}), line(null)]).toEqual([edges, edges]);
+  });
+
   // A WLED panel's only identity is its LAN address; it has no place in a public issue.
   it("never includes a network address", () => {
     const text = buildDiagnostics({ ...BASE, localSink: { transport: "wled", id: "192.168.1.40" } });
