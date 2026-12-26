@@ -495,6 +495,14 @@ struct Arrival {
     put_out: Option<PutOut>,
 }
 
+/// What `admit_drop` wrote down.
+struct Dropped {
+    ticket: u64,
+    /// The selection from before.
+    previous: OutputTargets,
+    hue_to_join: bool,
+}
+
 /// Who opened the Hue stream, which decides who may stop it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum HueOwner {
@@ -1248,12 +1256,8 @@ impl OutputsState {
     /// The last local output went: takes `usb` out of the session and a ticket, and hands back the
     /// selection as it was. `None` when nothing follows from it: `usb` is neither selected nor
     /// driven, or it is all there is and nothing runs, which leaves the selection as Off does. With
-    /// `hue_to_join` the mode still had Hue coming, and goes on with it.
-    fn admit_drop(
-        &self,
-        running: &LightingRuntimeSnapshot,
-        hue_to_join: bool,
-    ) -> Option<(u64, OutputTargets)> {
+    /// `hue_waits` the mode still had Hue coming, and goes on with it: `Dropped::hue_to_join`.
+    fn admit_drop(&self, running: &LightingRuntimeSnapshot, hue_waits: bool) -> Option<Dropped> {
         let usb = OutputTarget::Usb;
         let mut intent = locked(&self.intent);
         let runs = running.mode.kind != LightingModeKind::Off;
@@ -1262,6 +1266,10 @@ impl OutputsState {
         if !intent.known || !concerned || (!runs && is_all_there_is) {
             return None;
         }
+        // An unplug before this one took the wait back, and a bridge that has not answered its turn has
+        // answered nobody.
+        let hue_asked = runs && intent.launching && intent.targets.contains(&OutputTarget::Hue);
+        let hue_to_join = hue_waits || hue_asked;
         if hue_to_join {
             intent.bring(OutputTarget::Hue);
             // The unplug takes the wait back; a lock that comes before its turn ends must still see one.
@@ -1270,7 +1278,11 @@ impl OutputsState {
         let previous = intent.targets.clone();
         intent.miss(usb);
         self.app_light_lost(usb);
-        Some((self.issue_ticket(), previous))
+        Some(Dropped {
+            ticket: self.issue_ticket(),
+            previous,
+            hue_to_join,
+        })
     }
 
     /// The launch's saved port was refused. What that leaves, or `None` when there is nothing to say

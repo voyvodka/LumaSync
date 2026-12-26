@@ -882,6 +882,40 @@ fn a_lock_that_overtakes_an_unplug_still_leaves_hue_to_join() {
     }
 }
 
+/// The cable went back in and out again before the bridge answered the first unplug, which had taken the wait
+/// back: the second saw none, asked Hue once and gave it up for the session.
+#[test]
+fn a_second_unplug_before_the_bridge_answers_still_leaves_hue_to_join() {
+    let rig = launched_on_the_strip_alone(true);
+    let state = rig.state();
+    for _ in 0..3 {
+        bridge_is_silent(&rig);
+    }
+    let gate = rig.hue.hold_starts();
+    let asked = rig.hue.starts_entered();
+    let first = unplug(&rig);
+    wait_until("the unplug asks the bridge", || {
+        rig.hue.starts_entered() > asked
+    });
+    connect_strip(&rig);
+    wait_until("the strip is selected again", || {
+        state.outputs.intent().targets.contains(&Usb)
+    });
+    let second = unplug(&rig);
+    gate.add_permits(8);
+    block_on(first).unwrap().unwrap();
+    block_on(second).unwrap().unwrap();
+
+    wait_until("Hue waits for the bridge again", || {
+        state.outputs.waits_for_the_bridge()
+    });
+    rig.hue.rescript_starts(&[]);
+    note_hue_reachable(&rig.handle(), true);
+    wait_until("the mode goes on with Hue", || {
+        state.snapshot.read().active_targets == [Hue]
+    });
+}
+
 /// Off stays Off for a lock too: a wait the user's own Off took back brings nothing back.
 #[test]
 fn a_lock_after_off_brings_nothing_back() {

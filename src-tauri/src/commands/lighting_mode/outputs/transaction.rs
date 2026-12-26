@@ -2427,9 +2427,9 @@ async fn take_out_local_output<R: Runtime>(
     let state = app.state::<LightingRuntimeState>();
     let running = state.snapshot.read();
     // `answer_boot_waits` takes that wait back below; the turn asks Hue itself, and sets its own.
-    let hue_to_join =
+    let hue_waits =
         running.mode.kind != LightingModeKind::Off && state.outputs.pending_retry_is_rejoin();
-    let Some((ticket, previous)) = state.outputs.admit_drop(&running, hue_to_join) else {
+    let Some(dropped) = state.outputs.admit_drop(&running, hue_waits) else {
         // A re-apply can meet the dead port first and take `usb` out itself; the reason comes here.
         let out_already = running.mode.kind != LightingModeKind::Off
             && state.outputs.intent().missing.contains(&OutputTarget::Usb)
@@ -2441,6 +2441,11 @@ async fn take_out_local_output<R: Runtime>(
         }
         return Ok(None);
     };
+    let Dropped {
+        ticket,
+        previous,
+        hue_to_join,
+    } = dropped;
     let intent = state.outputs.intent();
     let goes_on = !state.outputs.has_no_light(&intent);
     let rest = intent.targets;
