@@ -431,6 +431,11 @@ async fn networks<R: Runtime>(app: &AppHandle<R>) -> Vec<Network> {
     if let Some(handle) = app.try_state::<BrandsHandle>() {
         return handle.networks.clone();
     }
+    if cfg!(test) {
+        // A test says the same on every computer.
+        return Vec::new();
+    }
+    #[cfg(not(test))]
     let _ = app;
     let own = tauri::async_runtime::spawn_blocking(Network::own).await;
     own.unwrap_or_default()
