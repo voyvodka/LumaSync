@@ -491,6 +491,8 @@ struct Arrival {
     /// It switches lights while a launch or a return is on its way or waits for one of them, and brings
     /// that mode up on the lights that are on now.
     carries_on: Option<PutOut>,
+    /// What going away had put out, when a mode is chosen in its place.
+    put_out: Option<PutOut>,
 }
 
 /// Who opened the Hue stream, which decides who may stop it.
@@ -800,17 +802,44 @@ impl OutputsState {
         self.issue_ticket()
     }
 
-    /// `admit` for a request that says what should run.
-    fn admit_mode(&self, change: impl FnOnce(&mut LightingIntent)) -> u64 {
-        let mut intent = locked(&self.intent);
-        change(&mut intent);
-        self.issue_mode_ticket(&mut intent)
-    }
-
+    /// For a request that says what should run.
     fn issue_mode_ticket(&self, intent: &mut LightingIntent) -> u64 {
         intent.mode_ticket = self.issue_ticket();
         intent.chosen_ticket = intent.mode_ticket;
         intent.mode_ticket
+    }
+
+    /// The lights go out for a user who leaves. The ticket, and the mode that was chosen and is not saved yet;
+    /// `None` with nothing to put out. Under one lock: a mode chosen between the look at what runs and the Off
+    /// would be put out with it, and the return would bring back the one from before.
+    fn admit_leave(&self) -> Option<(u64, Option<LightingModeKind>)> {
+        let mut intent = locked(&self.intent);
+        if !intent.known || intent.owes_off() {
+            return None;
+        }
+        // A launch restore that lit the strip first has not ended while Hue waits to join it.
+        let hue_waits = self.hue_waits_to_join();
+        let put_out = if intent.kind == LightingModeKind::Off {
+            // Off, but a launch restore or a return would still light it once the bridge or a strip
+            // answers.
+            self.waiting_mode()?
+        } else {
+            PutOut {
+                kind: intent.kind,
+                launching: intent.launching || hue_waits,
+            }
+        };
+        locked(&self.away).replace(put_out);
+        locked(&self.returned_until).take();
+        let unsaved = intent.persist_mode.then_some(intent.kind);
+        intent.run(LightingModeKind::Off);
+        intent.persist_mode = false;
+        intent.switch_off = true;
+        if hue_waits {
+            // Left out of the session for as long as it waited.
+            intent.bring(OutputTarget::Hue);
+        }
+        Some((self.issue_mode_ticket(&mut intent), unsaved))
     }
 
     /// What was put out comes back. Under one lock with its ticket: in between, an app's light that is to
@@ -1006,6 +1035,10 @@ impl OutputsState {
             self.pressed.fetch_max(ticket, Ordering::SeqCst);
         }
         let chooses = request.origin.is_choice() && request.mode.is_some();
+        // A mode chosen while away is what runs on return. One asked for from outside is refused then.
+        let put_out = (chooses && request.by_hand)
+            .then(|| locked(&self.away).take())
+            .flatten();
         let taken = chooses
             .then(|| self.choose_over_app_light(intent))
             .flatten();
@@ -1056,6 +1089,7 @@ impl OutputsState {
             first_launch,
             taken,
             carries_on,
+            put_out,
         }
     }
 

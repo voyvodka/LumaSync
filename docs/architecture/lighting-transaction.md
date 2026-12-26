@@ -381,7 +381,8 @@ whose strip already runs the mode while Hue waits to join it, with `hue` back in
 that lock used to end the wait, and Hue stayed out until it was chosen again. An unplug on record takes
 that wait back before its own turn asks the bridge, so it marks the mode as launching too, for a lock that
 comes in between. Each edge is recorded on the
-thread that heard it (`prepare_away`) and only its turn at the lights is queued, so a quick lock and
+thread that heard it (`prepare_away`), in one step with the look at what runs (`admit_leave`), so a mode
+chosen in that moment is either put out and brought back or lit after the Off, and only its turn at the lights is queued, so a quick lock and
 unlock take their tickets in order and a return that happens to run first still wins. `ShellState.awayLights` `"keep"` turns the whole
 thing off; it is read when the user leaves, so switching it off while away still brings the lights
 back.

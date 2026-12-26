@@ -2038,17 +2038,12 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
     }
     let state = app.state::<LightingRuntimeState>();
 
-    // A mode chosen while away is what runs on return. One asked for from outside is refused then, and it is no
-    // choice that keeps the light of an app out.
-    let put_out = if request.by_hand && request.mode.is_some() && request.origin.is_choice() {
-        if !adjusts {
-            // Before the ticket: an answer of the rule for apps made until now is late from here on.
-            crate::app_light::hand_choice(app);
-        }
-        locked(&state.outputs.away).take()
-    } else {
-        None
-    };
+    // One asked for from outside is no choice that keeps the light of an app out.
+    let by_hand = request.by_hand && request.mode.is_some() && request.origin.is_choice();
+    if by_hand && !adjusts {
+        // Before the ticket: an answer of the rule for apps made until now is late from here on.
+        crate::app_light::hand_choice(app);
+    }
 
     let persisted = shell_state::persisted(app);
     let running = state.snapshot.read().mode;
@@ -2088,6 +2083,7 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
         first_launch,
         taken,
         carries_on,
+        put_out,
     } = outside.unwrap_or_else(|| {
         state
             .outputs
