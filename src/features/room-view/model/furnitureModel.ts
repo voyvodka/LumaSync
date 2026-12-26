@@ -287,8 +287,17 @@ function deskModel(item: FurniturePlacement, screenX: number | null, screen: Scr
   return { kind: "desk", screenX, ...facing, ...keys, look };
 }
 
-/** Reads every piece's model: the user's pick when there is one, else its size and neighbours. */
-export function classifyFurniture(config: RoomMapConfig): Map<string, FurnitureModel> {
+const readAlready = new WeakMap<RoomMapConfig, ReadonlyMap<string, FurnitureModel>>();
+
+/** Reads every piece's model: the user's pick when there is one, else its size and neighbours. Once for each state of a
+ *  room: one edit asks several times. */
+export function classifyFurniture(config: RoomMapConfig): ReadonlyMap<string, FurnitureModel> {
+  let models = readAlready.get(config);
+  if (!models) readAlready.set(config, (models = readModels(config)));
+  return models;
+}
+
+function readModels(config: RoomMapConfig): Map<string, FurnitureModel> {
   const models = new Map<string, FurnitureModel>();
   const items = config.furniture;
   const screen = screenSpot(config);

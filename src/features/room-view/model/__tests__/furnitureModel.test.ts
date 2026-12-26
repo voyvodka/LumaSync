@@ -340,3 +340,9 @@ describe("classifyFurniture — a desk with a shape or legs of its own", () => {
     expect(modelOf(room([{ ...wall, deskLegs: "wood" }, box]), "pc")).toMatchObject({ under: "furniture-d" });
   });
 });
+
+it("reads each state of a room once, however often it is asked", () => {
+  const config = { ...DEFAULT_ROOM_MAP };
+  expect(classifyFurniture(config)).toBe(classifyFurniture(config));
+  expect(classifyFurniture({ ...config })).not.toBe(classifyFurniture(config));
+});
