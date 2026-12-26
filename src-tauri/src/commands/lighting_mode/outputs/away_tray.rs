@@ -28,28 +28,6 @@ impl AwayTurn {
     }
 }
 
-#[cfg(test)]
-impl OutputsState {
-    /// The last thing a return writes. While this is held it has its ticket and gets no further.
-    pub(crate) fn hold_the_return_for_tests(&self) -> impl Drop + '_ {
-        locked(&self.returned_until)
-    }
-
-    pub(crate) fn is_away_for_tests(&self) -> bool {
-        locked(&self.away).is_some()
-    }
-
-    /// Whoever takes what was put out gets no further while this is held.
-    pub(crate) fn hold_what_was_put_out_for_tests(&self) -> impl Drop + '_ {
-        locked(&self.away)
-    }
-
-    /// Somebody is writing down what should run, and nobody else gets in between.
-    pub(crate) fn intent_is_held_for_tests(&self) -> bool {
-        self.intent.try_lock().is_err()
-    }
-}
-
 /// Records an away edge at once, on the thread that heard it, so a quick lock
 /// and unlock take their tickets in the order they happened; only the lights
 /// wait for a turn. `None` when there is nothing to do: the setting keeps the

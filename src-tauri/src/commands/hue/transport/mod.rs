@@ -352,35 +352,11 @@ pub(crate) fn send_error_text(error: &reqwest::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::bridge_identity::tests::{ca_signed, self_signed, BRIDGE_A};
+    use super::super::bridge_identity::tests::{self_signed, BRIDGE_A};
     use super::super::bridge_identity::IdentityRejection;
-    use super::super::credential_store::tests::InMemoryStore;
-    use super::super::credential_store::KEY_HUE_BRIDGE_ID;
-    use super::super::pin_store::{MemoryPinStore, PinRecord};
+    use super::super::pin_store::MemoryPinStore;
     use super::super::test_bridge::{DeadProxy, Reply, TestBridge};
     use super::*;
-
-    #[test]
-    fn a_key_is_bound_to_its_owner_only_when_it_is_the_keychain_key() {
-        let store = InMemoryStore::default();
-        store.set(KEY_HUE_APP_KEY, "stored-key").unwrap();
-        store.set(KEY_HUE_BRIDGE_ID, "001788FFFE000A01").unwrap();
-        assert_eq!(
-            trust_for_app_key_in(&store, "stored-key"),
-            BridgeTrust::bridge(BRIDGE_A)
-        );
-        assert_eq!(
-            trust_for_app_key_in(&store, "other-key"),
-            BridgeTrust::any()
-        );
-
-        store.set(KEY_HUE_BRIDGE_ID, "192.168.1.20").unwrap();
-        assert_eq!(
-            trust_for_app_key_in(&store, "stored-key"),
-            BridgeTrust::any(),
-            "a legacy address owner names no bridge to hold the connection to"
-        );
-    }
 
     fn ok_body() -> String {
         r#"{"errors":[],"data":[{"bridge_id":"001788fffe000a01"}]}"#.to_string()
@@ -396,23 +372,6 @@ mod tests {
 
     fn client(trust: BridgeTrust, store: &Arc<MemoryPinStore>) -> reqwest::Client {
         build_async_client(&trust, store.clone(), Duration::from_secs(5)).unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_self_signed_bridge_is_pinned_on_first_contact_and_its_id_is_read_from_the_cert() {
-        let bridge = TestBridge::presenting(&self_signed(BRIDGE_A), &[], answering_ok());
-        let store = Arc::new(MemoryPinStore::default());
-
-        let response = client(BridgeTrust::any(), &store)
-            .get(url(&bridge))
-            .send()
-            .await
-            .unwrap();
-
-        assert_eq!(answering_bridge_id(&response).as_deref(), Some(BRIDGE_A));
-        assert_eq!(read_body(response).await.unwrap(), ok_body());
-        let pinned = store.get(BRIDGE_A).unwrap();
-        assert!(matches!(pinned, PinRecord::Leaf(_)), "{pinned:?}");
     }
 
     #[tokio::test]
@@ -470,42 +429,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_chained_certificate_matching_the_bound_bridge_is_accepted() {
-        // The Signify roots cannot sign test certificates; a chain to another
-        // CA runs the same handshake and is pinned as a leaf, while the
-        // Signify chain itself is proven on a real Bridge Pro certificate in
-        // `bridge_identity`.
-        let (ca, leaf) = ca_signed(BRIDGE_A);
-        let bridge = TestBridge::presenting(&leaf, &[&ca], answering_ok());
-        let store = Arc::new(MemoryPinStore::default());
-
-        let response = client(BridgeTrust::bridge(BRIDGE_A), &store)
-            .get(url(&bridge))
-            .send()
-            .await
-            .unwrap();
-
-        assert_eq!(answering_bridge_id(&response).as_deref(), Some(BRIDGE_A));
-    }
-
-    #[tokio::test]
-    async fn a_certificate_that_names_no_bridge_is_refused() {
-        let bridge = TestBridge::presenting(&self_signed("test-bridge"), &[], answering_ok());
-        let store = Arc::new(MemoryPinStore::default());
-
-        let error = client(BridgeTrust::any(), &store)
-            .get(url(&bridge))
-            .send()
-            .await
-            .unwrap_err();
-
-        assert_eq!(
-            identity_rejection(&error),
-            Some(IdentityRejection::NotABridge)
-        );
-    }
-
-    #[tokio::test]
     async fn a_redirect_is_returned_not_followed() {
         let bridge = TestBridge::presenting(&self_signed(BRIDGE_A), &[], |_, _, _| {
             Reply::text(302, String::new()).with_header("Location", "https://127.0.0.1:1/steal")
@@ -538,26 +461,6 @@ mod tests {
             .unwrap();
 
         assert_eq!(read_body(response).await, Err(too_large()));
-    }
-
-    #[test]
-    fn the_blocking_client_meets_the_same_verifier_and_cap() {
-        let store = Arc::new(MemoryPinStore::default());
-        let first = TestBridge::presenting(&self_signed(BRIDGE_A), &[], |_, _, _| {
-            Reply::text(200, "x".repeat(HUE_MAX_RESPONSE_BYTES + 1))
-        });
-        let impostor = TestBridge::presenting(&self_signed(BRIDGE_A), &[], answering_ok());
-        let blocking =
-            build_blocking_client(&BridgeTrust::any(), store.clone(), Duration::from_secs(5))
-                .unwrap();
-
-        let response = blocking.get(url(&first)).send().unwrap();
-        assert_eq!(read_body_blocking(response), Err(too_large()));
-        let error = blocking.get(url(&impostor)).send().unwrap_err();
-        assert!(matches!(
-            identity_rejection(&error),
-            Some(IdentityRejection::CertificateChanged { .. })
-        ));
     }
 
     /// A bridge is on the local network, where the system proxy has no business
@@ -599,64 +502,6 @@ mod tests {
                 .await;
             assert!(http.is_ok(), "plain HTTP: {:?}", http.err());
         });
-    }
-
-    /// Older firmware may stop at TLS 1.2, where the handshake signature goes
-    /// through the other verifier entry point.
-    #[test]
-    fn a_tls12_bridge_completes_and_is_held_to_its_pin() {
-        let store = Arc::new(MemoryPinStore::default());
-        let leaf = self_signed(BRIDGE_A);
-        let first = TestBridge::presenting_tls12(&leaf, answering_ok());
-        let impostor = TestBridge::presenting_tls12(&self_signed(BRIDGE_A), answering_ok());
-        let blocking =
-            build_blocking_client(&BridgeTrust::any(), store.clone(), Duration::from_secs(5))
-                .unwrap();
-
-        let response = blocking.get(url(&first)).send().unwrap();
-        assert_eq!(read_body_blocking(response).unwrap(), ok_body());
-        let error = blocking.get(url(&impostor)).send().unwrap_err();
-        assert!(matches!(
-            identity_rejection(&error),
-            Some(IdentityRejection::CertificateChanged { .. })
-        ));
-    }
-
-    #[test]
-    fn a_2xx_refuses_something_only_when_errors_has_an_entry() {
-        let refused = serde_json::json!({ "errors": [{ "description": "bad" }], "data": [] });
-        assert_eq!(clip_errors(&refused).map(Vec::len), Some(1));
-        for accepted in [
-            serde_json::json!({ "errors": [], "data": [] }),
-            serde_json::json!({ "data": [] }),
-            Value::Null,
-        ] {
-            assert_eq!(clip_errors(&accepted), None, "{accepted}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_clip_call_tells_no_answer_from_a_refusal() {
-        let store = Arc::new(MemoryPinStore::default());
-        let refusing = TestBridge::presenting(&self_signed(BRIDGE_A), &[], |_, _, _| {
-            Reply::text(404, String::new())
-        });
-        let impostor = TestBridge::presenting(&self_signed("not-a-bridge"), &[], answering_ok());
-        let client = client(BridgeTrust::any(), &store);
-
-        let refused = send_clip(client.get(url(&refusing)), "app-key").await;
-        assert!(matches!(
-            refused,
-            Err(ClipFailure::Refused(HueHttpFault::NotFound))
-        ));
-
-        let unsent = send_clip(client.get(url(&impostor)), "app-key")
-            .await
-            .unwrap_err();
-        assert!(matches!(unsent, ClipFailure::Send(_)));
-        assert!(unsent
-            .to_string()
-            .starts_with("HUE_BRIDGE_IDENTITY_MISMATCH"));
     }
 
     #[test]

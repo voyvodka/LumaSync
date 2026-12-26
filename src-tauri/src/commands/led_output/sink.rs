@@ -145,11 +145,6 @@ impl SerialSink {
             .send_packet_to_port(port, packet, leds)
             .map_err(|e| e.as_reason())
     }
-
-    #[cfg(test)]
-    pub(super) fn plan(&self) -> &EncoderPlan {
-        self.encoder.stage.plan()
-    }
 }
 
 impl crate::commands::led_sink::LedSink for SerialSink {

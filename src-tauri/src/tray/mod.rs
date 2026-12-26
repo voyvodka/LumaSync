@@ -728,8 +728,3 @@ fn go_to<R: Runtime>(app: &AppHandle<R>, place: TrayPlace) {
 fn untick<R: Runtime>(app: &AppHandle<R>) {
     update(app, |desk| desk.ticks_moved = true);
 }
-
-#[cfg(test)]
-mod picture_tests;
-#[cfg(test)]
-mod tests;

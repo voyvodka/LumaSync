@@ -47,13 +47,6 @@ impl FakeSender {
     pub(super) fn writes(&self) -> Vec<(String, Vec<u8>)> {
         self.writes.lock().expect("writes lock poisoned").clone()
     }
-
-    pub(super) fn disconnected_ports(&self) -> Vec<String> {
-        self.disconnected
-            .lock()
-            .expect("disconnected lock poisoned")
-            .clone()
-    }
 }
 
 impl LedPacketSender for FakeSender {

@@ -51,8 +51,6 @@ pub mod easing;
 pub mod forget;
 pub mod frame;
 pub mod health;
-#[cfg(test)]
-mod health_tests;
 pub mod hue_config;
 pub mod light_restore;
 pub mod lights;

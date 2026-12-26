@@ -545,11 +545,6 @@ impl AmbilightFramePipeline {
             && stages.all(|(at, stage)| others.contains(&at) || stage.smoother.at_rest())
     }
 
-    #[cfg(test)]
-    pub(super) fn at_rest(&self) -> bool {
-        self.rests_but(0..0)
-    }
-
     /// `rests_but` for one light alone.
     pub(super) fn rests_at(&self, stage: usize) -> bool {
         self.has_no_target_to_come() && self.stages[stage].smoother.at_rest()
@@ -594,12 +589,6 @@ impl AmbilightFramePipeline {
         for rgb in self.hue_out.iter_mut() {
             rgb.clone_from(&rgb.map(|c| (c * gain).min(1.0)));
         }
-    }
-
-    /// Where a stage's lights are, which its output is ahead of.
-    #[cfg(test)]
-    pub(super) fn state_of(&self, stage: usize) -> &[Oklab] {
-        self.stages[stage].smoother.state()
     }
 
     /// The smoothed colours of a stage the worker asked for, for its sink (which corrects and rounds

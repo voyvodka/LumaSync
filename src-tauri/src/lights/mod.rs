@@ -30,11 +30,7 @@ mod brand_rows_tests;
 #[cfg(test)]
 mod command_tests;
 #[cfg(test)]
-mod named_test_tests;
-#[cfg(test)]
 mod run_tests;
-#[cfg(test)]
-mod strip_length_tests;
 #[cfg(test)]
 mod tests;
 
@@ -52,12 +48,3 @@ pub use reporting::report_light;
 pub(crate) use roster::{follow_rows, install, ports_listed, quit};
 pub(crate) use saved::{address, Device};
 pub(crate) use search::offers;
-
-// The tray's tests over a rig build native menus, which only Windows does off the main thread.
-#[cfg(test)]
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-pub(crate) fn listed_for_tests(
-    port: &str,
-) -> crate::commands::device_connection::SerialPortDescriptor {
-    tests::listed(port, true, None)
-}

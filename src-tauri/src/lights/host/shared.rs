@@ -115,14 +115,6 @@ impl<K: Eq + Hash, T: Send + Sync + 'static> Shared<K, T> {
         let at = lock(&place);
         at.there.upgrade()
     }
-
-    /// How many wait for the one being made.
-    #[cfg(test)]
-    pub(super) fn waiting(&self, at: K) -> usize {
-        let place = self.at(at);
-        let making = lock(&place).making.clone();
-        making.map_or(0, |making| lock(&making.0).waiting.len())
-    }
 }
 
 fn begins<T: Send + Sync + 'static>(

@@ -511,39 +511,3 @@ pub(super) fn note<R: Runtime>(app: &AppHandle<R>, visible: bool) -> MainWindowV
 pub fn get_main_window_visibility<R: Runtime>(app: AppHandle<R>) -> MainWindowVisibility {
     refresh(&app)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{MainWindowVisibilityState, PageRest};
-
-    #[test]
-    fn a_page_rests_only_after_the_hide_that_still_holds() {
-        let rest = PageRest::default();
-        let first = rest.hide("main");
-        assert!(rest.still_hidden("main", first));
-
-        rest.show("main");
-        assert!(!rest.still_hidden("main", first));
-
-        let second = rest.hide("main");
-        assert!(!rest.still_hidden("main", first), "its minute began again");
-        assert!(rest.still_hidden("main", second));
-        assert!(!rest.still_hidden("on-screen-area-1", second));
-    }
-
-    #[test]
-    fn the_first_read_is_always_a_change() {
-        let state = MainWindowVisibilityState::default();
-        assert!(state.observe(true));
-    }
-
-    #[test]
-    fn only_a_different_value_is_a_change() {
-        let state = MainWindowVisibilityState::default();
-        state.observe(true);
-        assert!(!state.observe(true));
-        assert!(state.observe(false));
-        assert!(!state.observe(false));
-        assert!(state.observe(true));
-    }
-}

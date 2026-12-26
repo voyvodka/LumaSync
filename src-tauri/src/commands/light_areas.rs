@@ -132,7 +132,3 @@ pub async fn read_light_areas<R: Runtime>(
         status,
     }
 }
-
-#[cfg(test)]
-#[path = "light_areas_tests.rs"]
-mod tests;

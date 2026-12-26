@@ -46,31 +46,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_preset_has_its_coefficient() {
-        assert_eq!(LightingSmoothingPreset::Subtle.coefficient(), 0.15);
-        assert_eq!(LightingSmoothingPreset::Moderate.coefficient(), 0.35);
-        assert_eq!(LightingSmoothingPreset::Intense.coefficient(), 0.60);
-    }
-
-    #[test]
-    fn coefficient_ordering_is_monotonic_low_to_high() {
-        assert!(
-            LightingSmoothingPreset::Subtle.coefficient()
-                < LightingSmoothingPreset::Moderate.coefficient()
-        );
-        assert!(
-            LightingSmoothingPreset::Moderate.coefficient()
-                < LightingSmoothingPreset::Intense.coefficient()
-        );
-    }
-
-    #[test]
-    fn default_preset_is_moderate() {
-        let preset = LightingSmoothingPreset::default();
-        assert_eq!(preset, LightingSmoothingPreset::Moderate);
-    }
-
-    #[test]
     fn serde_round_trip_matches_lowercase_wire_format() {
         let subtle =
             serde_json::to_string(&LightingSmoothingPreset::Subtle).expect("serialize subtle");

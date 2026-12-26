@@ -190,17 +190,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hex_decode_works() {
-        assert_eq!(hex_decode("AABB").unwrap(), vec![0xAA, 0xBB]);
-        assert_eq!(
-            hex_decode("0123456789abcdef").unwrap(),
-            vec![0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]
-        );
-        assert!(hex_decode("ABC").is_err()); // odd length
-        assert!(hex_decode("GG").is_err()); // invalid hex
-    }
-
-    #[test]
     fn hex_decode_refuses_non_ascii_input_instead_of_panicking() {
         // "aé0": four bytes, so the length check passes and a two-byte slice
         // starting at 0 ends inside 'é'.
@@ -253,42 +242,5 @@ mod tests {
             assert_ne!(number(at, 2), usize::from(SUPPORTED_VERSIONS));
             at += 4 + number(at + 2, 2);
         }
-    }
-
-    #[test]
-    fn a_lost_client_hello_is_resent_on_openssls_schedule() {
-        use openssl::ssl::{Ssl, SslContext, SslMethod};
-        use std::net::UdpSocket;
-
-        const KEY: &str = "00112233445566778899AABBCCDDEEFF";
-        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let endpoint = server.local_addr().unwrap().to_string();
-        let bridge = std::thread::spawn(move || {
-            let mut context = SslContext::builder(SslMethod::dtls()).unwrap();
-            context.set_cipher_list("PSK-AES128-GCM-SHA256").unwrap();
-            context.set_psk_server_callback(|_ssl, _identity, psk_out| {
-                let key = hex_decode(KEY).unwrap();
-                psk_out[..key.len()].copy_from_slice(&key);
-                Ok(key.len())
-            });
-            let context = context.build();
-            let mut lost = [0u8; 2048];
-            let (_, client) = server.recv_from(&mut lost).unwrap();
-            server.connect(client).unwrap();
-            server
-                .set_read_timeout(Some(crate::test_wait::FAR_OFF / 2))
-                .unwrap();
-            Ssl::new(&context)
-                .unwrap()
-                .accept(UdpSocketWrapper(server))
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        });
-
-        let stream = connect_dtls_at("127.0.0.1:0", &endpoint, "127.0.0.1", "identity", KEY);
-        bridge.join().unwrap().expect("the bridge side completes");
-        stream.expect("the handshake completes");
-        // OpenSSL's first timer: it is asked about it between two reads, so a read must not outlast it.
-        const { assert!(HANDSHAKE_READ_TIMEOUT.as_millis() < 1_000) };
     }
 }

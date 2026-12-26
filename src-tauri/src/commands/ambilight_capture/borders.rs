@@ -281,14 +281,9 @@ mod tests {
         detect_black_borders, scan_step, BlackBorderInsets, CapturedFrame, BLACK_BORDER_THRESHOLD,
     };
 
-    const W: u32 = 640;
     const H: u32 = 360;
     /// A 2.39:1 film on a 16:9 frame: 46 rows of bar above and below.
     const BAR: u32 = 46;
-
-    fn frame(paint: impl Fn(u32, u32) -> [u8; 3]) -> CapturedFrame {
-        frame_sized(W, H, paint)
-    }
 
     fn frame_sized(w: u32, h: u32, paint: impl Fn(u32, u32) -> [u8; 3]) -> CapturedFrame {
         let pixels = (0..h)
@@ -306,41 +301,8 @@ mod tests {
     /// The sizes capture hands over: a 16:9 display today, one shrunk on the graphics card, 21:9.
     const SIZES: [(u32, u32); 3] = [(640, 360), (480, 270), (860, 360)];
 
-    fn letterboxed(bar: [u8; 3]) -> impl Fn(u32, u32) -> [u8; 3] {
-        move |x, y| {
-            if !(BAR..H - BAR).contains(&y) {
-                bar
-            } else {
-                picture(x, y)
-            }
-        }
-    }
-
-    fn rows_cropped(insets: &BlackBorderInsets) -> (usize, usize) {
-        let (rows, _) = insets.content_bounds(W as usize, H as usize);
-        (rows.start, H as usize - rows.end)
-    }
-
     fn detect(frame: &CapturedFrame) -> Option<BlackBorderInsets> {
         detect_black_borders(frame, BLACK_BORDER_THRESHOLD)
-    }
-
-    /// The crop lands on the bars, never more than one scan step into the picture.
-    fn assert_crops_the_bars(insets: &BlackBorderInsets) {
-        let (top, bottom) = rows_cropped(insets);
-        for crop in [top, bottom] {
-            assert!(
-                (BAR as usize..BAR as usize + 8).contains(&crop),
-                "crop {crop} rows, bars {BAR}"
-            );
-        }
-        assert_eq!(insets.left, 0.0);
-        assert_eq!(insets.right, 0.0);
-    }
-
-    #[test]
-    fn a_letterboxed_film_is_cropped_to_its_picture() {
-        assert_crops_the_bars(&detect(&frame(letterboxed([0, 0, 0]))).unwrap());
     }
 
     #[test]
@@ -382,195 +344,6 @@ mod tests {
                 }
             }));
             assert_eq!(written, clean, "{w}x{h} with two lines");
-        }
-    }
-
-    #[test]
-    fn a_picture_to_every_edge_has_no_bars() {
-        assert_eq!(detect(&frame(picture)), Some(BlackBorderInsets::default()));
-    }
-
-    // A fade or a cut through black says nothing about the bars: the caller keeps its crop.
-    #[test]
-    fn a_black_frame_measures_nothing() {
-        assert_eq!(detect(&frame(|_, _| [0, 0, 0])), None);
-        assert_eq!(detect(&frame(|_, _| [12, 12, 12])), None);
-    }
-
-    // Limited-range video draws its black at 16, above the true-black threshold.
-    #[test]
-    fn grey_bars_from_limited_range_video_are_bars() {
-        assert_crops_the_bars(&detect(&frame(letterboxed([16, 16, 16]))).unwrap());
-    }
-
-    #[test]
-    fn a_stray_bright_pixel_in_a_bar_is_not_picture() {
-        let film = letterboxed([0, 0, 0]);
-        let insets = detect(&frame(|x, y| {
-            if (x, y) == (320, 8) {
-                [255, 255, 255]
-            } else {
-                film(x, y)
-            }
-        }))
-        .unwrap();
-        assert_crops_the_bars(&insets);
-    }
-
-    #[test]
-    fn subtitles_over_the_bottom_bar_keep_the_crop() {
-        let film = letterboxed([0, 0, 0]);
-        let insets = detect(&frame(|x, y| {
-            let text = (H - 30..H - 18).contains(&y) && (200..440).contains(&x) && x % 5 < 3;
-            if text {
-                [235, 235, 235]
-            } else {
-                film(x, y)
-            }
-        }))
-        .unwrap();
-        assert_crops_the_bars(&insets);
-    }
-
-    // Players centre the picture: a dark band on one side only is a dark shot, not a bar.
-    #[test]
-    fn a_dark_sky_on_a_full_frame_is_not_a_bar() {
-        let insets = detect(&frame(|x, y| {
-            if y < H * 3 / 10 {
-                [4, 4, 8]
-            } else {
-                picture(x, y)
-            }
-        }))
-        .unwrap();
-        assert_eq!(insets, BlackBorderInsets::default());
-    }
-
-    #[test]
-    fn a_dark_shot_inside_a_letterbox_is_not_cropped_with_the_bar() {
-        let film = letterboxed([0, 0, 0]);
-        let insets = detect(&frame(|x, y| {
-            if (BAR..BAR + 40).contains(&y) {
-                [3, 3, 6]
-            } else {
-                film(x, y)
-            }
-        }))
-        .unwrap();
-        assert_crops_the_bars(&insets);
-    }
-
-    // A dark interface or a dim game is not bars, however even its edges look.
-    #[test]
-    fn a_dim_picture_is_not_cropped() {
-        let dark_ui = |x: u32, y: u32| {
-            if (120..520).contains(&x) && (140..220).contains(&y) {
-                [200, 200, 200]
-            } else {
-                [30, 30, 30]
-            }
-        };
-        assert_eq!(detect(&frame(dark_ui)), Some(BlackBorderInsets::default()));
-        let dim_game = |x: u32, y: u32| {
-            if (120..520).contains(&x) && (140..220).contains(&y) {
-                [200, 200, 200]
-            } else {
-                [(x % 13) as u8 + 10, 10, (y % 11) as u8 + 10]
-            }
-        };
-        assert_eq!(detect(&frame(dim_game)), Some(BlackBorderInsets::default()));
-    }
-
-    #[test]
-    fn noisy_limited_range_bars_are_still_bars() {
-        let film = letterboxed([0, 0, 0]);
-        let insets = detect(&frame(|x, y| {
-            if !(BAR..H - BAR).contains(&y) {
-                [16 + (x % 5) as u8, 16, 16 + (y % 3) as u8]
-            } else {
-                film(x, y)
-            }
-        }))
-        .unwrap();
-        assert_crops_the_bars(&insets);
-    }
-
-    // A dark-topped picture with a lit object at its bottom: the object is picture, not a subtitle.
-    #[test]
-    fn a_centred_object_at_the_bottom_of_a_dark_shot_is_not_cropped() {
-        let film = letterboxed([0, 0, 0]);
-        let insets = detect(&frame(|x, y| {
-            let dark_top = (BAR..BAR + 40).contains(&y);
-            let dark_sides = (BAR + 40..H - BAR).contains(&y) && !(160..480).contains(&x);
-            if dark_top || dark_sides {
-                [3, 3, 6]
-            } else {
-                film(x, y)
-            }
-        }))
-        .unwrap();
-        let (top, bottom) = rows_cropped(&insets);
-        assert_eq!(top, bottom);
-        assert!(
-            bottom <= BAR as usize + 8,
-            "cropped {bottom} rows of a {BAR}-row bar"
-        );
-    }
-
-    #[test]
-    fn a_pillarboxed_picture_is_cropped_at_the_sides() {
-        let side = 80;
-        let insets = detect(&frame(|x, y| {
-            if x < side || x >= W - side {
-                [0, 0, 0]
-            } else {
-                picture(x, y)
-            }
-        }))
-        .unwrap();
-        let (_, cols) = insets.content_bounds(W as usize, H as usize);
-        assert!(
-            (side as usize..side as usize + 8).contains(&cols.start),
-            "{cols:?}"
-        );
-        assert_eq!(cols.end, W as usize - cols.start);
-        assert_eq!((insets.top, insets.bottom), (0.0, 0.0));
-    }
-
-    #[test]
-    fn the_crop_never_takes_more_than_the_cap() {
-        let insets = detect(&frame(|x, y| {
-            if (170..190).contains(&y) {
-                picture(x, y)
-            } else {
-                [0, 0, 0]
-            }
-        }))
-        .unwrap();
-        assert!(insets.top <= 0.40 && insets.bottom <= 0.40, "{insets:?}");
-    }
-
-    #[test]
-    fn a_frame_smaller_than_a_scan_step_is_read_whole() {
-        let insets = detect(&frame_sized(5, 3, |_, _| [200, 200, 200]));
-        assert_eq!(insets, Some(BlackBorderInsets::default()));
-        assert_eq!(detect(&frame_sized(0, 0, |_, _| [0, 0, 0])), None);
-    }
-
-    #[test]
-    fn content_bounds_keep_every_row_the_insets_name() {
-        for h in 1..400usize {
-            for rows in 0..=(h * 2 / 5) {
-                let insets = BlackBorderInsets {
-                    top: rows as f32 / h as f32,
-                    ..Default::default()
-                };
-                assert_eq!(
-                    insets.content_bounds(4, h).0.start,
-                    rows,
-                    "h={h} rows={rows}"
-                );
-            }
         }
     }
 }

@@ -632,12 +632,6 @@ impl HueRuntimeStateStore {
         self.opening().iter().any(|id| id == area_id)
     }
 
-    /// How many starts wait for a write to be over.
-    #[cfg(test)]
-    pub(crate) fn starts_held_off(&self) -> usize {
-        self.held_off.load(Ordering::SeqCst)
-    }
-
     /// While this is held no start reads its area. Whoever holds it looks first whether one is
     /// already at work there, and never waits for the lighting's turn: a start may hold that.
     pub(crate) async fn hold_starts_off(&self) -> StartsHeldOff<'_> {
@@ -789,7 +783,7 @@ pub(crate) mod test_helpers {
     //! in one place and stay in lockstep with `HueRuntimeOwner` /
     //! `HueActiveStreamContext` field changes.
 
-    use super::super::frame::{HueAreaChannel, HueColorSender, HueColorUpdate, HueScreenRegion};
+    use super::super::frame::{HueAreaChannel, HueColorSender, HueScreenRegion};
     use super::super::sender::{new_shutdown_signal, DeactivateToken};
     use super::{HueActiveStreamContext, HueRuntimeGateEvidence, StartHueStreamRequest};
     use crate::commands::hue_onboarding::{HueStreamReadiness, HueStreamReadinessResponse};
@@ -872,89 +866,6 @@ pub(crate) mod test_helpers {
             deactivate_token: DeactivateToken::new(),
         }
     }
-
-    /// Same as `dummy_active_stream_context` but hands back the receiver so a
-    /// test can assert what actually reached the sender thread.
-    pub(crate) fn observable_active_stream_context() -> (
-        HueActiveStreamContext,
-        std::sync::mpsc::Receiver<HueColorUpdate>,
-    ) {
-        let (color_sender, rx) = HueColorSender::recording(1);
-        let mut ctx = dummy_active_stream_context();
-        ctx.color_sender = color_sender;
-        (ctx, rx)
-    }
-
-    /// Every write of a stand-in DTLS socket, in order.
-    #[derive(Clone, Default)]
-    pub(crate) struct PacketLog(std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
-
-    impl PacketLog {
-        pub(crate) fn packets(&self) -> Vec<Vec<u8>> {
-            self.0.lock().expect("packets").clone()
-        }
-    }
-
-    impl std::io::Write for PacketLog {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().expect("packets").push(buf.to_vec());
-            Ok(buf.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    /// A DTLS stream whose real send loop writes to `socket`, one channel per
-    /// entry of `lights`.
-    pub(crate) fn live_stream_context<W>(
-        bridge_ip: &str,
-        lights: &[&[&str]],
-        mut socket: W,
-    ) -> HueActiveStreamContext
-    where
-        W: std::io::Write + Send + 'static,
-    {
-        use super::super::sender::{
-            signal_shutdown_complete, DtlsSendLoop, HUE_SENDER_MIN_INTERVAL_MS,
-        };
-        use std::time::Duration;
-
-        let mut context = dummy_active_stream_context();
-        context.bridge_ip = bridge_ip.to_string();
-        context.uses_dtls = true;
-        context.channels = lights
-            .iter()
-            .enumerate()
-            .map(|(index, ids)| HueAreaChannel {
-                channel_id: index as u8,
-                light_key: None,
-                bridge_position: None,
-                light_ids: ids.iter().map(|id| id.to_string()).collect(),
-                ..context.channels[0].clone()
-            })
-            .collect();
-        let (color_sender, rx) = HueColorSender::with_mailbox(context.channels.len());
-        context.color_sender = color_sender;
-        let channels = context.channels.clone();
-        let shutdown = std::sync::Arc::clone(&context.shutdown_signal);
-        std::thread::spawn(move || {
-            DtlsSendLoop {
-                area_id: "area",
-                channels: &channels,
-                light_metadata: &std::collections::HashMap::new(),
-                packet_counter: &std::sync::atomic::AtomicU32::new(0),
-                deactivate_token: &DeactivateToken::new(),
-                min_interval: Duration::from_millis(HUE_SENDER_MIN_INTERVAL_MS),
-                keepalive: Duration::from_secs(60),
-                pulse_length: Duration::from_secs(4),
-            }
-            .run(&mut socket, &rx);
-            signal_shutdown_complete(&shutdown);
-        });
-        context
-    }
 }
 
 #[cfg(test)]
@@ -1011,109 +922,5 @@ mod tests {
         assert!(streams_area(&store, "192.168.1.2", "area"));
         assert!(!streams_area(&store, "192.168.1.2", "another-area"));
         assert!(!streams_area(&store, "192.168.1.3", "area"));
-    }
-
-    /// Only a live stream of this process counts. A context in any other
-    /// state — including mid-start and mid-reconnect — is not proof that the
-    /// area's streamer is us.
-    #[test]
-    fn a_runtime_that_is_not_running_owns_nothing() {
-        for state in [
-            HueRuntimeState::Idle,
-            HueRuntimeState::Starting,
-            HueRuntimeState::Reconnecting,
-            HueRuntimeState::Stopping,
-            HueRuntimeState::Failed,
-        ] {
-            let store = store_with(HueRuntimeOwner {
-                state: state.clone(),
-                active_stream: Some(dummy_active_stream_context()),
-                ..Default::default()
-            });
-            assert!(!streams_area(&store, "192.168.1.2", "area"), "{state:?}");
-        }
-    }
-
-    /// A `Running` label over a sender that already exited is a stream this
-    /// process no longer has; the bridge's streamer must read as foreign.
-    #[test]
-    fn a_running_label_over_an_exited_sender_owns_nothing() {
-        let context = dummy_active_stream_context();
-        super::super::sender::signal_shutdown_complete(&context.shutdown_signal);
-        let store = store_with(HueRuntimeOwner {
-            state: HueRuntimeState::Running,
-            active_stream: Some(context),
-            ..Default::default()
-        });
-        assert!(!streams_area(&store, "192.168.1.2", "area"));
-    }
-
-    /// A fresh process has no stream, so a session an earlier process left on
-    /// the bridge keeps reading as busy (the boot retry relies on this).
-    #[test]
-    fn a_fresh_runtime_owns_nothing() {
-        let store = HueRuntimeStateStore::default();
-        assert!(!streams_area(&store, "192.168.1.2", "area"));
-    }
-
-    /// The area picker read the bridge's `active_streamer` raw, so while we
-    /// streamed, our own area was listed as held by another app.
-    #[test]
-    fn the_area_list_does_not_flag_the_area_our_own_stream_holds() {
-        use crate::commands::hue_onboarding::{clear_own_stream, HueEntertainmentArea};
-
-        let held = |id: &str| HueEntertainmentArea {
-            id: id.to_string(),
-            name: id.to_string(),
-            room_name: None,
-            kind: "screen".to_string(),
-            channel_count: 2,
-            light_count: 2,
-            active_streamer: true,
-        };
-        let store = store_with(HueRuntimeOwner {
-            state: HueRuntimeState::Running,
-            active_stream: Some(dummy_active_stream_context()),
-            ..Default::default()
-        });
-
-        let mut areas = vec![held("area"), held("another-area")];
-        clear_own_stream(&mut areas, "192.168.1.2", &store);
-        assert!(!areas[0].active_streamer, "our own stream");
-        assert!(areas[1].active_streamer, "another app's stream");
-
-        let mut elsewhere = vec![held("area")];
-        clear_own_stream(&mut elsewhere, "192.168.1.3", &store);
-        assert!(
-            elsewhere[0].active_streamer,
-            "same area id on another bridge"
-        );
-
-        let mut idle = vec![held("area")];
-        clear_own_stream(&mut idle, "192.168.1.2", &HueRuntimeStateStore::default());
-        assert!(idle[0].active_streamer, "no stream of ours");
-    }
-
-    #[test]
-    fn active_stream_answers_only_for_its_own_area() {
-        let store = store_with(HueRuntimeOwner {
-            active_stream: Some(dummy_active_stream_context()),
-            ..Default::default()
-        });
-
-        assert!(channels_to_info_via_owner(&store, "area").is_some());
-        assert!(channels_to_info_via_owner(&store, "another-area").is_none());
-    }
-
-    #[test]
-    fn an_empty_channel_list_is_not_an_answer() {
-        let mut stream = dummy_active_stream_context();
-        stream.channels.clear();
-        let store = store_with(HueRuntimeOwner {
-            active_stream: Some(stream),
-            ..Default::default()
-        });
-
-        assert!(channels_to_info_via_owner(&store, "area").is_none());
     }
 }

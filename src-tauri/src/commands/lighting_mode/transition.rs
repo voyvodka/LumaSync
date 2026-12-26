@@ -1074,17 +1074,6 @@ fn apply_mode_change_inner(
     }
 }
 
-/// A bare mode apply in the transition queue, with no output reconciling or
-/// saving. Tests only: every production caller goes through the lighting
-/// transaction (docs/architecture/lighting-transaction.md).
-#[cfg(test)]
-pub(crate) async fn set_lighting_mode<R: Runtime>(
-    app: AppHandle<R>,
-    payload: LightingModeConfig,
-) -> Result<LightingModeCommandResult, String> {
-    run_mode_transition(app, move |app| set_lighting_mode_blocking(app, payload)).await
-}
-
 #[cfg(test)]
 pub(super) fn set_lighting_mode_blocking<R: Runtime>(
     app: &AppHandle<R>,
@@ -1220,15 +1209,6 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
         t_cmd.elapsed().as_millis()
     );
     Ok(result)
-}
-
-/// `stop_lighting_blocking` in the transition queue. Tests only, like
-/// `set_lighting_mode`.
-#[cfg(test)]
-pub(crate) async fn stop_lighting<R: Runtime>(
-    app: AppHandle<R>,
-) -> Result<LightingModeCommandResult, String> {
-    run_mode_transition(app, |app| stop_lighting_blocking(app)).await
 }
 
 /// Force the lighting mode to `Off`, stopping any running worker, for the app

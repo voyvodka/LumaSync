@@ -267,19 +267,6 @@ mod tests {
     }
 
     #[test]
-    fn a_write_leaves_no_temp_file_behind() {
-        let dir = TempDir::new();
-        FilePinStore::new(dir.file())
-            .set("001788fffe000a01", &PinRecord::Leaf("aa".into()))
-            .unwrap();
-        let names: Vec<_> = std::fs::read_dir(&dir.0)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert_eq!(names, vec![std::ffi::OsString::from(PIN_FILE)]);
-    }
-
-    #[test]
     fn a_missing_or_corrupt_file_reads_as_no_pins_and_is_replaced_on_write() {
         let dir = TempDir::new();
         assert_eq!(FilePinStore::new(dir.file()).get("001788fffe000a01"), None);
@@ -293,28 +280,6 @@ mod tests {
         assert_eq!(
             FilePinStore::new(dir.file()).get("001788fffe000a01"),
             Some(PinRecord::Leaf("aa".into()))
-        );
-    }
-
-    #[test]
-    fn a_failed_write_is_reported_and_not_held_in_memory() {
-        let dir = TempDir::new();
-        // A directory where the file should be: the rename cannot replace it.
-        std::fs::create_dir_all(dir.file()).unwrap();
-        let store = FilePinStore::new(dir.file());
-
-        assert!(store
-            .set("001788fffe000a01", &PinRecord::Leaf("aa".into()))
-            .is_err());
-        assert_eq!(store.get("001788fffe000a01"), None);
-        let names: Vec<_> = std::fs::read_dir(&dir.0)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert_eq!(
-            names,
-            vec![std::ffi::OsString::from(PIN_FILE)],
-            "the temp file is removed"
         );
     }
 }

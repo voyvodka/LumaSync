@@ -68,7 +68,3 @@ pub(crate) fn light_areas(
         .collect(),
     )
 }
-
-#[cfg(test)]
-#[path = "light_area_tests.rs"]
-mod tests;

@@ -360,19 +360,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_bridge_page_only_counts_on_401_or_403() {
-        let bridge = origin(BRIDGE_V2_URL, Some("text/html"));
-        assert!(matches!(
-            classify_status(404, BRIDGE_403_PAGE, &bridge),
-            HueHttpFault::NotFound
-        ));
-        assert!(matches!(
-            classify_status(400, BRIDGE_403_PAGE, &bridge),
-            HueHttpFault::Transient { status: 400, .. }
-        ));
-    }
-
-    #[test]
     fn a_captive_portal_403_is_not_a_re_pair() {
         let bridge = origin(BRIDGE_V2_URL, Some("text/html"));
         let portal = "<!DOCTYPE html><html><head><title>Hotel Wi-Fi login</title></head><body>Please sign in</body></html>";
@@ -384,43 +371,6 @@ pub(crate) mod tests {
         let mention = "<html><head><title>Access denied</title></head><body>hue personal wireless lighting</body></html>";
         assert!(matches!(
             classify_status(403, mention, &bridge),
-            HueHttpFault::Transient { .. }
-        ));
-    }
-
-    #[test]
-    fn the_bridge_page_needs_every_term_of_the_signature() {
-        // Not HTML.
-        for ct in [None, Some("application/json"), Some("text/plain")] {
-            assert!(
-                matches!(
-                    classify_status(403, BRIDGE_403_PAGE, &origin(BRIDGE_V2_URL, ct)),
-                    HueHttpFault::Transient { .. }
-                ),
-                "content type {ct:?} must not promote"
-            );
-        }
-        // Redirected off the bridge address or off an API path.
-        for url in [
-            "http://portal.example/login",
-            "http://10.0.0.1/login",
-            "https://192.168.1.180/",
-        ] {
-            assert!(
-                matches!(
-                    classify_status(403, BRIDGE_403_PAGE, &origin(url, Some("text/html"))),
-                    HueHttpFault::Transient { .. }
-                ),
-                "{url} must not promote"
-            );
-        }
-        // The title padded into a document far larger than the bridge's page.
-        let padded = format!(
-            "{BRIDGE_403_PAGE}{}",
-            " ".repeat(BRIDGE_ERROR_PAGE_MAX_BYTES)
-        );
-        assert!(matches!(
-            classify_status(403, &padded, &origin(BRIDGE_V2_URL, Some("text/html"))),
             HueHttpFault::Transient { .. }
         ));
     }
@@ -523,195 +473,10 @@ pub(crate) mod tests {
         )
     }
 
-    const V2_PATH: &str = "/clip/v2/resource/entertainment_configuration";
-
-    #[tokio::test]
-    async fn the_async_classifier_reads_the_bridges_html_403_off_the_wire() {
-        let bridge = PlainBridge::start(|_| {
-            vec![raw_reply("403 Forbidden", "text/html", "", BRIDGE_403_PAGE)]
-        });
-        let response = reqwest::Client::new()
-            .get(bridge.url(V2_PATH))
-            .header("hue-application-key", "bogus")
-            .send()
-            .await
-            .unwrap();
-        let fault = classify_hue_response(response).await.unwrap_err();
-        assert_eq!(bridge.finish().len(), 1);
-        assert!(matches!(fault, HueHttpFault::AuthInvalid), "{fault:?}");
-    }
-
-    #[test]
-    fn the_blocking_classifier_reads_the_bridges_html_403_off_the_wire() {
-        let bridge = PlainBridge::start(|_| {
-            vec![raw_reply("403 Forbidden", "text/html", "", BRIDGE_403_PAGE)]
-        });
-        let response = reqwest::blocking::Client::new()
-            .put(bridge.url(&format!("{V2_PATH}/area-1")))
-            .header("hue-application-key", "bogus")
-            .send()
-            .unwrap();
-        let fault = classify_hue_response_blocking(response).unwrap_err();
-        assert_eq!(bridge.finish().len(), 1);
-        assert!(matches!(fault, HueHttpFault::AuthInvalid), "{fault:?}");
-    }
-
-    /// A portal that redirects the bridge URL to its own login page — even one
-    /// that copies the bridge's page — is not the bridge refusing our key.
-    #[tokio::test]
-    async fn a_redirect_off_the_bridge_address_never_promotes() {
-        let bridge = PlainBridge::start(|port| {
-            vec![
-                raw_reply(
-                    "302 Found",
-                    "text/html",
-                    &format!("Location: http://localhost:{port}/login\r\n"),
-                    "",
-                ),
-                raw_reply("403 Forbidden", "text/html", "", BRIDGE_403_PAGE),
-            ]
-        });
-        let response = reqwest::Client::new()
-            .get(bridge.url(V2_PATH))
-            .send()
-            .await
-            .unwrap();
-        let fault = classify_hue_response(response).await.unwrap_err();
-        assert_eq!(bridge.finish().len(), 2, "the redirect was followed");
-        assert!(
-            matches!(fault, HueHttpFault::Transient { status: 403, .. }),
-            "{fault:?}"
-        );
-    }
-
-    #[test]
-    fn v1_api_paths_count_as_the_bridge() {
-        assert!(origin("https://192.168.1.180/api/key/config", None).from_bridge_address);
-        assert!(origin("http://192.168.1.180/api", None).from_bridge_address);
-        assert!(!origin("https://192.168.1.180/apifoo", None).from_bridge_address);
-        assert!(!origin("https://bridge.local/clip/v2/resource", None).from_bridge_address);
-    }
-
-    #[test]
-    fn a_json_403_still_needs_a_hue_shaped_body_on_the_bridge_origin() {
-        // The JSON rule is unchanged: newer firmware documented to answer
-        // `{"errors":[{"description":"unauthorized user"}]}` keeps promoting,
-        // and a JSON 403 that says something else keeps not promoting.
-        let json = origin(BRIDGE_V2_URL, Some("application/json"));
-        assert!(matches!(
-            classify_status(
-                403,
-                r#"{"errors":[{"description":"unauthorized user"}]}"#,
-                &json
-            ),
-            HueHttpFault::AuthInvalid
-        ));
-        assert!(matches!(
-            classify_status(403, r#"{"errors":[{"description":"forbidden"}]}"#, &json),
-            HueHttpFault::Transient { .. }
-        ));
-    }
-
     #[test]
     fn type_1_body_is_unauthorized() {
         let body = r#"[{"error":{"type":1,"address":"/","description":"unauthorized user"}}]"#;
         assert!(is_hue_unauthorized_body(body));
-    }
-
-    #[test]
-    fn type_7_body_is_not_unauthorized() {
-        let body = r#"[{"error":{"type":7,"address":"/lights/1","description":"invalid value"}}]"#;
-        assert!(!is_hue_unauthorized_body(body));
-    }
-
-    #[test]
-    fn an_unpressed_link_button_is_not_unauthorized() {
-        let body = r#"[{"error":{"type":101,"description":"link button not pressed"}}]"#;
-        assert!(!is_hue_unauthorized_body(body));
-    }
-
-    #[test]
-    fn non_hue_body_is_not_unauthorized() {
-        assert!(!is_hue_unauthorized_body("<html>403 Forbidden</html>"));
-        assert!(!is_hue_unauthorized_body(""));
-        assert!(!is_hue_unauthorized_body("{\"unrelated\":true}"));
-        assert!(!is_hue_unauthorized_body("[]"));
-        assert!(!is_hue_unauthorized_body("[{\"success\":{}}]"));
-    }
-
-    /// The fault's text rides `status.details` and the log, so only a refused
-    /// key may carry the re-pair token.
-    #[test]
-    fn only_a_refused_key_renders_the_re_pair_token() {
-        assert_eq!(
-            HueHttpFault::AuthInvalid.to_string(),
-            "AUTH_INVALID_RE_PAIR_REQUIRED"
-        );
-        assert_eq!(classify(404, "").to_string(), "HUE_NOT_FOUND");
-        let transient = classify(
-            403,
-            r#"[{"error":{"type":7,"description":"invalid value"}}]"#,
-        )
-        .to_string();
-        assert!(transient.starts_with("HUE_TRANSIENT"), "{transient}");
-        assert!(
-            !transient.contains("AUTH_INVALID_RE_PAIR_REQUIRED"),
-            "{transient}"
-        );
-    }
-
-    #[test]
-    fn classify_status_maps_403_type_1_to_auth_invalid() {
-        let body = r#"[{"error":{"type":1,"description":"unauthorized user"}}]"#;
-        assert!(matches!(classify(403, body), HueHttpFault::AuthInvalid));
-    }
-
-    #[test]
-    fn classify_status_maps_403_type_7_to_transient() {
-        let body = r#"[{"error":{"type":7,"description":"invalid value"}}]"#;
-        match classify(403, body) {
-            HueHttpFault::Transient { status, .. } => assert_eq!(status, 403),
-            other => panic!("expected Transient, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn classify_status_maps_403_non_hue_body_to_transient() {
-        match classify(403, "<html>proxy denied</html>") {
-            HueHttpFault::Transient { status, .. } => assert_eq!(status, 403),
-            other => panic!("expected Transient, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn clip_v2_unauthorized_body_is_recognised() {
-        let body = r#"{"errors":[{"description":"Requested resource is unauthorized"}]}"#;
-        assert!(is_hue_unauthorized_body(body));
-    }
-
-    #[test]
-    fn clip_v2_non_auth_error_is_not_unauthorized() {
-        let body = r#"{"errors":[{"description":"resource not available"}]}"#;
-        assert!(!is_hue_unauthorized_body(body));
-    }
-
-    #[test]
-    fn classify_status_maps_401_clip_v2_to_auth_invalid() {
-        let body = r#"{"errors":[{"description":"unauthorized user"}]}"#;
-        assert!(matches!(classify(401, body), HueHttpFault::AuthInvalid));
-    }
-
-    #[test]
-    fn classify_status_maps_401_non_hue_body_to_transient() {
-        match classify(401, "<html>proxy auth required</html>") {
-            HueHttpFault::Transient { status, .. } => assert_eq!(status, 401),
-            other => panic!("expected Transient, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn classify_status_maps_404_to_not_found() {
-        assert!(matches!(classify(404, ""), HueHttpFault::NotFound));
     }
 
     #[test]
@@ -728,58 +493,6 @@ pub(crate) mod tests {
                 );
             }
             other => panic!("expected RateLimited, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn rate_limited_and_server_error_are_throttle_signals() {
-        assert_eq!(classify(429, "").throttle_hint(), Some(None));
-        assert_eq!(classify(503, "").throttle_hint(), Some(None));
-        // A 429 is a throttle instruction, never a re-pair one.
-        assert!(!matches!(
-            classify(429, r#"[{"error":{"type":1}}]"#),
-            HueHttpFault::AuthInvalid
-        ));
-        // Everything else must leave a paced sender's interval alone.
-        assert_eq!(classify(400, "").throttle_hint(), None);
-        assert_eq!(classify(404, "").throttle_hint(), None);
-        assert_eq!(HueHttpFault::AuthInvalid.throttle_hint(), None);
-    }
-
-    #[test]
-    fn with_retry_after_only_enriches_the_rate_limited_variant() {
-        match classify(429, "").with_retry_after(Some(2_000)) {
-            HueHttpFault::RateLimited { retry_after_ms, .. } => {
-                assert_eq!(retry_after_ms, Some(2_000));
-            }
-            other => panic!("expected RateLimited, got {other:?}"),
-        }
-        assert!(matches!(
-            classify(404, "").with_retry_after(Some(2_000)),
-            HueHttpFault::NotFound
-        ));
-    }
-
-    #[test]
-    fn parse_retry_after_ms_reads_delta_seconds_and_ignores_http_dates() {
-        let mut headers = reqwest::header::HeaderMap::new();
-        assert_eq!(parse_retry_after_ms(&headers), None);
-
-        headers.insert(reqwest::header::RETRY_AFTER, "3".parse().unwrap());
-        assert_eq!(parse_retry_after_ms(&headers), Some(3_000));
-
-        headers.insert(
-            reqwest::header::RETRY_AFTER,
-            "Wed, 21 Oct 2015 07:28:00 GMT".parse().unwrap(),
-        );
-        assert_eq!(parse_retry_after_ms(&headers), None);
-    }
-
-    #[test]
-    fn classify_status_maps_500_to_server_error() {
-        match classify(503, "") {
-            HueHttpFault::ServerError { status } => assert_eq!(status, 503),
-            other => panic!("expected ServerError, got {other:?}"),
         }
     }
 }

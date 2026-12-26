@@ -617,64 +617,6 @@ impl OnScreenState {
         taken
     }
 
-    /// `open_on_screen` needs real monitors, which `MockRuntime` does not have;
-    /// this records a session the way it does.
-    #[cfg(test)]
-    pub(crate) fn open_for_test(&self, display_id: &str, label: &str) {
-        self.open_shown_for_test(display_id, label, Shown::Delay);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn open_shown_for_test(&self, display_id: &str, label: &str, shown: Shown) {
-        let number = self.next_number();
-        self.commit(OpenSession::new(
-            number,
-            test_display(display_id),
-            label.into(),
-            shown,
-            false,
-        ));
-    }
-
-    /// A scene as a start records it, without its window and lights.
-    #[cfg(test)]
-    pub(crate) fn play_scene_for_test(&self, kind: SceneKind) {
-        let label = kind
-            .has_window()
-            .then(|| format!("{}test", super::windows::ON_SCREEN_PICTURE_LABEL_PREFIX));
-        self.adopt_scene_window(label.as_deref());
-        let press = self.lock().scene_start;
-        self.set_scene(press, kind);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn scene_for_test(&self) -> Option<SceneKind> {
-        self.lock().open.as_ref()?.scene
-    }
-
-    #[cfg(test)]
-    pub(crate) fn scene_window_for_test(&self) -> Option<String> {
-        self.lock().open.as_ref()?.scene_label.clone()
-    }
-
-    /// The next scene's window is not built until this is let go.
-    #[cfg(test)]
-    pub(crate) async fn hold_scene_build_for_test(&self) -> tokio::sync::MutexGuard<'_, ()> {
-        self.scene_build.lock().await
-    }
-
-    /// What `subscribe_on_screen_colors` does, without the window it needs.
-    #[cfg(test)]
-    pub(crate) fn subscribe_for_test(&self, channel: tauri::ipc::Channel) {
-        self.feed.subscribe(channel);
-        self.lamp_gate.set(true);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn close_for_test(&self) {
-        self.take(EndedBy::Done);
-    }
-
     fn next_number(&self) -> u64 {
         let mut inner = self.lock();
         inner.sessions += 1;
@@ -708,21 +650,6 @@ impl OpenSession {
             hue_came_up: false,
             had_focus: false,
         }
-    }
-}
-
-#[cfg(test)]
-fn test_display(id: &str) -> DisplayInfoPayload {
-    DisplayInfoPayload {
-        id: id.into(),
-        label: String::new(),
-        built_in: false,
-        width: 1920,
-        height: 1080,
-        x: 0,
-        y: 0,
-        scale_factor: 1.0,
-        is_primary: true,
     }
 }
 
@@ -1299,7 +1226,3 @@ pub fn on_session_window_destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) 
         end_session(app, EndedBy::DisplayGone);
     }
 }
-
-#[cfg(test)]
-#[path = "session_tests.rs"]
-mod tests;

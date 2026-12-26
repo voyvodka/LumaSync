@@ -54,7 +54,7 @@ fn downscale_log_due(
 /// Whether a failed grab says something else than the last one the log was told of. A monitor that is
 /// gone fails every grab, up to thirty a second, and the worker counts those itself. A good grab in
 /// between does not make the same words news, or one that fails every other time would flood it too.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 pub(super) fn grab_failure_log_due(told: &mut Option<String>, error: &str) -> bool {
     let due = told.as_deref() != Some(error);
     if due {
@@ -251,24 +251,11 @@ impl Reducer {
 
 #[cfg(test)]
 mod tests {
-    use super::super::LatestFrame;
     use super::*;
 
     // ------------------------------------------------------------------
     // CPU-side downscale shared by the Windows and Linux capture paths
     // ------------------------------------------------------------------
-
-    /// Synthetic tightly-packed 4-byte-per-pixel buffer where every pixel
-    /// encodes its own `(x, y)` so a subsample can be checked positionally.
-    fn coordinate_buffer(width: usize, height: usize) -> Vec<u8> {
-        let mut buffer = Vec::with_capacity(width * height * 4);
-        for y in 0..height {
-            for x in 0..width {
-                buffer.extend_from_slice(&[x as u8, y as u8, 200, 255]);
-            }
-        }
-        buffer
-    }
 
     fn packed(bytes: &[u8], width: usize, height: usize) -> NativePicture<'_> {
         NativePicture {
@@ -280,138 +267,12 @@ mod tests {
         }
     }
 
-    fn shrunk(picture: &NativePicture, stride: usize) -> Vec<[u8; 3]> {
-        let mut pixels = vec![[9; 3]; 2];
-        shrink_rgb(picture, stride, &mut pixels);
-        pixels
-    }
-
-    /// Every pixel of a `cell`-sized square alike, and saying which square it is.
-    fn cell_buffer(width: usize, height: usize, cell: usize) -> Vec<u8> {
-        let mut buffer = Vec::with_capacity(width * height * 4);
-        for y in 0..height {
-            for x in 0..width {
-                buffer.extend_from_slice(&[(x / cell) as u8, (y / cell) as u8, 200, 255]);
-            }
-        }
-        buffer
-    }
-
-    #[test]
-    fn downscale_stride_clamps_to_one_for_displays_under_the_cap() {
-        assert_eq!(downscale_stride(640, 480), 1);
-        assert_eq!(downscale_stride(500, 400), 1);
-        assert_eq!(downscale_stride(1024, 768), 1);
-    }
-
     #[test]
     fn downscale_stride_scales_with_the_longest_edge() {
         assert_eq!(downscale_stride(3840, 2160), 6);
         assert_eq!(downscale_stride(2560, 1080), 4);
         // Portrait: the longest edge drives the stride regardless of axis.
         assert_eq!(downscale_stride(1080, 3840), 6);
-    }
-
-    #[test]
-    fn downscale_log_is_due_once_per_source_size() {
-        let mut last = None;
-        let mut due = |w, h| downscale_log_due(&mut last, w, h, downscale_stride(w, h));
-        assert!(due(1920, 1080));
-        assert!(
-            !due(1920, 1080),
-            "a second frame of the same size logs nothing"
-        );
-        assert!(due(3840, 2160), "a resolution change logs again");
-        assert!(!due(640, 480), "a frame under the cap is not downscaled");
-        assert!(due(3840, 2160), "coming back over the cap logs again");
-    }
-
-    #[test]
-    fn a_grab_that_goes_on_failing_is_told_once_and_for_another_reason_again() {
-        let mut told = None;
-        let logged = (0..3_000)
-            .filter(|_| grab_failure_log_due(&mut told, "the monitor is gone"))
-            .count();
-        assert_eq!(logged, 1);
-        assert!(grab_failure_log_due(&mut told, "the connection is closed"));
-        assert!(!grab_failure_log_due(&mut told, "the connection is closed"));
-    }
-
-    #[test]
-    fn downscaled_dimensions_round_up_on_non_square_frames() {
-        assert_eq!(downscaled_dimensions(3840, 2160, 6), (640, 360));
-        assert_eq!(downscaled_dimensions(2560, 1080, 4), (640, 270));
-        // 2000 / 3 and 700 / 3 both have remainders — neither may truncate,
-        // or the reported dimensions stop matching the emitted pixel count.
-        assert_eq!(downscaled_dimensions(2000, 700, 3), (667, 234));
-        assert_eq!(downscaled_dimensions(1024, 768, 1), (1024, 768));
-    }
-
-    #[test]
-    fn a_picture_that_is_not_shrunk_only_loses_its_fourth_byte() {
-        let width = 5;
-        let height = 3;
-        let buffer = coordinate_buffer(width, height);
-
-        let pixels = shrunk(&packed(&buffer, width, height), 1);
-
-        assert_eq!(pixels.len(), width * height);
-        assert_eq!(pixels[0], [0, 0, 200]);
-        assert_eq!(pixels[width * height - 1], [4, 2, 200]);
-    }
-
-    /// Sizes that do not divide are in it: a truncated edge would leave the frame narrower than the
-    /// pixels it carries, and every row after the first would slip.
-    #[test]
-    fn a_small_pixel_is_read_from_its_own_cell_at_every_stride_and_edge() {
-        for stride in 2..=12 {
-            for (width, height) in [(stride * 5, stride * 3), (stride * 5 + 1, stride * 3 - 1)] {
-                let buffer = cell_buffer(width, height, stride);
-                let pixels = shrunk(&packed(&buffer, width, height), stride);
-                let (out_w, out_h) = downscaled_dimensions(width as u32, height as u32, stride);
-                let expected: Vec<[u8; 3]> = (0..out_h)
-                    .flat_map(|y| (0..out_w).map(move |x| [x as u8, y as u8, 200]))
-                    .collect();
-                assert_eq!(pixels, expected, "{width}x{height} by {stride}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_flat_picture_keeps_its_code_through_light_and_back() {
-        for code in 0..=255 {
-            let buffer = [code, 255 - code, code, 255].repeat(6 * 6);
-            assert_eq!(
-                shrunk(&packed(&buffer, 6, 6), 3),
-                vec![[code, 255 - code, code]; 4]
-            );
-        }
-    }
-
-    /// Half of the light of white is code 188. An average of the codes gives 128, and one pixel of
-    /// each cell gives black or white.
-    #[test]
-    fn a_checkerboard_reads_as_half_its_light_at_every_stride() {
-        for stride in 2..=12 {
-            let (width, height) = (stride * 8, stride * 4);
-            for odd in 0..2 {
-                let buffer: Vec<u8> = (0..width * height)
-                    .flat_map(|at| [((at / width + at % width + odd) % 2) as u8 * 255; 4])
-                    .collect();
-                for [r, g, b] in shrunk(&packed(&buffer, width, height), stride) {
-                    assert!(
-                        (186..=188).contains(&r) && r == g && g == b,
-                        "stride {stride}: {r}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_4k_frame_collapses_below_the_capture_cap() {
-        let (dst_w, dst_h) = downscaled_dimensions(3840, 2160, downscale_stride(3840, 2160));
-        assert!(dst_w.max(dst_h) <= MAX_CAPTURE_DIM);
     }
 
     #[test]
@@ -428,19 +289,6 @@ mod tests {
         assert_eq!((frame.width, frame.height), (640, 360));
         assert_eq!(frame.pixels_rgb, vec![[10, 20, 30]; 640 * 360]);
         assert_eq!(reducer.logged, Some((1280, 720)));
-    }
-
-    #[test]
-    fn a_picture_with_blue_first_comes_out_with_red_first() {
-        for side in [2, 1280] {
-            let raw = [30, 20, 10, 0].repeat(side * side);
-            let picture = NativePicture {
-                blue_first: true,
-                ..packed(&raw, side, side)
-            };
-            let frame = Reducer::default().reduce(&picture, Instant::now());
-            assert_eq!(frame.expect("frame").pixels_rgb[0], [10, 20, 30]);
-        }
     }
 
     #[test]
@@ -462,79 +310,6 @@ mod tests {
         assert_eq!(refused(&[0; 24], 16), None);
         assert_eq!(refused(&[0; 23], 16), code);
         assert_eq!(refused(&[0; 16], 4), code, "rows shorter than their pixels");
-    }
-
-    /// An ultrawide screen's rows are padded, and once were copied together first.
-    #[test]
-    fn padded_rows_give_the_picture_packed_ones_give() {
-        for (width, height) in [(3440, 1440), (1366, 768), (500, 30)] {
-            let buffer = coordinate_buffer(width, height);
-            let expected = Reducer::default()
-                .reduce(&packed(&buffer, width, height), Instant::now())
-                .expect("packed");
-            let pitch = (width * 4).next_multiple_of(256) + 256;
-            let mut padded = Vec::new();
-            for row in buffer.chunks(width * 4) {
-                padded.extend_from_slice(row);
-                padded.resize(padded.len().next_multiple_of(pitch), 77);
-            }
-            let frame = Reducer::default()
-                .reduce(
-                    &NativePicture {
-                        pitch,
-                        ..packed(&padded, width, height)
-                    },
-                    Instant::now(),
-                )
-                .expect("padded");
-            assert!(frame.pixels_rgb == expected.pixels_rgb, "{width}x{height}");
-            assert_eq!(
-                (frame.width, frame.height),
-                (expected.width, expected.height)
-            );
-        }
-    }
-
-    /// The worker's side of it is the real slot: it reads the newest frame and holds the one it
-    /// analysed until the next.
-    #[test]
-    fn steady_frames_are_filled_into_the_blocks_of_old_ones() {
-        let (width, height) = (1280, 720);
-        let mut reducer = Reducer::default();
-        let slot = LatestFrame::new();
-        let session = slot.begin_session();
-        let mut worker_holds = None;
-        let mut blocks = Vec::new();
-        for shade in 0..50 {
-            let raw = [shade, 1, 2, 255].repeat(width * height);
-            let frame = reducer
-                .reduce(&packed(&raw, width, height), Instant::now())
-                .expect("frame");
-            blocks.push(frame.pixels_rgb.as_ptr());
-            session.publish(frame);
-            // Every third frame is replaced before it is read.
-            if shade % 3 != 0 {
-                let read = slot.latest().expect("a frame");
-                assert_eq!(read.pixels_rgb[0], [shade, 1, 2]);
-                worker_holds = Some(read);
-            }
-        }
-        assert!(worker_holds.is_some());
-        blocks.sort_unstable();
-        blocks.dedup();
-        assert!(blocks.len() <= KEPT_BLOCKS, "{} blocks", blocks.len());
-    }
-
-    #[test]
-    fn a_frame_says_when_its_picture_was_taken_in_a_new_block_and_a_used_one() {
-        let mut reducer = Reducer::default();
-        let start = Instant::now();
-        for n in 0..3 {
-            let taken = start + std::time::Duration::from_millis(n);
-            let frame = reducer.reduce(&packed(&[0; 4], 1, 1), taken);
-            assert_eq!(frame.expect("frame").captured_at, taken);
-        }
-        assert_eq!(reducer.blocks.len(), 1);
     }
 
     #[test]

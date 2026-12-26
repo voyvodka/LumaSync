@@ -30,7 +30,7 @@ use lights::drivers::{self, Visit};
 use lights::life;
 use lights::shape::{CountFrom, Shape};
 
-pub(crate) use asked::{Errand, Looked};
+pub(crate) use asked::Looked;
 pub(crate) use cable::{found_again, strips_of, Cables, TAKEN};
 #[cfg(test)]
 pub(crate) use finder::Air;
@@ -381,53 +381,9 @@ impl Hosted {
 /// A light for the worker's tests, which has no thread.
 #[cfg(test)]
 impl Hosted {
-    /// The number its pictures come under.
-    pub(crate) const SOURCE: u64 = 1;
-
-    pub(crate) fn wanted_lit() -> Arc<Self> {
-        let light = Arc::<Self>::default();
-        light.slot.wish(Wish {
-            want: life::Want::Lit,
-            turn: 1,
-            source: Self::SOURCE,
-            pressed: false,
-        });
-        light
-    }
-
-    /// It is there from now on, or gone.
-    pub(crate) fn comes(&self, facts: Option<Facts>) {
-        self.tells(|report| report.facts = facts.map(Arc::new));
-    }
-
-    /// Its thread says this of it, by the wish it has now.
-    pub(crate) fn says(&self, change: impl FnOnce(&mut Report)) {
-        self.lock().of = self.slot.wishes();
-        self.tells(change);
-    }
-
-    pub(crate) fn notes_for_tests(&self, seconds: u64) {
-        self.notes(Duration::from_secs(seconds), Event::Pressed);
-    }
-
-    /// Its thread has ended.
-    pub(crate) fn is_gone(&self) {
-        self.ends(|report| report.clone());
-    }
-
-    /// How often its thread was told anything.
-    pub(crate) fn rings(&self) -> u64 {
-        self.slot.rings()
-    }
-
     /// The wish it was given last.
     pub(crate) fn wished(&self) -> Option<Wish> {
         self.slot.wished()
-    }
-
-    pub(crate) fn given(&self) -> Option<Drawn> {
-        let mut picture = Drawn::default();
-        self.slot.take_picture(&mut picture).then_some(picture)
     }
 }
 
@@ -600,10 +556,6 @@ impl Host {
         };
         lights.insert(id, running);
         Some(hosted)
-    }
-
-    pub(crate) fn light(&self, id: &str) -> Option<Arc<Hosted>> {
-        self.lock().get(id).map(|light| Arc::clone(&light.hosted))
     }
 
     /// What each of these lights is to do, all of them in one go. A light it does not name goes on.

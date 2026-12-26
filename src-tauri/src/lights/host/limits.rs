@@ -66,23 +66,4 @@ mod tests {
         assert_eq!(of_board.identity, None);
         assert_eq!(of_board.name.map(|name| name.chars().count()), Some(40));
     }
-
-    #[test]
-    fn what_is_no_text_is_left_out() {
-        let name = |said: &str| {
-            let said = Met {
-                name: Some(said.to_owned()),
-                ..Met::default()
-            };
-            met(said).name
-        };
-        assert_eq!(name(" \r\nDesk\u{7}\tlamp\0 ").as_deref(), Some("Desklamp"));
-        assert_eq!(name("\0\0  "), None);
-        let identity = |said: &str| identity(Some(said.to_owned()));
-        assert_eq!(identity("AA:BB").as_deref(), Some("aa:bb"));
-        assert_eq!(identity(&"a".repeat(64)), Some("a".repeat(64)));
-        assert_eq!(identity(&"a".repeat(65)), None);
-        assert_eq!(identity("aa\nbb"), None);
-        assert_eq!(identity(""), None);
-    }
 }

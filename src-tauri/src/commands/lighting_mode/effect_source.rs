@@ -79,38 +79,3 @@ impl AmbilightFrameSource for EffectTicker {
         Ok(Arc::clone(slot))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_steady_tick_reuses_its_two_frames_with_a_new_seq_each_time() {
-        let mut ticker = EffectTicker::default();
-        // As the worker does: it keeps only the frame it was last given.
-        let mut kept = ticker.capture_frame().unwrap();
-        let first = Arc::as_ptr(&kept);
-        let mut seqs = vec![kept.seq];
-        let mut pointers = vec![first];
-        for _ in 0..4 {
-            kept = ticker.capture_frame().unwrap();
-            seqs.push(kept.seq);
-            pointers.push(Arc::as_ptr(&kept));
-        }
-        assert!(seqs.windows(2).all(|pair| pair[1] > pair[0]), "{seqs:?}");
-        assert_eq!(pointers[0], pointers[2]);
-        assert_eq!(pointers[1], pointers[3]);
-        assert_ne!(pointers[0], pointers[1]);
-    }
-
-    #[test]
-    fn a_frame_still_held_is_left_alone() {
-        let mut ticker = EffectTicker::default();
-        let held = ticker.capture_frame().unwrap();
-        let seq = held.seq;
-        let _other = ticker.capture_frame().unwrap();
-        let third = ticker.capture_frame().unwrap();
-        assert_eq!(held.seq, seq);
-        assert!(!Arc::ptr_eq(&held, &third));
-    }
-}

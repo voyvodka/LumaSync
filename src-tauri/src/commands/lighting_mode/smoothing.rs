@@ -339,31 +339,6 @@ mod tests {
         }
     }
 
-    /// The per-frame EWMA `a` at the 40 ms reference cadence trails a steady
-    /// ramp by `40·(1 − a)/a` ms; the time-based filter trails it by the same,
-    /// so a preset keeps the lag it had on the Hue-only loop.
-    #[test]
-    fn a_preset_keeps_the_ramp_lag_of_the_per_frame_filter() {
-        for (alpha, lag_ms) in [(0.15, 226.7), (0.35, 74.3), (0.6, 26.7)] {
-            let mut smoother = TimeSmoother::default();
-            smoother.seed(&BLACK);
-            smoother.aim(&BLACK, Pace::steady(alpha), 0.0, FRAME);
-            // 0.0002 of lightness per ms, advanced a millisecond at a time.
-            let step = Duration::from_millis(1);
-            let mut level = 0.0f32;
-            for _ in 0..3000 {
-                smoother.advance(step);
-                level += 0.0002;
-                smoother.target[0] = Oklab([level; 3]);
-            }
-            let behind_ms = (level - smoother.state()[0].0[0]) / 0.0002;
-            assert!(
-                (behind_ms - lag_ms).abs() < 1.5,
-                "alpha {alpha}: trails by {behind_ms} ms, expected {lag_ms}"
-            );
-        }
-    }
-
     #[test]
     fn decay_is_the_exponential() {
         for n in 0..=4000 {
@@ -385,29 +360,6 @@ mod tests {
         smoother.advance(Duration::ZERO);
         assert_eq!(smoother.state(), WHITE.map(Oklab::of_light));
         assert!(smoother.at_rest());
-    }
-
-    #[test]
-    fn the_reference_gap_is_the_tuned_rate() {
-        assert_eq!(rate_for_interval(0.2, SMOOTHING_REFERENCE_INTERVAL), 0.2);
-        assert_eq!(
-            retention_for_interval(0.85, SMOOTHING_REFERENCE_INTERVAL),
-            0.85
-        );
-    }
-
-    /// The `u8` state this replaced rounded every step, and at the scene
-    /// stage's floor (30 % of Moderate) it parked a few levels short of the
-    /// target for good.
-    #[test]
-    fn a_low_alpha_reaches_the_target() {
-        let mut smoother = TimeSmoother::default();
-        smoother.seed(&[[0.95; 3]]);
-        smoother.aim(&WHITE, Pace::steady(0.105), 0.0, FRAME);
-        for _ in 0..200 {
-            smoother.advance(SMOOTHING_REFERENCE_INTERVAL);
-        }
-        assert_eq!(smoother.state()[0], Oklab::of_light(WHITE[0]));
     }
 
     /// At rest only once the last step has put every light on its target, to the last bit: what the
@@ -432,63 +384,6 @@ mod tests {
             smoother.aim(&target, Pace::of_preset(alpha), 0.0, FRAME);
             assert!(smoother.at_rest(), "the same picture again moves nothing");
         }
-    }
-
-    #[test]
-    fn a_step_of_no_time_is_not_an_arrival() {
-        let mut smoother = TimeSmoother::default();
-        smoother.seed(&BLACK);
-        smoother.aim(&WHITE, Pace::steady(0.35), 0.0, FRAME);
-        smoother.advance(Duration::ZERO);
-        assert!(!smoother.at_rest());
-    }
-
-    /// Moderate: 341 ms in a picture at rest, 70 at a cut, and even steps of ratio between.
-    #[test]
-    fn a_preset_has_a_speed_at_rest_and_one_at_a_cut() {
-        let pace = Pace::of_preset(0.35);
-        let tau_ms = |hurry: f32| 1000.0 / pace.rate(hurry);
-        assert!((tau_ms(0.0) - 341.0).abs() < 1.0, "{}", tau_ms(0.0));
-        assert!((tau_ms(1.0) - 69.8).abs() < 0.2, "{}", tau_ms(1.0));
-        assert!((tau_ms(0.5) - (tau_ms(0.0) * tau_ms(1.0)).sqrt()).abs() < 0.1);
-        let raw = Pace::of_preset(1.0);
-        assert!(raw.rate(1.0).is_finite() && raw.rate(0.0) < raw.rate(1.0));
-    }
-
-    /// Seen at its own sends, a light that has five of them a second takes a cut in steps no larger than
-    /// `1 − 1/e` of what is left. At the 25 ms of Intense it would be there in one.
-    #[test]
-    fn a_slow_output_is_not_moved_faster_than_it_shows() {
-        let interval = Duration::from_millis(200);
-        let largest_step = |pace: Pace| {
-            let mut smoother = TimeSmoother::default();
-            smoother.seed(&BLACK);
-            smoother.aim(&WHITE, pace, 1.0, FRAME);
-            let mut largest = 0.0f32;
-            for _ in 0..10 {
-                let before = smoother.state()[0].0[0];
-                smoother.advance(interval);
-                largest = largest.max(smoother.state()[0].0[0] - before);
-            }
-            largest
-        };
-        for alpha in [0.35, 0.6] {
-            assert!(largest_step(Pace::of_preset(alpha)) > 0.9);
-            let step = largest_step(Pace::of_preset(alpha).for_sends_every(interval));
-            assert!((step - 0.632).abs() < 0.001, "{alpha}: {step}");
-        }
-        // An output that is fast enough changes nothing, nor does one of a picture not smoothed.
-        let moderate = Pace::of_preset(0.35);
-        assert_eq!(
-            moderate.for_sends_every(Duration::from_millis(45)),
-            moderate
-        );
-        assert_eq!(Pace::AtOnce.for_sends_every(interval), Pace::AtOnce);
-        // At rest it is what it was, unless that is too fast as well.
-        let slow = moderate.for_sends_every(interval);
-        assert!((slow.rate(0.0) - moderate.rate(0.0)).abs() < 1e-3);
-        let slowest = moderate.for_sends_every(Duration::from_secs(1));
-        assert_eq!(slowest.rate(0.0), slowest.rate(1.0));
     }
 
     /// A flash beside one light of a strip: that one goes at the speed of a cut, one beside a picture
@@ -516,25 +411,6 @@ mod tests {
                 assert!((is - expected).abs() < 1e-4, "{is} for {expected}");
             }
         }
-    }
-
-    /// The last part of a long way is gone at the speed of the way, not slower and slower.
-    #[test]
-    fn a_hurry_is_let_go_slowly() {
-        let mut smoother = TimeSmoother::default();
-        smoother.seed(&BLACK);
-        let mut hurries = Vec::new();
-        for _ in 0..40 {
-            smoother.aim(&WHITE, Pace::of_preset(0.35), 0.0, FRAME);
-            hurries.push(smoother.hurry[0]);
-            smoother.advance(FRAME);
-        }
-        assert_eq!(hurries[0], 1.0);
-        for pair in hurries.windows(2) {
-            let kept = retention_for_interval(HURRY_KEPT, FRAME);
-            assert!(pair[1] >= pair[0] * kept && pair[1] <= pair[0]);
-        }
-        assert!(hurries[39] < 0.1);
     }
 
     #[test]

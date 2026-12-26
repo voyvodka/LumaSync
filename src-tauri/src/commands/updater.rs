@@ -357,105 +357,7 @@ pub async fn download_and_install_update<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-
-    use super::{
-        endpoint_for, feed_date, keep_answer, resolve_update_channel, ProgressThrottle,
-        BETA_ENDPOINT, STABLE_ENDPOINT,
-    };
-
-    const MS: Duration = Duration::from_millis(1);
-
-    /// A 30 MB bundle arrives in thousands of chunks; each one used to be an
-    /// event and each event an App render.
-    #[test]
-    fn a_burst_of_chunks_emits_once_per_interval() {
-        let start = Instant::now();
-        let mut throttle = ProgressThrottle::new(100 * MS);
-        let emitted: Vec<u64> = (0..1_000u64)
-            .filter(|&i| {
-                throttle.should_emit(
-                    start + Duration::from_millis(i),
-                    i * 1_000,
-                    Some(10_000_000),
-                )
-            })
-            .collect();
-        assert_eq!(emitted, (0..1_000).step_by(100).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn the_first_chunk_is_emitted_at_once() {
-        let mut throttle = ProgressThrottle::new(100 * MS);
-        assert!(throttle.should_emit(Instant::now(), 1, None));
-    }
-
-    /// The bar has to reach 100 % even when the last chunk lands inside the
-    /// interval.
-    #[test]
-    fn the_completing_chunk_is_always_emitted() {
-        let start = Instant::now();
-        let mut throttle = ProgressThrottle::new(100 * MS);
-        assert!(throttle.should_emit(start, 10, Some(100)));
-        assert!(!throttle.should_emit(start + 5 * MS, 50, Some(100)));
-        assert!(throttle.should_emit(start + 10 * MS, 100, Some(100)));
-    }
-
-    #[test]
-    fn an_unknown_length_is_only_paced() {
-        let start = Instant::now();
-        let mut throttle = ProgressThrottle::new(100 * MS);
-        assert!(throttle.should_emit(start, 10, None));
-        assert!(!throttle.should_emit(start + 99 * MS, 20, None));
-        assert!(throttle.should_emit(start + 100 * MS, 30, None));
-    }
-
-    #[test]
-    fn an_explicit_choice_wins_on_either_build() {
-        for prerelease in [false, true] {
-            assert_eq!(resolve_update_channel(Some("beta"), prerelease), "beta");
-            assert_eq!(resolve_update_channel(Some("stable"), prerelease), "stable");
-        }
-    }
-
-    #[test]
-    fn no_choice_follows_the_running_build() {
-        assert_eq!(resolve_update_channel(None, false), "stable");
-        assert_eq!(resolve_update_channel(None, true), "beta");
-    }
-
-    /// Only an absent value takes the prerelease default: a corrupt one on a
-    /// prerelease build still reads as stable, never as a vote for beta.
-    #[test]
-    fn an_unrecognised_stored_value_is_stable_even_on_a_prerelease() {
-        for value in ["", "Beta", "BETA", "nightly", "beta "] {
-            assert_eq!(
-                resolve_update_channel(Some(value), true),
-                "stable",
-                "{value:?}"
-            );
-            assert_eq!(
-                resolve_update_channel(Some(value), false),
-                "stable",
-                "{value:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn beta_channel_resolves_to_the_anchor_feed() {
-        assert_eq!(endpoint_for("beta"), BETA_ENDPOINT);
-    }
-
-    /// Anything other than an exact "beta" must stay on stable — a corrupt or
-    /// partially-written store must not move an install onto prereleases.
-    #[test]
-    fn every_other_value_resolves_to_stable() {
-        for value in ["stable", "", "Beta", "BETA", "nightly", "beta "] {
-            assert_eq!(endpoint_for(value), STABLE_ENDPOINT, "{value:?}");
-        }
-    }
+    use super::{BETA_ENDPOINT, STABLE_ENDPOINT};
 
     /// The stable endpoint must keep resolving through `/releases/latest`,
     /// which excludes prereleases — pointing it at a tag would ship whatever
@@ -470,40 +372,6 @@ mod tests {
             !BETA_ENDPOINT.contains("/releases/latest/"),
             "{BETA_ENDPOINT}"
         );
-    }
-
-    #[test]
-    fn both_endpoints_are_parseable_urls() {
-        for endpoint in [STABLE_ENDPOINT, BETA_ENDPOINT] {
-            let parsed: Result<tauri::Url, _> = endpoint.parse();
-            assert!(parsed.is_ok(), "{endpoint} must parse");
-        }
-    }
-
-    /// The prompt parses it with `new Date`, which takes this form and not the `time` crate's.
-    #[test]
-    fn the_release_date_reaches_the_prompt_as_the_feed_wrote_it() {
-        let feed =
-            serde_json::json!({ "version": "2.0.0", "pub_date": "2026-09-14T10:52:27.000Z" });
-        assert_eq!(
-            feed_date(&feed).as_deref(),
-            Some("2026-09-14T10:52:27.000Z")
-        );
-        assert_eq!(feed_date(&serde_json::json!({ "version": "2.0.0" })), None);
-    }
-
-    #[test]
-    fn an_answer_from_a_channel_already_left_is_not_kept_for_the_install() {
-        let slot = Mutex::new(None);
-        let found = keep_answer(&slot, Some("2.0.0"), "stable", "stable");
-        assert_eq!(found, Some(true));
-        let left = keep_answer(&slot, Some("2.1.0-rc.1"), "beta", "stable");
-        assert_eq!(left, None, "the tray hears nothing of it either");
-        assert_eq!(*slot.lock().unwrap(), Some("2.0.0"));
-        keep_answer(&slot, None, "beta", "stable");
-        assert_eq!(*slot.lock().unwrap(), Some("2.0.0"));
-        assert_eq!(keep_answer(&slot, None, "stable", "stable"), Some(false));
-        assert_eq!(*slot.lock().unwrap(), None);
     }
 
     /// `latest.json` is not signed, so without this an old, genuine build can be

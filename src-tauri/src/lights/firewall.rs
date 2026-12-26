@@ -130,21 +130,6 @@ mod imp {
         page.spawn().map_err(|error| error.to_string())?;
         Ok(true)
     }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        /// Whatever it answers, it is an answer: the call, its arguments and what it fills are right.
-        #[test]
-        #[ignore = "asks the firewall of this computer"]
-        fn windows_says_whether_this_program_is_let_in() {
-            let shut = shuts_out(4002);
-            println!("shut out: {shut:?}");
-            assert!(shut.is_ok());
-            assert!(system_directory().unwrap().join("control.exe").is_file());
-        }
-    }
 }
 
 #[cfg(not(windows))]

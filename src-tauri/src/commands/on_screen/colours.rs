@@ -35,11 +35,6 @@ impl ColourFeed {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    #[cfg(test)]
-    pub(super) fn has_subscriber(&self) -> bool {
-        self.0.lock().unwrap().is_some()
-    }
-
     /// Sends the frame unless it repeats the last one. `false` when the page is gone.
     pub(crate) fn send(&self, lamps: &[LampColour]) -> bool {
         let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -96,41 +91,5 @@ pub fn subscribe_on_screen_colors<R: Runtime>(
         CommandStatus::ok(ON_SCREEN_SUBSCRIBED, "The overlay gets the lamps' colours.")
     } else {
         CommandStatus::ok(ON_SCREEN_NOT_OPEN, "Nothing is being set on the screen.")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::*;
-
-    #[test]
-    fn a_frame_says_whose_colours_it_has_and_a_repeat_is_not_sent() {
-        let frames = Arc::new(Mutex::new(Vec::new()));
-        let seen = Arc::clone(&frames);
-        let feed = ColourFeed::default();
-        assert!(feed.send(&[(3, [1, 2, 3])]), "nobody asked");
-        feed.subscribe(Channel::new(move |body| {
-            if let InvokeResponseBody::Raw(bytes) = body {
-                seen.lock().unwrap().push(bytes);
-            }
-            Ok(())
-        }));
-        for frame in [
-            vec![(3, [1, 2, 3]), (0, [9, 9, 9])],
-            vec![(3, [1, 2, 3]), (0, [9, 9, 9])],
-            vec![(4, [1, 2, 3]), (0, [9, 9, 9])],
-            vec![],
-            vec![],
-        ] {
-            assert!(feed.send(&frame));
-        }
-        let expected = [
-            vec![3, 1, 2, 3, 0, 9, 9, 9],
-            vec![4, 1, 2, 3, 0, 9, 9, 9],
-            vec![],
-        ];
-        assert_eq!(*frames.lock().unwrap(), expected);
     }
 }

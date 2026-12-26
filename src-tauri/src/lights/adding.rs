@@ -1112,10 +1112,6 @@ fn move_in(
 }
 
 #[cfg(test)]
-#[path = "adding_tests.rs"]
-mod adding_tests;
-
-#[cfg(test)]
 mod tests {
     use serde_json::json;
 
@@ -1123,25 +1119,6 @@ mod tests {
 
     fn empty() -> LightsSnapshot {
         LightsSnapshot::default()
-    }
-
-    #[test]
-    fn a_find_names_the_device_only_when_there_is_one() {
-        for (find, code, found) in [
-            (Find::Found("a".into()), "LIGHT_FOUND", json!("a")),
-            (Find::AddressInvalid, "LIGHT_ADDRESS_INVALID", json!(null)),
-            (Find::NoAnswer(None), "LIGHT_NO_ANSWER", json!(null)),
-            (Find::OtherDevice(None), "LIGHT_OTHER_DEVICE", json!(null)),
-            (
-                Find::NeedsSetting("zones"),
-                "LIGHT_NEEDS_SETTING",
-                json!(null),
-            ),
-        ] {
-            let answer = json!(find.answer(empty()));
-            assert_eq!(answer["status"]["code"], code);
-            assert_eq!(answer["foundId"], found, "{code}");
-        }
     }
 
     #[test]

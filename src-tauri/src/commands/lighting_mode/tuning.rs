@@ -880,14 +880,6 @@ impl TuningCell {
         }
         RetuneOutcome::Deferred
     }
-
-    #[cfg(test)]
-    pub(crate) fn accepting_brightness(&self) -> Option<f32> {
-        match self.lock().accepting.as_deref() {
-            Some(Accepting::Ambilight(live)) => Some(live.read_brightness()),
-            _ => None,
-        }
-    }
 }
 
 /// What a retune may reach in the mode now running, read under the runtime

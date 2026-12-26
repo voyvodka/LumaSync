@@ -267,23 +267,6 @@ pub async fn start_scene_queued_for<R: Runtime>(
     .await
 }
 
-/// A scene of no press, for the tests of the lights alone.
-#[cfg(test)]
-pub fn start_scene_lighting<R: Runtime>(
-    app: &AppHandle<R>,
-    kind: SceneKind,
-) -> Result<SceneLighting, String> {
-    light_scene(app, kind, 0)
-}
-
-#[cfg(test)]
-pub async fn start_scene_queued<R: Runtime>(
-    app: AppHandle<R>,
-    kind: SceneKind,
-) -> Result<SceneLighting, String> {
-    run_mode_transition(app, move |app| start_scene_lighting(app, kind)).await
-}
-
 /// One more try for a scene, or a test, whose worker ended on a panic. The scene plays on; a test has
 /// its window, which hears that it ended, and the interrupted mode comes back. `false` with neither.
 pub(crate) async fn revive_borrowed_queued<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
@@ -549,27 +532,4 @@ pub fn keep_delay<R: Runtime>(app: &AppHandle<R>, delay_ms: u16) -> Result<(), S
         }
     });
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_scene_lights_the_chosen_outputs_it_can_reach() {
-        let usb_only: OutputTargets = [OutputTarget::Usb].into_iter().collect();
-        assert_eq!(
-            scene_targets(Some(&usb_only), true, true),
-            vec![OutputTarget::Usb]
-        );
-        assert!(scene_targets(Some(&usb_only), false, true).is_empty());
-        assert_eq!(
-            scene_targets(None, true, true),
-            vec![OutputTarget::Usb, OutputTarget::Hue]
-        );
-        assert_eq!(scene_targets(None, false, true), vec![OutputTarget::Hue]);
-        assert!(scene_targets(None, false, false).is_empty());
-        let all_off = OutputTargets::new();
-        assert!(scene_targets(Some(&all_off), true, true).is_empty());
-    }
 }

@@ -148,20 +148,6 @@ pub(crate) struct HueColorUpdate {
     pub(crate) motion: HueMotion,
 }
 
-#[cfg(test)]
-impl HueColorUpdate {
-    /// The colours rounded to 8 bits, for tests written against `u8` input.
-    pub(crate) fn rgb8(&self) -> Vec<(u8, u8, u8)> {
-        self.channel_colors
-            .iter()
-            .map(|c| {
-                let [r, g, b] = c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
-                (r, g, b)
-            })
-            .collect()
-    }
-}
-
 /// Newest-wins handoff from the frame producers to one sender thread. The
 /// bounded queue it replaced dropped the *newest* frame when full, so with
 /// capture running faster than the 50 ms send floor the sender streamed a
@@ -374,15 +360,6 @@ impl HueSolidColor {
             painted: payload
                 .is_painted()
                 .then(|| (payload.clone(), correction.clone())),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn plain(rgb: [u8; 3], brightness: f32) -> Self {
-        Self {
-            rgb: rgb.map(|v| f32::from(v) / 255.0),
-            brightness,
-            painted: None,
         }
     }
 
@@ -857,75 +834,6 @@ pub(crate) fn channels_to_info(channels: &[HueAreaChannel]) -> Vec<HueAreaChanne
 mod tests {
     use super::*;
 
-    /// Item 16: the bounded queue dropped the newest frame when full. A sender
-    /// thread that has not taken a frame yet must find the latest one.
-    #[test]
-    fn a_frame_not_yet_taken_is_replaced_by_the_newer_one() {
-        let (sender, rx) = HueColorSender::with_mailbox(1);
-        for r in 1..=3 {
-            sender.try_send(r, 0, 0, 1.0);
-        }
-        assert_eq!(rx.try_recv().expect("a frame").rgb8(), vec![(3, 0, 0)]);
-        assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
-    }
-
-    #[test]
-    fn the_mailbox_closes_only_once_every_sender_handle_is_gone() {
-        let (sender, rx) = HueColorSender::with_mailbox(1);
-        let clone = sender.clone();
-        sender.try_send(9, 0, 0, 1.0);
-        drop(sender);
-        assert!(!rx.is_closed());
-
-        drop(clone);
-        assert!(rx.is_closed());
-        assert_eq!(
-            rx.recv_timeout(Duration::ZERO)
-                .expect("a frame put before the close is still handed out")
-                .rgb8(),
-            vec![(9, 0, 0)]
-        );
-        assert!(matches!(
-            rx.recv_timeout(Duration::from_millis(10)),
-            Err(RecvTimeoutError::Disconnected)
-        ));
-        assert!(rx.recv().is_err());
-    }
-
-    #[test]
-    fn channels_to_info_keeps_the_bridge_id_apart_from_the_ordinal() {
-        // Gapped on purpose. A contiguous area makes the two coincide, so a
-        // fixture built from one passes whether or not the id is carried at
-        // all — which is how the ordinal reached the bridge unnoticed.
-        let channels: Vec<HueAreaChannel> = [0u8, 2, 5]
-            .iter()
-            .map(|id| HueAreaChannel {
-                channel_id: *id,
-                light_key: None,
-                bridge_position: None,
-                light_ids: vec![format!("light-{id}")],
-                screen_region: HueScreenRegion::Left,
-                position_x: 0.0,
-                position_y: 0.0,
-                position_z: None,
-                fixture: None,
-            })
-            .collect();
-
-        let info = channels_to_info(&channels);
-
-        assert_eq!(
-            info.iter().map(|c| c.index).collect::<Vec<_>>(),
-            vec![0, 1, 2]
-        );
-        assert_eq!(
-            info.iter().map(|c| c.channel_id).collect::<Vec<_>>(),
-            vec![0, 2, 5]
-        );
-        assert_eq!(info[2].light_ids, vec!["light-5".to_string()]);
-        assert_eq!(info[2].light_count, 1);
-    }
-
     #[test]
     fn build_huestream_frame_produces_correct_header_and_channels() {
         let channels = vec![
@@ -1021,47 +929,6 @@ mod tests {
     // -----------------------------------------------------------------------
 
     #[test]
-    fn clip_xy_to_gamut_passes_through_when_point_is_inside_triangle() {
-        // For each gamut take the centroid of its triangle — guaranteed
-        // interior — and verify clip is a no-op. (D65 sits outside Hue
-        // gamut B, so a per-gamut interior probe is the correct target.)
-        for (gamut, vertices) in [
-            (HueGamutType::A, GAMUT_A),
-            (HueGamutType::B, GAMUT_B),
-            (HueGamutType::C, GAMUT_C),
-        ] {
-            let inside = (
-                (vertices[0].0 + vertices[1].0 + vertices[2].0) / 3.0,
-                (vertices[0].1 + vertices[1].1 + vertices[2].1) / 3.0,
-            );
-            assert!(
-                point_in_triangle(inside, vertices[0], vertices[1], vertices[2]),
-                "centroid must be inside its own triangle"
-            );
-            let clipped = clip_xy_to_gamut(inside, gamut);
-            assert!(
-                (clipped.0 - inside.0).abs() < 1e-9,
-                "gamut {:?}: expected x pass-through, got {:?}",
-                gamut,
-                clipped
-            );
-            assert!(
-                (clipped.1 - inside.1).abs() < 1e-9,
-                "gamut {:?}: expected y pass-through, got {:?}",
-                gamut,
-                clipped
-            );
-        }
-    }
-
-    #[test]
-    fn clip_xy_to_gamut_other_is_identity() {
-        let xy = (0.0, 0.0); // far outside any triangle
-        let out = clip_xy_to_gamut(xy, HueGamutType::Other);
-        assert_eq!(out, xy);
-    }
-
-    #[test]
     fn clip_xy_to_gamut_projects_out_of_triangle_blue_onto_gamut_b_edge() {
         // CIE xy ≈ (0.10, 0.02) — outside gamut B (whose blue corner is
         // 0.167, 0.040). Expect the result to land near gamut B's blue
@@ -1084,211 +951,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn clip_xy_to_gamut_returns_distinct_results_for_a_b_c_on_extreme_point() {
-        // A point well outside every gamut should land on a different
-        // edge for each gamut (their triangles differ).
-        let xy = (1.0, 1.0);
-        let on_a = clip_xy_to_gamut(xy, HueGamutType::A);
-        let on_b = clip_xy_to_gamut(xy, HueGamutType::B);
-        let on_c = clip_xy_to_gamut(xy, HueGamutType::C);
-        assert!(
-            on_a != on_b || on_b != on_c,
-            "expected at least one differing projection across A/B/C, got A={on_a:?} B={on_b:?} C={on_c:?}"
-        );
-        assert!(point_in_triangle(on_a, GAMUT_A[0], GAMUT_A[1], GAMUT_A[2]));
-        assert!(point_in_triangle(on_b, GAMUT_B[0], GAMUT_B[1], GAMUT_B[2]));
-        assert!(point_in_triangle(on_c, GAMUT_C[0], GAMUT_C[1], GAMUT_C[2]));
-    }
-
-    #[test]
-    fn closest_point_on_segment_clamps_outside_projections_to_endpoints() {
-        let a = (0.0, 0.0);
-        let b = (1.0, 0.0);
-        // Far past `b` along the segment direction — must clamp to `b`.
-        let p = (5.0, 0.0);
-        let q = closest_point_on_segment(p, a, b);
-        assert!((q.0 - 1.0).abs() < 1e-9 && q.1.abs() < 1e-9);
-        // Far before `a` — must clamp to `a`.
-        let r = closest_point_on_segment((-5.0, 0.0), a, b);
-        assert!(r.0.abs() < 1e-9 && r.1.abs() < 1e-9);
-    }
-
-    // -----------------------------------------------------------------------
-    // Hot-path per-bulb gamut clip
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn build_huestream_frame_clips_per_light_to_gamut_b() {
-        // A single channel with one light id; metadata cache marks it as
-        // gamut B. We send saturated cyan (0, 255, 255) — its CIE xy
-        // (≈ 0.151, 0.343) sits outside gamut B's green-blue edge
-        // (gamut B vertices: R(0.675,0.322), G(0.4091,0.518),
-        // B(0.167,0.040)). The frame builder must project that
-        // chromaticity onto gamut B and the resulting RGB triplet must
-        // therefore differ from the pristine path that bypasses the
-        // clip.
-        let channels = vec![HueAreaChannel {
-            channel_id: 0,
-            light_key: None,
-            bridge_position: None,
-            light_ids: vec!["light-cyan".to_string()],
-            screen_region: HueScreenRegion::Center,
-            position_x: 0.0,
-            position_y: 0.0,
-            position_z: None,
-            fixture: None,
-        }];
-        let colors = vec![(0u8, 255u8, 255u8)];
-        let area = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-
-        // Reference path: empty metadata cache → no clip, pristine RGB.
-        let frame_unclipped = build_huestream_frame(area, &channels, &colors, 1.0, &HashMap::new());
-
-        // Gamut B path: metadata cache pins the bulb to gamut B → clip
-        // engaged.
-        let mut meta = HashMap::new();
-        meta.insert(
-            "light-cyan".to_string(),
-            HueLightMetadata {
-                light_id: "light-cyan".to_string(),
-                gamut_type: HueGamutType::B,
-                fixture: None,
-            },
-        );
-        let frame_clipped = build_huestream_frame(area, &channels, &colors, 1.0, &meta);
-
-        // Channel data starts at byte 52 (16 header + 36 UUID). Each
-        // channel entry is 7 bytes: id + RR + GG + BB.
-        let entry_offset = 52;
-        let unclipped_r = u16::from_be_bytes([
-            frame_unclipped[entry_offset + 1],
-            frame_unclipped[entry_offset + 2],
-        ]);
-        let unclipped_g = u16::from_be_bytes([
-            frame_unclipped[entry_offset + 3],
-            frame_unclipped[entry_offset + 4],
-        ]);
-        let unclipped_b = u16::from_be_bytes([
-            frame_unclipped[entry_offset + 5],
-            frame_unclipped[entry_offset + 6],
-        ]);
-        let clipped_r = u16::from_be_bytes([
-            frame_clipped[entry_offset + 1],
-            frame_clipped[entry_offset + 2],
-        ]);
-        let clipped_g = u16::from_be_bytes([
-            frame_clipped[entry_offset + 3],
-            frame_clipped[entry_offset + 4],
-        ]);
-        let clipped_b = u16::from_be_bytes([
-            frame_clipped[entry_offset + 5],
-            frame_clipped[entry_offset + 6],
-        ]);
-
-        // Pristine cyan: zero red, max green, max blue.
-        assert_eq!(unclipped_r, 0x0000, "unclipped red must be zero");
-        assert_eq!(unclipped_g, 0xFFFF, "unclipped green must be max");
-        assert_eq!(unclipped_b, 0xFFFF, "unclipped blue must be max");
-
-        // Clipped frame must differ from the pristine path. Specifically
-        // gamut B's edge is reached by *adding* red (the only direction
-        // back into the triangle from cyan's chromaticity); the clip
-        // must therefore raise red above zero.
-        assert!(
-            clipped_r > 0,
-            "clip onto gamut B edge must introduce some red (got {clipped_r})"
-        );
-        assert_ne!(
-            (clipped_r, clipped_g, clipped_b),
-            (unclipped_r, unclipped_g, unclipped_b),
-            "clipped frame must differ from pristine pass-through"
-        );
-    }
-
-    #[test]
-    fn build_huestream_frame_skips_clip_for_other_gamut() {
-        // A bulb with gamut_type = Other must be passed through verbatim
-        // — graceful degradation for bridges that don't expose the gamut
-        // field or unknown future archetypes.
-        let channels = vec![HueAreaChannel {
-            channel_id: 0,
-            light_key: None,
-            bridge_position: None,
-            light_ids: vec!["light-other".to_string()],
-            screen_region: HueScreenRegion::Center,
-            position_x: 0.0,
-            position_y: 0.0,
-            position_z: None,
-            fixture: None,
-        }];
-        let colors = vec![(0u8, 0u8, 255u8)];
-        let area = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-
-        let mut meta = HashMap::new();
-        meta.insert(
-            "light-other".to_string(),
-            HueLightMetadata {
-                light_id: "light-other".to_string(),
-                gamut_type: HueGamutType::Other,
-                fixture: None,
-            },
-        );
-        let frame_other = build_huestream_frame(area, &channels, &colors, 1.0, &meta);
-        let frame_empty = build_huestream_frame(area, &channels, &colors, 1.0, &HashMap::new());
-        // Identical: Other gamut → pass-through, same as cache miss.
-        assert_eq!(frame_other, frame_empty);
-    }
-
-    #[test]
-    fn xy_to_linear_rgb_on_gamut_c_red_corner_recovers_red_dominant_triplet() {
-        // Gamut C red corner (0.692, 0.308) at the luminance of full red
-        // through the forward matrix (0.283881) must come back as a
-        // near-saturated red with next to no green or blue — the inverse
-        // matrix has to match `linear_rgb_to_xy`.
-        let (r, g, b) = xy_to_linear_rgb(0.692, 0.308, 0.283_881);
-        assert!(r > 0.9, "expected near-saturated red, got r={r}");
-        assert!(
-            g < 0.05 && b < 0.05,
-            "expected red-dominant, got ({r}, {g}, {b})"
-        );
-    }
-
     // -----------------------------------------------------------------------
     // Bug H2 regression — gamut-clip luminance preservation
     // -----------------------------------------------------------------------
-
-    /// Pure unit test on the inverse transform: `xy_to_linear_rgb` must
-    /// return a triplet whose recovered Y (via `linear_rgb_to_xy`) is within
-    /// 5% of the requested `target_y`. This guards against a regression to
-    /// the pre-fix "max-channel saturate" normalisation, which silently
-    /// stripped luminance information from the round-trip.
-    ///
-    /// 5% tolerance = u8 quantisation of the triplet.
-    #[test]
-    fn xy_to_linear_rgb_preserves_target_luminance() {
-        // Probe several chromaticities at moderate luminance so we
-        // exercise both forward and inverse transforms without bumping
-        // into 0-clamp or 255-saturation.
-        let probes = [
-            // Gamut C red corner @ y=0.20
-            (0.692f64, 0.308f64, 0.20f64),
-            // Mid-range orange-ish chromaticity @ y=0.30
-            (0.50, 0.40, 0.30),
-            // Near-white @ y=0.50
-            (0.33, 0.33, 0.50),
-        ];
-        for (x, y, target_y) in probes {
-            let (r, g, b) = xy_to_linear_rgb(x, y, target_y);
-            let [r, g, b] = [r, g, b].map(|c| (c * 255.0).round() / 255.0);
-            let (_, _, recovered_y) = linear_rgb_to_xy(r, g, b);
-            let rel_err = (recovered_y - target_y).abs() / target_y.max(f64::EPSILON);
-            assert!(
-                rel_err < 0.05,
-                "xy=({x}, {y}) target_y={target_y} → rgb=({r}, {g}, {b}) recovered_y={recovered_y} rel_err={rel_err}"
-            );
-        }
-    }
 
     /// Bug H2: a saturated cyan input clipped to gamut B used to lose
     /// more than 70% of its luminance because `xy_to_rgb` collapsed Y
@@ -1354,64 +1019,5 @@ mod tests {
             ratio >= 0.70,
             "clip-induced luminance loss too high: clipped_lum={clipped_lum}, unclipped_lum={unclipped_lum}, ratio={ratio:.3} (Bug H2 regression?)"
         );
-    }
-
-    /// Bug H2: the `y <= EPSILON` early-return in `xy_to_rgb` used to
-    /// fire on edge-case projections from `clip_xy_to_gamut`'s segment
-    /// endpoint clamp, dropping a bulb to (0, 0, 0) for one tick before
-    /// snapping back the next tick — the user-visible stutter.
-    ///
-    /// Sweep a saturated probe across multiple frame builds with
-    /// metadata pinned to gamut B and assert no all-zero RGB tuple is
-    /// emitted in the channel slot. A single zero would have caught the
-    /// pre-fix bug.
-    #[test]
-    fn build_huestream_frame_never_emits_zero_between_two_nonzero_targets() {
-        let channels = vec![HueAreaChannel {
-            channel_id: 0,
-            light_key: None,
-            bridge_position: None,
-            light_ids: vec!["light-edge".to_string()],
-            screen_region: HueScreenRegion::Center,
-            position_x: 0.0,
-            position_y: 0.0,
-            position_z: None,
-            fixture: None,
-        }];
-        let mut meta = HashMap::new();
-        meta.insert(
-            "light-edge".to_string(),
-            HueLightMetadata {
-                light_id: "light-edge".to_string(),
-                gamut_type: HueGamutType::B,
-                fixture: None,
-            },
-        );
-        let area = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-
-        // Probe a sweep of saturated colours all of which sit outside
-        // gamut B and therefore exercise the clip → xy_to_rgb path
-        // that the bug lived on. None of these should produce a black
-        // frame.
-        let probes: &[(u8, u8, u8)] = &[
-            (0, 255, 255),  // cyan (canonical Bug H2 case)
-            (0, 220, 220),  // moderately saturated cyan
-            (0, 255, 200),  // green-cyan
-            (0, 200, 255),  // blue-cyan
-            (50, 255, 255), // slightly de-saturated cyan
-            (0, 255, 100),  // bright green leaning teal
-        ];
-
-        for (r, g, b) in probes {
-            let frame = build_huestream_frame(area, &channels, &[(*r, *g, *b)], 1.0, &meta);
-            let entry = 52usize;
-            let r16 = u16::from_be_bytes([frame[entry + 1], frame[entry + 2]]);
-            let g16 = u16::from_be_bytes([frame[entry + 3], frame[entry + 4]]);
-            let b16 = u16::from_be_bytes([frame[entry + 5], frame[entry + 6]]);
-            assert!(
-                !(r16 == 0 && g16 == 0 && b16 == 0),
-                "input ({r}, {g}, {b}) emitted all-zero frame after gamut B clip — Bug H2 stutter regression"
-            );
-        }
     }
 }

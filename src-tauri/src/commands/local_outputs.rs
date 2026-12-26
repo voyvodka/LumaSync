@@ -785,18 +785,6 @@ impl LocalOutputRegistry {
             .map_err(|error| format!("LIGHTING_CONNECTION_STATE_LOCK_FAILED: {error}"))
     }
 
-    #[cfg(test)]
-    pub fn poison_for_tests(&self) {
-        let _ = std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    let _guard = self.inner.lock();
-                    panic!("poisoning the registry on purpose");
-                })
-                .join()
-        });
-    }
-
     /// `port` was connected at or after `listed_at` — a listing that missed it predates the connect.
     pub fn connected_since(&self, port: &str, listed_at: u128) -> bool {
         self.lock()
@@ -857,12 +845,6 @@ impl LocalOutputRegistry {
             );
             inner.changed();
         }
-    }
-
-    /// Test rigs: nobody has tried `port` yet.
-    #[cfg(test)]
-    pub fn forget_serial_for_tests(&self, port: &str) {
-        self.lock().serial.remove(port);
     }
 }
 

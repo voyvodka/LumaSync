@@ -208,11 +208,6 @@ impl HidDevices {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn waiting(&self, path: &str) -> usize {
-        self.open.waiting(path.to_string())
-    }
-
     pub(super) fn system_lights(&self, path: &str) -> bool {
         self.lists.system.lights_itself(path)
     }

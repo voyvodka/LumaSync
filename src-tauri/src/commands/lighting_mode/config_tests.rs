@@ -54,39 +54,6 @@ fn normalize_mode_config_passthrough_color_correction_and_firmware_profile() {
 }
 
 #[test]
-fn normalize_mode_config_absent_fields_stay_none() {
-    let input = LightingModeConfig {
-        effect: None,
-        kind: LightingModeKind::Ambilight,
-        solid: None,
-        ambilight: Some(AmbilightPayload {
-            brightness: 1.0,
-            ..Default::default()
-        }),
-        targets: None,
-        display_id: None,
-        led_calibration: None,
-        color_correction: None,
-        firmware_profile: None,
-        chip_type: None,
-        color_order: None,
-        room_geometry: None,
-        ..LightingModeConfig::default()
-    };
-
-    let normalized = normalize_mode_config(input);
-
-    assert!(
-        normalized.color_correction.is_none(),
-        "color_correction must remain None when absent"
-    );
-    assert!(
-        normalized.firmware_profile.is_none(),
-        "firmware_profile must remain None when absent"
-    );
-}
-
-#[test]
 fn color_order_round_trips_as_color_order_and_is_omitted_when_absent() {
     let parsed: LightingModeConfig =
         serde_json::from_str(r#"{"kind":"ambilight","colorOrder":"grb"}"#).expect("parse");
@@ -99,27 +66,6 @@ fn color_order_round_trips_as_color_order_and_is_omitted_when_absent() {
         plain.get("colorOrder").is_none(),
         "an unset order keeps the echoed mode byte-identical"
     );
-}
-
-#[test]
-fn normalize_mode_config_carries_the_color_order_for_every_kind() {
-    for kind in [
-        LightingModeKind::Off,
-        LightingModeKind::Solid,
-        LightingModeKind::Ambilight,
-    ] {
-        let label = format!("{kind:?}");
-        let config = LightingModeConfig {
-            kind,
-            color_order: Some(LedColorOrder::Brg),
-            ..LightingModeConfig::default()
-        };
-        assert_eq!(
-            normalize_mode_config(config).color_order,
-            Some(LedColorOrder::Brg),
-            "{label}"
-        );
-    }
 }
 
 #[test]

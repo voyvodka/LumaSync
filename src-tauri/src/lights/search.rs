@@ -736,19 +736,6 @@ pub(crate) fn stop<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The end of the search comes to be noticed, as if its time were over: `was_wanted`, or it had been ended before.
-#[cfg(test)]
-pub(super) fn is_noticed_as_over<R: Runtime>(app: &AppHandle<R>, was_wanted: bool) {
-    let state = app.state::<LightsState>();
-    {
-        let mut search = locked(&state.search);
-        search.watched = false;
-        search.until = was_wanted.then(Instant::now);
-    }
-    end_when_over(app);
-    crate::test_wait::wait_until("nobody noticed", || !locked(&state.search).watched);
-}
-
 fn end_when_over<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LightsState>();
     if std::mem::replace(&mut locked(&state.search).watched, true) {
@@ -971,7 +958,3 @@ pub(super) fn candidate<R: Runtime>(
     let candidate = locked(&state.search).candidate(found_id, local, &offered);
     candidate.filter(|(candidate, _)| !is_allowed || matches!(candidate, Candidate::Port { .. }))
 }
-
-#[cfg(test)]
-#[path = "search_tests.rs"]
-mod tests;

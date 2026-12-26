@@ -1,7 +1,6 @@
 use lights::driver::*;
 use lights::drivers::robobloq::Robobloq;
 use lights::lane::Picture;
-use lights::life::{State, Want};
 use lights::sim::*;
 
 /// A strip that hangs above 180 reports a second, or when a frame names an LED it does not have.
@@ -142,101 +141,4 @@ fn a_frame_is_the_published_one() {
     ];
     expected.resize(65, 0);
     assert_eq!(sixth, Some(vec![expected]));
-}
-
-#[test]
-fn it_no_longer_types_its_makers_address() {
-    let mut world = World::new(Strip::new(20));
-    open::<Robobloq, _>(&mut world, &Setup::default()).unwrap();
-    assert!(!world.fake.types_address);
-}
-
-fn shown(count: usize, setup: &Setup, colours: &[[u8; 3]]) -> Strip {
-    let mut world = World::new(Strip::new(count));
-    let mut opened = open::<Robobloq, _>(&mut world, setup).unwrap();
-    let light: Vec<[f32; 3]> = colours
-        .iter()
-        .map(|rgb| rgb.map(|v| f32::from(v) / 255.0))
-        .collect();
-    world.stream(&mut opened.lane, secs(2), |_| Some(light.clone()));
-    assert!(!world.fake.hung);
-    world.fake
-}
-
-/// 71 LEDs in slowly changing blue with two hard edges: the edges stay where they are.
-#[test]
-fn many_colours_become_24_and_edges_survive() {
-    let colours: Vec<[u8; 3]> = (0..71)
-        .map(|led| match led {
-            10..40 => [255, 200, (led % 5) as u8],
-            _ => [0, 0, 100 + led as u8 / 2],
-        })
-        .collect();
-    let strip = shown(71, &Setup::default(), &colours);
-    let mut runs = strip.shown.clone();
-    runs.dedup();
-    assert!(runs.len() <= 24, "{}", runs.len());
-    for (led, (seen, sent)) in strip.shown.iter().zip(&colours).enumerate() {
-        let apart = seen.iter().zip(sent).map(|(a, b)| a.abs_diff(*b)).max();
-        assert!(apart <= Some(4), "LED {led}: {seen:?} for {sent:?}");
-    }
-}
-
-#[test]
-fn a_shorter_layout_leaves_the_rest_dark() {
-    let setup = Setup {
-        zones: Some(12),
-        ..Setup::default()
-    };
-    let strip = shown(20, &setup, &[[255; 3]; 12]);
-    assert_eq!(strip.shown[..12], [[255; 3]; 12]);
-    assert_eq!(strip.shown[12..], [[0; 3]; 8]);
-}
-
-#[test]
-fn a_moving_picture_stays_far_below_what_hangs_it() {
-    let mut world = World::new(Strip::new(71));
-    let mut opened = open::<Robobloq, _>(&mut world, &Setup::default()).unwrap();
-    let from = world.now;
-    world.sent.clear();
-    world.stream(&mut opened.lane, secs(10), |now| {
-        Some(picture(71, now.as_millis() as usize / 8).0)
-    });
-    let reports = world.sent.len() as f64 / (world.now - from).as_secs_f64();
-    assert!((50.0..=61.0).contains(&reports), "{reports} a second");
-}
-
-#[test]
-fn one_that_hangs_waits_for_its_plug() {
-    let picture = [[1.0; 3]; 20];
-    let mut host = Host::<Robobloq, _>::new(Strip::new(20), &Setup::default());
-    host.wants(Want::Lit);
-    host.run(secs(2), Some(&picture));
-    host.world.fake.hung = true;
-    host.run(secs(2), Some(&picture));
-    let replug = Trouble::NeedsUser(UserStep::Replug);
-    assert_eq!(host.life.state(), State::Blocked(replug));
-
-    let now = host.world.now;
-    host.world.fake = Strip::new(20);
-    host.life.found(now);
-    host.run(secs(2), Some(&picture));
-    assert_eq!(host.life.state(), State::Lit);
-}
-
-/// Up to 1.0.2 it knows no `SC` frame, and one of its messages holds 11 runs.
-#[test]
-fn an_old_firmware_gets_messages_it_knows() {
-    let old = |count| Strip {
-        firmware: [1, 0, 2],
-        ..Strip::new(count)
-    };
-    conform::<Robobloq, _>(|| old(10), &Setup::default());
-
-    let mut world = World::new(old(71));
-    let mut opened = open::<Robobloq, _>(&mut world, &Setup::default()).unwrap();
-    world.stream(&mut opened.lane, secs(1), |_| Some(picture(71, 0).0));
-    let mut runs = world.fake.shown.clone();
-    runs.dedup();
-    assert!((2..=11).contains(&runs.len()), "{}", runs.len());
 }

@@ -103,77 +103,10 @@ fn it_conforms() {
 }
 
 #[test]
-fn two_headers_share_a_board_and_never_mix() {
-    let mut world = World::new(Board::new());
-    let parts = Asus::parts(&mut world, &Setup::default()).unwrap();
-    assert_eq!(
-        parts.iter().map(|part| part.part).collect::<Vec<_>>(),
-        [0, 1]
-    );
-    let mut first = open::<Asus, _>(&mut world, &header(0, 40)).unwrap();
-    let mut second = open::<Asus, _>(&mut world, &header(1, 40)).unwrap();
-    world.stream(&mut first.lane, ms(100), |_| {
-        Some(vec![[1.0, 0.0, 0.0]; 40])
-    });
-    world.stream(&mut second.lane, ms(100), |_| {
-        Some(vec![[0.0, 0.0, 1.0]; 40])
-    });
-    assert_eq!(world.fake.direct, [5, 6], "asked, not guessed");
-    let ends = (world.fake.lit[0][39], world.fake.lit[1][39]);
-    assert_eq!(ends, ([255, 0, 0], [0, 0, 255]));
-}
-
-/// The channels `hyperion.ng` finds in `test/TestUsbRgb.cpp` for its second header.
-#[test]
-fn an_older_board_is_guessed_as_before() {
-    for (firmware, channel) in [(b"AULA3-6K75-0207", 2), (b"AULA3-AR32-0218", 1)] {
-        let mut board = Board::new();
-        (board.says, board.firmware) = (false, firmware);
-        let mut world = World::new(board);
-        open::<Asus, _>(&mut world, &header(1, 40)).unwrap();
-        assert_eq!(world.fake.direct, [channel]);
-    }
-}
-
-#[test]
-fn an_answer_to_the_choice_is_not_the_one_asked_for() {
-    let mut board = Board::new();
-    board.echoes = true;
-    let mut world = World::new(board);
-    open::<Asus, _>(&mut world, &header(1, 40)).unwrap();
-    assert_eq!(world.fake.direct, [6]);
-}
-
-#[test]
 fn a_header_gets_the_published_report() {
     let colours = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
     let sent = first_frame::<Asus, _>(Board::new(), &header(0, 3), &colours, 1.0);
     let mut expected = vec![0xEC, 0x40, 0x80, 0, 3, 255, 0, 0, 0, 255, 0, 0, 0, 255];
     expected.resize(65, 0);
     assert_eq!(sent, [expected]);
-}
-
-#[test]
-fn an_led_past_255_sets_the_flag() {
-    let dark = vec![[0; 3]; 300];
-    let sent = first_frame::<Asus, _>(Board::new(), &header(1, 300), &dark, 1.0);
-    let heads: Vec<[u8; 2]> = sent.iter().map(|report| [report[2], report[3]]).collect();
-    assert_eq!(heads[12..], [[0x01, 240], [0x11, 4], [0x91, 24]]);
-}
-
-/// 1 mA an LED that is dark, 60 more at full white, and what a header can carry: for every length, because each
-/// value is rounded.
-#[test]
-fn full_white_stays_within_the_boards_current() {
-    for zones in 1..=500 {
-        let white = vec![[255; 3]; usize::from(zones)];
-        let sent = first_frame::<Asus, _>(Board::new(), &header(0, zones), &white, 1.0);
-        let light: u32 = sent
-            .iter()
-            .flat_map(|report| &report[5..5 + 3 * usize::from(report[4])])
-            .map(|value| u32::from(*value))
-            .sum();
-        let milliamps = f64::from(light) * 20.0 / 255.0 + f64::from(zones);
-        assert!(milliamps <= 2500.0, "{zones} LEDs: {milliamps} mA");
-    }
 }

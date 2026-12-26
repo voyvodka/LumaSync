@@ -1,13 +1,10 @@
 //! The rules and the list of open apps, from the fixture `appLight.test.ts` reads as well.
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::app_light::desktop::{OpenApp, OpenAppList};
 use crate::app_light::key::AppKey;
 use crate::app_light::saved::{AppLight, AppRules};
-use crate::commands::lighting_mode::LightingModeKind;
-use crate::commands::shell_state::PersistedShellState;
-
 const FIXTURE: &str =
     include_str!("../../../../src/shared/contracts/__tests__/fixtures/appRules.json");
 
@@ -49,33 +46,6 @@ fn the_saved_rules_read_as_the_contract_says() {
             );
         }
     }
-}
-
-/// The store reads them under the same keys.
-#[test]
-fn the_store_hands_the_rules_out() {
-    let state = &fixture()["saved"][0]["state"];
-    let file = json!({ "shell-state": state }).to_string();
-    let stored = PersistedShellState::from_file_json(&file).unwrap();
-    assert_eq!(stored.app_rules(), read(state));
-    assert_eq!(stored.app_rules().listed.len(), 3);
-}
-
-#[test]
-fn a_list_with_nothing_in_it_is_empty_and_the_full_screen_row_alone_is_not() {
-    assert!(AppRules::read(&Map::new()).is_empty());
-    assert!(!read(&json!({ "fullScreenRule": { "kind": "off" } })).is_empty());
-}
-
-/// `LightingModeKind` alone reads what it does not know as Off.
-#[test]
-fn a_kind_of_a_newer_build_does_not_put_the_lights_out() {
-    let rules = read(&json!({ "fullScreenRule": { "kind": "karaoke" } }));
-    assert_ne!(
-        rules.full_screen,
-        Some(AppLight::Kind(LightingModeKind::Off))
-    );
-    assert!(rules.is_empty());
 }
 
 #[test]

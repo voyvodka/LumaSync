@@ -9,13 +9,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
 use tauri::test::MockRuntime;
 use tauri::{App, AppHandle, Listener, Manager};
 
 use super::hue_driver::{HueAreaVerdict, HueDriver, HueDriverHandle, HueFuture};
 use super::outputs::WledPowerOffHandle;
 use super::runtime::{frame_sources_over, LightingRuntimeOwner};
+use super::snapshot::LIGHTING_RUNTIME_CHANGED_EVENT;
+use super::worker::WorkerTime;
 use super::{
     stop_lighting_blocking, AppliedModeProbe, LightingRuntimeState, ACTIVE_AMBILIGHT_WORKERS,
     AMBILIGHT_CAPTURE_ATTEMPTS,
@@ -24,12 +25,8 @@ use crate::commands::ambilight_capture::scripted::ScriptedCapture;
 use crate::commands::ambilight_capture::{
     AmbilightCaptureError, AmbilightFrameSource, CapturedFrame, LatestFrame, Seen,
 };
-use crate::commands::device_connection::{SerialPortAccess, SerialPortIo, SettledPort};
-use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::hue::commands::GiveUp;
-use crate::commands::hue::frame::{
-    HueAreaChannel, HueColorSender, HueColorUpdate, HueFrameRx, HueScreenRegion,
-};
+use crate::commands::hue::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueScreenRegion};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
     status_with, HueActiveOutputContext, HueOutputLive, HueRuntimeCommandResult, HueRuntimeState,
@@ -42,53 +39,9 @@ use crate::commands::on_screen::OnScreenState;
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{ShellStateStore, SHELL_STATE_CHANGED_EVENT};
 use crate::commands::status::CommandStatus;
-use crate::commands::wled_discovery::WledDeviceInfo;
-
-use super::snapshot::LIGHTING_RUNTIME_CHANGED_EVENT;
-use super::worker::{WorkerPacing, WorkerTime};
 use crate::test_wait::wait_until;
 
 pub(crate) const PORT: &str = "COM-TEST";
-
-/// A board that answers nothing it is asked.
-pub(crate) struct SilentBoard;
-
-impl SerialRoundTrip for SilentBoard {
-    fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
-        Ok(())
-    }
-
-    fn read_with_timeout(&mut self, _buf: &mut [u8], _timeout: Duration) -> std::io::Result<usize> {
-        Ok(0)
-    }
-}
-
-pub(crate) fn listed_port(port_name: String) -> SerialPortInfo {
-    SerialPortInfo {
-        port_name,
-        port_type: SerialPortType::UsbPort(UsbPortInfo {
-            vid: 0x1A86,
-            pid: 0x7523,
-            serial_number: None,
-            manufacturer: None,
-            product: None,
-            location: None,
-        }),
-    }
-}
-
-/// `PORT` is plugged in and opens whenever it is asked for.
-struct PluggedIn;
-
-impl SerialPortIo for PluggedIn {
-    fn available_ports(&self) -> serialport::Result<Vec<SerialPortInfo>> {
-        Ok(vec![listed_port(PORT.to_string())])
-    }
-
-    fn open_and_settle(&self, _port: &str) -> serialport::Result<SettledPort> {
-        Ok(Box::new(SilentBoard))
-    }
-}
 
 /// Aborts the test binary when the test holding it outlives `limit`. A worker
 /// join, a sender wait or a drop that never returns otherwise holds `cargo
@@ -163,30 +116,6 @@ pub(crate) fn worker_test_guard() -> MutexGuard<'static, ()> {
     }
 }
 
-/// `run` over each of the cases on all cores, for work that is a processor's alone; the answers in the
-/// order of the cases.
-pub(super) fn side_by_side<T: Sync, R: Send>(cases: &[T], run: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let next = AtomicUsize::new(0);
-    let done: Mutex<Vec<(usize, R)>> = Mutex::default();
-    let at_once = std::thread::available_parallelism().map_or(1, usize::from);
-    std::thread::scope(|scope| {
-        for _ in 0..at_once.min(cases.len()) {
-            scope.spawn(|| {
-                while let Some((n, case)) = {
-                    let n = next.fetch_add(1, Ordering::Relaxed);
-                    cases.get(n).map(|case| (n, case))
-                } {
-                    let answer = run(case);
-                    done.lock().expect("no answer panicked").push((n, answer));
-                }
-            });
-        }
-    });
-    let mut done = done.into_inner().expect("no answer panicked");
-    done.sort_by_key(|(n, _)| *n);
-    done.into_iter().map(|(_, answer)| answer).collect()
-}
-
 /// A worker's time on which a wait is over at once, this much later than it was asked for. It stands
 /// still from where `run_to` says on, however long the machine takes to get there and back.
 pub(super) struct SteppedTime {
@@ -204,30 +133,6 @@ impl SteppedTime {
             now: Mutex::default(),
             ends: Mutex::new(Duration::MAX),
         })
-    }
-
-    /// Stands still until `run_to`.
-    pub(super) fn standing() -> Arc<Self> {
-        let time = Self::late_by(Duration::ZERO);
-        *time.ends.lock().unwrap() = Duration::ZERO;
-        time
-    }
-
-    /// Goes on to `ends`, and returns once the worker has done all there was to do on the way.
-    pub(super) fn run_to(&self, ends: Duration) {
-        *self.ends.lock().unwrap() = ends;
-        wait_until("the worker comes to its end", || {
-            *self.now.lock().unwrap() >= ends
-        });
-    }
-
-    pub(super) fn pacing(self: &Arc<Self>, capture_interval: Duration) -> WorkerPacing {
-        let clock = Arc::clone(self);
-        WorkerPacing {
-            clock: Arc::new(move || clock.now()),
-            time: self.clone(),
-            ..WorkerPacing::live(capture_interval)
-        }
     }
 }
 
@@ -284,16 +189,6 @@ pub(crate) struct EventLog {
 impl EventLog {
     pub(crate) fn next(&self) -> u64 {
         self.seq.fetch_add(1, Ordering::SeqCst) + 1
-    }
-
-    /// `before` runs ahead of every entry from here on. It writes none itself.
-    pub(crate) fn catch_up_with(&self, before: impl Fn() + Send + Sync + 'static) {
-        assert!(self.catch_up.set(Box::new(before)).is_ok(), "set once");
-    }
-
-    /// The events with their places in the order of everything that took a `next`.
-    pub(crate) fn events_in_order(&self) -> Vec<(u64, String)> {
-        self.entries.lock().unwrap().clone()
     }
 
     pub(crate) fn record(&self, entry: impl Into<String>) -> u64 {
@@ -534,15 +429,6 @@ impl FakeHue {
         })
     }
 
-    /// The newest start is told to stop short.
-    pub(crate) fn start_unwanted(&self) -> bool {
-        self.unwanted
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|unwanted| unwanted())
-    }
-
     /// What each stop so far was told to do to the lights.
     pub(crate) fn stop_lights(&self) -> Vec<HueLightsAfterStop> {
         self.stop_lights.lock().unwrap().clone()
@@ -555,38 +441,15 @@ impl FakeHue {
             .extend(codes.iter().map(|code| (*code, None)));
     }
 
-    /// What the starts from here on answer, in place of what was still to come.
-    pub(crate) fn rescript_starts(&self, starts: &[(&'static str, Option<&'static str>)]) {
-        *self.starts.lock().unwrap() = starts.iter().copied().collect();
-    }
-
     /// A start that answers `code` with the status `details` the real start
     /// gate writes — its blocker tokens.
     pub(crate) fn script_start_with_details(&self, code: &'static str, details: &'static str) {
         self.starts.lock().unwrap().push_back((code, Some(details)));
     }
 
-    /// The area each start asked for, in order.
-    pub(crate) fn start_areas(&self) -> Vec<String> {
-        self.start_areas.lock().unwrap().clone()
-    }
-
     /// The area the live stream holds.
     pub(crate) fn live_area(&self) -> Option<String> {
         self.live_area.lock().unwrap().clone()
-    }
-
-    pub(crate) fn script_stops(&self, codes: &[&'static str]) {
-        self.stops.lock().unwrap().extend(codes);
-    }
-
-    /// What the times the stream is let go of answer, in order.
-    pub(crate) fn script_let_go(&self, codes: &[&'static str]) {
-        self.let_go_answers.lock().unwrap().extend(codes);
-    }
-
-    pub(crate) fn let_go_entered(&self) -> usize {
-        self.let_go_entered.load(Ordering::SeqCst)
     }
 
     pub(crate) fn script_probes(&self, verdicts: &[HueAreaVerdict]) {
@@ -604,26 +467,6 @@ impl FakeHue {
         self.entered.load(Ordering::SeqCst)
     }
 
-    /// Stops wait at the door until a permit is added to the returned gate.
-    pub(crate) fn hold_stops(&self) -> Arc<tokio::sync::Semaphore> {
-        let gate = Arc::new(tokio::sync::Semaphore::new(0));
-        self.stop_gate.lock().unwrap().replace(Arc::clone(&gate));
-        gate
-    }
-
-    pub(crate) fn stops_entered(&self) -> usize {
-        self.stops_entered.load(Ordering::SeqCst)
-    }
-
-    /// Probes wait at the door until a permit is added to the returned gate. A
-    /// probe held there is not a timer, so a paused clock cannot run the area
-    /// wait past it.
-    pub(crate) fn hold_probes(&self) -> Arc<tokio::sync::Semaphore> {
-        let gate = Arc::new(tokio::sync::Semaphore::new(0));
-        self.probe_gate.lock().unwrap().replace(Arc::clone(&gate));
-        gate
-    }
-
     pub(crate) fn probes_made(&self) -> usize {
         self.probed.load(Ordering::SeqCst)
     }
@@ -639,34 +482,8 @@ impl FakeHue {
         self.live.publish(None);
     }
 
-    /// `stream_drops`, with the runtime at work on the next one, until a stop or a restart ends it.
-    pub(crate) fn starts_to_reconnect(&self) {
-        self.stream_drops();
-        self.reconnecting.store(true, Ordering::SeqCst);
-    }
-
-    /// The stream is over for good, and the runtime with it.
-    pub(crate) fn stream_ends(&self) {
-        self.live.publish(None);
-        self.active.store(false, Ordering::SeqCst);
-    }
-
     pub(crate) fn streaming(&self) -> bool {
         self.live.current().is_some()
-    }
-
-    /// Frames the worker handed the stream, newest first, within `wait`.
-    pub(crate) fn received_frame(&self, wait: Duration) -> bool {
-        let receivers = self.receivers.lock().unwrap();
-        receivers
-            .last()
-            .is_some_and(|rx| rx.recv_timeout(wait).is_ok())
-    }
-
-    /// The newest colours handed to the live stream since the last look, if any.
-    pub(crate) fn newest_target(&self) -> Option<HueColorUpdate> {
-        let receivers = self.receivers.lock().unwrap();
-        receivers.last()?.try_recv().ok()
     }
 
     /// Answers from the script, once the gate lets it through.
@@ -888,8 +705,6 @@ pub(crate) struct Rig {
     pub(crate) hue: Arc<FakeHue>,
     /// The screen, behind the production capture path.
     pub(crate) capture: Arc<ScriptedCapture>,
-    /// The addresses at which a WLED device answers.
-    pub(crate) wled_there: Arc<Mutex<Vec<String>>>,
     usb_failures: Arc<AtomicUsize>,
     snapshots: Arc<Mutex<Vec<Value>>>,
     shell_writes: Arc<Mutex<Vec<Value>>>,
@@ -935,18 +750,8 @@ impl Rig {
             wled_log.record(format!("wled:off:{ip}"));
             Ok(())
         })));
-        let wled_there: Arc<Mutex<Vec<String>>> = Arc::default();
-        let there = Arc::clone(&wled_there);
-        app.manage(WledAskHandle(Arc::new(move |ip| {
-            if !there.lock().unwrap().iter().any(|answers| answers == ip) {
-                return Err(CommandStatus::new("WLED_BRIDGE_UNREACHABLE", "fake", None));
-            }
-            Ok(WledDeviceInfo {
-                ip: ip.to_string(),
-                mac: None,
-                led_count: 59,
-                name: None,
-            })
+        app.manage(WledAskHandle(Arc::new(|_| {
+            Err(CommandStatus::new("WLED_BRIDGE_UNREACHABLE", "fake", None))
         })));
         app.manage(HueRuntimeStateStore::streaming_into(hue.output_live()));
         app.manage(LocalOutputRegistry::default());
@@ -960,7 +765,6 @@ impl Rig {
             log,
             hue,
             capture,
-            wled_there,
             usb_failures,
             snapshots: Arc::default(),
             shell_writes: Arc::default(),
@@ -1061,17 +865,6 @@ impl Rig {
         snapshots
     }
 
-    /// The strip is saved as the light `id`, on, and its port can be opened again once it was let go of: it
-    /// has a switch of its own.
-    pub(crate) fn save_strip_as(&self, id: &str) {
-        self.app
-            .manage(SerialPortAccess::from_io(Arc::new(PluggedIn)));
-        self.seed(json!({ "ledStrips": [{
-            "id": id, "enabled": true, "hardware": {}, "layout": calibration(),
-            "transport": { "kind": "serial", "portName": PORT },
-        }] }));
-    }
-
     pub(crate) fn set_serial_connected(&self, connected: bool) {
         let registry = self.app.state::<LocalOutputRegistry>();
         if connected {
@@ -1086,25 +879,8 @@ impl Rig {
         self.usb_failures.store(writes, Ordering::SeqCst);
     }
 
-    /// USB writes fail until `entry` is in the log. For a failure at a start while a worker still runs:
-    /// a counted one can be used up by that worker's next frame.
-    pub(crate) fn fail_usb_writes_until(&self, entry: &'static str) {
-        self.log.usb_fails_until.lock().unwrap().replace(entry);
-    }
-
     pub(crate) fn fail_capture(&self, reason: Option<&'static str>) {
         self.capture.refuse(reason);
-    }
-
-    /// Captures opened from here on push their frames; each starts with `first`.
-    pub(super) fn push_frames(
-        &self,
-        first: impl Fn() -> CapturedFrame + Send + Sync + 'static,
-    ) -> Arc<ScriptedCapture> {
-        let capture = ScriptedCapture::pushing(first);
-        self.state().lock_owner_recovered().frame_source_factory =
-            frame_sources_over(capture.clone());
-        capture
     }
 
     /// Every worker start from here on reads what `open` hands out, whatever it is for, in place of
@@ -1153,19 +929,6 @@ impl Rig {
         }
         drop(state.hold_transition_for_tests());
         self.wait_for_rest();
-    }
-
-    /// Asks for something that finds the lights not free for it and waits. It is back once that has had
-    /// its turn, and has looked.
-    pub(crate) fn let_it_look<T>(&self, asks: impl FnOnce() -> T) -> T {
-        let state = self.state();
-        let turn = state.hold_transition_for_tests();
-        let asked = asks();
-        self.wait_in_the_queue(1);
-        drop(turn);
-        // The turn goes round, so this one comes after its.
-        drop(state.hold_transition_for_tests());
-        asked
     }
 
     pub(crate) fn worker_running(&self) -> bool {

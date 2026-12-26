@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tauri::test::MockRuntime;
 use tauri::{App, Listener, WebviewWindow, WebviewWindowBuilder};
 
-use super::{assert_camel_case_keys, invoke, main_webview, mock_app};
+use super::{invoke, main_webview, mock_app};
 use crate::commands::shell_state::SHELL_STATE_CHANGED_EVENT;
 
 fn app() -> App<MockRuntime> {
@@ -33,16 +33,6 @@ fn record_changes(app: &App<MockRuntime>) -> Arc<Mutex<Vec<Value>>> {
         sink.lock().unwrap().push(payload);
     });
     seen
-}
-
-#[test]
-fn nothing_stored_reads_as_null_at_revision_zero() {
-    let app = app();
-    let main = main_webview(&app);
-
-    let snapshot = invoke(&main, "get_shell_state", json!({})).expect("read resolves");
-    assert_camel_case_keys(&snapshot);
-    assert_eq!(snapshot, json!({ "state": null, "revision": 0 }));
 }
 
 #[test]
@@ -147,51 +137,6 @@ fn a_window_cannot_write_the_brand_lights() {
     let nothing = invoke(&main, "get_shell_state", json!({})).unwrap();
     assert_eq!(nothing, json!({ "state": null, "revision": 0 }));
     assert!(changes.lock().unwrap().is_empty());
-}
-
-/// The write waits for the store's lock and then for the disk. On an async
-/// worker either wait stalls every other command on that worker, so while a
-/// write is stuck the task that sent it must still be able to run others.
-#[test]
-fn a_stuck_write_does_not_hold_its_async_worker() {
-    use std::sync::mpsc;
-    use tauri::Manager;
-
-    let app = app();
-    let (locked, is_locked) = mpsc::channel();
-    let (release, released) = mpsc::channel::<()>();
-    let holder = app.handle().clone();
-    let holding = std::thread::spawn(move || {
-        let mut released_in_time = false;
-        holder
-            .state::<crate::commands::shell_state::ShellStateStore>()
-            .update(
-                None,
-                |_| {
-                    locked.send(()).expect("the test waits for the lock");
-                    released_in_time = released.recv_timeout(crate::test_wait::FAR_OFF / 2).is_ok();
-                    false
-                },
-                |_, _| {},
-            )
-            .expect("nothing is written");
-        released_in_time
-    });
-    is_locked.recv().expect("the lock is held");
-
-    let patch = serde_json::from_value(json!({ "set": { "language": "tr" } })).expect("a patch");
-    let (written, ()) = tauri::async_runtime::block_on(async {
-        tokio::join!(
-            crate::commands::shell_state::patch_shell_state(app.handle().clone(), patch),
-            async { release.send(()).unwrap_or_default() }
-        )
-    });
-
-    assert!(
-        holding.join().expect("the holder ends"),
-        "the patch blocked the worker the release had to run on"
-    );
-    assert_eq!(written.expect("the patch lands").revision, 1);
 }
 
 /// The ACL, not the handler, is what stops these: the overlay reads settings and

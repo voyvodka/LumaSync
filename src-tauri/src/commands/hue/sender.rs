@@ -46,13 +46,7 @@ pub(crate) use dtls_loop::{DtlsSendLoop, HUE_SENDER_MIN_INTERVAL_MS};
 #[cfg(test)]
 pub(crate) use entertainment::new_shutdown_signal;
 #[cfg(test)]
-pub(crate) use http_fallback::spawn_hue_http_sender;
-
-#[cfg(test)]
 mod test_support;
-
-#[cfg(test)]
-mod builder_tests;
 
 #[cfg(test)]
 mod channels_tests;

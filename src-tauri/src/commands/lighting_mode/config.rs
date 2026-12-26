@@ -568,7 +568,7 @@ pub struct LightingModeConfig {
     pub display_id: Option<String>,
     /// Per-LED calibration config (v1.4 USB per-LED sampling anchor).
     /// When set, the ambilight worker uses edge-based per-LED sampling
-    /// (`build_led_sequence` + `sample_frame_for_sequence`).
+    /// (`build_led_sequence` + `sample_frame_within_insets`).
     /// When absent, the worker falls back to single-zone sampling.
     #[serde(default)]
     pub led_calibration: Option<LedCalibrationConfig>,

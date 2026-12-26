@@ -63,8 +63,6 @@ mod away_tray;
 mod boot;
 mod bridge_wait;
 mod gone_output;
-#[cfg(test)]
-mod launch_tests;
 mod lease;
 mod outside;
 #[cfg(test)]
@@ -1394,47 +1392,14 @@ impl OutputsState {
         locked(&self.returned_until).filter(|until| Instant::now() < *until)
     }
 
-    /// The ticket of the turn that waits for a strip.
-    #[cfg(test)]
-    pub(crate) fn waits_for_a_strip_since(&self) -> Option<u64> {
-        locked(&self.boot_sink_wait).as_ref().map(|wait| wait.since)
-    }
-
     fn launch_picture_wait(&self) -> Duration {
         locked(&self.launch_picture_wait).unwrap_or(LAUNCH_PICTURE_WAIT)
-    }
-
-    /// The turn whose launch is asked about.
-    #[cfg(test)]
-    pub(crate) fn launch_ticket(&self) -> u64 {
-        locked(&self.launch_wait).map_or(0, |wait| wait.since)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn launch_waits(&self) -> usize {
-        self.launch_waits.load(Ordering::SeqCst)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_launch_picture_wait(&self, wait: Duration) {
-        locked(&self.launch_picture_wait).replace(wait);
     }
 
     fn cancel_boot_sink_wait(&self, reason: &str) {
         if locked(&self.boot_sink_wait).take().is_some() {
             info!("[outputs] boot wait for a strip cancelled: {reason}");
         }
-    }
-
-    /// As a start that went on without `target` leaves it.
-    #[cfg(test)]
-    pub(crate) fn miss_for_tests(&self, target: OutputTarget) {
-        self.update_intent(|intent| intent.miss(target));
-    }
-
-    #[cfg(test)]
-    pub(crate) fn waits_for_the_bridge(&self) -> bool {
-        self.boot_hue_parked()
     }
 
     #[cfg(test)]
@@ -1512,19 +1477,8 @@ impl OutputsState {
         locked(&self.boot_hue_park_window).unwrap_or(BOOT_RESUME_PROBE_WINDOW)
     }
 
-    /// A park window short enough for a test to see it end.
-    #[cfg(test)]
-    pub(crate) fn set_boot_hue_park_window(&self, window: Duration) {
-        locked(&self.boot_hue_park_window).replace(window);
-    }
-
     fn output_retry_wait(&self) -> Duration {
         locked(&self.output_retry_wait).unwrap_or(OUTPUT_RETRY_WAIT)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn output_retry_pending(&self) -> bool {
-        self.output_retry_pending.load(Ordering::SeqCst)
     }
 
     #[cfg(test)]

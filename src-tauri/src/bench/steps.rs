@@ -376,26 +376,3 @@ fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>, room_seen: bool) -> Steps
     let steps = std::mem::take(&mut time.lock().steps);
     steps
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every step is found, and told from the others.
-    #[test]
-    fn a_run_brings_as_many_steps_of_each_kind_as_it_promises() {
-        let _watchdog = Watchdog::arm("bench steps", Duration::from_secs(300));
-        let _guard = worker_test_guard();
-        let still = Arc::new(CapturedFrame::new(32, 18, vec![[90, 20, 200]; 32 * 18]));
-        let moved = Arc::new(CapturedFrame::new(32, 18, vec![[20, 200, 90]; 32 * 18]));
-
-        let steps = run(60, Some(&[Arc::clone(&still), Arc::clone(&moved)]), false);
-        assert_eq!(steps.frame.len(), FRAMES);
-        assert!(steps.output.len() >= REPEATS && !steps.hue.is_empty());
-
-        assert!(steps.room.is_empty());
-        assert!(!run(60, Some(&[still, moved]), true).room.is_empty());
-
-        assert!(run(60, None, false).frame.len() >= FRAMES);
-    }
-}

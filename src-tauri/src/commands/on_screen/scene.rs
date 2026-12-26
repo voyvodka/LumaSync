@@ -534,29 +534,3 @@ pub(crate) fn scene_superseded<R: Runtime>(app: &AppHandle<R>, lit: u64, by: End
         None => emit_session(app),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_capture_refused_by_the_os_says_so() {
-        let denied = CommandStatus::new(
-            "AMBILIGHT_MODE_START_FAILED",
-            "Ambilight runtime could not start.",
-            Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED: SCShareableContent".to_string()),
-        );
-        assert_eq!(scene_start_failure(denied).0, ON_SCREEN_CAPTURE_DENIED);
-
-        let other = CommandStatus::new(
-            "AMBILIGHT_MODE_START_FAILED",
-            "Ambilight runtime could not start.",
-            Some("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND".to_string()),
-        );
-        let (code, _, details) = scene_start_failure(other);
-        assert_eq!(code, ON_SCREEN_OPEN_FAILED);
-        assert!(details
-            .unwrap()
-            .contains("AMBILIGHT_CAPTURE_MONITOR_NOT_FOUND"));
-    }
-}

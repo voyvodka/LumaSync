@@ -157,11 +157,6 @@ thread_local! {
     static GAMMA_LUT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
-pub(crate) fn gamma_lut_builds_on_this_thread() -> usize {
-    GAMMA_LUT_BUILDS.with(|n| n.get())
-}
-
 // ---------------------------------------------------------------------------
 // Kelvin white-balance
 // ---------------------------------------------------------------------------
@@ -409,11 +404,6 @@ impl EncoderPlan {
     pub fn correct(&self, pixel: [u8; 3]) -> [u8; 3] {
         self.correct_precise(pixel.map(f32::from))
             .map(|v| (v * 255.0).round() as u8)
-    }
-
-    #[cfg(test)]
-    pub(super) fn curves_ptr(&self) -> Option<*const [GammaCurve; 3]> {
-        self.curves.as_ref().map(Arc::as_ptr)
     }
 }
 

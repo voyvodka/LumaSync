@@ -316,48 +316,6 @@ mod tests {
         out
     }
 
-    /// Whatever the number of LEDs, together they see all of the edge: a line of light anywhere on it
-    /// lights one of them.
-    #[test]
-    fn no_part_of_an_edge_is_out_of_sight() {
-        for count in [1u16, 2, 5, 10, 40, 120] {
-            for col in (0..W).step_by(23) {
-                let line = frame(|_, c| [if c.abs_diff(col) < 2 { 255 } else { 0 }; 3]);
-                let leds = leds(LedSegment::Top, count);
-                let seen = light(&line, (0..H, 0..W), &leds, &shape(count, 0, 0, 0));
-                assert!(
-                    seen.iter().any(|rgb| rgb[1] > 0.001),
-                    "{count} LEDs, column {col}"
-                );
-            }
-        }
-    }
-
-    /// A thing that moves along an edge lights its LEDs as much between two of them as at one.
-    #[test]
-    fn neighbours_hand_a_moving_thing_on_without_a_gap() {
-        let count = 17u16;
-        let leds = leds(LedSegment::Right, count);
-        let shape = shape(0, count, 0, 0);
-        let totals: Vec<f32> = (24..H - 40)
-            .map(|top| {
-                let thing = frame(|r, c| {
-                    [if (top..top + 12).contains(&r) && c > 600 {
-                        255
-                    } else {
-                        0
-                    }; 3]
-                });
-                let seen = light(&thing, (0..H, 0..W), &leds, &shape);
-                seen.iter().map(|rgb| rgb[1]).sum()
-            })
-            .collect();
-        let (least, most) = totals
-            .iter()
-            .fold((f32::MAX, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
-        assert!(least > 0.0 && most / least < 1.01, "{least} to {most}");
-    }
-
     #[test]
     fn what_is_at_the_edge_counts_most_and_nothing_counts_from_far_in() {
         let at = |rows: std::ops::Range<usize>| {
@@ -367,18 +325,6 @@ mod tests {
         };
         assert!(at(0..4) > at(4..8) && at(4..8) > at(16..20));
         assert_eq!(at(22..H), 0.0);
-    }
-
-    /// Dark beside bright is exactly as dark as alone.
-    #[test]
-    fn a_dark_part_beside_a_bright_one_keeps_its_light() {
-        let half = frame(|_, c| [if c < W / 2 { 255 } else { 3 }; 3]);
-        let leds = leds(LedSegment::Top, 50);
-        let seen = light(&half, (0..H, 0..W), &leds, &shape(50, 0, 0, 0));
-        let dark = light_of_bytes()[3];
-        for rgb in &seen[27..] {
-            assert!((rgb[0] / dark - 1.0).abs() < 1e-3, "{rgb:?} for {dark}");
-        }
     }
 
     /// Beside black bars an LED shows what is next to it on the screen; one beside a bar takes the

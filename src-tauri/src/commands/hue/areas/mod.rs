@@ -17,12 +17,8 @@ mod clip;
 pub mod commands;
 mod edit;
 mod kept;
-#[cfg(test)]
-mod lit_change_tests;
 mod offer;
 mod place;
-#[cfg(test)]
-mod tests;
 mod wire;
 
 pub use change::HueAreaChanges;

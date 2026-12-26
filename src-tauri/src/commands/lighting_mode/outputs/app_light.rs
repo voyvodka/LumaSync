@@ -391,34 +391,6 @@ impl OutputsState {
     }
 }
 
-#[cfg(test)]
-impl OutputsState {
-    /// Whether an app's light over which the lights are off counts as ended.
-    pub(crate) fn takes_off_for_an_end_for_tests(&self) -> bool {
-        self.take_ended(LightingModeKind::Off).is_some()
-    }
-
-    /// Whether a return would still find something to light once the app's light has become another.
-    pub(crate) fn is_away_after_a_change_for_tests(&self, kind: LightingModeKind) -> Option<bool> {
-        self.admit_change_of_the_run(kind)?;
-        Some(self.is_away_for_tests())
-    }
-
-    pub(crate) fn app_light_kind_for_tests(&self) -> Option<LightingModeKind> {
-        self.app_light_kind()
-    }
-
-    /// A request that has its ticket and has not reached the queue at the lights.
-    pub(crate) fn request_on_its_way_for_tests(&self) -> u64 {
-        let _intent = locked(&self.intent);
-        self.issue_ticket()
-    }
-
-    pub(crate) fn answered_for_tests(&self, ticket: u64) {
-        self.turn_is_over(Some(ticket));
-    }
-}
-
 impl Before {
     fn put_out(&self) -> Option<PutOut> {
         (self.kind != LightingModeKind::Off).then_some(PutOut {

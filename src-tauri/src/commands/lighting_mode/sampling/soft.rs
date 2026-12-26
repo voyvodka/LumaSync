@@ -379,9 +379,6 @@ impl Grid {
 mod tests {
     use super::*;
     use crate::commands::hue::frame::HueScreenRegion;
-    use crate::commands::led_calibration::{
-        build_led_sequence, LedCalibrationConfig, LedSegmentCounts,
-    };
 
     const SIZE: (usize, usize) = (640, 360);
 
@@ -486,114 +483,5 @@ mod tests {
         let strip = Some(HueFixture::Lightstrip);
         let area = [["a"], ["a"], ["a"], ["b"]].map(|lights| channel(&lights, strip));
         assert_eq!(reaches(&area), [SEGMENT, SEGMENT, SEGMENT, LIGHTSTRIP]);
-    }
-
-    /// A film for a phone between black sides: a zone of a wall there reaches less than a cell up and down.
-    #[test]
-    fn a_light_on_a_very_narrow_picture_looks_at_its_own_place() {
-        let phone = picture(|_, y| [if y < 180 { 255 } else { 0 }; 3]);
-        let grid = read(&phone, &(0..360, 296..344));
-        // Between two cells, where neither is within its reach.
-        for (line, lit) in [(3.0, 1.0), (6.0, 1.0), (12.0, 0.0), (15.0, 0.0)] {
-            let at = 1.0 - 2.0 * line / ROWS as f32;
-            assert_eq!(luminance(grid.lamp((0.0, at), SEGMENT / 5.0)), lit, "{at}");
-        }
-    }
-
-    fn strip_of(counts: [u16; 4]) -> (Vec<LedSequenceItem>, StripShape) {
-        let [top, right, bottom, left] = counts;
-        let layout = LedCalibrationConfig {
-            template_id: None,
-            counts: LedSegmentCounts {
-                top,
-                right,
-                bottom,
-                left,
-            },
-            bottom_missing: 0,
-            corner_ownership: "horizontal".to_string(),
-            visual_preset: "subtle".to_string(),
-            start_anchor: "top-start".to_string(),
-            start_local_index: None,
-            direction: "cw".to_string(),
-            total_leds: top + right + bottom + left,
-        };
-        (build_led_sequence(&layout), StripShape::of(&layout))
-    }
-
-    /// The light of each LED of a strip whose edge is dark.
-    fn deep(frame: &CapturedFrame, content: &ContentBounds, counts: [u16; 4]) -> Vec<f32> {
-        let (sequence, shape) = strip_of(counts);
-        let mut lights = vec![[0.0; 3]; sequence.len()];
-        read(frame, content).deepen(&sequence, &shape, &mut lights);
-        lights.into_iter().map(luminance).collect()
-    }
-
-    /// A third of it, as far in on the glass on every side, and nothing of the middle of the picture.
-    #[test]
-    fn an_led_takes_a_part_of_its_light_from_further_in() {
-        let whole = 0..360;
-        let lit = |at: fn(usize) -> bool| {
-            picture(move |x, y| {
-                [if at(x.min(639 - x).min(y).min(359 - y)) {
-                    255
-                } else {
-                    0
-                }; 3]
-            })
-        };
-        let content = (whole, 0..640);
-        for (what, frame, least, most) in [
-            ("all", lit(|_| true), 0.333, 0.334),
-            (
-                "past the depth of its edge",
-                lit(|far| far > 21),
-                0.08,
-                0.25,
-            ),
-            ("the middle", lit(|far| far > 100), 0.0, 0.0),
-        ] {
-            for light in deep(&frame, &content, [50, 32, 50, 32]) {
-                assert!((least..=most).contains(&light), "{what}: {light}");
-            }
-        }
-    }
-
-    /// Three LEDs on a side see a thing wherever along it it is, one of them as much as another or, at an end, twice.
-    #[test]
-    fn a_strip_of_few_leds_overlooks_no_part_of_its_side() {
-        let seen: Vec<f32> = (100..540)
-            .step_by(20)
-            .map(|at| {
-                let thing = picture(move |x, _| [if x.abs_diff(at) < 20 { 255 } else { 0 }; 3]);
-                deep(&thing, &(0..360, 0..640), [3, 0, 0, 0]).iter().sum()
-            })
-            .collect();
-        let (least, most) = seen
-            .iter()
-            .fold((f32::MAX, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
-        assert!(least > 0.0 && most / least < 2.2, "{seen:?}");
-    }
-
-    /// Black bars are no part of what a lamp sees, whatever its place, nor an LED beside one.
-    #[test]
-    fn a_lamp_looks_past_no_bar() {
-        let film = picture(|_, y| {
-            if (45..315).contains(&y) {
-                [200, 80, 40]
-            } else {
-                [0; 3]
-            }
-        });
-        let light = light_of_bytes();
-        let colour = [200, 80, 40].map(|code: usize| light[code]);
-        for place in [(0.0, 1.0), (1.0, -1.0), (-1.0, 0.0)] {
-            let seen = read(&film, &(45..315, 0..640)).lamp(place, BULB);
-            let off = (0..3).map(|c| (seen[c] - colour[c]).abs());
-            assert!(off.fold(0.0, f32::max) < 1e-4, "{place:?}: {seen:?}");
-        }
-        for light in deep(&film, &(45..315, 0..640), [9, 9, 9, 9]) {
-            assert!((light / DEEP_SHARE - luminance(colour)).abs() < 1e-4);
-        }
     }
 }

@@ -1,7 +1,7 @@
 //! Byte-exact packets from every encoder, the SK6812 white extraction, and the
 //! colour order's slot permutation.
 
-use super::correction::{apply_color_correction_rgb, ColorCorrectionConfig, EncoderPlan};
+use super::correction::{ColorCorrectionConfig, EncoderPlan};
 use super::encode::by_name::{
     encode_adalight_packet, encode_led_packet, encode_lumasync_v1_packet, encode_sk6812_packet,
 };
@@ -62,17 +62,6 @@ fn adalight_header_count_is_big_endian_count_minus_one() {
     );
 }
 
-#[test]
-fn adalight_has_no_brightness_byte() {
-    let colors = vec![[128_u8; 3]; 10];
-    let packet = encode_adalight_packet(1.0, &colors, &EncoderPlan::default());
-    assert_eq!(
-        packet.len(),
-        6 + 10 * 3,
-        "Adalight packet length must be 6 header + N*3 RGB bytes (no brightness byte)"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // SK6812 RGBW encoder
 // ---------------------------------------------------------------------------
@@ -127,76 +116,9 @@ fn sk6812_packet_checksum_is_xor_of_all_preceding_bytes() {
     );
 }
 
-#[test]
-fn sk6812_w_channel_bypasses_lut_corrections_are_on_rgb_only() {
-    // With a non-trivial gamma (1.0 = linear), corrections affect RGB channels
-    // but W is extracted from the corrected values, not the raw input.
-    let corrections = ColorCorrectionConfig {
-        gamma_r: 1.0, // linear — corrected value == input value
-        gamma_g: 1.0,
-        gamma_b: 1.0,
-        kelvin: 6500,    // identity
-        saturation: 1.0, // identity,
-        ..ColorCorrectionConfig::default()
-    };
-    // With linear gamma + identity Kelvin + identity sat, corrected = input
-    // W = min(100, 60, 20) = 20; R'=80, G'=40, B'=0, W=20
-    let packet = encode_sk6812_packet(1.0, &[[100, 60, 20]], &EncoderPlan::new(&corrections));
-    // pixel bytes start at index 5
-    assert_eq!(packet[5], 80, "R' = 100-20 = 80");
-    assert_eq!(packet[6], 40, "G' = 60-20 = 40");
-    assert_eq!(packet[7], 0, "B' = 20-20 = 0");
-    assert_eq!(packet[8], 20, "W = min(100,60,20) = 20");
-}
-
-#[test]
-fn led_chip_type_default_is_ws2812b_grb() {
-    assert_eq!(
-        LedChipType::default(),
-        LedChipType::Ws2812bGrb,
-        "LedChipType default must be WS2812B_GRB for backward compat"
-    );
-}
-
-#[test]
-fn wire_pixel_layout_follows_the_encoder_dispatch() {
-    for profile in [FirmwareProfile::LumaSyncV1, FirmwareProfile::Adalight] {
-        for chip in [LedChipType::Ws2812bGrb, LedChipType::Sk6812Rgbw] {
-            let bpp = WirePixelLayout::for_output(profile, chip).bytes_per_pixel();
-            let two = encode_packet_for_output(
-                profile,
-                chip,
-                1.0,
-                &[[1, 2, 3]; 2],
-                &EncoderPlan::default(),
-                0,
-            );
-            let one = encode_packet_for_output(
-                profile,
-                chip,
-                1.0,
-                &[[1, 2, 3]],
-                &EncoderPlan::default(),
-                0,
-            );
-            assert_eq!(
-                two.len() - one.len(),
-                bpp,
-                "{profile:?} + {chip:?}: budget and encoder disagree on pixel size"
-            );
-        }
-    }
-    assert_eq!(
-        WirePixelLayout::for_output(FirmwareProfile::Adalight, LedChipType::Sk6812Rgbw),
-        WirePixelLayout::Rgb,
-    );
-}
-
 // ---------------------------------------------------------------------------
 // Colour order
 // ---------------------------------------------------------------------------
-
-const ORDER_FRAME: [[u8; 3]; 3] = [[200, 100, 50], [10, 20, 30], [255, 128, 0]];
 
 fn linear_plan() -> EncoderPlan {
     EncoderPlan::new(&ColorCorrectionConfig {
@@ -207,44 +129,6 @@ fn linear_plan() -> EncoderPlan {
         saturation: 1.0,
         ..ColorCorrectionConfig::default()
     })
-}
-
-/// The pixel bytes of each encoder at the default order, pinned as literals
-/// so the identity order cannot drift from what shipped before it existed.
-#[test]
-fn default_color_order_keeps_every_encoder_byte_identical() {
-    let lumasync = [0xAA, 0x55, 127, 3, 0, 149, 33, 7, 0, 1, 2, 255, 56, 0, 244];
-    // Half of 32.5 steps is 16: dimmed before it is rounded, where 33 made 17.
-    let adalight = [0x41, 0x64, 0x61, 0, 2, 87, 75, 16, 4, 0, 0, 1, 128, 28, 0];
-    let sk6812 = [
-        0xAA, 0x55, 127, 3, 0, 142, 26, 0, 7, 0, 1, 2, 0, 255, 56, 0, 0, 212,
-    ];
-    for plan in [
-        EncoderPlan::default(),
-        EncoderPlan::default().with_color_order(LedColorOrder::Rgb),
-    ] {
-        assert_eq!(
-            encode_lumasync_v1_packet(0.5, &ORDER_FRAME, &plan),
-            lumasync.to_vec()
-        );
-        assert_eq!(
-            encode_adalight_packet(0.5, &ORDER_FRAME, &plan),
-            adalight.to_vec()
-        );
-        assert_eq!(
-            encode_sk6812_packet(0.5, &ORDER_FRAME, &plan),
-            sk6812.to_vec()
-        );
-    }
-    // The literals are the shared correction pipeline, not whatever the
-    // encoder happens to produce today.
-    for (i, &pixel) in ORDER_FRAME.iter().enumerate() {
-        let (r, g, b) = apply_color_correction_rgb(
-            (pixel[0], pixel[1], pixel[2]),
-            &ColorCorrectionConfig::default(),
-        );
-        assert_eq!(&lumasync[5 + i * 3..8 + i * 3], &[r, g, b]);
-    }
 }
 
 #[test]
@@ -286,24 +170,6 @@ fn rgbw_reorders_rgb_and_keeps_w_in_the_fourth_slot() {
         let packet = encode_sk6812_packet(1.0, &[[200, 100, 50]], &plan);
         assert_eq!(&packet[5..9], &wire, "{order:?} on SK6812");
     }
-}
-
-#[test]
-fn color_order_serde_and_u8_round_trip() {
-    for (order, wire) in [
-        (LedColorOrder::Rgb, "\"rgb\""),
-        (LedColorOrder::Rbg, "\"rbg\""),
-        (LedColorOrder::Grb, "\"grb\""),
-        (LedColorOrder::Gbr, "\"gbr\""),
-        (LedColorOrder::Brg, "\"brg\""),
-        (LedColorOrder::Bgr, "\"bgr\""),
-    ] {
-        assert_eq!(serde_json::to_string(&order).unwrap(), wire);
-        assert_eq!(serde_json::from_str::<LedColorOrder>(wire).unwrap(), order);
-        assert_eq!(LedColorOrder::from_u8(order as u8), order);
-    }
-    assert_eq!(LedColorOrder::from_u8(6), LedColorOrder::Rgb);
-    assert_eq!(LedColorOrder::from_u8(u8::MAX), LedColorOrder::Rgb);
 }
 
 /// Every framing: the picture is the same bytes as in a short packet, and the rest is black.

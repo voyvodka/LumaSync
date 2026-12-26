@@ -245,8 +245,6 @@ impl Listens {
 #[cfg(test)]
 use super::hid::{Handle, Hids, Listed, Shut};
 #[cfg(test)]
-use super::way::Plug;
-#[cfg(test)]
 use lights::driver::Hid;
 
 /// A network of made-up answers, for the tests of whoever looks for lights: it notes what was asked and
@@ -334,48 +332,6 @@ impl Air {
     pub(crate) fn light(&self, brand: &'static str, place: Place, answer: &[u8]) {
         let light = (brand, place, answer.to_vec());
         self.lights.lock().unwrap().push(light);
-    }
-
-    /// A HID device is there, or is another one now. `usage`: page and usage.
-    pub(crate) fn plugs(&self, path: &str, plug: Plug, usage: (u16, u16), name: Option<&str>) {
-        self.unplugs(path);
-        self.plugged.lock().unwrap().push(Listed {
-            path: path.to_string(),
-            plug,
-            usage,
-            name: name.map(str::to_string),
-        });
-    }
-
-    pub(crate) fn fails(&self, fails: bool) {
-        self.fails.store(fails, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// Whoever asks for the list waits until this is dropped. How many wait is counted from here on.
-    pub(crate) fn holds(&self) -> impl Drop + '_ {
-        let held = self.hangs.lock().unwrap();
-        let none = std::sync::atomic::Ordering::SeqCst;
-        self.asks_for_plugs.store(0, none);
-        held
-    }
-
-    pub(crate) fn asks_for_plugs(&self) -> usize {
-        self.asks_for_plugs
-            .load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    pub(crate) fn unplugs(&self, path: &str) {
-        self.plugged.lock().unwrap().retain(|on| on.path != path);
-    }
-
-    /// Every question so far.
-    pub(crate) fn asked(&self) -> Vec<(&'static str, Asked)> {
-        self.asked.lock().unwrap().clone()
-    }
-
-    /// A search is under way: something would be heard.
-    pub(crate) fn is_heard(&self) -> bool {
-        Arc::strong_count(&self.listening) > 1
     }
 }
 

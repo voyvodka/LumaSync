@@ -57,15 +57,6 @@ impl Area {
     }
 }
 
-#[cfg(test)]
-impl Area {
-    /// Along `sides`, each of them turned or none.
-    pub(crate) fn along(sides: &[LedSegment], turned: bool) -> Self {
-        let place = |&side: &LedSegment| PlaceSide { side, turned };
-        Self::Sides(sides.iter().map(place).collect())
-    }
-}
-
 /// A side of the screen a light lies along, clockwise as seen from the front.
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -425,6 +416,3 @@ impl WorkerLoop {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

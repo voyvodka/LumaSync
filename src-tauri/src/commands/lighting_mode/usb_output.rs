@@ -19,9 +19,6 @@ use crate::commands::led_output::{
 use crate::commands::led_sink::LedSink;
 pub(super) use crate::commands::local_outputs::UsbOutputPlan;
 use crate::commands::wled_sink::{CorrectedWledSink, WledSinkConfig};
-#[cfg(test)]
-use crate::models::strip_tape::StripTape;
-
 /// Worker-side handle for the resolved `UsbOutputPlan` — dispatches to
 /// whichever concrete sink is active. `SerialSink` keeps applying colour
 /// correction + brightness inside its own `send_frame` (wire header owns
@@ -66,15 +63,6 @@ impl ActiveUsbSink {
         match self {
             Self::Serial(s) => s.send_light(colours, saturation),
             Self::Wled(s) => s.send_light(colours, saturation),
-        }
-    }
-
-    /// A picture as drawn, for tests that read exact bytes.
-    #[cfg(test)]
-    pub(super) fn send_frame(&mut self, colors: &[[u8; 3]]) -> Result<(), String> {
-        match self {
-            Self::Serial(s) => s.send_frame(colors),
-            Self::Wled(s) => s.send_frame(colors),
         }
     }
 
@@ -274,13 +262,6 @@ impl SolidUsbOutput {
         }
     }
 
-    /// `send_all` of black on this strip alone.
-    #[cfg(test)]
-    pub(super) fn blank(&self) -> Result<(), String> {
-        let sent = blank_all(std::slice::from_ref(self)).pop();
-        sent.unwrap_or(Ok(())).map_err(|failure| failure.reason)
-    }
-
     /// The frame as a serial strip reads it, and how many LEDs it is for.
     fn packet(
         &self,
@@ -320,16 +301,6 @@ impl SolidUsbOutput {
         CorrectedWledSink::new(config.build(), correction.clone())
             .on_tape(self.wire.tape)
             .uncounted(self.laid.uncounted.then_some(self.laid.leds))
-    }
-
-    #[cfg(test)]
-    pub(super) fn send(
-        &self,
-        payload: &SolidColorPayload,
-        correction: &ColorCorrectionConfig,
-    ) -> Result<(), String> {
-        let sent = send_all(std::slice::from_ref(self), payload, correction).pop();
-        sent.unwrap_or(Ok(())).map_err(|failure| failure.reason)
     }
 
     /// One datagram, which waits for nobody. WLED has no on-wire brightness field, so `CorrectedWledSink`
@@ -621,23 +592,6 @@ impl SolidHold {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn start_every(
-        cfg: &WledSinkConfig,
-        corrections: ColorCorrectionConfig,
-        (leds, tape): (usize, StripTape),
-        payload: &SolidColorPayload,
-        interval: Duration,
-    ) -> Result<Self, String> {
-        let sink = CorrectedWledSink::new(cfg.build(), corrections.clone()).on_tape(tape);
-        let laid = Laid {
-            id: None,
-            leds,
-            uncounted: false,
-        };
-        Self::start_on(cfg, sink, corrections, laid, payload, interval)
-    }
-
     fn start_on(
         cfg: &WledSinkConfig,
         mut sink: CorrectedWledSink,
@@ -732,12 +686,6 @@ impl SolidHold {
             cell,
             thread: Some(thread),
         })
-    }
-
-    /// How many times it was time to send again.
-    #[cfg(test)]
-    pub(super) fn repeats(&self) -> usize {
-        self.cell.0.lock().unwrap().repeats.get()
     }
 
     pub(super) fn handle(&self) -> SolidHoldHandle {

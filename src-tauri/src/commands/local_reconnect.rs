@@ -180,18 +180,6 @@ impl LocalReconnect {
         launch.pending += attempts;
     }
 
-    /// The first strip waits for the others however long they take.
-    #[cfg(test)]
-    fn gathering_all() -> Self {
-        Self {
-            gathered: Arc::new(Gathered {
-                no_longer_than: Duration::from_secs(600),
-                ..Gathered::default()
-            }),
-            ..Self::default()
-        }
-    }
-
     fn one_more_port(&self) -> OneOfTheLaunch {
         locked(&self.gathered.now).left += 1;
         OneOfTheLaunch {

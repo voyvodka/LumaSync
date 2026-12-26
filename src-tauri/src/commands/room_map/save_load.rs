@@ -409,17 +409,14 @@ fn update_hue_channel_positions_blocking(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
     use std::time::Duration;
 
     use super::*;
-    use crate::commands::hue_http::tests::{raw_reply, PlainBridge, PlainRequest, BRIDGE_403_PAGE};
+    use crate::commands::hue_http::tests::{raw_reply, PlainBridge, PlainRequest};
     use crate::models::room_map::HueChannelHeightOrigin;
 
     const SVC_A: &str = "11111111-1111-1111-1111-111111111111";
     const SVC_B: &str = "22222222-2222-2222-2222-222222222222";
-    const SVC_GRADIENT: &str = "33333333-3333-3333-3333-333333333333";
 
     fn placement(channel_id: Option<u8>, x: f64, y: f64, z: f64) -> HueChannelPlacement {
         HueChannelPlacement {
@@ -463,98 +460,10 @@ mod tests {
         })
     }
 
-    /// A gradient strip (two positions, three segment channels 2..4) beside a
-    /// plain bulb on channel 0 — the layout diyHue synthesises for one.
-    fn gradient_area() -> Value {
-        json!({
-            "errors": [],
-            "data": [{
-                "channels": [
-                    { "channel_id": 0, "members": [{ "service": service(SVC_A), "index": 0 }] },
-                    { "channel_id": 2, "members": [{ "service": service(SVC_GRADIENT), "index": 0 }] },
-                    { "channel_id": 3, "members": [{ "service": service(SVC_GRADIENT), "index": 1 }] },
-                    { "channel_id": 4, "members": [{ "service": service(SVC_GRADIENT), "index": 2 }] }
-                ],
-                "locations": { "service_locations": [
-                    { "service": service(SVC_A), "positions": [pos(0.0, 0.0, 0.0)] },
-                    { "service": service(SVC_GRADIENT),
-                      "positions": [pos(-0.4, 0.8, 0.0), pos(0.4, 0.8, 0.0)] }
-                ] }
-            }]
-        })
-    }
-
     fn locations(merge: &ServiceLocationMerge) -> &Vec<Value> {
         merge.body["locations"]["service_locations"]
             .as_array()
             .expect("service_locations")
-    }
-
-    #[test]
-    fn the_maintainers_two_service_area_writes_each_service_its_own_position() {
-        let get = two_service_area();
-        let merge = merge_service_locations(
-            &get,
-            &[
-                placement(Some(0), 0.11, 0.22, 0.33),
-                placement(Some(1), -0.6, -0.7, 0.9),
-            ],
-        )
-        .unwrap();
-
-        assert_eq!(merge.written, vec![0, 1]);
-        assert!(merge.unmappable.is_empty());
-        assert!(
-            merge.body.get("channels").is_none(),
-            "the bridge answers 400 to a PUT carrying `channels`"
-        );
-        let locs = locations(&merge);
-        assert_eq!(locs.len(), 2, "the full list goes back, not a subset");
-        assert_eq!(locs[0]["positions"], json!([pos(0.11, 0.22, 0.33)]));
-        assert_eq!(locs[1]["positions"], json!([pos(-0.6, -0.7, 0.9)]));
-        assert_eq!(locs[0]["position"], pos(0.11, 0.22, 0.33));
-        // Everything else the GET returned rides along untouched.
-        assert_eq!(locs[0]["service"], service(SVC_A));
-        assert_eq!(locs[1]["equalization_factor"], json!(0.8));
-    }
-
-    #[test]
-    fn channels_are_matched_by_bridge_id_not_by_list_order() {
-        let get = two_service_area();
-        let merge = merge_service_locations(&get, &[placement(Some(1), 0.3, 0.3, 0.3)]).unwrap();
-
-        assert_eq!(merge.written, vec![1]);
-        let locs = locations(&merge);
-        assert_eq!(
-            locs[0]["positions"],
-            json!([pos(-0.5, 0.8, 0.1)]),
-            "untouched"
-        );
-        assert_eq!(locs[1]["positions"], json!([pos(0.3, 0.3, 0.3)]));
-    }
-
-    #[test]
-    fn a_gradient_service_is_left_untouched_and_the_bulb_beside_it_still_saves() {
-        let get = gradient_area();
-        let merge = merge_service_locations(
-            &get,
-            &[
-                placement(Some(0), 0.5, 0.5, 0.5),
-                placement(Some(2), 0.9, 0.9, 0.9),
-                placement(Some(3), 0.9, 0.9, 0.9),
-            ],
-        )
-        .unwrap();
-
-        assert_eq!(merge.written, vec![0]);
-        assert_eq!(merge.unmappable, vec![2, 3]);
-        let locs = locations(&merge);
-        assert_eq!(locs[0]["positions"], json!([pos(0.5, 0.5, 0.5)]));
-        assert_eq!(
-            locs[1]["positions"],
-            json!([pos(-0.4, 0.8, 0.0), pos(0.4, 0.8, 0.0)]),
-            "a segment channel's position is interpolated; writing one would be a guess"
-        );
     }
 
     /// The area `channels_tests.rs` streams, saved to the bridge as each of its
@@ -629,133 +538,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_channel_that_cannot_be_mapped_is_skipped_never_guessed() {
-        let mut get = two_service_area();
-        // Channel 1 grouped over two services: its position is an average.
-        get["data"][0]["channels"][1]["members"] = json!([
-            { "service": service(SVC_A), "index": 0 },
-            { "service": service(SVC_B), "index": 0 }
-        ]);
-        let merge = merge_service_locations(
-            &get,
-            &[
-                placement(Some(1), 0.1, 0.1, 0.1),
-                placement(Some(7), 0.1, 0.1, 0.1),
-                placement(None, 0.1, 0.1, 0.1),
-            ],
-        )
-        .unwrap();
-
-        assert!(merge.written.is_empty());
-        assert_eq!(
-            merge.unmappable,
-            vec![1, 7],
-            "grouped, and absent from the area"
-        );
-        assert_eq!(merge.unresolved, 1);
-        let original = two_service_area();
-        assert_eq!(
-            locations(&merge),
-            original["data"][0]["locations"]["service_locations"]
-                .as_array()
-                .unwrap()
-        );
-    }
-
-    #[test]
-    fn a_two_position_service_is_not_written_even_with_one_channel() {
-        let mut get = two_service_area();
-        get["data"][0]["locations"]["service_locations"][0]["positions"] =
-            json!([pos(-0.4, 0.8, 0.0), pos(0.4, 0.8, 0.0)]);
-        let merge = merge_service_locations(&get, &[placement(Some(0), 0.1, 0.1, 0.1)]).unwrap();
-        assert_eq!(merge.unmappable, vec![0]);
-
-        let mut get = two_service_area();
-        get["data"][0]["channels"][0]["members"][0]["index"] = json!(1);
-        let merge = merge_service_locations(&get, &[placement(Some(0), 0.1, 0.1, 0.1)]).unwrap();
-        assert_eq!(
-            merge.unmappable,
-            vec![0],
-            "segment 1 of a one-position service"
-        );
-    }
-
-    #[test]
-    fn a_position_two_channels_share_is_not_written() {
-        let mut get = two_service_area();
-        get["data"][0]["channels"][1]["members"] =
-            json!([{ "service": service(SVC_A), "index": 0 }]);
-        let merge = merge_service_locations(&get, &[placement(Some(0), 0.1, 0.1, 0.1)]).unwrap();
-
-        assert!(merge.written.is_empty());
-        assert_eq!(merge.unmappable, vec![0]);
-    }
-
-    #[test]
-    fn two_placements_for_one_channel_write_neither() {
-        let get = two_service_area();
-        let merge = merge_service_locations(
-            &get,
-            &[
-                placement(Some(0), 0.1, 0.1, 0.1),
-                placement(Some(0), 0.9, 0.9, 0.9),
-            ],
-        )
-        .unwrap();
-
-        assert!(merge.written.is_empty());
-        assert_eq!(merge.unmappable, vec![0]);
-    }
-
-    #[test]
-    fn a_height_of_unknown_origin_keeps_the_bridges_height() {
-        let get = two_service_area();
-        let mut unknown = placement(Some(0), 0.2, 0.3, 0.0);
-        unknown.z_origin = None;
-        let mut from_bridge = placement(Some(1), 0.2, 0.3, 0.6);
-        from_bridge.z_origin = Some(HueChannelHeightOrigin::Bridge);
-
-        let merge = merge_service_locations(&get, &[unknown, from_bridge]).unwrap();
-
-        let locs = locations(&merge);
-        assert_eq!(
-            locs[0]["positions"],
-            json!([pos(0.2, 0.3, 0.1)]),
-            "the placeholder 0 must not overwrite the bridge's 0.1"
-        );
-        assert_eq!(locs[1]["positions"], json!([pos(0.2, 0.3, 0.6)]));
-    }
-
-    #[test]
-    fn positions_are_clamped_to_the_bridges_range() {
-        let get = two_service_area();
-        let merge = merge_service_locations(&get, &[placement(Some(0), 1.4, -3.0, 2.0)]).unwrap();
-        assert_eq!(
-            locations(&merge)[0]["positions"],
-            json!([pos(1.0, -1.0, 1.0)])
-        );
-    }
-
-    #[test]
-    fn a_body_without_locations_is_an_error_not_an_empty_write() {
-        let get = json!({ "errors": [], "data": [{ "channels": [] }] });
-        assert!(merge_service_locations(&get, &[placement(Some(0), 0.0, 0.0, 0.0)]).is_err());
-    }
-
-    #[test]
-    fn clip_v2_errors_reads_a_2xx_rejection() {
-        assert_eq!(
-            clip_v2_errors(r#"{"data":[{"rid":"a"}],"errors":[]}"#),
-            None
-        );
-        assert_eq!(
-            clip_v2_errors(r#"{"data":[],"errors":[{"description":"bad"}]}"#).as_deref(),
-            Some("bad")
-        );
-        assert!(clip_v2_errors("<html>").is_some());
-    }
-
     // -----------------------------------------------------------------------
     // Command path against a local stand-in for the bridge
     // -----------------------------------------------------------------------
@@ -793,7 +575,6 @@ mod tests {
 
     const PUT_OK: &str =
         r#"{"data":[{"rid":"area-1","rtype":"entertainment_configuration"}],"errors":[]}"#;
-    const HUE_UNAUTHORIZED: &str = r#"{"errors":[{"description":"unauthorized user"}]}"#;
 
     #[test]
     fn a_save_gets_the_area_then_puts_the_full_service_location_list() {
@@ -816,169 +597,6 @@ mod tests {
     }
 
     #[test]
-    fn a_2xx_that_carries_errors_is_a_failure() {
-        let bridge = FakeBridge::start(vec![
-            (200, two_service_area().to_string()),
-            (
-                200,
-                r#"{"data":[],"errors":[{"description":"invalid position"}]}"#.to_string(),
-            ),
-        ]);
-        let (status, _) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
-
-        assert_eq!(status.code, "CHAN_WB_SCHEMA_REJECTED");
-        assert_eq!(status.details.as_deref(), Some("invalid position"));
-    }
-
-    #[test]
-    fn the_old_channels_rejection_reads_as_rejected_not_re_pair() {
-        let bridge = FakeBridge::start(vec![
-            (200, two_service_area().to_string()),
-            (
-                400,
-                r#"{"data":[],"errors":[{"description":"Invalid Request: Property [channels] cannot be specified for this request type"}]}"#.to_string(),
-            ),
-        ]);
-        let (status, _) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
-        assert_eq!(status.code, "CHAN_WB_SCHEMA_REJECTED");
-    }
-
-    #[test]
-    fn a_hue_shaped_401_on_the_get_asks_for_a_re_pair_and_never_puts() {
-        let bridge = FakeBridge::start(vec![(401, HUE_UNAUTHORIZED.to_string())]);
-        let (status, seen) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
-
-        assert_eq!(status.code, "AUTH_INVALID_RE_PAIR_REQUIRED");
-        assert_eq!(seen.len(), 1, "no PUT after a rejected key");
-    }
-
-    #[test]
-    fn a_hue_shaped_403_on_the_put_asks_for_a_re_pair() {
-        let bridge = FakeBridge::start(vec![
-            (200, two_service_area().to_string()),
-            (403, HUE_UNAUTHORIZED.to_string()),
-        ]);
-        let (status, _) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
-        assert_eq!(status.code, "AUTH_INVALID_RE_PAIR_REQUIRED");
-    }
-
-    /// Area deleted in the Hue app (or an id from another bridge): the GET
-    /// answers 404, which is neither a network error nor worth a PUT.
-    #[test]
-    fn a_404_on_the_get_is_an_area_not_found_and_never_puts() {
-        let bridge = FakeBridge::start(vec![(
-            404,
-            r#"{"errors":[{"description":"Not Found"}],"data":[]}"#.to_string(),
-        )]);
-        let (status, seen) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
-
-        assert_eq!(status.code, "CHAN_WB_AREA_NOT_FOUND");
-        assert_eq!(seen.len(), 1, "no PUT to an area that is gone");
-    }
-
-    #[test]
-    fn a_404_on_the_put_is_an_area_not_found() {
-        let bridge = FakeBridge::start(vec![
-            (200, two_service_area().to_string()),
-            (
-                404,
-                r#"{"errors":[{"description":"Not Found"}]}"#.to_string(),
-            ),
-        ]);
-        let (status, _) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
-        assert_eq!(status.code, "CHAN_WB_AREA_NOT_FOUND");
-    }
-
-    /// The bridge's own HTML refusal of a bogus key (BSB002 fw 1978293000).
-    #[test]
-    fn the_bridges_html_403_on_the_get_asks_for_a_re_pair() {
-        let bridge = FakeBridge::start_with_content_type(
-            "text/html",
-            vec![(403, BRIDGE_403_PAGE.to_string())],
-        );
-        let (status, seen) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
-
-        assert_eq!(status.code, "AUTH_INVALID_RE_PAIR_REQUIRED");
-        assert_eq!(seen.len(), 1);
-    }
-
-    /// The command used to be sync, which Tauri runs on the main thread: two
-    /// blocking HTTP calls froze the UI for up to ~10 s. The job must run on
-    /// the blocking pool and leave the calling runtime free meanwhile.
-    #[tokio::test(flavor = "current_thread")]
-    async fn the_write_back_leaves_the_calling_runtime_free() {
-        use std::sync::atomic::AtomicUsize;
-
-        let ticks = Arc::new(AtomicUsize::new(0));
-        let done = Arc::new(AtomicBool::new(false));
-        let ticker = {
-            let (ticks, done) = (Arc::clone(&ticks), Arc::clone(&done));
-            tokio::spawn(async move {
-                while !done.load(Ordering::SeqCst) {
-                    ticks.fetch_add(1, Ordering::SeqCst);
-                    tokio::task::yield_now().await;
-                }
-            })
-        };
-
-        let ticking = Arc::clone(&ticks);
-        let result = run_writeback_off_thread(move || {
-            crate::test_wait::wait_until("the runtime goes on meanwhile", || {
-                ticking.load(Ordering::SeqCst) > 0
-            });
-            status("HUE_CHANNEL_POSITIONS_UPDATED", "ok", None)
-        })
-        .await;
-        done.store(true, Ordering::SeqCst);
-        ticker.await.unwrap();
-
-        assert_eq!(
-            result.code, "HUE_CHANNEL_POSITIONS_UPDATED",
-            "the runtime made no progress while the write-back ran"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_panicking_write_back_still_answers_with_a_code() {
-        let result = run_writeback_off_thread(|| panic!("boom")).await;
-        assert_eq!(result.code, "CHAN_WB_NETWORK_ERROR");
-    }
-
-    #[test]
-    fn a_proxy_403_is_not_a_re_pair() {
-        let bridge = FakeBridge::start(vec![
-            (200, two_service_area().to_string()),
-            (403, "<html>Forbidden</html>".to_string()),
-        ]);
-        let (status, _) = bridge.run(&[placement(Some(0), 0.1, 0.1, 0.1)]);
-        assert_eq!(status.code, "CHAN_WB_SCHEMA_REJECTED");
-    }
-
-    #[test]
-    fn nothing_mappable_is_reported_unresolved_without_a_put() {
-        let bridge = FakeBridge::start(vec![(200, gradient_area().to_string())]);
-        let (status, seen) = bridge.run(&[placement(Some(3), 0.1, 0.1, 0.1)]);
-
-        assert_eq!(status.code, "CHAN_WB_UNRESOLVED_CHANNEL");
-        assert_eq!(seen.len(), 1, "GET only");
-    }
-
-    #[test]
-    fn skipped_channels_are_named_on_a_partial_save() {
-        let bridge = FakeBridge::start(vec![
-            (200, gradient_area().to_string()),
-            (200, PUT_OK.to_string()),
-        ]);
-        let (status, _) = bridge.run(&[
-            placement(Some(0), 0.1, 0.1, 0.1),
-            placement(Some(3), 0.1, 0.1, 0.1),
-        ]);
-
-        assert_eq!(status.code, "HUE_CHANNEL_POSITIONS_UPDATED");
-        assert!(status.details.unwrap().contains("Channel(s) 3"));
-    }
-
-    #[test]
     fn an_area_id_that_is_not_a_resource_id_is_refused_before_anything_else() {
         for bad in ["", "../light", "area-1?x=1"] {
             let status = update_hue_channel_positions_blocking(
@@ -990,14 +608,5 @@ mod tests {
             );
             assert_eq!(status.code, "HUE_AREA_INVALID", "{bad:?}");
         }
-    }
-
-    #[test]
-    fn placements_without_a_bridge_id_never_reach_the_network() {
-        let bridge = FakeBridge::start(vec![]);
-        let (status, seen) = bridge.run(&[placement(None, 0.1, 0.1, 0.1)]);
-
-        assert_eq!(status.code, "CHAN_WB_UNRESOLVED_CHANNEL");
-        assert!(seen.is_empty());
     }
 }

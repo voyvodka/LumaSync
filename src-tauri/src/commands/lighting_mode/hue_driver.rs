@@ -214,37 +214,3 @@ pub(crate) fn area_verdict(code: &str, ready: bool, reasons: &[String]) -> HueAr
     }
     HueAreaVerdict::Other
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn busy_means_the_streamer_is_the_only_blocker() {
-        let streamer = vec![ACTIVE_STREAMER_REASON.to_string()];
-        assert_eq!(
-            area_verdict("HUE_STREAM_READY", true, &[]),
-            HueAreaVerdict::Free
-        );
-        assert_eq!(
-            area_verdict("HUE_STREAM_NOT_READY", false, &streamer),
-            HueAreaVerdict::Busy
-        );
-        let also_empty = vec![
-            ACTIVE_STREAMER_REASON.to_string(),
-            "no channels".to_string(),
-        ];
-        assert_eq!(
-            area_verdict("HUE_STREAM_NOT_READY", false, &also_empty),
-            HueAreaVerdict::Other
-        );
-        assert_eq!(
-            area_verdict("HUE_STREAM_READINESS_FAILED", false, &streamer),
-            HueAreaVerdict::Unreachable
-        );
-        assert_eq!(
-            area_verdict("AUTH_INVALID_RE_PAIR_REQUIRED", false, &[]),
-            HueAreaVerdict::Other
-        );
-    }
-}

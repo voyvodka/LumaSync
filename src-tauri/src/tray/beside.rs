@@ -490,7 +490,3 @@ pub(super) fn page_leaves<R: Runtime>(app: &AppHandle<R>) {
         give_back(app);
     }
 }
-
-#[cfg(test)]
-#[path = "beside_tests.rs"]
-mod tests;

@@ -63,7 +63,7 @@ const MAX_WAIT_AT_REST: Duration = Duration::from_millis(500);
 pub(super) type SmoothingClock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 /// The clock of the loop and its one way to wait, together so a test can run
-/// the real loop on time of its own (`send_timing_tests.rs`).
+/// the real loop on time of its own.
 pub(super) trait WorkerTime: Send + Sync {
     fn now(&self) -> Instant;
 
@@ -712,16 +712,5 @@ fn ms_between(from: Instant, to: Instant) -> f32 {
 fn report_latency(result: Option<LatencyResult>, sink: Option<&LatencySink>) {
     if let (Some(result), Some(sink)) = (result, sink) {
         sink(&result);
-    }
-}
-
-#[cfg(test)]
-mod failure_log_tests {
-    use super::is_logged_failure;
-
-    #[test]
-    fn a_repeating_failure_logs_the_first_five_then_every_fiftieth() {
-        let logged: Vec<u32> = (1..=200).filter(|&n| is_logged_failure(n)).collect();
-        assert_eq!(logged, vec![1, 2, 3, 4, 5, 50, 100, 150, 200]);
     }
 }

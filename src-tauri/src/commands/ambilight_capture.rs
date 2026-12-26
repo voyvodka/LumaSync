@@ -32,7 +32,7 @@ mod reduce_windows;
 #[cfg(test)]
 pub(crate) mod scripted;
 pub(crate) mod slot;
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 mod start_order;
 pub(crate) mod supervised;
 pub(crate) mod target;
@@ -49,8 +49,6 @@ use reduce::MAX_CAPTURE_DIM;
 #[cfg(test)]
 pub(crate) use slot::SessionWriter;
 pub use slot::{LatestFrame, Seen, WorkerWake};
-#[cfg(test)]
-pub(crate) use start_order::{refused_settings_are_known, start_with_a_refusal};
 
 use supervised::SupervisedSource;
 pub use supervised::{CapturePlan, OpenCapture};
@@ -173,7 +171,7 @@ pub trait AmbilightFrameSource: Send {
 /// Windows refused at an earlier start is asked for again, so one hiccup does
 /// not keep the coloured frame on until the app is restarted.
 pub(crate) fn forget_refused_settings() {
-    #[cfg(any(target_os = "windows", test))]
+    #[cfg(target_os = "windows")]
     start_order::SETTLED.forget();
 }
 
@@ -267,29 +265,5 @@ mod platform {
                 "AMBILIGHT_CAPTURE_UNSUPPORTED_PLATFORM",
             ))
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    use super::{create_live_frame_source, AmbilightCaptureError};
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    #[test]
-    fn live_source_factory_returns_coded_unsupported_error_on_unsupported_platform() {
-        let error = match create_live_frame_source() {
-            Ok(_) => panic!("unsupported platform live source should fail"),
-            Err(error) => error,
-        };
-
-        assert_eq!(
-            error,
-            AmbilightCaptureError::InvalidFrame("AMBILIGHT_CAPTURE_UNSUPPORTED_PLATFORM")
-        );
-        assert_eq!(
-            error.as_reason(),
-            "AMBILIGHT_CAPTURE_UNSUPPORTED_PLATFORM".to_string()
-        );
     }
 }

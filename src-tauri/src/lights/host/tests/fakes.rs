@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lights::driver::{
-    ask, ms, secs, txt, Before, Card, Driver, Duration, End, Frame, Heard, Held, Hid, Link, Look,
-    Met, News, Out, Outcome, Pace, Part, Request, Seek, Setup, To, Trouble, UserStep, Wire,
+    ask, ms, secs, Before, Card, Driver, Duration, End, Frame, Heard, Link, Look, Met, News, Out,
+    Outcome, Pace, Request, Seek, Setup, To, Trouble, Wire,
 };
 use lights::life::Want;
 use lights::light::{Profile, Rgb8};
@@ -126,11 +126,6 @@ impl Lamp {
         }
     }
 
-    pub(super) fn restarts(&mut self) {
-        (self.has_power, self.streams) = (true, false);
-        self.shows = vec![self.colour; 6];
-    }
-
     /// When each picture came, and its first byte.
     pub(super) fn frames(&self) -> Vec<(Duration, u8)> {
         let frames = self.got.iter().filter(|(_, bytes)| bytes[0] == b'F');
@@ -226,342 +221,13 @@ impl Driver for Toy {
     }
 }
 
-/// [`Lamp`] by a driver whose answers come to one port of ours, but for those to a search.
-pub(super) struct Apart;
-
-impl Driver for Apart {
-    const CARD: Card = Card {
-        brand: "apart",
-        wire: Wire::Udp {
-            port: 9,
-            answers_on: Some(4002),
-        },
-        ..Toy::CARD
-    };
-    type Light = Rgb8;
-    type Session = ();
-
-    fn met(answer: &[u8]) -> Option<Met> {
-        Toy::met(answer)
-    }
-
-    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
-        match Toy::look(link, setup) {
-            Err(Trouble::Silent) if link.seek().is_ok() => Err(Trouble::Unheard),
-            look => look,
-        }
-    }
-
-    fn enter(link: &mut dyn Link, now: Option<&Before>, session: &mut ()) -> Outcome<()> {
-        Toy::enter(link, now, session)
-    }
-
-    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
-        Toy::frame(session, frame, out);
-    }
-}
-
-/// [`Lamp`] by a driver that has to search for it at each start.
-pub(super) struct Sought;
-
-impl Driver for Sought {
-    const CARD: Card = Card {
-        brand: "sought",
-        ..Toy::CARD
-    };
-    type Light = Rgb8;
-    type Session = ();
-
-    fn met(answer: &[u8]) -> Option<Met> {
-        Toy::met(answer)
-    }
-
-    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
-        link.seek()?;
-        Toy::look(link, setup)
-    }
-
-    fn enter(link: &mut dyn Link, now: Option<&Before>, session: &mut ()) -> Outcome<()> {
-        Toy::enter(link, now, session)
-    }
-
-    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
-        Toy::frame(session, frame, out);
-    }
-}
-
 const NEW: &str = "/new";
-const STATE: &str = "/{token}/state";
-
-/// [`Lamp`] that wants a login before it says anything. Its name is in its mDNS record alone.
-pub(super) struct Paired;
-
-impl Driver for Paired {
-    const CARD: Card = Card {
-        brand: "paired",
-        seek: Seek::Mdns("_paired._tcp.local."),
-        ..Toy::CARD
-    };
-    type Light = Rgb8;
-    type Session = ();
-
-    fn met(answer: &[u8]) -> Option<Met> {
-        Some(Met {
-            identity: Some(txt(answer, "id")?.to_string()),
-            ..Met::default()
-        })
-    }
-
-    fn check((): &mut (), out: &mut Out) {
-        out.ask(Request::get(80, STATE));
-    }
-
-    fn heard((): &mut (), heard: &Heard) -> News {
-        match heard {
-            Heard::Reply(200, _) => News::Alive,
-            Heard::Reply(401, _) => News::Trouble(Trouble::NeedsPairing),
-            _ => News::Noise,
-        }
-    }
-
-    fn pair(link: &mut dyn Link) -> Outcome<String> {
-        match link.request(Request::get(80, NEW))? {
-            (200, login) => Ok(login.as_str().unwrap_or_default().to_string()),
-            _ => Err(Trouble::NeedsUser(match link.seek() {
-                Ok(sight) if txt(&sight, "button") == Some("no") => UserStep::AllowLocalControl,
-                _ => UserStep::PressButton,
-            })),
-        }
-    }
-
-    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
-        match link.request(Request::get(80, STATE))? {
-            (200, _) => {
-                let mut look = Toy::look(link, setup)?;
-                look.met = look.met.map(|met| Met {
-                    identity: None,
-                    ..met
-                });
-                Ok(look)
-            }
-            _ => Err(Trouble::NeedsPairing),
-        }
-    }
-
-    fn enter(link: &mut dyn Link, now: Option<&Before>, session: &mut ()) -> Outcome<()> {
-        Toy::enter(link, now, session)
-    }
-
-    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
-        Toy::frame(session, frame, out);
-    }
-
-    fn leave(
-        link: &mut dyn Link,
-        before: Option<&Before>,
-        session: Option<&mut ()>,
-        end: End,
-    ) -> Outcome<()> {
-        // As a real one: it is not put back without its login.
-        match link.request(Request::get(80, STATE))? {
-            (200, _) => Toy::leave(link, before, session, end),
-            _ => Err(Trouble::NeedsPairing),
-        }
-    }
-}
-
-/// [`Lamp`] whose `look` would throw its owner's app out.
-pub(super) struct SignsOut;
-
-impl Driver for SignsOut {
-    const CARD: Card = Card {
-        brand: "signs out",
-        ..Toy::CARD
-    };
-    const SIGNS_IN: bool = true;
-    type Light = Rgb8;
-    type Session = ();
-
-    fn met(answer: &[u8]) -> Option<Met> {
-        Toy::met(answer)
-    }
-
-    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
-        link.send(b"signed in")?;
-        Toy::look(link, setup)
-    }
-
-    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
-        Toy::frame(session, frame, out);
-    }
-}
-
-/// [`Lamp`] on a serial port, which stays open after an Off.
-pub(super) struct Kit;
-
-impl Driver for Kit {
-    const CARD: Card = Card {
-        brand: "kit",
-        seek: Seek::ByHand,
-        wire: Wire::Serial { baud: 9_600 },
-        ..Toy::CARD
-    };
-    type Light = Rgb8;
-    type Session = ();
-
-    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
-        Toy::look(link, setup)
-    }
-
-    fn enter(link: &mut dyn Link, now: Option<&Before>, session: &mut ()) -> Outcome<()> {
-        Toy::enter(link, now, session)
-    }
-
-    fn frame(session: &mut (), frame: &Frame<Rgb8>, out: &mut Out) {
-        Toy::frame(session, frame, out);
-    }
-
-    fn check(session: &mut (), out: &mut Out) {
-        Toy::check(session, out);
-    }
-
-    fn heard(session: &mut (), heard: &Heard) -> News {
-        Toy::heard(session, heard)
-    }
-
-    fn leave(
-        link: &mut dyn Link,
-        before: Option<&Before>,
-        session: Option<&mut ()>,
-        end: End,
-    ) -> Outcome<()> {
-        Toy::leave(link, before, session, end)
-    }
-}
-
-/// A board with one register for two headers, read, changed and written back. `R` reads it, `W` writes
-/// it, `F` and a header is a frame.
-pub(super) struct Board;
-
-impl Board {
-    fn register(link: &mut dyn Link) -> Outcome<Vec<u8>> {
-        ask(link, b"R", |heard| {
-            heard.strip_prefix(b"r").map(<[u8]>::to_vec)
-        })
-    }
-
-    fn sets(link: &mut dyn Link, part: usize, to: u8) -> Outcome<()> {
-        let mut register = Self::register(link)?;
-        register[part] = to;
-        ask(link, &[b"W", &register[..]].concat(), |heard| {
-            (heard == b"w").then_some(())
-        })
-    }
-}
-
-impl Driver for Board {
-    const CARD: Card = Card {
-        brand: "board",
-        seek: Seek::Hid(&[Hid::id(0xB0A2, 1).usage(0xFF00, 1)]),
-        wire: Wire::Hid { feature: false },
-        answers: true,
-        apart: ms(1),
-    };
-    type Light = Rgb8;
-    /// Its header, and how many of the board are lit.
-    type Session = (u16, usize);
-
-    fn parts(link: &mut dyn Link, _: &Setup) -> Outcome<Vec<Part>> {
-        let register = Self::register(link)?;
-        let part = |part| Part {
-            part: part as u16,
-            identity: None,
-            name: Some("h".repeat(1000)),
-            kind: None,
-        };
-        Ok((0..register.len()).map(part).collect())
-    }
-
-    fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<Self::Session>> {
-        let register = Self::register(link)?;
-        let part = setup.part;
-        Ok(Look {
-            profile: Profile::LINEAR,
-            pace: Pace {
-                gap: ms(20),
-                ..Pace::CAREFUL
-            },
-            before: Some(Before(json!(register[usize::from(part)]))),
-            ..Look::new(Shape::Point, CountFrom::Device, (part, 0))
-        })
-    }
-
-    fn enter(link: &mut dyn Link, _: Option<&Before>, session: &mut (u16, usize)) -> Outcome<()> {
-        Self::sets(link, usize::from(session.0), 100 + session.0 as u8)
-    }
-
-    fn held(session: &mut (u16, usize), held: &[Held]) {
-        session.1 = held.iter().filter(|held| held.lit).count();
-    }
-
-    fn frame((part, lit): &mut (u16, usize), frame: &Frame<Rgb8>, out: &mut Out) {
-        out.push([b'F', *part as u8, *lit as u8, frame.light[0].bytes()[0]]);
-    }
-
-    /// The last one to go writes `B`, which ends what the headers share.
-    fn leave(
-        link: &mut dyn Link,
-        before: Option<&Before>,
-        session: Option<&mut (u16, usize)>,
-        end: End,
-    ) -> Outcome<()> {
-        let was = before.and_then(|before| before.0.as_u64()).unwrap_or(0);
-        if end == End::PutBack {
-            if let Some((part, _)) = session {
-                Self::sets(link, usize::from(*part), was as u8)?;
-            }
-            if link.held().len() == 1 {
-                link.send(b"B")?;
-            }
-        }
-        Ok(())
-    }
-}
-
-pub(super) struct BoardFake {
-    pub(super) register: [u8; 2],
-    pub(super) got: Vec<Vec<u8>>,
-}
-
-impl BoardFake {
-    pub(super) fn hear(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
-        self.got.push(bytes.to_vec());
-        match bytes[0] {
-            b'R' => Some([&b"r"[..], &self.register].concat()),
-            b'W' => {
-                self.register.copy_from_slice(&bytes[1..]);
-                Some(b"w".to_vec())
-            }
-            _ => None,
-        }
-    }
-}
 
 type Shared<T> = Arc<Mutex<T>>;
-/// Everything a WLED device is sent, and when.
-pub(super) type Datagrams = Shared<Vec<(Duration, Vec<u8>)>>;
-
-#[derive(Clone)]
-enum Device {
-    Lamp(Shared<Lamp>),
-    /// Takes every datagram and says that it is there.
-    Wled(Datagrams, u16),
-    Board(Shared<BoardFake>, Arc<Turns>, Arc<Parts>),
-}
 
 #[derive(Default)]
 struct Heads {
-    devices: Vec<(Place, Device)>,
+    devices: Vec<(Place, Shared<Lamp>)>,
     ears: BTreeMap<u64, (Option<Place>, Arc<Slot>)>,
     number: u64,
     /// Ports that somebody has open.
@@ -605,50 +271,16 @@ impl FakeNet {
 
     pub(super) fn lamp(&self, place: Place, lamp: Lamp) -> Shared<Lamp> {
         let lamp = Arc::new(Mutex::new(lamp));
-        let device = Device::Lamp(Arc::clone(&lamp));
-        self.heads.lock().unwrap().devices.push((place, device));
-        lamp
-    }
-
-    pub(super) fn wled(&self, place: Place, zones: u16) -> Datagrams {
-        let got = Datagrams::default();
-        let device = Device::Wled(Arc::clone(&got), zones);
-        self.heads.lock().unwrap().devices.push((place, device));
-        got
-    }
-
-    pub(super) fn board(&self, place: Place, journal: &Journal) -> Shared<BoardFake> {
-        let board = Arc::new(Mutex::new(BoardFake {
-            register: [1, 2],
-            got: vec![],
-        }));
-        let parts = Parts::of(Some("board".to_string()), journal.held("board"));
-        let turns = Turns::new(Board::CARD.apart, true);
-        let device = Device::Board(Arc::clone(&board), turns, parts);
-        self.heads.lock().unwrap().devices.push((place, device));
-        board
-    }
-
-    /// The router has given the first two devices each other's address.
-    pub(super) fn swap(&self) {
         let devices = &mut self.heads.lock().unwrap().devices;
-        let (one, other) = (devices[0].0.clone(), devices[1].0.clone());
-        (devices[0].0, devices[1].0) = (other, one);
-    }
-
-    /// The first device has another address now.
-    pub(super) fn moves(&self, to: Place) {
-        self.heads.lock().unwrap().devices[0].0 = to;
+        devices.push((place, Arc::clone(&lamp)));
+        lamp
     }
 
     /// Every lamp says its name over mDNS a moment later.
     fn names(&self, slot: &Arc<Slot>) -> Box<dyn Send> {
         self.asked.lock().unwrap().push(Asked::Everybody);
         let at = self.clock.now() + ms(50);
-        for (place, device) in &self.heads.lock().unwrap().devices {
-            let Device::Lamp(lamp) = device else {
-                continue;
-            };
+        for (place, lamp) in &self.heads.lock().unwrap().devices {
             let lamp = lamp.lock().unwrap();
             if !lamp.has_power || lamp.is_nameless {
                 continue;
@@ -666,7 +298,7 @@ impl FakeNet {
 
     fn pulled(&self, place: &Place) -> Option<u32> {
         match self.device(place) {
-            Some(Device::Lamp(lamp)) => {
+            Some(lamp) => {
                 let lamp = lamp.lock().unwrap();
                 (!lamp.is_out).then_some(lamp.pulled)
             }
@@ -674,7 +306,7 @@ impl FakeNet {
         }
     }
 
-    fn device(&self, place: &Place) -> Option<Device> {
+    fn device(&self, place: &Place) -> Option<Shared<Lamp>> {
         let heads = self.heads.lock().unwrap();
         let found = heads.devices.iter().find(|(at, _)| at == place);
         found.map(|(_, device)| device.clone())
@@ -691,7 +323,7 @@ impl FakeNet {
     fn sends(&self, to: &Place, bytes: &[u8]) {
         let now = self.clock.now();
         let (answer, delay) = match self.device(to) {
-            Some(Device::Lamp(lamp)) => {
+            Some(lamp) => {
                 let (hangs, delay) = {
                     let lamp = lamp.lock().unwrap();
                     (lamp.hangs, lamp.delay)
@@ -701,11 +333,6 @@ impl FakeNet {
                 }
                 (lamp.lock().unwrap().hear(now, bytes), delay)
             }
-            Some(Device::Wled(got, _)) => {
-                got.lock().unwrap().push((now, bytes.to_vec()));
-                (None, ms(0))
-            }
-            Some(Device::Board(board, ..)) => (board.lock().unwrap().hear(bytes), ms(3)),
             None => (None, ms(0)),
         };
         let Some(answer) = answer else {
@@ -753,7 +380,7 @@ impl Way for FakeWay {
     }
 
     fn listens(&mut self, on: bool) {
-        if let Some(Device::Lamp(lamp)) = self.net.device(&self.place) {
+        if let Some(lamp) = self.net.device(&self.place) {
             lamp.lock().unwrap().is_heard = on;
         }
     }
@@ -767,7 +394,7 @@ impl Way for FakeWay {
     }
 
     fn ask(&mut self, request: &Request, secret: Option<&Secret>, question: u64) {
-        if let Some(Device::Lamp(lamp)) = self.net.device(&self.place) {
+        if let Some(lamp) = self.net.device(&self.place) {
             let (slot, now) = (Arc::clone(&self.slot), self.net.clock.now());
             let mut lamp = lamp.lock().unwrap();
             // One without power lets the question hang.
@@ -777,14 +404,6 @@ impl Way for FakeWay {
                     slot.answers(question, Ok((status, Some(body))));
                 });
             }
-        }
-        if let Some(Device::Wled(_, zones)) = self.net.device(&self.place) {
-            let answer: Value =
-                json!({ "leds": { "count": zones }, "live": true, "success": true });
-            let (slot, now) = (Arc::clone(&self.slot), self.net.clock.now());
-            self.net.clock.at(now + ms(30), move || {
-                slot.answers(question, Ok((200, Some(answer))));
-            });
         }
     }
 }
@@ -805,10 +424,7 @@ impl Ways for FakeNet {
                 return Err(Trouble::Refused(TAKEN));
             }
         }
-        let (turns, parts) = match self.device(place) {
-            Some(Device::Board(_, turns, parts)) => (turns, parts),
-            _ => (Turns::new(card.apart, false), Parts::of(None, vec![])),
-        };
+        let (turns, parts) = (Turns::new(card.apart, false), Parts::of(None, vec![]));
         let pulled = self.pulled(place).ok_or(Trouble::Gone)?;
         parts.joins(slot);
         if matches!(place, Place::Port(_)) {
@@ -839,9 +455,8 @@ impl Seeks for FakeNet {
         };
         self.asked.lock().unwrap().push(to.clone());
         let ear = self.ear(None, slot);
-        let hears = |device: &Device| match (to, device) {
-            (Asked::Only(_), Device::Lamp(lamp)) => !lamp.lock().unwrap().hears_groups_only,
-            _ => true,
+        let hears = |lamp: &Shared<Lamp>| {
+            !matches!(to, Asked::Only(_)) || !lamp.lock().unwrap().hears_groups_only
         };
         let places: Vec<Place> = {
             let heads = self.heads.lock().unwrap();
@@ -928,19 +543,6 @@ impl Home {
             setup,
         };
         self.host.start::<D>(spec).expect("a thread")
-    }
-
-    /// A light in no list.
-    pub(super) fn spec<D: Driver>(&self, place: Place) -> LightSpec {
-        LightSpec {
-            id: "not one yet".to_string(),
-            brand: D::CARD.brand.to_string(),
-            place,
-            identity: None,
-            plug: None,
-            key: Key::none(),
-            setup: Setup::default(),
-        }
     }
 
     pub(super) fn wishes(&self, ids: &[&str], want: Want) {

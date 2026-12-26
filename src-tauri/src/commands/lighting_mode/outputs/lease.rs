@@ -12,18 +12,6 @@ impl OutputsState {
     }
 }
 
-#[cfg(test)]
-impl OutputsState {
-    /// A test or a picture holds the stream.
-    pub(crate) fn hue_is_lent(&self) -> bool {
-        self.with_lease(|lease| lease.test || lease.picture.is_some())
-    }
-
-    pub(crate) fn hue_belongs_to(&self) -> String {
-        format!("{:?}", self.owner())
-    }
-}
-
 /// Bring Hue up for a test run that targets it, and hand back only what the
 /// lease itself opened. A stream a live mode owns, or that a mode started
 /// during the run adopted, is left to that mode: stopping it would turn off

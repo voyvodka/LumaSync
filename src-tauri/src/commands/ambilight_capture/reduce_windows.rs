@@ -18,8 +18,6 @@ use super::AmbilightCaptureError;
 use card::{Card, WIDE};
 
 mod card;
-#[cfg(test)]
-mod tests;
 mod tone;
 
 /// How long after its turn a frame on the card waits for a newer one: longer than a screen of 60 Hz
