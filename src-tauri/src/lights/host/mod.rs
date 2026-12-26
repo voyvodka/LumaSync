@@ -1,6 +1,6 @@
 //! The host: one thread for each light of a brand, beside the outputs the app has always had. The
 //! drivers and the machines that say what to do are the crate `lights`; here are the threads, the
-//! clock, the sockets and what has to outlive the app. No light of the list goes through it yet.
+//! clock, the sockets and what has to outlive the app. `lights/roster.rs` gives it the lights of the list.
 //! docs/architecture/light-host.md.
 
 mod asked;
@@ -31,15 +31,15 @@ use lights::life;
 use lights::shape::{CountFrom, Shape};
 
 pub(crate) use asked::{Errand, Looked};
-pub(crate) use cable::{found_again, Cables, TAKEN};
+pub(crate) use cable::{found_again, strips_of, Cables, TAKEN};
 #[cfg(test)]
 pub(crate) use finder::Air;
 pub(crate) use finder::{Finder, Searching, Sighting};
-pub(crate) use hid::{Plugged, NO_PERMISSION};
+pub(crate) use hid::{is_plugged, Plugged, NO_PERMISSION};
 pub(crate) use journal::{Journal, JOURNAL_FILE};
 use light::Light;
 use net::Net;
-pub(crate) use slot::{Drawn, Slot, Wish};
+pub(crate) use slot::{Drawn, Found, Slot, Wish};
 pub(crate) use sockets::Sockets;
 use time::{HostTime, RealTime};
 use way::Ways;
@@ -396,6 +396,11 @@ impl Hosted {
     pub(crate) fn says(&self, change: impl FnOnce(&mut Report)) {
         self.lock().of = self.slot.wishes();
         self.tells(change);
+    }
+
+    /// How often its thread was told anything.
+    pub(crate) fn rings(&self) -> u64 {
+        self.slot.rings()
     }
 
     /// The wish it was given last.

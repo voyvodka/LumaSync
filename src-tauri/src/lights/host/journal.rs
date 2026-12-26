@@ -65,6 +65,8 @@ struct Kept {
     /// The file is there and could not be read so far: another program had it. It is not written over
     /// before that.
     unread: bool,
+    /// A later build wrote it. It is that one's, and this run keeps what it needs to know to itself.
+    is_newer: bool,
 }
 
 impl File {
@@ -103,7 +105,11 @@ impl Journal {
         let journal = Self {
             path: Some(path),
             started_at,
-            kept: Mutex::new(Kept { file, unread: true }),
+            kept: Mutex::new(Kept {
+                file,
+                unread: true,
+                is_newer: false,
+            }),
         };
         drop(journal.lock());
         journal
@@ -120,10 +126,14 @@ impl Journal {
 
     fn lock(&self) -> MutexGuard<'_, Kept> {
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        if let (true, Some(path)) = (kept.unread, &self.path) {
-            if let Some(file) = read(path) {
-                kept.unread = false;
-                kept.file.takes_up(file, self.started_at);
+        if let (true, false, Some(path)) = (kept.unread, kept.is_newer, &self.path) {
+            match read(path) {
+                Ok(file) => {
+                    kept.unread = false;
+                    kept.file.takes_up(file, self.started_at);
+                }
+                Err(NotRead::Now) => {}
+                Err(NotRead::Newer) => kept.is_newer = true,
             }
         }
         kept
@@ -201,19 +211,38 @@ impl Journal {
     }
 }
 
+enum NotRead {
+    /// It is there, and another program has it.
+    Now,
+    Newer,
+}
+
 /// Without a backup: that would be one write older, and could put an old picture on a light that was
-/// given back since. A file that makes no sense is set aside and counts as empty. `None`: there is one
-/// that cannot be read now.
-fn read(path: &std::path::Path) -> Option<File> {
+/// given back since. A file that makes no sense is set aside and counts as empty.
+fn read(path: &std::path::Path) -> Result<File, NotRead> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(File::default()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(File::default()),
         Err(error) => {
             log::warn!("[lights] {} was not read: {error}", path.display());
-            return None;
+            return Err(NotRead::Now);
         }
     };
-    Some(match serde_json::from_slice::<File>(&bytes) {
+    // Whatever else is in it by then.
+    #[derive(Deserialize)]
+    struct Written {
+        version: u32,
+    }
+    if let Ok(Written { version }) = serde_json::from_slice(&bytes) {
+        if version > VERSION {
+            log::warn!(
+                "[lights] {} is of a later build: version {version}",
+                path.display()
+            );
+            return Err(NotRead::Newer);
+        }
+    }
+    Ok(match serde_json::from_slice::<File>(&bytes) {
         Ok(file) if file.version == VERSION => file,
         other => {
             let why = other.map_or_else(
@@ -355,7 +384,7 @@ mod tests {
     fn what_cannot_be_read_is_set_aside_and_counts_as_empty() {
         for bytes in [
             &b"{"[..],
-            br#"{"version":9,"owed":{},"held":{},"startedAt":null}"#,
+            br#"{"version":0,"owed":{},"held":{},"startedAt":null}"#,
         ] {
             let folder = Folder::new();
             std::fs::write(folder.file(), bytes).unwrap();
@@ -365,6 +394,24 @@ mod tests {
             assert_eq!(std::fs::read(aside).unwrap(), bytes);
             journal.owes("lamp", &lamp());
             assert!(Journal::at(folder.file()).owed("lamp").is_some());
+        }
+    }
+
+    /// The user went back to this build for a while.
+    #[test]
+    fn a_journal_of_a_later_build_is_left_to_it() {
+        let folder = Folder::new();
+        let later = br#"{"version":2,"owed":[{"light":"lamp"}]}"#;
+        std::fs::write(folder.file(), later).unwrap();
+        for _ in 0..2 {
+            let journal = Journal::at(folder.file());
+            assert_eq!(journal.owed("lamp"), None);
+            // Of this run it knows all the same.
+            journal.owes("bulb", &lamp());
+            journal.keeps_only(&["bulb"]);
+            assert_eq!(journal.owed("bulb"), Some(lamp()));
+            assert_eq!(std::fs::read(folder.file()).unwrap(), later);
+            assert!(!folder.file().with_extension("json.unread").exists());
         }
     }
 

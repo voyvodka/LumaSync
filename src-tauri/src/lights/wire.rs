@@ -59,6 +59,16 @@ pub enum LightReason {
     OtherApp,
     NewerVersion,
     NotOffered,
+    Unheard,
+    PressButton,
+    AllowLocalControl,
+    UpdateFirmware,
+    PowerCycle,
+    SetUniverse,
+    SwitchOffDynamicLighting,
+    OtherDevice,
+    Unsupported,
+    KeychainLocked,
     Fault,
 }
 

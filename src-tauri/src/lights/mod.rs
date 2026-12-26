@@ -9,10 +9,11 @@ mod brand_rows;
 mod brands;
 mod change;
 pub(crate) mod commands;
-// No light of the list is driven by it yet. The attribute goes with the first one.
+// The search and the roster use it. A look, a pairing and a report of a light come with the commands for them.
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]
 pub(crate) mod host;
 pub(crate) mod list;
+mod roster;
 mod saved;
 pub(crate) mod search;
 mod standing;
@@ -36,7 +37,9 @@ pub use list::{
     count_lights, get_lights, note_changed, note_hue_health, note_lighting, note_saved,
     LightCounts, LightsState,
 };
+pub(crate) use roster::{follow_rows, install, ports_listed};
 pub(crate) use saved::{address, Device};
+pub(crate) use search::offers;
 
 // The tray's tests over a rig build native menus, which only Windows does off the main thread.
 #[cfg(test)]
