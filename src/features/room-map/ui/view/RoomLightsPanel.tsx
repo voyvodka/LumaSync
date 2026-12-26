@@ -16,14 +16,14 @@ import { IconBack, IconIdentify, IconSearch } from "../dock/dockIcons";
 import { LampGlyph } from "../objects/LampGlyph";
 import { AllLightsGlyph } from "./AllLightsGlyph";
 import styles from "./RoomLightsPanel.module.css";
-import { LightPaintControls } from "./LightPaintControls";
+import { LightPaintControls, WHITE_LESS_PX } from "./LightPaintControls";
 import { reachName } from "./reachName";
 import type { LightControls } from "./useLightControls";
 import type { LightPaint } from "./useLightPaint";
 
 const NARROW = "(width < 1000px) or (height < 720px)";
 const BOTTOM_PX = DOCK_BOTTOM_PX + DOCK_HEIGHT_PX + 8;
-const HIGHEST = `calc(100% - ${BOTTOM_PX + ROOM_MAP_FIT_INSETS.top}px)`;
+const highest = (less = 0) => `calc(100% - ${BOTTOM_PX + ROOM_MAP_FIT_INSETS.top + less}px)`;
 const ALL = "all";
 const headId = (group: string) => `group-${group}`;
 
@@ -77,6 +77,7 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
     setPage("one");
   };
   const shown = isNarrow ? page : "both";
+  const tallest = highest(shown === "both" && paints.look?.now.kelvin !== undefined ? WHITE_LESS_PX : 0);
 
   const { tileProps } = usePaletteKeys([[ALL], ...groups.flatMap((group) => [...(group.hasHead ? [[headId(group.id)]] : []), ...group.lights.map((one) => [one.id])])]);
   const rootRef = useRef<HTMLElement | null>(null);
@@ -184,8 +185,9 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
       }}
       id={id}
       className={styles.panel}
-      // As tall whatever is found, so the field stays where it is typed in.
-      style={{ width: LIGHTS_PANEL_PX, bottom: BOTTOM_PX, maxHeight: HIGHEST, height: isLong && shown !== "one" ? HIGHEST : undefined, "--lights-now": colour ?? "var(--lm-ink-faint)" } as CSSProperties}
+      // It hangs from the top and gives way at its foot. A white leaves the list as long as the wheel does, so nothing
+      // moves under the press that changes one for the other. A long list is as tall whatever is found.
+      style={{ width: LIGHTS_PANEL_PX, top: ROOM_MAP_FIT_INSETS.top, maxHeight: tallest, height: isLong && shown !== "one" ? tallest : undefined, "--lights-now": colour ?? "var(--lm-ink-faint)" } as CSSProperties}
       aria-label={t("roomMap:view.lights.label")}
       onKeyDown={onKeyDown}
       data-testid="room-lights-panel"

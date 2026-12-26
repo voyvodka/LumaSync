@@ -1,12 +1,15 @@
 @layer components {
-  .look { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 4px; }
-  .body {
+  /* 16 px to see between one thing and the next. The wheel has 4 px of its own round it and a slider 7 over and under
+     its thumb, which the margins leave out. */
+  .look { display: flex; flex-direction: column; padding-top: 12px; }
+  .wheel {
     display: flex;
     align-items: center;
     justify-content: space-between;
     height: 160px;
+    margin: 12px 0;
   }
-  .body > :only-child { flex: 1 1 0; }
+  .white { height: 56px; margin: 16px 0 8px; }
 
   .recent {
     display: grid;
@@ -33,7 +36,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 6px 0 4px;
+    padding-top: 12px;
     color: var(--lm-ink-dim);
     font: 400 12px/16px var(--lm-sans);
   }
