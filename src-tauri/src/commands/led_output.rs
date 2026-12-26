@@ -26,7 +26,8 @@ pub use correction::{
     apply_color_correction_rgb, kelvin_to_rgb_multipliers, scale_brightness, ColorCorrectionConfig,
     EncoderPlan,
 };
-pub use encode::encode_packet_for_output;
+pub use encode::{encode_packet_for_output, encode_uncounted};
+pub use output_stage::white_of_uncounted;
 pub use serial::LedOutputBridge;
 pub use sink::SerialSink;
 pub use strip_wire::StripWire;

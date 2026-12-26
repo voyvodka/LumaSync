@@ -263,7 +263,7 @@ describe("what cannot be done is refused with nothing changed", () => {
   it.each<[string, Parameters<typeof outputsResult>[0], Parameters<typeof outputsResult>[2], Refusal]>([
     ["no strip connected", "OUTPUTS_REFUSED", { applyStatus: { code: "DEVICE_NOT_CONNECTED", message: "", details: null } }, { code: "not_reached" }],
     ["Hue not there", "OUTPUTS_REFUSED", { hueNotStarted: "unreachable" }, { code: "not_reached", about: "hue" }],
-    ["a strip with no layout", "OUTPUTS_CALIBRATION_REQUIRED", {}, { code: "not_reached", about: "strip-a41" }],
+    ["a layout that adds up to nothing", "OUTPUTS_REFUSED", { applyStatus: { code: "LIGHTING_MODE_INVALID_CONFIG", message: "", details: "ledCalibration: no such corner" } }, { code: "not_reached", about: "strip-a41" }],
     ["the permission gone since", "OUTPUTS_START_FAILED", { applyStatus: { code: "AMBILIGHT_MODE_START_FAILED", message: "", details: "AMBILIGHT_CAPTURE_PERMISSION_DENIED" } }, { code: "needs_permission" }],
     ["the app quitting", "OUTPUTS_SHUTTING_DOWN", {}, { code: "failed" }],
     ["a light forgotten meanwhile", "OUTPUTS_INVALID_REQUEST", {}, { code: "not_found", about: "hue" }],

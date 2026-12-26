@@ -73,7 +73,6 @@ export interface ShellNoticeInput {
   outputCheckingDue: boolean;
   hueProbeGaveUp: boolean;
   hueProbeChecking: boolean;
-  calibrationRequired: boolean;
   /** A `permission`-bucket failure is the lasting condition, every other bucket an event. */
   startFailure: CaptureFailureNotice | null;
   captureStalled: CaptureStall | null;
@@ -284,7 +283,6 @@ export function buildShellNotices(
   // Only a word that is there says it.
   const hueInTrouble = input.lights.some((light) => light.kind === "hue" && light.tone === "fault");
   const stripAway = input.lights.some((light) => light.kind !== "hue" && light.word === LIGHT_VIEW.notConnected.word);
-  const unlaid = input.lights.find(needsLeds);
   const devicesAction = (category?: DeviceCategory) => ({
     label: t("shell:notices.actions.devices"),
     onClick: () => handlers.openDevices(category),
@@ -333,15 +331,13 @@ export function buildShellNotices(
       ? null
       : input.captureStalled;
   const missingDisplay = input.missingDisplay && missingDisplayMessage(input.missingDisplay, t);
-  // No output, checking and calibration explain why the Lights mode buttons
+  // No output and checking explain why the Lights mode buttons
   // are dim, so they show where those buttons are: always in compact, and on
   // the Lights section in full.
   const onLights = compact || input.activeSection === SECTION_IDS.LIGHTS;
   // Only with nothing else to light: beside a strip it is no more than a light not added yet.
   const missingArea = input.availability === "none" ? input.missingHueArea : null;
   const outputNoneShown = onLights && input.availability === "none";
-  // With nothing to send frames to, calibrating is not the next step.
-  const calibrationShown = onLights && input.calibrationRequired && input.availability !== "none";
 
   // ── Capture ──────────────────────────────────────────────────────────
   if (permission) {
@@ -773,7 +769,7 @@ export function buildShellNotices(
     });
   }
 
-  // ── Outputs and calibration ──────────────────────────────────────────
+  // ── Outputs ──────────────────────────────────────────────────────────
   if (outputNoneShown) {
     const offerRetry = input.hueProbeGaveUp && handlers.retryHueProbe !== undefined;
     // A light the user has is put right; only without one is adding the next step.
@@ -805,20 +801,6 @@ export function buildShellNotices(
       saidOn: input.lightsOff && !offerRetry ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
-  if (calibrationShown) {
-    notices.push({
-      id: SHELL_NOTICE_IDS.CALIBRATION_REQUIRED,
-      tier: NOTICE_TIER.ERROR_CONDITION,
-      severity: NOTICE_SEVERITY.ERROR,
-      kind: "condition",
-      message: t("shell:notices.messages.calibrationRequired"),
-      action: unlaid === undefined ? ledSetupAction : lightAction(unlaid),
-      dismissible: false,
-      source: true,
-      testId: "calibration-required-notice",
-      saidOn: input.lightsOff && unlaid !== undefined ? NOTICE_SAID_ON.LIGHTS : undefined,
-    });
-  }
 
   if (onLights && input.availability === "checking" && input.outputCheckingDue) {
     notices.push({
@@ -833,13 +815,8 @@ export function buildShellNotices(
     });
   }
   // The user stays on the page of the strip they added, and this says what comes next.
-  // The calibration notice says the same, and wins.
   const nextLight = input.lights.find(({ id }) => id === input.ledSetupNext);
-  if (
-    nextLight !== undefined &&
-    !input.ledSetupOpen &&
-    !calibrationShown
-  ) {
+  if (nextLight !== undefined && !input.ledSetupOpen) {
     notices.push({
       id: SHELL_NOTICE_IDS.LED_SETUP_NEXT,
       tier: NOTICE_TIER.INFO,

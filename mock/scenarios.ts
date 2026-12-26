@@ -411,7 +411,7 @@ function twelveLights(): MockWorld {
         sofa: { state: "unplugged", reason: null, detail: "PORT_NOT_FOUND" },
         ceiling: blockedFor("portInUse", "CONNECT_IO_ERROR"),
         mirror: blockedFor("fault", "LED_OUTPUT_WRITE_FAILED"),
-        stairs: blockedFor("setZoneCount"),
+        stairs: { state: "lit", reason: "setZoneCount", detail: null },
       },
     ),
   );

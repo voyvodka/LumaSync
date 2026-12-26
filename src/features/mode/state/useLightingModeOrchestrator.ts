@@ -296,9 +296,7 @@ export function useLightingModeOrchestrator({
 
   /**
    * Everything a choice's answer can ask of this window. `remote` is a choice
-   * the tray made: it raises the same notices, but never moves
-   * this window to LED Setup — the calibration notice already stands on Lights
-   * for as long as the layout is missing.
+   * the tray made: it raises the same notices, but never moves this window to LED Setup.
    */
   const readAnswer = useCallback(
     (

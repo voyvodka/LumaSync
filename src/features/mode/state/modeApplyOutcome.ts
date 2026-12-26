@@ -51,12 +51,10 @@ export function usbLeftOut(result: ChoiceAnswer): boolean {
 }
 
 /**
- * The strip needs LED Setup before this choice can run: no calibration at all,
- * or a saved one whose counts Rust refused (`config_check.rs` prefixes its
- * reason with the field). Either way the editor is where it gets fixed.
+ * The choice came with a layout whose counts Rust refused (`config_check.rs` prefixes its reason with the
+ * field): the editor is where it gets fixed.
  */
 export function needsCalibration(result: ChoiceAnswer): boolean {
-  if (result.status.code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_CALIBRATION_REQUIRED) return true;
   const apply = result.outcome.applyStatus;
   return (
     apply?.code === LIGHTING_MODE_STATUS.LIGHTING_MODE_INVALID_CONFIG &&

@@ -129,17 +129,13 @@ describe("LightsBar", () => {
     expect(line).toHaveTextContent("lights:bar.count(3)lights:state.connecting");
   });
 
-  // It locks every mode while it is chosen: Hue could not be lit alone from here.
-  it("keeps the switch of a strip without a layout beside a light that works", () => {
-    const { lightingActions, navigationActions, setLights } = bar([strip("noLeds"), hue("ready")]);
+  // It was held back until its LEDs were set up, and Hue could not be lit alone from here.
+  it("leads from a strip without a layout to LED Setup, beside its switch", () => {
+    const { lightingActions, navigationActions } = bar([strip("oneColour"), hue("ready")]);
     fireEvent.click(screen.getByTestId("light-open-strip-1"));
     expect(navigationActions.openLedSetup).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("switch", { name: "lights:light.strip" }));
     expect(lightingActions.switchLight).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "strip-1" }), false);
-
-    // Alone it has nothing to be let go of for: the power button is its switch.
-    setLights([strip("noLeds")]);
-    expect(screen.queryByRole("switch")).toBeNull();
   });
 
   // Hue switched off, the strip forgotten: every press was refused, and nothing here turned Hue on.

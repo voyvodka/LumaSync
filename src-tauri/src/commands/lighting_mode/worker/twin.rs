@@ -53,12 +53,14 @@ impl WorkerLoop {
         // sink's correction, then brightness, then encoded for a screen. Hue
         // arrives corrected already, so it takes brightness only.
         twin.leds.clear();
-        // The first strip, until the twin draws every strip.
+        // The first strip, until the twin draws every strip. One without a layout has a single colour and no
+        // place on the screen.
         let strip = if self.strips > 0 {
-            pipeline.strip(0)
+            Some(pipeline.strip(0)).filter(|strip| strip.len() > 1)
         } else {
-            &[]
+            None
         };
+        let strip = strip.unwrap_or_default();
         twin.leds.extend(strip.iter().map(|&colour| {
             twin_colour_linear(scale_brightness(pipeline.correct(colour), brightness))
         }));

@@ -78,7 +78,7 @@ export async function lightsNow(read: RoomsRead, facts: LightFacts, t: TFunction
         kind: isHue ? "hue" : "strip",
         on: light.on,
         state,
-        can: [...(lightSwitch(light, lights) !== null ? (["switch"] as const) : []), ...(!isHue && (state === "lit" || state === "ready") ? (["blink"] as const) : []), ...(serial.has(light.id) ? (["place"] as const) : [])],
+        can: [...(lightSwitch(light) !== null ? (["switch"] as const) : []), ...(!isHue && (state === "lit" || state === "ready") ? (["blink"] as const) : []), ...(serial.has(light.id) ? (["place"] as const) : [])],
       };
       return isHue ? [own, ...lampsUnder(light, read, facts, t)] : [own];
     }),

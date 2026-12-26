@@ -1894,11 +1894,8 @@ fn solid_mode_with_59_led_calibration_emits_full_strip_packet() {
 }
 
 #[test]
-fn solid_mode_without_calibration_falls_back_to_single_led_legacy_frame() {
-    // When no calibration is present (legacy/uncalibrated devices) the
-    // arm must still emit a valid frame instead of panicking. A 1-LED
-    // packet is the correct legacy behaviour because the v1.3 firmware
-    // shipped without per-LED sampling.
+fn solid_mode_without_calibration_goes_to_as_many_leds_as_a_strip_may_have() {
+    // It was a frame of one LED, and the rest of the strip stayed dark.
     let (mut owner, recorder) = owner_with_recording_sender();
     let result = apply_mode_change(
         &mut owner,
@@ -1911,11 +1908,7 @@ fn solid_mode_without_calibration_falls_back_to_single_led_legacy_frame() {
     assert_eq!(result.status.code, "SOLID_MODE_APPLIED");
     let writes = recorder.writes.lock().expect("writes lock poisoned");
     let (_, packet) = &writes[0];
-    assert_eq!(
-        packet.len(),
-        5 + 3 + 1,
-        "uncalibrated Solid frame must remain 9 bytes for v1.3 backward compat"
-    );
+    assert_eq!(packet.len(), 5 + 3 * 300 + 1);
 }
 
 #[test]

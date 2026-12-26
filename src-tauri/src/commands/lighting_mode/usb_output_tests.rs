@@ -151,7 +151,7 @@ fn a_held_frame_is_the_frame_that_was_sent() {
     };
     let strip = ActiveStrip {
         plan: UsbOutputPlan::Wled(config),
-        layout: None,
+        layout: Some(serde_json::from_value(super::calibration_for_tests()).unwrap()),
         led_count: 4,
         wire: StripWire::default(),
         color_order: LedColorOrder::default(),
@@ -167,6 +167,79 @@ fn a_held_frame_is_the_frame_that_was_sent() {
     for _ in 0..3 {
         assert_eq!(next(&socket), first);
     }
+}
+
+/// What the LEDs of a datagram draw together, each colour 20 mA at full.
+fn draws_ma(datagram: &[u8]) -> f32 {
+    let steps: u32 = datagram[2..].iter().map(|byte| u32::from(*byte)).sum();
+    steps as f32 * 20.0 / 255.0
+}
+
+/// By the datagrams: the first of a Solid, what its hold sends again, and those of Ambilight.
+#[test]
+fn a_wled_device_without_a_layout_keeps_to_the_limit_whatever_sends_to_it() {
+    let _guard = super::test_support::worker_test_guard();
+    let (socket, config) = receiver();
+    let config = WledSinkConfig {
+        led_count: 120,
+        ..config
+    };
+    let correction = ColorCorrectionConfig::default();
+    let within = |what: &str| {
+        let sent = next(&socket);
+        assert_eq!(sent.len(), 2 + 3 * 120, "{what}");
+        let ma = draws_ma(&sent);
+        assert!(ma > 300.0 && ma <= 400.0, "{what}: {ma}");
+    };
+    let strip = ActiveStrip {
+        plan: UsbOutputPlan::Wled(config),
+        layout: None,
+        led_count: 120,
+        wire: StripWire::default(),
+        color_order: LedColorOrder::default(),
+    };
+    let bridge = LedOutputBridge::from_sender(Arc::new(NoPort));
+    let output = SolidUsbOutput::for_strip(&bridge, &strip);
+    let white = colour(255, 255, 255);
+    output.send(&white, &correction).unwrap();
+    within("Solid");
+    let hold = SolidHold::start_at(&output, correction.clone(), &white, TICK).unwrap();
+    within("its hold");
+    within("its hold");
+    drop(hold);
+
+    let (socket_of_the_run, config_of_the_run) = receiver();
+    let config = WledSinkConfig {
+        led_count: 120,
+        ..config_of_the_run
+    };
+    let frame = crate::commands::ambilight_capture::CapturedFrame::new(4, 4, vec![[255; 3]; 16]);
+    let worker = super::worker::start_ambilight_worker(
+        bridge.clone(),
+        vec![super::strip_set::StripSpec {
+            plan: Some(UsbOutputPlan::Wled(config)),
+            layout: None,
+            wire: StripWire::default(),
+            correction,
+            color_order: None,
+        }],
+        super::live::AmbilightLiveSettings::new(1.0, false, 0.35, 1.0),
+        Box::new(super::test_support::StillFrame::new(frame)),
+        crate::commands::runtime_telemetry::SharedRuntimeTelemetry::default(),
+        None,
+        None,
+        None,
+        super::live::RoomGeometryLive::new(None),
+        super::worker::WorkerPacing::live(Duration::from_millis(5)),
+    )
+    .unwrap();
+    for _ in 0..3 {
+        let sent = next(&socket_of_the_run);
+        assert_eq!(sent.len(), 2 + 3 * 120);
+        let ma = draws_ma(&sent);
+        assert!(ma > 300.0 && ma <= 400.0, "Ambilight: {ma}");
+    }
+    worker.stop();
 }
 
 struct NoPort;
@@ -270,7 +343,7 @@ fn a_step_of_a_drag_goes_no_further_than_one_datagram() {
     };
     let strip = ActiveStrip {
         plan: UsbOutputPlan::Wled(config),
-        layout: None,
+        layout: Some(serde_json::from_value(super::calibration_for_tests()).unwrap()),
         led_count: 60,
         wire: StripWire::default(),
         color_order: LedColorOrder::default(),

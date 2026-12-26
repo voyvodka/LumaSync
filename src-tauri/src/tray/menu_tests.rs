@@ -317,14 +317,9 @@ fn the_line_says_what_is_wrong_and_leads_there() {
             at("wled"),
         ),
         (
-            What::Leds(Some("a".into())),
+            What::Leds("a".into()),
             "LED kurulumu gerekli · Kuruluma Git",
             at("a"),
-        ),
-        (
-            What::Leds(None),
-            "LED kurulumu gerekli · Kuruluma Git",
-            TrayPlace::LedSetup,
         ),
         (
             What::ScreenAwaited,
@@ -501,7 +496,7 @@ fn the_line_comes_and_goes_and_is_written_again_when_it_says_another_thing() {
         [Change::Shown(line)]
     );
     assert_eq!(changes(&without_a_light, &well, false), [Change::Hidden]);
-    facts.trouble = said(What::Leds(None), false);
+    facts.trouble = said(What::Leds("a".into()), false);
     assert_eq!(
         changes(&without_a_light, &facts.view(), false),
         [Change::Text(

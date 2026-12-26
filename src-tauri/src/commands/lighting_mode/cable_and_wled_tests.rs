@@ -371,6 +371,41 @@ fn both_are_lit_each_at_its_own_length() {
     }
 }
 
+/// The first saved is the mode's own, also when it is the one without a layout. That is lit in one colour, and
+/// the other shows the picture.
+#[test]
+fn one_without_a_layout_takes_its_colour_and_the_other_the_picture() {
+    for lights in &BOTH {
+        for bare in lights {
+            let world = World::new(lights);
+            let mut strips = world.rig.saved("ledStrips").unwrap();
+            for strip in strips.as_array_mut().unwrap() {
+                if strip["id"] == *bare {
+                    strip["layout"] = Value::Null;
+                }
+            }
+            world.rig.seed(json!({ "ledStrips": strips }));
+            assert_eq!(world.choose(Ambilight), "OUTPUTS_APPLIED");
+            world.is_lit(lights);
+            for id in lights {
+                let shown = world.shows(id).unwrap();
+                let leds = shown.as_chunks::<3>().0;
+                // The last step of a colour is shared out among the LEDs.
+                let one_colour = leds
+                    .iter()
+                    .all(|led| led.iter().zip(leds[0]).all(|(a, b)| a.abs_diff(b) <= 1));
+                assert_eq!(one_colour, id == bare, "{lights:?}, {id}: {shown:?}");
+                let leds = match (*id, id == bare) {
+                    ("cable", true) => 300,
+                    ("cable", false) => CABLE_LEDS,
+                    _ => DEVICE_LEDS,
+                };
+                assert_eq!(shown.len(), usize::from(leds) * 3, "{lights:?}, {id}");
+            }
+        }
+    }
+}
+
 /// The cable's board starts for two seconds, and the device goes back to its own light in about that.
 #[test]
 fn a_device_is_told_its_colour_again_while_a_cable_is_still_opening() {

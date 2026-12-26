@@ -140,8 +140,8 @@ pub enum TrayPlace {
 
 fn place_of(said: &Said) -> TrayPlace {
     match &said.what {
-        What::Light { id, .. } | What::Leds(Some(id)) => TrayPlace::Light { id: id.clone() },
-        What::Leds(None) | What::ScreenAwaited => TrayPlace::LedSetup,
+        What::Light { id, .. } | What::Leds(id) => TrayPlace::Light { id: id.clone() },
+        What::ScreenAwaited => TrayPlace::LedSetup,
         What::CaptureStopped | What::Several(_) => TrayPlace::Lights,
         What::NoLight => TrayPlace::AddLight,
     }

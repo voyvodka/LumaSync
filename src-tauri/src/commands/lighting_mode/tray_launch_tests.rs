@@ -218,24 +218,27 @@ fn a_scene_that_waits_for_the_page_outlives_a_lock() {
 /// of something new: an answer older than its first snapshot is no news to it.
 #[test]
 fn a_scene_refused_for_good_before_the_page_was_there_is_told_to_it() {
+    // No strip is saved, so none is only late.
     let rig = Rig::new(super::test_support::RigSetup {
+        serial_connected: false,
         calibrated: false,
+        hue_paired: false,
         state: {
             let mut saved = saved_ambilight();
             saved["lastOutputTargets"] = json!(["usb"]);
             saved
         },
-        ..Default::default()
     });
     let refused = send(&rig, night_from_the_tray());
-    assert_eq!(refused.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
+    assert_eq!(refused.status.code, "OUTPUTS_REFUSED");
 
+    rig.set_serial_connected(true);
     let launch = send(&rig, boot());
 
     let told = snapshot(&rig).last_outcome.unwrap();
     assert_eq!(told.request_id, launch.request_id);
     assert_eq!(told.origin, LightingOrigin::Tray);
-    assert_eq!(told.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
+    assert_eq!(told.status.code, "OUTPUTS_REFUSED");
     assert_eq!(snapshot(&rig).mode.kind, LightingModeKind::Ambilight);
     assert_eq!(saved_kind(&rig), json!("ambilight"));
 

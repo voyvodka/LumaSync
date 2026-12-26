@@ -33,15 +33,15 @@ describe("useUsbStripStatus", () => {
     expect(unlitStrips([{ ...strip, portName: "COM3" }], result.current.stripStatus).size).toBe(0);
   });
 
-  // Its card said it was online while Lights and Devices had it wait for its LEDs, and it shone in the room.
+  // One nobody has laid out can be lit too, in one colour.
   it("has the word every other screen has for a strip, and says which cannot be lit", () => {
-    listed(stripRow("lit", { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }), stripRow("noLeds", { id: "c", address: "COM5" }), stripRow("notConnected", { id: "d", address: "COM6" }), stripRow("off", { id: "e", address: "COM7" }));
+    listed(stripRow("lit", { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }), stripRow("ready", { id: "c", address: "COM5", reason: "setZoneCount" }), stripRow("notConnected", { id: "d", address: "COM6" }), stripRow("off", { id: "e", address: "COM7" }));
     const { result } = renderHook(() => useUsbStripStatus(true));
     const drawn = ["COM3", "COM4", "COM5", "COM6", "COM7", "COM9", undefined].map((portName, i) => ({ ...strip, stripId: String(i), portName }));
     const said = drawn.map((one) => stripWordOf(result.current.stripStatus(one)));
-    expect(said).toEqual(["lights:state.lit", "lights:state.ready", "lights:state.noLeds", "lights:state.notConnected", "lights:state.off", "roomMap:inspector.usbConnectionDisconnected", "roomMap:inspector.usbNoPort"]);
-    expect(drawn.map((one) => awayWordOf(result.current.stripStatus(one)))).toEqual([null, null, ...said.slice(2)]);
-    expect([...unlitStrips(drawn, result.current.stripStatus)]).toEqual(["usb-2", "usb-3", "usb-4", "usb-5"]);
+    expect(said).toEqual(["lights:state.lit", "lights:state.ready", "lights:state.oneColour", "lights:state.notConnected", "lights:state.off", "roomMap:inspector.usbConnectionDisconnected", "roomMap:inspector.usbNoPort"]);
+    expect(drawn.map((one) => awayWordOf(result.current.stripStatus(one)))).toEqual([null, null, null, ...said.slice(3)]);
+    expect([...unlitStrips(drawn, result.current.stripStatus)]).toEqual(["usb-3", "usb-4", "usb-5"]);
     // It is held all the same, and a blink reaches it.
     expect(result.current.stripStatus(drawn[2]!)).toMatchObject({ status: "connected", off: false });
   });

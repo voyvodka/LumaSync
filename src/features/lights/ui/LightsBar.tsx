@@ -11,7 +11,7 @@ import { Popover } from "@/shared/ui/Popover/Popover";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
-import { isNotDriven, needsLeds, type LightTone } from "../model/lightState";
+import { isNotDriven, leadsOn, needsLeds, type LightTone } from "../model/lightState";
 import { hasOwnLight, isInTrouble, lightName, lightSwitch, type Light } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 import styles from "./LightsBar.module.css";
@@ -142,15 +142,15 @@ function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
   const { switchLight } = useLightingActions();
   const openLight = useOpenLight();
   const showNerdStats = usePreference("showNerdStats");
-  const on = lightSwitch(light, lights);
+  const on = lightSwitch(light);
   // The only light there is: turning it off is what the power button does. One found off has its switch,
   // which stays while the bar does: gone under the press that used it, it read as a stall.
   const isOff = !light.on;
   const [wasOff, setWasOff] = useState(isOff);
   if (isOff && !wasOff) setWasOff(true);
   const toggle = on !== null && (lights.length > 1 || wasOff);
-  const leadsOn = light.tone === "fault";
-  const focus = useKeptFocus<HTMLDivElement>(`${leadsOn}:${toggle}`);
+  const leads = leadsOn(light);
+  const focus = useKeptFocus<HTMLDivElement>(`${leads}:${toggle}`);
   const text = (
     <span className={styles.text}>
       <span className={styles.name}>{lightName(light, t)}</span>
@@ -161,8 +161,8 @@ function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
     </span>
   );
   return (
-    <div {...focus} className={cx(styles.cell, leadsOn && styles.leads)} data-state={light.state} data-tone={light.tone} data-testid={`light-${light.id}`}>
-      {leadsOn ? (
+    <div {...focus} className={cx(styles.cell, leads && styles.leads)} data-state={light.state} data-tone={light.tone} data-testid={`light-${light.id}`}>
+      {leads ? (
         <button
           type="button"
           className={cx(styles.cell, styles.press)}

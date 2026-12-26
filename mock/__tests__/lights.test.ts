@@ -78,7 +78,7 @@ describe("the lights of a world", () => {
     expect(says(open("furnished"))).toEqual(["strip-1: lit", "strip-2: off", "hue: ready"]);
     expect(says(open("hue-unreachable"))[2]).toBe("hue: silent noAnswer");
     expect(says(open("hue-key-expired"))[2]).toBe("hue: blocked needsPairing");
-    expect(says(open("usb-only"))).toEqual(["strip-1: blocked setZoneCount"]);
+    expect(says(open("usb-only"))).toEqual(["strip-1: lit setZoneCount"]);
     expect(open("empty")).toEqual([]);
   });
 

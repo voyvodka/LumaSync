@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
+use tauri::Manager;
 
 use super::hue_driver::HueAreaVerdict;
 use super::outputs::{
@@ -25,7 +26,7 @@ use crate::commands::hue::state_store::HueRuntimeTriggerSource;
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
 };
-use crate::commands::local_outputs::UsbOutputPlan;
+use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
 use crate::test_wait::wait_until;
 
 type Answer = JoinHandle<Result<ApplyOutputsResult, String>>;
@@ -414,11 +415,9 @@ fn an_off_darkens_the_strip_while_a_test_waits_for_hue() {
 #[test]
 fn an_off_is_not_overwritten_by_a_refused_choice_that_ends_after_it() {
     let rig = running(ambilight(), &[Usb]);
-    let mut layout = super::test_support::calibration();
-    layout["totalLeds"] = json!(7);
-    rig.seed(json!({ "ledCalibration": layout }));
+    rig.app.state::<LocalOutputRegistry>().poison_for_tests();
     let gate = rig.hue.hold_stops();
-    // Hue comes up, the layout is refused, and the stream nothing feeds is given back.
+    // Hue comes up, the strips cannot be read, and the stream nothing feeds is given back.
     let refused = send(&rig, user(Some(solid(90)), Some(&[Usb, Hue])));
     wait_until("the stop reached the bridge", || {
         rig.hue.stops_entered() == 1

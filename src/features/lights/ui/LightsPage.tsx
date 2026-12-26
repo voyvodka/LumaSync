@@ -4,7 +4,6 @@ import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachabil
 import { MODE_KINDS } from "@/features/mode/model/modeKinds";
 import { usePreference } from "@/features/persistence/preferences";
 import { outputAvailability } from "@/features/mode/model/outputAvailability";
-import { MODE_GUARD_REASONS, type ModeGuardReason } from "@/features/mode/state/modeGuard";
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
 import { usePlayingPicture } from "@/features/preview/state/previewSessionStore";
 import { PictureCard } from "@/features/preview/ui/PictureCard";
@@ -25,7 +24,6 @@ import { hasSerialLinkBudget, type RuntimeHealth } from "@/shared/contracts/tele
 import { rgbToHex } from "@/shared/lib/color";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
-import { needsLeds } from "../model/lightState";
 import { isHueOn, isWithoutArea, lightName, lightToFix, type Light } from "../model/lights";
 import { useStageChange } from "../state/useStageChange";
 import { OutputsRail } from "./OutputsRail";
@@ -50,7 +48,6 @@ export interface LightsPageProps {
   hueReachable?: boolean;
   /** What the last bridge probe found; picks the unavailable row's wording. */
   hueProbeVerdict?: HueProbeVerdict | null;
-  modeLockReason: ModeGuardReason | null;
   isModeTransitioning?: boolean;
   onModeChange: (nextMode: LightingModeConfig, scene?: ScenePlay) => void;
   onSwitchLight: (light: Light, on: boolean) => void;
@@ -73,7 +70,6 @@ export function LightsPage({
   bootstrapDone = true,
   hueReachable = true,
   hueProbeVerdict = null,
-  modeLockReason,
   isModeTransitioning = false,
   onModeChange,
   onSwitchLight,
@@ -86,9 +82,8 @@ export function LightsPage({
   const changeStage = useStageChange(onModeChange, mode.kind !== LIGHTING_MODE_KIND.OFF);
   const lastLit = usePreference("lastLitKind");
   const picture = usePlayingPicture();
-  // Why the mode buttons are dim — calibration, no output, still checking — is said by the shell
-  // notice queue, not here (docs/architecture/ui-and-shell.md).
-  const calibrationLocked = modeLockReason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED;
+  // Why the mode buttons are dim — no output, still checking — is said by the shell notice queue, not
+  // here (docs/architecture/ui-and-shell.md).
   // Without a reachable sink an activated mode starts a worker with nowhere to send frames; a
   // bridge still being checked is not one yet either, but it is not "missing".
   const availability = outputAvailability({
@@ -100,11 +95,9 @@ export function LightsPage({
     bootstrapDone,
   });
   // A choice in flight is not a lock: the strip and scenes ignore presses then, without dimming.
-  const nonOffLocked = calibrationLocked || availability !== "ready";
+  const nonOffLocked = availability !== "ready";
   const fix = availability === "none" ? lightToFix(lights) : null;
   const missingArea = useMissingHueArea();
-  // Nothing lights until a chosen strip has its layout, so that is the one step the stage offers.
-  const unlaid = calibrationLocked && availability !== "none" ? lights.find(needsLeds) : undefined;
   const normalized = normalizeLightingModeConfig(mode);
   const kind = normalized.kind;
   const solid = normalized.solid ?? DEFAULT_SOLID_COLOR;
@@ -140,8 +133,7 @@ export function LightsPage({
           <ModeStrip
             variant="full"
             value={picture === null ? kind : null}
-            // Off is never locked by the calibration: lights left running behind a lock could not
-            // be switched off otherwise.
+            // Off is never locked: lights left running behind a lock could not be switched off otherwise.
             isDisabled={(k) => k !== LIGHTING_MODE_KIND.OFF && nonOffLocked}
             busy={isModeTransitioning}
             lastLit={lastLit}
@@ -162,7 +154,6 @@ export function LightsPage({
           ) : (
             <ModeStage
               mode={normalized}
-              disabled={calibrationLocked}
               linkNote={linkNote}
               onModeChange={changeStage}
               lastLit={lastLit}
@@ -171,7 +162,6 @@ export function LightsPage({
               onAddLight={availability === "none" ? (missingArea === null ? onAddOutput : onOpenHue) : undefined}
               missingArea={missingArea}
               noneIsOn={availability === "off"}
-              onSetUpLeds={unlaid && onOpenLight ? () => onOpenLight(unlaid) : undefined}
               trouble={
                 fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
               }

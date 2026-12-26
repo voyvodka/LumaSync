@@ -261,9 +261,14 @@ pub fn note_settings_saved<'k, R: Runtime>(
 /// running mode already carries it; a mode off the strip does not read it.
 pub(super) fn calibration_is_current<R: Runtime>(app: &AppHandle<R>) -> bool {
     let running = app.state::<LightingRuntimeState>().snapshot.read().mode;
-    !running_targets(&running).contains(&OutputTarget::Usb)
-        || running.led_calibration
-            == shell_state::persisted(app).and_then(|state| state.led_calibration())
+    if !running_targets(&running).contains(&OutputTarget::Usb) {
+        return true;
+    }
+    let saved = shell_state::persisted(app);
+    let Ok(strips) = strips_from(&app.state::<LocalOutputRegistry>(), saved.as_ref()) else {
+        return false;
+    };
+    running.led_calibration == saved_layout_for(&strips, &|| saved.clone())
 }
 
 /// Test hook called while a transaction compares the strips, off its thread.

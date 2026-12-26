@@ -20,6 +20,7 @@ use super::strip_set::{strips_from, DrivenStrip};
 use super::transition::run_mode_transition;
 use super::usb_output::UsbOutputPlan;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts, MAX_TOTAL_LEDS};
+use crate::commands::led_output::white_of_uncounted;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::PreviewSessionState;
 use crate::commands::shell_state;
@@ -190,18 +191,18 @@ fn start<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<u64, BlinkRefusal> 
     if app.state::<LocalOutputRegistry>().is_silent(&strip.output) {
         return Err(BlinkRefusal::NotReached(None));
     }
+    let uncounted = (!strip.laid_out()).then_some(match strip.output {
+        UsbOutputPlan::Wled(config) => config.led_count,
+        UsbOutputPlan::Serial(_) => UNCOUNTED_LEDS,
+    });
     let payload = StartLedTestPatternPayload {
         pattern: WHITE,
-        brightness: 0.5,
+        // The port of a computer may be all that feeds a strip nobody has set up.
+        brightness: uncounted.map_or(0.5, |leds| white_of_uncounted(leds).min(0.5)),
         speed: None,
         targets: None,
         lights: Some(vec![id.to_string()]),
-        led_calibration: (!strip.laid_out()).then(|| {
-            along_the_top(match strip.output {
-                UsbOutputPlan::Wled(config) => config.led_count,
-                UsbOutputPlan::Serial(_) => UNCOUNTED_LEDS,
-            })
-        }),
+        led_calibration: uncounted.map(along_the_top),
         tape: None,
     };
     let refusal = match start_led_test_pattern_blocking(app, payload) {

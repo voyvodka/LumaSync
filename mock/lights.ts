@@ -63,9 +63,10 @@ function drivenStanding(): MockLightStanding {
 }
 
 function connectedStanding(strip: LedStrip): MockLightStanding {
-  if (strip.layout === undefined) return blocked(LIGHT_REASON.SET_ZONE_COUNT);
   const tested = getWorld().testLights;
-  return (tested?.includes(strip.id) ?? drives("usb")) ? drivenStanding() : just(LIGHT_STATE.READY);
+  const standing = (tested?.includes(strip.id) ?? drives("usb")) ? drivenStanding() : just(LIGHT_STATE.READY);
+  const isHinted = strip.layout === undefined && (standing.state === LIGHT_STATE.LIT || standing.state === LIGHT_STATE.READY);
+  return isHinted ? { ...standing, reason: LIGHT_REASON.SET_ZONE_COUNT } : standing;
 }
 
 function isConnected({ transport }: LedStrip): boolean {

@@ -7,7 +7,7 @@ import { stripLight } from "@/test/lights";
 import { useLedSetupPrompt, type LedSetupPromptInput } from "../useLedSetupPrompt";
 
 const desk = stripLight("lit", { id: "desk" });
-const shelf = stripLight("noLeds", { id: "shelf" });
+const shelf = stripLight("oneColour", { id: "shelf" });
 const START: LedSetupPromptInput = { lights: [desk], onLedSetup: false };
 const ADDED: LedSetupPromptInput = { ...START, lights: [desk, shelf] };
 

@@ -117,9 +117,7 @@ fn a_refused_choice_that_leaves_the_test_running_ends_nothing() {
     let rig = Rig::new(RigSetup::default());
     choose(&rig, LightingModeKind::Solid, &["usb"]);
     light_a_test(&rig);
-    let mut broken = super::calibration_for_tests();
-    broken["totalLeds"] = json!(60);
-    rig.seed(json!({ "ledCalibration": broken }));
+    rig.set_serial_connected(false);
 
     assert_eq!(
         try_mode(&rig, LightingModeKind::Ambilight),
@@ -130,7 +128,7 @@ fn a_refused_choice_that_leaves_the_test_running_ends_nothing() {
     assert_eq!(ended(&rig), 0);
 
     // Its stop still brings the mode before it back.
-    rig.seed(json!({ "ledCalibration": super::calibration_for_tests() }));
+    rig.set_serial_connected(true);
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
     assert_eq!(rig.running().kind, LightingModeKind::Solid);
 }

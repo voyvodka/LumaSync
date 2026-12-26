@@ -16,7 +16,7 @@ It is not there? Press **Not in the list?** and type its address. On macOS, pres
 
 ## 2. Say how your LEDs run
 
-Hue skips this step. For a strip LED setup opens by itself.
+Hue skips this step. For a strip LED setup opens by itself; until it is done the strip is lit in one colour.
 
 1. Type the number of LEDs on your strip (metres × LEDs per metre) and press **Place them**. For a WLED device the number is
    already there.

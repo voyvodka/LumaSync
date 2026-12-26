@@ -41,7 +41,7 @@ vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ setFocus: () => Promise.resolve() }),
 }));
 
-const PANEL = stripRow("noLeds", { brand: "wled", address: "192.168.1.40", deviceZones: 150 });
+const PANEL = stripRow("oneColour", { brand: "wled", address: "192.168.1.40", deviceZones: 150 });
 let listed: LightsSnapshot = lightsNow();
 const saveMock = vi.fn<typeof shellStoreType.save>();
 vi.mock("@/features/persistence/shellStore", () => ({

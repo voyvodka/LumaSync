@@ -10,7 +10,6 @@ import {
   useLightingControlState,
   type LightingControlState,
 } from "@/features/mode/state/lightingControl";
-import { MODE_GUARD_REASONS } from "@/features/mode/state/modeGuard";
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
 import { usePlayingPicture } from "@/features/preview/state/previewSessionStore";
 import { PictureCard } from "@/features/preview/ui/PictureCard";
@@ -25,7 +24,6 @@ import {
 } from "@/shared/contracts/mode";
 import { shallowEqual } from "@/shared/lib/store";
 import { ModeStage } from "@/features/mode/ui/ModeStage";
-import { needsLeds } from "../model/lightState";
 import { isWithoutArea, lightName, lightToFix } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 
@@ -41,14 +39,13 @@ const selectCompactLighting = (state: LightingControlState) => ({
   localOutputConnected: state.localSink !== null,
   bootstrapDone: state.bootstrapDone,
   isModeTransitioning: state.isModeTransitioning,
-  modeLockReason: state.modeLockReason,
 });
 
 /** A fragment, so the tray window and the 3D room's popover each lay it out in their own column. */
 export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes?: boolean }) {
   const { t } = useTranslation();
   const { hueConfigured, hueReachable, hueProbeVerdict } = useHueShellStatus(selectCompactHue, shallowEqual);
-  const { lightingMode, localOutputConnected, bootstrapDone, isModeTransitioning, modeLockReason } =
+  const { lightingMode, localOutputConnected, bootstrapDone, isModeTransitioning } =
     useLightingControlState(selectCompactLighting, shallowEqual);
   const { changeMode } = useLightingActions();
   const lastLit = usePreference("lastLitKind");
@@ -72,12 +69,9 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
     hueProbeVerdict,
     bootstrapDone,
   });
-  const calibrationLocked = modeLockReason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED;
   // A choice in flight is not a lock: the strip and scenes ignore presses then, without dimming.
-  const nonOffLocked = availability !== "ready" || calibrationLocked;
-  // Nothing lights until a chosen strip has its layout, so that is the one step the stage offers.
+  const nonOffLocked = availability !== "ready";
   const openLight = useOpenLight();
-  const unlaid = calibrationLocked && availability !== "none" ? lights.find(needsLeds) : undefined;
   const mode = normalizeLightingModeConfig(lightingMode);
 
   // The kind alone: Rust keeps each mode's last settings, and a payload here would be taken as a
@@ -111,7 +105,6 @@ export const QuickLights = memo(function QuickLights({ scenes = true }: { scenes
           onAddLight={availability === "none" ? addLight : undefined}
           missingArea={missingArea}
           trouble={fix && !isWithoutArea(fix) ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => openLight(fix) } : undefined}
-          onSetUpLeds={unlaid ? () => openLight(unlaid) : undefined}
         />
       )}
     </>

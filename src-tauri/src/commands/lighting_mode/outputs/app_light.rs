@@ -478,7 +478,6 @@ fn refused(kind: LightingModeKind, reason: &str) -> NotStarted {
 enum NoOutput {
     /// Every light is switched off.
     NoneOn,
-    NoLayout,
     NoStrip,
     Hue(HueLeftOutReason),
 }
@@ -489,7 +488,6 @@ impl NoOutput {
         let mut outcome = ApplyOutputsOutcome::default();
         let status = match self {
             Self::NoneOn => no_lights_status(),
-            Self::NoLayout => calibration_required_status(),
             Self::NoStrip => {
                 let code = "DEVICE_NOT_CONNECTED";
                 outcome.apply_status = Some(CommandStatus::new(
@@ -579,8 +577,7 @@ fn no_output_for<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKind) -> Opti
     let targets = intent.targets;
     let on_strip = targets.contains(&OutputTarget::Usb) && usb_available(app);
     if on_strip {
-        let laid_out = persisted.and_then(|saved| saved.led_calibration());
-        return laid_out.is_none().then_some(NoOutput::NoLayout);
+        return None;
     }
     if state.outputs.driven.any_on() {
         return None;

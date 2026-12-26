@@ -23,7 +23,6 @@ export const QUIET_INPUT: ShellNoticeInput = {
   outputCheckingDue: true,
   hueProbeGaveUp: false,
   hueProbeChecking: false,
-  calibrationRequired: false,
   startFailure: null,
   captureStalled: null,
   missingDisplay: null,

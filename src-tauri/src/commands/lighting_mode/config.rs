@@ -590,6 +590,10 @@ pub struct LightingModeConfig {
     /// saved with the mode. Stamped by `stamp_stand_in`.
     #[serde(skip)]
     pub saved_hardware: SavedHardware,
+    /// The strip that stands in for the saved primary has no layout, and none is read for it: the saved one
+    /// is the primary's. Stamped by `stamp_stand_in`.
+    #[serde(skip)]
+    pub unplaced: bool,
     /// Lights with a thread of their own take part, so naming no output is no fall-back to USB
     /// (`drives_usb`). Every apply says it anew from what is on by then (`ApplyRequest::lights_on`), and
     /// `payload_for` of a plan that names none.
@@ -639,6 +643,7 @@ impl Default for LightingModeConfig {
             color_order: None,
             room_geometry: None,
             saved_hardware: SavedHardware::default(),
+            unplaced: false,
             with_lights: false,
         }
     }
@@ -670,9 +675,8 @@ pub struct WledLiveFrameAdvisory {
     pub sink_led_count: u16,
 }
 
-/// The LEDs the mode lights. Mirrors the worker's own derivation — the
-/// 1-LED fallback when calibration is absent is the legacy behaviour, not a
-/// mismatch worth reporting, so it is filtered out by the caller.
+/// The LEDs the mode's layout lights, 1 without one: nobody has said a count then that a device could
+/// contradict, and the caller leaves it out.
 pub(super) fn frame_led_count_for(mode: &LightingModeConfig) -> u16 {
     mode.led_calibration
         .as_ref()
@@ -718,6 +722,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
     let chip_type = config.chip_type;
     let color_order = config.color_order;
     let saved_hardware = config.saved_hardware;
+    let unplaced = config.unplaced;
     let with_lights = config.with_lights;
     let level = config.level;
     match config.kind {
@@ -758,6 +763,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 // Only the ambilight worker samples by room; Off and Solid drop it.
                 room_geometry: config.room_geometry,
                 saved_hardware,
+                unplaced,
             }
         }
         LightingModeKind::Solid => {
@@ -784,6 +790,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 color_order,
                 room_geometry: None,
                 saved_hardware,
+                unplaced,
             }
         }
         LightingModeKind::Effect => {
@@ -806,6 +813,7 @@ pub(super) fn normalize_mode_config(config: LightingModeConfig) -> LightingModeC
                 // Drawn in screen space, so Hue samples it by room like Ambilight.
                 room_geometry: config.room_geometry,
                 saved_hardware,
+                unplaced,
             }
         }
     }

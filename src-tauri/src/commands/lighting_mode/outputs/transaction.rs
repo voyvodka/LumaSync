@@ -164,7 +164,6 @@ pub(super) enum Ending {
     NothingRunning,
     StartFailed,
     Superseded,
-    CalibrationRequired,
     ShuttingDown,
 }
 
@@ -539,7 +538,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         if self.state.outputs.usb_refused.load(Ordering::SeqCst) {
             return hue_is_paired(&saved);
         }
-        !saved.strips_on().is_empty() && saved.led_calibration().is_some()
+        !saved.strips_on().is_empty()
     }
 
     /// A choice made in the tray before the page was there, and refused for a light that is only late,
@@ -836,30 +835,6 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         running: &LightingModeConfig,
     ) -> Result<Ending, String> {
         let usb_present = usb_available(self.app);
-        let has_calibration = self
-            .persisted()
-            .as_ref()
-            .and_then(PersistedShellState::led_calibration)
-            .is_some();
-        // With no strip or WLED panel there is nothing to lay out yet: the
-        // device gate answers that choice instead, and a Hue beside it runs.
-        if self.kind.is_a_press()
-            && intent.targets.contains(&OutputTarget::Usb)
-            && !has_calibration
-            && usb_present
-        {
-            let runs = blocking(self.app, read_users_mode).await?.kind;
-            if intent.kind != runs {
-                if self.runs_on_nothing(running).await? {
-                    self.end_what_ran_on_nothing().await;
-                } else {
-                    self.settle_kind(runs);
-                    self.keep_running_level();
-                }
-                return Ok(Ending::CalibrationRequired);
-            }
-        }
-
         let usb_selected = intent.targets.contains(&OutputTarget::Usb);
         let restarting = self.kind == TxKind::HueRestart;
         // Both are about Hue: a strip that is not there is not their news.
@@ -1349,19 +1324,6 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             && !blocking(self.app, preview_owns_lights).await?)
     }
 
-    /// For a request that is refused before anything was tried.
-    async fn end_what_ran_on_nothing(&mut self) {
-        self.publish_phase(LightingPhase::Stopping);
-        if let Err(error) = self.stop_lighting().await {
-            warn!("[outputs] a mode with no light left did not stop: {error}");
-            self.outcome.stop_failed.push(OutputTarget::Usb);
-        }
-        self.settle_kind(LightingModeKind::Off);
-        self.outcome.mode_ended = true;
-        self.held_out = Some(None);
-        self.commit().await;
-    }
-
     /// The mode did not run. What was running still runs — unless it drives a
     /// target the user has just deselected, which must not stay lit, or ran on
     /// lights that no target names and that are all off by now. A torn
@@ -1708,7 +1670,6 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 "The app is shutting down; nothing new was started.",
                 None,
             ),
-            Ending::CalibrationRequired => calibration_required_status(),
             Ending::Refused(reason) => refused_status(reason),
             Ending::NoLights => no_lights_status(),
             Ending::NothingRunning => nothing_running_status(),

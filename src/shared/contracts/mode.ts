@@ -169,11 +169,8 @@ export interface LightingModeConfig {
    */
   colorOrder?: LedColorOrder;
   /**
-   * Per-LED calibration payload (v1.4 USB per-LED sampling anchor).
-   * The Rust worker uses `totalLeds` to size every emitted USB packet
-   * (Solid + Ambilight encoders both consume it). Absent ⇒ backend
-   * falls back to a single-zone 1-LED frame so legacy / pre-calibration
-   * setups keep emitting *something* on the strip. Stamped by Rust when a
+   * The strip's layout, whose `totalLeds` is what every strip mode lights. Absent ⇒ the strip takes one
+   * colour (`docs/architecture/device-output.md`). Stamped by Rust when a
    * mode is applied, from the persisted shell `ledCalibration` key — never persisted *inside* `LightingModeConfig`
    * itself, which is why `normalizeLightingModeConfig` deliberately does
    * not round-trip this field.

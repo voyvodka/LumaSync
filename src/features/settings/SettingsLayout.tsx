@@ -115,7 +115,6 @@ const LightsPanel = memo(function LightsPanel() {
         bootstrapDone={lighting.bootstrapDone}
         hueReachable={hue.reachable}
         hueProbeVerdict={hue.probeVerdict}
-        modeLockReason={lighting.modeLockReason}
         isModeTransitioning={lighting.isModeTransitioning}
         onModeChange={changeMode}
         onSwitchLight={switchLight}

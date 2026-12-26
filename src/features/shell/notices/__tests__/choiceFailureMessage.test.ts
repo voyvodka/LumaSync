@@ -9,7 +9,8 @@ const t = ((key: string) => key) as unknown as TFunction;
 
 describe("choiceFailureMessage", () => {
   it("names the reason in the shell notices' own copy", () => {
-    expect(choiceFailureMessage(outputsResult("OUTPUTS_CALIBRATION_REQUIRED"), t, null)).toBe(
+    const refusedLayout = { code: "LIGHTING_MODE_INVALID_CONFIG", message: "", details: "ledCalibration: no such corner" } as const;
+    expect(choiceFailureMessage(outputsResult("OUTPUTS_REFUSED", undefined, { applyStatus: refusedLayout }), t, null)).toBe(
       "shell:notices.messages.calibrationRequired",
     );
     expect(

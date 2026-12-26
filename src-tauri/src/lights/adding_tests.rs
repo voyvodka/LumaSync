@@ -312,10 +312,11 @@ fn a_second_and_a_third_strip_are_added_beside_the_first_which_stays_lit() {
             says(&rig),
             [
                 "desk: lit",
-                "strip-1: blocked setZoneCount",
-                "strip-2: blocked setZoneCount"
+                "strip-1: lit setZoneCount",
+                "strip-2: lit setZoneCount"
             ]
         );
+        assert!([B, C].iter().all(|port| machine.lit(port)), "{kind:?}");
         for id in ["strip-1", "strip-2"] {
             lay_out(&rig, id);
         }
@@ -726,7 +727,7 @@ fn a_wled_device_is_added_beside_the_strips_which_stay_as_they_are() {
         .is_some());
     // As a cable that is added beside others does.
     let rows = says(&rig);
-    assert_eq!(rows[3], "strip-1: blocked setZoneCount");
+    assert_eq!(rows[3], "strip-1: lit setZoneCount");
     assert!(rows[..3].iter().all(|row| row.ends_with(": lit")));
 }
 
@@ -1053,7 +1054,8 @@ fn the_room_follows_a_strip_that_is_added_moved_and_forgotten_while_somebody_loo
 
         plug(&rig, &machine, &[A, B, C]);
         assert_eq!(add(&rig, B), "LIGHT_ADDED strip-1");
-        page.shows(&["desk"]);
+        // In its one colour, and the frames are cut for that.
+        page.shows(&["desk", "strip-1"]);
         lay_out(&rig, "strip-1");
         rig.wait_for_the_settings();
         page.shows(&["desk", "strip-1"]);
