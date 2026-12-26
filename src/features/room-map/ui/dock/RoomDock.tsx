@@ -457,6 +457,7 @@ export function RoomDock(props: RoomDockProps) {
             config={config}
             onAddPieces={(pieces, event) => fromDock(event, () => add.onAddPieces(pieces))}
             onAddMonitor={(placed, event) => fromDock(event, () => add.onAddMonitor(placed), placed === null)}
+            onFollowMonitor={(id, event) => fromDock(event, () => props.actions.onFollowMonitor(id))}
             onAddWallItem={(item, event) => fromDock(event, () => add.onAddWallItem(item), item === null)}
             onAddFurniture={(type, event, variant) => fromDock(event, () => add.onAddFurniture(type, undefined, variant))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}

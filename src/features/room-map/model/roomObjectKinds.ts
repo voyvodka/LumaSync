@@ -157,7 +157,8 @@ export const ROOM_OBJECT_KINDS = {
       if (other === null) return null;
       const dup = other ?? besideOriginal(
         (step) => pieceStopped(src, slidInside({ ...src, id, x: src.x + step, y: src.y + step }, roomBoxOf(config)), config),
-        offset,
+        // In a room with no place beside it, past its panel all the same.
+        other === undefined && resolveFurnitureVariant(src) === FURNITURE_VARIANTS.MONITOR ? src.width : offset,
         (copy) => config.furniture.some((f) => near(f.x, copy.x) && near(f.y, copy.y)),
       );
       return { patch: { furniture: [...config.furniture, dup] }, objectId: furnitureObjectId(dup.id) };

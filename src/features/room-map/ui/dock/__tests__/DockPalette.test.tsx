@@ -21,6 +21,7 @@ function renderPalette(overrides: Partial<DockPaletteProps> = {}) {
     onAddWallItem: vi.fn<DockPaletteProps["onAddWallItem"]>(),
     onAddPieces: vi.fn<DockPaletteProps["onAddPieces"]>(),
     onAddMonitor: vi.fn<DockPaletteProps["onAddMonitor"]>(),
+    onFollowMonitor: vi.fn<DockPaletteProps["onFollowMonitor"]>(),
     onAddFurniture: vi.fn<(type: FurnitureType) => void>(),
     onAddTv: vi.fn<() => void>(),
     onAddScreen: vi.fn<DockPaletteProps["onAddScreen"]>(),
@@ -192,6 +193,17 @@ describe("DockPalette", () => {
       fireEvent.click(tile("palette-monitor"));
       expect(vi.mocked(props.onAddMonitor).mock.calls[0]![0]).toMatchObject({ piece: { variant: "monitor" } });
       expect([props.onAddScreen, props.onAddTv, props.onSelectTv].some((spy) => vi.mocked(spy).mock.calls.length > 0)).toBe(false);
+    });
+
+    // The first screen went on the same desk, through the monitor that stood there.
+    it("have the lights follow the monitor there is in a room with no screen, the nearest the TV wall, and add none", async () => {
+      const at = (id: string, y: number) => ({ id, type: "other" as const, variant: "monitor" as const, x: 2.3, y, width: 0.6, height: 0.2, rotation: 180 });
+      const props = renderPalette({ config: { ...DEFAULT_ROOM_MAP, furniture: [at("far", 2), at("near", 0.04)] } });
+      await shelf("furniture");
+      expect(tile("palette-monitor")).toHaveAccessibleName("roomMap:inspector.followScreen");
+      fireEvent.click(tile("palette-monitor"));
+      expect(props.onFollowMonitor).toHaveBeenCalledExactlyOnceWith("near", expect.anything());
+      expect([props.onAddScreen, props.onAddTv, props.onAddMonitor].some((spy) => vi.mocked(spy).mock.calls.length > 0)).toBe(false);
     });
 
     it("say that the desk has no room for one more", async () => {

@@ -130,9 +130,27 @@ describe("a copy of a second monitor", () => {
     expect(ROOM_OBJECT_KINDS.furniture.duplicate(three, ref, 0.2)).toBeNull();
   });
 
-  it("lies beside one that is on no desk as any piece's does", () => {
-    const floor = room({ furniture: [{ id: "m", type: "other", variant: "monitor", x: 3, y: 3, width: 0.598, height: 0.2, rotation: 180 }] });
-    expect(ROOM_OBJECT_KINDS.furniture.duplicate(floor, ref, 0.2)!.patch.furniture![1]).toMatchObject({ x: 3.2, y: 3.2 });
+  // On a cabinet, a TV unit, the floor or a wall it still did, 20 cm off a panel 60 cm wide.
+  it.each<[string, FurniturePlacement[], Partial<FurniturePlacement> & { x: number; y: number }, string | null]>([
+    ["a wide cabinet", [{ id: "c", type: "storage", variant: "dresser", x: 2, y: 2, width: 1.6, height: 0.45 }], { x: 2.2, y: 2.12 }, "furniture-c"],
+    ["a TV unit", [{ id: "c", type: "storage", variant: "tvUnit", x: 2, y: 2, width: 1.8, height: 0.4 }], { x: 2.6, y: 2.1 }, "furniture-c"],
+    ["a cabinet as wide as itself", [{ id: "c", type: "storage", variant: "dresser", x: 2, y: 2, width: 0.6, height: 0.45 }], { x: 2, y: 2.12 }, null],
+    ["the floor", [], { x: 3, y: 3 }, null],
+    ["a wall", [], { x: 4.4, y: -0.075, topMeters: 1.6 }, null],
+    ["the room's corner", [], { x: 5.4, y: 3 }, null],
+  ])("is beside its original by its width on %s", (_name, stands, place, on) => {
+    const src: FurniturePlacement = { id: "m", type: "other", variant: "monitor", width: 0.598, height: 0.2, rotation: 180, ...place };
+    let config = room({ tvAnchor: undefined, furniture: [...stands, src] });
+    // One after the other, each clear of all before it.
+    for (const n of [1, 2]) {
+      const { patch } = ROOM_OBJECT_KINDS.furniture.duplicate(config, ref, 0.2)!;
+      config = { ...config, ...patch };
+      const panels = config.furniture.filter((f) => f.variant === "monitor").map(middle);
+      expect(panels).toHaveLength(n + 1);
+      panels.forEach((a, i) => panels.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.598)));
+      if (n === 1) expect(classifyFurniture(config).get(config.furniture[config.furniture.length - 1]!.id)).toMatchObject({ on });
+    }
+    expect(config.furniture[config.furniture.length - 1]).toMatchObject({ rotation: 180, height: 0.2 });
   });
 });
 

@@ -13,6 +13,7 @@ import { EXTRAS, isExtra, type NewPiece } from "../../model/furnitureKinds";
 import type { LibraryCard, LibraryDrop } from "../../model/libraryDrop";
 import { furnitureName } from "../../model/furnitureName";
 import { furnitureTile } from "../../model/paletteTiles";
+import { monitorToFollow } from "../../model/followedScreen";
 import { type PlacedMonitor, type PlacedScreen, placeAtWall, placeDesk, placeMonitor, placeScreen, screenAs } from "../../model/placeAtWall";
 import { placeComputer, placeDoor, placePicture, placeSpeakers, placeWindow } from "../../model/placeExtras";
 import { screenKindName } from "../../model/screenName";
@@ -45,6 +46,8 @@ export interface LibraryPopoverProps {
   config: RoomMapConfig;
   /** One more monitor in a room with a screen; null where its desk has no place for one. */
   onAddMonitor: (placed: PlacedMonitor | null, event: MouseEvent<HTMLButtonElement>) => void;
+  /** The monitor there is in a room whose lights follow none. */
+  onFollowMonitor: (furnitureId: string, event: MouseEvent<HTMLButtonElement>) => void;
   onAddWallItem: (item: NewWallItem | null, event: MouseEvent<HTMLButtonElement>) => void;
   onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
   /** The screen the room has, as it is drawn; null without one. */
@@ -72,7 +75,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddPieces, onAddMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -92,6 +95,9 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
   const screenCard = (kind: ScreenKind): Card => {
     const name = screenKindName(kind, t);
     const card = { id: kind, name, glyph: <ScreenTile kind={kind} placed={kind === SCREEN_KINDS.TV && screen === kind} /> };
+    const there = screen === null && kind === SCREEN_KINDS.MONITOR ? monitorToFollow(config) : undefined;
+    // Another one would go through it, and the lights go by a screen that is not there.
+    if (there !== undefined) return { ...card, label: t("roomMap:inspector.followScreen"), onClick: (event) => onFollowMonitor(there, event) };
     if (screen === null) {
       return {
         ...card,

@@ -74,7 +74,7 @@ const monitorTaken = (at: Stood, base: number, mount: number, tall: number): Tak
 const middleOf = (f: { x: number; y: number; width: number; height: number }): RoomCorner => ({ x: f.x + f.width / 2, y: f.y + f.height / 2 });
 const stoodAs = (f: FurniturePlacement): Stood => ({ ...middleOf(f), width: f.width, rotation: f.rotation ?? 0 });
 
-function takenIn(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, desk: FurniturePlacement): Taken[] {
+function takenIn(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, desk: FurniturePlacement | null): Taken[] {
   const { widthMeters, depthMeters } = config.dimensions;
   const screen = screenHold(config, models);
   return [
@@ -92,19 +92,22 @@ function takenIn(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureMod
   ];
 }
 
-/** The first of `spots` where `own`, a monitor by all but its place, stands on `desk` clear of everything. */
-function fitted<T extends NewPiece>(config: RoomMapConfig, desk: FurniturePlacement, own: T, spots: readonly Stood[]): T | null {
+/** The first of `spots` where `own`, a monitor by all but its place, stands on `desk` clear of everything; with none,
+ *  on whatever is under it there. */
+function fitted<T extends NewPiece>(config: RoomMapConfig, desk: FurniturePlacement | null, own: T, spots: readonly Stood[]): T | null {
   const models = classifyFurniture(config);
   const taken = takenIn(config, models, desk);
   const outline = resolveRoomFootprint(config);
-  const a = radians(desk.rotation ?? 0);
+  const onTop = ({ x, y }: RoomCorner, on: FurniturePlacement) => {
+    const a = radians(on.rotation ?? 0);
+    const [dx, dy] = [x - middleOf(on).x, y - middleOf(on).y];
+    const [lx, ly] = [dx * Math.cos(a) + dy * Math.sin(a), dy * Math.cos(a) - dx * Math.sin(a)];
+    return coveredRects(on).some((r) => Math.abs(lx - r.x) <= r.hw - IN_FROM_EDGE + 1e-6 && Math.abs(ly - r.y) <= r.hd - IN_FROM_EDGE + 1e-6);
+  };
   for (const at of spots) {
     const piece = { ...own, x: mm(at.x - own.width / 2), y: mm(at.y - own.height / 2), rotation: at.rotation };
     const model = classifyFurniture({ ...config, furniture: [...config.furniture, { ...piece, id: TRIAL }] }).get(TRIAL);
-    if (model?.kind !== "monitor" || model.on !== furnitureObjectId(desk.id)) continue;
-    const [dx, dy] = [at.x - middleOf(desk).x, at.y - middleOf(desk).y];
-    const [lx, ly] = [dx * Math.cos(a) + dy * Math.sin(a), dy * Math.cos(a) - dx * Math.sin(a)];
-    if (!coveredRects(desk).some((r) => Math.abs(lx - r.x) <= r.hw - IN_FROM_EDGE + 1e-6 && Math.abs(ly - r.y) <= r.hd - IN_FROM_EDGE + 1e-6)) continue;
+    if (model?.kind !== "monitor" || (desk && (model.on !== furnitureObjectId(desk.id) || !onTop(at, desk)))) continue;
     const panel = along(at);
     if (panel.some(({ x, y }) => x < 0 || y < 0 || x > config.dimensions.widthMeters || y > config.dimensions.depthMeters || outsideOutline(x, y, outline))) continue;
     const mount = model.base + model.mount;
@@ -160,14 +163,24 @@ function levelWith(config: RoomMapConfig, desk: FurniturePlacement, models: Read
   return config.tvAnchor?.mountHeightMeters == null || !model ? undefined : mm(mount - drawnTop(desk, model) + tall / 2);
 }
 
-/** A copy of a monitor that stands on a desk: beside it, else beside the others there. `undefined` for one that
- *  stands on none, whose copy lies beside it as any piece's does; null where the desk has no place. */
+/** How many places along its own line a copy looks for on each side, past the copies that are there. */
+const PLACES = 8;
+
+/** A copy of a monitor: on a desk beside it, else beside the others there, and null where the desk has no place. On
+ *  anything else, a wall or the floor it goes along the line of its panel, by its width, and stays on its cabinet where
+ *  that has room; `undefined` where the room has no such place. */
 export function monitorCopy(config: RoomMapConfig, src: FurniturePlacement, id: string): FurniturePlacement | null | undefined {
   const models = classifyFurniture(config);
   const model = models.get(src.id) as MonitorModel;
-  const desk = config.furniture.find((f) => furnitureObjectId(f.id) === model.on);
-  if (!desk || models.get(desk.id)?.kind !== "desk") return undefined;
-  const followed = followedOn(config, desk);
-  const by = [stoodAs(src), ...(followed ? [followed] : []), ...othersOn(config, models, desk).map(({ item }) => stoodAs(item)).filter((at) => at.x !== middleOf(src).x || at.y !== middleOf(src).y)];
-  return fitted(config, desk, { ...src, id }, by.flatMap((at) => SIDES.map((side) => beside(at, side, src.width))));
+  const under = config.furniture.find((f) => furnitureObjectId(f.id) === model.on) ?? null;
+  if (!under || models.get(under.id)?.kind !== "desk") {
+    const own = stoodAs(src);
+    const right = rightOf(own.rotation);
+    const line = Array.from({ length: PLACES }, (_, i) => (i + 1) * (src.width + APART)).flatMap((far) => SIDES.map((side): Stood => ({ ...own, x: own.x + right.x * side * far, y: own.y + right.y * side * far })));
+    const copy = { ...src, id };
+    return (under && fitted(config, under, copy, line)) ?? fitted(config, null, copy, line) ?? undefined;
+  }
+  const followed = followedOn(config, under);
+  const by = [stoodAs(src), ...(followed ? [followed] : []), ...othersOn(config, models, under).map(({ item }) => stoodAs(item)).filter((at) => at.x !== middleOf(src).x || at.y !== middleOf(src).y)];
+  return fitted(config, under, { ...src, id }, by.flatMap((at) => SIDES.map((side) => beside(at, side, src.width))));
 }
