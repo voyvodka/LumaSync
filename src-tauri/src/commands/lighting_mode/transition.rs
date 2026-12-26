@@ -1269,17 +1269,35 @@ pub(crate) fn blank_usb_after_off<R: Runtime>(
     let ran = ended_strips(app, ended);
     // Every run leaves its record, so none means the run drove no strip: painting the registry's
     // strip here would reopen a port no run holds, and the reopen resets its board.
-    blank_strips(app, &ran).into_iter().next()
+    let off = blank_strips(app, &ran);
+    // Wherever it stood in the run. There is one at most, as the registry holds one.
+    let device = off.iter().find_map(|off| off.wled);
+    let first = off.into_iter().next()?;
+    Some(UsbOff {
+        wled: device,
+        ..first
+    })
 }
 
-/// Every strip the run that ended drove, each with its own record; taken, so a second Off paints nothing.
+/// Every strip the run that ended drove, each with its own record, and the WLED device it kept black beside
+/// them; taken, so a second Off paints nothing.
 fn ended_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) -> Vec<ActiveStrip> {
-    if ended.kind == LightingModeKind::Off || !ended.drives_usb() {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
+        return Vec::new();
+    };
+    if ended.kind == LightingModeKind::Off {
         return Vec::new();
     }
-    app.try_state::<LightingRuntimeState>()
-        .map(|state| state.lock_owner_recovered().strips.take_ended())
-        .unwrap_or_default()
+    let mut owner = state.lock_owner_recovered();
+    let mut strips = Vec::new();
+    if ended.drives_usb() {
+        strips = owner.strips.take_ended();
+    }
+    // A test or a picture that followed this one keeps the device black in its turn.
+    if !owner.preview.has_the_lights() {
+        strips.extend(owner.strips.take_held_devices());
+    }
+    strips
 }
 
 /// Paints `port` black with the layout of the mode that last drove it: a strip let go of while lit

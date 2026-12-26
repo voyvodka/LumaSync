@@ -1,4 +1,5 @@
-//! A strip on a cable and a WLED device under one run, in either order.
+//! A strip on a cable and a WLED device under one run, in either order, and what is left of either by every end
+//! a mode has.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -7,8 +8,10 @@ use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
 use tauri::Manager;
 
-use super::app_light_life_tests::{kind_only, request, solid};
-use super::gone_output_tests::wait_until;
+use super::app_light_life_tests::{
+    closes, kind_only, request, scenes, solid, starts, with_the_rule,
+};
+use super::gone_output_tests::{unplug, wait_until};
 use super::led_test_pattern::{
     start_led_test_pattern, stop_led_test_pattern, StartLedTestPatternPayload,
 };
@@ -16,16 +19,19 @@ use super::outputs::{apply_outputs_with, refresh_running_with, LightingOrigin};
 use super::picture_press_tests::{start, with_preview};
 use super::recording_tests::Device;
 use super::test_support::{calibration, EventLog, Rig, RigSetup, PORT};
-use super::LightingModeKind;
+use super::{LightingModeConfig, LightingModeKind};
+use crate::app_light::saved::AppLight;
+use crate::away::{note as note_away, Reason as AwayReason};
 use crate::commands::led_output::{
     Late, LedOutputBridge, LedOutputError, LedPacketSender, NotSent, PortPacket,
 };
-use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry};
 use crate::commands::preview::scene::stop_preview_scene;
 use crate::commands::preview::SceneKind;
+use crate::commands::wled_discovery::let_go_of_wled;
 use crate::commands::wled_sink::WledProtocol;
 
-use LightingModeKind::{Ambilight, Effect, Solid};
+use LightingModeKind::{Ambilight, Effect, Off, Solid};
 
 const CABLE_LEDS: u16 = 59;
 const DEVICE_LEDS: u16 = 41;
@@ -91,12 +97,13 @@ impl LedPacketSender for Cable {
 }
 
 /// The lights as they are saved, the first one the mode's own.
-type Lights = [&'static str; 2];
+type Lights = &'static [&'static str];
 
-const BOTH: [Lights; 2] = [["cable", "panel"], ["panel", "cable"]];
+static BOTH: [[&str; 2]; 2] = [["cable", "panel"], ["panel", "cable"]];
 
 struct World {
     rig: Rig,
+    lights: Lights,
     cable: Arc<Cable>,
     device: Arc<Device>,
     /// What the device was sent, by its place among the events of the rig's log.
@@ -131,13 +138,16 @@ impl World {
         };
         let strips: Vec<Value> = lights.iter().map(strip).collect();
         let rig = with_preview(Rig::new(RigSetup {
+            serial_connected: lights.contains(&"cable"),
             calibrated: false,
             state: json!({
                 "ledStrips": strips,
                 "lastOutputTargets": ["usb"],
+                "trayMenu": scenes(1.4),
             }),
             ..RigSetup::default()
         }));
+        with_the_rule(&rig);
         let cable = Arc::new(Cable {
             log: Arc::clone(&rig.log),
             sent: Mutex::default(),
@@ -146,11 +156,14 @@ impl World {
         });
         rig.state()
             .replace_output_bridge_for_tests(LedOutputBridge::from_sender(cable.clone()));
-        let registry = rig.app.state::<LocalOutputRegistry>();
-        registry.wled_bound(config);
+        if lights.contains(&"panel") {
+            let registry = rig.app.state::<LocalOutputRegistry>();
+            registry.wled_bound(config);
+        }
         let seen: Arc<Mutex<Vec<(u64, Vec<u8>)>>> = Arc::default();
         let world = Self {
             rig,
+            lights,
             cable,
             device,
             seen,
@@ -169,7 +182,7 @@ impl World {
     fn lit_by(lights: Lights, kind: LightingModeKind) -> Self {
         let world = Self::new(lights);
         assert_eq!(world.choose(kind), "OUTPUTS_APPLIED");
-        world.is_lit(&lights);
+        world.is_lit(lights);
         world
     }
 
@@ -178,7 +191,11 @@ impl World {
             Solid => solid(200, 0.8),
             _ => kind_only(kind),
         };
-        let request = request(Some(mode), None, LightingOrigin::User, None);
+        self.send(Some(mode), None)
+    }
+
+    fn send(&self, mode: Option<LightingModeConfig>, targets: Option<&[&str]>) -> String {
+        let request = request(mode, targets, LightingOrigin::User, None);
         let answer = block_on(apply_outputs_with(&self.rig.handle(), request)).unwrap();
         answer.status.code
     }
@@ -269,6 +286,49 @@ impl World {
         offs.count()
     }
 
+    /// What is left of the light once everything is at rest.
+    fn left(&self, id: &str) -> &'static str {
+        if !self.lights.contains(&id) {
+            return "";
+        }
+        let events = self.rig.log.events_in_order();
+        let offs: Vec<u64> = events
+            .iter()
+            .filter(|(_, event)| event.starts_with("wled:off"))
+            .map(|(seq, _)| *seq)
+            .collect();
+        if self.drives(id) {
+            return match (id, offs.as_slice()) {
+                ("panel", [_, ..]) => "runs, and was switched off",
+                _ => "runs",
+            };
+        }
+        let state = self.rig.state();
+        if self.rig.running().kind == Off {
+            let holds = state.lock_owner_recovered().solid_holds.len();
+            assert_eq!(holds, 0, "something is still sent");
+        }
+        let is_dark = |shown: Option<Vec<u8>>| shown.is_some_and(|colours| !is_lit(&colours));
+        if self.shows(id).is_none() {
+            return "untouched";
+        }
+        if id == "cable" {
+            return if is_dark(self.shows_on_cable()) {
+                "dark"
+            } else {
+                "left lit"
+            };
+        }
+        let sent = self.to_device();
+        let last = sent.last().map_or(0, |(seq, _)| *seq);
+        match (is_dark(self.shows_on_device()), offs.as_slice()) {
+            (true, [off]) if *off > last => "off",
+            (true, []) => "dark, then its own light",
+            (false, []) => "its own light",
+            _ => "switched off in another way",
+        }
+    }
+
     fn worker(&self) -> Option<std::thread::ThreadId> {
         let state = self.rig.state();
         let owner = state.lock_owner_recovered();
@@ -286,7 +346,7 @@ fn read(device: &Device, seen: &Mutex<Vec<(u64, Vec<u8>)>>, log: &EventLog) {
 
 #[test]
 fn both_are_lit_each_at_its_own_length() {
-    for lights in BOTH {
+    for lights in &BOTH {
         for kind in [Solid, Ambilight, Effect] {
             let world = World::lit_by(lights, kind);
             let (header, checksum) = CABLE_FRAME;
@@ -302,7 +362,7 @@ fn both_are_lit_each_at_its_own_length() {
 
 #[test]
 fn a_cable_that_hangs_is_left_out_and_the_device_is_lit() {
-    for lights in BOTH {
+    for lights in &BOTH {
         for kind in [Solid, Ambilight, Effect] {
             let world = World::new(lights);
             world.cable.hangs.store(true, Ordering::SeqCst);
@@ -317,9 +377,9 @@ fn a_cable_that_hangs_is_left_out_and_the_device_is_lit() {
 /// The device has to be told again and again, or its own light comes up in the middle of a test.
 #[test]
 fn a_run_on_one_of_them_keeps_the_other_dark_and_gives_it_back() {
-    for lights in BOTH {
+    for lights in &BOTH {
         for kind in [Solid, Ambilight] {
-            for [shown, other] in BOTH {
+            for &[shown, other] in &BOTH {
                 let world = World::lit_by(lights, kind);
                 world.tests(&[shown]);
                 world.is_lit(&[shown]);
@@ -329,7 +389,7 @@ fn a_run_on_one_of_them_keeps_the_other_dark_and_gives_it_back() {
                 world.keeps_dark("cable");
                 world.keeps_dark("panel");
                 world.ends_the_test();
-                world.is_lit(&lights);
+                world.is_lit(lights);
                 assert_eq!(world.switched_off(), 0);
             }
 
@@ -341,7 +401,7 @@ fn a_run_on_one_of_them_keeps_the_other_dark_and_gives_it_back() {
             block_on(start(&world.rig, SceneKind::Sunset)).unwrap();
             world.keeps_dark(lights[1]);
             block_on(stop_preview_scene(world.rig.handle())).unwrap();
-            world.is_lit(&lights);
+            world.is_lit(lights);
             assert_eq!(world.switched_off(), 0);
         }
     }
@@ -349,21 +409,21 @@ fn a_run_on_one_of_them_keeps_the_other_dark_and_gives_it_back() {
 
 #[test]
 fn a_mode_that_is_chosen_again_keeps_its_worker() {
-    for lights in BOTH {
+    for lights in &BOTH {
         for kind in [Ambilight, Effect] {
             let world = World::lit_by(lights, kind);
             let worker = world.worker();
             assert_eq!(world.choose(kind), "OUTPUTS_APPLIED");
             block_on(refresh_running_with(&world.rig.handle())).unwrap();
             assert_eq!(world.worker(), worker, "{lights:?} {kind:?}");
-            world.is_lit(&lights);
+            world.is_lit(lights);
         }
     }
 }
 
 #[test]
 fn a_cable_that_leaves_the_run_is_dark_and_closed() {
-    for lights in BOTH {
+    for lights in &BOTH {
         for kind in [Solid, Ambilight, Effect] {
             let world = World::lit_by(lights, kind);
             let mut strips = world.rig.saved("ledStrips").unwrap();
@@ -382,7 +442,7 @@ fn a_cable_that_leaves_the_run_is_dark_and_closed() {
 /// Unless its own page says how long its strip is, and that is what the device says too.
 #[test]
 fn a_device_longer_than_its_layout_is_told_of_wherever_it_stands() {
-    for lights in BOTH {
+    for lights in &BOTH {
         let world = World::new(lights);
         let longer = world.device.config(WledProtocol::Ddp, 60);
         let registry = world.rig.app.state::<LocalOutputRegistry>();
@@ -404,4 +464,245 @@ fn a_device_longer_than_its_layout_is_told_of_wherever_it_stands() {
         world.rig.seed(json!({ "ledStrips": strips }));
         assert_eq!(told(), None, "{lights:?}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Every end of a mode
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    Off,
+    OffTwice,
+    Quit,
+    Locked,
+    Asleep,
+    /// The light of an app over lights that were off.
+    AppClosesOverOff,
+    AppClosesOverTheMode,
+    /// The lights are off for an app while it runs.
+    AppWantsThemOff,
+    /// The user's Off while an app has the lights.
+    OffDuringAnApp,
+    CableUnplugged,
+    CableSwitchedOff,
+    DeviceSwitchedOff,
+    /// Another Hue area while Hue runs beside, and the bridge has it or not.
+    AreaChanges,
+    AreaRefused,
+    HueAlone,
+    PictureOverOff,
+    PictureOverTheMode,
+    OffDuringAPicture,
+    /// A second picture over the first, and then its end.
+    TwoPictures,
+    TestOverOff,
+    /// A test of the first light alone.
+    TestOfTheFirst,
+    TestOfTheLast,
+    TestOfBoth,
+    OffDuringATestOfTheFirst,
+    OffDuringATestOfTheLast,
+    QuitDuringATestOfTheFirst,
+    OffDuringATestOfHue,
+    /// The next mode cannot see the screen.
+    StartRefused,
+}
+
+fn end(kind: LightingModeKind, end: End, lights: Lights) -> World {
+    let first = &lights[..1];
+    let last = &lights[lights.len() - 1..];
+    let over_off = || {
+        let world = World::new(lights);
+        world.choose(Off);
+        world
+    };
+    let world = match end {
+        End::AppClosesOverOff | End::PictureOverOff | End::TestOverOff => over_off(),
+        _ => World::lit_by(lights, kind),
+    };
+    let rig = &world.rig;
+    let app = rig.handle();
+    let quits = || {
+        let steps = crate::shutdown::app_cleanup_steps(&app);
+        (steps.stop_lighting)().expect("the lighting stops");
+    };
+    let party = AppLight::Scene("party".to_string());
+    match end {
+        End::Off => {
+            world.choose(Off);
+        }
+        End::OffTwice => {
+            world.choose(Off);
+            world.choose(Off);
+        }
+        End::Quit => quits(),
+        End::Locked => note_away(&app, AwayReason::Locked, true),
+        End::Asleep => note_away(&app, AwayReason::Asleep, true),
+        End::AppClosesOverOff | End::AppClosesOverTheMode => {
+            starts(rig, &party).unwrap();
+            world.is_lit(lights);
+            closes(rig);
+        }
+        End::AppWantsThemOff => starts(rig, &AppLight::Kind(Off)).unwrap(),
+        End::OffDuringAnApp => {
+            starts(rig, &party).unwrap();
+            world.choose(Off);
+        }
+        End::CableUnplugged => unplug(rig),
+        End::CableSwitchedOff => {
+            block_on(disconnect_serial_with(&app, PORT)).unwrap();
+        }
+        End::DeviceSwitchedOff => {
+            block_on(let_go_of_wled(&app, [127, 0, 0, 1].into())).unwrap();
+        }
+        End::AreaChanges | End::AreaRefused => {
+            world.send(None, Some(&["usb", "hue"]));
+            assert!(rig.hue.streaming());
+            if end == End::AreaRefused {
+                rig.hue.script_starts(&["HUE_ENTERTAINMENT_AREA_IN_USE"; 4]);
+            }
+            rig.seed(json!({ "lastHueAreaId": "area-2" }));
+            block_on(refresh_running_with(&app)).unwrap();
+        }
+        End::HueAlone => {
+            world.send(None, Some(&["hue"]));
+        }
+        End::PictureOverOff | End::PictureOverTheMode => {
+            block_on(start(rig, SceneKind::Spiral)).unwrap();
+            block_on(stop_preview_scene(app.clone())).unwrap();
+        }
+        End::OffDuringAPicture => {
+            block_on(start(rig, SceneKind::Spiral)).unwrap();
+            world.choose(Off);
+        }
+        End::TwoPictures => {
+            block_on(start(rig, SceneKind::Spiral)).unwrap();
+            block_on(start(rig, SceneKind::Sunset)).unwrap();
+            block_on(stop_preview_scene(app.clone())).unwrap();
+        }
+        End::TestOverOff | End::TestOfBoth => {
+            world.tests(lights);
+            world.is_lit(lights);
+            world.ends_the_test();
+        }
+        End::TestOfTheFirst => {
+            world.tests(first);
+            world.ends_the_test();
+        }
+        End::TestOfTheLast => {
+            world.tests(last);
+            world.ends_the_test();
+        }
+        End::OffDuringATestOfTheFirst => {
+            world.tests(first);
+            world.choose(Off);
+        }
+        End::OffDuringATestOfTheLast => {
+            world.tests(last);
+            world.choose(Off);
+        }
+        End::QuitDuringATestOfTheFirst => {
+            world.tests(first);
+            quits();
+        }
+        End::OffDuringATestOfHue => {
+            world.tests(&["hue"]);
+            world.choose(Off);
+        }
+        End::StartRefused => {
+            world.choose(Solid);
+            rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
+            world.choose(Ambilight);
+        }
+    }
+    rig.wait_for_rest();
+    world
+}
+
+static ALL: [Lights; 4] = [
+    &["panel"],
+    &["cable"],
+    &["cable", "panel"],
+    &["panel", "cable"],
+];
+
+/// What is left of the cable and of the device: with the device alone, the cable alone, the cable first and
+/// the device first. `""` where there is no such light, and `None` where that end cannot be.
+type Left = [Option<[&'static str; 2]>; 4];
+
+const fn left(device: &'static str, cable: &'static str) -> Left {
+    let both = Some([cable, device]);
+    [Some(["", device]), Some([cable, ""]), both, both]
+}
+
+const DARK: Left = left("off", "dark");
+const RUNS: Left = left("runs", "runs");
+/// As every end but an Off leaves them: a WLED device goes back to its own light, a strip keeps its frame.
+const LET_GO: Left = left("its own light", "left lit");
+
+/// An Off beside a cable once left the device black for as long as that lasts, and its own light came up.
+const ENDS: [(End, Left); 28] = [
+    (End::Off, DARK),
+    (End::OffTwice, DARK),
+    (End::Quit, LET_GO),
+    (End::Locked, DARK),
+    (End::Asleep, DARK),
+    (End::AppClosesOverOff, left("its own light", "dark")),
+    (End::AppClosesOverTheMode, RUNS),
+    (End::AppWantsThemOff, DARK),
+    (End::OffDuringAnApp, DARK),
+    (End::CableUnplugged, without(0, left("runs", "left lit"))),
+    (End::CableSwitchedOff, without(0, left("runs", "dark"))),
+    (End::DeviceSwitchedOff, without(1, left("off", "runs"))),
+    (End::AreaChanges, RUNS),
+    (End::AreaRefused, RUNS),
+    (End::HueAlone, DARK),
+    // On the mode's own light alone.
+    (
+        End::PictureOverOff,
+        [
+            DARK[0],
+            DARK[1],
+            Some(["dark", "untouched"]),
+            Some(["untouched", "off"]),
+        ],
+    ),
+    (End::PictureOverTheMode, RUNS),
+    (End::OffDuringAPicture, DARK),
+    (End::TwoPictures, RUNS),
+    (End::TestOverOff, DARK),
+    (End::TestOfTheFirst, RUNS),
+    (End::TestOfTheLast, RUNS),
+    (End::TestOfBoth, RUNS),
+    (End::OffDuringATestOfTheFirst, DARK),
+    (End::OffDuringATestOfTheLast, DARK),
+    (End::QuitDuringATestOfTheFirst, DARK),
+    (End::OffDuringATestOfHue, DARK),
+    (End::StartRefused, LET_GO),
+];
+
+const fn without(alone: usize, mut left: Left) -> Left {
+    left[alone] = None;
+    left
+}
+
+#[test]
+fn every_end_of_a_mode_leaves_each_light_as_it_should() {
+    let mut wrong = Vec::new();
+    for (one, wanted) in ENDS {
+        for kind in [Solid, Ambilight, Effect] {
+            for (lights, wanted) in ALL.into_iter().zip(wanted) {
+                let Some(wanted) = wanted else { continue };
+                let world = end(kind, one, lights);
+                let is = ["cable", "panel"].map(|id| world.left(id));
+                if is != wanted {
+                    wrong.push(format!(
+                        "{one:?} of {kind:?} on {lights:?}: {is:?}, wanted {wanted:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

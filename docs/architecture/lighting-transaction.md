@@ -312,7 +312,8 @@ than letting go and leaving them as the last frame or the device's own state had
   that blanks it, so a second Off paints nothing). Stopping
   a mode only stops writing, and a strip holds the last frame it was sent — a Solid colour
   indefinitely. `device-output.md` has the transport detail.
-- **A WLED device** gets the black frame and then `POST /json/state {"on":false}`, beside the Hue
+- **A WLED device**, wherever it stands in the run and also where a test kept it black beside its own
+  lights (`ended_strips`), gets the black frame and then `POST /json/state {"on":false}`, beside the Hue
   stop rather than before it, so an unanswering device cannot hold the Hue switch-off back. A Solid
   colour on WLED is resent by a hold (`SolidHold`, `device-output.md`), and `stop_previous` drops
   that hold before anything else, so its thread is joined before the black frame: a resend landing

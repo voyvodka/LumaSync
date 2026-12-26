@@ -207,6 +207,16 @@ impl StripRecords {
         ended
     }
 
+    /// The WLED devices a run on other lights kept black. For when that run is over and has not handed them
+    /// back: nobody keeps them black any more.
+    pub(super) fn take_held_devices(&mut self) -> Vec<ActiveStrip> {
+        let held = |record: &StripRecord| {
+            record.state == StripState::Held && record.serial_port().is_none()
+        };
+        let devices = self.0.extract_if(.., |record| held(record));
+        devices.map(|record| record.strip).collect()
+    }
+
     /// `port`'s session is being dropped, so nothing but the run that still writes it has a reason
     /// to remember it, and that one no longer paints it.
     pub(super) fn forget(&mut self, port: &str) {

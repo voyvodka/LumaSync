@@ -17,6 +17,7 @@ wled 187 264ea70d 1977
 # the screen locks
 COM-TEST 115200 183 12275683 1341
 wled 187 f33fcaea 605
+wled:off:127.0.0.1
 # and is unlocked
 COM-TEST 115200 183 e75704a3 3330
 wled 187 264ea70d 1977
@@ -40,6 +41,7 @@ wled 187 644af6cd 18424
 # the screen locks while it is followed
 COM-TEST 115200 183 12275683 1341
 wled 187 f33fcaea 605
+wled:off:127.0.0.1
 # and is unlocked again
 COM-TEST 115200 183 41b59e51 28568
 wled 187 644af6cd 18424
@@ -56,6 +58,7 @@ wled 187 39eb5d01 18833
 COM-TEST 115200 183 12275683 1341
 wled 187 f33fcaea 605
 hue:stop:mode_control
+wled:off:127.0.0.1
 # off once more
 hue:stop:mode_control
 # an effect from the dark
@@ -65,6 +68,7 @@ wled 187 f33fcaea 605
 COM-TEST 115200 183 12275683 1341
 wled 187 f33fcaea 605
 hue:stop:mode_control
+wled:off:127.0.0.1
 # the screen from the dark
 COM-TEST 115200 183 41b59e51 28568
 wled 187 644af6cd 18424
@@ -72,6 +76,7 @@ wled 187 644af6cd 18424
 COM-TEST 115200 183 12275683 1341
 wled 187 f33fcaea 605
 hue:stop:mode_control
+wled:off:127.0.0.1
 # a solid colour before the end
 COM-TEST 115200 183 64f2383b 28745
 wled 187 39eb5d01 18833
