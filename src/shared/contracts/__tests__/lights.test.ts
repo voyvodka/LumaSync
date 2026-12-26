@@ -24,6 +24,7 @@ const KEYS: Record<keyof LightRow, true> = {
   deviceZones: true,
   afterOff: true,
   firmware: true,
+  device: true,
 };
 
 const FOUND_KEYS: Record<keyof FoundLight, true> = {
@@ -33,6 +34,7 @@ const FOUND_KEYS: Record<keyof FoundLight, true> = {
   model: true,
   address: true,
   part: true,
+  needs: true,
   deviceZones: true,
   lightId: true,
   maybeLightId: true,

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ::lights::driver::{Met, Pace, Trouble, UserStep};
 use ::lights::life::State;
-use ::lights::shape::Shape;
+use ::lights::shape::{CountFrom, Shape};
 use serde_json::{json, Map, Value};
 
 use super::host::{Facts, Report, KEYS_LOCKED, NO_PERMISSION, TAKEN};
@@ -359,8 +359,17 @@ fn brand_reports(given: &Value, saved: &Saved) -> BrandReports {
             facts: zones.map(Arc::new),
             met: said["name"].as_str().map(|name| Met {
                 name: Some(name.to_string()),
+                model: said["model"].as_str().map(str::to_string),
                 ..Met::default()
             }),
+            counts: said["counts"].as_array().map_or(Vec::new(), |counts| {
+                counts
+                    .iter()
+                    .map(|count| count.as_u64().unwrap() as u16)
+                    .collect()
+            }),
+            count_from: (said["countFrom"] == "table").then_some(CountFrom::Table),
+            hint: (said["hint"] == "SetZoneCount").then_some(UserStep::SetZoneCount),
             ..Report::default()
         };
         let is_out = said["isOut"] == true;

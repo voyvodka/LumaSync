@@ -22,6 +22,7 @@ import {
 import type { ShellState } from "../src/shared/contracts/shell";
 import type { LedStrip, StripTransport } from "../src/shared/contracts/strips";
 import { stripsOf } from "../src/features/strips/model/stripSelectors";
+import { foundOfBrands } from "./brandLights";
 import { getWorld, type MockSerialPort, type MockWledDevice, type MockWorld } from "./state";
 
 type Found = { kind: "serial"; port: MockSerialPort; allowed?: UsbBoard } | { kind: "wled"; device: MockWledDevice };
@@ -72,7 +73,7 @@ function missing({ kind }: Found): string | null {
 }
 
 export function foundLights(): FoundLight[] {
-  return present().map((found) => {
+  const ofStrips = present().map((found): FoundLight => {
     const lightId = strips().find(({ transport }) => isOn(transport, found))?.id ?? null;
     const serial = found.kind === "serial";
     return {
@@ -82,11 +83,13 @@ export function foundLights(): FoundLight[] {
       model: null,
       address: serial ? found.port.name : found.device.host,
       part: null,
+      needs: null,
       deviceZones: serial ? null : found.device.ledCount,
       lightId,
       maybeLightId: lightId === null ? missing(found) : null,
     };
   });
+  return [...ofStrips, ...foundOfBrands(getWorld().foundAt ?? [], searchState())];
 }
 
 /** `allowed` is the yes to a board nobody knows; with another one on the port nothing is there to add. */

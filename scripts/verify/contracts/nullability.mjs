@@ -29,6 +29,8 @@ const NULLABILITY_NAME_ALIASES = {
   // Serialised into the calibration overlay window, not returned by a command.
   OverlayPreviewCountsPayload: "OverlayPreviewCounts",
   OverlayPreviewSequenceItemPayload: "OverlayPreviewSequenceItem",
+  // `lights/wire.rs` has a `LightSettings` of its own, for what a window says before an add.
+  SavedLightSettings: "LightSettings",
 };
 
 /**
@@ -212,7 +214,8 @@ const checkedPairs = nullabilityPairs.filter(
 // 115 → 116: `StripTape`.
 // 116 → 117: `HueAreaRoom`.
 // 117 → 118: `UsbBoard`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 118;
+// 118 → 123: `LightPlaceSide`, `SavedLightSettings`, `LightDevice`, `LightBrandOffer`, `LightReportResult`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 123;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

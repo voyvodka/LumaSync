@@ -88,7 +88,7 @@ fn after_the_debounce() {
 
 fn changed(state: &Value, id: &str, change: Value) -> Result<Value, Refusal> {
     let mut state: Map<String, Value> = state.as_object().cloned().unwrap();
-    update_in(&mut state, id, &change)?;
+    update_in(&mut state, id, &change, &[])?;
     Ok(Value::Object(state))
 }
 
@@ -214,7 +214,7 @@ fn a_field_a_light_cannot_have_is_named_and_nothing_is_changed() {
         ),
     ] {
         let mut after = state.as_object().cloned().unwrap();
-        let refused = update_in(&mut after, id, &change);
+        let refused = update_in(&mut after, id, &change, &[]);
         assert_eq!(
             refused,
             Err(Refusal::Invalid(field.to_string())),

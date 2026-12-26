@@ -23,6 +23,7 @@ import {
 import type { ShellState } from "../src/shared/contracts/shell";
 import type { LedStrip } from "../src/shared/contracts/strips";
 import { stripsOf } from "../src/features/strips/model/stripSelectors";
+import { brandsOf } from "./brandLights";
 import { brandRows } from "./brandRows";
 import { emitMockEvent } from "./events";
 import { mockFirmware } from "./firmware";
@@ -79,7 +80,9 @@ function isConnected({ transport }: LedStrip): boolean {
 /** A test or a blink gets to it: it is switched on and connected, unless the panel says otherwise. */
 export function isReachable(id: string): boolean {
   const { shellState, lightsSay } = getWorld();
-  if (!lightRows().some((row) => row.id === id && row.on)) return false;
+  const light = lightRows().find((row) => row.id === id);
+  if (light?.device) return light.on && (light.state === LIGHT_STATE.LIT || light.state === LIGHT_STATE.READY);
+  if (!light?.on) return false;
   const said = lightsSay?.[id];
   if (said) {
     const lights: readonly LightRow["state"][] = [LIGHT_STATE.LIT, LIGHT_STATE.READY];
@@ -130,6 +133,7 @@ function stripRow(strip: LedStrip, chosen: boolean): LightRow {
     deviceZones: sink ? (device?.ledCount ?? sink.ledCount) : null,
     afterOff: null,
     firmware: port !== undefined && isConnected(strip) ? (mockFirmware(port) ?? null) : null,
+    device: null,
   };
 }
 
@@ -170,6 +174,7 @@ function hueRow(): LightRow | null {
     deviceZones: null,
     afterOff: shellState.hueOffBehavior ?? "turnOff",
     firmware: null,
+    device: null,
   };
 }
 
@@ -180,7 +185,7 @@ export function lightRows(): LightRow[] {
   const strips = stripsOf(shellState as ShellState);
   const rows = [
     ...strips.map((strip) => stripRow(strip, chosen)),
-    ...brandRows(shellState, [...strips.map(({ id }) => id), HUE_LIGHT_ID]),
+    ...brandRows(shellState, [...strips.map(({ id }) => id), HUE_LIGHT_ID], getWorld().lighting.mode.kind !== "off"),
     ...(hue ? [hue] : []),
   ];
   return rows.map((row) => ({ ...row, ...lightsSay?.[row.id] }));
@@ -194,7 +199,7 @@ export function lightCounts(): { lightsOn: number; lightsLit: number } {
 
 /** The list now. A change nobody announced yet raises the revision here, as an answer of Rust's does. */
 export function lightsSnapshot(): LightsSnapshot {
-  const list = { lights: lightRows(), found: foundLights(), search: searchState(), offered: Object.values(LIGHT_BRAND) };
+  const list = { lights: lightRows(), found: foundLights(), search: searchState(), offered: [...Object.values(LIGHT_BRAND), ...brandsOf().offered] };
   const key = JSON.stringify(list);
   if (key !== heldKey) {
     heldKey = key;

@@ -30,6 +30,7 @@
       "model": null,
       "address": "COM11",
       "part": null,
+      "needs": null,
       "deviceZones": null,
       "lightId": null,
       "maybeLightId": "desk"
@@ -41,6 +42,7 @@
       "model": null,
       "address": "192.168.1.42",
       "part": null,
+      "needs": null,
       "deviceZones": 120,
       "lightId": "panel",
       "maybeLightId": null
@@ -52,6 +54,7 @@
       "model": "color4",
       "address": "192.168.1.43",
       "part": null,
+      "needs": null,
       "deviceZones": null,
       "lightId": null,
       "maybeLightId": null
@@ -63,6 +66,7 @@
       "model": null,
       "address": "",
       "part": 1,
+      "needs": "zones",
       "deviceZones": null,
       "lightId": null,
       "maybeLightId": null
@@ -188,7 +192,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -221,7 +226,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -256,7 +262,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -301,7 +308,8 @@
             "hardware": {"chipType": "sk6812-rgbw", "colorOrder": "grb", "serialBaud": 500000, "whiteTone": "warm"},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": {"version": "1.4", "versionRaw": 260, "profile": "lumasync-v1", "pixelLayout": "rgb"}
+            "firmware": {"version": "1.4", "versionRaw": 260, "profile": "lumasync-v1", "pixelLayout": "rgb"},
+            "device": null
           }
         ]
       }
@@ -344,7 +352,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "shelf",
@@ -362,7 +371,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -401,7 +411,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "shelf",
@@ -419,7 +430,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -458,7 +470,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "twin",
@@ -476,7 +489,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "spare",
@@ -494,7 +508,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -533,7 +548,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "shelf",
@@ -551,7 +567,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -594,7 +611,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "shelf",
@@ -612,7 +630,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "hue",
@@ -630,7 +649,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -668,7 +688,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "shelf",
@@ -686,7 +707,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -720,7 +742,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -781,7 +804,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "b",
@@ -799,7 +823,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "c",
@@ -817,7 +842,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "d",
@@ -835,7 +861,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "e",
@@ -853,7 +880,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "f",
@@ -871,7 +899,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "g",
@@ -889,7 +918,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "h",
@@ -907,7 +937,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "i",
@@ -925,7 +956,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -963,7 +995,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "shelf",
@@ -981,7 +1014,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1016,7 +1050,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "new",
@@ -1034,7 +1069,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1078,7 +1114,8 @@
             "hardware": {"colorOrder": "grb"},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1115,7 +1152,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1156,7 +1194,8 @@
             "hardware": {},
             "deviceZones": 94,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1197,7 +1236,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1239,7 +1279,8 @@
             "hardware": {},
             "deviceZones": 120,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1288,7 +1329,8 @@
             "hardware": {},
             "deviceZones": 94,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "other",
@@ -1306,7 +1348,8 @@
             "hardware": {},
             "deviceZones": 10,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1347,7 +1390,8 @@
             "hardware": {},
             "deviceZones": 94,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1397,7 +1441,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "panel",
@@ -1415,7 +1460,8 @@
             "hardware": {},
             "deviceZones": 94,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "hue",
@@ -1433,7 +1479,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "restore",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1469,7 +1516,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1505,7 +1553,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1541,7 +1590,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1576,7 +1626,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1611,7 +1662,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1655,7 +1707,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1691,7 +1744,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1727,7 +1781,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1763,7 +1818,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1799,7 +1855,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1835,7 +1892,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1871,7 +1929,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1907,7 +1966,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1943,7 +2003,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -1979,7 +2040,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2015,7 +2077,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2051,7 +2114,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2087,7 +2151,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2123,7 +2188,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2159,7 +2225,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2195,7 +2262,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2231,7 +2299,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2267,7 +2336,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2303,7 +2373,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2339,7 +2410,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2375,7 +2447,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2411,7 +2484,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2447,7 +2521,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": "turnOff",
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2477,7 +2552,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2504,7 +2580,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2541,7 +2618,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           },
           {
             "id": "9d2a",
@@ -2559,7 +2637,8 @@
             "hardware": {},
             "deviceZones": null,
             "afterOff": null,
-            "firmware": null
+            "firmware": null,
+            "device": null
           }
         ]
       }
@@ -2617,27 +2696,27 @@
       "snapshot": {
         "revision": 1,
         "lights": [
-          {"id": "off", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": false, "enabled": false, "state": "off", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "crashed", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "no-thread", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "rests", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "rests-after-a-try", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": "noAnswer", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "rests-after-a-stop", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "rests-after-a-stranger", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": "otherDevice", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "rests-unplugged", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "unplugged", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "opens", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "opening", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "stranger", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "otherDevice", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "cancelled", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "opening", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "silent", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "noAnswer", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "timed-out", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "noAnswer", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "gone", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "noAnswer", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "gone-cable", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "unplugged", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "unheard", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "unheard", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "keychain", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "keychainLocked", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "taken-port", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "portInUse", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "no-permission", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "permissionDenied", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "taken-port-for-good", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "portInUse", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "refused", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "REFUSED(401)", "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null}
+          {"id": "off", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": false, "enabled": false, "state": "off", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "crashed", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "no-thread", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "rests", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "rests-after-a-try", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": "noAnswer", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "rests-after-a-stop", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "rests-after-a-stranger", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": "otherDevice", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "rests-unplugged", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "unplugged", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": false}},
+          {"id": "opens", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "opening", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "stranger", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "otherDevice", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "cancelled", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "opening", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "silent", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "noAnswer", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "timed-out", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "noAnswer", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "gone", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "noAnswer", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "gone-cable", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "unplugged", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": false}},
+          {"id": "unheard", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "unheard", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "keychain", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "keychainLocked", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "taken-port", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "portInUse", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": false}},
+          {"id": "no-permission", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "permissionDenied", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": false}},
+          {"id": "taken-port-for-good", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "portInUse", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": false}},
+          {"id": "refused", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "REFUSED(401)", "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}}
         ]
       }
     },
@@ -2689,24 +2768,24 @@
       "snapshot": {
         "revision": 1,
         "lights": [
-          {"id": "minus-one", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "REFUSED(-1)", "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "garbled", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "GARBLED(count)", "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "lit", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "lit", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "stopped-answering", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "taken", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "taken", "reason": "otherApp", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "unplugged", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "unplugged", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "unpaired", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "needsPairing", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "button", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "pressButton", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "local-control", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "allowLocalControl", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "firmware", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "updateFirmware", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "power", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "powerCycle", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "plug", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "replug", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "count", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "setZoneCount", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "universe", "brand": "sacn", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "setUniverse", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "wifi", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "unsupported", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "windows", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "switchOffDynamicLighting", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "model", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "unsupported", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "silent-for-good", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null}
+          {"id": "minus-one", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "REFUSED(-1)", "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "garbled", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "GARBLED(count)", "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "lit", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "lit", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "stopped-answering", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "taken", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "taken", "reason": "otherApp", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "unplugged", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "unplugged", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": false}},
+          {"id": "unpaired", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "needsPairing", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "button", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "pressButton", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "local-control", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "allowLocalControl", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "firmware", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "updateFirmware", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "power", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "powerCycle", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "plug", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "replug", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": false}},
+          {"id": "count", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "setZoneCount", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "universe", "brand": "sacn", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "setUniverse", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": false}},
+          {"id": "wifi", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "unsupported", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "windows", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "switchOffDynamicLighting", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "model", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "unsupported", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "silent-for-good", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}}
         ]
       }
     },
@@ -2714,26 +2793,26 @@
       "name": "a brand light says what it is called and how many it has, and until it does what it said last counts",
       "given": {
         "saved": {"lights": {"took": [], "rows": [
-          {"id": "bars", "brand": "govee", "address": "192.168.1.60", "name": "Shelf", "on": true, "layout": "usual", "hardware": {"colorOrder": "grb", "serialBaud": 7}, "afterOff": "restore", "known": {"zones": 12, "name": "Bars", "hasState": true}},
-          {"id": "lamp", "brand": "govee", "address": "192.168.1.61", "on": true, "known": {"zones": 1, "hasState": false}},
-          {"id": "far", "brand": "govee", "address": "bars.local", "on": true},
+          {"id": "bars", "brand": "govee", "address": "192.168.1.60", "name": "Shelf", "on": true, "layout": "usual", "hardware": {"colorOrder": "grb", "serialBaud": 7}, "settings": {"zones": 15, "blend": false, "variant": "drgb"}, "afterOff": "restore", "known": {"zones": 12, "name": "Bars", "hasState": true}},
+          {"id": "lamp", "brand": "govee", "address": "192.168.1.61", "on": true, "known": {"zones": 1, "shape": "point", "model": "H6008", "hasState": false}},
+          {"id": "far", "brand": "govee", "address": "bars.local", "on": true, "sides": [{"side": "left"}, {"side": "right", "turned": true}]},
           {"id": "later", "brand": "wiz", "address": "192.168.1.62", "on": true},
           {"id": "wall", "brand": "hologram", "on": true}
         ]}},
         "offered": ["govee"],
         "brands": {
-          "bars": {"state": "Lit", "zones": 15, "name": "Bars 2"},
+          "bars": {"state": "Lit", "zones": 15, "name": "Bars 2", "model": "H6056", "counts": [10, 15], "countFrom": "table", "hint": "SetZoneCount"},
           "lamp": {"state": "Off", "hasState": true}
         }
       },
       "snapshot": {
         "revision": 1,
         "lights": [
-          {"id": "bars", "brand": "govee", "name": "Shelf", "deviceName": "Bars 2", "address": "192.168.1.60", "on": true, "enabled": true, "state": "lit", "reason": null, "detail": null, "layout": "usual", "tape": null, "hardware": {"colorOrder": "grb"}, "deviceZones": 15, "afterOff": "restore", "firmware": null},
-          {"id": "lamp", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.61", "on": true, "enabled": true, "state": "ready", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": 1, "afterOff": "turnOff", "firmware": null},
-          {"id": "far", "brand": "govee", "name": null, "deviceName": null, "address": "bars.local", "on": false, "enabled": true, "state": "blocked", "reason": "noDevice", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "later", "brand": "wiz", "name": null, "deviceName": null, "address": "192.168.1.62", "on": false, "enabled": false, "state": "blocked", "reason": "notOffered", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
-          {"id": "wall", "brand": null, "name": null, "deviceName": null, "address": null, "on": false, "enabled": false, "state": "blocked", "reason": "newerVersion", "detail": "hologram", "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null}
+          {"id": "bars", "brand": "govee", "name": "Shelf", "deviceName": "Bars 2", "address": "192.168.1.60", "on": true, "enabled": true, "state": "lit", "reason": null, "detail": null, "layout": "usual", "tape": null, "hardware": {"colorOrder": "grb"}, "deviceZones": 15, "afterOff": "restore", "firmware": null, "device": {"model": "H6056", "shape": "chain", "sides": null, "settings": {"zones": 15, "blend": false, "variant": "drgb"}, "counts": [10, 15], "countFrom": "table", "hint": "setZoneCount", "confirmed": true}},
+          {"id": "lamp", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.61", "on": true, "enabled": true, "state": "ready", "reason": null, "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": 1, "afterOff": "turnOff", "firmware": null, "device": {"model": "H6008", "shape": "point", "sides": null, "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "far", "brand": "govee", "name": null, "deviceName": null, "address": "bars.local", "on": false, "enabled": true, "state": "blocked", "reason": "noDevice", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": {"model": null, "shape": null, "sides": [{"side": "left"}, {"side": "right", "turned": true}], "settings": {}, "counts": [], "countFrom": null, "hint": null, "confirmed": true}},
+          {"id": "later", "brand": "wiz", "name": null, "deviceName": null, "address": "192.168.1.62", "on": false, "enabled": false, "state": "blocked", "reason": "notOffered", "detail": null, "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": null},
+          {"id": "wall", "brand": null, "name": null, "deviceName": null, "address": null, "on": false, "enabled": false, "state": "blocked", "reason": "newerVersion", "detail": "hologram", "layout": null, "tape": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null, "device": null}
         ]
       }
     },

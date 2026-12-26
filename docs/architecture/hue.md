@@ -160,7 +160,8 @@ that precede the handshake already went through a client bound to the owner. A p
 no bridge id in hand (the boot migration) clears the previous owner instead of inheriting it.
 
 **Credentials live in the OS keychain, not in the state file.** macOS Keychain, Windows CredMan,
-Linux Secret Service, via `commands/hue/credential_store.rs`. `shell-state.json` holds neither the
+Linux Secret Service, via `commands/hue/credential_store.rs` over the one
+store of `commands/secret_store.rs`. `shell-state.json` holds neither the
 DTLS pre-shared key nor the application key — on a platform where the keychain works. Where it does
 not (a Linux box with no D-Bus), `default_store()` degrades to `NoopStore` and both keys stay on
 disk, because the alternative is an app that cannot pair. A new secret goes the same way, never
@@ -178,7 +179,7 @@ resolver call used to allocate a fresh probe entry and re-read the backend, whic
 start meant two probes and four keychain reads for two accounts — and on macOS each read is another
 chance for the Keychain ACL prompt. `CachedStore` holds each successful read for the process
 lifetime. Three rules keep that safe, and the tests in `credential_store.rs` fail without any of
-them: a write **evicts** rather than populates, so `migrate_hue_credentials_to_keychain` still
+them: a write **evicts** its own entry, and no other light's, rather than populates, so `migrate_hue_credentials_to_keychain` still
 proves itself against the real backend instead of comparing a value to itself; errors are never
 cached, so one flaky D-Bus call cannot pin the session to the plaintext fallback; and a read that
 raced a write is discarded via a generation counter, because a stale key surviving a re-pair is

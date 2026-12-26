@@ -67,7 +67,7 @@ fn a_list_of_a_later_build_is_read_and_written_as_the_fixture_says() {
             assert!(brand_rows::forget(&mut state, id), "{name}");
         } else {
             let change = json!({ "name": case["change"]["name"] });
-            assert_eq!(update_in(&mut state, id, &change), Ok(()), "{name}");
+            assert_eq!(update_in(&mut state, id, &change, &[]), Ok(()), "{name}");
         }
         let mut expected = object(&case["saved"]);
         expected.insert("lights".into(), case["after"].clone());
@@ -87,12 +87,12 @@ fn a_name_is_all_that_can_be_set_on_one_and_nothing_else_is_written() {
         (json!({ "name": 3 }), "name"),
     ] {
         let mut after = state.clone();
-        let refused = update_in(&mut after, "bars", &change);
+        let refused = update_in(&mut after, "bars", &change, &[]);
         assert_eq!(refused, Err(Refusal::Invalid(field.into())), "{change}");
         assert_eq!(after, state, "{change}");
     }
     let mut after = state.clone();
-    assert_eq!(update_in(&mut after, "bars", &json!({})), Ok(()));
+    assert_eq!(update_in(&mut after, "bars", &json!({}), &[]), Ok(()));
     assert_eq!(after, state);
 }
 

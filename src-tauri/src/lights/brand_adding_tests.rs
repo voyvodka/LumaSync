@@ -31,7 +31,7 @@ fn find(app: &AppHandle<tauri::test::MockRuntime>, brand: &str) -> String {
     found.found_id.expect("it is there")
 }
 
-fn adds(
+pub(super) fn adds(
     rig: &Rig,
     id: &str,
     brand: Option<&str>,
@@ -41,18 +41,18 @@ fn adds(
     block_on(add_light(rig.handle(), id.into(), brand, said, None))
 }
 
-fn code(result: &LightDeviceResult) -> String {
+pub(super) fn code(result: &LightDeviceResult) -> String {
     let details = result.status.details.as_deref().unwrap_or_default();
     format!("{} {details}", result.status.code).trim().into()
 }
 
-fn rows(rig: &Rig) -> Vec<Value> {
+pub(super) fn rows(rig: &Rig) -> Vec<Value> {
     let lights = rig.saved("lights").unwrap();
     lights["rows"].as_array().unwrap().clone()
 }
 
 /// What a lamp answers that has a state to go back to.
-fn lamp() -> Looked {
+pub(super) fn lamp() -> Looked {
     Looked {
         met: Some(Met {
             identity: None,
@@ -289,7 +289,7 @@ fn found(rig: &Rig) -> Vec<FoundLight> {
     found
 }
 
-fn searches(rig: &Rig) {
+pub(super) fn searches(rig: &Rig) {
     rig.app
         .manage(WledBrowseHandle(Arc::new(|| Ok(Vec::new()))));
     block_on(start_light_search(rig.handle()));
