@@ -38,6 +38,13 @@ describe("StripName", () => {
     expect(updateLight).toHaveBeenCalledExactlyOnceWith("usb-1", { name: "Desk" });
   });
 
+  it("keeps whole characters of a name that is too long", async () => {
+    answers("LIGHT_UPDATED");
+    render(<StripName stripId="usb-1" name="USB strip" renamed={false} headingId="heading" />);
+    await rename(`a${"😀".repeat(60)}`);
+    expect(updateLight).toHaveBeenLastCalledWith("usb-1", { name: `a${"😀".repeat(39)}` });
+  });
+
   it("says a name that was not saved, until the next try", async () => {
     answers("LIGHT_NOT_SAVED");
     render(<StripName stripId="usb-1" name="USB strip" renamed={false} headingId="heading" />);

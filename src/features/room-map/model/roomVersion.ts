@@ -19,7 +19,7 @@ function asText(value: unknown, leftOut: readonly string[] = []): string {
 }
 
 /** 53 bits (cyrb53): two rooms with one by accident are not to be expected in any file. */
-function hash(text: string): string {
+export function shortHash(text: string): string {
   let [a, b] = [0xdeadbeef, 0x41c6ce57];
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
@@ -50,5 +50,5 @@ export function roomVersion(room: RoomMapConfig): string {
       const lights = (value as RoomMapConfig["hueChannels"]).map((light) => `${light.lightKey ?? light.channelId}=${asText(light, leftOut)}`);
       return `${key}:${lights.sort().join()}`;
     });
-  return hash(parts.join("\n"));
+  return shortHash(parts.join("\n"));
 }

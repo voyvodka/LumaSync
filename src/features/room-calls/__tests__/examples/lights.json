@@ -1,0 +1,41 @@
+{
+ "about": "The lights, read.",
+ "steps": [
+  {"ask": {"type": "ask", "id": 1, "call": "lights", "with": {}}},
+  {
+   "answer": {
+    "type": "answer",
+    "id": 1,
+    "ok": {
+     "mode": {"kind": "ambilight"},
+     "brightness": 80,
+     "lights": [
+      {"id": "strip-a41", "name": "Behind the TV", "kind": "strip", "on": true, "state": "lit", "can": ["switch", "blink", "place"]},
+      {"id": "hue", "name": "Hue", "kind": "hue", "on": true, "state": "lit", "can": ["switch"]},
+      {"id": "lamp-19oy27g3a2b", "name": "Corner lamp", "kind": "hue_lamp", "on": true, "state": "lit", "can": ["blink", "place"]},
+      {"id": "strip-c90", "name": "Shelf", "kind": "strip", "on": true, "state": "away", "can": []}
+     ],
+     "scenes": [{"id": "movie", "name": "Movie"}, {"id": "warmEvening", "name": "Warm evening"}],
+     "effects": [
+      "wave",
+      "cycle",
+      "breathe",
+      "candle",
+      "fireplace",
+      "drift",
+      "gradient",
+      "ocean",
+      "aurora",
+      "twinkle",
+      "comet",
+      "scanner",
+      "chase",
+      "plasma",
+      "sunrise",
+      "naturalLight"
+     ]
+    }
+   }
+  }
+ ]
+}

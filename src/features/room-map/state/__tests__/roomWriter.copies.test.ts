@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REMOVED_ROOMS_MAX } from "@/shared/contracts/roomCopies";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
+import { asRustReads } from "@/test/illFormedText";
 
 import type { StoredRooms } from "../../model/storedRooms";
 import { roomCopiesOf } from "../../model/roomCopies";
@@ -40,7 +41,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
       if (partial === null) return file.state;
       if (file.full) throw new Error("disk full");
       file.writes += 1;
-      file.state = JSON.parse(JSON.stringify({ ...file.state, ...partial })) as Record<string, unknown>;
+      file.state = asRustReads({ ...file.state, ...partial });
       return file.state;
     },
     onSaved: (listener: () => void) => {

@@ -2,6 +2,7 @@ import { type ReactNode, type Ref, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
+import { withoutHalves } from "@/shared/lib/wholeText";
 import { Callout, type CalloutAction, type CalloutTone } from "@/shared/ui/Callout/Callout";
 
 import { leaveField } from "../leaveField";
@@ -58,7 +59,7 @@ export function NameField({
       }}
       onChange={(e) => {
         setEditing(true);
-        setDraft(e.target.value);
+        setDraft(withoutHalves(e.target.value));
       }}
       onBlur={commit}
       onKeyDown={(e) => {

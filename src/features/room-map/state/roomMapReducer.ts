@@ -1,5 +1,5 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
-import { DEFAULT_ROOM_MAP, isSameHueChannel, resolveLaidOut } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, isSameHueChannel, resolveLaidOut, withReadableScreenAngle } from "@/shared/contracts/roomMap";
 import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import { placedByHand, seatBacklight } from "../model/backlight";
 import { detachHueChannel } from "../model/hueChannelPosition";
@@ -324,3 +324,10 @@ export function roomMapReducer(state: RoomMapState, action: RoomMapAction): Room
       return { ...state, selection: { objectId: null, hueZoneId: null } };
   }
 }
+
+/** The room after `action`, for one that is not on screen. */
+export const editedRoom = (roomId: string, config: RoomMapConfig, action: RoomMapAction): RoomMapConfig =>
+  roomMapReducer({ ...initialRoomMapState(), roomId, config: withReadableScreenAngle(config) }, action).config;
+
+/** A stored room as the editor has it once it opens, for one that is read alone. */
+export const roomAsOpened = (config: RoomMapConfig): RoomMapConfig => settleStrips(withReadableScreenAngle(config), null);

@@ -624,7 +624,7 @@ export function resolveFurnitureVariant(item: Pick<FurniturePlacement, "type" | 
 }
 
 /** The tallest piece the room map draws; a stored height past it is out of reach of any room. */
-const MAX_FURNITURE_TOP_METRES = 3;
+export const MAX_FURNITURE_TOP_METRES = 3;
 
 /** The stored height when it is a usable one (finite, above the floor, under the cap), else none. */
 export function resolveFurnitureTop(item: FurniturePlacement): number | undefined {

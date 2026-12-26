@@ -3,6 +3,7 @@ import { useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { HUE_AREA_NAME_MAX, HUE_AREA_STREAMER, HUE_AREA_UNDO_OF } from "@/shared/contracts/hueAreas";
+import { cutText } from "@/shared/lib/wholeText";
 import { missingIn } from "@/features/hue/model/hueAreaDraft";
 import type { HueAreaMessage } from "@/features/hue/model/hueAreaMessage";
 import type { HueAreaEditor } from "@/features/hue/state/useHueAreaEditor";
@@ -178,8 +179,7 @@ function EditedArea({ editor }: { editor: HueAreaEditor }) {
         autoComplete="off"
         spellCheck={false}
         data-area-name=""
-        // Counted as the bridge counts, in characters: `maxLength` cuts one like 𝄞 in half.
-        onChange={(event) => editor.rename([...event.target.value].slice(0, HUE_AREA_NAME_MAX).join(""))}
+        onChange={(event) => editor.rename(cutText(event.target.value, HUE_AREA_NAME_MAX))}
         onKeyDown={(event) => {
           if (event.key === "Enter" && canSend) send();
           if (event.key === "Escape" && !isFirst && busy === null) editor.close();

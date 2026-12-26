@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetPreferencesForTests, __setPreferenceForTests } from "@/features/persistence/preferences";
 import { DEFAULT_ROOM_DIMENSIONS, type RoomDimensions } from "@/shared/contracts/roomMap";
 
-import { RoomPanel, ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M, type RoomSettings } from "../RoomPanel";
+import { ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M } from "../../../model/roomResize";
+import { RoomPanel, type RoomSettings } from "../RoomPanel";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({

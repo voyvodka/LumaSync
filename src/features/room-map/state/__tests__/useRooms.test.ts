@@ -5,6 +5,7 @@ import { FIRST_ROOM_ID, ROOM_LAYOUTS_MAX, type StoredRoomLayouts } from "@/share
 import { DEFAULT_ROOM_MAP, type HueChannelPlacement, type HueZone, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
+import { asRustReads } from "@/test/illFormedText";
 
 import type { HueAreaRead } from "../../model/hueLightNumbers";
 import { resizeRoom } from "../../model/roomResize";
@@ -42,7 +43,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
         file.fail -= 1;
         throw new Error("disk full");
       }
-      const written = JSON.parse(JSON.stringify(partial)) as Record<string, unknown>;
+      const written = asRustReads(partial);
       file.writes.push(written);
       file.state = { ...file.state, ...written };
       return file.state;
@@ -105,6 +106,18 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+// The file refuses all of a write for half a character, and the list that has it is written whole every time after.
+it("takes a name whose limit falls inside a character, and can be saved from then on", async () => {
+  const { result } = await open({ roomMap: room(), roomLayouts: TWO });
+  act(() => result.current.rooms.onRename("b", `a${"😀".repeat(60)}`));
+  await settle();
+  expect(kept("b")?.name).toBe(`a${"😀".repeat(39)}`);
+  act(() => result.current.rooms.onRename("a", "Office"));
+  await settle();
+  expect(kept("a")?.name).toBe("Office");
+  expect(result.current.rooms.failed).toBe(false);
 });
 
 describe("useRooms — a file from before rooms", () => {

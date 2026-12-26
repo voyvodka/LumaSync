@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
 
-import { classifyFurniture, type MonitorModel } from "@/features/room-view/model/furnitureModel";
+import { classifyFurniture, MONITOR_LOWEST, MONITOR_STAND, type MonitorModel } from "@/features/room-view/model/furnitureModel";
 import { monitorHold, screenStyleUnseen } from "@/features/room-view/model/screenHold";
-import { type FurniturePlacement, resolveFurnitureTop, resolveRoomFootprint, SCREEN_STYLES_OF, type ScreenStyle } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, MAX_FURNITURE_TOP_METRES, resolveFurnitureTop, resolveRoomFootprint, SCREEN_STYLES_OF, type ScreenStyle } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconTv } from "@/shared/ui/icons";
 
@@ -17,10 +17,6 @@ import type { CardSource } from "../dock/DockCard";
 import { STYLE_UNSEEN, useScreenFields } from "./screenFields";
 
 const STYLES = SCREEN_STYLES_OF.monitor;
-/** The tallest a piece is stored, from what it stands on. */
-const MOST_TOP = 3;
-/** Between its panel and the top: at its stand's own height, and set as low as it goes. */
-const [STAND, LOWEST] = [0.1, 0.02];
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 
 /** A monitor the lights do not follow: its size, its shape, where it faces and how high it hangs. */
@@ -38,7 +34,7 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
   const unseen = screenStyleUnseen(monitorHold(model));
   // Said as the followed one's is: its middle over the floor. Stored is its upper edge over what it stands on.
   const middle = (under: number) => base + under + tall / 2;
-  const lowest = middle(LOWEST);
+  const lowest = middle(MONITOR_LOWEST);
 
   return children({
     id,
@@ -58,11 +54,11 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
     stick: {
       key: "height",
       label: t("roomMap:inspector.heightLabel"),
-      hint: model.part ? t("roomMap:inspector.tvMountHeightDeskHint", { metres: formatNumber(middle(STAND), 2) }) : undefined,
+      hint: model.part ? t("roomMap:inspector.tvMountHeightDeskHint", { metres: formatNumber(middle(MONITOR_STAND), 2) }) : undefined,
       kind: "height",
       value: base + model.mount,
       min: lowest,
-      max: Math.max(Math.min(config.dimensions.heightMeters, base + MOST_TOP - tall / 2), lowest),
+      max: Math.max(Math.min(config.dimensions.heightMeters, base + MAX_FURNITURE_TOP_METRES - tall / 2), lowest),
       fallback: { inUse: resolveFurnitureTop(item) === undefined, onRestore: (held) => update({ topMeters: undefined }, held) },
       disabled: locked,
       onChange: (height, { held }) => update({ topMeters: mm(height - base + tall / 2) }, held),

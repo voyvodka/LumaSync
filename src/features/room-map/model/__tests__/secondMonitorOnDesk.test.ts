@@ -113,7 +113,7 @@ describe("a desk with a second monitor on it", () => {
       const tv = was.tvAnchor;
       if (!tv || autoScreenKind(was) !== "monitor") continue;
       const read = classifyFurniture(was);
-      const now = classifyFurniture({ ...was, furniture: [...was.furniture, second({ x: tv.x + 0.1, y: tv.y })] });
+      const now = new Map(classifyFurniture({ ...was, furniture: [...was.furniture, second({ x: tv.x + 0.1, y: tv.y })] }));
       now.delete("m");
       expect(now, id).toEqual(read);
     }

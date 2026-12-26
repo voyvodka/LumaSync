@@ -19,7 +19,7 @@ const IN_FROM_EDGE = 0.1;
 const CLEAR = 0.02;
 const LAMP = 0.08;
 /** Half of what a foot takes up, along the panel and out of it. */
-const FOOT = [0.125, 0.09] as const;
+export const FOOT = [0.125, 0.09] as const;
 const STEP = 0.1;
 const TRIAL = "trial-monitor";
 

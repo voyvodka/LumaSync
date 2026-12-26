@@ -193,7 +193,7 @@ export function placeComputer(config: RoomMapConfig): NewPiece {
   return onFloor(config, "computer");
 }
 
-const PICTURE = { kind: "picture", width: 0.8, heightMeters: 0.6, bottomMeters: 1.2 } as const;
+export const PICTURE = { kind: "picture", width: 0.8, heightMeters: 0.6, bottomMeters: 1.2 } as const;
 
 /** In the free wall beside the screen, or on the longest wall in a room with none; on the next wall round where that
  *  one is full, and in the middle of the longest where they all are. */
@@ -210,8 +210,8 @@ export function placePicture(config: RoomMapConfig): NewPicture {
 }
 
 type NewOpening = Unplaced<Opening>;
-const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 } satisfies NewOpening;
-const DOOR = { kind: "door", width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in" } satisfies NewOpening;
+export const WINDOW = { kind: "window", width: 1.2, sillMeters: 0.9, heightMeters: 1.3 } satisfies NewOpening;
+export const DOOR = { kind: "door", width: 0.85, heightMeters: 2.05, hinge: "left", swing: "in" } satisfies NewOpening;
 
 /** Where a new one goes: the free stretch nearest `from`, or on the next walls round. With none free of furniture it goes
  *  in the middle of the longest there is, as wide as that lets it be, the pictures it covers sent aside or, with nowhere

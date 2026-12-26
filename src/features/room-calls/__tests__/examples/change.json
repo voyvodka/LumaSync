@@ -1,0 +1,342 @@
+{
+ "about": "The sofa 0.3 m to the left: first as a trial, which saves nothing, then for good. Then once more for the room as it was read before.",
+ "steps": [
+  {"ask": {"type": "ask", "id": 1, "call": "room", "with": {"room": "room-1"}}},
+  {
+   "answer": {
+    "type": "answer",
+    "id": 1,
+    "ok": {
+     "id": "room-1",
+     "name": "Living room",
+     "seen": "$seen-1",
+     "height": 2.6,
+     "corners": [[0, 0], [4.6, 0], [4.6, 3.9], [0, 3.9]],
+     "floor": "oak",
+     "walls": "greige",
+     "openings": [
+      {"id": "o-1", "kind": "window", "wall": 3, "from": 0.9, "to": 2.7, "bottom": 0.1, "top": 2.2, "curtains": "open", "colour": "cream"},
+      {
+       "id": "o-2",
+       "kind": "door",
+       "wall": 2,
+       "from": 0.2,
+       "to": 1.05,
+       "bottom": 0,
+       "top": 2.05,
+       "hinge": "right",
+       "opens": "in",
+       "clear": [[4.4, 3.9], [3.55, 3.9], [3.55, 3.05], [4.4, 3.05]]
+      }
+     ],
+     "pieces": [
+      {
+       "id": "p-1",
+       "kind": "corner_sofa_left",
+       "at": [1.75, 3],
+       "size": [2.8, 1.7, 0.84],
+       "turn": 180,
+       "colour": "sage",
+       "covers": [
+        {"outline": [[0.35, 2.915], [3.15, 2.915], [3.15, 3.85], [0.35, 3.85]], "from": 0, "to": 0.84},
+        {"outline": [[0.35, 2.15], [1.35, 2.15], [1.35, 2.915], [0.35, 2.915]], "from": 0, "to": 0.84}
+       ]
+      },
+      {
+       "id": "p-2",
+       "kind": "tv_unit",
+       "at": [2.31, 0.21],
+       "size": [1.8, 0.42, 0.46],
+       "turn": 0,
+       "colour": "walnut",
+       "locked": true,
+       "covers": [{"outline": [[3.21, 0.42], [1.41, 0.42], [1.41, 0], [3.21, 0]], "from": 0, "to": 0.46}]
+      },
+      {
+       "id": "p-3",
+       "kind": "coffee_table",
+       "at": [2.2, 1.85],
+       "size": [1.1, 0.6, 0.43],
+       "turn": 0,
+       "colour": "oak",
+       "covers": [{"outline": [[1.65, 1.55], [2.75, 1.55], [2.75, 2.15], [1.65, 2.15]], "from": 0, "to": 0.43}]
+      },
+      {
+       "id": "p-4",
+       "kind": "speaker",
+       "name": "Left speaker",
+       "at": [1.55, 0.2],
+       "size": [0.17, 0.2, 0.27],
+       "turn": 0,
+       "colour": "black",
+       "on": "p-2",
+       "covers": [{"outline": [[1.635, 0.3], [1.465, 0.3], [1.465, 0.1], [1.635, 0.1]], "from": 0.46, "to": 0.73}]
+      },
+      {
+       "id": "p-5",
+       "kind": "rug",
+       "at": [2.2, 1.9],
+       "size": [2, 1.4, 0.012],
+       "turn": 0,
+       "colour": "cream",
+       "covers": [{"outline": [[3.2, 2.6], [1.2, 2.6], [1.2, 1.2], [3.2, 1.2]], "from": 0, "to": 0.012}]
+      }
+     ],
+     "screens": [
+      {
+       "id": "screen",
+       "kind": "tv",
+       "inches": 55,
+       "aspect": "16:9",
+       "held_by": "feet",
+       "at": [2.31, 0.2],
+       "turn": 0,
+       "on": "p-2",
+       "covers": [{"outline": [[1.701, 0.175], [2.919, 0.175], [2.919, 0.225], [1.701, 0.225]], "from": 0.52, "to": 1.206}]
+      }
+     ],
+     "lamps": [
+      {"id": "lamp-19oy27g3a2b", "light": "lamp-19oy27g3a2b", "name": "Corner lamp", "looks": "floor_lamp", "at": [4.2, 0.45], "height": 1.3},
+      {"id": "l-ceiling", "looks": "ceiling", "at": [2.3, 1.9], "height": 2.6}
+     ],
+     "strips": [{"id": "s-back", "light": "strip-a41", "points": [[1.7, 0.2, 0.863], [2.92, 0.2, 0.863]], "behind": "screen"}]
+    }
+   }
+  },
+  {
+   "ask": {
+    "type": "ask",
+    "id": 2,
+    "call": "change",
+    "with": {"room": "room-1", "seen": "$seen-1", "changes": [{"do": "set", "id": "p-1", "at": [1.45, 3]}], "trial": true}
+   }
+  },
+  {
+   "answer": {
+    "type": "answer",
+    "id": 2,
+    "ok": {
+     "room": {
+      "id": "room-1",
+      "name": "Living room",
+      "seen": "$seen-2",
+      "height": 2.6,
+      "corners": [[0, 0], [4.6, 0], [4.6, 3.9], [0, 3.9]],
+      "floor": "oak",
+      "walls": "greige",
+      "openings": [
+       {"id": "o-1", "kind": "window", "wall": 3, "from": 0.9, "to": 2.7, "bottom": 0.1, "top": 2.2, "curtains": "open", "colour": "cream"},
+       {
+        "id": "o-2",
+        "kind": "door",
+        "wall": 2,
+        "from": 0.2,
+        "to": 1.05,
+        "bottom": 0,
+        "top": 2.05,
+        "hinge": "right",
+        "opens": "in",
+        "clear": [[4.4, 3.9], [3.55, 3.9], [3.55, 3.05], [4.4, 3.05]]
+       }
+      ],
+      "pieces": [
+       {
+        "id": "p-1",
+        "kind": "corner_sofa_left",
+        "at": [1.45, 3],
+        "size": [2.8, 1.7, 0.84],
+        "turn": 180,
+        "colour": "sage",
+        "covers": [
+         {"outline": [[0.05, 2.915], [2.85, 2.915], [2.85, 3.85], [0.05, 3.85]], "from": 0, "to": 0.84},
+         {"outline": [[0.05, 2.15], [1.05, 2.15], [1.05, 2.915], [0.05, 2.915]], "from": 0, "to": 0.84}
+        ]
+       },
+       {
+        "id": "p-2",
+        "kind": "tv_unit",
+        "at": [2.31, 0.21],
+        "size": [1.8, 0.42, 0.46],
+        "turn": 0,
+        "colour": "walnut",
+        "locked": true,
+        "covers": [{"outline": [[3.21, 0.42], [1.41, 0.42], [1.41, 0], [3.21, 0]], "from": 0, "to": 0.46}]
+       },
+       {
+        "id": "p-3",
+        "kind": "coffee_table",
+        "at": [2.2, 1.85],
+        "size": [1.1, 0.6, 0.43],
+        "turn": 0,
+        "colour": "oak",
+        "covers": [{"outline": [[1.65, 1.55], [2.75, 1.55], [2.75, 2.15], [1.65, 2.15]], "from": 0, "to": 0.43}]
+       },
+       {
+        "id": "p-4",
+        "kind": "speaker",
+        "name": "Left speaker",
+        "at": [1.55, 0.2],
+        "size": [0.17, 0.2, 0.27],
+        "turn": 0,
+        "colour": "black",
+        "on": "p-2",
+        "covers": [{"outline": [[1.635, 0.3], [1.465, 0.3], [1.465, 0.1], [1.635, 0.1]], "from": 0.46, "to": 0.73}]
+       },
+       {
+        "id": "p-5",
+        "kind": "rug",
+        "at": [2.2, 1.9],
+        "size": [2, 1.4, 0.012],
+        "turn": 0,
+        "colour": "cream",
+        "covers": [{"outline": [[3.2, 2.6], [1.2, 2.6], [1.2, 1.2], [3.2, 1.2]], "from": 0, "to": 0.012}]
+       }
+      ],
+      "screens": [
+       {
+        "id": "screen",
+        "kind": "tv",
+        "inches": 55,
+        "aspect": "16:9",
+        "held_by": "feet",
+        "at": [2.31, 0.2],
+        "turn": 0,
+        "on": "p-2",
+        "covers": [{"outline": [[1.701, 0.175], [2.919, 0.175], [2.919, 0.225], [1.701, 0.225]], "from": 0.52, "to": 1.206}]
+       }
+      ],
+      "lamps": [
+       {"id": "lamp-19oy27g3a2b", "light": "lamp-19oy27g3a2b", "name": "Corner lamp", "looks": "floor_lamp", "at": [4.2, 0.45], "height": 1.3},
+       {"id": "l-ceiling", "looks": "ceiling", "at": [2.3, 1.9], "height": 2.6}
+      ],
+      "strips": [{"id": "s-back", "light": "strip-a41", "points": [[1.7, 0.2, 0.863], [2.92, 0.2, 0.863]], "behind": "screen"}]
+     },
+     "made": [],
+     "along": []
+    }
+   }
+  },
+  {
+   "ask": {
+    "type": "ask",
+    "id": 3,
+    "call": "change",
+    "with": {"room": "room-1", "seen": "$seen-1", "changes": [{"do": "set", "id": "p-1", "at": [1.45, 3]}], "trial": false}
+   }
+  },
+  {
+   "answer": {
+    "type": "answer",
+    "id": 3,
+    "ok": {
+     "room": {
+      "id": "room-1",
+      "name": "Living room",
+      "seen": "$seen-2",
+      "height": 2.6,
+      "corners": [[0, 0], [4.6, 0], [4.6, 3.9], [0, 3.9]],
+      "floor": "oak",
+      "walls": "greige",
+      "openings": [
+       {"id": "o-1", "kind": "window", "wall": 3, "from": 0.9, "to": 2.7, "bottom": 0.1, "top": 2.2, "curtains": "open", "colour": "cream"},
+       {
+        "id": "o-2",
+        "kind": "door",
+        "wall": 2,
+        "from": 0.2,
+        "to": 1.05,
+        "bottom": 0,
+        "top": 2.05,
+        "hinge": "right",
+        "opens": "in",
+        "clear": [[4.4, 3.9], [3.55, 3.9], [3.55, 3.05], [4.4, 3.05]]
+       }
+      ],
+      "pieces": [
+       {
+        "id": "p-1",
+        "kind": "corner_sofa_left",
+        "at": [1.45, 3],
+        "size": [2.8, 1.7, 0.84],
+        "turn": 180,
+        "colour": "sage",
+        "covers": [
+         {"outline": [[0.05, 2.915], [2.85, 2.915], [2.85, 3.85], [0.05, 3.85]], "from": 0, "to": 0.84},
+         {"outline": [[0.05, 2.15], [1.05, 2.15], [1.05, 2.915], [0.05, 2.915]], "from": 0, "to": 0.84}
+        ]
+       },
+       {
+        "id": "p-2",
+        "kind": "tv_unit",
+        "at": [2.31, 0.21],
+        "size": [1.8, 0.42, 0.46],
+        "turn": 0,
+        "colour": "walnut",
+        "locked": true,
+        "covers": [{"outline": [[3.21, 0.42], [1.41, 0.42], [1.41, 0], [3.21, 0]], "from": 0, "to": 0.46}]
+       },
+       {
+        "id": "p-3",
+        "kind": "coffee_table",
+        "at": [2.2, 1.85],
+        "size": [1.1, 0.6, 0.43],
+        "turn": 0,
+        "colour": "oak",
+        "covers": [{"outline": [[1.65, 1.55], [2.75, 1.55], [2.75, 2.15], [1.65, 2.15]], "from": 0, "to": 0.43}]
+       },
+       {
+        "id": "p-4",
+        "kind": "speaker",
+        "name": "Left speaker",
+        "at": [1.55, 0.2],
+        "size": [0.17, 0.2, 0.27],
+        "turn": 0,
+        "colour": "black",
+        "on": "p-2",
+        "covers": [{"outline": [[1.635, 0.3], [1.465, 0.3], [1.465, 0.1], [1.635, 0.1]], "from": 0.46, "to": 0.73}]
+       },
+       {
+        "id": "p-5",
+        "kind": "rug",
+        "at": [2.2, 1.9],
+        "size": [2, 1.4, 0.012],
+        "turn": 0,
+        "colour": "cream",
+        "covers": [{"outline": [[3.2, 2.6], [1.2, 2.6], [1.2, 1.2], [3.2, 1.2]], "from": 0, "to": 0.012}]
+       }
+      ],
+      "screens": [
+       {
+        "id": "screen",
+        "kind": "tv",
+        "inches": 55,
+        "aspect": "16:9",
+        "held_by": "feet",
+        "at": [2.31, 0.2],
+        "turn": 0,
+        "on": "p-2",
+        "covers": [{"outline": [[1.701, 0.175], [2.919, 0.175], [2.919, 0.225], [1.701, 0.225]], "from": 0.52, "to": 1.206}]
+       }
+      ],
+      "lamps": [
+       {"id": "lamp-19oy27g3a2b", "light": "lamp-19oy27g3a2b", "name": "Corner lamp", "looks": "floor_lamp", "at": [4.2, 0.45], "height": 1.3},
+       {"id": "l-ceiling", "looks": "ceiling", "at": [2.3, 1.9], "height": 2.6}
+      ],
+      "strips": [{"id": "s-back", "light": "strip-a41", "points": [[1.7, 0.2, 0.863], [2.92, 0.2, 0.863]], "behind": "screen"}]
+     },
+     "made": [],
+     "along": []
+    }
+   }
+  },
+  {
+   "ask": {
+    "type": "ask",
+    "id": 4,
+    "call": "change",
+    "with": {"room": "room-1", "seen": "$seen-1", "changes": [{"do": "set", "id": "p-1", "at": [1.45, 3]}], "trial": false}
+   }
+  },
+  {"answer": {"type": "answer", "id": 4, "no": {"code": "changed", "about": "room-1"}}}
+ ]
+}
