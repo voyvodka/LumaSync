@@ -16,7 +16,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
-const area: LightArea = { channelId: 3, now: { x: 0, y: 0.5, reach: 0.5, share: 0.8 }, own: { x: 0, y: 0.5, reach: 0.5, share: 0.8 }, byHand: false };
+const area: LightArea = { channelId: 3, now: { x: 0, y: 0.5, reach: 0.5, share: 0.8 }, own: { x: 0, y: 0.5, reach: 0.5, share: 0.8 }, lookAt: null };
 const answer = (over: Partial<ReadLightAreasResult> = {}): ReadLightAreasResult => ({
   areas: [area],
   aspect: 16 / 9,
@@ -40,7 +40,7 @@ it("asks for each light, and anew when the room is saved", async () => {
   await waitFor(() => expect(result.current?.byChannel.get(3)).toEqual(area));
   expect(read).toHaveBeenLastCalledWith({ areaId: "area-1", lights });
 
-  const moved = { ...area, byHand: true };
+  const moved = { ...area, lookAt: { dx: 0.1, dy: 0 } };
   read.mockReturnValue(answer({ areas: [moved] }));
   act(() => {
     for (const listener of saved) listener({ updateChannel: "stable" });

@@ -395,8 +395,15 @@ pub fn stop_scene_lighting<R: Runtime>(app: &AppHandle<R>) -> Result<SceneRestor
 /// scene's last frame would otherwise stay on it.
 fn restore_interrupted<R: Runtime>(
     app: &AppHandle<R>,
-    prior: Option<LightingModeConfig>,
+    mut prior: Option<LightingModeConfig>,
 ) -> Result<SceneRestore, String> {
+    // Tried and saved meanwhile. A delay retuned in the main window is in the store, which goes over this one.
+    if let Some(ambilight) = prior.as_mut().and_then(|prior| prior.ambilight.as_mut()) {
+        let saved = shell_state::persisted(app).and_then(|saved| saved.ambilight());
+        if let Some(delay_ms) = saved.and_then(|saved| saved.output_delay_ms) {
+            ambilight.output_delay_ms = Some(delay_ms);
+        }
+    }
     let runtime_state = app.state::<LightingRuntimeState>();
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
     let telemetry_state = app.state::<RuntimeTelemetryState>();
@@ -500,49 +507,40 @@ fn with_looks(
     Some(room)
 }
 
-/// Has the running scene read the picture where the open session has the lights look now, over the room as it is
-/// saved. Nothing starts anew.
-pub fn publish_looks<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) const MOST_HELD_BACK_MS: u16 = OUTPUT_DELAY_RANGE_MS.1;
+
+/// Has the running scene follow what is dragged in the open session: where the lights look, over the room as it is
+/// saved, and how long they are held back. Nothing starts anew.
+pub fn publish_dragged<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LightingRuntimeState>();
     let hue = app.state::<HueRuntimeStateStore>();
+    let session = app.state::<OnScreenState>();
     let saved = shell_state::persisted(app)
         .and_then(|saved| room_sampling_from_state(&saved, hue.stream_area().as_deref()));
     let mut owner = state.lock_owner_recovered();
-    if owner.preview.scene.is_none() {
+    // Under the lock, so that what comes from here on is the next one's and this one has the newest.
+    session.follows_now();
+    let Some(scene) = owner.preview.scene else {
+        return;
+    };
+    if scene == SceneKind::Delay {
+        if let (Some(live), Some(delay_ms)) = (&owner.ambilight_live, session.held_back()) {
+            live.hold_back(delay_ms);
+        }
         return;
     }
-    // Under the lock, so that of two that cross the one that lands last has the newest.
-    let room = with_looks(saved, &app.state::<OnScreenState>().looks(), hue.inner());
+    let room = with_looks(saved, &session.looks(), hue.inner());
     owner.active_mode.room_geometry.clone_from(&room);
     if let Some(cell) = &owner.room_geometry_live {
         cell.publish(room);
     }
 }
 
-/// How long the lights are held back while the delay is tried: in the running scene at once, and with `keep` for good,
-/// as the slider in the main window does it. The mode under the scene comes back with it.
-pub fn hold_lights_back<R: Runtime>(
-    app: &AppHandle<R>,
-    delay_ms: u16,
-    keep: bool,
-) -> Result<(), String> {
-    let delay_ms = delay_ms.clamp(OUTPUT_DELAY_RANGE_MS.0, OUTPUT_DELAY_RANGE_MS.1);
+/// Saves how long the lights are held back, as the slider in the main window does. Waits for no light: the mode under the scene
+/// takes it from the file (`restore_interrupted`).
+pub fn keep_delay<R: Runtime>(app: &AppHandle<R>, delay_ms: u16) -> Result<(), String> {
     let state = app.state::<LightingRuntimeState>();
-    {
-        let mut owner = state.lock_owner_recovered();
-        if owner.preview.scene == Some(SceneKind::Delay) {
-            if let Some(live) = &owner.ambilight_live {
-                live.hold_back(delay_ms);
-            }
-        }
-        let prior = owner.preview.session_prior.as_mut().filter(|_| keep);
-        if let Some(ambilight) = prior.and_then(|prior| prior.ambilight.as_mut()) {
-            ambilight.output_delay_ms = Some(delay_ms);
-        }
-    }
-    if !keep {
-        return Ok(());
-    }
+    shell_state::keep_output_delay(app, delay_ms)?;
     state.tuning.keep_delay(delay_ms);
     let sink: Arc<dyn SnapshotSink> = Arc::new(app.clone());
     state.snapshot.publish_coalesced(sink, |snapshot| {
@@ -550,7 +548,7 @@ pub fn hold_lights_back<R: Runtime>(
             ambilight.output_delay_ms = Some(delay_ms);
         }
     });
-    shell_state::keep_output_delay(app, delay_ms)
+    Ok(())
 }
 
 #[cfg(test)]

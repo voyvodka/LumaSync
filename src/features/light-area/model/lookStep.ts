@@ -20,18 +20,9 @@ const meanOf = (looks: readonly LightLook[], along: "x" | "y") => looks.reduce((
 /** The one point a lamp is held by, in the middle of its parts. */
 export const middleOf = (looks: readonly LightLook[]): Point => ({ x: meanOf(looks, "x"), y: meanOf(looks, "y") });
 
-/** The step a lamp's parts were read with, `null` while it looks by itself. The part held at an edge of the picture
- *  shows less of it than it is, so the one that went furthest says it. */
-export function stepOf(areas: readonly LightArea[]): HueLookAt | null {
-  if (!areas.some(({ byHand }) => byHand)) return null;
-  const furthest = (steps: number[]) => steps.reduce((most, step) => (Math.abs(step) > Math.abs(most) ? step : most), 0);
-  const wide = areas.find(({ now, own }) => Math.abs(now.reach - own.reach) > 1e-4);
-  return {
-    dx: round(furthest(areas.map(({ now, own }) => now.x - own.x))),
-    dy: round(furthest(areas.map(({ now, own }) => now.y - own.y))),
-    ...(wide && { reach: wide.now.reach }),
-  };
-}
+/** The step a lamp's parts are stored with, `null` while it looks by itself. Not read off the drawing, which holds it to
+ *  the picture: the step would be cut there by whatever is changed next. */
+export const stepOf = (areas: readonly LightArea[]): HueLookAt | null => areas.find(({ lookAt }) => lookAt)?.lookAt ?? null;
 
 /** Where each part looks with `step`: `stepped` in `light_area.rs`. */
 export function looksWith(areas: readonly LightArea[], step: HueLookAt | null, shareByHand: number): LightLook[] {

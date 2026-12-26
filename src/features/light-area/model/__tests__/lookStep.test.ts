@@ -1,24 +1,25 @@
 import { describe, expect, it } from "vitest";
 
 import type { LightArea } from "@/shared/contracts/lightAreas";
+import type { HueLookAt } from "@/shared/contracts/roomMap";
 
 import { looksWith, reachTo, stepAfterKey, stepOf, stepTo } from "../lookStep";
 
-const area = (x: number, y: number, now: Partial<LightArea["now"]> = {}): LightArea => {
+const area = (x: number, y: number, lookAt: HueLookAt | null = null): LightArea => {
   const own = { x, y, reach: 0.5, share: 0.3 };
-  return { channelId: 1, own, now: { ...own, ...now }, byHand: Object.keys(now).length > 0 };
+  return { channelId: 1, own, now: own, lookAt };
 };
 
 describe("the step of a lamp", () => {
-  it("is none while the lamp looks by itself, and says a width only when one was set", () => {
+  it("is none while the lamp looks by itself", () => {
     expect(stepOf([area(0.5, 0.5)])).toBeNull();
-    expect(stepOf([area(0.5, 0.5, { x: 0.7, share: 0.8 })])).toEqual({ dx: 0.2, dy: 0 });
-    expect(stepOf([area(0.5, 0.5, { reach: 0.2 })])).toEqual({ dx: 0, dy: 0, reach: 0.2 });
+    expect(stepOf([area(0.5, 0.5, { dx: 0.2, dy: 0, reach: 0.2 })])).toEqual({ dx: 0.2, dy: 0, reach: 0.2 });
   });
 
-  // The left part of a wide lamp comes to the edge first, and is drawn there.
-  it("is read from the part that went furthest", () => {
-    expect(stepOf([area(0.1, 0.5, { x: 0 }), area(0.6, 0.5, { x: 0.3 })])).toEqual({ dx: -0.3, dy: 0 });
+  // Held to the picture it shows only 0.1 of it. Moved back to the middle of the room, it looks there again.
+  it("is the stored one past the edge as well, whatever is changed beside it", () => {
+    const step = stepOf([area(0.1, 0.5, { dx: -0.4, dy: 0 }), area(0.6, 0.5, { dx: -0.4, dy: 0 })]);
+    expect(reachTo(step, 0.3)).toEqual({ dx: -0.4, dy: 0, reach: 0.3 });
   });
 
   it("moves every part alike, wholly by hand, and holds each to the picture", () => {

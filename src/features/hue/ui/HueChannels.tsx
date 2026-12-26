@@ -557,7 +557,7 @@ export function HueChannels({
           // The bridge's own id, rendered raw: `#0` is a legitimate channel.
           const idLabel = channelList(channelIds);
           const named = namedLights(ch.lightIds, lightNames);
-          const byHand = channelIds.some((id) => areas?.byChannel.get(id)?.byHand);
+          const byHand = channelIds.some((id) => areas?.byChannel.get(id)?.lookAt);
           const said = [
             named === null ? (ch.lightCount === 1 ? t("hue:channelMap.oneLight") : t("hue:channelMap.lights", { count: ch.lightCount })) : null,
             zone?.name ?? null,

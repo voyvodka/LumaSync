@@ -4,6 +4,7 @@
 
 use std::future::Future;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
@@ -504,6 +505,8 @@ fn a_picture_pressed_after_a_mode_that_still_waits_plays_over_it() {
     let turn = state.hold_transition_for_tests();
     let mode = press_mode(&rig, LightingModeKind::Effect);
     rig.wait_in_the_queue(1);
+    // The choice takes the session along, and a picture is pressed in the next one.
+    wait_until("its session is over", || !preview(&rig).is_on());
     let picture = spawn(start(&rig, SceneKind::Delay));
     rig.wait_in_the_queue(2);
 
@@ -839,7 +842,9 @@ fn a_look_moves_the_light_as_it_is_dragged_and_stays_once_it_is_kept() {
         let look = json!({ "channelIds": [0], "lookAt": { "dx": 0.0, "dy": dy }, "keep": keep });
         let asked = set_on_screen_look(rig.handle(), serde_json::from_value(look).unwrap());
         assert_eq!(block_on(asked).code, "ON_SCREEN_UPDATED");
-        looks().map(|look| look.dy)
+        wait_until("the light followed", || {
+            looks().map(|look| look.dy) == Some(dy)
+        });
     };
     let set = Shown::Area {
         area_id: "area-1".into(),
@@ -853,13 +858,9 @@ fn a_look_moves_the_light_as_it_is_dragged_and_stays_once_it_is_kept() {
         preview(&rig).open_shown_for_test(TV, "on-screen-area-1", set.clone());
         play(&rig, SceneKind::Screen);
         if let Some(dy) = kept {
-            assert_eq!(drag(dy, true), kept);
+            drag(dy, true);
         }
-        assert_eq!(
-            drag(dragged, false),
-            Some(dragged),
-            "the light did not follow"
-        );
+        drag(dragged, false);
 
         block_on(stop_scene(rig.handle())).unwrap();
 
@@ -900,9 +901,9 @@ fn a_delay_holds_the_lights_back_as_it_is_dragged_and_stays_once_it_is_kept() {
     for (kept, dragged) in [(120, 40), (0, 200)] {
         play(&rig, SceneKind::Delay);
         assert_eq!(drag(kept, true), "ON_SCREEN_UPDATED");
-        assert_eq!(held(), u128::from(kept));
+        wait_until("the lights follow", || held() == u128::from(kept));
         assert_eq!(drag(dragged, false), "ON_SCREEN_UPDATED");
-        assert_eq!(held(), u128::from(dragged), "the lights did not follow");
+        wait_until("the lights follow", || held() == u128::from(dragged));
 
         block_on(stop_scene(rig.handle())).unwrap();
 
@@ -914,4 +915,46 @@ fn a_delay_holds_the_lights_back_as_it_is_dragged_and_stays_once_it_is_kept() {
         assert_eq!(held(), u128::from(kept), "it is tried with what is set");
         block_on(stop_scene(rig.handle())).unwrap();
     }
+}
+
+/// A start holds the lights for as long as a bridge or a capture takes. The overlay goes before it is through, with the
+/// last drag saved.
+#[test]
+fn a_look_is_saved_and_the_overlay_gone_while_the_lights_are_busy() {
+    let room = json!({ "roomMap": { "zones": [], "hueChannels": [{
+        "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": 0.5, "y": 1, "z": 0.3
+    }] } });
+    let rig = previewing_on(RigSetup {
+        state: room,
+        ..RigSetup::default()
+    });
+    let area = Shown::Area {
+        area_id: "area-1".into(),
+        channel_id: 0,
+        lamps: Vec::new(),
+        lights: Vec::new(),
+        picture: false,
+    };
+    preview(&rig).open_shown_for_test(TV, "on-screen-area-1", area);
+    play(&rig, SceneKind::Screen);
+    let state = rig.state();
+    let busy = state.runtime.lock().unwrap();
+
+    let look = json!({ "channelIds": [0], "lookAt": { "dx": 0.0, "dy": -0.25 }, "keep": true });
+    let kept = set_on_screen_look(rig.handle(), serde_json::from_value(look).unwrap());
+    let told = block_on(async { tokio::time::timeout(Duration::from_secs(5), kept).await });
+    assert_eq!(
+        told.expect("it waited for the lights").code,
+        "ON_SCREEN_UPDATED"
+    );
+    assert_eq!(
+        rig.saved("roomMap").unwrap()["hueChannels"][0]["lookAt"]["dy"],
+        json!(-0.25)
+    );
+    let closed = spawn(stop_scene(rig.handle()));
+    wait_until("the overlay is gone", || !preview(&rig).is_on());
+
+    drop(busy);
+    block_on(closed).unwrap().unwrap();
+    assert!(!lit_by_a_picture(&rig));
 }

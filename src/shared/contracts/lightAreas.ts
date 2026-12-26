@@ -7,7 +7,7 @@
  * Rust handoff: `src-tauri/src/commands/light_areas.rs`.
  */
 
-import type { HueFixture } from "./roomMap";
+import type { HueFixture, HueLookAt } from "./roomMap";
 import type { CommandStatusOf } from "./status";
 
 export const LIGHT_AREA_COMMANDS = {
@@ -50,8 +50,8 @@ export interface LightArea {
   now: LightLook;
   /** Where its place in the room has it look: what a step starts from and what a reset goes back to. */
   own: LightLook;
-  /** `now` is the user's. */
-  byHand: boolean;
+  /** The step the user has set, as it is stored: past the edge of the picture `now` stops short of it. `null` for none. */
+  lookAt: HueLookAt | null;
 }
 
 export interface ReadLightAreasResult {

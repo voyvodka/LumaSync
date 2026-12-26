@@ -94,7 +94,7 @@ async function clickAndConfirm(user: User, which: "save" | "pull") {
 
 const area = (channelId: number, x: number, byHand = false): LightArea => {
   const look = { x, y: 0.5, reach: 0.5, share: 0.8 };
-  return { channelId, now: look, own: look, byHand };
+  return { channelId, now: look, own: look, lookAt: byHand ? { dx: 0, dy: 0 } : null };
 };
 const looksOf = (areas: LightArea[], over: Partial<LampLooks> = {}): LampLooks => ({
   areas: { byChannel: new Map(areas.map((one) => [one.channelId, one])), aspect: 16 / 9, shareByHand: 0.8 },

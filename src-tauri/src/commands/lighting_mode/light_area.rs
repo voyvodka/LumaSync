@@ -20,7 +20,8 @@ pub(crate) struct LightArea {
     pub affinity: f32,
     /// By distance.
     pub own_affinity: f32,
-    pub by_hand: bool,
+    /// The step by hand, as it is stored.
+    pub look: Option<HueLookAt>,
 }
 
 pub(crate) const AFFINITY_BY_HAND: f32 = 1.0;
@@ -61,7 +62,7 @@ pub(crate) fn light_areas(
                 own_reach,
                 affinity: affinity_of(sample.affinity, look),
                 own_affinity: sample.affinity,
-                by_hand: look.is_some(),
+                look,
             }
         })
         .collect(),

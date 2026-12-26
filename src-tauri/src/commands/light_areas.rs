@@ -11,7 +11,7 @@ use super::hue::hue_config::room_sampling_for;
 use super::lighting_mode::light_area::{light_areas, AFFINITY_BY_HAND};
 use super::shell_state;
 use super::status::CommandStatus;
-use crate::models::room_map::{known_fixture, HueFixture, RoomSampling};
+use crate::models::room_map::{known_fixture, HueFixture, HueLookAt, RoomSampling};
 
 const LIGHT_AREAS_READ: &str = "LIGHT_AREAS_READ";
 const LIGHT_AREAS_NO_ROOM: &str = "LIGHT_AREAS_NO_ROOM";
@@ -69,7 +69,7 @@ pub struct LightArea {
     pub channel_id: u8,
     pub now: LightLook,
     pub own: LightLook,
-    pub by_hand: bool,
+    pub look_at: Option<HueLookAt>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -99,7 +99,7 @@ pub(crate) fn areas_in(channels: &[HueAreaChannel], room: &RoomSampling) -> Opti
         channel_id: channel.channel_id,
         now: look(area.point, area.reach, area.affinity),
         own: look(area.own, area.own_reach, area.own_affinity),
-        by_hand: area.by_hand,
+        look_at: area.look,
     });
     Some(drawn.collect())
 }

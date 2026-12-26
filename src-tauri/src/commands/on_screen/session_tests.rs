@@ -254,25 +254,57 @@ fn what_ends_late_leaves_the_scene_pressed_since() {
     assert_eq!(ended.session, state.number());
 }
 
-/// A lamp that does not light cannot be set, and the delay is measured at a strip as well.
-#[test]
-fn a_bridge_that_is_gone_for_good_ends_what_needs_it() {
-    let app = app();
-    let state = app.state::<OnScreenState>();
-    let area = Shown::Area {
+fn area() -> Shown {
+    Shown::Area {
         area_id: "one".into(),
         channel_id: 3,
         lamps: Vec::new(),
         lights: Vec::new(),
         picture: false,
-    };
-    for (shown, ends) in [(Shown::Delay, false), (area, true)] {
+    }
+}
+
+/// A lamp that does not light cannot be set, and the delay is measured at a strip as well. The strip shows the
+/// scene while the bridge is still asked, and its health says all that time that nothing streams.
+#[test]
+fn a_bridge_that_is_gone_for_good_ends_what_needs_it() {
+    let app = app();
+    let state = app.state::<OnScreenState>();
+    for (shown, ends) in [(Shown::Delay, false), (area(), true)] {
         state.open_shown_for_test("display-1", AREA, shown);
-        hue_is_gone(app.handle());
-        assert!(state.is_on(), "its lights have not come up yet");
         state.play_scene_for_test(SceneKind::Screen);
+        hue_is_gone(app.handle());
+        assert!(state.is_on(), "the stream has not come up yet");
+        state.hue_came_up();
         hue_is_gone(app.handle());
         assert_eq!(state.is_on(), !ends);
         end_session(app.handle(), EndedBy::Done);
     }
+}
+
+/// One waits for the lights and takes the newest along, however many moves come meanwhile; none goes before a scene has
+/// them.
+#[test]
+fn a_drag_sends_one_at_a_time_to_the_lights() {
+    let state = OnScreenState::default();
+    state.open_shown_for_test("display-1", AREA, area());
+    assert!(!state.ask_to_follow(), "nothing plays");
+    state.play_scene_for_test(SceneKind::Screen);
+    assert!(state.ask_to_follow());
+    assert!(!state.ask_to_follow());
+    state.follows_now();
+    assert!(state.ask_to_follow());
+}
+
+/// An overlay that failed after its window was built is unseen, over the whole screen, and takes every click. The
+/// picture window that is kept for the next scene stays.
+#[test]
+fn an_overlay_that_failed_leaves_no_window_behind() {
+    let app = app();
+    let picture = "on-screen-picture-1";
+    window(&app, AREA);
+    window(&app, picture);
+    app.state::<OnScreenState>().set_idle_scene(picture.into());
+    assert_eq!(sweep_failed_overlay(app.handle()), 1);
+    assert!(app.get_webview_window(picture).is_some());
 }

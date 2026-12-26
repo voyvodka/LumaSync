@@ -29,6 +29,6 @@ export function mockLightAreas(areaId: string, lights: readonly LightAreaAsk[]):
     };
     const look = record && resolveHueLookAt(record);
     const now = look ? { x: held(own.x + look.dx), y: held(own.y + look.dy), reach: look.reach ?? own.reach, share: SHARE_BY_HAND } : own;
-    return { channelId: light.channelId, now, own, byHand: look !== undefined };
+    return { channelId: light.channelId, now, own, lookAt: look ?? null };
   });
 }

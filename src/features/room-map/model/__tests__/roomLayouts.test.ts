@@ -344,6 +344,9 @@ describe("room operations", () => {
 
     const worked = goBack(beside.roomLayouts, { ...made, laidOut: { template: "bedroom", edited: true } }, "a", [], newStripId)!;
     expect(worked.roomLayouts.rooms.map((r) => r.id)).toEqual(["a", "b", "c"]);
+    // Setting where a lamp looks changes nothing of the template.
+    const looking = goBack(beside.roomLayouts, { ...made, hueChannels: [light(0, { lookAt: { dx: 0.1, dy: 0 } })] }, "a", [], newStripId)!;
+    expect(looking.roomLayouts.rooms.map((r) => r.id)).toEqual(["a", "b", "c"]);
     const named = goBack(renameRoom(beside.roomLayouts, "c", "Ofis"), made, "a", [], newStripId)!;
     expect(named.roomLayouts.rooms.map((r) => r.id)).toEqual(["a", "b", "c"]);
   });
@@ -356,6 +359,10 @@ describe("room operations", () => {
     expect(rooms(copied.roomMap)).toEqual(["a", "b"]);
     expect(rooms({ ...copied.roomMap, hueChannels: [light(0), light(1)] })).toEqual(["a", "b"]);
     expect(rooms({ ...copied.roomMap, hueChannels: [light(0, { x: 0.4 })] })).toEqual(["a", "b", "c"]);
+    const lookAt = { dx: 0.1, dy: 0 };
+    expect(rooms({ ...copied.roomMap, hueChannels: [light(0, { lookAt })] })).toEqual(["a", "b", "c"]);
+    expect(rooms({ ...copied.roomMap, hueChannels: [light(0), light(1, { lookAt })] })).toEqual(["a", "b", "c"]);
+    expect(rooms({ ...copied.roomMap, hueChannels: [light(0, { lookAt: null })] })).toEqual(["a", "b"]);
     expect(rooms({ ...copied.roomMap, zones: [zone("z", [])] })).toEqual(["a", "b", "c"]);
   });
 

@@ -157,6 +157,8 @@ struct OpenSession {
     touched: Instant,
     opened: Instant,
     page_asked: bool,
+    /// The bridge's stream has been up for it. While it is opened its health says that there is none.
+    hue_came_up: bool,
     /// The overlay had the focus, so that losing it says something.
     had_focus: bool,
 }
@@ -205,6 +207,10 @@ struct Inner {
     /// Where the open session has lights look, by channel, `None` for where they look by themselves. Over the
     /// saved room until the session is over.
     looks: BTreeMap<u8, Option<HueLookAt>>,
+    /// How long the lights are held back while that is tried, for as long as the session.
+    held_back: Option<u16>,
+    /// Somebody waits for the lights to have them follow what is dragged, and reads the newest once they are free.
+    follow_waits: bool,
 }
 
 impl Inner {
@@ -383,6 +389,31 @@ impl OnScreenState {
         self.lock().looks.clone()
     }
 
+    pub(super) fn hold_back(&self, delay_ms: u16) {
+        self.lock().held_back = Some(delay_ms);
+    }
+
+    pub(crate) fn held_back(&self) -> Option<u16> {
+        self.lock().held_back
+    }
+
+    /// Whether somebody has to go to the lights with what was dragged. Not before they are the scene's, whose start
+    /// takes it along, and not while another one waits for them already.
+    pub(super) fn ask_to_follow(&self) -> bool {
+        let mut inner = self.lock();
+        let plays = inner.open.as_ref().is_some_and(|open| open.scene.is_some());
+        plays && !std::mem::replace(&mut inner.follow_waits, true)
+    }
+
+    /// What is dragged from here on needs another one to go.
+    pub(crate) fn follows_now(&self) {
+        self.lock().follow_waits = false;
+    }
+
+    fn hue_came_up(&self) {
+        self.with_open(|open| open.hue_came_up = true);
+    }
+
     pub(super) fn area_id(&self) -> Option<String> {
         match &self.lock().open.as_ref()?.shown {
             Shown::Area { area_id, .. } => Some(area_id.clone()),
@@ -553,6 +584,7 @@ impl OnScreenState {
         inner.opening = false;
         inner.ended_by = None;
         inner.looks.clear();
+        inner.held_back = None;
         (wire, inner.close_requested.take())
     }
 
@@ -673,6 +705,7 @@ impl OpenSession {
             touched: now,
             opened: now,
             page_asked: false,
+            hue_came_up: false,
             had_focus: false,
         }
     }
@@ -888,7 +921,11 @@ pub async fn open_on_screen<R: Runtime>(
         Shown::Delay => SceneKind::Delay,
     };
     let state = app.state::<OnScreenState>();
-    let opened = match state.reshow(&shown) {
+    let shown_already = state.reshow(&shown);
+    if shown_already.is_some() {
+        focus_overlay(&app);
+    }
+    let opened = match shown_already {
         Some(false) => {
             emit_session(&app);
             return Ok(answer(
@@ -920,10 +957,11 @@ pub async fn open_on_screen<R: Runtime>(
     }
     let started = scene::start_scene(app.clone(), kind).await?;
     let is_area = matches!(shown, Shown::Area { .. });
-    if started.status.code == ON_SCREEN_UPDATED
-        && is_area
-        && !crate::commands::lighting_mode::preview_scene::hue_streams(&app)
-    {
+    let on_hue = crate::commands::lighting_mode::preview_scene::hue_streams(&app);
+    if on_hue {
+        state.hue_came_up();
+    }
+    if started.status.code == ON_SCREEN_UPDATED && is_area && !on_hue {
         end_session(&app, EndedBy::Failed);
         return Ok(refusal(
             state.session(),
@@ -949,6 +987,30 @@ impl OnScreenState {
             is_other
         })
     }
+}
+
+fn take_focus<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if let Some(overlay) = app.get_webview_window(label) {
+        if let Err(error) = overlay.set_focus() {
+            log::warn!("[on-screen] the overlay did not take the focus: {error}");
+        }
+    }
+}
+
+/// Another lamp was pressed in the app's window, on another screen: the keys are the overlay's again.
+fn focus_overlay<R: Runtime>(app: &AppHandle<R>) {
+    let label = app
+        .state::<OnScreenState>()
+        .with_open(|open| open.label.clone());
+    if let Some(label) = label {
+        take_focus(app, &label);
+    }
+}
+
+/// An overlay that failed can be there all the same, unseen over the whole screen, and takes every click. How many went.
+fn sweep_failed_overlay<R: Runtime>(app: &AppHandle<R>) -> usize {
+    let kept = app.state::<OnScreenState>().lock().idle_scene.clone();
+    destroy_strays(app, [None, kept.as_ref()]).0
 }
 
 /// On the main thread. `display` is read before: it can write the settings, and the main thread must not.
@@ -1005,6 +1067,7 @@ fn open_now<R: Runtime>(
         None => {
             let label = next_overlay_label();
             if let Err(reason) = build_overlay(app, &label, &display) {
+                sweep_failed_overlay(app);
                 exclusion::session_ended(app);
                 return Err(Box::new(failure(
                     ON_SCREEN_OPEN_FAILED,
@@ -1016,11 +1079,7 @@ fn open_now<R: Runtime>(
         }
     };
     // After the overlay is there to take the focus, or it would go to another program.
-    if let Some(overlay) = app.get_webview_window(&label) {
-        if let Err(error) = overlay.set_focus() {
-            log::warn!("[on-screen] the overlay did not take the focus: {error}");
-        }
-    }
+    take_focus(app, &label);
     let main_hidden = hide_main_on(app, &display);
     let open = OpenSession::new(number, display, label, shown, main_hidden);
     match state.commit(open) {
@@ -1157,10 +1216,11 @@ pub(crate) fn end_if_on<R: Runtime>(app: &AppHandle<R>, by: EndedBy) {
     }
 }
 
-/// The bridge's stream is over for good, as its health says: a lamp that does not light cannot be set.
+/// The bridge's stream is over for good, as its health says: a lamp that does not light cannot be set. Only one that
+/// was up in this session is over: until then it is still being opened, beside a strip that shows the scene already.
 pub(crate) fn hue_is_gone<R: Runtime>(app: &AppHandle<R>) {
     let sets_a_lamp =
-        |open: &mut OpenSession| open.scene.is_some() && matches!(open.shown, Shown::Area { .. });
+        |open: &mut OpenSession| open.hue_came_up && matches!(open.shown, Shown::Area { .. });
     let state = app.try_state::<OnScreenState>();
     if state.and_then(|state| state.with_open(sets_a_lamp)) == Some(true) {
         end_session(app, EndedBy::HueLost);

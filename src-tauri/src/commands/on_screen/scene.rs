@@ -25,8 +25,8 @@ use crate::commands::lighting_mode::outputs::{
     borrow_hue_for_picture, latest_choice, return_hue_from_pictures, wake_bridge_waits, PictureHue,
 };
 use crate::commands::lighting_mode::preview_scene::{
-    scene_wants_hue, start_scene_queued_for, stop_scenes_queued, SceneLighting, ScenePress,
-    SceneRestore,
+    publish_dragged, scene_wants_hue, start_scene_queued_for, stop_scenes_queued, SceneLighting,
+    ScenePress, SceneRestore,
 };
 use crate::commands::main_thread::on_main;
 use crate::commands::status::CommandStatus;
@@ -275,6 +275,8 @@ async fn settle_start<R: Runtime>(
             return match state.set_scene(press, kind) {
                 SceneSet::Playing(session) => {
                     emit_session(app);
+                    // What was dragged after it had read the room.
+                    lights_follow(app);
                     Ok(answer(session, ON_SCREEN_UPDATED, "Ambilight runs for it."))
                 }
                 // Its place went while its lights came up. A mode change took both, and
@@ -477,6 +479,15 @@ pub(crate) async fn stop_scene<R: Runtime>(app: AppHandle<R>) -> Result<OnScreen
             answer(state.session(), ON_SCREEN_CLOSED, "Closed.")
         }
     })
+}
+
+/// Has the lights follow what is dragged, off the caller's thread: a start of the lights holds them for as long as a
+/// bridge or a capture takes, and neither the save nor the end of the session waits for that.
+pub(super) fn lights_follow<R: Runtime>(app: &AppHandle<R>) {
+    if app.state::<OnScreenState>().ask_to_follow() {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || publish_dragged(&app));
+    }
 }
 
 /// The app's own colour picture under the overlay, for a screen that has no colours, or the user's again.

@@ -48,7 +48,7 @@ const invoke = mockCommands({
   read_light_areas: ({ lights }: ReadLightAreasArgs): ReadLightAreasResult => ({
     areas: lights.map(({ channelId }) => {
       const own = { x: 0.5, y: 0.5, reach: 0.4, share: 0.3 };
-      return { channelId, own, now: own, byHand: false };
+      return { channelId, own, now: own, lookAt: null };
     }),
     aspect: 16 / 9,
     shareByHand: 0.8,
@@ -74,6 +74,14 @@ const invoke = mockCommands({
   subscribe_on_screen_colors: () => ({ code: "ON_SCREEN_SUBSCRIBED" as const, message: "", details: null }),
 });
 vi.mock("@/shared/ipcApi", () => ({ invokeCommand: (...args: unknown[]) => (invoke as (...args: unknown[]) => unknown)(...args) }));
+
+const veilAspect = vi.hoisted(() => vi.fn<(aspect: number) => void>());
+vi.mock("../AreaVeil", () => ({
+  AreaVeil: ({ aspect }: { aspect: number }) => {
+    veilAspect(aspect);
+    return <canvas />;
+  },
+}));
 
 import { OnScreenApp } from "../OnScreenApp";
 
@@ -102,6 +110,8 @@ describe("a lamp set on the real screen", () => {
     expect(pad.parentElement!.style).toMatchObject({ top: "10%", height: "80%", width: "100%" });
     expect(screen.getByRole("button", { name: "Left" })).toHaveAttribute("aria-pressed", "true");
     expect(pad.querySelectorAll("canvas")).toHaveLength(1);
+    // The film is wider than the screen, and the width of a lamp is as far up and down on the glass.
+    expect(veilAspect.mock.lastCall![0]).toBeCloseTo(16 / 9 / 0.8);
     expect(screen.getAllByTestId(/^lamp-dot-/).every((dot) => screen.getByTestId("on-screen-bar").contains(dot))).toBe(true);
   });
 
@@ -147,6 +157,22 @@ describe("a lamp set on the real screen", () => {
     expect(lastKept()).toEqual({ channelIds: [4, 5], lookAt: { dx: 0, dy: 0, reach: 0.44 }, keep: true });
     expect(said.lastIndexOf("keep")).toBeLessThan(said.indexOf("close"));
     expect(said).toContain("touch");
+  });
+
+  it("goes on with a lamp pressed in the app's window, and a focus the window gives back picks none", async () => {
+    await open();
+    const user = userEvent.setup();
+    const [left, strip] = [screen.getByRole("button", { name: "Left" }), screen.getByRole("button", { name: "Strip" })];
+    await user.keyboard("{ArrowUp}");
+    act(() => heard.get("on-screen://session")!({ ...AREA, channelId: 4 }));
+    expect(strip).toHaveAttribute("aria-pressed", "true");
+    expect(strip).toHaveFocus();
+    // What a key had set of the lamp before is still its own.
+    await waitFor(() => expect(kept()).toEqual([{ channelIds: [3], lookAt: { dx: 0, dy: -0.01 }, keep: true }]));
+
+    act(() => left.focus());
+    expect(opened).not.toHaveBeenCalled();
+    expect(strip).toHaveAttribute("aria-pressed", "true");
   });
 
   it("goes back to where it looks by itself", async () => {

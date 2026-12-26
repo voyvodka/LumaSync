@@ -5,9 +5,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::scene::lights_follow;
 use super::session::{OnScreenState, ON_SCREEN_NOT_OPEN, ON_SCREEN_UPDATED};
 use crate::commands::hue::state_store::HueRuntimeStateStore;
-use crate::commands::lighting_mode::preview_scene::publish_looks;
 use crate::commands::shell_state::{update_from_rust, StateMap};
 use crate::commands::status::CommandStatus;
 use crate::models::room_map::{known_look, HueLookAt};
@@ -106,17 +106,17 @@ pub async fn set_on_screen_look<R: Runtime>(
     if !state.set_looks(&channel_ids, look_at) {
         return not_open();
     }
+    lights_follow(&app);
+    if !keep {
+        return CommandStatus::ok(ON_SCREEN_UPDATED, "The lamp looks there.");
+    }
     let handle = app.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
-        let saved = if keep {
-            save(&handle, &area_id, &channel_ids, look_at)
-        } else {
-            Ok(())
-        };
+        let saved = save(&handle, &area_id, &channel_ids, look_at);
         if saved.is_err() {
             handle.state::<OnScreenState>().drop_looks(&channel_ids);
+            lights_follow(&handle);
         }
-        publish_looks(&handle);
         saved
     })
     .await

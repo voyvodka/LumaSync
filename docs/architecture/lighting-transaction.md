@@ -1035,9 +1035,11 @@ cannot put the old mode back over the user's choice. While it plays nothing is p
 settings refresh leaves it alone, `accepting_for_running` offers retunes nothing, and
 `persist_running_choice` returns. It runs on the
 user's brightness and black-bar switch as saved; a change of either on Lights waits, like any retune, until it is over. For the delay the crop is
-off, so a flash reaches the output whole, and the delay it is there for is set over it (`hold_lights_back`): in the
-worker at once, and as it is let go in the store, the interrupted mode, the snapshot and the file. Where a lamp looks is the one thing that moves meanwhile: `publish_looks`
-puts the live ones over the saved room in the worker's cell and touches no setting. The stop restores with the
+off, so a flash reaches the output whole, and the delay it is there for is set over it (`set_on_screen_delay`): in the
+worker at once, and as it is let go in the store, the snapshot and the file, which the interrupted mode takes it from as it comes back. Where a lamp looks moves the same
+way: `publish_dragged` puts the live ones over the saved room in the worker's cell and touches no setting. It goes to the
+lights off the command's thread, one at a time and with the newest (`ask_to_follow`): a start holds them for as long as a
+bridge takes, and neither the save nor the end of the session waits for that. The stop restores with the
 settings as saved now, falls to Off if that restore is gated, and back at Off paints the strip black and
 switches a WLED panel off, as a user's Off does. A test and a scene end each other, where each used to
 refuse the other with a code of its own: whichever starts brings back the mode the running one

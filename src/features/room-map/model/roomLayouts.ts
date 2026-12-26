@@ -4,7 +4,7 @@ import {
   type StoredRoomLayout,
   type StoredRoomLayouts,
 } from "@/shared/contracts/roomLayouts";
-import { DEFAULT_ROOM_MAP, lightsSetAside, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, lightsSetAside, resolveHueLookAt, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
 import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
 
@@ -240,15 +240,26 @@ export function switchRoom(
   return { roomMap, roomLayouts: { activeId: targetId, rooms } };
 }
 
+const areaLight = (light: HueChannelPlacement) => `${light.entertainmentAreaId ?? ""}:${light.channelIndex}`;
+const lookOf = (light: HueChannelPlacement) => JSON.stringify(resolveHueLookAt(light) ?? null);
+
+/** Whether a light looks where the user has it look, and not as in the room before. A template says nothing of it, so
+ *  such a room still counts as untouched. */
+function hasALookOfItsOwn(room: RoomMapConfig, old: RoomMapConfig): boolean {
+  const before = new Map(old.hueChannels.map((light) => [areaLight(light), lookOf(light)]));
+  return room.hueChannels.some((light) => resolveHueLookAt(light) && lookOf(light) !== before.get(areaLight(light)));
+}
+
 /** Whether nothing was done to the room since it was made from `old`: laid out from a template and not
  *  changed, or a copy of it. The bridge may have named lights meanwhile, which are not its own. */
 function asItWasMade(room: RoomMapConfig, name: string | undefined, old: RoomMapConfig, oldName: string | undefined): boolean {
+  if (hasALookOfItsOwn(room, old)) return false;
   if (name === undefined && isUntouched(room)) return true;
   if (name !== oldName) return false;
   const { laidOut: _a, hueChannels: lights, ...rest } = room;
   const { laidOut: _b, hueChannels: before, ...oldRest } = old;
   const stood = (list: readonly HueChannelPlacement[]) =>
-    new Map(list.map((light) => [`${light.entertainmentAreaId ?? ""}:${light.channelIndex}`, JSON.stringify([light.x, light.y, light.z, light.zoneId ?? null, light.zoneRelativePosition ?? null, light.label ?? null])]));
+    new Map(list.map((light) => [areaLight(light), JSON.stringify([light.x, light.y, light.z, light.zoneId ?? null, light.zoneRelativePosition ?? null, light.label ?? null, lookOf(light)])]));
   const now = stood(lights);
   const same = [...stood(before)].every(([light, place]) => (now.get(light) ?? place) === place);
   return same && JSON.stringify(rest) === JSON.stringify(oldRest);

@@ -104,7 +104,6 @@ function Area({ session }: { session: AreaSession }) {
   const areas = useLightAreas(session.areaId, lights);
 
   const [pickedId, setPickedId] = useState(session.channelId);
-  useEffect(() => setPickedId(session.channelId), [session.channelId]);
   const lamp = session.lamps.find(({ channelIds }) => channelIds.includes(pickedId)) ?? session.lamps[0];
 
   const [isHeld, setIsHeld] = useState(false);
@@ -124,6 +123,11 @@ function Area({ session }: { session: AreaSession }) {
   );
 
   const { saveSoon, saveNow, forgetSave } = useLetGo();
+  // Another lamp was pressed in the app's window. What a key has just set of the one before is saved for that one.
+  useEffect(() => {
+    saveNow();
+    setPickedId(session.channelId);
+  }, [session.channelId, saveNow]);
 
   const change = useCallback(
     (lookAt: HueLookAt | null, isLetGo: boolean) => {
@@ -200,7 +204,8 @@ function Area({ session }: { session: AreaSession }) {
           <LookPad
             areas={parts}
             step={step}
-            aspect={areas.aspect}
+            // The film's own, as the lights read it: the drawing lies inside the black bars.
+            aspect={(areas.aspect * session.content.width) / session.content.height}
             shareByHand={areas.shareByHand}
             label={t("hue:look.drawing", { name: lamp.name })}
             onStep={change}
@@ -232,11 +237,31 @@ function Picture({ session: { content }, children }: { session: OpenSession; chi
   );
 }
 
-/** The one with the focus is the one being set, so Tab goes from lamp to lamp. */
+/** Tab goes from lamp to lamp and picks each. No other focus does: the window gives it back to the button that had it,
+ *  and the click that brought it here is meant for the lamp that is being set. */
 function Lamps({ lamps, picked, listen, onPick }: { lamps: readonly OnScreenLamp[]; picked: OnScreenLamp | undefined; listen: ListenLampColours; onPick: (lamp: OnScreenLamp) => void }) {
   const row = useRef<HTMLDivElement>(null);
+  const byTab = useRef(false);
+  const pickedKey = picked && keyOf(picked);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the button is found by what is pressed, which is the picked one.
   useEffect(() => {
     row.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+  }, [pickedKey]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      byTab.current = event.type === "keydown" && event.key === "Tab";
+    };
+    const away = () => {
+      byTab.current = false;
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onKey, true);
+    window.addEventListener("blur", away);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onKey, true);
+      window.removeEventListener("blur", away);
+    };
   }, []);
   return (
     <div ref={row} className={styles.lamps}>
@@ -247,7 +272,7 @@ function Lamps({ lamps, picked, listen, onPick }: { lamps: readonly OnScreenLamp
           className={cx(styles.button, styles.lamp)}
           aria-pressed={lamp === picked}
           onFocus={(event) => {
-            onPick(lamp);
+            if (byTab.current) onPick(lamp);
             event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" });
           }}
           onClick={() => onPick(lamp)}
