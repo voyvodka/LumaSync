@@ -3,8 +3,8 @@
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
 import { type FurniturePlacement, type HueChannelPlacement, resolveRoomFootprint, resolveStripWrap, type RoomCorner, type RoomMapConfig, stripPoints, translateStrip, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { hueChannelZRange, hueToPlanMetres, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
-import { looseSpots } from "./hueLamps";
+import { hueChannelZRange, hueToPlanMetres, moveHueChannelToWorld, planMetresToHue, resolveHueChannelWorld } from "./hueChannelPosition";
+import { looseSpots, segmentSpots } from "./hueLamps";
 import { boxInside, INTO_WALL_M, runInside, shiftAllInside, stepInside, wallsOf } from "./insideWalls";
 import { type PieceBox, wallHeld } from "./pieceGeometry";
 import { boxAround, legBoxes, moved, pointBox, shared, type Box, type Shift } from "./roomGroups";
@@ -101,4 +101,16 @@ export function lightStopped(channel: HueChannelPlacement, to: { x: number; y: n
   const there = hueToPlanMetres(to, w, d);
   const at = pointStopped(hueToPlanMetres(resolveHueChannelWorld(channel, room.zones), w, d), there, room, looseSpots(channel, room));
   return Math.hypot(at.x - there.x, at.y - there.y) < 1e-6 ? to : planMetresToHue(at.x, at.y, w, d);
+}
+
+/** A Hue light that was put somewhere and not carried there: inside the outline with every zone of it that is in no cube,
+ *  by one step. Null where the room has no place for it. */
+export function lightInside(channel: HueChannelPlacement, room: Walls & Pick<RoomMapConfig, "zones">): HueChannelPlacement | null {
+  const loose = looseSpots(channel, room);
+  const by = loose.length === 0 ? { x: 0, y: 0 } : shiftAllInside(loose.map(pointBox), resolveRoomFootprint(room));
+  if (!by || (by.x === 0 && by.y === 0)) return by && channel;
+  const spots = segmentSpots(channel, room);
+  const mean = (axis: "x" | "y") => spots.reduce((sum, spot) => sum + spot[axis], 0) / spots.length;
+  const to = planMetresToHue(mean("x") + by.x, mean("y") + by.y, room.dimensions.widthMeters, room.dimensions.depthMeters);
+  return moveHueChannelToWorld(channel, room.zones, to.x, to.y);
 }

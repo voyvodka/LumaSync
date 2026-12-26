@@ -39,7 +39,7 @@ const meanPoint = (points: readonly Point[]): Point => ({ x: mean(points.map((p)
 
 /** The lamp a channel is a zone of, and which: `<service>:<segment>`. A channel of two lamps names both, and is no
  *  zone of either. */
-function segmentOf({ lightKey, entertainmentAreaId }: HueChannelPlacement): { lamp: string; at: number } | null {
+export function segmentOf({ lightKey, entertainmentAreaId }: Pick<HueChannelPlacement, "lightKey" | "entertainmentAreaId">): { lamp: string; at: number } | null {
   const [, service, at] = /^([^:+]+):(\d+)$/.exec(lightKey ?? "") ?? [];
   return service === undefined ? null : { lamp: `${entertainmentAreaId ?? ""}|${service}`, at: Number(at) };
 }
