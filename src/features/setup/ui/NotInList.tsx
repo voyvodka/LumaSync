@@ -1,9 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { shortPortName } from "@/features/device/model/deviceRail";
 import { wledAddressError } from "@/features/device/model/wledStatus";
-import type { DevicePort } from "@/features/device/types";
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
 import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { RowButton } from "@/shared/ui/SettingRow/SettingRow";
@@ -17,14 +15,12 @@ interface NotInListProps {
   onAsk: (address: string) => Promise<string | null>;
   /** Something is being added. */
   isBlocked: boolean;
-  /** USB devices LumaSync does not open. */
-  unknown: readonly DevicePort[];
-  /** What turned up since the page opened. */
+  /** What turned up since the page opened, and the USB devices LumaSync does not know. */
   children: ReactNode;
 }
 
-/** For a light the list does not show: its address, and why a USB device is not among the lights. */
-export function NotInList({ onAsk, isBlocked, unknown, children }: NotInListProps) {
+/** For a light the list does not show: its address, and the USB devices that are not among the lights. */
+export function NotInList({ onAsk, isBlocked, children }: NotInListProps) {
   const { t } = useTranslation();
   const saysId = useId();
   const [address, setAddress] = useState("");
@@ -77,20 +73,6 @@ export function NotInList({ onAsk, isBlocked, unknown, children }: NotInListProp
         {says}
       </p>
       {children}
-      {unknown.length > 0 ? (
-        <ul className={styles.rows} data-testid="unknown-usb">
-          {unknown.map((port) => (
-            <li key={port.portName} className={styles.row}>
-              <span className={styles.text}>
-                <span className={styles.name}>{t("setup:unknown.title")}</span>
-                <span className={styles.place}>
-                  {[port.product, shortPortName(port.portName), t("setup:unknown.refused")].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </>
   );
 }

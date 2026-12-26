@@ -605,7 +605,8 @@ The main window used to do all of this, from the registry's edges. It then raced
 restore, needed a baseline of what had been connected before it looked, and did nothing while no
 window was there.
 
-**A saved port refused at launch leaves this session only.** `PORT_UNSUPPORTED` (off the allowlist) and
+**A saved port refused at launch leaves this session only.** `PORT_UNSUPPORTED` (off the allowlist, and no board the user
+allowed) and
 `CONNECT_IO_ERROR` (another app holds the port; `device-output.md`) will not pass by
 themselves, and with `usb` still selected every mode start was refused `DEVICE_NOT_CONNECTED`. Once
 every launch attempt has answered, with one refused and nothing connected, `refuse_local_output` takes

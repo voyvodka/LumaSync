@@ -211,7 +211,8 @@ const checkedPairs = nullabilityPairs.filter(
 // `SerialConnectionStatus` and `WledDeviceInfo`, which only Rust reads now.
 // 115 → 116: `StripTape`.
 // 116 → 117: `HueAreaRoom`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 117;
+// 117 → 118: `UsbBoard`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 118;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

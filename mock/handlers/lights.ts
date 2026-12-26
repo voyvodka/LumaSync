@@ -2,7 +2,7 @@
  * The lights by id, read from the world and written into the same keys Rust writes. A change is taken as
  * it comes: what Rust refuses of one is in its own tests.
  */
-import { FIRMWARE_PROFILE } from "../../src/shared/contracts/device";
+import { FIRMWARE_PROFILE, type UsbBoard } from "../../src/shared/contracts/device";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import {
   ADD_LIGHT_STATUS,
@@ -104,8 +104,8 @@ const deviceAnswer = <T extends string>(
 ): LightDeviceResult<T> => ({ ...answer(code, message, details), lightId, reason });
 
 /** What stands between a found device and a light, the same for both commands. */
-function refusalOf(foundId: string) {
-  const found = foundById(foundId);
+function refusalOf(foundId: string, allowBoard?: UsbBoard) {
+  const found = foundById(foundId, allowBoard);
   if (found === undefined) return deviceAnswer(ADD_LIGHT_STATUS.GONE, "The device is not there any more.");
   const lightId = foundLights().find((each) => each.foundId === foundId)?.lightId ?? null;
   if (lightId !== null) return deviceAnswer(ADD_LIGHT_STATUS.ALREADY_ADDED, "The device is a light already.", { lightId });
@@ -124,11 +124,11 @@ function newStripId(): string {
   return `strip-${number}`;
 }
 
-function add(foundId: string, brand?: UsbLightBrand) {
+function add(foundId: string, brand?: UsbLightBrand, allowBoard?: UsbBoard) {
   if (forcedRefusal(LIGHTS_COMMANDS.ADD_LIGHT, ADD_LIGHT_STATUS.ADDED)) {
     return deviceAnswer(ADD_LIGHT_STATUS.GONE, "Forced by the panel.");
   }
-  const found = refusalOf(foundId);
+  const found = refusalOf(foundId, allowBoard);
   if ("status" in found) return found;
   if (lightRows().length >= MOST_LIGHTS) return deviceAnswer(ADD_LIGHT_STATUS.LIMIT_REACHED, "There are too many lights.");
   const lightId = newStripId();
@@ -139,7 +139,7 @@ function add(foundId: string, brand?: UsbLightBrand) {
   return deviceAnswer(ADD_LIGHT_STATUS.ADDED, "The light was added.", { lightId });
 }
 
-function replace(id: string, foundId: string, brand?: UsbLightBrand) {
+function replace(id: string, foundId: string, brand?: UsbLightBrand, allowBoard?: UsbBoard) {
   if (forcedRefusal(LIGHTS_COMMANDS.REPLACE_LIGHT, REPLACE_LIGHT_STATUS.REPLACED)) {
     return deviceAnswer(REPLACE_LIGHT_STATUS.GONE, "Forced by the panel.");
   }
@@ -147,7 +147,7 @@ function replace(id: string, foundId: string, brand?: UsbLightBrand) {
   if (light === undefined) return deviceAnswer(REPLACE_LIGHT_STATUS.NOT_FOUND, "There is no such light.");
   const strip = strips().find((saved) => saved.id === id);
   if (strip === undefined) return deviceAnswer(REPLACE_LIGHT_STATUS.UNSUPPORTED, "What this light is on is not changed here.");
-  const found = refusalOf(foundId);
+  const found = refusalOf(foundId, allowBoard);
   if ("status" in found) return found;
   letGo(strip);
   const moved = movedOnto(strip, found, brand);
@@ -205,9 +205,9 @@ export const lightsHandlers = {
     return { ...answer(FIND_LIGHT_STATUS.FOUND, "There is a light at the address."), foundId: `wled:${host}` };
   },
 
-  [LIGHTS_COMMANDS.ADD_LIGHT]: ({ foundId, brand }) => add(foundId, brand),
+  [LIGHTS_COMMANDS.ADD_LIGHT]: ({ foundId, brand, allowBoard }) => add(foundId, brand, allowBoard),
 
-  [LIGHTS_COMMANDS.REPLACE_LIGHT]: ({ id, foundId, brand }) => replace(id, foundId, brand),
+  [LIGHTS_COMMANDS.REPLACE_LIGHT]: ({ id, foundId, brand, allowBoard }) => replace(id, foundId, brand, allowBoard),
 
   [LIGHTS_COMMANDS.UPDATE_LIGHT]: ({ id, change }) => {
     const light = row(id);

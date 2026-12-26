@@ -5,21 +5,13 @@ use crate::light::Rgbx8;
 /// The HyperSerial firmwares. docs/architecture/light-brands/awa.md.
 pub struct Awa;
 
-/// A chip with USB of its own: its firmware reads nothing while DTR is low.
-const fn native(vid: u16, pid: u16) -> Usb {
-    Usb {
-        dtr: true,
-        ..Usb::id(vid, pid)
-    }
-}
-
 impl Kit for Awa {
     const CARD: Card = Card {
         brand: "awa",
         seek: Seek::Serial(&[
-            native(0x2E8A, 0x000A),
-            native(0x2E8A, 0x0009),
-            native(0x303A, 0x80C2),
+            Usb::native(0x2E8A, 0x000A),
+            Usb::native(0x2E8A, 0x0009),
+            Usb::native(0x303A, 0x80C2),
             Usb::id(0x1A86, 0x7523),
             Usb::id(0x1A86, 0x55D4),
             Usb::id(0x10C4, 0xEA60),

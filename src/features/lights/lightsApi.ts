@@ -1,3 +1,4 @@
+import type { UsbBoard } from "@/shared/contracts/device";
 import {
   LIGHTS_COMMANDS,
   type AddLightStatusCode,
@@ -13,7 +14,6 @@ import {
   type ReplaceLightStatusCode,
   type RetryLightStatusCode,
   type UpdateLightStatusCode,
-  type UsbLightBrand,
 } from "@/shared/contracts/lights";
 import { invokeCommand } from "@/shared/ipcApi";
 
@@ -33,16 +33,16 @@ export async function findLightAt(brand: LightBrand, address: string): Promise<F
   return invokeCommand(LIGHTS_COMMANDS.FIND_LIGHT_AT, { brand, address });
 }
 
-export async function addLight(foundId: string, brand?: UsbLightBrand): Promise<LightDeviceResult<AddLightStatusCode>> {
-  return invokeCommand(LIGHTS_COMMANDS.ADD_LIGHT, { foundId, brand });
+export async function addLight(foundId: string, allowBoard?: UsbBoard): Promise<LightDeviceResult<AddLightStatusCode>> {
+  return invokeCommand(LIGHTS_COMMANDS.ADD_LIGHT, { foundId, allowBoard });
 }
 
 export async function replaceLight(
   id: LightId,
   foundId: string,
-  brand?: UsbLightBrand,
+  allowBoard?: UsbBoard,
 ): Promise<LightDeviceResult<ReplaceLightStatusCode>> {
-  return invokeCommand(LIGHTS_COMMANDS.REPLACE_LIGHT, { id, foundId, brand });
+  return invokeCommand(LIGHTS_COMMANDS.REPLACE_LIGHT, { id, foundId, allowBoard });
 }
 
 export async function updateLight(id: LightId, change: LightChange): Promise<LightCommandResult<UpdateLightStatusCode>> {

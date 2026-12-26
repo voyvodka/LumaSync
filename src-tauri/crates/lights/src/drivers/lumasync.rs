@@ -5,15 +5,18 @@ use crate::light::Rgbx8;
 /// The USB chips LumaSync's own firmware and Adalight sketches run behind, and all a serial port of the
 /// app may be (`SUPPORTED_USB_DEVICE_ALLOWLIST`): this is the one list.
 pub const BOARDS: &[Usb] = &[
-    Usb::id(0x1A86, 0x7523), // CH340 (WinChipHead)
-    Usb::id(0x0403, 0x6001), // FTDI FT232R
-    Usb::id(0x10C4, 0xEA60), // CP2102 (Silicon Labs)
-    Usb::id(0x2341, 0x0043), // Arduino Uno R3+
-    Usb::id(0x2341, 0x0001), // Arduino Uno (earlier USB ID)
-    Usb::id(0x067B, 0x2303), // PL2303 (Prolific Technology)
-    Usb::id(0x1A86, 0x5523), // CH341 (WinChipHead)
-    Usb::id(0x10C4, 0xEA70), // CP2105 (Silicon Labs)
-    Usb::id(0x0403, 0x6014), // FT232H (FTDI Hi-Speed Single-Channel)
+    Usb::id(0x1A86, 0x7523),     // CH340 (WinChipHead)
+    Usb::id(0x0403, 0x6001),     // FTDI FT232R
+    Usb::id(0x10C4, 0xEA60),     // CP2102 (Silicon Labs)
+    Usb::id(0x2341, 0x0043),     // Arduino Uno R3+
+    Usb::id(0x2341, 0x0001),     // Arduino Uno (earlier USB ID)
+    Usb::id(0x067B, 0x2303),     // PL2303 (Prolific Technology)
+    Usb::id(0x1A86, 0x5523),     // CH341 (WinChipHead)
+    Usb::id(0x10C4, 0xEA70),     // CP2105 (Silicon Labs)
+    Usb::id(0x0403, 0x6014),     // FT232H (FTDI Hi-Speed Single-Channel)
+    Usb::native(0x303A, 0x1001), // ESP32-S3, C3 and later, over their own USB
+    Usb::id(0x1A86, 0x55D4),     // CH9102 (WinChipHead)
+    Usb::native(0x2E8A, 0x000A), // Raspberry Pi Pico
 ];
 
 /// docs/architecture/serial-protocol.md.

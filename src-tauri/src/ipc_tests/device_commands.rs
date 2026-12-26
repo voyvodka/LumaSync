@@ -60,7 +60,7 @@ fn connect_to_absent_port_resolves_with_port_not_found() {
     );
 }
 
-/// The 9-entry VID/PID allowlist is only observable through a real enumeration,
+/// The VID/PID allowlist is only observable through a real enumeration,
 /// so this asserts against whatever the runner exposes and skips when the host
 /// has no unsupported port (bare CI containers usually have none).
 #[test]

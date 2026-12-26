@@ -320,6 +320,30 @@ pub fn put_strip_back(state: &mut Map<String, Value>, removed: RemovedStrip) -> 
     true
 }
 
+/// The boards that were allowed for a strip, each with the port of its strip (`allowed_boards.rs`). A row no
+/// list shows has no yes: nobody could take it back.
+pub fn allowed_boards(state: &Map<String, Value>) -> Vec<(String, Value)> {
+    let rows = present(state, "ledStrips").and_then(Value::as_array);
+    let of_row = |row: &Value| {
+        let board = row.get("transport")?.get("allowedBoard")?.clone();
+        match strip_from_row(row)?.transport? {
+            StripTransport::Serial { port_name } => Some((port_name, board)),
+            StripTransport::Wled { .. } => None,
+        }
+    };
+    rows.into_iter().flatten().filter_map(of_row).collect()
+}
+
+/// Kept beside the port, so it goes with that.
+pub fn allow_board(state: &mut Map<String, Value>, id: &str, board: Value) {
+    edit_strip(state, id, |stored| {
+        let transport = stored.get_mut("transport").and_then(Value::as_object_mut);
+        if let Some(transport) = transport {
+            transport.insert("allowedBoard".into(), board);
+        }
+    });
+}
+
 /// Writes the own switch of each strip named, and so a list of strips into a file that has none yet.
 pub fn set_enabled<'i>(
     state: &mut Map<String, Value>,
@@ -616,6 +640,24 @@ mod tests {
                 case["name"]
             );
         }
+    }
+
+    #[test]
+    fn a_yes_counts_in_a_row_that_is_read_as_a_strip_on_a_port_alone() {
+        let on = |transport: Value| json!({ "id": "a", "transport": transport, "hardware": {} });
+        let cable = json!({ "kind": "serial", "portName": "COM3", "allowedBoard": 1 });
+        let mut nameless = on(cable.clone());
+        nameless.as_object_mut().unwrap().remove("id");
+        let mut later = cable.clone();
+        later["kind"] = json!("later");
+        let state = json!({ "ledStrips": [
+            on(cable), nameless, on(later),
+            on(json!({ "kind": "serial", "portName": 3, "allowedBoard": 1 })),
+            on(json!({ "kind": "wled", "sink": {}, "portName": "COM4", "allowedBoard": 1 })),
+            7,
+        ] });
+        let allowed = super::allowed_boards(state.as_object().unwrap());
+        assert_eq!(allowed, [("COM3".to_string(), json!(1))]);
     }
 
     #[test]

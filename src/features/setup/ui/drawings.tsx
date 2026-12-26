@@ -31,6 +31,10 @@ const WIFI = mark(
   </>,
 );
 
+export function UsbMark() {
+  return USB;
+}
+
 export function BulbMark() {
   return BULB;
 }

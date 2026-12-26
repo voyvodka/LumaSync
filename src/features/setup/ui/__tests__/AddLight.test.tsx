@@ -365,9 +365,9 @@ describe("a light the list does not show", () => {
     expect(screen.getByTestId("add-light")).toHaveAttribute("data-step", "list");
   });
 
-  it("names a USB board it does not open, and no port of the computer's own", async () => {
+  it("tries a USB board nobody knows after a question, and names no port of the computer's own", async () => {
     serial.ports = [
-      { portName: "COM3", isSupported: false, vid: 0x303a, pid: 0x4001 },
+      { portName: "COM3", isSupported: false, vid: 0x303a, pid: 0x4001, serialNumber: "7CDFA1" },
       { portName: "COM1", isSupported: false },
       { portName: "COM4", isSupported: true, vid: 0x1a86, pid: 0x7523 },
     ];
@@ -376,8 +376,42 @@ describe("a light the list does not show", () => {
     const unknown = screen.getByTestId("unknown-usb");
     expect(within(unknown).getAllByRole("listitem")).toHaveLength(1);
     expect(unknown).toHaveTextContent("COM3");
-    expect(within(unknown).queryByRole("button")).toBeNull();
+    fireEvent.click(press("usb:COM3"));
+    expect(screen.getByTestId("found-question")).toHaveTextContent("setup:unknown.question");
+    fireEvent.click(screen.getByTestId("found-no"));
+    expect(work.addFound).not.toHaveBeenCalled();
+    fireEvent.click(press("usb:COM3"));
+    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
+    expect(work.addFound).toHaveBeenCalledExactlyOnceWith("usb:COM3", { vid: 0x303a, pid: 0x4001, serialNumber: "7CDFA1" });
     await act(async () => {});
+  });
+
+  const UNKNOWN = { portName: "COM3", isSupported: false, vid: 0x303a, pid: 0x4001 };
+  const BOARD = { vid: 0x303a, pid: 0x4001, serialNumber: null };
+
+  it("gives a board nobody knows to the strip that is asked for, or that is on its port already", async () => {
+    serial.ports = [UNKNOWN];
+    const own = await renderPage([], [stripRow("noController", { id: "desk", address: "COM3" })]);
+    open();
+    fireEvent.click(press("usb:COM3"));
+    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
+    expect(work.moveOnto).toHaveBeenLastCalledWith("desk", "usb:COM3", BOARD);
+    own.unmount();
+    await renderPage([], [stripRow("lit", { id: "shelf", address: "COM9" })], { into: "shelf" });
+    open();
+    fireEvent.click(press("usb:COM3"));
+    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
+    expect(work.moveOnto).toHaveBeenLastCalledWith("shelf", "usb:COM3", BOARD);
+    expect(work.addFound).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing more beside a WLED device, whose place no cable takes", async () => {
+    serial.ports = [UNKNOWN];
+    await renderPage([], [stripRow("lit", { id: "panel", brand: "wled", address: "10.0.0.5" })]);
+    open();
+    fireEvent.click(press("usb:COM3"));
+    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
+    expect(work.addFound).toHaveBeenCalledExactlyOnceWith("usb:COM3", BOARD);
   });
 });
 

@@ -32,6 +32,7 @@ export interface MockSerialPort {
   name: string;
   /** The VID/PID allowlist verdict. A port can enumerate and still be refused. */
   supported: boolean;
+  serialNumber?: string;
   vid: number;
   pid: number;
   manufacturer: string | null;

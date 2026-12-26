@@ -26,7 +26,7 @@ import { stripsOf } from "../src/features/strips/model/stripSelectors";
 import { brandRows } from "./brandRows";
 import { emitMockEvent } from "./events";
 import { mockFirmware } from "./firmware";
-import { foundLights, searchState } from "./found";
+import { foundLights, opens, searchState } from "./found";
 import { sceneTargets } from "./handlers/windowless";
 import { runtimeHealth } from "./runtimeHealth";
 import { getWorld, mutate, subscribe, type MockLightStanding } from "./state";
@@ -98,7 +98,7 @@ function stripStanding(strip: LedStrip, on: boolean): MockLightStanding {
   const port = serial.ports.find((listed) => listed.name === transport.portName);
   const code = serial.idleEntry?.portName === transport.portName ? serial.idleEntry.code : null;
   if (port === undefined || code === DEVICE_ERROR_CODES.PORT_NOT_FOUND) return { ...just(LIGHT_STATE.UNPLUGGED), detail: code };
-  if (!port.supported) return blocked(LIGHT_REASON.PORT_REFUSED, DEVICE_ERROR_CODES.PORT_UNSUPPORTED);
+  if (!opens(port)) return blocked(LIGHT_REASON.PORT_REFUSED, DEVICE_ERROR_CODES.PORT_UNSUPPORTED);
   if (code === null) return just(LIGHT_STATE.OPENING);
   if (code === SERIAL_CONNECT_STATUS.IO_ERROR) return blocked(LIGHT_REASON.PORT_IN_USE, code);
   if (code === "DISCONNECTED") return { ...just(LIGHT_STATE.OFF), detail: code };

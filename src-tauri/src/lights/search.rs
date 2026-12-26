@@ -59,6 +59,8 @@ pub(super) struct Search {
 #[derive(Clone, Debug)]
 pub(super) enum Candidate {
     Port(String),
+    /// The port of a USB board nobody knows, to which the user said yes.
+    Unknown(String),
     Wled(WledDeviceInfo),
     /// Of a brand no light can be made of yet.
     Other {
@@ -733,16 +735,31 @@ pub(super) async fn ask_device<R: Runtime>(
     }
 }
 
-/// The device `found_id` names, unless it has gone.
+/// A USB port that is listed and not opened.
+fn unknown_board(local: &LocalFacts, found_id: &str) -> Option<(Candidate, Seen)> {
+    let mut ports = local.ports.iter().flatten();
+    let (port, _) = ports.find(|(port, listed)| {
+        id_of_port(port) == found_id && !listed.supported && listed.usb.is_some()
+    })?;
+    Some((Candidate::Unknown(port.clone()), seen_on(port)))
+}
+
+/// The device `found_id` names, unless it has gone. `is_allowed`: the user said yes to a USB board there, so
+/// nothing but a USB port is it.
 pub(super) fn candidate<R: Runtime>(
     app: &AppHandle<R>,
     local: &LocalFacts,
     found_id: &str,
+    is_allowed: bool,
 ) -> Option<(Candidate, Seen)> {
+    let unknown = is_allowed.then(|| unknown_board(local, found_id)).flatten();
+    if unknown.is_some() {
+        return unknown;
+    }
     let state = app.try_state::<LightsState>()?;
     let offered = offers(app);
     let candidate = locked(&state.search).candidate(found_id, local, &offered);
-    candidate
+    candidate.filter(|(candidate, _)| !is_allowed || matches!(candidate, Candidate::Port(_)))
 }
 
 #[cfg(test)]

@@ -49,7 +49,11 @@ const setup: Catalogue<typeof enSetup> = {
   },
   unknown: {
     title: "Tanınmayan USB",
-    refused: "bu kart desteklenmiyor",
+    try: "Dene",
+    tryNamed: "Dene: {{name}}",
+    question: "Bu senin şeridin mi?",
+    why: "Başka bir cihazsa, örneğin yazıcıysa, yaptığı iş durabilir. LumaSync bundan sonra her açılışta ona bağlanır.",
+    yes: "Şeridim",
   },
   same: {
     question: "“{{name}}” bu mu?",

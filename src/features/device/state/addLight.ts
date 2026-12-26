@@ -94,10 +94,10 @@ async function told(what: string, attempt: () => Promise<AddOutcome>): Promise<A
 }
 
 /** Makes what was found a light of its own. One that is a light already is opened. */
-export function addFound(foundId: string): Promise<AddOutcome> {
+export function addFound(...device: Parameters<typeof addFoundLight>): Promise<AddOutcome> {
   return told("adding the light", async () => {
     const before = rows();
-    const result = await addFoundLight(foundId);
+    const result = await addFoundLight(...device);
     const id = result.lightId;
     if (result.status.code === ADD_LIGHT_STATUS.ALREADY_ADDED && id !== null) return { kind: "opened", id };
     if (result.status.code !== ADD_LIGHT_STATUS.ADDED || id === null) return refused(result);
@@ -113,12 +113,13 @@ export function addFound(foundId: string): Promise<AddOutcome> {
 }
 
 /** Gives the light `id` what was found, in place of the device it had. */
-export function moveOnto(id: LightId, foundId: string): Promise<AddOutcome> {
+export function moveOnto(...given: Parameters<typeof replaceLightDevice>): Promise<AddOutcome> {
+  const [id] = given;
   return told("giving the light another device", async () => {
     const before = rows();
     const old = before.find((row) => row.id === id);
     const first = old?.brand === null && !(await hasFirmware(id));
-    const result = await replaceLightDevice(id, foundId);
+    const result = await replaceLightDevice(...given);
     if (result.status.code !== REPLACE_LIGHT_STATUS.REPLACED) return refused(result);
     const now = result.snapshot.lights.find((row) => row.id === id);
     const port = now ? portOf(now) : null;
