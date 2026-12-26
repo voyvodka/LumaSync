@@ -27,7 +27,7 @@ pub(super) fn store<R: Runtime>(app: &AppHandle<R>) -> Arc<dyn SecretStore> {
     default_store()
 }
 
-fn account(name: &str) -> String {
+fn slot(name: &str) -> String {
     format!("light:{name}")
 }
 
@@ -44,7 +44,7 @@ fn is_there(store: &dyn SecretStore) -> Result<(), String> {
 pub(super) fn key(store: Arc<dyn SecretStore>, name: String) -> Key {
     Key::kept(move || {
         is_there(&*store)?;
-        Ok(store.get(&account(&name))?.map(Secret))
+        Ok(store.get(&slot(&name))?.map(Secret))
     })
 }
 
@@ -56,7 +56,7 @@ pub(super) fn keep<R: Runtime>(app: &AppHandle<R>, secret: &Secret) -> Result<St
     is_there(&*store)?;
     let name = uuid::Uuid::new_v4().to_string();
     update_from_rust(app, |state| brand_rows::names_key(state, &name))?;
-    if let Err(error) = store.set(&account(&name), &secret.0) {
+    if let Err(error) = store.set(&slot(&name), &secret.0) {
         // It may have landed all the same.
         take_back(app, &name);
         return Err(error);
@@ -87,7 +87,7 @@ pub(super) fn throw_away_now<R: Runtime>(app: &AppHandle<R>, names: &[String]) {
         .with_state(|state| state.map(brand_rows::old_keys).unwrap_or_default());
     let store = store(app);
     let gone = names.iter().filter(|name| old.contains(name));
-    let deleted = |name: &str| is_there(&*store).and_then(|()| store.delete(&account(name)));
+    let deleted = |name: &str| is_there(&*store).and_then(|()| store.delete(&slot(name)));
     let gone = gone.filter(|name| match deleted(name) {
         Ok(()) => true,
         Err(error) => {

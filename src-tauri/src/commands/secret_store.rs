@@ -77,8 +77,8 @@ impl CredentialBackend {
 /// Abstract credential store. Tested against `KeychainStore`, `NoopStore`,
 /// and the in-memory test double under `tests::InMemoryStore`.
 ///
-/// `slot` is the keychain account name — one of the fixed `KEY_HUE_*` labels —
-/// and is safe to log. `value` is the secret and never is.
+/// `slot` is the keychain account name — one of the fixed `KEY_HUE_*` labels, or
+/// `light:` with a random id — and is safe to log. `value` is the secret and never is.
 pub trait SecretStore: Send + Sync {
     /// Persist `value` under `slot`. Idempotent: existing entry is overwritten.
     fn set(&self, slot: &str, value: &str) -> Result<(), String>;
