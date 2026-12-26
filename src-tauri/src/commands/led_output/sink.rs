@@ -74,6 +74,12 @@ impl SerialSink {
         self
     }
 
+    /// `OutputStage::set_uncounted`.
+    pub(crate) fn uncounted(mut self, leds: Option<usize>) -> Self {
+        self.encoder.stage.set_uncounted(leds);
+        self
+    }
+
     /// It shows what was drawn for it: an effect, a test. See `EncoderPlan::for_drawn`.
     pub(crate) fn drawn(mut self, drawn: bool) -> Self {
         let plan = self.encoder.stage.plan_mut();

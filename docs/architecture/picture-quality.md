@@ -179,8 +179,8 @@ the screen above where it really is. Spreading them over the whole edge instead,
 put the LEDs beside the stand under screen several pitches away and showed the twin a strip with no gap. A
 one-LED edge samples the middle of its edge, where LED Setup draws it: its lone LED stands for the whole
 edge, and it used to take the edge's start corner, which is a colour from a neighbouring edge's end. A
-strip with no layout on record runs as one LED (the legacy single-zone path), and since it shows one
-colour for the whole strip it samples the whole picture inside any black bars (`WHOLE_FRAME_SAMPLE_WINDOW`
+strip with no layout on record takes one
+colour for all its LEDs (`device-output.md`), so it samples the whole picture inside any black bars (`WHOLE_FRAME_SAMPLE_WINDOW`
 via `sample_window_for`: a box that reaches the whole content rectangle from the LED's place). It once
 took the top-left corner, so a red corner tile lit a strip whose screen was blue. With neither a layout
 nor a strip output (Hue alone) there is no strip at all (`strip_for_worker`): the fallback LED there was

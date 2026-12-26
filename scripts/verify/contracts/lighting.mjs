@@ -88,7 +88,7 @@ console.log("\n[ Lighting transaction — Rust → lightingRuntime.ts parity ]")
     "LightingOutputsStatusCode",
     literalCodes(rustOutputs, "outputs_status"),
     constMembers(lightingRuntimeSource, "LIGHTING_OUTPUTS_STATUS"),
-    10
+    9
   );
   checkWireUnion(
     "LightingRetuneStatusCode",

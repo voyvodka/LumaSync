@@ -27,7 +27,7 @@ vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: mocks.
 vi.mock("../../model/usbStripRoster", () => ({ ensureStripForPort: mocks.ensure, moveStripToPort: mocks.move }));
 
 const desk = stripRow("lit", { id: "desk", address: "COM3" });
-const shelf = stripRow("noLeds", { id: "shelf", address: "COM4", brand: "adalight" });
+const shelf = stripRow("oneColour", { id: "shelf", address: "COM4", brand: "adalight" });
 
 const answer = <T extends string>(code: T, snapshot: LightsSnapshot, rest: Partial<LightDeviceResult<T>> = {}): LightDeviceResult<T> => ({
   status: { code, message: "", details: null },

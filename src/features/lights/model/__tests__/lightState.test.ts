@@ -21,7 +21,8 @@ describe("lightViewOf", () => {
     ["its cable is being opened", stripRow("connecting"), "connecting"],
     ["its port is another app's", stripRow("openFailed"), "openFailed"],
     ["its port asks to be plugged in again", stripRow("openFailed", { reason: "replug" }), "openFailed"],
-    ["nobody set its LEDs up", stripRow("noLeds"), "noLeds"],
+    ["nobody set its LEDs up and it takes none", stripRow("noLeds"), "noLeds"],
+    ["nobody set its LEDs up and it is lit in one colour", stripRow("oneColour"), "oneColour"],
     ["it has a layout and no controller", stripRow("noController", { brand: null }), "noController"],
     ["a newer build added it", stripRow("needsUpdate", { brand: null }), "needsUpdate"],
     ["this build does not offer its brand", brandRow(), "notSupported"],
@@ -46,8 +47,12 @@ describe("lightViewOf", () => {
       const key = lightViewOf(row).word.replace("lights:state.", "") as keyof typeof en.state;
       expect(en.state[key], row.state).toBeTruthy();
       expect(tr.state[key], row.state).toBeTruthy();
-      expect(key === "lit", row.id).toBe(row.state === "lit");
+      expect(lightViewOf(row).tone === "lit", row.id).toBe(row.state === "lit");
     }
+  });
+
+  it("says of a strip nobody laid out that it takes one colour, before a mode runs too", () => {
+    expect(lightViewOf(stripRow("ready", { reason: "setZoneCount" }))).toEqual({ word: LIGHT_VIEW.oneColour.word, tone: "rest" });
   });
 
   it("has a word of its own for every way a light can be", () => {

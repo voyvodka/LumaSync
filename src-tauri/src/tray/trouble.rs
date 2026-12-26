@@ -48,7 +48,8 @@ impl Word {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Wrong {
     Says(Word),
-    /// Nobody has said how many LEDs it has: a line of its own, which leads to LED Setup.
+    /// It takes no light until somebody says how many LEDs it has: a line of its own, which leads to LED Setup. A
+    /// strip is lit in one colour meanwhile, and nothing is wrong with it.
     Leds,
 }
 
@@ -95,12 +96,8 @@ pub(super) fn wrong_with(light: &LightRow) -> Option<Wrong> {
 /// What the line says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum What {
-    Light {
-        id: String,
-        word: Word,
-    },
-    /// `None` for the strip that is connected and not in the list yet.
-    Leds(Option<String>),
+    Light { id: String, word: Word },
+    Leds(String),
     CaptureStopped,
     Several(usize),
     ScreenAwaited,
@@ -368,7 +365,7 @@ impl Watch {
                     Wrong::Says(word) => What::Light { id, word },
                     // Nothing broke, unless a press has just failed for it.
                     Wrong::Leds if self.standing != Standing::Rest => return None,
-                    Wrong::Leds => What::Leds(Some(id)),
+                    Wrong::Leds => What::Leds(id),
                 })
             })
             .collect();
@@ -417,7 +414,7 @@ impl Watch {
         if self.standing == Standing::Runs {
             let mut left_out = lights.iter().filter(needs_leds);
             let light = left_out.find(|light| self.concerns(now, light))?;
-            return Some(What::Leds(Some(light.id.clone())));
+            return Some(What::Leds(light.id.clone()));
         }
         if !around.idle {
             return None;
@@ -428,15 +425,10 @@ impl Watch {
             !matches!(light.reason, Some(NoDevice | NewerVersion | NotOffered))
         };
         if !lights.iter().any(could_be_lit) {
-            // One that was connected takes over the layout that waits for it.
-            let laid_out = lights.iter().any(|light| light.layout.is_some());
-            return match around.has_a_light {
-                false => Some(What::NoLight),
-                true => (!laid_out).then_some(What::Leds(None)),
-            };
+            return (!around.has_a_light).then_some(What::NoLight);
         }
         let light = lights.iter().find(needs_leds)?;
-        Some(What::Leds(Some(light.id.clone())))
+        Some(What::Leds(light.id.clone()))
     }
 
     /// Whether any light gets light, by the list and by what the screen gives. Worked out before `says` is

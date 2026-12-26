@@ -2560,13 +2560,15 @@ fn a_strip_with_no_layout_shows_the_picture_not_its_own_spot() {
     runtime.stop();
     let packet = first().expect("waited for");
 
-    // One LED: a 5-byte header, one pixel, a checksum. Blue is the last byte in RGB and GRB alike.
-    assert_eq!(packet.len(), 9, "{packet:?}");
-    let pixel = &packet[5..8];
-    assert!(
-        pixel[2] > pixel[0] && pixel[2] > pixel[1],
-        "the lone LED took {pixel:?} instead of the picture's blue"
-    );
+    // A 5-byte header, the pixels, a checksum. Blue is the last byte in RGB and GRB alike.
+    let (pixels, rest) = packet[5..packet.len() - 1].as_chunks::<3>();
+    assert_eq!((pixels.len(), rest.len()), (300, 0), "{packet:?}");
+    for pixel in pixels {
+        assert!(
+            pixel[2] > pixel[0] && pixel[2] > pixel[1],
+            "the strip took {pixel:?} instead of the picture's blue"
+        );
+    }
 }
 
 #[test]

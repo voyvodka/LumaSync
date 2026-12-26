@@ -2,7 +2,7 @@ import { useCallback } from "react";
 
 import { portOf } from "@/features/lights/model/stripRows";
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { isThere, lightViewOf, needsLeds } from "@/features/lights/model/lightState";
+import { isThere, lightViewOf } from "@/features/lights/model/lightState";
 import { sameRows, useLightRows } from "@/features/lights/state/lightsStore";
 import { LIGHT_BRAND, LIGHT_STATE, type LightId, type LightRow } from "@/shared/contracts/lights";
 import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
@@ -23,7 +23,7 @@ export interface LightNow {
   lit: boolean;
   /** The word Lights has for it, unless it is lit; `null` where no light says anything. */
   word: TranslationKey | null;
-  /** Nothing the running mode sends can light it: it is switched off or not there, or its LEDs are not set up. */
+  /** Nothing the running mode sends can light it: it is switched off or not there. */
   away: boolean;
   /** Switched off by the user: LumaSync holds no port of it, so nothing reaches it, a blink neither. */
   off: boolean;
@@ -75,7 +75,7 @@ function nowOf(row: Standing | undefined, port: string | null): LightNow {
     id: row.id,
     lit,
     word: lit ? null : lightViewOf(row).word,
-    away: !there || needsLeds(row),
+    away: !lit && row.state !== LIGHT_STATE.READY,
     off: !row.on,
   };
 }

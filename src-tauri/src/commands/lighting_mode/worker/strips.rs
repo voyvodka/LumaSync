@@ -33,6 +33,7 @@ pub(super) struct StripOutput {
     /// The pipeline stage it sends.
     pub(super) stage: usize,
     pub(super) plan: UsbOutputPlan,
+    /// The colours the pipeline has for it: one without a layout, however many LEDs it is sent for.
     pub(super) leds: usize,
     pub(super) pace: StripPace,
     sink: ActiveUsbSink,
@@ -189,8 +190,10 @@ pub(super) fn open_strips(
         let Some(plan) = spec.plan.as_ref() else {
             continue;
         };
-        let pace = StripPace::of(plan, total_leds, spec.wire);
-        let profile = OutputProfile::of_strip(spec, total_leds, pace.limits());
+        let uncounted = spec.uncounted();
+        let sent_leds = uncounted.unwrap_or(total_leds);
+        let pace = StripPace::of(plan, sent_leds, spec.wire);
+        let profile = OutputProfile::of_strip(spec, sent_leds, pace.limits());
         let neighbours = profile.colour.neighbours;
         stages[stage].send_interval = profile.limits.interval;
 
@@ -207,11 +210,13 @@ pub(super) fn open_strips(
                     &profile.colour.correction,
                 )
                 .rounding(rounding_for(pacing, neighbours))
+                .uncounted(uncounted.map(usize::from))
                 .drawn(is_drawn(pacing)),
             ),
             UsbOutputPlan::Wled(cfg) => ActiveUsbSink::Wled(
                 CorrectedWledSink::new(cfg.build(), profile.colour.correction)
                     .rounding(rounding_for(pacing, neighbours))
+                    .uncounted(uncounted.map(usize::from))
                     .drawn(is_drawn(pacing)),
             ),
         };

@@ -31,7 +31,6 @@ vi.mock("../features/updater/useAutoUpdater", async () => (await import("./suppo
 vi.mock("../features/persistence/windowShellState", async () => (await import("./support/appHarness")).mockWindowShellState);
 vi.mock("../features/shell/windowLifecycle", async () => (await import("./support/appHarness")).mockWindowLifecycle);
 vi.mock("../features/device/useSerialPorts", async () => (await import("./support/appHarness")).mockSerialPorts);
-vi.mock("../features/mode/state/modeGuard", async () => (await import("./support/appHarness")).mockModeGuard);
 vi.mock("../features/mode/modeApi", async () => (await import("./support/appHarness")).mockModeApi);
 vi.mock("../features/mode/lightingRuntimeEventsApi", async () => (await import("./support/appHarness")).mockLightingRuntimeEvents);
 vi.mock("../features/telemetry/runtimeHealthEventsApi", async () => (await import("./support/appHarness")).mockRuntimeHealthEvents);
@@ -58,10 +57,12 @@ afterEach(() => {
 });
 
 describe("App navigation", () => {
-  it("routes a calibration refusal to LED Setup, over Devices", async () => {
+  it("routes a refused layout to LED Setup, over Devices", async () => {
     render(<App />);
     await bootDone();
-    nextApplyRuns({}, "OUTPUTS_CALIBRATION_REQUIRED");
+    nextApplyRuns({}, "OUTPUTS_REFUSED", {
+      applyStatus: { code: "LIGHTING_MODE_INVALID_CONFIG", message: "", details: "ledCalibration: no such corner" },
+    });
 
     await act(async () => {
       screen.getByText("set-ambilight").click();

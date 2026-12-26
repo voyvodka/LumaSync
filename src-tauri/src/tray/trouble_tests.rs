@@ -473,7 +473,7 @@ fn what_is_not_set_up_is_said_while_nothing_runs() {
     };
     let strip_without = no_leds(strip(LightState::Blocked));
     tray.lights_are(&[strip_without.clone(), hue(LightState::Ready)]);
-    let leds = Some(What::Leds(Some("strip".into())));
+    let leds = Some(What::Leds("strip".into()));
     assert_eq!(tray.line(), leds);
     assert!(!tray.dot());
     tray.turns_off();
@@ -496,7 +496,7 @@ fn a_strip_without_its_leds_beside_a_light_that_is_lit_is_no_fault() {
     let mut tray = Tray::running(&[no_leds.clone(), hue(LightState::Lit)]);
     assert_eq!(tray.after(9 * SECOND).line(), None);
     tray.after(SECOND);
-    assert_eq!(tray.line(), Some(What::Leds(Some("strip".into()))));
+    assert_eq!(tray.line(), Some(What::Leds("strip".into())));
     assert!(!tray.dot() && tray.lit());
 
     // Nor is it counted with what is one.
@@ -516,9 +516,23 @@ fn a_strip_without_its_leds_beside_a_light_that_is_lit_is_no_fault() {
     assert_eq!(tray.messages, 0);
 }
 
+/// It is lit in one colour, or will be.
+#[test]
+fn a_strip_nobody_has_laid_out_is_no_trouble() {
+    let hinted = |state| {
+        let mut row = strip(state);
+        row.reason = Some(LightReason::SetZoneCount);
+        row
+    };
+    let mut tray = Tray::running(&[hinted(LightState::Lit)]);
+    assert_eq!(tray.after(MINUTE).line(), None);
+    assert!(!tray.dot() && tray.lit());
+    assert_eq!(Tray::with(&[hinted(LightState::Ready)]).line(), None);
+}
+
 /// Connected and not saved yet: the page alone knows of it.
 #[test]
-fn a_new_strip_leads_to_its_leds_and_not_to_adding_a_light() {
+fn a_new_strip_is_a_light_already() {
     let watch = Watch::default();
     let mut layout_alone = strip(LightState::Blocked);
     layout_alone.reason = Some(LightReason::NoDevice);
@@ -531,7 +545,7 @@ fn a_new_strip_leads_to_its_leds_and_not_to_adding_a_light() {
     (not_driven.on, not_driven.reason) = (false, Some(LightReason::NotOffered));
     for (lights, has_a_light, line) in [
         (vec![], false, Some(What::NoLight)),
-        (vec![], true, Some(What::Leds(None))),
+        (vec![], true, None),
         (vec![layout_alone.clone()], true, None),
         (vec![layout_alone], false, Some(What::NoLight)),
         (vec![not_driven], false, Some(What::NoLight)),

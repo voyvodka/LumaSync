@@ -9,8 +9,8 @@ use log::{info, warn};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{
-    frame_led_count_for, normalize_mode_config, wled_frame_advisory, LightingModeCommandResult,
-    LightingModeConfig, LightingModeKind, DEFAULT_EFFECT, DEFAULT_SOLID,
+    normalize_mode_config, wled_frame_advisory, LightingModeCommandResult, LightingModeConfig,
+    LightingModeKind, DEFAULT_EFFECT, DEFAULT_SOLID,
 };
 use super::config_check;
 use super::driven::DrivenLight;
@@ -27,8 +27,8 @@ use super::snapshot;
 use super::strip_records::Beside;
 use super::strip_set::{strips_from, StripSet, StripSpec};
 use super::usb_output::{
-    blank_all, open_all, send_all, ActiveStrip, SolidHold, SolidUsbOutput, StripNotSent,
-    UsbOutputPlan,
+    blank_all, mode_led_count, open_all, send_all, uncounted_leds, ActiveStrip, SolidHold,
+    SolidUsbOutput, StripNotSent, UsbOutputPlan,
 };
 use super::worker::{start_ambilight_worker, HostedSpec, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
@@ -96,11 +96,17 @@ fn planned_extras(
             if !matches!(strip.output, UsbOutputPlan::Serial(_)) {
                 return None;
             }
-            let layout = setup.layout.clone()?;
+            let layout = setup.usable_layout().cloned();
+            // A test's picture has nothing for a strip nobody has laid out.
+            if borrowed && layout.is_none() {
+                return None;
+            }
+            let uncounted = || uncounted_leds(&strip.output);
+            let leds = layout.as_ref().map_or_else(uncounted, |l| l.total_leds);
             Some(ActiveStrip {
                 plan: strip.output.clone(),
-                led_count: usize::from(layout.total_leds),
-                layout: Some(layout),
+                led_count: usize::from(leds),
+                layout,
                 wire: setup.wire(),
                 color_order: setup.color_order,
             })
@@ -182,6 +188,8 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
         // Such a light comes and goes under the running worker: the first one that is switched on, and the
         // last one off, restarts nothing.
         with_lights: _,
+        // Said by the layout that is not there.
+        unplaced: _,
     } = mode;
     // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
     // alone must not restart it. The speed is the one sent at, not the one saved.
@@ -797,7 +805,7 @@ fn apply_mode_change_inner(
             let mode_rate = usb_plan.as_ref().filter(|_| needs_usb).map(|plan| {
                 StripRate::of(
                     plan,
-                    frame_led_count_for(&normalized_next),
+                    mode_led_count(&normalized_next, plan),
                     normalized_next.wire(),
                 )
             });

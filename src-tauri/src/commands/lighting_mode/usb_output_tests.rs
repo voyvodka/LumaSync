@@ -136,7 +136,7 @@ fn a_held_frame_is_the_frame_that_was_sent() {
     };
     let strip = ActiveStrip {
         plan: UsbOutputPlan::Wled(config),
-        layout: None,
+        layout: Some(serde_json::from_value(super::calibration_for_tests()).unwrap()),
         led_count: 4,
         wire: StripWire::default(),
         color_order: LedColorOrder::default(),

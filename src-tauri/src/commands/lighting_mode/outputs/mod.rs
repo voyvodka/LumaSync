@@ -265,14 +265,6 @@ fn start_failed_status(apply: Option<&CommandStatus>) -> CommandStatus {
     )
 }
 
-fn calibration_required_status() -> CommandStatus {
-    outputs_status(
-        "OUTPUTS_CALIBRATION_REQUIRED",
-        "The LED strip needs a calibration before this mode can use it.",
-        None,
-    )
-}
-
 fn no_lights_status() -> CommandStatus {
     outputs_status(
         "OUTPUTS_NO_LIGHTS",

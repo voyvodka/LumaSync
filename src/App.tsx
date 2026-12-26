@@ -82,10 +82,6 @@ import { useLedSetupPrompt } from "./features/calibration/state/useLedSetupPromp
 import { useSerialPorts } from "./features/device/useSerialPorts";
 import { localSinkOf, sameDriven } from "./features/device/model/localOutputs";
 import { useLocalOutputs } from "./features/device/state/localOutputsStore";
-import {
-  canEnableLedMode,
-  MODE_GUARD_REASONS,
-} from "./features/mode/state/modeGuard";
 import { LightingControlProvider } from "./features/mode/state/lightingControl";
 import type { ScenePlay } from "@/shared/contracts/lightingRuntime";
 import {
@@ -389,9 +385,6 @@ function Shell() {
     onLedSetup: ledSetupOpen,
   });
 
-  const stripIsOn = lights.some((light) => light.kind !== "hue" && light.on);
-  const modeGuard = canEnableLedMode(savedCalibration, stripIsOn && localSink !== null);
-
   const captureStalledNotice = useCaptureStallNotice(
     lightingMode.kind === LIGHTING_MODE_KIND.AMBILIGHT,
   );
@@ -405,10 +398,6 @@ function Shell() {
   const lightingControlState = {
     lightingMode,
     isModeTransitioning,
-    modeLockReason:
-      modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED
-        ? modeGuard.reason
-        : null,
     hueHeldOutReason: mode.hueHeldOutReason,
     forApp: mode.forApp,
     endedTestRun: mode.endedTestRun,
@@ -495,9 +484,7 @@ function Shell() {
   // ends it.
   const isModeKindDisabled = (kind: LightingModeKind) =>
     kind !== LIGHTING_MODE_KIND.OFF &&
-    (isModeTransitioning ||
-      availability !== "ready" ||
-      modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED);
+    (isModeTransitioning || availability !== "ready");
   useTrayFailureNotification(mode.lastOutcome, localSink?.transport ?? null);
   const ambilightDisabled = isModeKindDisabled(LIGHTING_MODE_KIND.AMBILIGHT);
   // Read at press time through the hook's ref, so fresh closures cost nothing.
@@ -568,8 +555,6 @@ function Shell() {
           outputCheckingDue,
           hueProbeGaveUp: hueProbe.gaveUp,
           hueProbeChecking,
-          // Before boot the saved calibration is simply unread, not missing.
-          calibrationRequired: bootstrapDone && modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED,
           startFailure: mode.startFailedNotice,
           captureStalled: captureStalledNotice,
           missingDisplay,
@@ -617,8 +602,6 @@ function Shell() {
       outputCheckingDue,
       hueProbe.gaveUp,
       hueProbeChecking,
-      bootstrapDone,
-      modeGuard.reason,
       mode.startFailedNotice,
       captureStalledNotice,
       missingDisplay,

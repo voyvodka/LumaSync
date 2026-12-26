@@ -65,8 +65,6 @@ export const LIGHTING_OUTPUTS_STATUS = {
   OUTPUTS_START_FAILED: "OUTPUTS_START_FAILED",
   /** A newer request took over; this one touched no hardware after that point. */
   OUTPUTS_SUPERSEDED: "OUTPUTS_SUPERSEDED",
-  /** A `usb` target has no LED calibration; nothing was touched. */
-  OUTPUTS_CALIBRATION_REQUIRED: "OUTPUTS_CALIBRATION_REQUIRED",
   /** The app is quitting; nothing new is started. */
   OUTPUTS_SHUTTING_DOWN: "OUTPUTS_SHUTTING_DOWN",
   /** A mode was chosen and no light is switched on, so there is nothing to run it on. */

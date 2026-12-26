@@ -10,7 +10,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::SavedHardware;
-use super::usb_output::UsbOutputPlan;
+use super::usb_output::{uncounted_leds, UsbOutputPlan};
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
     ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder, StripWire,
@@ -26,6 +26,7 @@ pub(super) struct StripSpec {
     /// `None` for a strip the worker samples and sends nowhere: a test pattern with no device
     /// connected, or a layout drawn beside Hue for the preview.
     pub plan: Option<UsbOutputPlan>,
+    /// `None`: it takes one colour, the mean of the picture.
     pub layout: Option<LedCalibrationConfig>,
     pub wire: StripWire,
     /// What it starts with; the worker follows the live one from there. A strip's own saved copy is
@@ -34,6 +35,14 @@ pub(super) struct StripSpec {
     /// A strip's own saved colour order, fixed for the run; `None` follows the live setting, as
     /// the strip the mode is for does.
     pub color_order: Option<LedColorOrder>,
+}
+
+impl StripSpec {
+    /// How many LEDs it is sent its one colour for; `None` with a layout, or with nowhere to send.
+    pub fn uncounted(&self) -> Option<u16> {
+        let plan = self.plan.as_ref().filter(|_| self.layout.is_none())?;
+        Some(uncounted_leds(plan))
+    }
 }
 
 /// A connected output and the saved strip it is. A port connected with no `ledStrips` row is
@@ -86,7 +95,8 @@ impl SavedSetup {
             .with_saved(self.hardware.serial_baud, self.hardware.white_tone)
     }
 
-    fn usable_layout(&self) -> Option<&LedCalibrationConfig> {
+    /// `None` too for one that reads and cannot drive LEDs: one or none, or one `validate` refuses.
+    pub fn usable_layout(&self) -> Option<&LedCalibrationConfig> {
         self.layout.as_ref().filter(|layout| layout.drives_leds())
     }
 }
@@ -99,10 +109,6 @@ pub(crate) enum LeftOutReason {
     DuplicateTransport,
     /// Connected and switched off: neither the mode's strip nor one beside it.
     Disabled,
-    /// Connected beside the mode's strip with no layout of its own, or one this build cannot read.
-    NoLayout,
-    /// Its layout reads but cannot drive LEDs: one or none, or one `validate` refuses.
-    InvalidLayout,
     /// Another kind of output than the mode's strip: one run drives serial or WLED, not both.
     OtherTransport,
 }
@@ -176,17 +182,18 @@ impl StripSet {
 
     /// Which driven strip the mode is for: the saved primary (`primary_strip`, the first enabled
     /// one) when it is connected, else the earliest connected — so a setup whose primary is
-    /// unplugged still lights the strip that is there, as it always has. Not a saved strip that is
-    /// still to be laid out, where the primary is not: the mode would write it at the primary's
-    /// length. `None` with nothing driven.
+    /// unplugged still lights the strip that is there, as it always has. One that is laid out goes
+    /// before one that is not. `None` with nothing driven.
     pub fn payload_index(&self) -> Option<usize> {
         let place = |which: &dyn Fn(&DrivenStrip) -> bool| self.driven.iter().position(which);
         let Some(primary) = self.primary_saved.as_deref() else {
             return place(&|_| true);
         };
-        place(&|strip| strip.strip_id.as_deref() == Some(primary)).or_else(|| {
-            place(&|strip| !self.primary_laid_out || strip.saved.is_none() || strip.laid_out())
-        })
+        place(&|strip| strip.strip_id.as_deref() == Some(primary))
+            .or_else(|| {
+                place(&|strip| !self.primary_laid_out || strip.saved.is_none() || strip.laid_out())
+            })
+            .or_else(|| place(&|_| true))
     }
 
     /// What the strip the mode is for has saved that no request carries.
@@ -206,9 +213,8 @@ impl StripSet {
     }
 
     /// Who is driven beside the payload strip. The payload keeps every rule it has today — its
-    /// layout comes from the mode — and each other strip must be saved,
-    /// laid out with more than one LED and the same kind of output as the payload's, checked in
-    /// that order.
+    /// layout comes from the mode — and each other strip must be saved and the same kind of output as
+    /// the payload's.
     pub fn fan_out(&self) -> FanOut {
         let Some(payload) = self.payload_index() else {
             return FanOut::default();
@@ -222,25 +228,17 @@ impl StripSet {
             if index == payload {
                 continue;
             }
-            let (Some(id), Some(setup)) = (&strip.strip_id, &strip.saved) else {
+            let Some(id) = strip.strip_id.as_ref().filter(|_| strip.saved.is_some()) else {
                 fan.unsaved.push(index);
                 continue;
             };
-            let reason = if setup.layout.is_none() {
-                Some(LeftOutReason::NoLayout)
-            } else if setup.usable_layout().is_none() {
-                Some(LeftOutReason::InvalidLayout)
-            } else if matches!(strip.output, UsbOutputPlan::Serial(_)) != payload_is_serial {
-                Some(LeftOutReason::OtherTransport)
+            if matches!(strip.output, UsbOutputPlan::Serial(_)) == payload_is_serial {
+                fan.others.push(index);
             } else {
-                None
-            };
-            match reason {
-                Some(reason) => fan.left_out.push(LeftOutStrip {
+                fan.left_out.push(LeftOutStrip {
                     strip_id: id.clone(),
-                    reason,
-                }),
-                None => fan.others.push(index),
+                    reason: LeftOutReason::OtherTransport,
+                });
             }
         }
         fan
@@ -351,7 +349,7 @@ fn same_transport(transport: &StripTransport, output: &UsbOutputPlan) -> bool {
 
 /// `connected` in connect order (`LocalOutputRegistry::connected_outputs`), `saved` in the order
 /// the file holds them. Every connected output is driven but that of a strip that is off; a saved strip
-/// that matches none is left out. Whether a strip has a layout decides only `fan_out`.
+/// that matches none is left out.
 pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) -> StripSet {
     let mut matched: Vec<Option<&LedStrip>> = vec![None; connected.len()];
     let mut switched_off = vec![false; connected.len()];

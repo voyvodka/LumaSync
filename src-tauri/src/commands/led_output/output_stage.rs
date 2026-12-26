@@ -10,12 +10,21 @@ use lights::rounding::{Rounded, LANES, NEUTRAL};
 use super::correction::oklab::Oklab;
 use super::correction::{scale_brightness, EncoderPlan};
 
+/// What a strip nobody has counted may draw, all its LEDs together: the port of a computer gives 500 mA.
+const UNCOUNTED_MA: f32 = 400.0;
+/// One colour of one LED at full, as `powerEstimate.ts` counts it.
+const CHANNEL_MA: f32 = 20.0;
+/// What a rounding may add to an LED, so that the bytes stay under the limit and not only the light.
+const ROUNDS_UP: f32 = 0.4;
+
 /// One output's last stage: its correction, and the bytes it was sent last.
 pub(crate) struct OutputStage {
     plan: EncoderPlan,
     rounding: Rounding,
     /// Its pixels have a white LED, which takes over what red, green and blue have in common.
     white_led: bool,
+    /// It takes one colour, for this many LEDs.
+    uncounted: Option<usize>,
     /// Red, green, blue and white in that order; the wire's order is the encoder's.
     rounded: Rounded,
 }
@@ -26,6 +35,7 @@ impl OutputStage {
             plan,
             rounding,
             white_led,
+            uncounted: None,
             rounded: Rounded::default(),
         }
     }
@@ -42,6 +52,28 @@ impl OutputStage {
         self.rounding = rounding;
     }
 
+    /// `Some`: nobody has said how many LEDs it has. Its first colour goes to so many, under `UNCOUNTED_MA`.
+    pub(crate) fn set_uncounted(&mut self, leds: Option<usize>) {
+        self.uncounted = leds;
+    }
+
+    pub(crate) fn is_uncounted(&self) -> bool {
+        self.uncounted.is_some()
+    }
+
+    /// The limit is on the light and not on what brightness leaves of it: the slider would do nothing above
+    /// a few per cent.
+    fn render_uncounted(&mut self, light: [f32; 3], leds: usize, brightness: f32) -> &[[u8; 4]] {
+        let steps = light.map(|v| v * 255.0);
+        let limit = UNCOUNTED_MA / CHANNEL_MA * 255.0 / leds.max(1) as f32 - ROUNDS_UP;
+        let kept = brightness * limit / steps.iter().sum::<f32>().max(limit);
+        let steps = steps.map(|v| [v * kept; LANES]);
+        let white = self.white();
+        self.rounded
+            .settle(&vec![(); leds], Rounding::Shared, white, |_| steps, |_| {});
+        self.rounded.bytes()
+    }
+
     /// The bytes that show `colours` at this brightness; `saturation` is the mode's.
     pub(crate) fn render(
         &mut self,
@@ -49,6 +81,10 @@ impl OutputStage {
         saturation: f32,
         brightness: f32,
     ) -> &[[u8; 4]] {
+        if let (Some(leds), Some(&colour)) = (self.uncounted, colours.first()) {
+            let light = self.plan.light(colour, saturation);
+            return self.render_uncounted(light, leds, brightness);
+        }
         let (plan, white) = (&self.plan, self.white());
         if self.rounding == Rounding::Drawn {
             let lights = colours.iter().map(|&c| plan.light(c, saturation));
@@ -74,6 +110,10 @@ impl OutputStage {
 
     /// The bytes of a picture given in codes, each to its nearest.
     pub(crate) fn render_drawn(&mut self, codes: &[[u8; 3]], brightness: f32) -> &[[u8; 4]] {
+        if let (Some(leds), Some(code)) = (self.uncounted, codes.first()) {
+            let light = self.plan.correct_precise(code.map(f32::from));
+            return self.render_uncounted(light, leds, brightness);
+        }
         let (plan, white) = (&self.plan, self.white());
         let lights = codes.iter().map(|rgb| {
             let light = plan.correct_precise(rgb.map(f32::from));
@@ -131,6 +171,56 @@ mod tests {
                 "{rounding:?}"
             );
         }
+    }
+
+    /// By the bytes that go out, whatever the colour, the length and the chip.
+    #[test]
+    fn a_strip_nobody_counted_draws_no_more_than_a_port_gives_and_is_never_dark() {
+        let codes = [0, 1, 24, 90, 170, 255];
+        let colours = codes.iter().flat_map(|r| {
+            let green = codes.iter().map(move |g| [*r, *g]);
+            green.flat_map(|[r, g]| codes.iter().map(move |b| [r, g, *b]))
+        });
+        for colour in colours {
+            for (leds, white_led) in [
+                (8, false),
+                (60, false),
+                (300, false),
+                (300, true),
+                (4096, false),
+            ] {
+                for brightness in [1.0, 0.4] {
+                    let plan = EncoderPlan::new(&ColorCorrectionConfig::default());
+                    let mut stage = OutputStage::new(plan, Rounding::Drawn, white_led);
+                    stage.set_uncounted(Some(leds));
+                    let sent = stage.render_drawn(&[colour], brightness).to_vec();
+                    assert_eq!(sent.len(), leds);
+                    let steps: u32 = sent.iter().flatten().map(|byte| u32::from(*byte)).sum();
+                    let ma = steps as f32 * CHANNEL_MA / 255.0;
+                    let what = format!("{colour:?} {leds} {white_led} {brightness}: {ma} mA");
+                    assert!(ma <= UNCOUNTED_MA, "{what}");
+                    let brightest = colour.into_iter().max().unwrap();
+                    assert!(brightest < 24 || steps > 0, "{what}");
+                    assert!(brightest > 0 || steps == 0, "{what}");
+                    if brightest == 255 && brightness == 1.0 && leds >= 60 {
+                        assert!(ma > 0.8 * UNCOUNTED_MA, "{what}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The picture's mean, as the worker gives it, is the same light as the colour of a Solid.
+    #[test]
+    fn a_strip_nobody_counted_shows_a_picture_as_it_shows_a_colour() {
+        let mut stage = stage(Rounding::Shared);
+        stage.set_uncounted(Some(300));
+        let orange = [255.0, 120.0, 30.0].map(light_of_code);
+        let solid = stage.render_drawn(&[[255, 120, 30]], 1.0).to_vec();
+        stage.set_uncounted(Some(300));
+        assert_eq!(stage.render(&[Oklab::of_light(orange)], 1.0, 1.0), solid);
+        let of = |c: usize| solid.iter().map(|led| f32::from(led[c])).sum::<f32>();
+        assert!((of(1) / of(0) - orange[1] / orange[0]).abs() < 0.03);
     }
 
     #[test]

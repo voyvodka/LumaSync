@@ -25,8 +25,6 @@ export default {
     chooseArea: "Choose area",
     trouble: "{{name}}: {{word}}",
     openLight: "Open its page",
-    noLeds: "The strip's LEDs are not set up",
-    setUpLeds: "Set up LEDs",
     forApp: "This light, and any change to its look, is only for the open app",
   },
   bar: {
@@ -239,6 +237,7 @@ export default {
     openFailed: "Could not open",
     noController: "No controller",
     noLeds: "LEDs not set up",
+    oneColour: "One colour · show its place",
     unreachable: "Unreachable",
     repair: "Re-pair",
     noLights: "No lights",

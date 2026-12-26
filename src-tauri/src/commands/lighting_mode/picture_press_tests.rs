@@ -363,7 +363,7 @@ fn a_mode_pressed_while_a_picture_opens_hue_takes_the_stream_over() {
 #[test]
 fn a_mode_that_is_refused_over_a_picture_leaves_the_interrupted_one() {
     let setup = || RigSetup {
-        calibrated: false,
+        serial_connected: false,
         ..RigSetup::default()
     };
     for picture in [false, true] {
@@ -371,10 +371,10 @@ fn a_mode_that_is_refused_over_a_picture_leaves_the_interrupted_one() {
         if picture {
             play(&rig, SceneKind::Spiral);
         }
-        // The strip has no layout yet.
+        // The strip is not there.
         for pressed in [LightingModeKind::Ambilight, LightingModeKind::Solid] {
             let refused = answer_to(&rig, pressed);
-            assert_eq!(refused.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
+            assert_eq!(refused.status.code, "OUTPUTS_REFUSED");
         }
 
         assert_all_given_back(&rig);

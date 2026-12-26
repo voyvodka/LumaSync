@@ -50,8 +50,6 @@ interface ModeStageProps {
   missingArea?: MissingHueArea | null;
   /** Nothing is connected to light and one of the user's lights is why: it is named, and opened. */
   trouble?: { name: string; word: string; onOpen: () => void };
-  /** A strip has no layout and holds every mode back: laying it out is offered instead of a turn-on. */
-  onSetUpLeds?: () => void;
   /** Every light is switched off, which their switches beside the stage put right: there is nothing to press here. */
   noneIsOn?: boolean;
 }
@@ -72,7 +70,6 @@ export function ModeStage({
   onAddLight,
   missingArea = null,
   trouble,
-  onSetUpLeds,
   noneIsOn = false,
 }: ModeStageProps) {
   const { t } = useTranslation();
@@ -86,11 +83,9 @@ export function ModeStage({
   const forApp = useRunsForApp();
   const why = onAddLight
     ? NOTHING_TO_LIGHT[missingArea ?? "none"].text
-    : onSetUpLeds
-      ? "lights:stage.noLeds"
-      : noneIsOn
-        ? "lights:stage.noneOn"
-        : "lights:stage.dormant";
+    : noneIsOn
+      ? "lights:stage.noneOn"
+      : "lights:stage.dormant";
 
   const stage = (() => {
     switch (kind) {
@@ -154,10 +149,6 @@ export function ModeStage({
                 <button type="button" className={styles.turnOn} onClick={onAddLight} data-plain={missingArea === "choose" ? "" : undefined} data-testid="stage-add-light">
                   {missingArea !== "choose" && <IconPlus />}
                   {t(NOTHING_TO_LIGHT[missingArea ?? "none"].button)}
-                </button>
-              ) : onSetUpLeds ? (
-                <button type="button" className={styles.turnOn} data-plain="" onClick={onSetUpLeds} data-testid="stage-set-up-leds">
-                  {t("lights:stage.setUpLeds")}
                 </button>
               ) : noneIsOn ? null : (
                 /* There with a light on, disabled while it cannot: a button that went away mid-press read as

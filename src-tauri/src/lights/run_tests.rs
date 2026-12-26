@@ -384,9 +384,9 @@ fn without_a_layout(id: &str, port: &str) -> Value {
     bare
 }
 
-/// It had the packets of the first strip's firmware, at the first strip's length.
+/// It once had the packets at the first strip's length.
 #[test]
-fn a_strip_without_a_layout_does_not_take_the_mode_of_one_that_is_away() {
+fn a_strip_without_a_layout_takes_the_mode_of_one_that_is_away_in_one_colour() {
     let (rig, ports) = rig_with(json!([
         strip("desk", TEST_PORT),
         without_a_layout("shelf", SECOND)
@@ -396,25 +396,23 @@ fn a_strip_without_a_layout_does_not_take_the_mode_of_one_that_is_away() {
         .serial_lost(TEST_PORT, u128::MAX);
     for kind in [LightingModeKind::Solid, LightingModeKind::Ambilight] {
         choose(&rig, kind);
-        assert!(ports.wrote.lock().unwrap().is_empty(), "{kind:?}");
-        assert_eq!(says(&rig)[1], "shelf: blocked setZoneCount");
+        wait_until("it is lit", || !ports.wrote.lock().unwrap().is_empty());
+        assert_eq!(says(&rig)[1], "shelf: lit setZoneCount");
+        assert_eq!(rig.running().led_calibration, None, "{kind:?}");
     }
 }
 
-/// No other strip can carry the mode, which is no reason to say that none is connected.
+/// It once ended as a failed start: no other strip could carry it.
 #[test]
-fn a_mode_whose_strip_fails_beside_one_without_a_layout_ends_as_a_failed_start() {
+fn a_mode_whose_strip_fails_goes_to_one_without_a_layout() {
     let (rig, ports) = rig_with(json!([
         strip("desk", TEST_PORT),
         without_a_layout("shelf", SECOND)
     ]));
     ports.dead.lock().unwrap().insert(TEST_PORT.to_string());
-    assert_eq!(
-        choose(&rig, LightingModeKind::Solid),
-        "OUTPUTS_START_FAILED"
-    );
+    assert_eq!(choose(&rig, LightingModeKind::Solid), "OUTPUTS_APPLIED");
     assert_eq!(says(&rig)[0], format!("desk: {REFUSED}"));
-    assert!(ports.wrote.lock().unwrap().is_empty());
+    assert_eq!(says(&rig)[1], "shelf: lit setZoneCount");
 }
 
 /// For the tray, and for a window that does not have the list.

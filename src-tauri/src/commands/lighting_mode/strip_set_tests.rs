@@ -3,12 +3,12 @@ use std::net::Ipv4Addr;
 use serde_json::json;
 
 use super::config::SavedHardware;
-use super::hydrate::stamp_stand_in;
+use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::strip_set::{
-    resolve_strips, strips_from, DrivenStrip, LeftOutReason, LeftOutStrip, StripSet,
+    resolve_strips, strips_among, strips_from, DrivenStrip, LeftOutReason, LeftOutStrip, StripSet,
 };
 use super::usb_output::UsbOutputPlan;
-use super::LightingModeConfig;
+use super::{LightingModeConfig, LightingModeKind};
 use crate::commands::device_connection::{command_status, SerialConnectionStatus};
 use crate::commands::led_output::{FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone};
 use crate::commands::local_outputs::LocalOutputRegistry;
@@ -420,9 +420,8 @@ fn the_mode_falls_back_to_the_earliest_connected_rather_than_to_nothing() {
     assert_eq!(resolve_strips(&[], vec![]).payload_index(), None);
 }
 
-/// It is to be set up first, and with the first strip's layout it would be written wrongly.
 #[test]
-fn a_strip_without_a_layout_stands_in_only_where_the_first_has_none_either() {
+fn a_strip_without_a_layout_stands_in_behind_one_that_is_laid_out() {
     let away = |first: Option<u16>, second: Option<u16>, third: Option<u16>, ports: &[&str]| {
         let saved = [
             laid_out("strip-1", "COM3", true, first),
@@ -432,9 +431,9 @@ fn a_strip_without_a_layout_stands_in_only_where_the_first_has_none_either() {
         let set = resolve_strips(&saved, ports.iter().map(|port| serial(port)).collect());
         set.primary().cloned()
     };
-    assert_eq!(away(Some(60), None, None, &["COM4"]), None);
-    assert_eq!(away(Some(60), Some(1), None, &["COM4", "COM5"]), None);
     let both = ["COM4", "COM5"];
+    assert_eq!(away(Some(60), None, None, &["COM4"]), Some(serial("COM4")));
+    assert_eq!(away(Some(60), Some(1), None, &both), Some(serial("COM4")));
     assert_eq!(away(Some(60), None, Some(30), &both), Some(serial("COM5")));
     assert_eq!(away(None, None, Some(30), &both), Some(serial("COM4")));
     // A port no strip is saved for has nothing to be set up.
@@ -460,8 +459,32 @@ fn a_stand_in_without_a_layout_is_still_written_in_its_own_format() {
     assert_eq!(mode.firmware_profile, Some(FirmwareProfile::Adalight));
 }
 
+/// The saved layout is the first strip's, and a run in one colour would be cut to that length.
 #[test]
-fn beside_the_mode_s_strip_only_saved_enabled_laid_out_strips_of_its_kind_are_driven() {
+fn no_layout_is_read_for_a_stand_in_that_has_none() {
+    let saved = || {
+        let state = json!({ "shell-state": { "ledStrips": [
+            { "id": "a", "enabled": true, "hardware": {}, "layout": layout(60),
+              "transport": { "kind": "serial", "portName": "COM3" } },
+            { "id": "b", "enabled": true, "hardware": {},
+              "transport": { "kind": "serial", "portName": "COM4" } },
+        ] } });
+        PersistedShellState::from_file_json(&state.to_string())
+    };
+    for (port, leds) in [("COM4", None), ("COM3", Some(60))] {
+        let mut mode = LightingModeConfig {
+            kind: LightingModeKind::Solid,
+            ..LightingModeConfig::default()
+        };
+        let strips = strips_among(vec![serial(port)], saved().as_ref());
+        stamp_stand_in(&mut mode, &strips);
+        hydrate_mode_payload(&mut mode, &saved);
+        assert_eq!(mode.led_calibration.map(|layout| layout.total_leds), leds);
+    }
+}
+
+#[test]
+fn beside_the_mode_s_strip_only_saved_enabled_strips_of_its_kind_are_driven() {
     let wled = WledSinkConfig {
         ip: Ipv4Addr::new(192, 168, 1, 9),
         port: 21324,
@@ -508,20 +531,15 @@ fn beside_the_mode_s_strip_only_saved_enabled_laid_out_strips_of_its_kind_are_dr
     );
     let fan = set.fan_out();
     assert_eq!(fan.payload, Some(0));
-    assert_eq!(fan.others, vec![1]);
+    assert_eq!(fan.others, vec![1, 2, 3, 4], "laid out or not");
     assert_eq!(
         fan.left_out,
-        vec![
-            left_out("bare", LeftOutReason::NoLayout),
-            left_out("one", LeftOutReason::InvalidLayout),
-            left_out("broken", LeftOutReason::InvalidLayout),
-            left_out("panel", LeftOutReason::OtherTransport),
-        ]
+        vec![left_out("panel", LeftOutReason::OtherTransport)]
     );
     assert_eq!(set.left_out, vec![left_out("off", LeftOutReason::Disabled)]);
     // The place among those driven.
     assert_eq!(fan.unsaved, vec![6]);
-    assert!(set.summary().contains("others:[1]"));
+    assert!(set.summary().contains("others:[1, 2, 3, 4]"));
 }
 
 #[test]

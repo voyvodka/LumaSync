@@ -141,6 +141,14 @@ function publish(next: LightingRuntimeSnapshot) {
   });
 }
 
+const REFUSED_LAYOUT: Partial<ApplyOutputsOutcome> = {
+  applyStatus: {
+    code: "LIGHTING_MODE_INVALID_CONFIG",
+    message: "",
+    details: "ledCalibration: totalLeds is 60 but the edge counts add up to 59",
+  },
+};
+
 describe("useLightingModeOrchestrator", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -560,26 +568,8 @@ describe("useLightingModeOrchestrator", () => {
   });
 
   describe("notices", () => {
-    it("routes a calibration refusal to the editor", async () => {
-      applyOutputsMock.mockResolvedValue(reply("OUTPUTS_CALIBRATION_REQUIRED"));
-      const { view, onRequireCalibration } = mount();
-      await settle(view);
-
-      await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
-
-      expect(onRequireCalibration).toHaveBeenCalledOnce();
-    });
-
-    it("routes a saved layout Rust refused to the editor too", async () => {
-      applyOutputsMock.mockResolvedValue(
-        reply("OUTPUTS_REFUSED", snapshot(), {
-          applyStatus: {
-            code: "LIGHTING_MODE_INVALID_CONFIG",
-            message: "",
-            details: "ledCalibration: totalLeds is 60 but the edge counts add up to 59",
-          },
-        }),
-      );
+    it("routes a layout Rust refused to the editor", async () => {
+      applyOutputsMock.mockResolvedValue(reply("OUTPUTS_REFUSED", snapshot(), REFUSED_LAYOUT));
       const { view, onRequireCalibration } = mount();
       await settle(view);
 
@@ -926,11 +916,11 @@ describe("useLightingModeOrchestrator", () => {
       expect(view.result.current[notice]).not.toBeNull();
     });
 
-    it("never moves this window to LED Setup for a tray choice that needs a layout", async () => {
+    it("never moves this window to LED Setup for a tray choice whose layout was refused", async () => {
       const { view, onRequireCalibration } = mount();
       await settle(view);
 
-      publish(snapshot({ lastOutcome: outcomeOf(5, "tray", "OUTPUTS_CALIBRATION_REQUIRED") }));
+      publish(snapshot({ lastOutcome: outcomeOf(5, "tray", "OUTPUTS_REFUSED", REFUSED_LAYOUT) }));
 
       expect(onRequireCalibration).not.toHaveBeenCalled();
     });

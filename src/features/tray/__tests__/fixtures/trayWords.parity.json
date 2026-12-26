@@ -3,8 +3,10 @@
   "cases": [
     {"brand": "lumasync", "on": true, "state": "off", "reason": null, "word": null},
     {"brand": "lumasync", "on": true, "state": "ready", "reason": null, "word": null},
+    {"brand": "lumasync", "on": true, "state": "ready", "reason": "setZoneCount", "word": null},
     {"brand": "lumasync", "on": true, "state": "opening", "reason": null, "word": null},
     {"brand": "lumasync", "on": true, "state": "lit", "reason": null, "word": null},
+    {"brand": "lumasync", "on": true, "state": "lit", "reason": "setZoneCount", "word": null},
     {"brand": "lumasync", "on": true, "state": "opening", "reason": "held", "word": null},
     {"brand": "lumasync", "on": true, "state": "silent", "reason": null, "word": "notConnected"},
     {"brand": "lumasync", "on": true, "state": "silent", "reason": "noAnswer", "word": "notConnected"},

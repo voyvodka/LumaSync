@@ -31,6 +31,7 @@ export const LIGHT_VIEW = {
   openFailed: { word: "lights:state.openFailed", tone: "fault" },
   noController: { word: "lights:state.noController", tone: "fault" },
   noLeds: { word: "lights:state.noLeds", tone: "fault" },
+  oneColour: { word: "lights:state.oneColour", tone: "lit" },
   unreachable: { word: "lights:state.unreachable", tone: "fault" },
   repair: { word: "lights:state.repair", tone: "fault" },
   noLights: { word: "lights:state.noLights", tone: "fault" },
@@ -44,6 +45,9 @@ export const LIGHT_VIEW = {
 /** Of a Hue that is off and has no key, where it is the light to put right (`lightToFix`): its own row says
  *  "Off". */
 export const NOT_SET_UP: LightView = { word: "lights:state.notSetUp", tone: "fault" };
+
+/** It takes one colour with the next mode. */
+const ONE_COLOUR_READY: LightView = { ...LIGHT_VIEW.oneColour, tone: "rest" };
 
 /** One row per state: a new one fails to compile until it has a word. A blocked light has its reason's. */
 const STATE_VIEW = {
@@ -105,6 +109,8 @@ export function lightViewOf(light: Standing): LightView {
   }
   // The launch waits for the bridge to let go of an earlier session.
   if (state === LIGHT_STATE.OPENING && reason === LIGHT_REASON.HELD) return LIGHT_VIEW.waiting;
+  if (needsLeds(light) && state === LIGHT_STATE.LIT) return LIGHT_VIEW.oneColour;
+  if (needsLeds(light) && state === LIGHT_STATE.READY) return ONE_COLOUR_READY;
   // A stream that dropped is being got back, which can take hours: it is on its way, not lost.
   if (hue && state === LIGHT_STATE.SILENT && reason === null) return LIGHT_VIEW.connecting;
   return STATE_VIEW[state];
@@ -115,12 +121,17 @@ export function isNotDriven({ reason }: Pick<Standing, "reason">): boolean {
   return reason === LIGHT_REASON.NEWER_VERSION || reason === LIGHT_REASON.NOT_OFFERED;
 }
 
-/** Nobody has said how many LEDs it has: LED Setup is where it is put right. */
+/** Its row leads to where it is put right, or finished. */
+export function leadsOn(light: Pick<Standing, "reason"> & Pick<LightView, "tone">): boolean {
+  return light.tone === "fault" || needsLeds(light);
+}
+
+/** Nobody has said how many LEDs it has: LED Setup is where that is said. A strip is lit in one colour meanwhile. */
 export function needsLeds({ reason }: Pick<Standing, "reason">): boolean {
   return reason === LIGHT_REASON.SET_ZONE_COUNT;
 }
 
-/** It is connected and only waits for a mode, or for its LEDs to be set up. */
+/** It is connected, and lit or waiting for a mode, or for its LEDs to be set up. */
 export function isThere({ state, reason }: Pick<Standing, "state" | "reason">): boolean {
   return state === LIGHT_STATE.LIT || state === LIGHT_STATE.READY || reason === LIGHT_REASON.SET_ZONE_COUNT;
 }

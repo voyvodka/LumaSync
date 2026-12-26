@@ -3,6 +3,7 @@
 
 use super::super::runtime::later;
 use super::*;
+use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::preview::{choice_answered, choice_pressed, PreviewSessionState};
 
 /// Which way the user went: away (locked, asleep, display off) or back.
@@ -263,7 +264,9 @@ pub(super) fn calibration_is_current<R: Runtime>(app: &AppHandle<R>) -> bool {
     let running = app.state::<LightingRuntimeState>().snapshot.read().mode;
     !running_targets(&running).contains(&OutputTarget::Usb)
         || running.led_calibration
-            == shell_state::persisted(app).and_then(|state| state.led_calibration())
+            == shell_state::persisted(app)
+                .and_then(|state| state.led_calibration())
+                .filter(LedCalibrationConfig::drives_leds)
 }
 
 /// Test hook called while a transaction compares the strips, off its thread.

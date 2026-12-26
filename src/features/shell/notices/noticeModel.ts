@@ -51,7 +51,6 @@ export const SHELL_NOTICE_IDS = {
   WORKER_STOPPED: "worker-stopped",
   WLED_LENGTH_MISMATCH: "wled-length-mismatch",
   OUTPUT_NONE: "output-none",
-  CALIBRATION_REQUIRED: "calibration-required",
   START_FAILED: "start-failed",
   STOP_FAILED: "stop-failed",
   PREVIEW_OPEN_FAILED: "preview-open-failed",

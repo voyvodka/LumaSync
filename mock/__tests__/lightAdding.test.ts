@@ -70,10 +70,10 @@ describe("adding a light in the mock", () => {
     expect(lightsSnapshot().search).toBe("idle");
   });
 
-  it("adds a second and a third strip beside the first, each lit once it has its LEDs", () => {
+  it("adds a second and a third strip beside the first, each lit at once", () => {
     open("second-strip-found");
     expect(add("usb:COM11")).toMatchObject({ status: { code: "LIGHT_ADDED" }, lightId: "strip-2", reason: null });
-    expect(says()).toEqual(["desk: lit", "strip-2: blocked"]);
+    expect(says()).toEqual(["desk: lit", "strip-2: lit"]);
     expect(lightRows()[1]).toMatchObject({ on: true, address: "COM11", reason: "setZoneCount" });
     expect(add("usb:COM11")).toMatchObject({ status: { code: "LIGHT_ALREADY_ADDED" }, lightId: "strip-2" });
 

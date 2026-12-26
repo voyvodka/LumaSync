@@ -470,7 +470,7 @@ fn the_windows_are_told_whose_light_runs() {
 }
 
 #[test]
-fn a_strip_without_a_layout_is_asked_for_nothing() {
+fn a_strip_without_a_layout_is_lit_by_the_light_of_an_app() {
     let rig = rig_with(RigSetup {
         calibrated: false,
         ..RigSetup::default()
@@ -478,10 +478,9 @@ fn a_strip_without_a_layout_is_asked_for_nothing() {
     rig.seed(json!({ "lastOutputTargets": ["usb"] }));
     boot(&rig);
 
-    let why = why(starts(&rig, &scene("campfire")));
+    starts(&rig, &scene("campfire")).unwrap();
 
-    assert_eq!(why.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
-    assert!(rig.log.packets().is_empty());
+    wait_until("it is lit", || !rig.log.packets().is_empty());
 }
 
 /// The bridge is asked, and answers that another app has the area.
@@ -598,35 +597,25 @@ fn a_choice_that_no_output_takes_does_not_leave_the_apps_light_on() {
     }
 }
 
-/// Refused before the bridge was asked, with the user's own light still able to run.
 #[test]
-fn a_choice_refused_for_a_strip_without_a_layout_gives_the_hue_lights_back() {
-    for over_off in [false, true] {
-        let rig = rig_with(RigSetup {
-            calibrated: false,
-            ..RigSetup::default()
-        });
-        choose(&rig, solid(40, YOURS), Some(&["hue"]));
-        if over_off {
-            choose(&rig, kind_only(LightingModeKind::Off), None);
-        }
-        starts(&rig, &scene("campfire")).unwrap();
+fn a_choice_over_the_light_of_an_app_takes_in_a_strip_without_a_layout() {
+    let rig = rig_with(RigSetup {
+        calibrated: false,
+        ..RigSetup::default()
+    });
+    choose(&rig, solid(40, YOURS), Some(&["hue"]));
+    starts(&rig, &scene("campfire")).unwrap();
 
-        choose(
-            &rig,
-            kind_only(LightingModeKind::Ambilight),
-            Some(&["usb", "hue"]),
-        );
+    choose(
+        &rig,
+        kind_only(LightingModeKind::Ambilight),
+        Some(&["usb", "hue"]),
+    );
 
-        let told = rig.state().snapshot.read().last_outcome.unwrap();
-        assert_eq!(told.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
-        assert_eq!(rig.hue.streaming(), !over_off);
-        if over_off {
-            assert_eq!(running(&rig), LightingModeKind::Off);
-        } else {
-            assert_eq!(rig.running().solid.unwrap().r, 40);
-        }
-    }
+    let told = rig.state().snapshot.read().last_outcome.unwrap();
+    assert_eq!(told.status.code, "OUTPUTS_APPLIED");
+    assert!(rig.hue.streaming());
+    wait_until("the strip is lit too", || !rig.log.packets().is_empty());
 }
 
 // ---------------------------------------------------------------------------

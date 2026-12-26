@@ -521,7 +521,7 @@ pub(super) fn is_ambilight_start_ok(code: &str) -> bool {
 /// caller-wins, so stale values would revert a retune, a chip / profile /
 /// correction change made mid-test and the calibration editor's
 /// save-then-stop. The snapshot's layout survives only when disk has none,
-/// instead of dropping to the legacy 1-LED frame.
+/// instead of dropping to one colour.
 pub(super) fn restore_mode_after_test(
     prior: Option<LightingModeConfig>,
     stored: &StoredTuning,
@@ -534,7 +534,7 @@ pub(super) fn restore_mode_after_test(
     stamp_stand_in(&mut restore, strips);
     if let Some(snapshot_calibration) = prior.led_calibration {
         maybe_hydrate_led_calibration(&mut restore, load);
-        if restore.led_calibration.is_none() {
+        if restore.led_calibration.is_none() && !restore.unplaced {
             restore.led_calibration = Some(snapshot_calibration);
         }
     }

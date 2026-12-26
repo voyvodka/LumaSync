@@ -17,6 +17,7 @@ const WAYS: Record<LightWay, Pick<LightRow, "state" | "reason">> = {
   openFailed: { state: "blocked", reason: "portInUse" },
   noController: { state: "blocked", reason: "noDevice" },
   noLeds: { state: "blocked", reason: "setZoneCount" },
+  oneColour: { state: "lit", reason: "setZoneCount" },
   unreachable: { state: "silent", reason: "noAnswer" },
   repair: { state: "blocked", reason: "needsPairing" },
   noLights: { state: "blocked", reason: "noLights" },

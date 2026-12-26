@@ -234,7 +234,7 @@ spoken a light reads "Checking".
 
 **Every choice's answer rides the snapshot** (`lastOutcome`: request id, origin, status, outcome).
 The tray has no window to read a reply; a tray Ambilight
-without screen recording, or a tray Solid with no LED layout, used to end as a log line and nothing
+without screen recording, or a tray Solid with no strip there, used to end as a log line and nothing
 anyone could see. Each `user` and `tray` transaction that runs to an end publishes its
 answer with its final snapshot; a superseded one publishes none, since the newer one answers. Of the
 others two endings nobody waits for any more publish one, with origin `boot`: a launch that ran and
@@ -245,8 +245,8 @@ carries it along unchanged.
 
 - The main window reads its own choices from their replies and every other origin's from
   `lastOutcome`, through the same reader (`readAnswer` in `useLightingModeOrchestrator.ts`), so the
-  notice is the one its own button would have raised. Two differences: a remote answer that needs a
-  layout never moves the window to LED Setup (the calibration notice already stands on Lights), and
+  notice is the one its own button would have raised. Two differences: a remote answer whose
+  layout was refused never moves the window to LED Setup, and
   the first snapshot the window sees is a baseline, not news. Request ids only grow, so an answer is
   raised once however often later snapshots repeat it.
 - A tray answer that fell short while the main window is hidden also raises an OS notification
@@ -263,7 +263,7 @@ carries it along unchanged.
 
 - *The modes are a check group.* Clicking the running one sends nothing, as its button in the window does
   nothing, unless its worker is dead. The lit modes, the scenes and "turn on" are greyed while a transaction
-  runs, and so is each one the main window's own mode button has disabled — no layout for a bound strip, no
+  runs, and so is each one the main window's own mode button has disabled — no
   output, a choice in flight. "Turn off" never is: a Hue start or restart keeps a transaction going for as
   long as the bridge takes, and Off is what ends it, as the window's own Off button and shortcut do. It is sent whatever runs by then, since a start does not
   show yet as what runs. With no window loaded nothing is locked and the transaction's gates answer instead.
@@ -1051,15 +1051,13 @@ answer every place below does what it did before there was a question.
   intent, which a launch writes from nothing.
 - *What is missing leaves the mode on them*, as it leaves it on the other output: a strip that is not there or will
   not start, a bridge that refuses, an area that moved, the last unplug. The strip is then `missing` and joins when
-  it connects, and Hue is left out with its reason. A refused port brings no Hue in for the strip beside them. A
-  strip that is connected and not laid out still refuses the choice, as it does beside Hue.
+  it connects, and Hue is left out with its reason. A refused port brings no Hue in for the strip beside them.
 - *A test that names one* is no test on the screen alone, and a lock ends it. With no strip to size its picture it is
   drawn for 60 LEDs round the screen. The scene that measures the delay does not count them: nothing measures it there.
 
 A request that is refused leaves what runs alone, but not a mode that ran on such lights and has none left on
 (`runs_on_nothing`): nothing names them among its targets, so the check of deselected targets cannot see it, and the app
-would say that the mode is on and go on capturing for nobody. The same is asked where a choice is answered before it is
-tried, for a strip without a layout, and by a settings refresh, which leaves the mode to a request that is still
+would say that the mode is on and go on capturing for nobody. The same is asked by a settings refresh, which leaves the mode to a request that is still
 waiting: the last light may have been switched off for another one. Under a test or a scene the mode it interrupted is
 not judged; it is asked for again when they end.
 
@@ -1158,8 +1156,9 @@ up to its total, holds more than `MAX_TOTAL_LEDS` (4096 — four `u16` edge coun
 and every frame allocates per LED), or carries an enum string this build does not know; or a colour
 correction outside the panel's ranges. A bottom gap wider than the bottom edge passes: a wide stand
 under a narrow monitor is a real layout. The check is a gate like the device and Hue gates, so the
-transaction answers `OUTPUTS_REFUSED` and what ran keeps running. A refused layout (`details` starting `ledCalibration`) is read as the
-calibration gate: the main window opens LED Setup (`needsCalibration` in `modeApplyOutcome.ts`). The saved colour correction is clamped as the frontend's normaliser clamps it, so a value
+transaction answers `OUTPUTS_REFUSED` and what ran keeps running. A refused layout (`details` starting `ledCalibration`) opens LED Setup
+in the main window (`needsCalibration` in `modeApplyOutcome.ts`). It can only come with a request: a saved one that is
+wrong counts as none, and the strip takes one colour (`device-output.md`). The saved colour correction is clamped as the frontend's normaliser clamps it, so a value
 an older build let through does not start refusing every mode after an update.
 
 **What stays in the frontend.** The notice copy and its timers, the screen-recording preflight

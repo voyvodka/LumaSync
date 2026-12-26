@@ -184,18 +184,10 @@ export const mockWindowLifecycle = {
 };
 
 export const mockSerialPorts = {
-  useSerialPorts: () => ({
-    ports: env.isConnected ? [{ portName: TEST_PORT, isSupported: true }] : [],
-  }),
-};
-
-export const mockModeGuard = {
-  MODE_GUARD_REASONS: {
-    CALIBRATION_REQUIRED: "CALIBRATION_REQUIRED",
-  },
-  canEnableLedMode: () => {
+  // App reads it, and the layout below is a stand-in that does not.
+  useSerialPorts: () => {
     env.appRenders += 1;
-    return { canEnable: true, reason: null };
+    return { ports: env.isConnected ? [{ portName: TEST_PORT, isSupported: true }] : [] };
   },
 };
 

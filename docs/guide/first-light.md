@@ -17,7 +17,7 @@ Press **Devices** in the step at the top. The window grows and lists what it fou
 
 ## 2. Say how your LEDs run
 
-Hue skips this step.
+Hue skips this step. A strip is lit in one colour until you have done it.
 
 1. Press **LED setup**.
 2. Type the number of LEDs on your strip (metres × LEDs per metre) and press **Place them**. For a WLED device the number is

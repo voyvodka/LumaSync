@@ -58,7 +58,7 @@ Do these with the window closed unless the line says otherwise.
       the dot are there, the icon's text says the strip and not "Lights off", and one notification says that the lights
       went out. Locked once more before that, it waits for the next unlock.
 - [ ] The same with "Off when locked or asleep" off: the notification comes ten seconds after the unlock.
-- [ ] With Hue lit and a strip connected that has no LED setup: the line says "LED setup needed", without a dot.
+- [ ] With Hue lit and a strip connected that has no LED setup: the strip is lit in one colour, with no line and no dot.
 - [ ] With the lights off, unplug the strip: no line, no dot.
 - [ ] With a mode on the strip and Hue, switch Hue off in Lights: no line, no dot. Switch the strip off too: the icon is
       hollow and its text says "Lights off", with no line, no dot and no notification.

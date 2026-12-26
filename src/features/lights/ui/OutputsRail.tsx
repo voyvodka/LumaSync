@@ -12,7 +12,7 @@ import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconPlus } from "@/shared/ui/icons";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
-import { needsLeds } from "../model/lightState";
+import { leadsOn, needsLeds } from "../model/lightState";
 import { canLight, lightName, lightSwitch, type Light } from "../model/lights";
 import { FollowedScreen, hasScreenChoice } from "./FollowedScreen";
 import { LiveStats } from "./LiveStats";
@@ -43,11 +43,11 @@ interface OutputRowProps {
 function OutputRow({ light, on, busy, onSwitch, onOpen, children }: OutputRowProps) {
   const { t } = useTranslation();
   const { tone } = light;
-  const leadsOn = tone === "fault" && onOpen !== undefined;
-  const focus = useKeptFocus<HTMLLIElement>(`${leadsOn}:${on !== null}`);
+  const leads = leadsOn(light) && onOpen !== undefined;
+  const focus = useKeptFocus<HTMLLIElement>(`${leads}:${on !== null}`);
   return (
     <li {...focus} className={styles.row} data-state={light.state} data-tone={tone} data-testid={`output-row-${light.id}`}>
-      {leadsOn ? (
+      {leads ? (
         <button
           type="button"
           className={styles.open}
@@ -158,7 +158,7 @@ export function OutputsRail({
           <OutputRow
             key={light.id}
             light={light}
-            on={lightSwitch(light, lights)}
+            on={lightSwitch(light)}
             busy={isModeTransitioning}
             onSwitch={(on) => onSwitchLight(light, on)}
             onOpen={onOpenLight && (() => onOpenLight(light))}

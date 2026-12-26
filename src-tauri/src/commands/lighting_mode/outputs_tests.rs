@@ -1010,22 +1010,116 @@ fn an_accepted_start_is_shown_and_saved() {
     });
 }
 
-/// "routes a USB target with no calibration to the editor instead of
-/// dispatching (D-05)"
-#[test]
-fn a_usb_start_without_a_calibration_touches_nothing() {
-    let rig = Rig::new(RigSetup {
+// ---------------------------------------------------------------------------
+// A strip nobody has laid out
+// ---------------------------------------------------------------------------
+
+/// LumaSync v1: a header, brightness, the count, three bytes an LED and a checksum.
+fn leds_of(packet: &[u8]) -> Vec<[u8; 3]> {
+    let (pixels, rest) = packet[5..packet.len() - 1].as_chunks::<3>();
+    assert!(rest.is_empty());
+    let count = usize::from(u16::from_le_bytes([packet[3], packet[4]]));
+    assert_eq!(count, pixels.len());
+    pixels.to_vec()
+}
+
+/// What the LEDs of a packet draw together, each colour 20 mA at full.
+fn draws_ma(packet: &[u8]) -> f32 {
+    let steps = leds_of(packet)
+        .into_iter()
+        .flatten()
+        .map(u32::from)
+        .sum::<u32>();
+    steps as f32 * 20.0 / 255.0
+}
+
+fn without_a_layout() -> Rig {
+    Rig::new(RigSetup {
         calibrated: false,
         ..RigSetup::default()
+    })
+}
+
+/// Every mode was refused, and Hue stayed dark with it.
+#[test]
+fn a_strip_without_a_layout_is_lit_in_one_colour_and_holds_nobody_back() {
+    let white = || LightingModeConfig {
+        solid: Some(SolidColorPayload {
+            r: 255,
+            g: 255,
+            b: 255,
+            brightness: 1.0,
+            kelvin: None,
+        }),
+        ..solid(255)
+    };
+    let effect = || LightingModeConfig {
+        kind: LightingModeKind::Effect,
+        ..LightingModeConfig::default()
+    };
+    for targets in [&[Usb][..], &[Usb, Hue]] {
+        for mode in [white(), ambilight(1.0), effect()] {
+            let rig = without_a_layout();
+            let kind = mode.kind;
+            let result = apply(&rig, user(Some(mode), Some(targets)));
+            assert_eq!(result.status.code, "OUTPUTS_APPLIED", "{kind:?}");
+            assert_eq!(result.snapshot.active_targets, targets);
+            assert_eq!(rig.hue.streaming(), targets.contains(&Hue));
+            wait_until("it is lit", || {
+                let packets = rig.log.packets();
+                packets.last().is_some_and(|(_, last)| draws_ma(last) > 0.0)
+            });
+            let packets = rig.log.packets();
+            for (_, packet) in &packets {
+                assert_eq!(leds_of(packet).len(), 300, "{kind:?}");
+                assert!(draws_ma(packet) <= 400.0, "{kind:?}");
+                // The brightness is in the pixels.
+                assert_eq!(packet[2], 255);
+            }
+
+            apply(&rig, user(Some(kind_only(LightingModeKind::Off)), None));
+            let last = rig.log.packets().pop().unwrap().1;
+            assert_eq!(leds_of(&last), [[0; 3]; 300], "{kind:?}");
+        }
+    }
+}
+
+/// The slider does something all the way, although one white LED alone is over what each may have.
+#[test]
+fn a_strip_without_a_layout_follows_the_brightness() {
+    let rig = without_a_layout();
+    let drawn = |brightness: f32| {
+        let mode = LightingModeConfig {
+            solid: Some(SolidColorPayload {
+                r: 255,
+                g: 200,
+                b: 120,
+                brightness,
+                kelvin: None,
+            }),
+            ..solid(255)
+        };
+        apply(&rig, user(Some(mode), Some(&[Usb])));
+        draws_ma(&rig.log.packets().pop().unwrap().1)
+    };
+    let drawn = [1.0, 0.75, 0.5, 0.25, 0.1].map(drawn);
+    assert!(
+        drawn[0] > 350.0 && drawn.is_sorted_by(|a, b| a > b),
+        "{drawn:?}"
+    );
+}
+
+/// It is saved while the strip is lit, and the strip is one of many LEDs from then on.
+#[test]
+fn a_layout_that_is_saved_takes_the_strip_out_of_its_one_colour() {
+    let rig = without_a_layout();
+    apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb])));
+    rig.seed(json!({ "ledCalibration": calibration() }));
+    note_settings_saved(&rig.handle(), ["ledCalibration"]);
+    wait_until("it is lit along its layout", || {
+        let last = rig.log.packets().pop().unwrap().1;
+        leds_of(&last).len() == 59
     });
-
-    let result = apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb])));
-
-    assert_eq!(result.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
-    assert!(events(&rig).is_empty(), "{:?}", events(&rig));
-    assert!(rig.log.packets().is_empty());
-    assert_eq!(result.snapshot.phase, LightingPhase::Idle);
-    assert_eq!(result.snapshot.mode.kind, LightingModeKind::Off);
 }
 
 /// "fills omitted payloads from the current mode and carries the selected targets"

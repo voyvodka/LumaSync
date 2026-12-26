@@ -7,7 +7,7 @@ import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import lightBrands from "@/shared/contracts/lightBrands.json";
 import { LIGHT_BRAND, LIGHT_REASON, type LightBrand, type LightReason, type LightRow, type LightState } from "@/shared/contracts/lights";
 
-import { NOT_SET_UP, isNotDriven, lightViewOf, needsLeds, type LightTone, type LightView } from "./lightState";
+import { NOT_SET_UP, isNotDriven, lightViewOf, type LightTone, type LightView } from "./lightState";
 
 /** `brand`: any other, and one this build does not know. */
 export type LightKind = "usb" | "wled" | "hue" | "brand";
@@ -170,13 +170,9 @@ export function canLight({ tone }: Pick<Light, "tone">): boolean {
   return tone === "lit" || tone === "rest";
 }
 
-/**
- * The switch of one light, as the user left it; `null` for one whose way on is its page. A light on its way
- * keeps it. A strip with no layout holds every mode back while it is on, so beside another light it has one
- * too: letting go of it is the way on.
- */
-export function lightSwitch(light: Light, lights: readonly Light[]): boolean | null {
-  if (needsLeds(light)) return lights.length > 1 ? light.on : null;
+/** The switch of one light, as the user left it; `null` for one whose way on is its page. A light on its way
+ *  keeps it. */
+export function lightSwitch(light: Pick<Light, "tone" | "on">): boolean | null {
   return light.tone === "fault" ? null : light.on;
 }
 

@@ -182,7 +182,7 @@ describe("createDefaultTestPatternFlow", () => {
     ["unplugged", "notConnected", false, "strip-away"],
     ["unplugged, with no light left", "notConnected", true, "preview-only"],
     ["connected", "ready", false, "sending"],
-    ["connected and not laid out", "noLeds", false, "sending"],
+    ["connected and not laid out", "oneColour", false, "sending"],
   ] as const)("says where the test goes by the strip that is laid out: %s", async (_name, way, previewOnly, mode) => {
     listed(stripRow(way, { id: "shelf" }), stripRow("lit", { id: "tv" }), hueRow("ready"));
     startLedTestPatternMock.mockResolvedValue(result({ previewOnly }));

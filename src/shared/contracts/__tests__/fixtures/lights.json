@@ -898,7 +898,8 @@
           "lastOutputTargets": ["usb"]
         },
         "ports": {"COM3": {"supported": true, "product": "USB2.0-Serial"}, "COM4": {"supported": true, "product": "USB2.0-Serial"}},
-        "serial": [{"port": "COM3", "connected": true}, {"port": "COM4", "connected": true}]
+        "serial": [{"port": "COM3", "connected": true}, {"port": "COM4", "connected": true}],
+        "writes": ["COM3"]
       },
       "snapshot": {
         "revision": 1,
@@ -911,7 +912,7 @@
             "address": "COM3",
             "on": true,
             "enabled": true,
-            "state": "blocked",
+            "state": "lit",
             "reason": "setZoneCount",
             "detail": null,
             "layout": null,
@@ -928,7 +929,7 @@
             "address": "COM4",
             "on": true,
             "enabled": true,
-            "state": "blocked",
+            "state": "ready",
             "reason": "setZoneCount",
             "detail": null,
             "layout": "miscounted",

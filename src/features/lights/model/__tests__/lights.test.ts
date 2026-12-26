@@ -14,38 +14,36 @@ const [bars, later] = lightsOf([brandRow(), brandRow("needsUpdate", { id: "later
 describe("lightSwitch", () => {
   it("is each light's own, whatever the others are", () => {
     const desk = stripLight("off", { id: "strip-2" });
-    expect(lightSwitch(strip, [strip, desk, hue])).toBe(true);
+    expect(lightSwitch(strip)).toBe(true);
     // Beside a strip that is on it had nothing to press: the two shared one switch.
-    expect(lightSwitch(desk, [strip, desk, hue])).toBe(false);
+    expect(lightSwitch(desk)).toBe(false);
   });
 
   // It was held on: the user could end the mode and not say that this light stays dark.
   it("lets go of the last light that is on", () => {
-    expect(lightSwitch(strip, [strip])).toBe(true);
-    expect(lightSwitch(strip, [strip, hueLight("off")])).toBe(true);
+    expect(lightSwitch(strip)).toBe(true);
   });
 
   // It can try for hours: the switch jumped to off by itself, and could not be used.
   it("stays as the user left it while a light is on its way", () => {
     for (const way of [hueLight("waiting"), hueLight("unreachable", { reason: null }), stripLight("connecting")]) {
-      expect(lightSwitch(way, [way, strip])).toBe(true);
+      expect(lightSwitch(way)).toBe(true);
     }
   });
 
   it("is not there for a light whose way on is its page", () => {
     const gone = stripLight("notConnected");
-    expect(lightSwitch(gone, [gone, hue])).toBeNull();
+    expect(lightSwitch(gone)).toBeNull();
   });
 
-  // With Hue lit, a strip just plugged in and never laid out locked every mode; leaving it out is the way on.
-  it("lets go of a strip with no layout beside another light", () => {
-    const bare = stripLight("noLeds");
-    expect(lightSwitch(bare, [bare, hue])).toBe(true);
-    expect(lightSwitch(bare, [bare])).toBeNull();
+  // It locked every mode while it was on, so alone it had none.
+  it("is there for a strip with no layout, which is lit in one colour", () => {
+    expect(lightSwitch(stripLight("oneColour"))).toBe(true);
+    expect(lightSwitch(stripLight("ready", { reason: "setZoneCount" }))).toBe(true);
   });
 
   it("is not there for a light this build does not drive", () => {
-    expect([bars, later].map((light) => lightSwitch(light, [strip, bars, later]))).toEqual([null, null]);
+    expect([bars, later].map((light) => lightSwitch(light))).toEqual([null, null]);
   });
 });
 
