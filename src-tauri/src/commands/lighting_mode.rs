@@ -33,6 +33,7 @@ mod live;
 pub(crate) mod output_profile;
 pub mod outputs;
 mod pacing;
+mod painting;
 pub mod preview;
 pub mod preview_scene;
 mod runtime;

@@ -65,6 +65,43 @@ describe("createRetuneCoalescer", () => {
     expect(send.mock.calls.map(([tuning]) => tuning)).toEqual([brightness(0.35), scene, brightness(0.35)]);
   });
 
+  // A brightness names no painting, so on its own it would leave the one the colour before it took back.
+  it("keeps what a colour that waits says of the painting, for the brightness that takes its place", async () => {
+    const { send, answerNext } = heldBackend();
+    const retunes = createRetuneCoalescer(send);
+    const forAll: LightingTuning = { solid: { ...brightness(0.5).solid!, painted: {} } };
+
+    retunes.push(brightness(0.5));
+    retunes.push(forAll);
+    retunes.push(brightness(0.5));
+    await answerNext();
+    await answerNext();
+    expect(send.mock.calls.map(([tuning]) => tuning)).toEqual([brightness(0.5), forAll]);
+  });
+
+  it("knows what it sent in what runs, painted or not", () => {
+    const desk = { desk: [{ from: 0, to: 10_000, r: 255, g: 0, b: 0 }] };
+    const painted = (value: LightingTuning, painting: typeof desk | Record<string, never>): LightingTuning => ({ solid: { ...value.solid!, painted: painting } });
+    const sentAgain = async (sent: LightingTuning, running: LightingTuning) => {
+      const send = vi.fn<Send>().mockResolvedValue(APPLIED);
+      const retunes = createRetuneCoalescer(send);
+      retunes.push(sent);
+      await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+      await Promise.resolve();
+      await Promise.resolve();
+      retunes.observe(running);
+      retunes.push(sent);
+      return send.mock.calls.length === 2;
+    };
+    return Promise.all([
+      expect(sentAgain(brightness(0.5), painted(brightness(0.5), desk))).resolves.toBe(false),
+      expect(sentAgain(painted(brightness(0.5), {}), brightness(0.5))).resolves.toBe(false),
+      expect(sentAgain(painted(brightness(0.5), desk), painted(brightness(0.5), desk))).resolves.toBe(false),
+      expect(sentAgain(painted(brightness(0.5), {}), painted(brightness(0.5), desk))).resolves.toBe(true),
+      expect(sentAgain(painted(brightness(0.5), desk), brightness(0.5))).resolves.toBe(true),
+    ]);
+  });
+
   it("does not send a value equal to the last one, whatever its key order", async () => {
     const send = vi.fn<Send>().mockResolvedValue(APPLIED);
     const retunes = createRetuneCoalescer(send);

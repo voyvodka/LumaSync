@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::painting::Painted;
 use super::snapshot::OutputTarget;
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_calibration::LedCalibrationConfig;
@@ -271,7 +272,7 @@ fn wire_unit(value: Option<&Value>) -> Option<f32> {
     n.is_finite().then(|| n.clamp(0.0, 1.0))
 }
 
-fn wire_channel(value: Option<&Value>) -> u8 {
+pub(super) fn wire_channel(value: Option<&Value>) -> u8 {
     value
         .and_then(Value::as_f64)
         .filter(|n| n.is_finite())
@@ -370,6 +371,14 @@ pub struct SolidColorPayload {
         skip_serializing_if = "Option::is_none"
     )]
     pub kelvin: Option<u16>,
+    /// Lights in colours of their own over that. Absent in a request, what is stored stays (`inherit_painted`),
+    /// and `{}` takes it back; the file and the snapshot name it only where something is painted.
+    #[serde(
+        default,
+        deserialize_with = "Painted::read_leniently",
+        skip_serializing_if = "Painted::says_nothing"
+    )]
+    pub painted: Option<Painted>,
 }
 
 /// `SOLID_KELVIN_RANGE` in `src/shared/contracts/mode.ts`.
@@ -383,7 +392,7 @@ fn lenient_kelvin<'de, D: serde::Deserializer<'de>>(
     Ok(rounded_into(value.as_ref(), SOLID_KELVIN_RANGE))
 }
 
-fn rounded_into(value: Option<&Value>, (min, max): (u16, u16)) -> Option<u16> {
+pub(super) fn rounded_into(value: Option<&Value>, (min, max): (u16, u16)) -> Option<u16> {
     value
         .and_then(Value::as_f64)
         .filter(|n| n.is_finite())
@@ -391,13 +400,16 @@ fn rounded_into(value: Option<&Value>, (min, max): (u16, u16)) -> Option<u16> {
 }
 
 impl SolidColorPayload {
-    /// The colour a White choice shows: the temperature's own RGB at full scale.
+    /// The colour a White choice shows: the temperature's own RGB at full scale. The painted whites too.
     pub(crate) fn resolved(mut self) -> Self {
-        if let Some(kelvin) = self.kelvin {
-            let [r, g, b] = kelvin_to_rgb_multipliers(kelvin);
+        let white = |kelvin| {
             let byte = |m: f32| (m * 255.0).round().clamp(0.0, 255.0) as u8;
-            (self.r, self.g, self.b) = (byte(r), byte(g), byte(b));
+            kelvin_to_rgb_multipliers(kelvin).map(byte)
+        };
+        if let Some(kelvin) = self.kelvin {
+            [self.r, self.g, self.b] = white(kelvin);
         }
+        self.resolve_painted(white);
         self
     }
 }
@@ -456,6 +468,7 @@ pub(crate) const DEFAULT_SOLID: SolidColorPayload = SolidColorPayload {
     b: 255,
     brightness: 1.0,
     kelvin: None,
+    painted: None,
 };
 
 /// Tunables for `LightingModeKind::Ambilight` — brightness plus the

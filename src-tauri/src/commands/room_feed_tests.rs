@@ -105,6 +105,7 @@ fn red(r: u8) -> SolidColorPayload {
         b: 0,
         brightness: 1.0,
         kelvin: None,
+        painted: None,
     }
 }
 
