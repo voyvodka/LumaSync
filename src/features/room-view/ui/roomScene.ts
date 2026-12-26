@@ -33,7 +33,7 @@ import {
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { backlightOf } from "@/features/room-map/model/backlight";
-import { segmentsOf } from "@/features/room-map/model/hueLamps";
+import { channelStops, segmentsOf } from "@/features/room-map/model/hueLamps";
 import { facesAfter } from "@/features/room-map/model/screenTurned";
 import { isOverhead } from "@/features/room-map/model/hueHang";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
@@ -377,12 +377,12 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   /** The lamps' lit parts, a piece for each zone: `hues` has them whole, one for each light of the room. */
   const lamps: Lamp[] = [];
   const strays: number[] = [];
-  let first = 0;
-  const hues: Lamp[] = config.hueChannels.map((channel) => {
+  const channels = channelStops(config.hueChannels);
+  const piecesOf = new Map<Lamp, Lamp[]>();
+  const hues: Lamp[] = config.hueChannels.map((channel, index) => {
     const point = hueChannelScenePoint(channel, config.zones, dims, mount);
     const spots = segmentsOf(channel, config).map((one) => hueChannelScenePoint(one, config.zones, dims, mount));
-    const zones = [first, spots.length] as const;
-    first += spots.length;
+    const stops = channels[index]!;
     const family = resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb";
     const stored = resolveHueFacing(channel);
     const facing = !ONE_SIDED.has(family) ? liesAt(spots) : stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
@@ -408,9 +408,10 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       stored: point,
     });
     const outside = corners !== null && outsideOutline(fixture.glow.at.x + W / 2, fixture.glow.at.z + D / 2, corners);
-    const whole: Lamp = { ...fixture.glow, beam: fixture.beam, back: fixture.back, color: lampColour(zones[0]), zones, outside };
-    if (pieces.length === 1) lamps.push(whole);
-    else lamps.push(...pieces.map((piece, i): Lamp => ({ ...whole, ...piece, zones: [zones[0] + i, 1], share: 1 / pieces.length })));
+    const whole: Lamp = { ...fixture.glow, beam: fixture.beam, back: fixture.back, color: lampColour(stops[0]!), stops, outside };
+    const own = pieces.length === 1 ? [whole] : pieces.map((piece, i): Lamp => ({ ...whole, ...piece, stops: [stops[i]!], share: 1 / pieces.length }));
+    piecesOf.set(whole, own);
+    lamps.push(...own);
     return whole;
   });
   if (strays.length > 0) {
@@ -656,7 +657,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const lampLit = !options.calm && hues.some((lamp) => !lamp.outside);
   const real = lampLit ? lampLights(hues, Math.max(W, D) * 1.1, options.shadows, planes) : null;
   // One real light for a lamp, whatever its zones are: there are few of them.
-  for (const lamp of lamps) lamp.litByLight ||= lamp.zones !== undefined && hues.some(({ litByLight, zones }) => litByLight && zones![0] <= lamp.zones![0] && lamp.zones![0] < zones![0] + zones![1]);
+  for (const [whole, pieces] of piecesOf) for (const piece of pieces) piece.litByLight = whole.litByLight;
   if (real) scene.add(...real.objects);
 
   yield;

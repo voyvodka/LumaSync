@@ -43,9 +43,9 @@ export interface Lamp {
   beam?: { aim: Vector3; spread: number };
   back?: { aim: Vector3; spread: number };
   color: number;
-  /** The first of the bridge's channels it shines by, in the order of the room's list, and how many: it is their
-   *  colours' mean. Absent ⇒ the one with its own index. */
-  zones?: readonly [number, number];
+  /** The channels it shines by, each by its place in the room's list: it is their colours' mean. Absent ⇒ the one
+   *  with its own index. */
+  stops?: readonly number[];
   /** Its part of the light its lamp throws on the floor; absent ⇒ all of it. */
   share?: number;
   /** One of the house's own lights: its own white at its own level, whatever mode runs. */
@@ -195,10 +195,10 @@ const one = new Color();
 /** A lamp's colour under a mode's one, or its palette's stops. */
 export function lampHue(into: Color, lamp: Lamp, index: number, lampColour: number | null, palette?: readonly number[]): Color {
   if (lamp.own) return into.set(lamp.color);
-  const [first, count] = lamp.zones ?? [index, 1];
+  const stops = lamp.stops ?? [index];
   into.setRGB(0, 0, 0);
-  for (let i = first; i < first + count; i++) into.add(one.set(paletteColour(palette, i) ?? lampColour ?? lamp.color));
-  return into.multiplyScalar(1 / count);
+  for (const stop of stops) into.add(one.set(paletteColour(palette, stop) ?? lampColour ?? lamp.color));
+  return into.multiplyScalar(1 / stops.length);
 }
 
 const POOL_STOPS: ReadonlyArray<readonly [number, number]> = [

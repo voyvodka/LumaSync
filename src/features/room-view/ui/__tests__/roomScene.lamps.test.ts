@@ -78,6 +78,14 @@ describe("buildRoomScene — a lamp of several zones", () => {
     expect(bars.map(({ hue }) => hue)).toEqual(["red", "green", "blue"]);
   });
 
+  it("gives each zone its own channel's colour when the bridge mixed them with another lamp's", () => {
+    const tube = lamp("tube", "tube", TUBE);
+    const play = lamp("play", "playBar", [[0, 0, 0]]);
+    const bars = litBars(build(roomOf([tube[2]!], play, [tube[0]!], [tube[1]!])));
+    // In the lamp's own order: its channels are the third, the fourth and the first of the list, the fourth red again.
+    expect(bars.map(({ hue }) => hue)).toEqual(["blue", "red", "red", "green"]);
+  });
+
   it("lights the room in the mean of its zones", () => {
     const room = build(roomOf(lamp("tube", "tube", TUBE)));
     room.setMood(null, { level: 1, ambient: 1, strip: 1, daylight: 0.5 }, [0xff0000, 0x00ff00, 0x0000ff]);
