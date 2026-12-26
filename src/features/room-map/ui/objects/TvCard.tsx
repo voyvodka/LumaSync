@@ -141,7 +141,7 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         : []),
       shape,
       // One that hangs faces out of its wall, and stands nowhere else.
-      ...(!ownsItsAngle(config) ? [] : [{ ...angleField(t, resolveScreenRotation(tv), locked, (rotation, held) => update({ rotation }, held), hangs ? undefined : actions.onRotate), rank: 2 as const }]),
+      ...(!ownsItsAngle(config) ? [] : [{ ...angleField(t, resolveScreenRotation(tv), locked, (rotation, held) => update({ rotation }, held), hangs ? undefined : actions.onRotate), rank: 1 as const }]),
     ],
     more: [
       {

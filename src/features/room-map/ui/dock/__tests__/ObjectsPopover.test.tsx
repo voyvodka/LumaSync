@@ -36,7 +36,7 @@ const config: RoomMapConfig = {
   ],
 };
 
-function Harness(props: { selectedId?: string | null; activeHueZoneId?: string | null; empty?: boolean; bounds?: boolean; group?: ReadonlySet<string> }) {
+function Harness(props: { selectedId?: string | null; activeHueZoneId?: string | null; empty?: boolean; bare?: boolean; bounds?: boolean; group?: ReadonlySet<string> }) {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   return (
     <>
@@ -48,7 +48,7 @@ function Harness(props: { selectedId?: string | null; activeHueZoneId?: string |
         onClose={vi.fn<() => void>()}
         anchorRef={anchorRef}
         id="objects"
-        config={props.empty ? DEFAULT_ROOM_MAP : config}
+        config={props.empty ? DEFAULT_ROOM_MAP : props.bare ? { ...config, tvAnchor: undefined, furniture: [] } : config}
         zones={props.empty ? [] : [zone]}
         selectedId={props.selectedId ?? null}
         activeHueZoneId={props.activeHueZoneId ?? null}
@@ -125,6 +125,12 @@ describe("ObjectsPopover", () => {
     expect(select).not.toHaveBeenCalled();
     rerender(<Harness bounds={false} />);
     expect(eye()).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("opens on the first row, not on the eye, in a room with a zone and nothing else", () => {
+    render(<Harness bare />);
+    expect(list().getAllByRole("button")[0]).toBe(list().getByTestId("objects-zone-bounds"));
+    expect(document.activeElement).toHaveTextContent("Couch");
   });
 
   it("says when the room is empty, with nothing to draw the bounds of", () => {

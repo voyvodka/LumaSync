@@ -431,9 +431,8 @@ for every other mesh writes depth, and a zone's box drawn that way put out the b
 light let go inside a drawn zone's cube joins it at the spot it was put
 down (`model/zoneDrop.ts`); the smallest zone wins where they overlap. One over a zone's floor but
 above or below its cube stays loose, since joining would cut its height to the cube's. Only a drawn zone takes it — the
-one being edited, or every zone of the area with the zones toggle — since one hidden took the light
-unseen. The light card's zone picker still assigns, at the zone's middle. From its corner the room has no grid, so the switch for it is hidden (the zones' one is
-not), and the keys list drops the pointer's panning and
+one being edited, or every zone of the area with the eye in "Objects" on — since one hidden took the light
+unseen. The light card's zone picker still assigns, at the zone's middle. From its corner the room has no grid, so the room panel hides the switch for it, and the keys list drops the pointer's panning and
 box selection. Edit opens on the 3D room; the stage picked
 is remembered for the session, like the face, and not stored. The corner's capsule is the same on every stage, and the
 daylight, of which there is none to set from above, only shows there that it is full, so the stage
@@ -826,9 +825,9 @@ own:
   `mock/__tests__/modelPictures.test.ts` fails for a model without a picture, one that went, and one whose points,
   size or colour changed since; run the script again and look at the pictures. A change that leaves all three as they
   were is not noticed. They are files of their own, not inlined, so the card's chunk does not grow with them.
-- *The quarter turn sits in the box of the angle* (`angleField`'s `action`): a button apart from the number it steps
-  read as another thing. A desk's angle is under "More", so its button stays in the row, and a group and a TV that
-  hangs have no angle to sit in.
+- *The 15° step sits in the box of the angle* (`angleField`'s `action`): a button apart from the number it steps
+  read as another thing. A desk's and a Hue lamp's angle is under "More", so their buttons stay in the row, and a group and a
+  TV that hangs have no angle to sit in.
 - *The room's panel holds the room*: height, shape, floor and walls, and the grid where one is drawn. What is done in it
   stands where it is used: the magnet over the room, the eye that draws every zone's bounds over the Hue lights in
   "Objects", a floor plan among the furniture in "Add", and a copy or a template under the room's name.

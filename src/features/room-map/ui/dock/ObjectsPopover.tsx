@@ -50,7 +50,7 @@ export function ObjectsPopover({ open, onClose, anchorRef, id, config, zones, se
   useEffect(() => {
     if (!open) return;
     const list = listRef.current;
-    const target = list?.querySelector<HTMLElement>('[aria-current="true"]') ?? list?.querySelector<HTMLElement>("button");
+    const target = list?.querySelector<HTMLElement>('[aria-current="true"]') ?? list?.querySelector<HTMLElement>("button:not([aria-pressed])");
     target?.focus();
   }, [open]);
 

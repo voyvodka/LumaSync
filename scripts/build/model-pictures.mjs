@@ -48,6 +48,8 @@ if (!browser) console.log(`Open ${address}`);
 try {
   const late = new Promise((_, reject) => setTimeout(() => reject(new Error("the page sent no pictures")), WAIT_MS).unref());
   const { pictures, shapes } = await Promise.race([made, late]);
+  // A browser that writes no WebP hands over a PNG instead, without a word.
+  for (const [name, picture] of Object.entries(pictures)) if (!picture.startsWith("data:image/webp")) throw new Error(`${name} came as ${picture.slice(0, 24)}`);
   for (const file of readdirSync(PICTURES)) if (file.endsWith(".webp") && !(file.slice(0, -5) in pictures)) rmSync(join(PICTURES, file));
   let bytes = 0;
   for (const [name, picture] of Object.entries(pictures)) {
