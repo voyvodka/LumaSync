@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { useKeptFocus } from "@/shared/lib/useKeptFocus";
 import { Menu, type MenuItem } from "@/shared/ui/Menu/Menu";
 import { PageSwap } from "@/shared/ui/PageSwap/PageSwap";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
@@ -48,6 +49,7 @@ export function DeviceStateRow({
   reason,
   children,
 }: DeviceStateRowProps) {
+  const focus = useKeptFocus<HTMLSpanElement>(stateKey);
   return (
     <SettingRow
       label={label}
@@ -56,7 +58,7 @@ export function DeviceStateRow({
       testId={testId}
       controlFills
       control={
-        <>
+        <span {...focus} className={pageStyles.kept}>
           <PageSwap id={stateKey} way="fade" className={pageStyles.swap}>
             <StateWord tone={tone} live={false}>
               {word}
@@ -65,7 +67,7 @@ export function DeviceStateRow({
             <Menu label={menu.label} testId={menu.testId} items={menu.items} />
           </PageSwap>
           {power}
-        </>
+        </span>
       }
     >
       {/* Outside the swap: a live region mounted with its text is not read out. */}

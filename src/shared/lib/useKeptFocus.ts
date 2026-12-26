@@ -7,8 +7,8 @@ export interface KeptFocus<T extends HTMLElement> {
 }
 
 /**
- * A light's row changes what it offers when the light does: its switch goes and a way to its page
- * comes. Focus went with the switch to the top of the window; it moves to what took its place.
+ * A row changes what it offers when its device does: "Retry" goes and "Flash" comes. Focus went with the button to the
+ * top of the window; it moves to what took its place. What is on its way out is `inert`, and takes none.
  */
 export function useKeptFocus<T extends HTMLElement>(offers: string): KeptFocus<T> {
   const ref = useRef<T | null>(null);
@@ -18,7 +18,8 @@ export function useKeptFocus<T extends HTMLElement>(offers: string): KeptFocus<T
     if (offered.current === offers) return;
     offered.current = offers;
     if (!focused.current || document.activeElement !== document.body) return;
-    ref.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    const buttons = [...(ref.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];
+    buttons.find((button) => button.closest("[inert]") === null)?.focus({ preventScroll: true });
   }, [offers]);
   return {
     ref,
