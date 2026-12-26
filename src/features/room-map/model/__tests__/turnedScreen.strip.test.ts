@@ -5,6 +5,7 @@ import type { RoomMapConfig, TvAnchorPlacement } from "@/shared/contracts/roomMa
 
 import { roomMapReducer, type RoomMapState } from "../../state/roomMapReducer";
 import { backlightOf, tvEdited } from "../backlight";
+import { followMonitor } from "../followedScreen";
 import { newStripPlace } from "../newStripPlace";
 import { after, heading, monitor, opened, room, strip } from "./fixtures/turnedScreen";
 
@@ -46,6 +47,34 @@ describe("the strip behind a turned screen", () => {
     const from = opened(room({ furniture: [], tvAnchor: monitor({ y: 1.5, rotation: 270 }), usbStrips: [strip({ startY: 3, endY: 3, portName: undefined })] })).config;
     const to = after(from, tvEdited(from, { backlightStripId: "s" }));
     expect(heading(to.usbStrips[0]!)).toBeCloseTo(90, 0);
+  });
+
+  // Along a turned screen to 30 degrees off it and along a straight one to 10: put straight it lost its light.
+  it.each<{ turns: number[] }>([{ turns: [180] }, { turns: [195, 180] }, { turns: [190, 180, 190] }])("a guess that lay off it is laid along it where it would be its light no more: $turns", ({ turns }) => {
+    const wall = strip({ startY: 0.02, endY: 0.02 });
+    const from = opened(room({ furniture: [], tvAnchor: monitor({ y: 0.1, rotation: 200 }), usbStrips: [wall] })).config;
+    expect(backlightOf(from)?.strip.stripId).toBe("s");
+    const to = turns.reduce((config, rotation) => spun(config, rotation), from);
+    expect(backlightOf(to)?.strip.stripId).toBe("s");
+    if (turns[turns.length - 1] === 180) expect(heading(to.usbStrips[0]!) % 180).toBeCloseTo(0, 1);
+  });
+
+  it("keeps the light of a second monitor turned in, once that is followed and put straight", () => {
+    const second = { id: "m", type: "other" as const, variant: "monitor" as const, x: 2.8, y: 0.09, width: 0.5, height: 0.2, rotation: 200 };
+    const two = opened({ ...room({ usbStrips: [strip({ startX: 2.8, endX: 3.3, startY: 0.02, endY: 0.02 })] }), furniture: [...room().furniture, second] }).config;
+    const followed = after(two, followMonitor(two, "m"));
+    expect(backlightOf(followed)?.strip.stripId).toBe("s");
+    expect(backlightOf(spun(followed, 180))?.strip.stripId).toBe("s");
+  });
+
+  it.each([225, 250, 270, 90, 135])("named only now, ends along a screen at %s° whichever way it lay", (rotation) => {
+    for (const lay of [{ startX: 1, endX: 1.5, startY: 3, endY: 3 }, { startX: 4.9, endX: 4.9, startY: 2, endY: 2.5 }]) {
+      const from = opened(room({ furniture: [], tvAnchor: monitor({ x: 3, y: 1.5, rotation }), usbStrips: [strip({ ...lay, portName: undefined })] })).config;
+      const off = Math.abs(heading(after(from, tvEdited(from, { backlightStripId: "s" })).usbStrips[0]!) - (rotation % 180));
+      // One within 30 degrees of it lies askew, which is the user's.
+      expect(Math.min(off, 180 - off)).toBeLessThan(30);
+      if (rotation === 225 || rotation === 135) expect(Math.min(off, 180 - off)).toBeCloseTo(0, 0);
+    }
   });
 
   it("goes behind it when it is new", () => {
