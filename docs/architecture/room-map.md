@@ -894,6 +894,22 @@ checker. Ten in one row ran out of the panel, so each set is two rows of five. H
 costly one to build: a 10 × 8 m room is about 2,000 planks and 8 ms to lay against oak's 300 and
 1.6 ms (Node, M4 Pro), once per scene build and still one draw.
 
+**Every colour a picker offers is told apart from every other.** A piece with no tone stored has a look of its own, and
+nearly always one of its named tones is the same: the bookcase's own is oak. Both were offered, the first as a crossed-out
+disc, and "Default" and "Oak" could not be told apart in the room either. So the first disc is what the piece is by
+itself (`ownLook` in `furnitureModel.ts`), in its colour and named "Default · Oak", and the tone that is the same is not
+offered beside it. It is still read: a room that has it stored is drawn as it was, with the first disc marked. To make
+the named one different instead would have repainted every room that has it. The one tone made different is the plants'
+white pot, too near the cream one a plant comes with. `ownLook.test.ts` measures every kind, the curtains, frames, desk
+legs and walls by CIEDE2000, 7 at the least; cream beside the wood's white, which read as one, is 5.2.
+
+**A new paint goes over from the old one** (`scene/recolour.ts`), in the 320 ms the picker's ring needs to be seen to land.
+The room is built again for a paint as for any edit, and its parts' vertex colours start as the room before had them,
+part by part in the order they were made: a white paint is a lacquer, in another mesh than an oak one, so by its place
+in the mesh nothing was found. Another pick on the way goes on from there. In a quick run of them the room is built every
+200 ms and not once the run rests, as it is for a drag of a number: waiting, a piece kept the colour the run began with.
+A piece taken up is in its own colours at once, since a lift copies them.
+
 **Background images are copied in, capped at 20 MB, and pruned only at startup.** An imported
 image is copied into `room-map-backgrounds/` in the app data dir under a UUID name, because the
 `fs:allow-read-file` capability is scoped to exactly that directory and the source may be on a

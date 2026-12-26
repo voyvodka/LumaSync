@@ -60,6 +60,7 @@ import { furnitureParts, groundShade } from "./scene/furniture";
 import { buildGlow, frostedShade, type Lamp, poolTexture, type WallPlane } from "./scene/glow";
 import { PALETTE } from "./scene/palette";
 import { type FinishKind, finishMaterial } from "./scene/finishes";
+import { noteRun, type Painted, recolour } from "./scene/recolour";
 import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
 import { type LampFixture, lampFixture, type LampGlow } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
@@ -222,6 +223,10 @@ export interface RoomScene {
   /** Null for a lamp: its light and glow are built into the scene. Without riders a desk leaves its
    *  monitor, as an inspector edit does; `group` rides whatever it is, on a lamp too. */
   lift(objectId: string, withRiders?: boolean, group?: readonly string[]): LiftedPiece | null;
+  paint(): Painted;
+  /** Shows it in the colours `before` has now, and hands back what brings its own in, 0 to 1; null where they are
+   *  the same. A lift brings them in at once: it copies them. */
+  repaintFrom(before: RoomScene): ((share: number) => void) | null;
   /** Shifts the mark by this much in the scene, as a piece slid in place moves: the selection's, or that object's. */
   shiftMark(dx: number, dz: number, objectId?: string): void;
   /** Where to aim and how far the room reaches from it. */
@@ -263,7 +268,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   }
 
   const models = classifyFurniture(config);
-  const byFinish = new Map<string, { kind: FinishKind; castShadow: boolean; parts: Part[]; owners: (string | null)[] }>();
+  const byFinish = new Map<string, { kind: FinishKind; castShadow: boolean; parts: Part[]; owners: (string | null)[]; at: number[] }>();
+  const runs: Painted["parts"] = new Map();
   const shadows: BufferGeometry[] = [wallFootShade(edges, gaps)];
   const shadowOwners: (string | null)[] = [null];
   const liftables = new Map<string, Liftable>();
@@ -274,8 +280,11 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   };
   const surfaces: Surface[] = [];
   const pickables: Pickable[] = [];
+  const made = new Map<string | null, number>();
   const sort = (parts: readonly Part[], owner: string | null = null) => {
     for (const part of parts) {
+      const at = made.get(owner) ?? 0;
+      made.set(owner, at + 1);
       const kind = part.finish ?? (SATIN.has(part.color) ? "satin" : "matte");
       const castShadow = part.castShadow !== false;
       const key = castShadow ? kind : `${kind}:overhead`;
@@ -283,7 +292,8 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       if (list) {
         list.parts.push(part);
         list.owners.push(owner);
-      } else byFinish.set(key, { kind, castShadow, parts: [part], owners: [owner] });
+        list.at.push(at);
+      } else byFinish.set(key, { kind, castShadow, parts: [part], owners: [owner], at: [at] });
     }
   };
   for (const item of config.furniture) {
@@ -477,7 +487,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   // One mesh per material: a room is still a handful of draws.
   const into = (owner: string) => liftables.get(owner);
   const materials = new Map<FinishKind, Material>();
-  for (const { kind, castShadow, parts, owners } of byFinish.values()) {
+  for (const { kind, castShadow, parts, owners, at } of byFinish.values()) {
     const counts = parts.map(({ geometry }) => geometry.getAttribute("position").count);
     let material = materials.get(kind);
     if (!material) {
@@ -489,6 +499,11 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     mesh.castShadow = castShadow;
     scene.add(mesh);
     spansOf(mesh, counts, owners, into);
+    let start = 0;
+    counts.forEach((count, i) => {
+      if (owners[i]) noteRun(runs, owners[i], at[i]!, mesh.geometry, start, count);
+      start += count;
+    });
   }
   {
     const counts = shadows.map((g) => g.getAttribute("position").count);
@@ -567,6 +582,12 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
     const restsOn = edges.flatMap((e, i) => (ends.some((end) => distanceToEdge(end.x, end.z, e) <= BEAM_REST) ? [i] : []));
     return { mesh, restsOn };
   });
+  // The room's own surfaces: a mesh each, and as many for the same outline.
+  [floor, ...[...walls, ...columns, ...beams].map(({ mesh }) => mesh)].forEach((mesh, i) => {
+    if (mesh) noteRun(runs, "surfaces", i, mesh.geometry, 0, mesh.geometry.getAttribute("position").count);
+  });
+  const paint = (): Painted => ({ parts: runs, tints: zoneBoxes.tints });
+  let bringIn: ((share: number) => void) | null = null;
   let settling = false;
   const planes: WallPlane[] = edges.map((e) => ({
     normal: new Vector3(-e.outwardX, 0, -e.outwardZ),
@@ -854,7 +875,21 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
       for (const each of [mark, ...groupMarks.values()]) each.orient(q);
       zoneBoxes.orient(q, camera);
     },
+    paint,
+    repaintFrom(before) {
+      const step = recolour(before.paint(), paint());
+      bringIn = step;
+      return (
+        step &&
+        ((share) => {
+          if (bringIn) step(share);
+          if (share === 1) bringIn = null;
+        })
+      );
+    },
     lift(objectId: string, withRiders = true, group: readonly string[] = []) {
+      bringIn?.(1);
+      bringIn = null;
       if (doors.has(objectId)) return liftDoor(objectId);
       const riders = new Map(group.flatMap((id) => (id !== objectId && liftables.has(id) ? [[id, liftables.get(id)!] as const] : [])));
       const { x, z } = pickables.find((p) => p.id === objectId)?.centre ?? { x: 0, z: 0 };

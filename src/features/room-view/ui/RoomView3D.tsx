@@ -270,6 +270,11 @@ const LAND_MS = 200;
  *  motion is (`--lm-dur-slow`, an ease-out); a jump read as the view breaking. */
 const CAMERA_MOVE_MS = 320;
 const MOOD_MS = 900;
+/** A new paint comes in as the picker's ring lands (`--lm-dur-slow`). */
+const PAINT_MS = 320;
+/** What paints a thing and changes nothing else of it. */
+const PAINTS = new Set(["tone", "borderColor", "deskLegTone", "curtainTone", "surfaces", "laidOut"]);
+const unpainted = (config: RoomMapConfig) => JSON.stringify(config, (key, value: unknown) => (PAINTS.has(key) ? undefined : value));
 /** A picture of the strips' own colours is looked at after the first, and is slow when that look comes later than the second, or
  *  when it is not done by the third: a strong GPU half asleep takes 20 ms for a large window. */
 const LIVE_LOOK_MS = 20;
@@ -1677,6 +1682,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     };
     let settle: ReturnType<typeof setTimeout> | null = null;
     let morphNext = false;
+    let stopPaint = () => {};
     let staying: PlanPoint | null = null;
     /** The strip drawn anew in the room that stands, which waits to be built again with it. */
     let redrawn: string | null = null;
@@ -1697,12 +1703,12 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     const layPlans = () => (above && calm ? floorPlans.show(plansNow.plans, plansNow.faded) : floorPlans.show([], false));
     // Out of the scene before it is disposed: a held card's buffers outlive the room it floats in.
     let detachDrop = () => {};
-    const settleLater = () => {
+    const settleLater = (ms = SETTLE_MS) => {
       if (settle !== null) clearTimeout(settle);
       settle = setTimeout(() => {
         settle = null;
         buildShown();
-      }, SETTLE_MS);
+      }, ms);
     };
     closeHooks.push(() => {
       if (settle !== null) clearTimeout(settle);
@@ -1765,8 +1771,11 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           settleLater();
           return;
         }
-        if (performance.now() - builtAt < REBUILD_GAP_MS) {
-          settleLater();
+        const since = performance.now() - builtAt;
+        if (since < REBUILD_GAP_MS) {
+          // Waiting for a run of colours to rest, the piece kept the one the run began with.
+          if (unpainted(builtConfig) !== unpainted(config)) settleLater();
+          else if (settle === null) settleLater(REBUILD_GAP_MS - since);
           return;
         }
       }
@@ -1793,6 +1802,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       }
       redrawn = null;
       const first = room === null;
+      const before = room;
       const stood = room?.standing;
       const sameSize = roomKey(config) === shownRoom;
       const leaving: LiftedPiece[] = [];
@@ -1875,6 +1885,14 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           if (!running) morph = null;
         };
         morphFrame = requestAnimationFrame(step);
+      }
+      stopPaint();
+      const paint = before && !plan && ready && !prefersReducedMotion() ? room.repaintFrom(before) : null;
+      if (paint) {
+        stopPaint = play(PAINT_MS, (t) => {
+          paint(easeOut(t));
+          request();
+        });
       }
       renderer.shadowMap.needsUpdate = shadows;
       builtAt = performance.now();

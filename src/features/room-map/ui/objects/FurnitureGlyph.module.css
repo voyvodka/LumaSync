@@ -11,6 +11,9 @@
     stroke-width: 1px;
     vector-effect: non-scaling-stroke;
   }
+  /* A new paint comes in as it does in the 3D room. */
+  .glyph :global(:is(rect, ellipse, path)) { transition: fill var(--lm-dur-slow) var(--lm-ease-out), stroke var(--lm-dur-slow) var(--lm-ease-out); }
+  :global(:root[data-reduced-motion]) .glyph :global(:is(rect, ellipse, path)) { transition: none; }
 
   @media (forced-colors: active) {
     .glyph :global(:is(rect, ellipse, path)) { fill: Canvas; stroke: CanvasText; }
