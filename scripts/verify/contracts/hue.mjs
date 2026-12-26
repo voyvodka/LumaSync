@@ -95,7 +95,7 @@ const emittedHueTransportReasons = [
     )
   ),
 ].sort();
-const EXPECTED_HUE_TRANSPORT_REASON_COUNT = 13;
+const EXPECTED_HUE_TRANSPORT_REASON_COUNT = 14;
 check(
   emittedHueTransportReasons.length === EXPECTED_HUE_TRANSPORT_REASON_COUNT,
   `harvested exactly ${EXPECTED_HUE_TRANSPORT_REASON_COUNT} Hue transport reasons`,
