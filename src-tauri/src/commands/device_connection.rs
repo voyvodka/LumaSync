@@ -2043,6 +2043,7 @@ mod tests {
                     serial_number: None,
                     manufacturer: None,
                     product: None,
+                    location: None,
                 }),
             }])
         }

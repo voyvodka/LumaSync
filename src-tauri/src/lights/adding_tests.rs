@@ -118,6 +118,7 @@ impl SerialPortIo for Machine {
             serial_number: None,
             manufacturer: None,
             product: None,
+            location: None,
         };
         let listed = |port_name| SerialPortInfo {
             port_name,

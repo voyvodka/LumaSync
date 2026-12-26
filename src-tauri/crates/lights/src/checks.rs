@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use crate::driver::{ms, secs, Before, Driver, Duration, End, Heard, Met, News, Setup, Wire};
+use crate::driver::{
+    ms, probe, secs, Before, Driver, Duration, End, Heard, Met, News, Setup, Wire,
+};
 use crate::kit::wire_time;
 use crate::lane::Lane;
 use crate::life::{State, Want};
@@ -15,6 +17,7 @@ use crate::sim::{self, close, open, open_at_pace, picture, Fake, Host, World};
 pub fn conform<D: Driver, F: Fake>(fresh: impl Fn() -> F, setup: &Setup) {
     is_recognised::<D, F>(&fresh);
     asks_everybody_only_for_a_light_that_is_silent::<D, F>(&fresh, setup);
+    is_probed_without_a_trace::<D, F>(&fresh, setup);
     is_read_shown_and_put_back::<D, F>(&fresh, setup);
     goes_dark_and_back_over_a_bad_network::<D, F>(&fresh, setup);
     ends_in_the_middle_of_a_film::<D, F>(&fresh, setup);
@@ -100,6 +103,26 @@ fn asks_everybody_only_for_a_light_that_is_silent<D: Driver, F: Fake>(
     world.hears_groups_only = true;
     let found = world.script(|link| D::look(link, setup)).expect("look");
     assert_eq!(found.met, answers.met, "found through everybody");
+}
+
+fn is_probed_without_a_trace<D: Driver, F: Fake>(fresh: &impl Fn() -> F, setup: &Setup) {
+    for user in 0..3 {
+        let mut world = World::new(fresh());
+        world.fake.user_sets(user);
+        let was = (world.fake.memory(), world.fake.shows(), world.fake.logins());
+        world
+            .script(|link| probe::<D>(link, setup))
+            .map(|_| ())
+            .expect("probe");
+        let is = (world.fake.memory(), world.fake.shows(), world.fake.logins());
+        assert_eq!(is, was, "a probe left a trace, user state {user}");
+    }
+    let mut world = World::new(fresh());
+    world
+        .script(|link| D::look(link, setup).map(|_| ()))
+        .expect("look");
+    let signs_in = world.fake.logins() > 0;
+    assert_eq!(signs_in, D::SIGNS_IN, "it does not say so");
 }
 
 fn is_a_name(met: &Met) {

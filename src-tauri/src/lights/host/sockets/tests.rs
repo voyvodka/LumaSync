@@ -144,7 +144,7 @@ fn a_brands_port_is_free_once_neither_a_search_nor_a_light_uses_it() {
 
     let journal = Arc::new(Journal::in_memory());
     let net = Net::new(Cables::new(Arc::new(|_| false)), journal, sockets.clone());
-    let light = net.open(card, &Place::Here, &Setup::default(), &slot);
+    let light = net.open(card, &Place::Here, None, &Setup::default(), &slot);
     let searching = searches();
     drop(searching);
     assert!(!is_free(answers_on), "its light is still heard");

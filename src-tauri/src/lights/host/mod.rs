@@ -3,6 +3,7 @@
 //! clock, the sockets and what has to outlive the app. No light of the list goes through it yet.
 //! docs/architecture/light-host.md.
 
+mod asked;
 mod cable;
 mod finder;
 mod journal;
@@ -17,16 +18,17 @@ mod way;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lights::driver::{Driver, Met, Pace, Setup, Trouble, UserStep};
 use lights::drivers::{self, Visit};
 use lights::life;
 use lights::shape::{CountFrom, Shape};
 
-pub(crate) use cable::Cables;
+pub(crate) use asked::{Errand, Looked};
+pub(crate) use cable::{Cables, TAKEN};
 #[cfg(test)]
 pub(crate) use finder::Air;
 pub(crate) use finder::{Finder, Searching, Sighting};
@@ -37,7 +39,7 @@ pub(crate) use slot::{Drawn, Slot, Wish};
 pub(crate) use sockets::Sockets;
 use time::{HostTime, RealTime};
 use way::Ways;
-pub(crate) use way::{Asked, Place, Secret};
+pub(crate) use way::{Asked, Key, Place, Plug, Secret, KEYS_LOCKED};
 
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
 
@@ -59,7 +61,9 @@ pub(crate) struct LightSpec {
     /// The device's own name, by which it is known again at another address. `None`: the first one that
     /// answers there is taken for it.
     pub identity: Option<String>,
-    pub secret: Option<Secret>,
+    /// Which USB device it is. `None`: whatever is at the port.
+    pub plug: Option<Plug>,
+    pub key: Key,
     pub setup: Setup,
 }
 
@@ -93,6 +97,8 @@ pub(crate) struct Report {
     pub count_from: Option<CountFrom>,
     /// Where it was found, when that is not where the list has it.
     pub moved_to: Option<Place>,
+    /// The USB device it was reached through last.
+    pub plug: Option<Plug>,
     /// Its thread ended on a panic.
     pub crashed: bool,
 }
@@ -112,6 +118,7 @@ impl Default for Report {
             counts: Vec::new(),
             count_from: None,
             moved_to: None,
+            plug: None,
             crashed: false,
         }
     }
@@ -149,6 +156,11 @@ pub(crate) type Changed = Arc<dyn Fn() + Send + Sync>;
 pub(crate) struct Hosted {
     pub(crate) slot: Arc<Slot>,
     told: Mutex<Told>,
+    /// Whoever waits for the light's rest looks again.
+    moved: Condvar,
+    /// How often somebody began to wait for it.
+    #[cfg(test)]
+    waits: AtomicU64,
     /// Moves when `Report::facts` does.
     generation: AtomicU64,
     wake: WorkerWake,
@@ -163,6 +175,8 @@ struct Told {
     /// Nobody follows a wish any more.
     is_over: bool,
     lines: VecDeque<Line>,
+    /// Who wants to know when the thread is gone.
+    when_over: Vec<Box<dyn FnOnce() + Send>>,
 }
 
 /// The part of a report that moves while a light is looked after.
@@ -203,8 +217,44 @@ impl Hosted {
     pub(crate) fn report(&self) -> Report {
         let told = self.lock();
         let mut report = told.report.clone();
-        report.at_rest &= told.is_over || told.of == self.slot.wishes();
+        report.at_rest = self.rests(&told);
         report
+    }
+
+    fn rests(&self, told: &Told) -> bool {
+        told.report.at_rest && (told.is_over || told.of == self.slot.wishes())
+    }
+
+    /// Waits for [`Report::at_rest`], and no longer than `until`. `false`: it was not by then.
+    pub(crate) fn rests_by(&self, until: Instant) -> bool {
+        let mut told = self.lock();
+        while !self.rests(&told) {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            #[cfg(test)]
+            self.waits.fetch_add(1, Ordering::SeqCst);
+            let waited = self.moved.wait_timeout(told, left);
+            told = waited.unwrap_or_else(PoisonError::into_inner).0;
+        }
+        true
+    }
+
+    /// The light's thread has ended, whatever it came to.
+    pub(crate) fn is_over(&self) -> bool {
+        self.lock().is_over
+    }
+
+    /// Calls `tells` once the thread has ended and needs nothing any more: no key, no port. At once when it
+    /// has. Else on that thread, with nothing locked.
+    pub(crate) fn when_over(&self, tells: impl FnOnce() + Send + 'static) {
+        let mut told = self.lock();
+        if told.is_over {
+            drop(told);
+            return tells();
+        }
+        told.when_over.push(Box::new(tells));
     }
 
     /// The last forty, the oldest first.
@@ -247,7 +297,16 @@ impl Hosted {
         let before = told.report.clone();
         told.is_over = true;
         told.report = last(&mut told.report);
+        let when_over = std::mem::take(&mut told.when_over);
         self.announces(told, &before);
+        self.slot.ends();
+        for tells in when_over {
+            // It may be the end of a panic already, and a second one would end the app.
+            let told = std::panic::catch_unwind(std::panic::AssertUnwindSafe(tells));
+            if told.is_err() {
+                log::error!("[lights] whoever waited for the end of a light broke");
+            }
+        }
     }
 
     /// Whoever waits on the report hears of it, once nothing is locked.
@@ -258,6 +317,7 @@ impl Hosted {
             self.generation.fetch_add(1, Ordering::Release);
         }
         drop(told);
+        self.moved.notify_all();
         if comes_or_goes {
             self.wake.wake();
         }
@@ -273,6 +333,9 @@ impl Hosted {
         told.of = of;
         if standing.is_told(&told.report) {
             drop(told);
+            if is_answered {
+                self.moved.notify_all();
+            }
             // It read as not at rest since the wish came.
             if let (true, Some(changed)) = (is_answered, &self.changed) {
                 changed();
@@ -350,6 +413,16 @@ struct Target {
     part: u16,
 }
 
+impl Target {
+    fn of(spec: &LightSpec) -> Self {
+        Self {
+            brand: spec.brand.clone(),
+            place: spec.place.clone(),
+            part: spec.setup.part,
+        }
+    }
+}
+
 struct Running {
     hosted: Arc<Hosted>,
     target: Target,
@@ -374,6 +447,8 @@ pub(crate) struct Host {
     /// Lights that are out of the list and still being put back, by the id they had. Locked after
     /// `lights`.
     leaving: Mutex<Vec<(String, Running)>>,
+    /// The pairing under way: closed, it stops.
+    pairing: Mutex<Option<Arc<Slot>>>,
 }
 
 impl Host {
@@ -401,6 +476,7 @@ impl Host {
             changed,
             lights: Mutex::default(),
             leaving: Mutex::default(),
+            pairing: Mutex::default(),
         }
     }
 
@@ -410,6 +486,10 @@ impl Host {
 
     fn leaving(&self) -> MutexGuard<'_, Vec<(String, Running)>> {
         self.leaving.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn pairing(&self) -> MutexGuard<'_, Option<Arc<Slot>>> {
+        self.pairing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Starts the light's thread, which does nothing before the first wish. One of the same id, or one
@@ -432,11 +512,7 @@ impl Host {
 
     fn start<D: Driver>(&self, spec: LightSpec) -> Option<Arc<Hosted>> {
         let mut lights = self.lock();
-        let target = Target {
-            brand: spec.brand.clone(),
-            place: spec.place.clone(),
-            part: spec.setup.part,
-        };
+        let target = Target::of(&spec);
         let is_before = |(id, light): &mut (String, Running)| {
             !light.thread.is_finished() && (*id == spec.id || light.drives(&target))
         };
@@ -509,6 +585,7 @@ impl Host {
     /// Puts every light back, all at once, and waits for them no longer than `within`. What has not got
     /// through by then is in the journal.
     pub(crate) fn quit(&self, within: Duration) {
+        self.stop_pairing();
         let until = self.time.now() + within;
         let lights = std::mem::take(&mut *self.lock());
         for light in lights.values() {

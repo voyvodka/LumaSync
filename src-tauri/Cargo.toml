@@ -46,7 +46,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Local time of day for the Natural light effect; already in the tree.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-serialport = "4"
+# `usbportinfo-location`: the place of a port in the USB tree tells a board without a serial number from
+# another one with the same chip (`lights/host/cable.rs`).
+serialport = { version = "4.10", features = ["usbportinfo-location"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 # Both already in the tree through reqwest; named directly for the Hue bridge
 # certificate verifier (`commands::hue::bridge_identity`), which reqwest takes
