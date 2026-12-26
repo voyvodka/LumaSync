@@ -8,6 +8,7 @@ import { addRoom, copyRoom, deleteOpenRoom, deleteRoom, goBack, renameRoom, swit
 import { keepRoomNumbers, type ListedRooms, roomNames, templateName } from "../model/roomNames";
 import { applyRoomTemplate, isRoomWorkedOn } from "../model/roomTemplate";
 import { changesNothing } from "./roomMapReducer";
+import { newStripId } from "./roomWriter";
 import type { RoomChange, RoomChangeResult, RoomListEdit, UseRoomMapStateReturn } from "./useRoomMapState";
 import type { RoomNoticeControls } from "./useRoomNotice";
 
@@ -15,8 +16,6 @@ import type { RoomNoticeControls } from "./useRoomNotice";
  *  a room whose delete was still on its way had a template take the last copy of its strip. */
 const workedOn = (room: RoomMapConfig, { rooms, activeId }: ListedRooms) =>
   isRoomWorkedOn(room, rooms.find((one) => one.id === activeId)?.name, rooms.flatMap((one) => one.config ?? []));
-
-const newStripId = () => `usb-${crypto.randomUUID()}`;
 
 export interface RoomEntry {
   id: string;
