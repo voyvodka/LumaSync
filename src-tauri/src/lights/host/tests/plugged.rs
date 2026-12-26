@@ -1,12 +1,13 @@
 //! HID devices: made up, under the host's own threads.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::io::ErrorKind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use lights::driver::{ms, Card, Driver, End, Hid, Outcome, Seek, Setup, Trouble, UserStep, Wire};
+use lights::drivers::{Brand, BRANDS};
 use lights::life::{State, Want};
 
 use super::super::hid::{Handle, HidDevices, Hids, Listed, Shut};
@@ -15,15 +16,16 @@ use super::super::slot::{Found, Slot, Wish};
 use super::super::time::RealTime;
 use super::super::way::Way;
 use super::super::{
-    Cables, Host, Journal, Key, LightSpec, Place, Plug, Sockets, NO_PERMISSION, TAKEN,
+    Cables, Finder, Host, Journal, Key, LightSpec, Place, Plug, Sockets, NO_PERMISSION, TAKEN,
 };
 use super::fakes::{picture, Board, BoardFake};
 use crate::test_wait::{wait_until, Gate, FAR_OFF};
 
-type Answers = Box<dyn FnMut(&[u8]) -> Option<Vec<u8>> + Send>;
+pub(super) type Answers = Box<dyn FnMut(&[u8]) -> Option<Vec<u8>> + Send>;
+pub(super) type Features = Box<dyn FnMut(u8) -> Vec<u8> + Send>;
 
 #[derive(Default)]
-struct Device {
+pub(super) struct Device {
     /// What was written, and `closed` for each handle.
     did: Mutex<Vec<Vec<u8>>>,
     /// Who writes stands here.
@@ -33,7 +35,9 @@ struct Device {
     says: Mutex<VecDeque<Vec<u8>>>,
     said: Condvar,
     handles: AtomicUsize,
-    answers: Mutex<Option<Answers>>,
+    pub(super) answers: Mutex<Option<Answers>>,
+    /// What it says in a feature report, by its id.
+    pub(super) features: Mutex<Option<Features>>,
 }
 
 impl Device {
@@ -47,7 +51,7 @@ impl Device {
         self.said.notify_all();
     }
 
-    fn did(&self) -> Vec<Vec<u8>> {
+    pub(super) fn did(&self) -> Vec<Vec<u8>> {
         self.did.lock().unwrap().clone()
     }
 
@@ -96,7 +100,10 @@ impl Handle for Open {
 
     fn feature(&mut self, id: u8, len: usize) -> std::io::Result<Vec<u8>> {
         self.0.does()?;
-        Ok(vec![id; len])
+        match &mut *self.0.features.lock().unwrap() {
+            Some(features) => Ok(features(id)),
+            None => Ok(vec![id; len]),
+        }
     }
 
     fn descriptor(&mut self) -> std::io::Result<Vec<u8>> {
@@ -123,7 +130,7 @@ impl Handle for Open {
 
 /// What the system would say of the devices of this computer.
 #[derive(Default)]
-struct System {
+pub(super) struct System {
     listed: Mutex<Vec<Listed>>,
     devices: Mutex<Vec<(String, Arc<Device>)>>,
     shut: Mutex<Option<Shut>>,
@@ -167,7 +174,7 @@ impl System {
         self.opens.load(Ordering::SeqCst)
     }
 
-    fn plugs(&self, on: Listed) -> Arc<Device> {
+    pub(super) fn plugs(&self, on: Listed) -> Arc<Device> {
         let device = Arc::<Device>::default();
         let mut devices = self.devices.lock().unwrap();
         devices.push((on.path.clone(), Arc::clone(&device)));
@@ -539,9 +546,75 @@ fn a_device_that_hangs_while_it_is_listed_or_opened_costs_one_thread() {
     assert_eq!(system.opens(), 2, "one to write to and one to listen to");
 }
 
+/// The devices of a brand that is switched on, as `udev/60-lumasync.rules` has to name them.
+fn rules(is_named: impl Fn(&Brand) -> bool) -> BTreeSet<String> {
+    let ids = BRANDS.iter().filter(|brand| is_named(brand));
+    let ids = ids.filter_map(|brand| match brand.card.seek {
+        Seek::Hid(ids) => Some(ids),
+        _ => None,
+    });
+    // One that is known by its usage alone has no line: it would open every device.
+    let ids = ids.flatten().filter_map(|id| id.vid.zip(id.pid));
+    ids.map(|(vid, pid)| {
+        format!(
+            r#"KERNEL=="hidraw*", ATTRS{{idVendor}}=="{vid:04x}", ATTRS{{idProduct}}=="{pid:04x}", TAG+="uaccess""#
+        )
+    })
+    .collect()
+}
+
+#[test]
+fn linux_opens_the_devices_of_the_lights_that_are_switched_on_and_no_other() {
+    let file = include_str!("../../../../udev/60-lumasync.rules");
+    let lines = file.lines().map(str::trim);
+    let (off, on): (Vec<_>, Vec<_>) = lines
+        .filter(|line| !line.is_empty())
+        .partition(|line| line.starts_with('#'));
+    let on: BTreeSet<String> = on.into_iter().map(str::to_string).collect();
+    assert_eq!(on, rules(|brand| brand.enabled));
+    // A line that waits is one that will be right.
+    let known = rules(|_| true);
+    let waiting = off.into_iter().filter_map(|line| line.strip_prefix('#'));
+    for line in waiting.filter(|line| line.starts_with("KERNEL")) {
+        assert!(known.contains(line), "of no brand: {line}");
+    }
+
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../tauri.conf.json")).unwrap();
+    for package in ["deb", "rpm"] {
+        assert_eq!(
+            config["bundle"]["linux"][package]["files"]["/usr/lib/udev/rules.d/60-lumasync.rules"],
+            "udev/60-lumasync.rules"
+        );
+    }
+}
+
+/// Lists and opens nothing.
+#[test]
+#[ignore = "of the devices of this computer"]
+fn report_what_the_system_lists() {
+    static ANY: Card = Card {
+        seek: Seek::Hid(&[Hid {
+            vid: None,
+            pid: None,
+            usage: None,
+        }]),
+        ..card(false, false)
+    };
+    let all = HidDevices::system().plugged(&ANY);
+    for on in &all {
+        println!("{:04x}:{:04x} {:?}", on.plug.vid, on.plug.pid, on.name);
+    }
+    println!("{} devices, and of the brands", all.len());
+    let brands: Vec<_> = BRANDS.iter().map(|brand| brand.card.brand).collect();
+    for on in Finder::new(&Sockets::default()).plugged(&brands) {
+        println!("{on:#?}");
+    }
+}
+
 // --- Under the host ---
 
-fn host(system: &Arc<System>, calls: Duration) -> (Host, Arc<Journal>) {
+pub(super) fn host(system: &Arc<System>, calls: Duration) -> (Host, Arc<Journal>) {
     let journal = Arc::new(Journal::in_memory());
     let cables = Cables::new(Arc::new(|_| false));
     let mut net = Net::new(cables, Arc::clone(&journal), Sockets::default());
@@ -567,7 +640,7 @@ fn header(id: &str, part: u16) -> LightSpec {
     }
 }
 
-fn wish(want: Want, turn: u64) -> Wish {
+pub(super) fn wish(want: Want, turn: u64) -> Wish {
     Wish {
         want,
         turn,

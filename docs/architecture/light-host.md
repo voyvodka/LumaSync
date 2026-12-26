@@ -279,6 +279,31 @@ being the only one of its kind. A serial chip's id is on printers; these are on 
 
 `Finder::plugged` reads the list for whoever adds a light, and opens nothing.
 
+**The system is asked by `hidapi`** (`hid/system.rs`), which is MIT; the C library in it, compiled on macOS and Linux,
+is used under its BSD licence. On Windows it is Rust and Windows' own calls, and adds 91 kB to the program. Three of
+its features are named:
+
+- `linux-static-hidraw` and not libusb, which takes a device from its driver and says no usage, by which most of the
+  brands choose. The build stops when none is named.
+- `macos-shared-device`, or a device is taken from every other program.
+- `windows-native`, whose write has an end of its own after a second. The C library's has none.
+
+Turned down: `async-hid`, which fits if the host ever has an async runtime, and calls of our own for three systems,
+which fit if hidapi is no longer looked after.
+
+- **On macOS and Linux one thread lists and opens for all.** The C library keeps its last error for the whole
+  process in one place, and on macOS the list belongs to the thread that read it first, which must not end.
+- Making hidapi's list asks every HID device of the computer for its name, reading it for one brand asks only the
+  devices of that brand. So on Windows the list is made once and kept.
+- Windows' list has the socket's name where a device has no serial number. It has a `&` in it and is dropped.
+
+**Linux lets only its administrator open a HID device.** `udev/60-lumasync.rules` gives the devices of the lights
+that are switched on to whoever sits at the computer, one line for each id, and the deb and the rpm bring it. A test
+compares it with the brands, so one that is switched on cannot be forgotten. It counts from the next time the device
+is plugged in, or for a board from the next start. **An AppImage cannot bring it**, and says `Refused(NO_PERMISSION)`,
+which is tried again like any refusal. A light that is known by its usage alone (`lamp_array`) gets no line: that
+would open every device to every program.
+
 ### The journal
 
 `lights-before.json`, beside the settings, has an entry for each light that still shows something of ours: what

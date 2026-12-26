@@ -2,6 +2,8 @@
 //! into a device that hangs. Whoever writes waits a second at most.
 //! docs/architecture/light-host.md, "A HID device".
 
+mod system;
+
 use std::io::ErrorKind;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -159,7 +161,7 @@ fn found_again<'a>(ours: &[&'a Listed], path: &str, plug: &Plug) -> Option<&'a L
 
 impl HidDevices {
     pub(super) fn system() -> Self {
-        Self::over(Arc::new(NoHids), HANGS)
+        Self::over(Arc::new(system::SystemHids), HANGS)
     }
 
     pub(super) fn over(system: Arc<dyn Hids>, hangs: Duration) -> Self {
@@ -478,18 +480,5 @@ impl Way for HidWay {
 
     fn plug(&self) -> Option<(Place, Plug)> {
         Some(self.at.clone())
-    }
-}
-
-/// Until the app can ask the system.
-struct NoHids;
-
-impl Hids for NoHids {
-    fn listed(&self, _: &'static [Hid]) -> Result<Vec<Listed>, String> {
-        Ok(Vec::new())
-    }
-
-    fn open(&self, _: &str) -> Result<Box<dyn Handle>, Shut> {
-        Err(Shut::Other(String::new()))
     }
 }
