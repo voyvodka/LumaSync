@@ -342,15 +342,13 @@ status bar is gone from every page.
 
 **A link in compact opens the full window as an errand.** Pairing Hue again or laying out a strip is one
 thing to do on the way, and any such link used to save full as the window mode, so the next launch opened
-there and the way back was an icon without a name. Now the title bar has "‹ Compact" in the icon's place,
-and only the window icon chooses a window.
+there. Now the title bar's window button leads back from it, and says so in its tip; outside an errand the same
+button chooses a window. For a time it said "‹ Compact" in words. A person who stays in the full window has that before
+them the whole while, in the place of an icon they know, and it read as a fault.
 
 - `switchUIMode("full", { errand: true })` is every way to the full window but that icon: a section, LED
   Setup, a scene link, ⌘,. `resizeToMode` then gets `remember: false` there and on the way back, so the
   saved `uiMode` stays the user's while the size and the place are saved as ever.
-- In words the way back, an update and the switch fill the bar at 800 px, in English to the last pixel. The
-  spacer between the tabs and them gives back part of the gaps beside it, which moves nothing while there is
-  room.
 - Focus goes to the page it opened (`focusOpenedPage`), since the link went with compact: Tab goes on into the
   page, and a screen reader says its name. What a page focuses itself, a new scene's name, stays.
 - Compact goes back to where it stood (`rememberedCompactPlace`). From a corner of the screen the full window has to be pushed
