@@ -201,6 +201,13 @@ impl SolidColorPayload {
         self
     }
 
+    /// As a snapshot has it: in the colours it shows, and naming a painting only where something is painted.
+    pub(super) fn shown(self) -> Self {
+        let mut shown = self.resolved();
+        shown.painted = shown.painted.take().filter(|painted| !painted.0.is_empty());
+        shown
+    }
+
     /// Every white in it as the colour it shows.
     pub(super) fn resolve_painted(&mut self, white: impl Fn(u16) -> [u8; 3]) {
         let lights = self
