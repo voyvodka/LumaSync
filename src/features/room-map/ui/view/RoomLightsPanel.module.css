@@ -215,6 +215,7 @@
   .on svg { rotate: 180deg; }
   .blink[aria-disabled="true"] { color: var(--lm-ink-faint); cursor: default; }
   .blinking { color: var(--lm-amber); }
+  .without { margin: 4px 0; color: var(--lm-ink-dim); font: 400 12px/16px var(--lm-sans); }
   .why {
     margin: 4px 0 0;
     color: var(--lm-ink);

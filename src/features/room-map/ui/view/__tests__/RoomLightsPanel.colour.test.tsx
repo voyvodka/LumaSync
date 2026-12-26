@@ -154,6 +154,13 @@ describe("the colour under the list", () => {
     open({ kind: "solid", solid: SOLID });
     row(/^Drawing/);
     expect(screen.queryByTestId("list-colour")).toBeNull();
+    expect(screen.getByTestId("list-without")).toHaveTextContent('{"name":"Drawing"}');
+    // Beside one that can, it is said as well: the wheel is not for it.
+    row(/^Desk/, { shiftKey: true });
+    expect(screen.getByTestId("list-colour")).toBeInTheDocument();
+    expect(screen.getByTestId("list-without")).toHaveTextContent('{"name":"Drawing"}');
+    row(/^Desk/);
+    expect(screen.queryByTestId("list-without")).toBeNull();
   });
 
   it("says in a film where colours show, and goes there with the kind alone, which brings them", () => {

@@ -30,6 +30,8 @@ export interface LightPaint {
     onKelvin: (kelvin: number) => void;
     onLevel: (percent: number) => void;
   } | null;
+  /** Those of them that can have none, and are lit as the rest. */
+  without: readonly ListedLight[];
   /** The way back: to the colour of all for what is picked, to the colours before for all of them. */
   takeBack: { label: TranslationKey; onPress: () => void } | null;
 }
@@ -76,6 +78,7 @@ export function useLightPaint(picked: readonly ListedLight[]): LightPaint {
     backgroundOf: ({ paintKey }) => ownBackground(painted, paintKey, draft),
     of: picked.map(({ id }) => id).join(),
     look: look(),
+    without: isOn ? picked.filter(({ paintKey }) => paintKey === null) : [],
     takeBack: takeBack(),
   };
 }

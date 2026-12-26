@@ -53,6 +53,10 @@ function open(lights: readonly ListedLight[], over: Partial<RoomLightsPanelProps
   render(<Harness />);
   return { ...on, picked: () => ids, pickElsewhere: (next: readonly string[]) => act(() => set(next)) };
 }
+/** As it stands when it is opened by a key. */
+function FocusHarness({ picked }: { picked: readonly string[] }) {
+  return <RoomLightsPanel id="list" listed={FEW} picked={FEW.filter(({ id }) => picked.includes(id))} isAll={picked.length === 0} colour={null} controlsOf={() => controls()} onPick={() => {}} onPickAll={() => {}} onHint={() => {}} takesFocus onClose={() => {}} />;
+}
 const row = (name: string | RegExp) => screen.getByRole("button", { name });
 const rows = () => screen.getAllByRole("button").flatMap((button) => button.dataset.row ?? []);
 const narrow = (is: boolean) => vi.spyOn(window, "matchMedia").mockReturnValue({ matches: is, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList);
@@ -121,6 +125,21 @@ describe("RoomLightsPanel", () => {
     expect(hint).toHaveBeenLastCalledWith(null);
   });
 
+  it("lets the ring go with the row it was on", () => {
+    const { hint } = open(MANY);
+    fireEvent.pointerEnter(row("Spot 3"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "isik" } });
+    expect(hint).toHaveBeenLastCalledWith(null);
+  });
+
+  it("opened by a key, goes on from the row that is picked", () => {
+    const first = render(<FocusHarness picked={[]} />);
+    expect(document.activeElement).toBe(row("roomMap:view.list.all"));
+    first.unmount();
+    render(<FocusHarness picked={["hue-1"]} />);
+    expect(document.activeElement).toBe(row("Işık tüpü"));
+  });
+
   it("goes back to all of them at Esc, and closes at the next", () => {
     const { picked, close } = open(FEW);
     fireEvent.click(row("Shelf"));
@@ -157,10 +176,11 @@ describe("RoomLightsPanel", () => {
 describe("RoomLightsPanel in a small window", () => {
   it("has the light's controls in the list's place, and ‹ leads back with it still picked", () => {
     narrow(true);
-    const { picked, pickElsewhere } = open(FEW);
+    const { picked, pickElsewhere, hint } = open(FEW);
     act(() => row("Shelf").focus());
     fireEvent.click(row("Shelf"), { detail: 0 });
     expect(rows()).toEqual([]);
+    expect(hint).toHaveBeenLastCalledWith(null);
     const back = row("roomMap:view.list.back");
     expect(document.activeElement).toBe(back);
     fireEvent.click(back, { detail: 0 });

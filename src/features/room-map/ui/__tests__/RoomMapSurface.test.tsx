@@ -207,6 +207,18 @@ describe("RoomMapSurface — faces", () => {
     expect([viewer.props?.group, viewer.props?.selectedId]).toEqual([null, usbStripObjectId("b")]);
   });
 
+  it("keeps the pick at ⇧ on one of the house's own lights", async () => {
+    const strip = { stripId: "a", startX: 1, startY: 2, endX: 2, endY: 2, ledCount: 60 };
+    const light = { channelIndex: 0, x: 0, y: 0, z: 0 };
+    stored({ tvAnchor: TV, usbStrips: [strip], hueChannels: [light], structures: [{ id: "p", kind: "light", x: 1, y: 1, fixture: "pendant" }] });
+    await renderSurface();
+    act(() => viewer.props?.onPick?.(usbStripObjectId("a")));
+    act(() => viewer.props?.onPick?.("decor-p", true));
+    expect(viewer.props?.selectedId).toBe(usbStripObjectId("a"));
+    act(() => viewer.props?.onPick?.("decor-p"));
+    expect(viewer.props?.selectedId).toBe("decor-p");
+  });
+
   it("gives a strip a place in the room by its port, and opens Edit on it", async () => {
     lightsStore.ingest(lightsNow(stripRow(), stripRow("lit", { id: "hall", address: "COM4", name: "Hall", layout: LAYOUT })));
     await renderSurface();

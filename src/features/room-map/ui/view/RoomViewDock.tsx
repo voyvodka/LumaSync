@@ -30,7 +30,7 @@ export interface RoomViewDockProps {
   level: number | null;
   /** What they glow in now, for the drawing of them all. */
   colour: string | null;
-  list: { open: boolean; id: string; buttonRef: Ref<HTMLButtonElement>; onReach: () => void; onToggle: () => void };
+  list: { open: boolean; id: string; buttonRef: Ref<HTMLButtonElement>; onReach: () => void; onToggle: (byKeys: boolean) => void };
   channels?: readonly HueChannelPlacement[];
   names: LightNames;
   onBack: () => void;
@@ -124,7 +124,7 @@ export function RoomViewDock({ hue, selected, several, count, level, colour, lis
             controls={list.open ? list.id : undefined}
             testId="view-lights-button"
             onReach={list.onReach}
-            onClick={list.onToggle}
+            onClick={(event) => list.onToggle(event.detail === 0)}
           />
         </div>
       }

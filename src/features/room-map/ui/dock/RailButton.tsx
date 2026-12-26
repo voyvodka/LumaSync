@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import type { MouseEvent, ReactNode, Ref } from "react";
 
 import { cx } from "@/shared/lib/cx";
 
@@ -23,7 +23,7 @@ export function RailButton({
   testId: string;
   /** Pointed at or focused, before any press. */
   onReach?: () => void;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <button
