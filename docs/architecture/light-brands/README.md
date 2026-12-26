@@ -145,8 +145,8 @@ out of the bytes, which adds up exactly.
 - A `Request` is HTTP, or with `Method::Line` one line of JSON each way over a TCP connection of its own.
   Beside the stream one is open at a time: while it is, the next one is left out. It is given up after
   8 s.
-- `seek` sends the card's question to its group and to the light itself, and hands over the answer that
-  came from this light.
+- `seek` sends the card's question to the light itself, twice and 400 ms apart, and only then to the group once
+  (`SEEKS`). It hands over the answer that came from this light. The simulator asks by the same list.
 - `{token}` in a path is replaced by the saved secret, and logs carry the path as written. A `Request`
   prints without its login; the answers to a login or to `pair` are not logged.
 - Two writes are `Card::apart` from each other: over all lights of one cable or TCP connection, and on
@@ -267,6 +267,8 @@ give facts only.
 `conform::<Driver, _>(Fake::new, &setup)` runs each driver against its fake in virtual time:
 
 - its own answer is recognised and noise never is
+- a light that answers when it is asked alone is opened without a question to everybody, and one that hears only
+  the group is found all the same
 - `look` changes nothing; what is asked is what is shown; the user's light comes back from what was on
   disk, whether it showed a colour, a scene or nothing; `streaming` is not wrong before, during or after
 - a light that kept what the last session left in it is lit by the next one
