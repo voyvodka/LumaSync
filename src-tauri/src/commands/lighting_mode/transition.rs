@@ -155,16 +155,22 @@ fn close_late_ports(
 }
 
 /// The running mode writes the strips an apply of it on `strips` would: the same one for itself,
-/// and the same ones beside it with the same setup. A mode that drives none reads none.
+/// and the same ones beside it with the same setup. A mode that drives none reads none. Solid lays its colours out
+/// by the strips' ids, so there each has to be the light it was: of two rows on one port the first can be forgotten.
 pub(super) fn drives_strips_of(owner: &LightingRuntimeOwner, strips: &StripSet) -> bool {
     let Some(running) = owner.strips.mode_plan() else {
         return true;
     };
     let borrowed = owner.preview.has_the_lights();
+    let beside = planned_extras(strips, &owner.active_mode, Some(running), borrowed);
+    let is_painted_by_the_same = || {
+        let asked = owner.strips.asked_beside().map(|strip| &strip.id);
+        owner.active_mode.strip_id == strips.payload_id()
+            && beside.iter().map(|strip| &strip.id).eq(asked)
+    };
     strips.primary() == Some(running)
-        && planned_extras(strips, &owner.active_mode, Some(running), borrowed)
-            .iter()
-            .eq(owner.strips.asked_beside())
+        && beside.iter().eq(owner.strips.asked_beside())
+        && (owner.active_mode.kind != LightingModeKind::Solid || is_painted_by_the_same())
 }
 
 /// What a running worker was built from: a change to any of it restarts the worker. Destructured

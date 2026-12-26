@@ -273,9 +273,10 @@ fn is_painted_somewhere(state: &Map<String, Value>, id: &str) -> bool {
     state.get("lightingMode").is_some_and(paints) || scenes.into_iter().flatten().any(paints)
 }
 
-/// An id no strip has, nor had when something was painted that still names it: a strip that is added would
-/// come up in the colours of one that was forgotten. A strip on `port` borrows that of the room-map placement on it, and the first one
-/// that of the first placement; no other is given an id a placement has, whose drawing it is not.
+/// An id no strip has. A strip on `port` borrows that of the room-map placement on it: it is taken for the one that
+/// was there, and has its drawing and its colours back. The first one borrows that of the first placement; no other
+/// is given an id a placement has, whose drawing it is not. Nor is one given an id something is painted under, but
+/// for the strip on its old port: it would come up in the colours of one that was forgotten.
 pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
     let rows = rows_to_edit(state);
     let placements = state.get("roomMap").and_then(|room| room.get("usbStrips"));
@@ -288,7 +289,9 @@ pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
     let on_the_port = placements
         .iter()
         .find(|(_, on)| port.is_some() && *on == port)
-        .or(placements.first().filter(|_| rows.is_empty()))
+        .or(placements
+            .first()
+            .filter(|(id, _)| rows.is_empty() && !is_painted_somewhere(state, id)))
         .map(|(id, _)| *id)
         .filter(|id| !rows.iter().any(|row| is_strip(row, id)));
     if let Some(id) = on_the_port {
@@ -629,6 +632,15 @@ mod tests {
             "scenes": [{ "id": "a", "kind": "effect" }, painted("strip-3")],
         });
         assert_eq!(new_strip_id(state.as_object().unwrap(), None), "strip-4");
+        // The first strip borrows a drawing, and on its old port its colours too.
+        let drawn = json!({
+            "ledStrips": [],
+            "roomMap": { "usbStrips": [{ "stripId": "strip-1", "portName": "COM3" }] },
+            "scenes": [painted("strip-1")],
+        });
+        let drawn = drawn.as_object().unwrap();
+        assert_eq!(new_strip_id(drawn, Some("COM3")), "strip-1");
+        assert_eq!(new_strip_id(drawn, Some("COM4")), "strip-2");
         let bare = json!({ "ledStrips": [{ "id": "strip-1" }], "scenes": "odd" });
         assert_eq!(new_strip_id(bare.as_object().unwrap(), None), "strip-2");
     }

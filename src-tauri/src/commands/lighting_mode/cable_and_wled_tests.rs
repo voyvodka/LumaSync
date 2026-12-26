@@ -478,6 +478,66 @@ fn a_painted_strip_keeps_its_colours_through_everything() {
     }
 }
 
+/// A white is stored as it was asked for, by its temperature, and a step of the brightness names no painting: it
+/// was laid out from what stands beside the temperature, and went dark.
+#[test]
+fn a_painted_white_stays_white_at_a_change_that_names_no_painting() {
+    let world = World::new(&["cable"]);
+    let white = json!([{ "from": 0, "to": 10000, "r": 1, "g": 1, "b": 1, "kelvin": 2000 }]);
+    let mode: LightingModeConfig = serde_json::from_value(json!({ "kind": "solid", "solid": {
+        "r": 0, "g": 200, "b": 0, "brightness": 1.0, "painted": { "cable": white } } }))
+    .unwrap();
+    let mut dimmer = mode.solid.clone().unwrap();
+    dimmer.painted = None;
+    dimmer.brightness = 0.5;
+    assert_eq!(world.send(Some(mode), None), "OUTPUTS_APPLIED");
+    // The frame says its brightness beside the pixels, so they stay what they are.
+    let warm = world.shows("cable").unwrap();
+    assert!(warm[0] == 255 && (1..200).contains(&warm[1]), "{warm:?}");
+    let shown = || {
+        let snapshot = world.rig.state().snapshot.read();
+        json!(snapshot.mode.solid.unwrap().painted)["cable"][0]["r"].clone()
+    };
+    let sent = world.to_cable().len();
+    let tuning = LightingTuning {
+        solid: Some(dimmer),
+        ..LightingTuning::default()
+    };
+    block_on(retune_lighting(world.rig.handle(), tuning)).unwrap();
+    assert!(world.to_cable().len() > sent);
+    assert_eq!(world.shows("cable").unwrap(), warm);
+    assert_eq!(shown(), json!(255));
+
+    // Sent once more by a commit, over another mode.
+    world.choose(Ambilight);
+    assert_eq!(world.send(Some(kind_only(Solid)), None), "OUTPUTS_APPLIED");
+    assert_eq!(world.shows("cable").unwrap(), warm);
+}
+
+/// Two rows are on one port, and the first of them drives it. Once that is forgotten the port is the second's, in
+/// its colours, on the wire and in the room.
+#[test]
+fn a_port_that_becomes_another_strips_has_that_ones_colours() {
+    let world = World::new(&["cable"]);
+    let first = world.rig.saved("ledStrips").unwrap()[0].clone();
+    let mut second = first.clone();
+    second["id"] = json!("second");
+    world.rig.seed(json!({ "ledStrips": [first, second] }));
+    let whole = |b: u8| json!([{ "from": 0, "to": 10000, "r": 0, "g": 0, "b": b }]);
+    let mode = serde_json::from_value(json!({ "kind": "solid", "solid": {
+        "r": 0, "g": 0, "b": 0, "brightness": 1.0,
+        "painted": { "cable": whole(255), "second": whole(180) } } }));
+    assert_eq!(world.send(Some(mode.unwrap()), None), "OUTPUTS_APPLIED");
+    let blue = || world.shows("cable").unwrap()[2];
+    assert_eq!(blue(), 255);
+
+    world.rig.seed(json!({ "ledStrips": [second] }));
+    let keys = ["ledCalibration"];
+    super::outputs::note_settings_saved(&world.rig.handle(), keys);
+    wait_until("it is the second strip's", || (1..255).contains(&blue()));
+    assert_eq!(world.rig.running().strip_id.as_deref(), Some("second"));
+}
+
 /// The first saved has no layout: it took the preview and the test, which then had no LED to show, and the one
 /// that has them was held black.
 #[test]

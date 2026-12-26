@@ -627,7 +627,9 @@ with another start corner in LED Setup, for the strip did not move. An LED belon
 - A strip is painted under its row's id. The one the mode is for carries it too (`LightingModeConfig::strip_id`, stamped
   beside its hardware), or a user with one strip would see nothing. It is no part of what a run is compared by. A new
   strip gets no id that a painting still names (`new_strip_id`): a strip that was forgotten leaves its entry, since a
-  scene may hold it.
+  scene may hold it. One added on the port of a drawing in the room is taken for the strip that was there, and has
+  its id and its colours back. While Solid runs a strip that became another light is applied anew
+  (`drives_strips_of`), so that the wire and the room name the same one.
 - Every way a colour goes out asks the same place (`Laid::shown`): the start, each step of a drag, black, and the hold,
   or a strip fell back to the colour of all after half a second.
 - `share` is a part of the light and not of the code, where 30 % would come to 7 after the gamma. A v1 frame has one
