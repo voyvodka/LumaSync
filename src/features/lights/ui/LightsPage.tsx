@@ -7,6 +7,7 @@ import { outputAvailability } from "@/features/mode/model/outputAvailability";
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
 import { useIsOnScreen } from "@/features/light-area/state/onScreenStore";
 import { LampsOnScreenRow } from "@/features/light-area/ui/LampsOnScreenRow";
+import { TestScenesRow } from "@/features/light-area/ui/TestScenesRow";
 import { useMissingHueArea } from "@/features/hue/state/missingHueArea";
 import { roomAwareStatus } from "@/features/room-map/model/roomAware";
 import { Scenes } from "@/features/scenes/ui/Scenes";
@@ -167,7 +168,12 @@ export function LightsPage({
             missingArea={missingArea}
             noneIsOn={availability === "off"}
             ownColours={onOpenRoom && { countOf: (painted) => paintedCount(painted, lights, areaLamps), onOpen: onOpenRoom }}
-            lampsOnScreen={hue && !isWithoutArea(hue) ? <LampsOnScreenRow hue={hue} disabled={nonOffLocked} /> : null}
+            screenRows={
+              <>
+                <TestScenesRow canLight={!nonOffLocked} />
+                {hue && !isWithoutArea(hue) ? <LampsOnScreenRow hue={hue} disabled={nonOffLocked} /> : null}
+              </>
+            }
             trouble={
               fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
             }

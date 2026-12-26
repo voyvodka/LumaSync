@@ -53,8 +53,8 @@ interface ModeStageProps {
   noneIsOn?: boolean;
   /** For Solid, on the page the lights are on. */
   ownColours?: SolidStageProps["own"];
-  /** For Ambilight, there too. */
-  lampsOnScreen?: ReactNode;
+  /** For Ambilight, there too: what is opened over the screen. */
+  screenRows?: ReactNode;
 }
 
 /**
@@ -74,7 +74,7 @@ export function ModeStage({
   trouble,
   noneIsOn = false,
   ownColours,
-  lampsOnScreen,
+  screenRows,
 }: ModeStageProps) {
   const { t } = useTranslation();
   // A scene being made or edited is shaped with its settings, not its choice of effect.
@@ -98,7 +98,7 @@ export function ModeStage({
             dense={dense}
             ambilight={normalizeAmbilightPayload(mode.ambilight)}
             linkNote={linkNote}
-            lamps={lampsOnScreen}
+            screenRows={screenRows}
             onChange={(ambilight) => onModeChange({ kind: LIGHTING_MODE_KIND.AMBILIGHT, ambilight })}
           />
         );

@@ -16,7 +16,7 @@ const FRAME_MS = 1000 / 30;
 function pictureOf(session: OnScreenSession | null): PictureKind | null {
   if (session?.state !== "open" || session.starting) return null;
   if (session.show === "delay") return "flash";
-  return session.picture ? "colours" : null;
+  return session.show !== "area" || session.picture ? session.testScene : null;
 }
 
 export function PictureApp() {
