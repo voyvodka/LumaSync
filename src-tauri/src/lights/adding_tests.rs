@@ -18,7 +18,7 @@ use super::super::run_tests::{choose, says, strip};
 use super::super::search::WledBrowseHandle;
 use super::super::switch::LightChoice;
 use super::super::tests::listed;
-use super::super::wire::{LightDeviceResult, UsbLightBrand};
+use super::super::wire::LightDeviceResult;
 use super::{add_in, add_light, find_light_at, move_in, replace_light, start_light_search};
 use crate::commands::allowed_boards::UsbBoard;
 use crate::commands::device_connection::{
@@ -237,7 +237,7 @@ fn said(result: &LightDeviceResult) -> String {
 
 fn add(rig: &Rig, port: &str) -> String {
     let id = format!("usb:{port}");
-    let added = said(&block_on(add_light(rig.handle(), id, None, None)));
+    let added = said(&block_on(add_light(rig.handle(), id, None, None, None)));
     rig.wait_for_rest();
     added
 }
@@ -432,7 +432,13 @@ fn list(rig: &Rig) {
 
 fn add_allowed(rig: &Rig, port: &str, board: UsbBoard) -> String {
     let id = format!("usb:{port}");
-    let added = said(&block_on(add_light(rig.handle(), id, None, Some(board))));
+    let added = said(&block_on(add_light(
+        rig.handle(),
+        id,
+        None,
+        None,
+        Some(board),
+    )));
     rig.wait_for_rest();
     added
 }
@@ -517,7 +523,7 @@ fn a_yes_to_one_board_opens_no_other_not_even_a_known_one() {
     assert_eq!(machine.opened(), Vec::<String>::new());
     shelf_answers(&rig);
     let shelf = find_shelf(&rig);
-    let on_the_network = add_light(rig.handle(), shelf, None, Some(unknown(ITS_SERIAL)));
+    let on_the_network = add_light(rig.handle(), shelf, None, None, Some(unknown(ITS_SERIAL)));
     assert_eq!(said(&block_on(on_the_network)), "LIGHT_GONE");
     assert_eq!(rig.saved("ledStrips"), Some(json!([])), "nothing is kept");
 
@@ -612,7 +618,8 @@ fn a_new_strip_runs_what_its_controller_or_the_user_says() {
     let named = add_light(
         rig.handle(),
         format!("usb:{C}"),
-        Some(UsbLightBrand::Adalight),
+        Some("adalight".to_string()),
+        None,
         None,
     );
     assert_eq!(said(&block_on(named)), "LIGHT_ADDED strip-3");
@@ -670,7 +677,13 @@ fn two_windows_that_add_one_strip_make_one_light() {
         .map(|_| {
             let handle = rig.handle();
             std::thread::spawn(move || {
-                said(&block_on(add_light(handle, format!("usb:{A}"), None, None)))
+                said(&block_on(add_light(
+                    handle,
+                    format!("usb:{A}"),
+                    None,
+                    None,
+                    None,
+                )))
             })
         })
         .collect();
@@ -710,7 +723,7 @@ fn a_wled_device_is_added_beside_the_strips_which_stay_as_they_are() {
     choose(&rig, LightingModeKind::Solid);
     let before = rig.saved("ledStrips").unwrap();
     let shelf = find_shelf(&rig);
-    let added = block_on(add_light(rig.handle(), shelf, None, None));
+    let added = block_on(add_light(rig.handle(), shelf, None, None, None));
     assert_eq!(said(&added), "LIGHT_ADDED strip-1");
     rig.wait_for_rest();
 
@@ -740,7 +753,7 @@ fn a_device_that_went_since_it_was_found_is_not_saved() {
     shelf_answers(&rig);
     let shelf = find_shelf(&rig);
     rig.wled_there.lock().unwrap().clear();
-    let added = block_on(add_light(rig.handle(), shelf, None, None));
+    let added = block_on(add_light(rig.handle(), shelf, None, None, None));
     assert_eq!(
         said(&added),
         "LIGHT_NOT_OPENED noAnswer WLED_BRIDGE_UNREACHABLE"
@@ -958,6 +971,7 @@ fn a_light_that_could_not_be_saved_is_not_there() {
     let added = block_on(add_light(
         app.handle().clone(),
         format!("usb:{PORT}"),
+        None,
         None,
         None,
     ));

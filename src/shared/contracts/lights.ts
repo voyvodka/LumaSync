@@ -28,7 +28,8 @@ export const LIGHTS_COMMANDS = {
    *  what it cannot say (`settings`), and joins as it was typed. */
   FIND_LIGHT_AT: "find_light_at",
   /** Make a found device a light of its own, switched on. The others keep their rows; what cannot run
-   *  beside it is switched off. */
+   *  beside it is switched off. A light of another brand is asked how it is before it is saved, with nothing
+   *  changed on it. Of `settings`, `zones` and `universe` count, and what was said with its address does too. */
   ADD_LIGHT: "add_light",
   /** Give a light another device: a new controller, port or address. It keeps its id, name, layout and
    *  hardware, and its USB brand when the new controller says nothing of itself. One without a device is
@@ -42,7 +43,8 @@ export const LIGHTS_COMMANDS = {
    *  get. Hue gets a fresh stream, also in place of one that is up. Answers before it is over: the list says
    *  what comes of it. */
   RETRY_LIGHT: "retry_light",
-  /** Off the light and out of the list. The others keep their switch; what the room map drew of it stays. */
+  /** Off the light and out of the list. The others keep their switch; what the room map drew of it stays. A light
+   *  of another brand is put back to what it was, which is waited for up to 3 s. */
   FORGET_LIGHT: "forget_light",
 } as const;
 
@@ -88,6 +90,8 @@ export interface LightBrandInfo {
   byAddress: boolean;
   /** Adding it signs its maker's app out. */
   signsOut: boolean;
+  /** One connection of it can have several lights, as a board has headers. Each is a light of its own. */
+  parts: boolean;
 }
 
 /** The two framings of a USB strip. */
@@ -193,7 +197,7 @@ export interface LightRow {
   name: string | null;
   /** What the USB adapter, the Hue Bridge or a light of another brand calls itself, while that is known. */
   deviceName: string | null;
-  /** The port or the IP address. */
+  /** The port or the IP address, for a light that has one. */
   address: string | null;
   /** Its switch, as it is saved: `enabled`, and its output among the saved ones. False for a brand this build
    *  does not drive, whatever is saved. */
@@ -220,7 +224,8 @@ export interface LightRow {
   firmware: SerialFirmwareInfo | null;
 }
 
-/** A device a light can be made of: a USB adapter LumaSync opens, or what answered on the network. */
+/** A device a light can be made of: a USB adapter LumaSync opens, what answered on the network or on this
+ *  computer, or a USB device that is no serial port. */
 export interface FoundLight {
   /** Opaque, and the same for the same device while it is there. */
   foundId: string;
@@ -229,8 +234,11 @@ export interface FoundLight {
   deviceName: string | null;
   /** What the device says it is. WLED and USB adapters say none. */
   model: string | null;
-  /** The port or the IP address. */
+  /** The port or the IP address. Empty for a device that has neither: it is named by its brand. */
   address: string;
+  /** Which light of its device, for one that has several. Known once the device was added: it answers with
+   *  `LIGHT_HAS_PARTS`, and its lights stand here in its place. */
+  part: number | null;
   /** How many LEDs it says it has, or the user said with its address. */
   deviceZones: number | null;
   /** The light this is already, switched on or not. */
@@ -257,7 +265,7 @@ export interface LightsSnapshot {
   /** Strips and WLED devices, then other brands, each in the order they were added; Hue last. A light never moves
    *  for its state. */
   lights: LightRow[];
-  /** USB devices whenever they are plugged in; network ones, a typed address among them, until the search
+  /** Serial ports whenever they are plugged in; all others, a typed address among them, until the search
    *  ends. Of the network 64 at most, the first that came. */
   found: FoundLight[];
   search: LightSearchState;
@@ -308,6 +316,10 @@ export const ADD_LIGHT_STATUS = {
   /** 32 lights is the most. */
   LIMIT_REACHED: "LIGHT_LIMIT_REACHED",
   NOT_SAVED: "LIGHT_NOT_SAVED",
+  /** The user has to say this too: `details` is `zones`, `universe`, or `brand` where several share an adapter. */
+  NEEDS_SETTING: "LIGHT_NEEDS_SETTING",
+  /** Its lights are in `found` now, to be added one by one. */
+  HAS_PARTS: "LIGHT_HAS_PARTS",
 } as const;
 
 export const REPLACE_LIGHT_STATUS = {
@@ -357,6 +369,8 @@ export const FORGET_LIGHT_STATUS = {
   UNSUPPORTED: "LIGHT_UNSUPPORTED",
   /** Not written, or the lighting would not let go of it. It is still in the list. */
   NOT_SAVED: "LIGHT_NOT_SAVED",
+  /** It is out of the list, and `details` says what is left: `light`, which is still being put back. */
+  PARTIAL: "LIGHT_FORGET_PARTIAL",
 } as const;
 
 type Code<T> = T[keyof T];

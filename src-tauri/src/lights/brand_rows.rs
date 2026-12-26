@@ -3,10 +3,12 @@
 //! file stays. What is made of a row that is driven is in `roster.rs`.
 //! docs/architecture/contracts-and-state.md, "Brand lights have a key of their own".
 
+use ::lights::driver::{Met, Part};
+use ::lights::shape::Shape;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use super::host::{found_again, Plug};
+use super::host::{found_again, plugged_at, Plug, Plugged};
 use super::saved::{address, hardware, trimmed};
 use super::switch::LightChoice;
 use super::wire::{LightBrand, LightHardware, HUE_LIGHT_ID};
@@ -74,13 +76,33 @@ pub(super) enum KnownShape {
     Surface,
 }
 
+impl Known {
+    pub(super) fn of(met: Option<&Met>, shape: Option<&Shape>, has_state: Option<bool>) -> Self {
+        Self {
+            zones: shape.and_then(|shape| u16::try_from(shape.zones()).ok()),
+            model: met.and_then(|met| met.model.clone()),
+            name: met.and_then(|met| met.name.clone()),
+            shape: shape.map(|shape| match shape {
+                Shape::Point => KnownShape::Point,
+                Shape::Chain { .. } => KnownShape::Chain,
+                Shape::Surface { .. } => KnownShape::Surface,
+            }),
+            has_state,
+        }
+    }
+}
+
 /// A device that is there, by what tells it from another.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Seen {
     /// The brand it answered for; none for what is on a cable, which is not asked.
     pub brand: Option<LightBrand>,
     pub address: String,
     pub identity: Option<String>,
+    /// Which of its lights, for a brand that has several behind one connection. `None`: nobody asked it yet.
+    pub part: Option<Part>,
+    /// For a HID device all that are plugged in of its brand, itself among them.
+    pub hids: Vec<Plugged>,
 }
 
 impl BrandRow {
@@ -97,6 +119,15 @@ impl BrandRow {
 
     pub(super) fn is_of(&self, brand: LightBrand) -> bool {
         self.brand == SavedBrand::Known(brand)
+    }
+
+    /// One of several lights of its device, which has another name than they have.
+    pub(super) fn is_a_part(&self) -> bool {
+        matches!(self.brand, SavedBrand::Known(brand) if brand.has_parts())
+    }
+
+    pub(super) fn is_hid(&self) -> bool {
+        matches!(self.brand, SavedBrand::Known(brand) if brand.is_hid())
     }
 
     /// The port its device is at now: of all that are listed, the one the host would open for it.
@@ -118,6 +149,17 @@ impl BrandRow {
         let Some(brand) = seen.brand else {
             return self.port(local) == Some(seen.address.as_str());
         };
+        if brand.has_parts() && !seen.part.as_ref().is_some_and(|part| self.has_part(part)) {
+            return false;
+        }
+        if brand.is_here() {
+            return self.is_of(brand);
+        }
+        if !seen.hids.is_empty() {
+            let was_at = self.address.as_deref().unwrap_or_default();
+            let is_at = plugged_at(&seen.hids, was_at, self.usb.as_ref());
+            return self.is_of(brand) && is_at == Some(seen.address.as_str());
+        }
         match (&self.identity, &seen.identity) {
             (Some(own), Some(other)) if self.is_of(brand) => return own == other,
             // One that knows its own name would have answered for its own brand.
@@ -126,6 +168,14 @@ impl BrandRow {
         }
         let here = self.address.as_deref().and_then(address);
         self.usb.is_none() && here.is_some() && here == address(&seen.address)
+    }
+
+    /// By its own name where it has one: its number can move.
+    fn has_part(&self, part: &Part) -> bool {
+        match (&self.part_identity, &part.identity) {
+            (None, None) => self.part == part.part,
+            (own, other) => own == other,
+        }
     }
 }
 
@@ -137,6 +187,38 @@ fn usb(value: &Value) -> Option<Plug> {
         serial: trimmed(&value["serial"]).map(str::to_string),
         location: trimmed(&value["location"]).map(str::to_string),
     })
+}
+
+/// As a row has it.
+pub(super) fn of_plug(plug: &Plug) -> Map<String, Value> {
+    let mut usb = Map::new();
+    usb.insert("vid".into(), plug.vid.into());
+    usb.insert("pid".into(), plug.pid.into());
+    for (field, said) in [("serial", &plug.serial), ("location", &plug.location)] {
+        if let Some(said) = said {
+            usb.insert(field.into(), said.as_str().into());
+        }
+    }
+    usb
+}
+
+/// Who this installation is to a light, where the file says it.
+pub(super) fn me(state: &Map<String, Value>) -> Option<[u8; 16]> {
+    let me = state.get(LIGHTS_KEY)?.get("me")?.as_str()?;
+    Some(uuid::Uuid::parse_str(me).ok()?.into_bytes())
+}
+
+/// `row` at the end of the list. `own`: what is written down for `me` with the first one.
+pub(super) fn add(state: &mut Map<String, Value>, row: Map<String, Value>, own: [u8; 16]) {
+    let is_known = me(state).is_some();
+    let Some(lights) = to_edit(state) else { return };
+    if !is_known {
+        let own = uuid::Uuid::from_bytes(own).simple().to_string();
+        lights.insert("me".into(), own.into());
+    }
+    if let Some(rows) = lights.get_mut("rows").and_then(Value::as_array_mut) {
+        rows.push(row.into());
+    }
 }
 
 /// A row without an id of its own is kept in the file and not listed: nothing could name it.

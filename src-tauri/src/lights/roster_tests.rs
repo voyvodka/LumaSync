@@ -2,6 +2,7 @@ use std::sync::mpsc::{channel, Sender};
 
 use ::lights::driver::{End, Met, Pace, Seek};
 use ::lights::life::Want;
+use ::lights::shape::Shape;
 use tauri::async_runtime::block_on;
 use tauri::Listener;
 
@@ -28,12 +29,28 @@ const ME: &str = "000102030405060708090a0b0c0d0e0f";
 const DARK: Want = Want::Left(End::Dark);
 
 /// Threads that stand still.
-#[derive(Default)]
 struct Fake {
     started: Mutex<Vec<(LightSpec, Arc<Hosted>)>>,
     ended: Mutex<Vec<String>>,
     /// What each light was wanted to be when the app let go of it.
     left: Mutex<Vec<(String, Option<Want>)>>,
+    /// Asked before there was a light of it.
+    asked: Mutex<Vec<LightSpec>>,
+    says: Mutex<Outcome<Looked>>,
+    parts: Mutex<Vec<Part>>,
+}
+
+impl Default for Fake {
+    fn default() -> Self {
+        Self {
+            started: Mutex::default(),
+            ended: Mutex::default(),
+            left: Mutex::default(),
+            asked: Mutex::default(),
+            says: Mutex::new(Ok(Looked::default())),
+            parts: Mutex::default(),
+        }
+    }
 }
 
 impl Threads for Arc<Fake> {
@@ -54,6 +71,16 @@ impl Threads for Arc<Fake> {
         let lights = started.iter();
         let lights = lights.map(|(spec, light)| (spec.id.clone(), word(light)));
         self.left.lock().unwrap().extend(lights);
+    }
+
+    fn looks_at(&self, light: LightSpec) -> Outcome<Looked> {
+        self.asked.lock().unwrap().push(light);
+        self.says.lock().unwrap().clone()
+    }
+
+    fn parts_of(&self, light: LightSpec) -> Outcome<Vec<Part>> {
+        self.asked.lock().unwrap().push(light);
+        Ok(self.parts.lock().unwrap().clone())
     }
 }
 
@@ -88,6 +115,9 @@ fn rig_over(offered: &[&'static str], rows: Value, threads: Box<dyn Threads>) ->
     begin(&rig.handle(), threads, &Journal::at(nowhere("journal")));
     rig
 }
+
+#[path = "brand_adding_tests.rs"]
+mod adding;
 
 /// A file no other test has.
 fn nowhere(name: &str) -> std::path::PathBuf {
@@ -434,6 +464,14 @@ fn a_thread_that_asks_the_store_while_the_rows_are_followed_ends() {
             let (app, tells) = (self.0.clone(), self.1.lock().unwrap().clone());
             std::thread::spawn(move || tells.send(persisted(&app).is_some()));
             Some(Arc::default())
+        }
+
+        fn looks_at(&self, _: LightSpec) -> Outcome<Looked> {
+            Err(Trouble::Unsupported)
+        }
+
+        fn parts_of(&self, _: LightSpec) -> Outcome<Vec<Part>> {
+            Err(Trouble::Unsupported)
         }
 
         fn ends(&self, _: &str) {

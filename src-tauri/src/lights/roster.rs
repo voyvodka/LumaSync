@@ -4,25 +4,24 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ::lights::driver::{Setup, Variant};
+use ::lights::driver::{Outcome, Part, Setup, Trouble, Variant};
 use ::lights::life::State;
 use ::lights::rounding::NEUTRAL;
-use ::lights::shape::Shape;
 use log::{info, warn};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::brand_rows::{self, BrandRow, Known, KnownShape, SavedBrand, Settings};
 use super::host::{
-    found_again, is_plugged, strips_of, Cables, Finder, Found, Host, Hosted, Journal, Key,
-    LightSpec, Place, Plug, Report, Secret, JOURNAL_FILE,
+    found_again, is_plugged, strips_of, Cables, Found, Host, Hosted, Journal, Key, LightSpec,
+    Looked, Place, Plug, Report, Secret, JOURNAL_FILE,
 };
 use super::list::{locked, note_changed, LightsState, SAVED_KEYS};
 use super::saved::{self, trimmed, Saved};
-use super::search::{finder, offers};
+use super::search::{offers, plugged};
 use super::wire::{LightBrand, LightHardware};
 use crate::commands::device_connection::SerialPortDescriptor;
 use crate::commands::hue::credential_store::{default_store, SecretStore};
@@ -53,6 +52,10 @@ pub(super) trait Threads: Send + Sync {
     fn ends(&self, id: &str);
     /// The app ends: every light that is lit is put back, and nobody is waited for longer than `within`.
     fn quits(&self, within: Duration);
+    /// What a light says of itself, with nothing changed on it. Blocks until it is said.
+    fn looks_at(&self, light: LightSpec) -> Outcome<Looked>;
+    /// The lights behind its connection. Blocks as well.
+    fn parts_of(&self, light: LightSpec) -> Outcome<Vec<Part>>;
 }
 
 impl Threads for Host {
@@ -66,6 +69,14 @@ impl Threads for Host {
 
     fn quits(&self, within: Duration) {
         self.quit(within);
+    }
+
+    fn looks_at(&self, light: LightSpec) -> Outcome<Looked> {
+        self.probe(light).waits()
+    }
+
+    fn parts_of(&self, light: LightSpec) -> Outcome<Vec<Part>> {
+        self.parts(light).waits()
     }
 }
 
@@ -143,8 +154,6 @@ pub(crate) struct Roster {
     threads: Box<dyn Threads>,
     kept: Mutex<BTreeMap<String, Kept>>,
     pace: Mutex<Pace>,
-    /// One for good: whoever lists HID devices has a thread that can hang.
-    finder: OnceLock<Finder>,
     asks_hids: AtomicBool,
     /// Who this installation is to a light, until the file says it.
     me: [u8; 16],
@@ -156,10 +165,37 @@ impl Roster {
             threads,
             kept: Mutex::default(),
             pace: Mutex::default(),
-            finder: OnceLock::new(),
             asks_hids: AtomicBool::new(false),
             me: uuid::Uuid::new_v4().into_bytes(),
         }
+    }
+
+    /// For the file, which has none before the first light.
+    pub(super) fn me(&self) -> [u8; 16] {
+        self.me
+    }
+
+    pub(super) fn light(&self, id: &str) -> Option<Arc<Hosted>> {
+        let kept = locked(&self.kept);
+        kept.get(id).map(|kept| Arc::clone(&kept.light))
+    }
+
+    /// Asks the light that `row` would be, before there is one. Blocks.
+    pub(super) fn asks<T>(
+        &self,
+        row: &Map<String, Value>,
+        ask: impl FnOnce(&dyn Threads, LightSpec) -> Outcome<T>,
+    ) -> Outcome<T> {
+        let state = json!({ LIGHTS_KEY: { "rows": [row] } });
+        let saved = state.as_object().map(saved::read).unwrap_or_default();
+        let brands = saved.brands.iter().filter_map(|row| match row.brand {
+            SavedBrand::Known(brand) => Some(brand),
+            SavedBrand::Unknown(_) => None,
+        });
+        let brands: Vec<_> = brands.collect();
+        let light = driven_in(&saved, &brands).next();
+        let spec = light.map(|light| spec(&light, self.me));
+        ask(&*self.threads, spec.ok_or(Trouble::Unsupported)?)
     }
 
     pub(super) fn said_of(&self, id: &str) -> Option<Said> {
@@ -275,11 +311,6 @@ fn key(named: String) -> Key {
     })
 }
 
-fn me_in(state: &Map<String, Value>) -> Option<[u8; 16]> {
-    let me = state.get(LIGHTS_KEY)?.get("me")?.as_str()?;
-    Some(uuid::Uuid::parse_str(me).ok()?.into_bytes())
-}
-
 /// The threads are those of the rows `state` has now. Under the store's lock, so in the order of the writes, and
 /// a light's thread asks the store too: nothing here waits for one. What runs is applied again where a light came
 /// or went, or is driven otherwise. Not where one was switched, which has a turn of its own, nor for its name, for
@@ -311,7 +342,7 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
     let told = &lighting.outputs.driven;
     let (saved, offered) = (saved::read(state), offers(app));
     let rows: Vec<Driven> = driven_in(&saved, &offered).collect();
-    let me = me_in(state).unwrap_or(roster.me);
+    let me = brand_rows::me(state).unwrap_or(roster.me);
     let mut kept = locked(&roster.kept);
     kept.retain(|id, _| {
         let stays = rows.iter().any(|light| light.row.id == *id);
@@ -415,7 +446,7 @@ fn look_at_hids<R: Runtime>(app: &AppHandle<R>, roster: &Roster) {
 fn hids_are<R: Runtime>(app: &AppHandle<R>, brand: &str) {
     let roster = app.state::<Roster>();
     // A list that did not come is no empty one: the device that hangs in it would seem to come back.
-    let Ok(plugged) = roster.finder.get_or_init(|| finder(app)).plugged(brand) else {
+    let Ok(plugged) = plugged(app, brand) else {
         return;
     };
     roster.plugs_are(app, |drive| match &drive.place {
@@ -464,21 +495,15 @@ impl Learned {
     fn from(kept: &Kept) -> Self {
         let report = kept.light.report();
         let shape = report.facts.as_ref().map(|facts| &facts.shape);
-        let met = report.met.unwrap_or_default();
+        let mut known = Known::of(report.met.as_ref(), shape, report.has_state);
+        if kept.drive.brand.has_parts() {
+            // It says the name of the whole device, and its row has the one of its part.
+            known.name = None;
+        }
         Self {
             of: kept.drive.clone(),
-            identity: met.identity,
-            known: Known {
-                zones: shape.and_then(|shape| u16::try_from(shape.zones()).ok()),
-                model: met.model,
-                name: met.name,
-                shape: shape.map(|shape| match shape {
-                    Shape::Point => KnownShape::Point,
-                    Shape::Chain { .. } => KnownShape::Chain,
-                    Shape::Surface { .. } => KnownShape::Surface,
-                }),
-                has_state: report.has_state,
-            },
+            identity: report.met.and_then(|met| met.identity),
+            known,
             moved_to: report.moved_to,
             plug: report.plug,
         }
@@ -506,12 +531,7 @@ impl Learned {
             _ => {}
         }
         if let Some(plug) = self.plug {
-            let said = json!({
-                "vid": plug.vid, "pid": plug.pid, "serial": plug.serial, "location": plug.location,
-            });
-            if let Value::Object(said) = said {
-                writes(row, "usb", said);
-            }
+            writes(row, "usb", brand_rows::of_plug(&plug));
         }
     }
 }

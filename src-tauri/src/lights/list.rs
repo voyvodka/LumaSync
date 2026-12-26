@@ -1,7 +1,7 @@
 //! The list as it is now, its revision, and who is told of a change.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use log::warn;
@@ -9,7 +9,7 @@ use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::brand_rows::{BrandRow, SavedBrand};
-use super::host::Sockets;
+use super::host::{Finder, Sockets};
 use super::roster::{self, Roster, Said};
 use super::saved::{self, address, Device, Hue, Saved, Strip};
 use super::search::{offers, Search};
@@ -136,6 +136,8 @@ pub struct LightsState {
     pub(super) search: Mutex<Search>,
     /// The ones every brand's lights are reached by, too: a port they answer to is bound once.
     pub(super) sockets: Sockets,
+    /// One for good: whoever lists HID devices has a thread that can hang.
+    pub(super) finder: OnceLock<Finder>,
     /// Held from a count to its publish, so an older one is never published last.
     counting: Mutex<()>,
 }
@@ -523,7 +525,10 @@ fn brand_row(row: &BrandRow, driven: Option<&Option<Said>>) -> LightRow {
         false => HueLightsAfterStop::TurnOff,
     };
     LightRow {
-        device_name: met.and_then(|met| met.name.clone()).or(known.name.clone()),
+        device_name: match row.is_a_part() {
+            true => known.name.clone(),
+            false => met.and_then(|met| met.name.clone()).or(known.name.clone()),
+        },
         // As a strip without a device: nothing could light it.
         on: row.on && reason != Some(LightReason::NoDevice),
         enabled: row.on,
@@ -550,7 +555,7 @@ fn bare_row(row: &BrandRow) -> LightRow {
         },
         name: row.name.clone(),
         device_name: None,
-        address: row.address.clone(),
+        address: row.address.clone().filter(|_| !row.is_hid()),
         on: false,
         enabled: false,
         state: LightState::Blocked,

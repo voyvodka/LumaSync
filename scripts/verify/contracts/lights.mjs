@@ -37,12 +37,12 @@ const rustCommands = ["adding", "commands"]
   .join("\n");
 for (const [union, constructor, tsConst, count] of [
   ["FindLightStatusCode", "find_status", "FIND_LIGHT_STATUS", 5],
-  ["AddLightStatusCode", "add_status", "ADD_LIGHT_STATUS", 6],
+  ["AddLightStatusCode", "add_status", "ADD_LIGHT_STATUS", 8],
   ["ReplaceLightStatusCode", "replace_status", "REPLACE_LIGHT_STATUS", 7],
   ["UpdateLightStatusCode", "update_status", "UPDATE_LIGHT_STATUS", 4],
   ["BlinkLightStatusCode", "blink_status", "BLINK_LIGHT_STATUS", 5],
   ["RetryLightStatusCode", "retry_status", "RETRY_LIGHT_STATUS", 3],
-  ["ForgetLightStatusCode", "forget_status", "FORGET_LIGHT_STATUS", 4],
+  ["ForgetLightStatusCode", "forget_status", "FORGET_LIGHT_STATUS", 5],
 ]) {
   const calls = rustCommands.matchAll(new RegExp(`${constructor}\\(\\s*"([A-Z][A-Z0-9_]*)"`, "g"));
   checkWireUnion(union, [...calls].map((m) => m[1]), constMembers(lightsSource, tsConst), count);
