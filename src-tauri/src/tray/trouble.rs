@@ -65,21 +65,28 @@ pub(super) fn wrong_with(light: &LightRow) -> Option<Wrong> {
             // A layout that waits for a strip: nothing to light, and nothing that is wrong.
             Some(LightReason::NoDevice) => return None,
             // Nothing the user could do about it: the pages alone say so.
-            Some(LightReason::NotOffered) => return None,
+            Some(LightReason::NotOffered | LightReason::Unsupported) => return None,
             Some(LightReason::SetZoneCount) => return Some(Wrong::Leds),
-            Some(LightReason::NoAnswer) => Word::NotConnected,
+            Some(LightReason::NoAnswer | LightReason::Unheard | LightReason::OtherDevice) => {
+                Word::NotConnected
+            }
             Some(
                 LightReason::PortInUse
                 | LightReason::PortRefused
                 | LightReason::PermissionDenied
-                | LightReason::Replug,
+                | LightReason::Replug
+                | LightReason::AllowLocalControl
+                | LightReason::SetUniverse
+                | LightReason::KeychainLocked,
             ) => Word::OpenFailed,
-            Some(LightReason::NeedsPairing) => Word::Repair,
+            Some(LightReason::NeedsPairing | LightReason::PressButton) => Word::Repair,
             Some(LightReason::NoLights) => Word::NoLights,
-            Some(LightReason::Held | LightReason::OtherApp) => Word::UsedElsewhere,
-            Some(LightReason::NewerVersion) => Word::NeedsUpdate,
+            Some(
+                LightReason::Held | LightReason::OtherApp | LightReason::SwitchOffDynamicLighting,
+            ) => Word::UsedElsewhere,
+            Some(LightReason::NewerVersion | LightReason::UpdateFirmware) => Word::NeedsUpdate,
             Some(LightReason::Fault) if light.brand == Some(LightBrand::HUE) => Word::StreamStopped,
-            Some(LightReason::Fault) | None => Word::Stopped,
+            Some(LightReason::Fault | LightReason::PowerCycle) | None => Word::Stopped,
         },
     };
     Some(Wrong::Says(word))

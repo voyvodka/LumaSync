@@ -2,13 +2,18 @@
 //! real transaction for what a run leaves behind.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
+use ::lights::driver::{Met, Pace, Trouble, UserStep};
+use ::lights::life::State;
+use ::lights::shape::Shape;
 use serde_json::{json, Map, Value};
 
-use super::list::rows_of;
-use super::saved;
+use super::host::{Facts, Report, KEYS_LOCKED, TAKEN};
+use super::list::{rows_of, BrandReports};
+use super::saved::{self, Saved};
 use super::standing::{left_out_of_a_run, port_trouble, Answered, HueFacts};
-use super::wire::{LightReason, LightRow, LightState};
+use super::wire::{LightBrand, LightReason, LightRow, LightState};
 use crate::commands::device_connection::{
     command_status, SerialConnectionStatus, SerialFirmwareInfo, SerialPortDescriptor,
     UsbPortMetadata,
@@ -240,7 +245,7 @@ const STATES: [LightState; 8] = [
     LightState::Blocked,
 ];
 
-const REASONS: [LightReason; 14] = [
+const REASONS: [LightReason; 24] = [
     LightReason::NoAnswer,
     LightReason::PortInUse,
     LightReason::PortRefused,
@@ -254,8 +259,159 @@ const REASONS: [LightReason; 14] = [
     LightReason::OtherApp,
     LightReason::NewerVersion,
     LightReason::NotOffered,
+    LightReason::Unheard,
+    LightReason::PressButton,
+    LightReason::AllowLocalControl,
+    LightReason::UpdateFirmware,
+    LightReason::PowerCycle,
+    LightReason::SetUniverse,
+    LightReason::SwitchOffDynamicLighting,
+    LightReason::OtherDevice,
+    LightReason::Unsupported,
+    LightReason::KeychainLocked,
     LightReason::Fault,
 ];
+
+const STEPS: [UserStep; 9] = [
+    UserStep::PressButton,
+    UserStep::AllowLocalControl,
+    UserStep::UpdateFirmware,
+    UserStep::PowerCycle,
+    UserStep::Replug,
+    UserStep::SetZoneCount,
+    UserStep::SetUniverse,
+    UserStep::MoveToWifi,
+    UserStep::SwitchOffDynamicLighting,
+];
+
+/// By the names the fixture has them.
+fn troubles() -> Vec<(String, Trouble)> {
+    let plain = [
+        Trouble::Silent,
+        Trouble::Unheard,
+        Trouble::Refused(401),
+        Trouble::NeedsPairing,
+        Trouble::Unsupported,
+        Trouble::Garbled("count"),
+        Trouble::Gone,
+        Trouble::TimedOut,
+        Trouble::Cancelled,
+    ];
+    let steps = STEPS.map(Trouble::NeedsUser);
+    let named = plain.into_iter().chain(steps);
+    let named = named.map(|trouble| (format!("{trouble:?}"), trouble));
+    let ours = [
+        ("Refused(KEYS_LOCKED)", Trouble::Refused(KEYS_LOCKED)),
+        ("Refused(TAKEN)", Trouble::Refused(TAKEN)),
+    ];
+    let ours = ours.map(|(name, trouble)| (name.to_string(), trouble));
+    named.chain(ours).collect()
+}
+
+const PLAIN_STATES: [State; 6] = [
+    State::Off,
+    State::Opening,
+    State::Lit,
+    State::Silent,
+    State::Taken,
+    State::Unplugged,
+];
+
+fn trouble_of(name: &str) -> Trouble {
+    let mut known = troubles().into_iter();
+    known.find(|(known, _)| known == name).expect(name).1
+}
+
+fn state_of_a_light(name: &str) -> State {
+    let blocked = name.strip_prefix("Blocked(");
+    if let Some(trouble) = blocked.and_then(|rest| rest.strip_suffix(')')) {
+        return State::Blocked(trouble_of(trouble));
+    }
+    let mut plain = PLAIN_STATES.into_iter();
+    plain
+        .find(|state| format!("{state:?}") == name)
+        .expect(name)
+}
+
+/// What the threads of the brand lights say.
+fn brand_reports(given: &Value, saved: &Saved) -> BrandReports {
+    let offered = given["offered"].as_array().into_iter().flatten();
+    let offered: Vec<LightBrand> = offered
+        .map(|name| LightBrand::named(name.as_str().unwrap()).unwrap())
+        .collect();
+    let report = |id: &str| {
+        let said = given["brands"].get(id)?;
+        let zones = said["zones"].as_u64().map(|zones| Facts {
+            shape: Shape::Chain {
+                zones: zones as u16,
+            },
+            to_scale: false,
+            pace: Pace::CAREFUL,
+        });
+        Some(Report {
+            state: state_of_a_light(said["state"].as_str().unwrap()),
+            trouble: said["trouble"].as_str().map(trouble_of),
+            stranger: said["stranger"] == true,
+            crashed: said["crashed"] == true,
+            has_state: said["hasState"].as_bool(),
+            facts: zones.map(Arc::new),
+            met: said["name"].as_str().map(|name| Met {
+                name: Some(name.to_string()),
+                ..Met::default()
+            }),
+            ..Report::default()
+        })
+    };
+    let rows = saved.driven_rows(&offered);
+    rows.map(|row| (row.id.clone(), report(&row.id))).collect()
+}
+
+/// A new one in the driver crate gets a line in the table first.
+#[test]
+fn the_fixture_holds_whatever_a_thread_can_say() {
+    let fixture = fixture();
+    let cases = fixture["wire"].as_array().unwrap().iter();
+    let said: Vec<&Value> = cases
+        .filter_map(|case| case["given"]["brands"].as_object())
+        .flat_map(|brands| brands.values())
+        .collect();
+    let named = |key: &str| -> BTreeSet<&str> {
+        said.iter()
+            .filter_map(|report| report[key].as_str())
+            .collect()
+    };
+    let (states, tried) = (named("state"), named("trouble"));
+    for state in PLAIN_STATES {
+        assert!(states.contains(&*format!("{state:?}")), "{state:?}");
+        match state {
+            State::Off | State::Opening | State::Lit => {}
+            State::Silent | State::Taken | State::Unplugged | State::Blocked(_) => {}
+        }
+    }
+    for (name, trouble) in troubles() {
+        let blocked = format!("Blocked({name})");
+        // What only the user can put right ends the tries, and the rest does not.
+        let is_there = match trouble {
+            Trouble::NeedsPairing | Trouble::NeedsUser(_) | Trouble::Unsupported => {
+                states.contains(&*blocked)
+            }
+            Trouble::Silent | Trouble::Unheard | Trouble::Gone | Trouble::TimedOut => {
+                tried.contains(&*name)
+            }
+            Trouble::Refused(_) | Trouble::Garbled(_) | Trouble::Cancelled => {
+                tried.contains(&*name)
+            }
+        };
+        assert!(is_there, "{name}");
+    }
+    for step in STEPS {
+        match step {
+            UserStep::PressButton | UserStep::AllowLocalControl | UserStep::UpdateFirmware => {}
+            UserStep::PowerCycle | UserStep::Replug | UserStep::SetZoneCount => {}
+            UserStep::SetUniverse | UserStep::MoveToWifi | UserStep::SwitchOffDynamicLighting => {}
+        }
+    }
+}
 
 #[test]
 fn every_case_of_the_fixture_gives_exactly_its_rows() {
@@ -270,7 +426,8 @@ fn every_case_of_the_fixture_gives_exactly_its_rows() {
             worker_stopped: sends.worker_stopped,
             ..hue_facts(&given["hue"])
         };
-        let rows = rows_of(&saved, &local_facts(given), &sends, Some(&hue));
+        let brands = brand_reports(given, &saved);
+        let rows = rows_of(&saved, &local_facts(given), &sends, Some(&hue), &brands);
         assert_eq!(json!(rows), case["snapshot"]["lights"], "{}", case["name"]);
     }
 }
@@ -281,7 +438,13 @@ fn the_strip_a_setting_without_a_name_applies_to_is_as_in_the_fixture() {
     for case in fixture()["primary"].as_array().unwrap() {
         let state = case["saved"].as_object().unwrap();
         let sends = SendTrouble::default();
-        let rows = rows_of(&saved::read(state), &LocalFacts::default(), &sends, None);
+        let rows = rows_of(
+            &saved::read(state),
+            &LocalFacts::default(),
+            &sends,
+            None,
+            &Default::default(),
+        );
         let row = |row: &LightRow| {
             let reason = row.reason.filter(|_| row.state == LightState::Blocked);
             json!({ "id": row.id, "brand": row.brand, "reason": reason, "enabled": row.enabled })

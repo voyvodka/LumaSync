@@ -464,12 +464,7 @@ impl LocalOutputRegistry {
                 let listed = ListedPort {
                     supported: port.is_supported,
                     product: usb.and_then(|usb| usb.product.clone()),
-                    usb: usb.map(|usb| Plug {
-                        vid: usb.vid,
-                        pid: usb.pid,
-                        serial: usb.serial_number.clone(),
-                        location: usb.location.clone(),
-                    }),
+                    usb: port.plug(),
                 };
                 (port.name.clone(), listed)
             })

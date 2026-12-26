@@ -1,7 +1,11 @@
 //! How a light is, from what is saved of it and what is known now. The first rule that fits counts;
 //! docs/architecture/contracts-and-state.md, "The list of lights", has them as a table.
 
+use ::lights::driver::{Trouble, UserStep};
+use ::lights::life::State;
+
 use super::brand_rows::{BrandRow, SavedBrand};
+use super::host::{Report, KEYS_LOCKED, TAKEN};
 use super::saved::{address, Device, Hue, Strip};
 use super::wire::{LightReason, LightState};
 use crate::commands::hue::health::HueBridgeVerdict;
@@ -48,14 +52,99 @@ impl Standing {
     }
 }
 
-/// Of a light in the list of brand lights. This build drives none of them.
-pub(super) fn of_brand_row(row: &BrandRow) -> Standing {
-    match &row.brand {
-        SavedBrand::Known(_) => Standing::blocked(LightReason::NotOffered),
-        SavedBrand::Unknown(name) => Standing {
-            detail: name.clone(),
-            ..Standing::blocked(LightReason::NewerVersion)
+/// Of a light in the list of brand lights. `is_driven`: this build has a thread for such a row. `report`: what
+/// that thread says, where there is one.
+pub(super) fn of_brand_row(row: &BrandRow, is_driven: bool, report: Option<&Report>) -> Standing {
+    let brand = match &row.brand {
+        SavedBrand::Unknown(name) => {
+            return Standing {
+                detail: name.clone(),
+                ..Standing::blocked(LightReason::NewerVersion)
+            }
+        }
+        SavedBrand::Known(_) if !is_driven => return Standing::blocked(LightReason::NotOffered),
+        SavedBrand::Known(brand) => *brand,
+    };
+    if brand
+        .place(row.address.as_deref(), row.usb.is_some())
+        .is_none()
+    {
+        return Standing::blocked(LightReason::NoDevice);
+    }
+    if !row.on {
+        return Standing::just(LightState::Off);
+    }
+    match report {
+        Some(report) => of_report(report, brand.is_on_a_cable()),
+        None => Standing::blocked(LightReason::Fault),
+    }
+}
+
+/// Of a light that is switched on.
+pub(super) fn of_report(report: &Report, on_a_cable: bool) -> Standing {
+    if report.crashed {
+        return Standing::blocked(LightReason::Fault);
+    }
+    match report.state {
+        // Nothing runs. What the last try came to is still worth a word.
+        State::Off => match report.trouble {
+            Some(trouble) => Standing {
+                state: LightState::Ready,
+                ..of_trouble(trouble, on_a_cable)
+            },
+            None => Standing::just(LightState::Ready),
         },
+        State::Opening if report.stranger => {
+            Standing::because(LightState::Silent, LightReason::OtherDevice)
+        }
+        State::Opening => match report.trouble {
+            Some(trouble) => of_trouble(trouble, on_a_cable),
+            None => Standing::just(LightState::Opening),
+        },
+        State::Lit => Standing::just(LightState::Lit),
+        State::Silent => Standing::just(LightState::Silent),
+        State::Taken => Standing::because(LightState::Taken, LightReason::OtherApp),
+        State::Unplugged => Standing::just(LightState::Unplugged),
+        State::Blocked(trouble) => match of_trouble(trouble, on_a_cable) {
+            why if why.state == LightState::Blocked => why,
+            // It is not tried again, so it is no light that may come yet.
+            _ => Standing::blocked(LightReason::Fault),
+        },
+    }
+}
+
+/// Of a light that is tried again, but for what only the user can put right.
+fn of_trouble(trouble: Trouble, on_a_cable: bool) -> Standing {
+    match trouble {
+        Trouble::Gone if on_a_cable => Standing::just(LightState::Unplugged),
+        Trouble::Silent | Trouble::TimedOut | Trouble::Gone => {
+            Standing::because(LightState::Silent, LightReason::NoAnswer)
+        }
+        Trouble::Unheard => Standing::because(LightState::Silent, LightReason::Unheard),
+        // That is only another wish.
+        Trouble::Cancelled => Standing::just(LightState::Opening),
+        Trouble::Refused(KEYS_LOCKED) => Standing::blocked(LightReason::KeychainLocked),
+        Trouble::Refused(TAKEN) if on_a_cable => Standing::blocked(LightReason::PortInUse),
+        Trouble::Refused(code) => {
+            Standing::blocked(LightReason::Fault).saying(format!("REFUSED({code})"))
+        }
+        Trouble::Garbled(what) => {
+            Standing::blocked(LightReason::Fault).saying(format!("GARBLED({what})"))
+        }
+        Trouble::NeedsPairing => Standing::blocked(LightReason::NeedsPairing),
+        Trouble::Unsupported => Standing::blocked(LightReason::Unsupported),
+        Trouble::NeedsUser(step) => Standing::blocked(match step {
+            UserStep::PressButton => LightReason::PressButton,
+            UserStep::AllowLocalControl => LightReason::AllowLocalControl,
+            UserStep::UpdateFirmware => LightReason::UpdateFirmware,
+            UserStep::PowerCycle => LightReason::PowerCycle,
+            UserStep::Replug => LightReason::Replug,
+            UserStep::SetZoneCount => LightReason::SetZoneCount,
+            UserStep::SetUniverse => LightReason::SetUniverse,
+            // No brand that is offered says it, and its sentence comes with the first that does.
+            UserStep::MoveToWifi => LightReason::Unsupported,
+            UserStep::SwitchOffDynamicLighting => LightReason::SwitchOffDynamicLighting,
+        }),
     }
 }
 

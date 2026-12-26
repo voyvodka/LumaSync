@@ -230,6 +230,16 @@ fn a_light_has_the_word_the_windows_give_it_but_for_one_that_is_not_reached() {
             LightReason::OtherApp,
             LightReason::NewerVersion,
             LightReason::NotOffered,
+            LightReason::Unheard,
+            LightReason::PressButton,
+            LightReason::AllowLocalControl,
+            LightReason::UpdateFirmware,
+            LightReason::PowerCycle,
+            LightReason::SetUniverse,
+            LightReason::SwitchOffDynamicLighting,
+            LightReason::OtherDevice,
+            LightReason::Unsupported,
+            LightReason::KeychainLocked,
             LightReason::Fault,
         ]
         .into_iter()

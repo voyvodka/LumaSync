@@ -1,18 +1,24 @@
 //! The list as it is now, its revision, and who is told of a change.
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use log::warn;
+use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::brand_rows::{BrandRow, SavedBrand};
-use super::host::Sockets;
+use super::host::{Report, Sockets};
+use super::roster::{self, Roster};
 use super::saved::{self, address, Device, Hue, Saved, Strip};
 use super::search::{offers, Search};
 use super::standing::{of_brand_row, of_hue, of_strip, Answered, HueFacts, Standing, StripFacts};
-use super::wire::{LightBrand, LightHardware, LightRow, LightState, LightsSnapshot, HUE_LIGHT_ID};
+use super::wire::{
+    LightBrand, LightHardware, LightReason, LightRow, LightState, LightsSnapshot, HUE_LIGHT_ID,
+};
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
+use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::{
     acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore,
 };
@@ -312,6 +318,8 @@ fn announce<R: Runtime>(app: &AppHandle<R>) {
         show_counts(app, counted);
         snapshot
     };
+    // Nothing is locked, and this thread may wait for the disk.
+    roster::learn(app);
     let Some(snapshot) = snapshot else {
         return;
     };
@@ -391,8 +399,17 @@ fn rows<R: Runtime>(app: &AppHandle<R>, saved: &Saved, local: &LocalFacts) -> Ve
         .unwrap_or_default();
     let hue = saved.hue.is_some();
     let hue = hue.then(|| hue_facts(app, local, &sends));
-    rows_of(saved, local, &sends, hue.as_ref())
+    let offered = offers(app);
+    let roster = app.try_state::<Roster>();
+    let brands = saved.driven_rows(&offered).map(|row| {
+        let report = roster.as_ref().and_then(|roster| roster.report(&row.id));
+        (row.id.clone(), report)
+    });
+    rows_of(saved, local, &sends, hue.as_ref(), &brands.collect())
 }
+
+/// What the brand lights that are driven say, by their ids. `None` for one without a thread.
+pub(super) type BrandReports = BTreeMap<String, Option<Report>>;
 
 /// The rows, in the order the strips are saved, then the brand lights, and Hue last: a light never moves for
 /// its state.
@@ -401,6 +418,7 @@ pub(super) fn rows_of(
     local: &LocalFacts,
     sends: &SendTrouble,
     hue_facts: Option<&HueFacts>,
+    brands: &BrandReports,
 ) -> Vec<LightRow> {
     let strips = saved.strips.iter().enumerate().map(|(at, strip)| {
         let mut before = saved.strips[..at].iter();
@@ -414,7 +432,12 @@ pub(super) fn rows_of(
     });
     let hue = saved.hue.as_ref().zip(hue_facts);
     strips
-        .chain(saved.brands.iter().map(brand_row))
+        .chain(
+            saved
+                .brands
+                .iter()
+                .map(|row| brand_row(row, brands.get(&row.id))),
+        )
         .chain(hue.map(|(hue, facts)| hue_row(hue, of_hue(hue, facts))))
         .collect()
 }
@@ -468,13 +491,52 @@ fn strip_row(strip: &Strip, facts: &StripFacts) -> LightRow {
     }
 }
 
-/// `on` is not what is saved: nothing lights it here, so it counts among no lights that are on.
-fn brand_row(row: &BrandRow) -> LightRow {
+/// `driven`: this build has a thread for it, and what that says. One that is not driven is never on, whatever is
+/// saved: nothing lights it here, so it counts among no lights that are on.
+fn brand_row(row: &BrandRow, driven: Option<&Option<Report>>) -> LightRow {
+    let is_driven = driven.is_some();
+    let report = driven.and_then(Option::as_ref);
     let Standing {
         state,
         reason,
         detail,
-    } = of_brand_row(row);
+    } = of_brand_row(row, is_driven, report);
+    if !is_driven {
+        return LightRow {
+            state,
+            reason,
+            detail,
+            ..bare_row(row)
+        };
+    }
+    let met = report.and_then(|report| report.met.as_ref());
+    let facts = report.and_then(|report| report.facts.as_ref());
+    let known = &row.known;
+    let has_state = report.and_then(|report| report.has_state);
+    let after_off = match row.restores {
+        true => HueLightsAfterStop::Restore,
+        false => HueLightsAfterStop::TurnOff,
+    };
+    LightRow {
+        device_name: met.and_then(|met| met.name.clone()).or(known.name.clone()),
+        // As a strip without a device: nothing could light it.
+        on: row.on && reason != Some(LightReason::NoDevice),
+        enabled: row.on,
+        state,
+        reason,
+        detail,
+        layout: row.layout.as_ref().map(|layout| json!(layout)),
+        hardware: row.hardware.clone(),
+        device_zones: facts
+            .and_then(|facts| u32::try_from(facts.shape.zones()).ok())
+            .or(known.zones.map(u32::from)),
+        after_off: (has_state.or(known.has_state) == Some(true)).then_some(after_off),
+        ..bare_row(row)
+    }
+}
+
+/// Who it is and nothing more.
+fn bare_row(row: &BrandRow) -> LightRow {
     LightRow {
         id: row.id.clone(),
         brand: match row.brand {
@@ -486,9 +548,9 @@ fn brand_row(row: &BrandRow) -> LightRow {
         address: row.address.clone(),
         on: false,
         enabled: false,
-        state,
-        reason,
-        detail,
+        state: LightState::Blocked,
+        reason: None,
+        detail: None,
         layout: None,
         hardware: LightHardware::default(),
         device_zones: None,

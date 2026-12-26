@@ -1,13 +1,17 @@
-//! The lights of other brands, as they are saved: `lights` in the settings, which Rust alone writes. This
-//! build drives none of them. It lists those a later one saved, renames and forgets them, and leaves alone
-//! whatever else is in the file. docs/architecture/contracts-and-state.md, "Brand lights have a key of
-//! their own".
+//! The lights of other brands, as they are saved: `lights` in the settings, which Rust alone writes. Of a
+//! brand this build does not offer it lists, renames and forgets them, and whatever it does not know in the
+//! file stays. What is made of a row that is driven is in `roster.rs`.
+//! docs/architecture/contracts-and-state.md, "Brand lights have a key of their own".
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::host::{found_again, usable, Plug};
-use super::saved::{address, trimmed};
-use super::wire::{LightBrand, HUE_LIGHT_ID};
+use super::saved::{address, hardware, trimmed};
+use super::switch::LightChoice;
+use super::wire::{LightBrand, LightHardware, HUE_LIGHT_ID};
+use crate::commands::led_calibration::{LedCalibrationConfig, LedSegment};
+use crate::commands::lighting_mode::PlaceSide;
 use crate::commands::local_outputs::LocalFacts;
 use crate::commands::shell_state::{LIGHTS_KEY, LIGHTS_UNREAD_KEY};
 
@@ -27,6 +31,47 @@ pub(super) struct BrandRow {
     /// What the device called itself, in lower case.
     pub identity: Option<String>,
     pub usb: Option<Plug>,
+    pub on: bool,
+    pub part: u16,
+    pub part_identity: Option<String>,
+    /// What its key is called in the keychain. Not the key.
+    pub key: Option<String>,
+    pub hardware: LightHardware,
+    pub settings: Settings,
+    pub layout: Option<LedCalibrationConfig>,
+    pub sides: Vec<PlaceSide>,
+    pub screen: Option<[f32; 4]>,
+    /// Off puts it back to what it was, where it has something to go back to.
+    pub restores: bool,
+    pub known: Known,
+}
+
+/// What the user said of a light that cannot say it, or says it wrongly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Settings {
+    pub zones: Option<u16>,
+    pub universe: Option<u16>,
+    pub drgb: bool,
+    pub blend: Option<bool>,
+}
+
+/// What the light said of itself last. Rust writes it by itself, and never for a press.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Known {
+    pub zones: Option<u16>,
+    pub model: Option<String>,
+    pub name: Option<String>,
+    pub shape: Option<KnownShape>,
+    pub has_state: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum KnownShape {
+    Point,
+    Chain,
+    Surface,
 }
 
 /// A device that is there, by what tells it from another.
@@ -111,10 +156,85 @@ pub(super) fn read(state: &Map<String, Value>, is_taken: impl Fn(&str) -> bool) 
                 address: trimmed(&row["address"]).map(str::to_string),
                 identity: trimmed(&row["identity"]).map(str::to_lowercase),
                 usb: usb(&row["usb"]),
+                on: row["on"] == true,
+                part: whole(&row["part"]).unwrap_or(0),
+                part_identity: trimmed(&row["partIdentity"]).map(str::to_string),
+                key: trimmed(&row["keyRef"]).map(str::to_string),
+                hardware: hardware(&row["hardware"]),
+                settings: settings(&row["settings"]),
+                layout: LedCalibrationConfig::deserialize(&row["layout"])
+                    .ok()
+                    .filter(|layout| layout.validate().is_ok()),
+                sides: sides(&row["sides"]),
+                screen: screen(&row["screen"]),
+                restores: row["afterOff"] == "restore",
+                known: known(&row["known"]),
             });
         }
     }
     listed
+}
+
+fn whole(value: &Value) -> Option<u16> {
+    u16::try_from(value.as_u64()?).ok()
+}
+
+fn settings(value: &Value) -> Settings {
+    Settings {
+        zones: whole(&value["zones"]).filter(|zones| *zones > 0),
+        universe: whole(&value["universe"]),
+        drgb: value["variant"] == "drgb",
+        blend: value["blend"].as_bool(),
+    }
+}
+
+/// Field by field, as everything a hand may have written.
+fn known(value: &Value) -> Known {
+    Known {
+        zones: whole(&value["zones"]).filter(|zones| *zones > 0),
+        model: trimmed(&value["model"]).map(str::to_string),
+        name: trimmed(&value["name"]).map(str::to_string),
+        shape: KnownShape::deserialize(&value["shape"]).ok(),
+        has_state: value["hasState"].as_bool(),
+    }
+}
+
+/// One side counts once, the first that names it.
+fn sides(value: &Value) -> Vec<PlaceSide> {
+    let mut sides: Vec<PlaceSide> = Vec::new();
+    for one in value.as_array().into_iter().flatten() {
+        let side = match one["side"].as_str() {
+            Some("left") => LedSegment::Left,
+            Some("top") => LedSegment::Top,
+            Some("right") => LedSegment::Right,
+            Some("bottom") => LedSegment::Bottom,
+            _ => continue,
+        };
+        if sides.iter().all(|other| other.side != side) {
+            let turned = one["turned"] == true;
+            sides.push(PlaceSide { side, turned });
+        }
+    }
+    sides
+}
+
+/// Left, bottom, right and top, from -1 to 1.
+fn screen(value: &Value) -> Option<[f32; 4]> {
+    let at = |edge: &str| {
+        let at = value[edge].as_f64()? as f32;
+        (-1.0..=1.0).contains(&at).then_some(at)
+    };
+    let area = [at("left")?, at("bottom")?, at("right")?, at("top")?];
+    (area[0] < area[2] && area[1] < area[3]).then_some(area)
+}
+
+/// Switches the lights of `choice` that are in the list. The others of it are somebody else's.
+pub(super) fn switch(state: &mut Map<String, Value>, choice: &LightChoice) {
+    for (id, on) in choice {
+        edit(state, id, |row| {
+            row.insert("on".into(), Value::Bool(*on));
+        });
+    }
 }
 
 fn brand(value: &Value) -> SavedBrand {

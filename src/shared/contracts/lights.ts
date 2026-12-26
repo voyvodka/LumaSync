@@ -107,7 +107,8 @@ export interface LightSettings {
 export const LIGHT_STATE = {
   /** Switched off, or let go of for this session, and nothing is sent to it. */
   OFF: "off",
-  /** Switched on, nothing is known against it, and no mode lights it now. */
+  /** Switched on, and no mode lights it now. With a `reason`, which only lights of other brands have here, its last
+   *  try came to that. */
   READY: "ready",
   OPENING: "opening",
   /** A mode lights it. Of Solid nothing tells whether its colour still arrives. */
@@ -150,6 +151,21 @@ export const LIGHT_REASON = {
   NEWER_VERSION: "newerVersion",
   /** This build knows its brand and does not drive it. */
   NOT_OFFERED: "notOffered",
+  /** A search finds it, and its answers to questions never arrive: a firewall, or another program that has them. */
+  UNHEARD: "unheard",
+  PRESS_BUTTON: "pressButton",
+  ALLOW_LOCAL_CONTROL: "allowLocalControl",
+  UPDATE_FIRMWARE: "updateFirmware",
+  POWER_CYCLE: "powerCycle",
+  SET_UNIVERSE: "setUniverse",
+  /** Windows lights it itself. */
+  SWITCH_OFF_DYNAMIC_LIGHTING: "switchOffDynamicLighting",
+  /** What answers at its address is another light. It is looked for elsewhere. */
+  OTHER_DEVICE: "otherDevice",
+  /** A model no driver is for. */
+  UNSUPPORTED: "unsupported",
+  /** It is tried again by itself, so an open keychain is enough. */
+  KEYCHAIN_LOCKED: "keychainLocked",
   /** LumaSync could not open it, a mode asked it and it did not start, or the mode that lit it broke; the
    *  log has it. */
   FAULT: "fault",
@@ -173,7 +189,7 @@ export interface LightRow {
   brand: LightBrand | null;
   /** The user's name. `null`: named after its device. */
   name: string | null;
-  /** What the USB adapter or the Hue Bridge calls itself, while that is known. */
+  /** What the USB adapter, the Hue Bridge or a light of another brand calls itself, while that is known. */
   deviceName: string | null;
   /** The port or the IP address. */
   address: string | null;
@@ -190,9 +206,10 @@ export interface LightRow {
   detail: "LIGHTING_WORKER_STOPPED" | (string & {}) | null;
   layout: LedCalibrationConfig | null;
   hardware: LightHardware;
-  /** How many LEDs the device says it has, now or when it was last there. WLED alone says so. */
+  /** How many LEDs the device says it has, now or when it was last there. No USB strip says so. */
   deviceZones: number | null;
-  /** What an Off does to it. Hue alone; `null` for a light that has nothing to go back to. */
+  /** What an Off does to it. `null` for a light that has nothing to go back to, and for one that never said
+   *  whether it has. */
   afterOff: HueOffBehavior | null;
   /** What a LumaSync firmware said of itself at the last connect. */
   firmware: SerialFirmwareInfo | null;

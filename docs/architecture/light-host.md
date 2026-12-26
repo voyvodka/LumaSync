@@ -5,8 +5,9 @@ to outlive the app. What a brand says and does is the crate `src-tauri/crates/li
 ([`light-brands/README.md`](light-brands/README.md)); its section "What the app's side has to keep" is the
 contract this side keeps.
 
-**No light of the app goes through it yet.** USB strips, WLED and Hue run as they did. The host stands
-beside them, and nothing makes one outside the tests: no command, no setting, no saved key.
+**The brand lights of the list go through it** (`lights/roster.rs`, [`contracts-and-state.md`](contracts-and-state.md),
+"A brand light has a thread"), and no brand is offered yet, so there is none. USB strips, WLED and Hue run as they did,
+and the host stands beside them.
 
 ```
 worker ──► StripOutput (serial, WLED) ........ the sinks and the writer there have always been

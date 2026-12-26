@@ -1,0 +1,557 @@
+//! From the rows of the list to threads: which brand lights there are, one thread for each, and what they say
+//! of themselves back into the file. What a light is told is `lighting_mode::driven`'s, how it is driven the
+//! host's. docs/architecture/contracts-and-state.md, "A brand light has a thread".
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use ::lights::driver::{Setup, Variant};
+use ::lights::life::State;
+use ::lights::rounding::NEUTRAL;
+use ::lights::shape::Shape;
+use log::{info, warn};
+use serde_json::{json, Map, Value};
+use tauri::{AppHandle, Manager, Runtime};
+
+use super::brand_rows::{self, BrandRow, Known, KnownShape, SavedBrand, Settings};
+use super::host::{
+    found_again, strips_of, Cables, Found, Host, Hosted, Journal, Key, LightSpec, Place, Plug,
+    Report, Secret, JOURNAL_FILE,
+};
+use super::list::{locked, note_changed, LightsState};
+use super::saved::{self, Saved};
+use super::search::offers;
+use super::wire::{LightBrand, LightHardware};
+use crate::commands::device_connection::SerialPortDescriptor;
+use crate::commands::hue::credential_store::{default_store, SecretStore};
+use crate::commands::led_calibration::LedSegment;
+use crate::commands::led_output::{white_led_light, LedChipType};
+use crate::commands::lighting_mode::driven::{DrivenLight, LIGHT_ROWS_CHANGED};
+use crate::commands::lighting_mode::outputs::note_settings_saved;
+use crate::commands::lighting_mode::{later, Area, LightingRuntimeState};
+use crate::commands::shell_state::{update_from_rust, ShellStateStore, LIGHTS_KEY};
+
+/// A light that counts its zones anew in every answer costs no more than this many writes.
+const LEARNS_EVERY: Duration = Duration::from_secs(5);
+/// The whole picture.
+const EVERYWHERE: Area = Area::Screen {
+    left: -1.0,
+    bottom: -1.0,
+    right: 1.0,
+    top: 1.0,
+};
+
+/// Who runs the threads. Behind a seam, or a test would have to have the lights.
+pub(super) trait Threads: Send + Sync {
+    /// In place of the one with the same id, where there is one. Nothing is waited for.
+    fn starts(&self, light: LightSpec) -> Option<Arc<Hosted>>;
+    /// Out of the list: it is put back, and its thread ends by itself.
+    fn ends(&self, id: &str);
+}
+
+impl Threads for Host {
+    fn starts(&self, light: LightSpec) -> Option<Arc<Hosted>> {
+        self.add(light)
+    }
+
+    fn ends(&self, id: &str) {
+        self.remove(id);
+    }
+}
+
+/// Everything of a row that a thread is started with, but what the light said itself.
+#[derive(Clone, Debug, PartialEq)]
+struct Drive {
+    brand: LightBrand,
+    place: Place,
+    plug: Option<Plug>,
+    part: u16,
+    part_identity: Option<String>,
+    key: Option<String>,
+    hardware: LightHardware,
+    settings: Settings,
+    /// The total of its layout.
+    laid_out: Option<u16>,
+}
+
+/// A row that is driven.
+struct Driven<'a> {
+    row: &'a BrandRow,
+    drive: Drive,
+    area: Area,
+}
+
+struct Kept {
+    drive: Drive,
+    area: Area,
+    light: Arc<Hosted>,
+    cable: Cable,
+}
+
+/// What the port listing says of a light on a cable. Its thread does not look again by itself once the plug is
+/// out, or once the board hangs and is listed all the same.
+#[derive(Default)]
+struct Cable {
+    is_out: bool,
+    /// It was told so since it was lit last. The plug can be out and in again between two listings.
+    is_told: bool,
+}
+
+impl Kept {
+    /// `now` is the light this thread drives. One that moved, or whose cable did, has said so itself, and its row
+    /// follows it.
+    fn drives(&self, now: &Drive) -> bool {
+        let report = self.light.report();
+        let is_there =
+            now.place == self.drive.place || report.moved_to.as_ref() == Some(&now.place);
+        let is_on_it =
+            now.plug == self.drive.plug || (now.plug.is_some() && now.plug == report.plug);
+        let rest = Drive {
+            place: self.drive.place.clone(),
+            plug: self.drive.plug.clone(),
+            ..now.clone()
+        };
+        is_there && is_on_it && rest == self.drive
+    }
+}
+
+#[derive(Default)]
+struct Pace {
+    scheduled: bool,
+    last: Option<Instant>,
+}
+
+/// The threads of the brand lights. Locked after the shell state's store, and before `Driven` and the host.
+pub(crate) struct Roster {
+    threads: Box<dyn Threads>,
+    kept: Mutex<BTreeMap<String, Kept>>,
+    pace: Mutex<Pace>,
+    /// Who this installation is to a light, until the file says it.
+    me: [u8; 16],
+}
+
+impl Roster {
+    pub(super) fn over(threads: Box<dyn Threads>) -> Self {
+        Self {
+            threads,
+            kept: Mutex::default(),
+            pace: Mutex::default(),
+            me: uuid::Uuid::new_v4().into_bytes(),
+        }
+    }
+
+    pub(super) fn report(&self, id: &str) -> Option<Report> {
+        let light = Arc::clone(&locked(&self.kept).get(id)?.light);
+        Some(light.report())
+    }
+}
+
+fn driven_in<'a>(saved: &'a Saved, offered: &'a [LightBrand]) -> impl Iterator<Item = Driven<'a>> {
+    saved.driven_rows(offered).filter_map(|row| {
+        let SavedBrand::Known(brand) = row.brand else {
+            return None;
+        };
+        let layout = row.layout.as_ref().filter(|_| !is_no_chain(&row.known));
+        Some(Driven {
+            row,
+            drive: Drive {
+                brand,
+                place: brand.place(row.address.as_deref(), row.usb.is_some())?,
+                plug: row.usb.clone(),
+                part: row.part,
+                part_identity: row.part_identity.clone(),
+                key: row.key.clone(),
+                hardware: row.hardware.clone(),
+                settings: row.settings,
+                laid_out: layout.map(|layout| layout.total_leds),
+            },
+            area: area(row),
+        })
+    })
+}
+
+/// A lamp, or panels: no run that could go round a corner.
+fn is_no_chain(known: &Known) -> bool {
+    matches!(known.shape, Some(KnownShape::Point | KnownShape::Surface))
+}
+
+/// Of the three ways to say it the first that is there counts.
+fn area(row: &BrandRow) -> Area {
+    let is_no_chain = is_no_chain(&row.known);
+    if let Some(layout) = row.layout.as_ref().filter(|_| !is_no_chain) {
+        return Area::Strip(layout.clone());
+    }
+    match (&row.sides[..], row.screen) {
+        ([first, ..], _) if is_no_chain => beside(first.side),
+        ([_, ..], _) => Area::Sides(row.sides.clone()),
+        ([], Some([left, bottom, right, top])) => Area::Screen {
+            left,
+            bottom,
+            right,
+            top,
+        },
+        ([], None) => EVERYWHERE,
+    }
+}
+
+/// The quarter of the picture at that side.
+fn beside(side: LedSegment) -> Area {
+    let (mut left, mut bottom, mut right, mut top) = (-1.0, -1.0, 1.0, 1.0);
+    match side {
+        LedSegment::Left => right = -0.5,
+        LedSegment::Right => left = 0.5,
+        LedSegment::Top => bottom = 0.5,
+        LedSegment::Bottom => top = -0.5,
+    }
+    Area::Screen {
+        left,
+        bottom,
+        right,
+        top,
+    }
+}
+
+fn spec(light: &Driven<'_>, me: [u8; 16]) -> LightSpec {
+    let Driven { row, drive, .. } = light;
+    let hardware = &drive.hardware;
+    let has_white = hardware.chip_type == Some(LedChipType::Sk6812Rgbw);
+    let white = || white_led_light(hardware.white_tone.unwrap_or_default()).unwrap_or(NEUTRAL);
+    LightSpec {
+        id: row.id.clone(),
+        brand: drive.brand.name().to_string(),
+        place: drive.place.clone(),
+        identity: row.identity.clone(),
+        plug: drive.plug.clone(),
+        key: drive.key.clone().map_or_else(Key::none, key),
+        setup: Setup {
+            part: drive.part,
+            identity: drive.part_identity.clone(),
+            model: row.known.model.clone(),
+            zones: drive.laid_out.or(drive.settings.zones),
+            known_zones: row.known.zones,
+            blend: drive.settings.blend,
+            variant: drive.settings.drgb.then_some(Variant::Drgb),
+            universe: drive.settings.universe,
+            baud: hardware.serial_baud,
+            white: has_white.then(white),
+            order: hardware.color_order.map(|order| order.source_slots()),
+            me,
+            ..Setup::default()
+        },
+    }
+}
+
+/// Asked for by the light's own thread. `named`: its account is `light:` and this.
+fn key(named: String) -> Key {
+    Key::kept(move || {
+        let key = default_store().get(&format!("light:{named}"))?;
+        Ok(key.map(Secret))
+    })
+}
+
+fn me_in(state: &Map<String, Value>) -> Option<[u8; 16]> {
+    let me = state.get(LIGHTS_KEY)?.get("me")?.as_str()?;
+    Some(uuid::Uuid::parse_str(me).ok()?.into_bytes())
+}
+
+/// The threads are those of the rows `state` has now. Under the store's lock, so in the order of the writes, and
+/// a light's thread asks the store too: nothing here waits for one. What runs is applied again where a light came
+/// or went, or is driven otherwise. Not where one was switched, which has a turn of its own, nor for its name, for
+/// what an Off does to it or for what it said itself.
+pub(crate) fn follow_rows<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) {
+    if follow(app, state) {
+        note_settings_saved(app, [LIGHT_ROWS_CHANGED]);
+    }
+}
+
+fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
+    let (Some(roster), Some(lighting)) = (
+        app.try_state::<Roster>(),
+        app.try_state::<LightingRuntimeState>(),
+    ) else {
+        return false;
+    };
+    let mut is_other = false;
+    let told = &lighting.outputs.driven;
+    let (saved, offered) = (saved::read(state), offers(app));
+    let rows: Vec<Driven> = driven_in(&saved, &offered).collect();
+    let me = me_in(state).unwrap_or(roster.me);
+    let mut kept = locked(&roster.kept);
+    kept.retain(|id, _| {
+        let stays = rows.iter().any(|light| light.row.id == *id);
+        if !stays {
+            is_other = true;
+            told.take_out(id);
+            roster.threads.ends(id);
+        }
+        stays
+    });
+    for light in rows {
+        let id = &light.row.id;
+        let hosted = match kept.get_mut(id).filter(|kept| kept.drives(&light.drive)) {
+            Some(kept) => {
+                is_other |= kept.area != light.area;
+                (kept.drive, kept.area) = (light.drive, light.area.clone());
+                Arc::clone(&kept.light)
+            }
+            None => {
+                is_other = true;
+                let Some(hosted) = roster.threads.starts(spec(&light, me)) else {
+                    warn!("[lights] {id} has no thread");
+                    if kept.remove(id).is_some() {
+                        told.take_out(id);
+                    }
+                    continue;
+                };
+                let started = Kept {
+                    drive: light.drive,
+                    area: light.area.clone(),
+                    light: Arc::clone(&hosted),
+                    cable: Cable::default(),
+                };
+                kept.insert(id.clone(), started);
+                hosted
+            }
+        };
+        // In place of another it gets the last word of that one here. The first of a light gets its word from a turn.
+        told.put(DrivenLight {
+            id: id.clone(),
+            on: light.row.on,
+            restores: light.row.restores && light.row.known.has_state == Some(true),
+            light: hosted,
+            area: light.area,
+        });
+    }
+    is_other
+}
+
+/// The system's ports as they are listed now, which the watcher asks for all the time.
+pub(crate) fn ports_listed<R: Runtime>(app: &AppHandle<R>, ports: &[SerialPortDescriptor]) {
+    let Some(roster) = app.try_state::<Roster>() else {
+        return;
+    };
+    let plugs: Vec<(&str, Plug)> = ports
+        .iter()
+        .filter_map(|port| Some((port.name.as_str(), port.plug()?)))
+        .collect();
+    for kept in locked(&roster.kept).values_mut() {
+        let Place::Port(was_at) = &kept.drive.place else {
+            continue;
+        };
+        let is_there = match &kept.drive.plug {
+            Some(plug) => {
+                let plugs = plugs.iter().map(|(port, plug)| (*port, plug));
+                found_again(plugs, was_at, plug).is_some()
+            }
+            None => ports.iter().any(|port| port.name == *was_at),
+        };
+        let state = kept.light.report().state;
+        let cable = &mut kept.cable;
+        cable.is_told &= state != State::Lit;
+        let came = std::mem::replace(&mut cable.is_out, !is_there) && is_there;
+        let waits = state == State::Unplugged && is_there && !cable.is_told;
+        if came || waits {
+            cable.is_told = true;
+            kept.light.slot.found(Found::Again);
+        }
+    }
+}
+
+/// What a light said that its row does not have yet, and the light that said it.
+struct Learned {
+    of: Drive,
+    identity: Option<String>,
+    known: Known,
+    moved_to: Option<Place>,
+    plug: Option<Plug>,
+}
+
+impl Learned {
+    fn from(kept: &Kept) -> Self {
+        let report = kept.light.report();
+        let shape = report.facts.as_ref().map(|facts| &facts.shape);
+        let met = report.met.unwrap_or_default();
+        Self {
+            of: kept.drive.clone(),
+            identity: met.identity,
+            known: Known {
+                zones: shape.and_then(|shape| u16::try_from(shape.zones()).ok()),
+                model: met.model,
+                name: met.name,
+                shape: shape.map(|shape| match shape {
+                    Shape::Point => KnownShape::Point,
+                    Shape::Chain { .. } => KnownShape::Chain,
+                    Shape::Surface { .. } => KnownShape::Surface,
+                }),
+                has_state: report.has_state,
+            },
+            moved_to: report.moved_to,
+            plug: report.plug,
+        }
+    }
+
+    /// Only what is said now and differs: a light that is silent takes nothing back.
+    fn goes_into(self, row: &mut Map<String, Value>) {
+        if let Some(identity) = self.identity {
+            // The first that answered is the one. Another one there is a stranger, and the host says so.
+            row.entry("identity").or_insert_with(|| identity.into());
+        }
+        let Ok(Value::Object(known)) = serde_json::to_value(&self.known) else {
+            return;
+        };
+        writes(row, "known", known);
+        match self.moved_to {
+            Some(Place::Net(ip)) => {
+                row.insert("address".into(), ip.to_string().into());
+            }
+            Some(Place::Port(port)) => {
+                row.insert("address".into(), port.into());
+            }
+            _ => {}
+        }
+        if let Some(plug) = self.plug {
+            let said = json!({
+                "vid": plug.vid, "pid": plug.pid, "serial": plug.serial, "location": plug.location,
+            });
+            if let Value::Object(said) = said {
+                writes(row, "usb", said);
+            }
+        }
+    }
+}
+
+/// `null` leaves what is there, and so does everything this build does not know.
+fn writes(row: &mut Map<String, Value>, field: &str, said: Map<String, Value>) {
+    let mut kept = match row.get(field) {
+        Some(Value::Object(kept)) => kept.clone(),
+        _ => Map::new(),
+    };
+    kept.extend(said.into_iter().filter(|(_, value)| !value.is_null()));
+    if !kept.is_empty() {
+        row.insert(field.into(), Value::Object(kept));
+    }
+}
+
+/// `state` with what the lights said since. A row that is another light by now learns nothing of the old one.
+fn learned<R: Runtime>(
+    app: &AppHandle<R>,
+    roster: &Roster,
+    state: &Map<String, Value>,
+) -> Map<String, Value> {
+    let (saved, offered) = (saved::read(state), offers(app));
+    let kept = locked(&roster.kept);
+    let mut after = state.clone();
+    for light in driven_in(&saved, &offered) {
+        let Some(kept) = kept.get(&light.row.id) else {
+            continue;
+        };
+        let said = Learned::from(kept);
+        if said.of == light.drive {
+            brand_rows::edit(&mut after, &light.row.id, |row| said.goes_into(row));
+        }
+    }
+    after
+}
+
+/// Writes down what the lights said of themselves. Called once the list was read, on a thread that may wait for
+/// the disk; a light's own thread never does this.
+pub(super) fn learn<R: Runtime>(app: &AppHandle<R>) {
+    let (Some(roster), Some(store)) = (
+        app.try_state::<Roster>(),
+        app.try_state::<ShellStateStore>(),
+    ) else {
+        return;
+    };
+    let is_news = store.with_state(|state| {
+        state.is_some_and(|state| {
+            learned(app, &roster, state).get(LIGHTS_KEY) != state.get(LIGHTS_KEY)
+        })
+    });
+    if !is_news {
+        return;
+    }
+    let wait = {
+        let mut pace = locked(&roster.pace);
+        let since = pace.last.map(|last| last.elapsed());
+        let wait = since.map_or(Duration::ZERO, |since| LEARNS_EVERY.saturating_sub(since));
+        if wait.is_zero() {
+            pace.last = Some(Instant::now());
+        } else if std::mem::replace(&mut pace.scheduled, true) {
+            return;
+        }
+        wait
+    };
+    if !wait.is_zero() {
+        let of = app.clone();
+        later(app, async move {
+            tokio::time::sleep(wait).await;
+            if let Some(roster) = of.try_state::<Roster>() {
+                locked(&roster.pace).scheduled = false;
+            }
+            let learned = tauri::async_runtime::spawn_blocking(move || learn(&of)).await;
+            if let Err(error) = learned {
+                warn!("[lights] what the lights said was not kept: {error}");
+            }
+        });
+        return;
+    }
+    let written = update_from_rust(app, |state| {
+        *state = learned(app, &roster, state);
+        true
+    });
+    if let Err(error) = written {
+        warn!("[lights] what the lights said was not kept: {error}");
+    }
+}
+
+/// The ids of every row, whoever drives it. `None` where the list is not there or cannot be read, which says
+/// nothing of the lights.
+pub(super) fn ids_in(state: &Map<String, Value>) -> Option<Vec<&str>> {
+    let rows = state.get(LIGHTS_KEY)?.get("rows")?.as_array()?;
+    Some(rows.iter().filter_map(|row| row["id"].as_str()).collect())
+}
+
+/// Starts the threads of the lights that are saved, before the page is there. After the runtime states: a light's
+/// thread reads them.
+pub(crate) fn install<R: Runtime>(app: &AppHandle<R>) {
+    let dir = match app.path().app_data_dir() {
+        Ok(dir) => dir,
+        Err(error) => {
+            // Without it a crash would leave lights dark that nobody puts right.
+            warn!("[lights] no app data dir, so no light of a brand is driven: {error}");
+            return;
+        }
+    };
+    let journal = Arc::new(Journal::at(dir.join(JOURNAL_FILE)));
+    let of = app.clone();
+    let lights = app.state::<LightsState>();
+    let host = Host::new(
+        Cables::new(strips_of(app)),
+        Arc::clone(&journal),
+        &lights.sockets,
+        Arc::new(move || note_changed(&of)),
+    );
+    begin(app, Box::new(host), &journal);
+}
+
+pub(super) fn begin<R: Runtime>(app: &AppHandle<R>, threads: Box<dyn Threads>, journal: &Journal) {
+    app.manage(Roster::over(threads));
+    app.state::<ShellStateStore>().with_state(|state| {
+        let Some(state) = state else { return };
+        // Of a light that has left the list nothing is owed any more.
+        if let Some(ids) = ids_in(state) {
+            journal.keeps_only(&ids);
+        }
+        // What a mode that comes back is applied with, so nothing has to be applied again.
+        follow(app, state);
+    });
+    let driven = locked(&app.state::<Roster>().kept).len();
+    if driven > 0 {
+        info!("[lights] {driven} lights of brands are driven");
+    }
+}
+
+#[cfg(test)]
+#[path = "roster_tests.rs"]
+mod tests;

@@ -8,6 +8,8 @@ use ::lights::driver::{Card, Seek, Wire};
 use ::lights::drivers::BRANDS;
 use serde::{Deserialize, Serialize};
 
+use super::host::Place;
+use super::saved::address;
 use crate::commands::local_outputs::ListedPort;
 
 const BRANDS_JSON: &str = include_str!("../../../src/shared/contracts/lightBrands.json");
@@ -83,6 +85,26 @@ impl LightBrand {
             let has_name = |name| port.product.as_deref() == Some(name);
             (id.vid, id.pid) == (usb.vid, usb.pid) && id.product.is_none_or(has_name)
         })
+    }
+
+    /// Where the host finds the light a row says is there. `None`: the row does not say it, or this build has no
+    /// way to such a device.
+    pub(super) fn place(self, saved: Option<&str>, has_usb: bool) -> Option<Place> {
+        let ip = saved.and_then(address);
+        match self.card()?.seek {
+            Seek::Here => Some(Place::Here),
+            // By its serial number a device is known under any name, so also without one.
+            Seek::Serial(_) if ip.is_none() && (saved.is_some() || has_usb) => {
+                Some(Place::Port(saved.unwrap_or_default().to_string()))
+            }
+            Seek::Serial(_) | Seek::Hid(_) => None,
+            Seek::Ask { .. } | Seek::Mdns(_) | Seek::ByHand => ip.map(Place::Net),
+        }
+    }
+
+    pub(super) fn is_on_a_cable(self) -> bool {
+        self.card()
+            .is_some_and(|card| matches!(card.wire, Wire::Serial { .. } | Wire::Hid { .. }))
     }
 
     /// Those a light can be added of, in the order of the crate, which is the order in which they are asked.
