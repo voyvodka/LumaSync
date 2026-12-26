@@ -938,7 +938,8 @@ told it is another one.
   would dress up the app's light, so over one it is played over the user's own instead
   (`choose_scene_over_app`), as a retune where that is of its kind, which leaves a wait for Hue alone. A choice
   that is refused has ended the app's light all the same, and what was there before comes back in its turn
-  (`end_left_showing`).
+  (`end_left_showing`). Never in a turn that only shares the choice's ticket, a saved setting's or a strip's join: that
+  one says nothing of what should run while the choice still waits (`Transaction::settle`).
 - *A change of its look is no choice, also where no retune can carry it* (`change_the_run`): another mode in an
   edit of a scene (`ScenePlay.adjusts`), and a dim while a picture has the lights, from the tray or the window
   (`adjusts_what_runs`), which used to save the app's look as the user's own. It takes a ticket and a turn like

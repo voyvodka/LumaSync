@@ -1504,6 +1504,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     }
 
     fn settle(&self, change: impl FnOnce(&mut LightingIntent)) {
+        // What should run is for the request that took a shared ticket to answer.
+        if self.kind.shares_a_ticket() && self.state.outputs.somebody_waits() {
+            return;
+        }
         self.state.outputs.settle_mode(self.ticket, change);
     }
 
@@ -1838,7 +1842,8 @@ async fn run_transaction<R: Runtime>(
     }
     match transaction.reconcile().await {
         Ok(ending) => {
-            if !matches!(ending, Ending::Superseded) {
+            // On a shared ticket the choice made over an app's light has its own turn to come.
+            if !matches!(ending, Ending::Superseded) && !transaction.kind.shares_a_ticket() {
                 // Before the answer is published, which says what runs.
                 Box::pin(end_left_showing(app, ticket)).await;
             }
