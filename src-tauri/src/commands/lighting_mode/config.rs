@@ -675,9 +675,8 @@ pub struct WledLiveFrameAdvisory {
     pub sink_led_count: u16,
 }
 
-/// The LEDs the mode lights. Mirrors the worker's own derivation — the
-/// 1-LED fallback when calibration is absent is the legacy behaviour, not a
-/// mismatch worth reporting, so it is filtered out by the caller.
+/// The LEDs the mode's layout lights, 1 without one: nobody has said a count then that a device could
+/// contradict, and the caller leaves it out.
 pub(super) fn frame_led_count_for(mode: &LightingModeConfig) -> u16 {
     mode.led_calibration
         .as_ref()

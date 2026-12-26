@@ -6,7 +6,7 @@ import en from "@/locales/en/lights";
 import tr from "@/locales/tr/lights";
 import { brandRow, hueRow, stripRow } from "@/test/lights";
 
-import { LIGHT_VIEW, lightViewOf, lightWhyOf } from "../lightState";
+import { LIGHT_VIEW, leadsOn, lightViewOf, lightWhyOf, needsLeds } from "../lightState";
 
 const view = (row: LightRow) => Object.entries(LIGHT_VIEW).find(([, view]) => view === lightViewOf(row))?.[0];
 
@@ -53,6 +53,17 @@ describe("lightViewOf", () => {
 
   it("says of a strip nobody laid out that it takes one colour, before a mode runs too", () => {
     expect(lightViewOf(stripRow("ready", { reason: "setZoneCount" }))).toEqual({ word: LIGHT_VIEW.oneColour.word, tone: "rest" });
+  });
+
+  // Another brand's light takes none until its count is known, and LED Setup is not where that is said.
+  it("keeps the one colour and LED Setup to USB strips and WLED", () => {
+    for (const brand of ["lumasync", "adalight", "wled", "govee"] as const) {
+      const row = stripRow("oneColour", { brand });
+      const isStrip = brand !== "govee";
+      expect(needsLeds(row), brand).toBe(isStrip);
+      expect(lightViewOf(row), brand).toBe(isStrip ? LIGHT_VIEW.oneColour : LIGHT_VIEW.lit);
+      expect(leadsOn({ ...row, tone: "lit" }), brand).toBe(isStrip);
+    }
   });
 
   it("has a word of its own for every way a light can be", () => {

@@ -6,6 +6,7 @@ use log::info;
 
 use super::config::{LightingModeConfig, LightingModeKind};
 use super::strip_set::StripSet;
+use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::shell_state::PersistedShellState;
 
 /// Stamps the saved hardware of the strip the mode is for. Then, when the saved primary is unplugged
@@ -28,6 +29,17 @@ pub(super) fn stamp_stand_in(payload: &mut LightingModeConfig, strips: &StripSet
     payload.firmware_profile.get_or_insert(setup.profile);
     payload.chip_type.get_or_insert(setup.chip);
     payload.color_order.get_or_insert(setup.color_order);
+}
+
+/// The layout a mode that brings none is applied with: that of the strip it is for.
+pub(super) fn saved_layout_for(
+    strips: &StripSet,
+    load: &dyn Fn() -> Option<PersistedShellState>,
+) -> Option<LedCalibrationConfig> {
+    let mut payload = LightingModeConfig::default();
+    stamp_stand_in(&mut payload, strips);
+    maybe_hydrate_led_calibration(&mut payload, load);
+    payload.led_calibration
 }
 
 /// Every payload hydrator, run by both mode entry points (`set_lighting_mode`

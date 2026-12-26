@@ -22,6 +22,7 @@ use tauri::{AppHandle, Listener, Manager, Runtime, State};
 use super::config::{normalize_effect, WledLiveFrameAdvisory, DEFAULT_EFFECT, DEFAULT_SOLID};
 use super::driven::{Driven, Press, Said, LIGHT_ROWS_CHANGED};
 use super::hue_driver::{hue_driver_for, HueAreaVerdict, HueDriver};
+use super::hydrate::saved_layout_for;
 use super::snapshot::{
     parse_targets, publish_running, BootHueRetryState, HueLeftOutReason, LightingPhase,
     LightingRuntimeSnapshot, OutputTarget, OutputTargets, UsbHeldOutReason,

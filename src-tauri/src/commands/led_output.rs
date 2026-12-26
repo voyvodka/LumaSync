@@ -27,6 +27,7 @@ pub use correction::{
     EncoderPlan,
 };
 pub use encode::{encode_packet_for_output, encode_uncounted};
+pub use output_stage::white_of_uncounted;
 pub use serial::LedOutputBridge;
 pub use sink::SerialSink;
 pub use strip_wire::StripWire;

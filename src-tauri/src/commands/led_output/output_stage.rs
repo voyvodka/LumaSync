@@ -17,6 +17,13 @@ const CHANNEL_MA: f32 = 20.0;
 /// What a rounding may add to an LED, so that the bytes stay under the limit and not only the light.
 const ROUNDS_UP: f32 = 0.4;
 
+/// How bright white may be on `leds` LEDs that nobody has counted, in whole steps of the wire. Never none: a
+/// strip that is asked to blink blinks, over the limit from 1700 LEDs on.
+pub fn white_of_uncounted(leds: u16) -> f32 {
+    let steps = UNCOUNTED_MA / (3.0 * CHANNEL_MA) * 255.0 / f32::from(leds.max(1));
+    steps.floor().clamp(1.0, 255.0) / 255.0
+}
+
 /// One output's last stage: its correction, and the bytes it was sent last.
 pub(crate) struct OutputStage {
     plan: EncoderPlan,

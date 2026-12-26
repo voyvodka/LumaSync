@@ -236,7 +236,7 @@ impl SolidUsbOutput {
     ) -> CorrectedWledSink {
         CorrectedWledSink::new(config.build(), correction.clone())
             .on_tape(self.wire.tape)
-            .uncounted(self.uncounted.then_some(self.led_count))
+            .uncounted((self.uncounted).then_some(self.led_count))
     }
 
     #[cfg(test)]

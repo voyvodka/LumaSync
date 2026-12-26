@@ -154,7 +154,6 @@ export function LightsPage({
           ) : (
             <ModeStage
               mode={normalized}
-              disabled={false}
               linkNote={linkNote}
               onModeChange={changeStage}
               lastLit={lastLit}

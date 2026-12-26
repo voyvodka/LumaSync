@@ -34,7 +34,7 @@ interface ModeStageProps {
   mode: LightingModeConfig;
   /** The compact window's stages: fewer settings, a denser surface. */
   dense?: boolean;
-  disabled: boolean;
+  disabled?: boolean;
   linkNote?: string | null;
   onModeChange: (next: LightingModeConfig) => void;
   /** The mode shown, dimmed, while the lights are off: what the power button brings back. */
@@ -62,7 +62,7 @@ interface ModeStageProps {
 export function ModeStage({
   mode,
   dense = false,
-  disabled,
+  disabled = false,
   linkNote = null,
   onModeChange,
   lastLit,

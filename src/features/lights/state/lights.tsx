@@ -8,7 +8,7 @@ import { needsLeds } from "../model/lightState";
 import { savedStripId, type Light } from "../model/lights";
 
 /** What `openLight` goes by. */
-type LightToOpen = Pick<Light, "id" | "kind" | "reason" | "page">;
+type LightToOpen = Pick<Light, "id" | "kind" | "brand" | "reason" | "page">;
 
 const LightsContext = createContext<Store<readonly Light[]> | null>(null);
 

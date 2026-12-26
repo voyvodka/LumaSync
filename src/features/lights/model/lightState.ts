@@ -3,6 +3,7 @@ import {
   LIGHT_BRAND,
   LIGHT_REASON,
   LIGHT_STATE,
+  type LightBrand,
   type LightReason,
   type LightRow,
   type LightState,
@@ -122,13 +123,16 @@ export function isNotDriven({ reason }: Pick<Standing, "reason">): boolean {
 }
 
 /** Its row leads to where it is put right, or finished. */
-export function leadsOn(light: Pick<Standing, "reason"> & Pick<LightView, "tone">): boolean {
+export function leadsOn(light: Pick<Standing, "brand" | "reason"> & Pick<LightView, "tone">): boolean {
   return light.tone === "fault" || needsLeds(light);
 }
 
-/** Nobody has said how many LEDs it has: LED Setup is where that is said. A strip is lit in one colour meanwhile. */
-export function needsLeds({ reason }: Pick<Standing, "reason">): boolean {
-  return reason === LIGHT_REASON.SET_ZONE_COUNT;
+const STRIP_BRANDS: readonly (LightBrand | null)[] = [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT, LIGHT_BRAND.WLED];
+
+/** A strip nobody has laid out: LED Setup is where that is done, and it is lit in one colour meanwhile. A light of
+ *  another brand has no layout there. Its own page has what it lacks. */
+export function needsLeds({ brand, reason }: Pick<Standing, "brand" | "reason">): boolean {
+  return reason === LIGHT_REASON.SET_ZONE_COUNT && STRIP_BRANDS.includes(brand);
 }
 
 /** It is connected, and lit or waiting for a mode, or for its LEDs to be set up. */
