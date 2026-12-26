@@ -13,6 +13,7 @@ use super::config::{
     LightingModeConfig, LightingModeKind, SavedHardware, DEFAULT_EFFECT, DEFAULT_SOLID,
 };
 use super::config_check;
+use super::driven::DrivenLight;
 use super::effect_source::worker_ambilight;
 use super::effects::EffectDraw;
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
@@ -29,7 +30,7 @@ use super::usb_output::{
     blank_all, open_all, send_all, ActiveStrip, SolidHold, SolidUsbOutput, StripNotSent,
     UsbOutputPlan,
 };
-use super::worker::{start_ambilight_worker, WorkerPacing};
+use super::worker::{start_ambilight_worker, HostedSpec, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::aim_capture;
@@ -269,6 +270,7 @@ pub(super) fn stop_previous(
     if let Some(worker) = owner.worker.take() {
         worker.stop();
     }
+    owner.hosted.clear();
     // Do NOT close the cached serial port handle here — reopening the port
     // toggles DTR and resets the MCU before the packet lands. See
     // docs/architecture/device-output.md (DTR reset).
@@ -291,6 +293,9 @@ pub(super) struct ApplyRequest {
     /// A light with a thread of its own is switched on, whatever the mode's targets. Said here for every
     /// mode, since a mode that is built for its return after a test knows nothing of it.
     pub(super) lights_on: bool,
+    /// Every light with a thread of its own, on or off: the worker is started for all of them, so that a
+    /// switch restarts none.
+    pub(super) lights: Vec<DrivenLight>,
     /// The Hue runtime's live slot, whatever the mode's targets.
     pub(super) hue_output: Option<Arc<HueOutputLive>>,
     /// For a mode already running on Hue: a reconnecting stream does not refuse the strip its new
@@ -323,6 +328,7 @@ impl ApplyRequest {
             mode: LightingModeConfig::default(),
             strips: StripSet::default(),
             lights_on: false,
+            lights: Vec::new(),
             hue_output: None,
             waive_hue_gate: false,
             restart_dead_worker: false,
@@ -394,6 +400,7 @@ fn apply_mode_change_inner(
         mode,
         strips,
         lights_on,
+        lights,
         hue_output,
         waive_hue_gate,
         restart_dead_worker,
@@ -549,6 +556,7 @@ fn apply_mode_change_inner(
             .is_some_and(|worker| !(restart_dead_worker && worker.dead()) || worker.retry_capture())
         && next_usb_plan.as_ref() == owner.strips.mode_plan()
         && next_extras.iter().eq(owner.strips.asked_beside())
+        && owner.draws_for(&lights)
         && preview_retune
         && preview_scene == owner.preview.scene_worker
         && latency_sink.is_some() == owner.preview.latency_worker
@@ -911,6 +919,27 @@ fn apply_mode_change_inner(
             }];
             let there = beside.iter().filter(|beside| beside.refusal.is_none());
             strips.extend(there.map(|beside| beside.strip.spec(correction.clone())));
+            let source = owner.source;
+            let hosted: Vec<HostedSpec> = lights
+                .into_iter()
+                .map(|light| light.for_worker(source))
+                .collect();
+            let pacing = match &effect_live {
+                Some(live) => WorkerPacing::drawn(
+                    capture_interval,
+                    EffectDraw {
+                        live: Arc::clone(live),
+                        clock: Arc::clone(&owner.effect_clock),
+                    },
+                ),
+                // A test pattern paints its frames too.
+                None => WorkerPacing {
+                    synthetic: is_test,
+                    preview_scene,
+                    latency: latency_sink.clone(),
+                    ..WorkerPacing::live(capture_interval)
+                },
+            };
             match start_ambilight_worker(
                 owner.output_bridge.clone(),
                 strips,
@@ -921,25 +950,14 @@ fn apply_mode_change_inner(
                 twin_sink,
                 preview_ctx,
                 Arc::clone(&room_geometry_live),
-                match &effect_live {
-                    Some(live) => WorkerPacing::drawn(
-                        capture_interval,
-                        EffectDraw {
-                            live: Arc::clone(live),
-                            clock: Arc::clone(&owner.effect_clock),
-                        },
-                    ),
-                    // A test pattern paints its frames too.
-                    None => WorkerPacing {
-                        synthetic: is_test,
-                        preview_scene,
-                        latency: latency_sink.clone(),
-                        ..WorkerPacing::live(capture_interval)
-                    },
+                WorkerPacing {
+                    hosted: hosted.clone(),
+                    ..pacing
                 },
             ) {
                 Ok(worker) => {
                     owner.worker = Some(worker);
+                    owner.hosted = hosted;
                     owner.ambilight_live = Some(live_settings);
                     owner.room_geometry_live = Some(room_geometry_live);
                     owner.effect_live = effect_live;
@@ -1087,6 +1105,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
             mode: payload,
             strips,
             lights_on: runtime_state.outputs.driven.any_on(),
+            lights: runtime_state.outputs.driven.all(),
             hue_output: Some(hue_output),
             waive_hue_gate,
             restart_dead_worker,

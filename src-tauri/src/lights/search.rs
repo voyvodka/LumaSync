@@ -400,7 +400,7 @@ pub(crate) struct BrandsHandle {
 }
 
 /// The brands a light can be added of. Everything here asks this, and no brand beside it.
-pub(super) fn offers<R: Runtime>(app: &AppHandle<R>) -> Vec<LightBrand> {
+pub(crate) fn offers<R: Runtime>(app: &AppHandle<R>) -> Vec<LightBrand> {
     #[cfg(test)]
     if let Some(handle) = app.try_state::<BrandsHandle>() {
         let named = handle
@@ -414,7 +414,7 @@ pub(super) fn offers<R: Runtime>(app: &AppHandle<R>) -> Vec<LightBrand> {
     LightBrand::offered()
 }
 
-fn finder<R: Runtime>(app: &AppHandle<R>) -> Finder {
+pub(super) fn finder<R: Runtime>(app: &AppHandle<R>) -> Finder {
     #[cfg(test)]
     if let Some(handle) = app.try_state::<BrandsHandle>() {
         return Finder::over(&handle.air);

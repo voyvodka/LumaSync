@@ -2549,6 +2549,179 @@
         ]
       }
     },
+    {
+      "name": "a brand light is as its thread says",
+      "given": {
+        "saved": {"lights": {"took": [], "rows": [
+          {"id": "off", "brand": "govee", "address": "192.168.1.60", "on": false},
+          {"id": "crashed", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "no-thread", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "rests", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "rests-after-a-try", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "rests-after-a-stop", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "rests-after-a-stranger", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "rests-unplugged", "brand": "skydimo", "address": "COM7", "on": true},
+          {"id": "opens", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "stranger", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "cancelled", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "silent", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "timed-out", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "gone", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "gone-cable", "brand": "skydimo", "address": "COM7", "on": true},
+          {"id": "unheard", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "keychain", "brand": "nanoleaf", "address": "192.168.1.60", "on": true},
+          {"id": "taken-port", "brand": "skydimo", "address": "COM7", "on": true},
+          {"id": "no-permission", "brand": "skydimo", "address": "COM7", "on": true},
+          {"id": "taken-port-for-good", "brand": "skydimo", "address": "COM7", "on": true},
+          {"id": "refused", "brand": "govee", "address": "192.168.1.60", "on": true}
+        ]}},
+        "offered": ["govee", "nanoleaf", "skydimo", "sacn"],
+        "brands": {
+          "off": {"state": "Lit"},
+          "crashed": {"state": "Lit", "crashed": true},
+          "rests": {"state": "Off"},
+          "rests-after-a-try": {"state": "Off", "trouble": "Silent"},
+          "rests-after-a-stop": {"state": "Off", "trouble": "Cancelled"},
+          "rests-after-a-stranger": {"state": "Off", "trouble": "Silent", "stranger": true},
+          "rests-unplugged": {"state": "Off", "trouble": "Gone", "isOut": true},
+          "opens": {"state": "Opening"},
+          "stranger": {"state": "Opening", "trouble": "Silent", "stranger": true},
+          "cancelled": {"state": "Opening", "trouble": "Cancelled"},
+          "silent": {"state": "Opening", "trouble": "Silent"},
+          "timed-out": {"state": "Opening", "trouble": "TimedOut"},
+          "gone": {"state": "Opening", "trouble": "Gone"},
+          "gone-cable": {"state": "Opening", "trouble": "Gone"},
+          "unheard": {"state": "Opening", "trouble": "Unheard"},
+          "keychain": {"state": "Opening", "trouble": "Refused(KEYS_LOCKED)"},
+          "taken-port": {"state": "Opening", "trouble": "Refused(TAKEN)"},
+          "no-permission": {"state": "Opening", "trouble": "Refused(NO_PERMISSION)"},
+          "taken-port-for-good": {"state": "Blocked(Refused(TAKEN))"},
+          "refused": {"state": "Opening", "trouble": "Refused(401)"}
+        }
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {"id": "off", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": false, "enabled": false, "state": "off", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "crashed", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "no-thread", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "rests", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "rests-after-a-try", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": "noAnswer", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "rests-after-a-stop", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "rests-after-a-stranger", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "ready", "reason": "otherDevice", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "rests-unplugged", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "unplugged", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "opens", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "opening", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "stranger", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "otherDevice", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "cancelled", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "opening", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "silent", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "noAnswer", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "timed-out", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "noAnswer", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "gone", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "noAnswer", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "gone-cable", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "unplugged", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "unheard", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": "unheard", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "keychain", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "keychainLocked", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "taken-port", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "portInUse", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "no-permission", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "permissionDenied", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "taken-port-for-good", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "portInUse", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "refused", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "REFUSED(401)", "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null}
+        ]
+      }
+    },
+    {
+      "name": "a brand light is as its thread says, and what only the user can put right",
+      "given": {
+        "saved": {"lights": {"took": [], "rows": [
+          {"id": "minus-one", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "garbled", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "lit", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "stopped-answering", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "taken", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "unplugged", "brand": "skydimo", "address": "COM7", "on": true},
+          {"id": "unpaired", "brand": "nanoleaf", "address": "192.168.1.60", "on": true},
+          {"id": "button", "brand": "nanoleaf", "address": "192.168.1.60", "on": true},
+          {"id": "local-control", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "firmware", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "power", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "plug", "brand": "skydimo", "address": "COM7", "on": true},
+          {"id": "count", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "universe", "brand": "sacn", "address": "192.168.1.60", "on": true},
+          {"id": "wifi", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "windows", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "model", "brand": "govee", "address": "192.168.1.60", "on": true},
+          {"id": "silent-for-good", "brand": "govee", "address": "192.168.1.60", "on": true}
+        ]}},
+        "offered": ["govee", "nanoleaf", "skydimo", "sacn"],
+        "brands": {
+          "minus-one": {"state": "Opening", "trouble": "Refused(TAKEN)"},
+          "garbled": {"state": "Opening", "trouble": "Garbled(\"count\")"},
+          "lit": {"state": "Lit"},
+          "stopped-answering": {"state": "Silent", "trouble": "Silent"},
+          "taken": {"state": "Taken"},
+          "unplugged": {"state": "Unplugged"},
+          "unpaired": {"state": "Blocked(NeedsPairing)"},
+          "button": {"state": "Blocked(NeedsUser(PressButton))"},
+          "local-control": {"state": "Blocked(NeedsUser(AllowLocalControl))"},
+          "firmware": {"state": "Blocked(NeedsUser(UpdateFirmware))"},
+          "power": {"state": "Blocked(NeedsUser(PowerCycle))"},
+          "plug": {"state": "Blocked(NeedsUser(Replug))"},
+          "count": {"state": "Blocked(NeedsUser(SetZoneCount))"},
+          "universe": {"state": "Blocked(NeedsUser(SetUniverse))"},
+          "wifi": {"state": "Blocked(NeedsUser(MoveToWifi))"},
+          "windows": {"state": "Blocked(NeedsUser(SwitchOffDynamicLighting))"},
+          "model": {"state": "Blocked(Unsupported)"},
+          "silent-for-good": {"state": "Blocked(Silent)"}
+        }
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {"id": "minus-one", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "REFUSED(-1)", "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "garbled", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": "GARBLED(count)", "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "lit", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "lit", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "stopped-answering", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "silent", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "taken", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "taken", "reason": "otherApp", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "unplugged", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "unplugged", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "unpaired", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "needsPairing", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "button", "brand": "nanoleaf", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "pressButton", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "local-control", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "allowLocalControl", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "firmware", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "updateFirmware", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "power", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "powerCycle", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "plug", "brand": "skydimo", "name": null, "deviceName": null, "address": "COM7", "on": true, "enabled": true, "state": "blocked", "reason": "replug", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "count", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "setZoneCount", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "universe", "brand": "sacn", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "setUniverse", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "wifi", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "unsupported", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "windows", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "switchOffDynamicLighting", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "model", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "unsupported", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "silent-for-good", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.60", "on": true, "enabled": true, "state": "blocked", "reason": "fault", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null}
+        ]
+      }
+    },
+    {
+      "name": "a brand light says what it is called and how many it has, and until it does what it said last counts",
+      "given": {
+        "saved": {"lights": {"took": [], "rows": [
+          {"id": "bars", "brand": "govee", "address": "192.168.1.60", "name": "Shelf", "on": true, "layout": "usual", "hardware": {"colorOrder": "grb", "serialBaud": 7}, "afterOff": "restore", "known": {"zones": 12, "name": "Bars", "hasState": true}},
+          {"id": "lamp", "brand": "govee", "address": "192.168.1.61", "on": true, "known": {"zones": 1, "hasState": false}},
+          {"id": "far", "brand": "govee", "address": "bars.local", "on": true},
+          {"id": "later", "brand": "wiz", "address": "192.168.1.62", "on": true},
+          {"id": "wall", "brand": "hologram", "on": true}
+        ]}},
+        "offered": ["govee"],
+        "brands": {
+          "bars": {"state": "Lit", "zones": 15, "name": "Bars 2"},
+          "lamp": {"state": "Off", "hasState": true}
+        }
+      },
+      "snapshot": {
+        "revision": 1,
+        "lights": [
+          {"id": "bars", "brand": "govee", "name": "Shelf", "deviceName": "Bars 2", "address": "192.168.1.60", "on": true, "enabled": true, "state": "lit", "reason": null, "detail": null, "layout": "usual", "hardware": {"colorOrder": "grb"}, "deviceZones": 15, "afterOff": "restore", "firmware": null},
+          {"id": "lamp", "brand": "govee", "name": null, "deviceName": null, "address": "192.168.1.61", "on": true, "enabled": true, "state": "ready", "reason": null, "detail": null, "layout": null, "hardware": {}, "deviceZones": 1, "afterOff": "turnOff", "firmware": null},
+          {"id": "far", "brand": "govee", "name": null, "deviceName": null, "address": "bars.local", "on": false, "enabled": true, "state": "blocked", "reason": "noDevice", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "later", "brand": "wiz", "name": null, "deviceName": null, "address": "192.168.1.62", "on": false, "enabled": false, "state": "blocked", "reason": "notOffered", "detail": null, "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null},
+          {"id": "wall", "brand": null, "name": null, "deviceName": null, "address": null, "on": false, "enabled": false, "state": "blocked", "reason": "newerVersion", "detail": "hologram", "layout": null, "hardware": {}, "deviceZones": null, "afterOff": null, "firmware": null}
+        ]
+      }
+    },
     {"name": "nothing saved", "given": {"saved": {}}, "snapshot": {"revision": 1, "lights": []}}
   ]
 }

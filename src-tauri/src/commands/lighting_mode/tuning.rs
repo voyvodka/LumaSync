@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{normalize_effect, unix_ms_now, EffectId, DEFAULT_SOLID};
 use super::config_check::clamp_color_correction;
+use super::driven::{Driven, Still};
 use super::effect_source::{effect_ambilight, EffectLiveSlot};
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, ColorCorrectionLive};
 use super::runtime::LightingRuntimeOwner;
@@ -181,6 +182,8 @@ pub(crate) enum Accepting {
         correction: Arc<ColorCorrectionLive>,
         /// The colour it was started with, for a correction that comes before any was stored.
         running: SolidColorPayload,
+        /// The lights with a thread of their own, and the number this run has for them.
+        lights: (Arc<Driven>, u64),
     },
 }
 
@@ -223,6 +226,7 @@ impl Accepting {
                 hue,
                 correction: live,
                 running,
+                lights: (lights, source),
             } => {
                 if let Some(correction) = correction {
                     live.publish_changed(correction);
@@ -231,6 +235,8 @@ impl Accepting {
                 }
                 let payload = tuning.solid.as_ref().unwrap_or(running);
                 let (_, correction) = live.snapshot();
+                // First: a strip is written to here, and one that hangs takes its time.
+                lights.fill(*source, Still::new(payload.clone(), &correction));
                 for failure in send_all(usb, payload, &correction)
                     .into_iter()
                     .filter_map(Result::err)
@@ -865,6 +871,7 @@ pub(crate) fn accepting_for_running<R: Runtime>(
                 hue: targets.iter().any(|t| t == "hue").then_some(hue_output),
                 correction: Arc::clone(&owner.correction),
                 running: owner.active_mode.solid.clone().unwrap_or(DEFAULT_SOLID),
+                lights: (Arc::clone(&state.outputs.driven), owner.source),
             })
         }
     }

@@ -6,7 +6,7 @@
 //! `displays::watch`.
 
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use log::{info, warn};
 use tauri::{AppHandle, Manager, Runtime};
@@ -117,6 +117,7 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
         return;
     }
     let of = app.clone();
+    let until = Instant::now() + SLEEP_GRACE;
     let (done, wait) = mpsc::channel();
     later(app, async move {
         let app = of;
@@ -133,8 +134,14 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
     // On macOS this holds the main thread, which delays the sleep itself —
     // the point — and any notification posted behind it; nothing the Off does
     // needs the main thread, so it cannot wait on itself.
-    if reason == Reason::Asleep && active && wait.recv_timeout(SLEEP_GRACE).is_err() {
-        warn!("[away] the lights were still going off when the system went to sleep");
+    if reason == Reason::Asleep && active {
+        let state = app.try_state::<LightingRuntimeState>();
+        if wait.recv_timeout(SLEEP_GRACE).is_err() {
+            warn!("[away] the lights were still going off when the system went to sleep");
+        } else if state.is_some_and(|state| !state.outputs.driven.is_dark_by(until)) {
+            // They follow on threads of their own, once the turn has told them.
+            warn!("[away] a light of a brand was still going off when the system went to sleep");
+        }
     }
 }
 

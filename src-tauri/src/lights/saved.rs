@@ -69,6 +69,9 @@ pub(super) struct Hue {
     pub after_off: HueLightsAfterStop,
 }
 
+/// Strips, brand lights and Hue together.
+pub(super) const MOST_LIGHTS: usize = 32;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Saved {
     pub strips: Vec<Strip>,
@@ -87,6 +90,21 @@ impl Saved {
             SavedBrand::Known(brand) => offered.contains(&brand),
             SavedBrand::Unknown(_) => false,
         })
+    }
+
+    /// Those of them that have a thread: the list ends at `MOST_LIGHTS`, and what a hand wrote behind it stays in
+    /// the file.
+    pub(super) fn driven_rows<'a>(
+        &'a self,
+        offered: &'a [LightBrand],
+    ) -> impl Iterator<Item = &'a BrandRow> + Clone {
+        let before = self.strips.len() + usize::from(self.hue.is_some());
+        let is_in = move |id: &str| {
+            let place = self.brands.iter().position(|row| row.id == id);
+            place.is_some_and(|at| before + at < MOST_LIGHTS)
+        };
+        let rows = self.offered_rows(offered);
+        rows.filter(move |row| is_in(&row.id))
     }
 
     /// The light that is on this device already, in whichever list.
@@ -119,6 +137,19 @@ impl Saved {
 
 fn known<T: DeserializeOwned>(value: Option<&Value>) -> Option<T> {
     T::deserialize(value?).ok()
+}
+
+/// As a light's row has it. What this build cannot read is left out.
+pub(super) fn hardware(stored: &Value) -> LightHardware {
+    let baud = stored["serialBaud"].as_f64();
+    LightHardware {
+        chip_type: known(Some(&stored["chipType"])),
+        color_order: known(Some(&stored["colorOrder"])),
+        serial_baud: SERIAL_BAUD_RATES
+            .into_iter()
+            .find(|rate| Some(f64::from(*rate)) == baud),
+        white_tone: known(Some(&stored["whiteTone"])),
+    }
 }
 
 fn text<'a>(state: &'a Map<String, Value>, key: &str) -> Option<&'a str> {

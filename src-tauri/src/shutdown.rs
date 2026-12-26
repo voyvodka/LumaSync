@@ -30,6 +30,10 @@ const SHUTDOWN_LIGHTING_DEADLINE: Duration = Duration::from_millis(1_500);
 /// remaining ~0.6 s under the watchdog is left for step 3 and the exit.
 const SHUTDOWN_HUE_DEADLINE: Duration = Duration::from_millis(3_300);
 
+/// The lights with a thread of their own are put back beside steps 1 and 2, from the first moment, and
+/// must be done this long after cleanup starts.
+const SHUTDOWN_LIGHTS_DEADLINE: Duration = SHUTDOWN_HUE_DEADLINE;
+
 /// How long past its own deadline step 2 is waited on before being abandoned.
 const SHUTDOWN_HUE_GRACE: Duration = Duration::from_millis(100);
 
@@ -67,26 +71,36 @@ pub(crate) struct CleanupBudget {
     pub lighting: Duration,
     pub hue_deadline: Duration,
     pub hue_grace: Duration,
+    pub lights_deadline: Duration,
 }
 
 const PRODUCTION_BUDGET: CleanupBudget = CleanupBudget {
     lighting: SHUTDOWN_LIGHTING_DEADLINE,
     hue_deadline: SHUTDOWN_HUE_DEADLINE,
     hue_grace: SHUTDOWN_HUE_GRACE,
+    lights_deadline: SHUTDOWN_LIGHTS_DEADLINE,
 };
 
-/// The three cleanup steps, injected so the sequencing is testable.
+/// The three cleanup steps and what goes on beside them, injected so the sequencing is testable.
 pub(crate) struct CleanupSteps {
+    pub quit_lights: Box<dyn FnOnce(Instant) + Send>,
     pub stop_lighting: Box<dyn FnOnce() -> Result<(), String> + Send>,
     pub stop_hue: Box<dyn FnOnce(Instant) -> String + Send>,
     pub clear_sink: Box<dyn FnOnce() + Send>,
 }
 
 pub(crate) fn app_cleanup_steps<R: Runtime>(app: &AppHandle<R>) -> CleanupSteps {
+    let lights_app = app.clone();
     let lighting_app = app.clone();
     let hue_app = app.clone();
     let sink_app = app.clone();
     CleanupSteps {
+        // Told nothing more first: a turn still under way would light what the host has just put back.
+        quit_lights: Box::new(move |deadline| {
+            let state = lights_app.state::<LightingRuntimeState>();
+            state.outputs.driven.close();
+            crate::lights::quit(&lights_app, deadline);
+        }),
         // Closing first: a mode start already past the transition queue is
         // refused under the runtime lock rather than started after this stop.
         stop_lighting: Box::new(move || {
@@ -115,6 +129,19 @@ pub(crate) fn app_cleanup_steps<R: Runtime>(app: &AppHandle<R>) -> CleanupSteps 
 pub(crate) fn run_cleanup(steps: CleanupSteps, budget: &CleanupBudget) {
     log::info!("[shutdown] cleanup thread started");
     let cleanup_started = Instant::now();
+
+    // Beside the rest: each of these lights has a thread, and one that hangs keeps no strip and no bridge
+    // waiting. Its deadline is the host's too, which leaves what is not done by then to the next launch.
+    let lights_deadline = cleanup_started + budget.lights_deadline;
+    let quit_lights = steps.quit_lights;
+    let (lights_tx, lights_rx) = mpsc::channel::<()>();
+    std::thread::Builder::new()
+        .name("lumasync-shutdown-lights".into())
+        .spawn(move || {
+            quit_lights(lights_deadline);
+            let _ = lights_tx.send(());
+        })
+        .ok();
 
     // 1. Ambilight / serial capture worker — bounded to 1.5s on shutdown.
     //
@@ -182,6 +209,18 @@ pub(crate) fn run_cleanup(steps: CleanupSteps, budget: &CleanupBudget) {
         Err(_) => log::warn!(
             "[shutdown] step 2 (stop_hue_stream) abandoned after {:?}",
             t2.elapsed()
+        ),
+    }
+
+    let lights_wait = lights_deadline.saturating_duration_since(Instant::now()) + budget.hue_grace;
+    match lights_rx.recv_timeout(lights_wait) {
+        Ok(()) => log::info!(
+            "[shutdown] the lights of brands were let go of {:?} after the start",
+            cleanup_started.elapsed()
+        ),
+        Err(_) => log::warn!(
+            "[shutdown] a light of a brand hangs, abandoned after {:?}",
+            cleanup_started.elapsed()
         ),
     }
 
@@ -667,6 +706,7 @@ mod tests {
             let (first, second, last) = (self.clone(), self.clone(), self.clone());
             let (lighting, hue) = (lighting.clone(), hue.clone());
             CleanupSteps {
+                quit_lights: Box::new(|_| ()),
                 stop_lighting: Box::new(move || {
                     lighting.pass();
                     // Time for a step that does not wait for this one to go first.
@@ -701,6 +741,7 @@ mod tests {
         lighting: FAR_OFF,
         hue_deadline: FAR_OFF,
         hue_grace: FAR_OFF,
+        lights_deadline: FAR_OFF,
     };
 
     #[test]
@@ -753,6 +794,59 @@ mod tests {
         order.retain(|step| *step != "hue-start");
         assert_eq!(order, ["lighting", "sink"]);
         wedged.open();
+    }
+
+    /// Beside the two steps and not behind them, and waited for once they are done.
+    #[test]
+    fn the_lights_of_brands_are_put_back_from_the_first_moment_and_waited_for() {
+        let (done, begun, hue_is_over) = (Done::default(), Gate::default(), Gate::default());
+        let put_back = Arc::new(AtomicBool::new(false));
+        let steps = done.steps(&begun, &opened());
+        let stop_hue = steps.stop_hue;
+        let (over, waits, is_done) = (hue_is_over.clone(), hue_is_over, Arc::clone(&put_back));
+        let steps = CleanupSteps {
+            // Step 1 waits for it to begin, and it waits for the end of step 2.
+            quit_lights: Box::new(move |_| {
+                begun.open();
+                waits.pass();
+                is_done.store(true, Ordering::SeqCst);
+            }),
+            stop_hue: Box::new(move |deadline| {
+                let code = stop_hue(deadline);
+                over.open();
+                code
+            }),
+            ..steps
+        };
+        run_cleanup(steps, &AMPLE);
+        assert!(put_back.load(Ordering::SeqCst), "the app ended before it");
+        assert_eq!(done.order(), ["lighting", "hue-start", "hue-end", "sink"]);
+    }
+
+    /// Hue is stopped as if it were not there, and the app ends in time.
+    #[test]
+    fn a_light_that_hangs_keeps_neither_hue_nor_the_exit_waiting() {
+        let (done, hung) = (Done::default(), Gate::default());
+        let held = hung.clone();
+        let steps = CleanupSteps {
+            quit_lights: Box::new(move |_| held.pass()),
+            ..done.steps(&opened(), &opened())
+        };
+        let budget = CleanupBudget {
+            hue_grace: 20 * MS,
+            lights_deadline: 20 * MS,
+            ..AMPLE
+        };
+        run_cleanup(steps, &budget);
+        assert_eq!(done.order(), ["lighting", "hue-start", "hue-end", "sink"]);
+        hung.open();
+    }
+
+    #[test]
+    fn every_step_is_over_before_the_watchdog() {
+        let budget = super::PRODUCTION_BUDGET;
+        let last = budget.hue_deadline.max(budget.lights_deadline) + budget.hue_grace;
+        assert!(last < super::SHUTDOWN_WATCHDOG);
     }
 
     #[test]

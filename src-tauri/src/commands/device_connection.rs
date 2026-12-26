@@ -20,6 +20,7 @@ use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::local_reconnect;
 use super::port_gate::{Attempted, PortGates, PortHold, HELD_BY_A_KIT};
 use super::status::CommandStatus;
+use crate::lights::host::Plug;
 
 const DEFAULT_CONNECT_BAUD_RATE: u32 = DEFAULT_SERIAL_BAUD;
 
@@ -283,6 +284,18 @@ fn listed_ports(ports: Vec<SerialPortInfo>) -> Vec<SerialPortDescriptor> {
         .filter(|p| !is_macos_tty_path(&p.port_name))
         .map(describe_port)
         .collect()
+}
+
+impl SerialPortDescriptor {
+    pub(crate) fn plug(&self) -> Option<Plug> {
+        let usb = self.usb.as_ref()?;
+        Some(Plug {
+            vid: usb.vid,
+            pid: usb.pid,
+            serial: usb.serial_number.clone(),
+            location: usb.location.clone(),
+        })
+    }
 }
 
 fn describe_port(port: SerialPortInfo) -> SerialPortDescriptor {
@@ -1529,6 +1542,7 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
     {
         crate::lights::note_changed(app);
     }
+    crate::lights::ports_listed(app, &listing.ports);
     if watch.present.is_none() {
         local_reconnect::ports_listed(app, &listing.ports);
     }
