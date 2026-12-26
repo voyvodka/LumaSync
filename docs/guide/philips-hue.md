@@ -14,13 +14,13 @@ In Ambilight's settings on the Lights page, **Response → Subtle** makes the ch
 
 ## Pair
 
-1. Open **Devices → Add a bridge** and press **Search**. This asks your network, and Philips' service at
-   `discovery.meethue.com`, for bridges.
-2. Press **Pair**, then the button on the bridge within a minute. LumaSync notices it by itself.
+1. The bridge turns up on the **Lights** page while you have no light, else under **Devices → Add a light**. LumaSync asks
+   your own network for it. **Not in the list?** also asks Philips' service at `discovery.meethue.com`.
+2. Press **Connect**, then the button on the bridge within a minute. LumaSync notices it by itself.
 3. LumaSync picks an entertainment area. Press **Change** beside **Area** for another one.
-4. Press **Turn on Ambilight** in the step at the top.
+4. Press **Ambilight** on the Lights page.
 
-Bridge not found? Type its address under **Address**. The Hue app shows it in the bridge's settings.
+Bridge not found? Press **Not in the list?** and type its address. The Hue app shows it in the bridge's settings.
 
 ## Good to know
 

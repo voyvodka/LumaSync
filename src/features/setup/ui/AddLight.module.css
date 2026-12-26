@@ -1,0 +1,118 @@
+@layer components {
+  /* The first start: one narrow column in the middle, the way past it at the foot. */
+  .startPage { height: 100%; overflow-y: auto; background: var(--lm-bg); color: var(--lm-ink); }
+  .start {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 468px;
+    min-height: 100%;
+    margin-inline: auto;
+    padding: 64px 24px 20px;
+  }
+  .start[hidden] { display: none; }
+  .start .title { font-size: 18px; }
+  .start .foot { align-self: center; margin-top: auto; }
+
+  .step { animation: arrive var(--lm-dur-base) var(--lm-ease-out); }
+  @keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
+
+  .head { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-bottom: 8px; }
+  .title { margin: 0; font-size: 15px; font-weight: 600; line-height: 28px; color: var(--lm-ink); outline: none; }
+  .back {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin-left: -10px;
+    border-radius: 8px;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--lm-ink-dim);
+  }
+  .back:hover { color: var(--lm-ink); background: var(--lm-panel); }
+  .cancel { margin-left: auto; }
+
+  .dots { display: inline-flex; gap: 4px; }
+  .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--lm-amber); }
+  .dots i:nth-child(2) { opacity: 0.6; }
+  .dots i:nth-child(3) { opacity: 0.3; }
+  .dots[data-moving] i { animation: dot 1.2s infinite linear; }
+  .dots[data-moving] i:nth-child(2) { animation-delay: 0.2s; }
+  .dots[data-moving] i:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+  .rows { margin: 0; padding: 0; list-style: none; }
+  .row { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 0; }
+  .row + .row, .rows + .row { border-top: 1px solid var(--lm-line); }
+  .rows > .row { animation: arrive var(--lm-dur-base) var(--lm-ease-out); }
+  .mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: var(--lm-panel-2);
+    color: var(--lm-ink-dim);
+  }
+  .text { display: grid; flex: 1; min-width: 0; line-height: 1.35; }
+  .name { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--lm-ink); overflow-wrap: anywhere; }
+  .place { font-size: 12px; color: var(--lm-ink-dim); overflow-wrap: anywhere; }
+  .place[data-tone="fault"] { color: var(--lm-amber); }
+  .code { display: block; margin-top: 4px; color: var(--lm-ink-faint); }
+
+  .missing { display: grid; gap: 22px; margin: 18px 0 14px; padding: 0; list-style: none; }
+  .missing li { display: flex; align-items: center; gap: 18px; }
+  .missing .name { font-weight: 400; }
+  .drawing { display: grid; flex: none; place-items: center; width: 64px; color: var(--lm-ink-dim); }
+
+  .trouble { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+  .trouble p { margin: 0; }
+
+  .link {
+    align-self: flex-start;
+    min-height: 32px;
+    margin: 8px 0 0 -8px;
+    padding: 0 8px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--lm-ink-dim);
+  }
+  .link:hover { color: var(--lm-ink); }
+  :is(.link, .back):focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  .address { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+  .address input { flex: 0 1 260px; }
+  .addressSays { min-height: 18px; margin: 6px 0 10px; font-size: 12px; color: var(--lm-red); }
+
+  /* The bridge, its button and what Signify's terms ask for. */
+  .bridge { display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 28px; text-align: center; }
+  .bridgePicture { position: relative; display: grid; color: var(--lm-ink-dim); }
+  .bridge[data-over] .bridgePicture { color: var(--lm-line-2); }
+  .ring { position: absolute; inset: 0; fill: none; stroke: var(--lm-amber); stroke-width: 2.4; stroke-linecap: round; }
+  .ring circle {
+    transform: rotate(-90deg);
+    transform-origin: 40px 44px;
+    stroke-dasharray: 1;
+    animation: minute 60s linear forwards;
+  }
+  @keyframes minute { to { stroke-dashoffset: 1; } }
+  .bridgeSays { margin: 0; font-size: 15px; font-weight: 600; color: var(--lm-ink); }
+  .bridgeWhy { max-width: 46ch; margin: -6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--lm-ink-dim); }
+  .safety { max-width: 56ch; margin: 22px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--lm-ink-faint); }
+
+  .question { display: grid; gap: 4px; padding: 4px; }
+  .asked { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--lm-ink); }
+  .askedWhy { margin: 0; font-size: 12px; line-height: 1.45; color: var(--lm-ink-dim); }
+  .askedWhy:empty { display: none; }
+  .answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+
+  :global(:root[data-reduced-motion]) :is(.step, .rows > .row, .dots[data-moving] i, .ring circle) { animation: none; }
+
+  @media (forced-colors: active) {
+    .ring { stroke: Highlight; }
+    .dots i { background: CanvasText; }
+    :is(.link, .back):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  }
+}

@@ -60,7 +60,7 @@
     border-color: color-mix(in srgb, var(--lm-amber) 55%, transparent);
     color: var(--lm-amber);
   }
-  .primary:hover:not(:disabled) {
+  .primary:hover:not(:disabled, [aria-disabled="true"]) {
     border-color: var(--lm-amber);
     color: var(--lm-amber);
     background: color-mix(in srgb, var(--lm-amber) 9%, transparent);

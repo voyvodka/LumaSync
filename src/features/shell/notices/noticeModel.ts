@@ -69,7 +69,6 @@ export const SHELL_NOTICE_IDS = {
   HUE_COLOR: "hue-color",
   OUTPUT_CHECKING: "output-checking",
   LED_SETUP_NEXT: "led-setup-next",
-  ONBOARDING: "onboarding",
   UPDATE_CHECK_FAILED: "update-check-failed",
   SETTINGS_NOT_SAVED: "settings-not-saved",
 } as const;
@@ -129,20 +128,16 @@ export function isShownByView(notice: Pick<ShellNotice, "shownBy">, view: Notice
 export const NOTICE_SAID_ON = {
   /** Wherever the lights are listed with their words: compact, and Lights in the full window. */
   LIGHTS: "lights",
-  /** Compact alone, which has no room to say it twice. */
-  COMPACT: "compact",
 } as const;
 
 export type NoticeSaidOn = (typeof NOTICE_SAID_ON)[keyof typeof NOTICE_SAID_ON];
 
 /** What the screen on view says by itself; none on the pages where no light is in sight. */
 export function saidOnView({ uiMode, activeSection }: Pick<NoticeViewInput, "uiMode" | "activeSection">): readonly NoticeSaidOn[] {
-  if (uiMode === "compact") return SAID_IN_COMPACT;
-  return activeSection === SECTION_IDS.LIGHTS ? SAID_ON_LIGHTS : SAID_NOWHERE;
+  return uiMode === "compact" || activeSection === SECTION_IDS.LIGHTS ? SAID_WITH_LIGHTS : SAID_NOWHERE;
 }
 
-const SAID_IN_COMPACT = [NOTICE_SAID_ON.LIGHTS, NOTICE_SAID_ON.COMPACT];
-const SAID_ON_LIGHTS = [NOTICE_SAID_ON.LIGHTS];
+const SAID_WITH_LIGHTS = [NOTICE_SAID_ON.LIGHTS];
 const SAID_NOWHERE: readonly NoticeSaidOn[] = [];
 
 export interface NoticeAction {
@@ -167,24 +162,14 @@ export interface ShellNotice {
    * and offers the rest behind the toggle, so lead with what happened.
    */
   message: string;
-  /** Onboarding's "1/3". */
-  step?: string;
   action?: NoticeAction;
   /**
    * A second way out, shown only where the strip has room: full mode, or an
    * expanded compact slot — never the compact line, which has room for one.
    */
   secondaryAction?: NoticeAction;
-  /** Shows a ×. Events always have one; of the conditions, onboarding, the failed settings save and a light in trouble. */
+  /** Shows a ×. Events always have one; of the conditions, the failed settings save and a light in trouble. */
   dismissible: boolean;
-  /**
-   * Names a dismiss that does more than hide this occurrence. In full mode it
-   * replaces the × with a text button; in compact the × carries it as its
-   * accessible name and tooltip.
-   */
-  dismissLabel?: string;
-  /** Runs after the queue hides the notice — onboarding persists its completion here. */
-  onDismiss?: () => void;
   /**
    * The value the source raised. A new identity, or the notice leaving and
    * coming back, is a new occurrence: a × hides one occurrence, not the id.

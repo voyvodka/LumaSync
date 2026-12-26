@@ -12,13 +12,6 @@ const settings: AddedCatalogue<typeof enSettings> = {
     about: "À propos",
   },
   help: {
-    guide: {
-      label: "Guide de configuration",
-      description: "Les premières étapes : connecter une lumière, configurer les LED, activer Ambilight.",
-      action: "Réafficher",
-      shown: "Le guide est de retour en haut de la fenêtre",
-      alreadyDone: "Toutes les étapes sont déjà faites, il n’y a plus rien à montrer",
-    },
     guides: {
       label: "Guides",
       description: "Installer LumaSync, configurer chaque type de lumière et résoudre les problèmes courants, sur GitHub (en anglais).",

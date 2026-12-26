@@ -200,17 +200,4 @@ describe("output gate during shell boot", () => {
     expect(await screen.findByTestId("stage-add-light")).toBeInTheDocument();
     expect(screen.queryByTestId("shell-notice-slot")).not.toBeInTheDocument();
   });
-
-  // A fresh install opened on the red error with the welcome behind "+1".
-  it("greets a fresh install with the guide's first step instead of the error", async () => {
-    shellState = { trayHintShown: true, uiMode: "full" };
-    await bootHeldAtRegistryRead("full");
-
-    await act(async () => {
-      releaseRegistryRead();
-    });
-    expect(await screen.findByText("shell:notices.messages.onboarding.devices")).toBeInTheDocument();
-    expect(screen.getByTestId("shell-notice-slot").getAttribute("data-queue")).toBe("onboarding");
-    expect(offlineBannerSeen).toBe(false);
-  });
 });

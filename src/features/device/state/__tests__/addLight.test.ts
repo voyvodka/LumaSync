@@ -54,13 +54,13 @@ beforeEach(() => {
 });
 
 describe("adding what was found", () => {
-  it("makes a second strip beside the first, puts it in the room, and tells who listens what was there before", async () => {
+  it("makes a second strip beside the first, puts it in the room, and tells who listens", async () => {
     mocks.addLight.mockResolvedValue(added(shelf));
     expect(await addFound("usb:COM4")).toEqual({ kind: "added", id: "shelf" });
     expect(mocks.addLight).toHaveBeenCalledExactlyOnceWith("usb:COM4");
     // A placement without a port belongs to the strip that was there first.
     expect(mocks.ensure).toHaveBeenCalledExactlyOnceWith("COM4", false);
-    expect(heard).toEqual([{ id: "shelf", before: [desk] }]);
+    expect(heard).toEqual([{ id: "shelf" }]);
     expect(lightsStore.store.get().snapshot?.lights.map(({ id }) => id)).toEqual(["desk", "shelf"]);
   });
 
@@ -93,14 +93,16 @@ describe("adding what was found", () => {
   });
 
   it.each([
-    ["LIGHT_GONE", null, null, "device:strip.add.gone", "LIGHT_GONE"],
-    ["LIGHT_LIMIT_REACHED", null, null, "device:strip.add.tooMany", "LIGHT_LIMIT_REACHED"],
-    ["LIGHT_NOT_SAVED", null, "disk full", "device:strip.add.notSaved", "LIGHT_NOT_SAVED"],
-    ["LIGHT_NOT_OPENED", "portInUse", "CONNECT_IO_ERROR", "lights:why.portInUse", "CONNECT_IO_ERROR"],
-    ["LIGHT_NOT_OPENED", "permissionDenied", null, "lights:why.permissionDenied", "LIGHT_NOT_OPENED"],
-  ] as const)("says why with %s (%s), and touches nothing", async (code, reason, details, message, shown) => {
+    ["LIGHT_GONE", null, null, "setup:notAdded", "device:strip.add.gone", "LIGHT_GONE"],
+    ["LIGHT_LIMIT_REACHED", null, null, "setup:notAdded", "device:strip.add.tooMany", "LIGHT_LIMIT_REACHED"],
+    ["LIGHT_NOT_SAVED", null, "disk full", "setup:notAdded", "device:strip.add.notSaved", "LIGHT_NOT_SAVED"],
+    ["LIGHT_NOT_OPENED", "portInUse", "CONNECT_IO_ERROR", "lights:state.openFailed", "lights:why.portInUse", "CONNECT_IO_ERROR"],
+    // Linux alone, where the group is what helps.
+    ["LIGHT_NOT_OPENED", "permissionDenied", null, "lights:state.openFailed", "device:healthCheck.serialHealthCodes.CONNECT_PERMISSION_DENIED.hint", "LIGHT_NOT_OPENED"],
+    ["LIGHT_NOT_OPENED", "noAnswer", null, "lights:state.unreachable", "lights:why.noAnswer", "LIGHT_NOT_OPENED"],
+  ] as const)("says why with %s (%s), and touches nothing", async (code, reason, details, word, message, shown) => {
     mocks.addLight.mockResolvedValue({ ...answer<AddLightStatusCode>(code, lightsNow(desk), { reason }), status: { code, message: "", details } });
-    expect(await addFound("usb:COM4")).toEqual({ kind: "problem", problem: { message, code: shown } });
+    expect(await addFound("usb:COM4")).toEqual({ kind: "problem", problem: { word, message, code: shown } });
     expect(mocks.ensure).not.toHaveBeenCalled();
     expect(heard).toEqual([]);
   });
@@ -184,6 +186,14 @@ describe("a typed address", () => {
     expect(mocks.addLight).not.toHaveBeenCalled();
   });
 
+  it("leaves what a question has to be asked about in the list", async () => {
+    mocks.findLightAt.mockResolvedValue(found("LIGHT_FOUND", lightsFound([panel], [desk]), panel.foundId));
+    const asksFirst = vi.fn<(each: typeof panel) => boolean>(() => true);
+    expect(await addAt("10.0.0.7", "desk", asksFirst)).toEqual({ kind: "asked" });
+    expect(asksFirst).toHaveBeenCalledExactlyOnceWith(panel);
+    expect(mocks.replaceLight).not.toHaveBeenCalled();
+  });
+
   // Typing the address of a device that is there made a second strip of it.
   it("opens the light it is already, and refuses it to another one", async () => {
     const own = { ...panel, lightId: "shelf" };
@@ -202,6 +212,6 @@ describe("a typed address", () => {
     ["LIGHT_OTHER_DEVICE", "device:page.wled.status.protocolMismatch"],
   ] as const)("says what %s means", async (code, message) => {
     mocks.findLightAt.mockResolvedValue(found(code, lightsNow(desk)));
-    expect(await addAt("10.0.0.7", null)).toEqual({ kind: "problem", problem: { message, code } });
+    expect(await addAt("10.0.0.7", null)).toEqual({ kind: "problem", problem: { word: "setup:notAdded", message, code } });
   });
 });

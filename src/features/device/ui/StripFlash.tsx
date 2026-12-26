@@ -18,10 +18,6 @@ interface StripFlashProps {
   onProblem: (outcome: Exclude<FlashOutcome, "lit"> | null) => void;
   /** The user said whether it lit. */
   onAnswer?: (lit: boolean) => void;
-  /** Flash once as soon as the button is usable: the strip was just added, and this is its first question. */
-  auto?: boolean;
-  /** The automatic flash has run; the caller stops asking for it. */
-  onAutoDone?: () => void;
 }
 
 /**
@@ -35,8 +31,6 @@ export function StripFlash({
   disabled = false,
   onProblem,
   onAnswer,
-  auto = false,
-  onAutoDone,
 }: StripFlashProps) {
   const { t } = useTranslation();
   const ref = useRef<HTMLButtonElement | null>(null);
@@ -57,21 +51,6 @@ export function StripFlash({
     if (outcome === "lit") setAsking(true);
     else onProblem(outcome);
   };
-
-  const flashRef = useRef(flash);
-  flashRef.current = flash;
-  // StrictMode runs this effect twice; a second run would light the strip a second time.
-  const autoFired = useRef(false);
-  useEffect(() => {
-    if (!auto) {
-      autoFired.current = false;
-      return;
-    }
-    if (disabled || autoFired.current) return;
-    autoFired.current = true;
-    onAutoDone?.();
-    void flashRef.current();
-  }, [auto, disabled, onAutoDone]);
 
   const answer = (lit: boolean) => {
     setAsking(false);

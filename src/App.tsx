@@ -1,7 +1,7 @@
 /**
  * App.tsx — the shell. Composes the feature hooks in dependency order, owns
  * routing plus the slices with no single feature home (calibration, Hue
- * pairing config, onboarding flags), and renders the tree. Sections read what
+ * pairing config), and renders the tree. Sections read what
  * they show from the lighting, navigation, updater and Hue status stores, not
  * from props; see docs/architecture/ui-and-shell.md, "Shell state reaches
  * sections through stores".
@@ -41,28 +41,18 @@ import {
 } from "./features/hue/state/useHueStreamHealth";
 import { LightsProvider, openLight } from "./features/lights/state/lights";
 import { LightsBar, lightsBarHeightPx } from "./features/lights/ui/LightsBar";
-import { isThere } from "./features/lights/model/lightState";
-import { hasOwnLight, isHueOn, isInTrouble, isStripOnItsWay, noneIsOn, type Light } from "./features/lights/model/lights";
-import { portOf, primaryStripRow, stripRows } from "./features/lights/model/stripRows";
+import { hasOwnLight, isHueOn, isInTrouble, isStripOnItsWay, type Light } from "./features/lights/model/lights";
+import { portOf, primaryStripRow } from "./features/lights/model/stripRows";
 import { useLightSwitches } from "./features/lights/state/useLightSwitches";
 import { useShellLights } from "./features/lights/state/useShellLights";
 import { sameRows, useLightRows } from "./features/lights/state/lightsStore";
 import { normalizeLedCalibrationConfig } from "./features/calibration/model/contracts";
-import { HUE_LIGHT_ID, LIGHT_BRAND, LIGHT_STATE, type LightRow } from "./shared/contracts/lights";
+import { HUE_LIGHT_ID, LIGHT_BRAND, type LightRow } from "./shared/contracts/lights";
 import { buildShellNotices, type ShellNoticeHandlers } from "./features/shell/notices/buildShellNotices";
 import { currentNoticeView, saidOnView } from "./features/shell/notices/noticeModel";
 import { useShellNoticeQueue } from "./features/shell/notices/useShellNoticeQueue";
 import { ShellNoticeAnnouncer, ShellNoticeSlot } from "./features/shell/notices/ShellNoticeSlot";
-import { useOnboardingStep } from "./features/onboarding/state/useOnboardingStep";
-import {
-  INITIAL_ONBOARDING_STEP,
-  NO_ONBOARDING_BOOT_FACTS,
-  ONBOARDING_STEPS,
-  settleStep,
-  type OnboardingBootFacts,
-  type OnboardingGuardSnapshot,
-} from "./features/onboarding/state/onboardingState";
-import { SetupGuideProvider, type SetupGuideRestartResult } from "./features/onboarding/state/setupGuideControl";
+import { useLitAfterLayout } from "./features/setup/state/useLitAfterLayout";
 import { useBackgroundUpdateChecks } from "./features/updater/useBackgroundUpdateChecks";
 import { UpdateStatusItem } from "./features/updater/UpdateStatusItem";
 import {
@@ -138,8 +128,6 @@ const selectCalibration = (rows: readonly LightRow[] | null) =>
   normalizeLedCalibrationConfig(primaryStripRow(rows ?? [])?.layout ?? undefined);
 const selectOffStrips = (rows: readonly LightRow[] | null) =>
   (rows ?? []).filter(({ on }) => !on).flatMap((row) => (portOf(row) === null ? [] : [{ id: row.id, port: portOf(row) }]));
-/** There is a strip whose LEDs are set up. */
-const selectMeasured = (rows: readonly LightRow[] | null) => stripRows(rows ?? []).some(({ layout }) => layout !== null);
 const selectOutputHealth = (health: RuntimeHealth) => ({
   outputFailureCode: health.outputFailureCode,
   workerStopped: health.workerStopped,
@@ -202,7 +190,6 @@ function Shell() {
   }, [navigation, currentMode]);
   // The layout the mode gate reads: that of the strip the lighting takes first.
   const savedCalibration = useLightRows(selectCalibration, sameRows);
-  const stripMeasured = useLightRows(selectMeasured);
   const [hueStartConfig, setHueStartConfig] = useStableHueStartConfig();
   const { ports } = useSerialPorts();
   // The Lights screen needs to know whether *any* local output is bound, not
@@ -219,11 +206,6 @@ function Shell() {
     () => localSinkOf(driven, ports, wledReachable),
     [driven, ports, wledReachable],
   );
-  // Defaults to `true` so a hydrating store never flashes the banner at a user
-  // who has already dismissed it; bootstrap flips it false for a fresh install.
-  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState<boolean>(true);
-  const [onboardingBoot, setOnboardingBootFacts] = useState<OnboardingBootFacts>(NO_ONBOARDING_BOOT_FACTS);
-  const [onboardingRestartKey, setOnboardingRestartKey] = useState(0);
 
   const { notice: hueColorNotice, report: reportHueSolidColorStatus } =
     useHueSolidColorNotice();
@@ -254,9 +236,6 @@ function Shell() {
   const hueIsOn = isHueOn(lights);
   // What the light's own switch says; `hueIsOn` is false as well for a Hue the session went on without.
   const hueSwitchedOn = useLightRows(selectHueSwitch);
-  // Latched: a strip unplugged this session is an outage, not "never set up".
-  const [stripSeen, setStripSeen] = useState(false);
-  if (!stripSeen && lights.some((light) => light.kind !== "hue" && isThere(light))) setStripSeen(true);
 
   // Deliberately outside `bootstrap()` — behind shellStore, Hue, USB and DTLS the
   // release probe landed well past the user's first frame. A failure here is a
@@ -293,8 +272,6 @@ function Shell() {
     t,
     setUIMode: openIn,
     setActiveSection,
-    setHasCompletedOnboarding,
-    setOnboardingBootFacts,
     setHueStartConfig,
     restoreLighting: mode.restoreAtBoot,
   });
@@ -434,45 +411,9 @@ function Shell() {
     switchUIMode: guardedSwitchUIMode,
   };
 
-  // Persists the flag and unmounts the guide on the next render. Called when
-  // the last step's guard holds, and by the notice's "Skip setup guide".
-  const handleOnboardingComplete = useCallback(() => {
-    setHasCompletedOnboarding(true);
-    void saveShellState({ hasCompletedOnboarding: true }).catch((err) => {
-      console.error("[LumaSync] saveShellState(hasCompletedOnboarding) failed:", err);
-    });
-  }, []);
-
-  const lightingRunning = !lightsOff && lights.some(({ state }) => state === LIGHT_STATE.LIT);
-  const onboardingGuards: OnboardingGuardSnapshot = {
-    // One that is switched off is there: nothing has to be added.
-    hasReachableOutput: localSink !== null || hueReachable || hueSessionActive || noneIsOn(lights),
-    hasLocalOutput: stripSeen,
-    hasSavedCalibration: stripMeasured,
-    hasLightingRun: onboardingBoot.hasRunLighting || lightingRunning,
-  };
-  const onboarding = useOnboardingStep({
-    hasCompleted: hasCompletedOnboarding,
-    guards: onboardingGuards,
-    // The launch restore runs the saved mode, which is the last step's guard.
-    guardsLoaded: bootstrapDone && lightingRestored,
-    reachabilityPending: hueStartConfig !== null && hueProbe.verdict === null && !hueSessionActive,
-    outputRemembered: onboardingBoot.outputRemembered,
-    restartKey: onboardingRestartKey,
-    onComplete: handleOnboardingComplete,
-  });
-
-  // Nothing to bring back when every guard already holds: the guide would
-  // complete again on its first render, and the button would seem dead.
-  const restartSetupGuide = (): SetupGuideRestartResult => {
-    if (settleStep(INITIAL_ONBOARDING_STEP, onboardingGuards) === ONBOARDING_STEPS.COMPLETE) return "alreadyDone";
-    setHasCompletedOnboarding(false);
-    setOnboardingRestartKey((key) => key + 1);
-    void saveShellState({ hasCompletedOnboarding: false }).catch((err) => {
-      console.error("[LumaSync] saveShellState(hasCompletedOnboarding=false) failed:", err);
-    });
-    return "shown";
-  };
+  const lastLit = usePreference("lastLitKind");
+  // The kind alone, as the stage's button does: Rust keeps each mode's last settings.
+  useLitAfterLayout({ lightsOff, turnOn: () => lightingControlActions.changeMode({ kind: lastLit }) });
 
   // The same inputs the layouts gate the mode buttons on, so the notice that
   // explains a dim button can never disagree with it.
@@ -484,8 +425,9 @@ function Shell() {
     hueProbeVerdict: hueProbe.verdict,
     bootstrapDone,
   });
-  // A strip that opens says so in its own row, and is there before a line about it could be read.
-  const outputCheckingDue = useLateFlag(availability === "checking" && !isStripOnItsWay(lights), 800);
+  // A strip that opens says so in its own row, and is there before a line about it could be read. Without a light
+  // or a bridge the page is the list that looks for one.
+  const outputCheckingDue = useLateFlag(availability === "checking" && (lights.length > 0 || hueStartConfig !== null) && !isStripOnItsWay(lights), 800);
 
   // Global keyboard shortcuts — the behaviour behind every `<kbd>` badge in
   // `KEYBIND_REGISTRY`. The hook is disabled during a UI-mode fade: firing
@@ -499,7 +441,6 @@ function Shell() {
       availability !== "ready" ||
       modeGuard.reason === MODE_GUARD_REASONS.CALIBRATION_REQUIRED);
   useTrayFailureNotification(mode.lastOutcome, localSink?.transport ?? null);
-  const ambilightDisabled = isModeKindDisabled(LIGHTING_MODE_KIND.AMBILIGHT);
   // Read at press time through the hook's ref, so fresh closures cost nothing.
   const keybindHandlers: KeybindHandlers = {
     // ⌘, / Ctrl+, is the canonical open-settings shortcut on all three
@@ -531,15 +472,12 @@ function Shell() {
     openLights: () => void handleSectionChange(SECTION_IDS.LIGHTS),
     retryHueProbe: hueProbe.retry,
     retryHueStop: () => void lightingControlActions.stopHue(),
-    completeOnboarding: handleOnboardingComplete,
     // The kind alone, as ⌥2 does: Rust keeps the last Ambilight settings.
     turnOnAmbilight: () => lightingControlActions.changeMode(modeKind(LIGHTING_MODE_KIND.AMBILIGHT).config({})),
     retryUpdateCheck: () => void checkForUpdates(),
     turnOnLight: (id) => void switchLights({ [id]: true }),
     hideStripOffNotice: () => void setPreference("hideStripOffNotice", true),
   });
-  // Bound, not merely selected: every fresh install starts with `usb` selected.
-  const localTargetConfigured = localSink !== null;
   const localTransport = localSink?.transport ?? null;
   const settingsWriteFailing = useShellStateWriteFailing();
   const stripOffHidden = usePreference("hideStripOffNotice");
@@ -595,12 +533,8 @@ function Shell() {
           lightFaultsDue,
           lightsOff,
           missingHueArea,
-          onboardingStep: onboarding.step,
-          onboardingPending: onboarding.pending,
-          ambilightReady: !ambilightDisabled,
           modeTransitioning: isModeTransitioning,
           ledSetupNext,
-          localTargetConfigured,
           localTransport,
           settingsWriteFailing,
           updateCheckFailed: updateCheckFailedNotice,
@@ -643,12 +577,8 @@ function Shell() {
       lightFaultsDue,
       lightsOff,
       missingHueArea,
-      onboarding.step,
-      onboarding.pending,
-      ambilightDisabled,
       isModeTransitioning,
       ledSetupNext,
-      localTargetConfigured,
       localTransport,
       settingsWriteFailing,
       updateCheckFailedNotice,
@@ -688,7 +618,6 @@ function Shell() {
       <LightingControlProvider state={lightingControlState} actions={lightingControlActions}>
         <HueShellStatusProvider status={hueShellStatus}>
         <LightsProvider lights={lights}>
-        <SetupGuideProvider actions={{ restart: restartSetupGuide }}>
         {/* Custom cross-platform title bar. Sits above everything. Handles
             native drag + double-click zoom, hosts the compact-mode toggle, and
             (on Windows/Linux) draws custom min/max/close buttons since native
@@ -761,7 +690,7 @@ function Shell() {
               variant={currentMode}
               queue={noticeQueue}
               suppressed={updateModalShown}
-              holdSpace={onboarding.pending || !bootstrapDone}
+              holdSpace={!bootstrapDone}
             />
             <div className="min-h-0 flex-1">
               {/* No props: everything reaches the sections through the stores,
@@ -775,7 +704,6 @@ function Shell() {
         {/* After the notices, and above them: the modal owns the screen, and the
             queue waits under it, inert and outside its focus trap. */}
         <UpdateModalHost />
-        </SetupGuideProvider>
         </LightsProvider>
         </HueShellStatusProvider>
       </LightingControlProvider>

@@ -24,15 +24,15 @@ Connect the supply's ground to the controller's ground, and the controller's dat
 | Arduino Uno | `2341:0043`, `2341:0001` |
 
 A board that connects by USB without one of these chips, as many ESP32-S3 and Raspberry Pi Pico boards do, is listed under
-**Other ports** and cannot be added. Put [WLED](wled.md) on an ESP32 board and connect it over the network instead, or
+**Not in the list?** and cannot be added. Put [WLED](wled.md) on an ESP32 board and connect it over the network instead, or
 [ask for the board](https://github.com/voyvodka/LumaSync/issues/new?template=hardware_request.md).
 
 ## Add it
 
-1. Plug the controller in, open **Devices** and press **Add** beside it. LumaSync asks the controller what it runs, which takes
-   a few seconds.
-2. The strip blinks white; answer whether it did.
-3. Press **Set up** and continue with [First light](first-light.md).
+1. Plug the controller in and press **Light it** beside it: on the **Lights** page for the first light, under **Devices → Add a
+   light** for every later one. It is called "USB device" there, because LumaSync cannot tell a strip from a printer.
+   LumaSync asks the controller what it runs, which takes a few seconds.
+2. LED setup opens; continue with [First light](first-light.md).
 
 A controller that does not answer starts on **Adalight**, which most ready-made controllers run and which cannot answer. The
 strip's page says so under **Firmware**, where you can change it.
