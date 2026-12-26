@@ -169,10 +169,10 @@ export function LightsPage({
             noneIsOn={availability === "off"}
             ownColours={onOpenRoom && { countOf: (painted) => paintedCount(painted, lights, areaLamps), onOpen: onOpenRoom }}
             screenRows={
-              <>
+              <div className={styles.screenRows}>
                 <TestScenesRow canLight={!nonOffLocked} />
                 {hue && !isWithoutArea(hue) ? <LampsOnScreenRow hue={hue} disabled={nonOffLocked} /> : null}
-              </>
+              </div>
             }
             trouble={
               fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined

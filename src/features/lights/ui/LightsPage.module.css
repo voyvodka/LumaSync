@@ -8,6 +8,8 @@
     background: var(--lm-bg);
     color: var(--lm-ink);
   }
+  /* One cell of the stage's grid, beside the delay. */
+  .screenRows { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .scroll { min-width: 0; min-height: 0; overflow-y: auto; }
   /* A width a hand and an eye can cross, the same in every mode: 712 px between its edges. */
   .column {
