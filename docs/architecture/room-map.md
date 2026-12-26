@@ -1904,6 +1904,11 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   (`lookGlow.ts`): the lit colour goes down as the light on the wall does, or a dimmed panel was a dark patch in it. What
   lies on a wall lies on the nearest one within 60 cm, and how somebody laid theirs nobody says, so the arrangement is
   ours; a rope whose zones say how it runs is drawn there, as a strip.
+- **The card's model is picked from a grid of drawings, not a list of names** (`ui/objects/LampGrid.tsx`). Its field finds
+  a look by its name or by a lamp sold with it (`model/lampModels.ts`: "glide" gives the light lines), and the first
+  tile goes back to the bridge's word. The look is a picture: it moves a light only where one that hangs is picked, which
+  goes up to the ceiling, and where "Bring together" lays a lamp's zones along its body. A look has a plain name where the product's says nothing to who does not own it, so a Play bar is
+  a "Light bar" and a Signe a "Corner lamp".
 - **A Signe on a table is the short one** (`SIGNE_TABLE`), 58 cm and not 1.45 m, and "Bring together" lays its zones
   along that.
 - **A light at the ceiling is drawn as one that hangs there** (`scene/lamps.ts`). A spot at the

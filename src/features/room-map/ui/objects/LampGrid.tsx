@@ -1,0 +1,73 @@
+import { useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { FIXTURE_ORDER, type LampFamily } from "@/features/room-view/model/lampFamily";
+import { findLooks } from "@/features/room-view/model/lampModels";
+import { cx } from "@/shared/lib/cx";
+
+import { usePaletteKeys } from "../../state/usePaletteKeys";
+import { FAMILY_KEY } from "../view/viewLightLabel";
+import { LampGlyph } from "./LampGlyph";
+import styles from "./LampGrid.module.css";
+
+const COLUMNS = 4;
+const AUTO = "auto";
+
+/** The looks a lamp can have, as small drawings, with a field that finds one by its name or by the lamp's model. The
+ *  first goes back to what the bridge says. */
+export function LampGrid({ picked, said, onPick }: { picked: LampFamily | null; said: LampFamily | null; onPick: (look: LampFamily | null) => void }) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const noneId = useId();
+  const found = findLooks(query, FIXTURE_ORDER, (look) => t(FAMILY_KEY[look]));
+  const hasAuto = query.trim() === "";
+  const looks = found.map(({ look }) => look);
+  const rows = [...(hasAuto ? [[AUTO]] : []), ...Array.from({ length: Math.ceil(looks.length / COLUMNS) }, (_, i) => looks.slice(i * COLUMNS, (i + 1) * COLUMNS))];
+  const { tileProps } = usePaletteKeys(rows);
+
+  return (
+    <div className={styles.body}>
+      <input
+        className={styles.search}
+        type="text"
+        autoFocus
+        value={query}
+        placeholder={t("roomMap:inspector.lampSearch")}
+        aria-label={t("roomMap:inspector.lampSearch")}
+        aria-describedby={found.length === 0 ? noneId : undefined}
+        spellCheck={false}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            gridRef.current?.querySelector<HTMLElement>('button[tabindex="0"]')?.focus();
+          } else if (event.key === "Enter" && !hasAuto && looks[0]) onPick(looks[0]);
+        }}
+      />
+      <div ref={gridRef} className={styles.grid} data-testid="lamp-grid">
+        {hasAuto && (
+          <button type="button" {...tileProps(AUTO)} className={cx(styles.tile, styles.auto)} aria-pressed={picked === null} onClick={() => onPick(null)}>
+            {said && <LampGlyph look={said} />}
+            <span className={styles.name}>{said ? t("roomMap:inspector.modelAuto", { model: t(FAMILY_KEY[said]) }) : t("roomMap:inspector.hueModelAutoUnknown")}</span>
+          </button>
+        )}
+        {found.map(({ look, models }) => {
+          const model = models[0] && `${models[0].brand} ${models[0].name}`;
+          return (
+            <button key={look} type="button" {...tileProps(look)} className={styles.tile} aria-pressed={picked === look} title={models.map(({ brand, name }) => `${brand} ${name}`).join("\n") || undefined} onClick={() => onPick(look)}>
+              <LampGlyph look={look} />
+              <span className={styles.name}>{t(FAMILY_KEY[look])}</span>
+              {model && <span className={styles.model}>{model}</span>}
+            </button>
+          );
+        })}
+        {found.length === 0 && (
+          <p id={noneId} className={styles.none} role="status">
+            {t("roomMap:inspector.lampSearchNone")}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

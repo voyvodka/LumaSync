@@ -1,7 +1,7 @@
 // The lamps that none of the fixtures of `lamps.ts` looks like: wall panels, light lines, neon rope, a glowing column, a
 // square ceiling panel, a wall washer. In a chunk of their own, as the accents are, which `needsLooks` asks for: nothing
-// is imported here but types, the shapes come in the kit. Sizes in metres, read off the makers' pages; the shapes are
-// our own.
+// is imported here but types, the shapes come in the kit. Sizes in metres: a maker's or a shop's where one is given,
+// else a guess. The shapes are our own.
 import type { LampLook } from "../../model/lampLooks";
 import type { AccentKit } from "./accentKit";
 import type { Part } from "./parts";
