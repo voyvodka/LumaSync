@@ -311,7 +311,7 @@ export interface LightDevice {
   hint: LightReason | null;
   /** It says when a picture arrived. Of one that never does the page says "sent", and not "on". */
   confirmed: boolean;
-  /** The order it takes its colours in by itself, while it is open and `hardware` sets none. */
+  /** The order it takes its colours in by itself, now or when it was last open, while `hardware` sets none. */
   colorOrder: LedColorOrder | null;
 }
 
@@ -483,6 +483,7 @@ export const BLINK_LIGHT_STATUS = {
 } as const;
 
 export const FIREWALL_SETTINGS_STATUS = {
+  /** Windows was asked for the page. A policy can keep it shut all the same, and nothing says so. */
   OPENED: "FIREWALL_SETTINGS_OPENED",
   /** Not on Windows. */
   UNSUPPORTED: "FIREWALL_SETTINGS_UNSUPPORTED",

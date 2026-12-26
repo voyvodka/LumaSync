@@ -13,7 +13,7 @@ use super::commands::off_the_workers;
 use super::host::{Key, LightSpec, Plug};
 use super::keys;
 use super::list::{snapshot, strips_now, LightsState};
-use super::roster::{Roster, Threads};
+use super::roster::{own_order, Roster, Threads};
 use super::saved::{self, Device, Saved, MOST_LIGHTS};
 use super::search::{self, ask_device, Asked, Candidate, Found};
 use super::standing::{of_a_refusal, port_trouble};
@@ -835,6 +835,8 @@ async fn look_and_save<R: Runtime>(
     let shape = looked.facts.as_ref().map(|facts| &facts.shape);
     let mut known = Known::of(looked.met.as_ref(), shape, looked.has_state);
     known.model = known.model.or(found.met.model);
+    let set = saved::hardware(row.get("hardware").unwrap_or(&Value::Null));
+    known.color_order = own_order(brand, &set, looked.facts.as_deref());
     let kind = found.part.as_ref().and_then(|part| part.kind);
     known.part_kind = kind.map(LightPartKind::from);
     known.name = match found.part {

@@ -8,7 +8,7 @@ import { changeLight, retryOneLight, showFirewallSettings } from "@/features/lig
 import { FIREWALL_WISH, permitWishOf } from "@/features/setup/model/brandCatalogue";
 import { PairLight } from "@/features/setup/ui/PairLight";
 import { PermitLight } from "@/features/setup/ui/PermitLight";
-import { DEFAULT_LED_COLOR_ORDER, LED_CHIP_TYPE, FIRMWARE_PROFILE } from "@/shared/contracts/device";
+import { LED_CHIP_TYPE, FIRMWARE_PROFILE } from "@/shared/contracts/device";
 import type { HueOffBehavior } from "@/shared/contracts/hue";
 import { LIGHT_REASON, LIGHT_STATE, UPDATE_LIGHT_STATUS, type LightBrand, type LightDevice, type LightRow } from "@/shared/contracts/lights";
 import { useHeldFlag, useHeldValue } from "@/shared/lib/useHeldFlag";
@@ -291,7 +291,7 @@ function OwnRows({ light, adding }: Pick<BrandLightPageProps, "light" | "adding"
         {hardware.includes("colorOrder") ? (
           <ColorOrderRow
             stripId={light.id}
-            order={light.hardware.colorOrder ?? light.device.colorOrder ?? DEFAULT_LED_COLOR_ORDER}
+            order={light.hardware.colorOrder ?? light.device.colorOrder}
             canIdentify={light.on && isThere(light)}
           />
         ) : null}

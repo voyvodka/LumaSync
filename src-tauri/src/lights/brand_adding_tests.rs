@@ -453,7 +453,14 @@ fn a_controller_that_appears_after_the_add_can_be_added_in_the_same_search() {
 #[test]
 fn a_controller_is_sent_and_called_what_the_user_said_it_runs() {
     let (rig, fake) = rig(&["ddp"], json!([]));
-    *fake.says.lock().unwrap() = Ok(Looked::default());
+    let facts = Facts {
+        order: [1, 0, 2],
+        ..chain(60)
+    };
+    *fake.says.lock().unwrap() = Ok(Looked {
+        facts: Some(Arc::new(facts)),
+        ..Looked::default()
+    });
     let typed = [
         ("192.168.1.61", Some(LightVariant::Drgb)),
         ("192.168.1.62", Some(LightVariant::Tasmota)),
@@ -477,6 +484,7 @@ fn a_controller_is_sent_and_called_what_the_user_said_it_runs() {
         .filter_map(|light| Some(light.device?.called));
     let called: Vec<_> = called.collect();
     assert_eq!(called, ["ESPHome", "Tasmota", "DDP"]);
+    assert_eq!(rows(&rig)[0]["known"]["colorOrder"], json!("grb"));
 }
 
 /// Its path is another one after each plug, and it is the same light.

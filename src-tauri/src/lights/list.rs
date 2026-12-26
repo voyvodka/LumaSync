@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::brand_rows::{BrandRow, KnownShape, SavedBrand};
 use super::host::{Finder, Report, Sockets};
-use super::roster::{self, Roster, Said};
+use super::roster::{self, own_order, Roster, Said};
 use super::saved::{self, address, Device, Hue, Saved, Strip};
 use super::search::{offers, Search};
 use super::standing::{
@@ -27,7 +27,7 @@ use crate::commands::hue::state_store::{
     acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore,
 };
 use crate::commands::led_calibration::LedSegment;
-use crate::commands::led_output::{FirmwareProfile, LedColorOrder};
+use crate::commands::led_output::FirmwareProfile;
 use crate::commands::lighting_mode::hue_driver::hue_output_for;
 use crate::commands::lighting_mode::snapshot::{
     BootHueRetryState, HueLeftOutReason, LightingPhase, LightingRuntimeSnapshot,
@@ -595,8 +595,6 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
         turned: placed.turned,
     });
     let settings = row.settings;
-    let takes_an_order =
-        matches!(row.brand, SavedBrand::Known(brand) if brand.takes_hardware("colorOrder"));
     LightDevice {
         called: called(row),
         part_kind: known.part_kind,
@@ -625,9 +623,12 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
             }),
         hint: report.and_then(|report| report.hint).map(of_step),
         confirmed: matches!(row.brand, SavedBrand::Known(brand) if brand.answers()),
-        color_order: facts
-            .filter(|_| takes_an_order && row.hardware.color_order.is_none())
-            .and_then(|facts| LedColorOrder::of_slots(facts.order)),
+        color_order: match (&row.brand, row.hardware.color_order) {
+            (SavedBrand::Known(brand), None) => {
+                own_order(*brand, &row.hardware, facts.map(|facts| &**facts)).or(known.color_order)
+            }
+            _ => None,
+        },
     }
 }
 

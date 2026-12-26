@@ -156,8 +156,12 @@ fn of_two_places_the_one_that_is_said_stays() {
 /// Until the user sets one it is the light's own, which its page has to show.
 #[test]
 fn a_light_says_in_which_order_it_takes_its_colours() {
-    let strip = json!({ "id": "strip", "brand": "ddp", "address": "192.168.1.61", "settings": { "zones": 4 } });
+    let strip = json!({ "id": "strip", "brand": "ddp", "address": "192.168.1.61", "settings": { "zones": 4 }, "known": { "colorOrder": "bgr" } });
     let (rig, fake) = rig(&["ddp", "govee"], json!([strip, bars()]));
+    let last = snapshot(&rig.handle()).lights;
+    let last = last.into_iter().find(|light| light.id == "strip").unwrap();
+    let said = last.device.unwrap().color_order;
+    assert_eq!(said, Some(LedColorOrder::Bgr), "as it was when it was open");
     let says = |id: &str| {
         let facts = Facts {
             order: [1, 0, 2],
@@ -255,7 +259,8 @@ fn a_found_part_blinks_and_is_put_back_before_it_is_a_light() {
     assert_eq!(add(&first.found_id), "LIGHT_ADDED");
     assert_eq!(blink(&first.found_id), "LIGHT_UNSUPPORTED", "it is a light");
 
-    let id = format!("blink:{}", second.found_id);
+    // By its own name: its number is another one once the server lists its controllers anew.
+    let id = "blink:openrgb:stick 1".to_string();
     let ended = || fake.ended.lock().unwrap().contains(&id);
     let driver = {
         let (fake, id) = (Arc::clone(&fake), id.clone());

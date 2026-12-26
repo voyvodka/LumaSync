@@ -18,6 +18,8 @@ use crate::commands::lighting_mode::driven::blink_picture;
 use crate::commands::lighting_mode::outputs::dark_while_away;
 use crate::commands::lighting_mode::{beats, Beats};
 
+/// What a light goes by while it blinks, before what tells it from another. The journal keeps what is owed to one.
+pub(super) const BLINKS: &str = "blink:";
 /// How many LEDs are lit where nobody has counted them yet: enough to be seen, and few for whatever feeds them.
 const UNCOUNTED: u16 = 30;
 const LOOKS: Duration = Duration::from_millis(20);
@@ -57,8 +59,13 @@ pub(super) async fn blink<R: Runtime>(app: &AppHandle<R>, found_id: &str) -> Res
         said.zones = Some(UNCOUNTED);
     }
     let mut row = new_row(&found, said);
-    // The same each time, so that one whose blink the app did not outlive is put back by the next.
-    let id = format!("blink:{found_id}");
+    // The same each time, so that one whose blink the app did not outlive is put back by the next. A part goes by its
+    // own name where it has one: its number moves.
+    let own = found.part.as_ref().and_then(|part| part.identity.as_ref());
+    let id = match own {
+        Some(own) => format!("{BLINKS}{}:{own}", found.brand.name()),
+        None => format!("{BLINKS}{found_id}"),
+    };
     row.insert("id".into(), id.as_str().into());
     let key = found.key;
     let light = asks(app, &row, move |threads, mut light| {

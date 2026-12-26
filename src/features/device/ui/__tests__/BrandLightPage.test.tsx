@@ -175,9 +175,14 @@ it("finds the order of its colours by trying, and shows the one it has until the
   await click("strip-color-order-identify");
   expect(startLedTestPattern).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pattern: { kind: "channelProbe", slot: 0 }, lights: ["bars"] }));
   view.unmount();
+  // Nobody knows it: no value is shown for it, and it can be picked.
+  const unknown = open(row("lit", strip));
+  expect(screen.getByTestId("strip-color-order-value")).toHaveTextContent("–");
+  expect(screen.queryByTestId("strip-color-order-identify")).toBeNull();
+  unknown.unmount();
   // One that is off or not there has nothing to show.
   for (const way of ["off", "unreachable"] as const) {
-    const { unmount } = open(row(way, strip));
+    const { unmount } = open(row(way, strip, { colorOrder: "brg" }));
     expect(screen.queryByTestId("strip-color-order-identify"), way).toBeNull();
     unmount();
   }

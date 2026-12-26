@@ -966,23 +966,25 @@ fn a_kit_that_is_not_plugged_in_says_so_while_nothing_runs() {
 #[test]
 fn only_a_list_that_can_be_read_says_what_is_owed_no_more() {
     let owed = json!({ "brand": "govee", "identity": null, "before": { "on": true }, "darkened": false, "at": 1 });
-    let left = json!({ "version": 1, "owed": { "bars": owed, "gone": owed }, "held": {}, "startedAt": null });
+    let left = json!({ "version": 1, "owed": { "bars": owed, "blink:stick": owed, "gone": owed }, "held": {}, "startedAt": null });
     let rows = |rows: Value| json!({ "lights": { "rows": rows } });
+    let all = vec!["bars", "blink:stick", "gone"];
     for (saved, kept) in [
-        (rows(json!([bars()])), vec!["bars"]),
+        // The blink of one that is no light yet was cut off: the next one puts it back.
+        (rows(json!([bars()])), vec!["bars", "blink:stick"]),
         // Of a brand that is not offered by now, or that a later build added.
         (
             rows(json!([{ "id": "bars", "brand": "hologram" }])),
-            vec!["bars"],
+            vec!["bars", "blink:stick"],
         ),
-        (rows(json!([])), vec![]),
-        (json!({ "lights": "x" }), vec!["bars", "gone"]),
-        (json!({ "lights": { "rows": {} } }), vec!["bars", "gone"]),
-        (json!({}), vec!["bars", "gone"]),
+        (rows(json!([])), vec!["blink:stick"]),
+        (json!({ "lights": "x" }), all.clone()),
+        (json!({ "lights": { "rows": {} } }), all.clone()),
+        (json!({}), all.clone()),
         // Begun anew: the first write set the damaged one aside.
         (
             json!({ "lights": { "rows": [bars()] }, "lightsUnread": ["x"] }),
-            vec!["bars", "gone"],
+            all.clone(),
         ),
     ] {
         let path = nowhere("left");

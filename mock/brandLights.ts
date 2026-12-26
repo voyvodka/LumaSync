@@ -239,7 +239,7 @@ export function drivenRow(stored: Stored, bare: LightRow, runs: boolean): LightR
       countFrom: zones === null ? null : settings.zones ? LIGHT_COUNT_FROM.USER : LIGHT_COUNT_FROM.DEVICE,
       hint: null,
       confirmed: infoOf(bare.brand!).way !== "address" && infoOf(bare.brand!).by !== "usb",
-      colorOrder: null,
+      colorOrder: infoOf(bare.brand!).hardware.includes("colorOrder") && !(stored.hardware as LightRow["hardware"] | undefined)?.colorOrder ? "rgb" : null,
     },
   };
 }

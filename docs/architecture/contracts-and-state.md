@@ -639,7 +639,9 @@ made in between, could lose the other.
   `blink:<found id>`, and ends as that of a light which leaves the list, so the light goes back to what it was before the
   command answers. It has the turn of an add, since a second way to the same device would find it taken, and only what is
   no light yet can have it. Nothing is written, and a header nobody has counted is lit for thirty LEDs. A crash in the
-  middle leaves the light white: the next blink of it puts it back, and nothing before that.
+  middle leaves the light white. What it was stays in the journal under the same id (`BLINKS`, which the start of the app
+  does not clear), so the next blink puts it back. The start does not: the journal knows neither where that light is nor
+  its key, and OpenRGB is asked for nothing before somebody looks for it.
 - *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;
   a WLED device is asked once, the first of those that are on; a strip that a run asked for and did not get counts as not asked, and the
   running mode takes it as one that joins; Hue is probed, and the mode that runs gets a fresh stream, also in

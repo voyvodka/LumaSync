@@ -13,6 +13,7 @@ use super::saved::{address, hardware, trimmed};
 use super::switch::LightChoice;
 use super::wire::{LightBrand, LightHardware, LightPartKind, LightVariant, HUE_LIGHT_ID};
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegment};
+use crate::commands::led_output::LedColorOrder;
 use crate::commands::lighting_mode::PlaceSide;
 use crate::commands::local_outputs::LocalFacts;
 use crate::commands::shell_state::{LIGHTS_KEY, LIGHTS_UNREAD_KEY};
@@ -66,6 +67,8 @@ pub(super) struct Known {
     pub shape: Option<KnownShape>,
     pub has_state: Option<bool>,
     pub part_kind: Option<LightPartKind>,
+    /// While nobody has set one.
+    pub color_order: Option<LedColorOrder>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -95,6 +98,7 @@ impl Known {
             shape: shape.map(KnownShape::of),
             has_state,
             part_kind: None,
+            color_order: None,
         }
     }
 }
@@ -292,6 +296,7 @@ fn known(value: &Value) -> Known {
         shape: KnownShape::deserialize(&value["shape"]).ok(),
         has_state: value["hasState"].as_bool(),
         part_kind: LightPartKind::deserialize(&value["partKind"]).ok(),
+        color_order: LedColorOrder::deserialize(&value["colorOrder"]).ok(),
     }
 }
 
