@@ -86,7 +86,7 @@ function setLamp(h: Hands, light: string, change: ChangeOf<"lamp">, to: RoomCorn
     next = moveHueChannelToWorld(next, h.room.zones, place.x, place.y);
   }
   // A ceiling light is drawn on the ceiling whatever its height says, and the lights go by the height.
-  const height = family === "ceiling" ? heightMeters : change.height;
+  const height = family === "ceiling" || family === "ceilingPanel" ? heightMeters : change.height;
   if (Math.abs(lightHeightMetres(next, h.room) - height) > HAIR) next = atHeightMetres(next, h.room, height);
   // Counted from the front wall, as the room keeps it.
   if (change.turn !== undefined && ONE_SIDED.has(family)) next = { ...next, facing: upTo360(change.turn + 180) };

@@ -75,7 +75,7 @@ export function cutAlong(glow: LampGlow, points: readonly ScenePoint[]): LampGlo
 /** The lines that say where the zones of a lamp stand that is not drawn there: one of them was carried off by itself
  *  before the room knew them for one lamp. */
 export function astray(points: readonly ScenePoint[], family: LampFamily): number[] {
-  if (family === "lightstrip" || !isLampApart(points.map(({ x, y, z }) => ({ x, y: z, z: y })), family)) return [];
+  if (family === "lightstrip" || family === "neonRope" || !isLampApart(points.map(({ x, y, z }) => ({ x, y: z, z: y })), family)) return [];
   const tick = 0.05;
   return points.flatMap(({ x, y, z }, i) => {
     const next = points[i + 1];
