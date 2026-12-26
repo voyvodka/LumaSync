@@ -98,6 +98,12 @@ export const extraAt = (variant: Extra | "monitor", at: { x: number; y: number }
 
 export const isExtra = (variant: FurnitureVariant | undefined): variant is Extra => (EXTRAS as readonly (string | undefined)[]).includes(variant);
 
+/** A piece at a height of its own over what is under it, raised and lowered as the screen is. */
+export const isRaisedPiece = (item: Pick<FurniturePlacement, "type" | "variant">): boolean => {
+  const variant = resolveFurnitureVariant(item);
+  return variant === FURNITURE_VARIANTS.MONITOR || variant === FURNITURE_VARIANTS.WALL_SHELF;
+};
+
 /** A size within this of its model's own is one nobody has set. */
 const OWN_SIZE_M = 0.01;
 

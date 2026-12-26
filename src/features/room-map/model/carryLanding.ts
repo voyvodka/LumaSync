@@ -89,7 +89,8 @@ export function landCarried(
       const item = config.furniture.find((f) => f.id === ref.furnitureId);
       if (!item || item.locked) return null;
       const room = roomBoxOf(config);
-      return { furniture: config.furniture.map((f) => (f === item ? pieceStopped(f, landCarriedPiece(f, cx, cy, turnDeg, room), config) : f)) };
+      const top = raised && raisedTop(config, item, raised.rise);
+      return { furniture: config.furniture.map((f) => (f === item ? { ...pieceStopped(f, landCarriedPiece(f, cx, cy, turnDeg, room), config), ...(top && { topMeters: top }) } : f)) };
     }
     case "tv": {
       const tv = config.tvAnchor;
@@ -145,6 +146,14 @@ export function landCarried(
     default:
       return null;
   }
+}
+
+/** Where a monitor's upper edge or a wall shelf's board is `rise` metres from where it is drawn; none for a piece that
+ *  stands as it is built. */
+function raisedTop(config: RoomMapConfig, item: FurniturePlacement, rise: number): number | undefined {
+  const model = classifyFurniture(config).get(item.id);
+  const from = model?.kind === "monitor" ? model.mount + model.tall / 2 : model?.kind === "wallShelf" ? model.base : undefined;
+  return from === undefined ? undefined : centimetres(clamp(from + rise, 0.1, MAX_FURNITURE_TOP_METRES));
 }
 
 export interface Raised {
