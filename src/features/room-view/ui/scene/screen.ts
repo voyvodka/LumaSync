@@ -4,13 +4,12 @@
 import { AdditiveBlending, BufferAttribute, type BufferGeometry, Color, type DataTexture, Mesh, MeshBasicMaterial, PlaneGeometry, Vector2, Vector4 } from "three";
 
 import { backlightOf } from "@/features/room-map/model/backlight";
-import { type StripShape, stripShape, TAPE_INSET_M } from "@/features/strips/model/stripShape";
+import { type ShapeTape, type StripShape, stripShape, TAPE_INSET_M } from "@/features/strips/model/stripShape";
 import type { LedCalibrationConfig, LedSegmentKey } from "@/shared/contracts/calibration";
 import {
   type FurniturePlacement,
   type RoomMapConfig,
   resolveScreenAspect,
-  resolveStripDensity,
   SCREEN_KINDS,
   stripPoints,
   type UsbStripPlacement,
@@ -204,12 +203,12 @@ function ledMaterial(uniforms: Record<string, { value: unknown }>, through = fal
   return material;
 }
 
-/** `layoutOf` is LED Setup's layout of a strip on the map, where it has one. */
+/** `tapeOf` is what LED Setup has of a strip on the map, where it has a layout. */
 export function buildScreen(
   config: RoomMapConfig,
   models: ReadonlyMap<string, FurnitureModel>,
   accents?: typeof Accents,
-  layoutOf: (strip: UsbStripPlacement) => LedCalibrationConfig | undefined = () => undefined,
+  tapeOf: (strip: UsbStripPlacement) => ({ layout: LedCalibrationConfig } & ShapeTape) | undefined = () => undefined,
   row: LiveRow = UNREAD,
 ): ScreenBuild | null {
   const tv = config.tvAnchor;
@@ -275,8 +274,8 @@ export function buildScreen(
   const edges = new Vector4(1, 1, 1, 1);
   const roomLight = new Color(0x8088a0);
   const lit = backlightOf(config)?.strip;
-  const layout = lit && layoutOf(lit);
-  const shape = layout && stripShape(layout, { width, height }, resolveStripDensity(lit));
+  const tape = lit && tapeOf(lit);
+  const shape = tape && stripShape(tape.layout, { width, height }, tape);
   const soft = softPicture(shape?.leds ?? [], { width, height });
   const ownPicture = { value: 0 };
   const folds = { value: 0 };

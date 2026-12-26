@@ -50,6 +50,15 @@ describe("UsbStripCard — behind the screen", () => {
     expect(screen.getByText("roomMap:inspector.usbBehind.monitor · COM3")).toBeInTheDocument();
   });
 
+  it("says the strip's own LEDs, length and what is left over, whatever its place's copy says, and draws that", () => {
+    behind({ ledCount: 9, ledsPerMeter: 30 }, { screenKind: "monitor" }, saved({ tape: { leds: 180, ledsPerMeter: 60 } }));
+    expect(screen.getByTestId("dock-card-name").textContent).toBe('roomMap:inspector.usbLedsLength {"count":180,"metres":"3.0"}');
+    expect(screen.getByText('roomMap:inspector.usbBehind.monitor · roomMap:inspector.usbSpare {"count":76} · COM3')).toBeInTheDocument();
+    expect(screen.getByTestId("strip-thumb").querySelectorAll("[data-spare]")).toHaveLength(3);
+    openMore();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+  });
+
   it("asks for LED Setup first while the strip has no layout, and draws no shape for it", () => {
     const { actions } = behind({}, {}, saved({ layout: undefined }));
     expect(screen.queryByTestId("strip-thumb")).toBeNull();
@@ -77,6 +86,39 @@ describe("UsbStripCard — behind the screen", () => {
     behind({}, { locked: true });
     openMore();
     expect(screen.queryByText("roomMap:inspector.usbNotBehind")).toBeNull();
+  });
+});
+
+describe("UsbStripCard — a strip that is a saved one, away from the screen", () => {
+  const layout: LedCalibrationConfig = { counts: { top: 34, right: 18, bottom: 34, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 104 };
+  const saved: LedStrip = { id: "own", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout, tape: { ledsPerMeter: 60 } };
+  const placed = { ...strip, portName: "COM3", ledCount: 9 };
+  const card = (over: Partial<UsbStripPlacement>, savedStrips: LedStrip[], others: UsbStripPlacement[] = []) => {
+    const one = { ...placed, ...over };
+    return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one, ...others] }, savedStrips, stripStatus: () => lightNow("connected", "COM3") });
+  };
+  const fields = () => [screen.queryByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" }), screen.queryByRole("spinbutton", { name: "roomMap:inspector.usbDensityLabel" })].filter(Boolean).length;
+
+  it("says its LEDs and length as text, with LED Setup beside them", () => {
+    const { actions } = card({}, [saved]);
+    expect(screen.getByTestId("dock-card-name").textContent).toContain('roomMap:inspector.usbLedsLength {"count":104,"metres":"1.73"}');
+    expect(fields()).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /usbLedSetup/ }));
+    expect(actions.onOpenLedSetup).toHaveBeenCalledWith("own");
+  });
+
+  it("keeps both fields for one that is drawn, one whose port no saved strip has, and two on one port", () => {
+    for (const [over, strips, others] of [
+      [{ portName: undefined }, [saved], []],
+      [{ portName: "COM9" }, [saved], []],
+      [{}, [saved], [{ ...placed, stripId: "other" }]],
+    ] as [Partial<UsbStripPlacement>, LedStrip[], UsbStripPlacement[]][]) {
+      const view = card(over, strips, others);
+      expect(fields()).toBe(2);
+      expect(field("roomMap:inspector.usbLedCountLabel").value).toBe("9");
+      expect(screen.queryByRole("button", { name: /usbLedSetup/ })).toBeNull();
+      view.unmount();
+    }
   });
 });
 
@@ -385,7 +427,7 @@ describe("UsbStripCard — a height for each point", () => {
 
   it("says its length, and how much of the drawn run the tape misses or has over", () => {
     const fits = show(door);
-    expect(screen.getByTestId("dock-card-name").textContent).toContain('roomMap:inspector.usbLedsLength {"count":156,"metres":"5.20"}');
+    expect(screen.getByTestId("dock-card-name").textContent).toContain('roomMap:inspector.usbLedsLength {"count":156,"metres":"5.2"}');
     expect(screen.queryByText(/usbTape/)).toBeNull();
     fits.unmount();
     const short = show({ ...door, ledCount: 150 });

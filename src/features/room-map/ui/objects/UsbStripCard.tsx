@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { shortPortName } from "@/features/device/model/deviceRail";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
-import { placementStrip } from "@/features/strips/model/placementStrip";
+import { metresText } from "@/features/calibration/model/tapeEntry";
+import { isWholeStrip, placementStrip, placementTape } from "@/features/strips/model/placementStrip";
 import { MAX_STRIP_CORNERS, resolveStripCorners, resolveStripDensity, resolveStripMountHeight, resolveStripRises, type ScreenKind, stripPath, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { IconLed } from "@/shared/ui/icons";
@@ -67,6 +68,11 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const backlight = lighting === strip.stripId;
   const shape = backlight ? backlightShape(config, savedStrips)?.shape : undefined;
   const saved = placementStrip(strip, savedStrips);
+  // One that is a whole saved strip has its LEDs and its length in LED Setup: they are said here, and set there.
+  const linked = isWholeStrip(strip, config.usbStrips, savedStrips);
+  const tape = placementTape(strip, config.usbStrips, savedStrips);
+  const count = tape?.leds ?? strip.ledCount;
+  const spare = tape && tape.spare > 0 ? t("roomMap:inspector.usbSpare", { count: tape.spare }) : null;
   const stuck = locked || backlight ? null : stickStripToWall(strip, config);
   const near = locked || backlight ? null : stripAround(strip, config);
   const around = near && { label: t(AROUND[near.kind]), onPress: () => update(stripPlacePatch(near.strip)) };
@@ -81,7 +87,8 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   // One that is off is not asked to connect: its page has its switch.
   const manage = actions.onManageUsb && { label: online || off ? t("roomMap:inspector.usbManage") : t("roomMap:inspector.usbConnect"), onPress: actions.onManageUsb };
   const { onOpenLedSetup } = actions;
-  const setup = backlight && saved && onOpenLedSetup ? { label: t("roomMap:inspector.usbLedSetup"), accent: !shape, onPress: () => onOpenLedSetup(saved.id) } : undefined;
+  const openSetup = saved && onOpenLedSetup && (() => onOpenLedSetup(saved.id));
+  const setup = backlight && openSetup ? { label: t("roomMap:inspector.usbLedSetup"), accent: !shape, onPress: openSetup } : undefined;
   const raised = resolveStripRises(strip) !== null;
   const point = stripPoint === null ? undefined : stripPath(strip)[stripPoint];
   // From the point picked, else in the middle of the longest run.
@@ -109,11 +116,26 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       : stuck
         ? { label: t("roomMap:inspector.usbStickToWall"), accent: true, onPress: () => update(stuck) }
         : (shaping ?? (manage && { ...manage, accent: !online && !off })));
-  const density = resolveStripDensity(strip);
+  const density = tape?.ledsPerMeter ?? resolveStripDensity(strip);
+  const ledsField: Field = {
+    key: "leds",
+    label: t("roomMap:inspector.usbLedCountLabel"),
+    hint: t("roomMap:inspector.usbHint"),
+    kind: "number",
+    span: 2,
+    rank: 1,
+    decimals: 0,
+    step: 1,
+    min: 1,
+    max: 1000,
+    value: strip.ledCount,
+    disabled: locked,
+    onCommit: (ledCount, held) => ledCount !== undefined && update({ ledCount }, held),
+  };
   const densityField: Field = {
     key: "density",
     label: t("roomMap:inspector.usbDensityLabel"),
-    hint: t(shape ? "roomMap:inspector.usbDensityBehindHint" : "roomMap:inspector.usbDensityHint"),
+    hint: t("roomMap:inspector.usbDensityHint"),
     kind: "number",
     span: 2,
     rank: 2,
@@ -179,21 +201,23 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const remove = deleteVerb(t, () => actions.onDelete(id), locked);
 
   if (shape && tv) {
-    const leds = shape.leds.length;
     const how = word === null ? null : now.away ? t(word) : port && shortPortName(port);
     const place = t(BEHIND[screenKindOf(config)]);
     return children({
       id,
       mark: <StripThumb shape={shape} tv={tv} />,
       wideMark: true,
-      name: density
-        ? t("roomMap:inspector.usbLedsLength", { count: leds, metres: formatNumber(leds / density, 2) })
-        : t("roomMap:inspector.usbLeds", { count: leds }),
-      status: { text: [place, how].filter(Boolean).join(" · "), short: place, ...(status === "unknown" ? {} : { tone: now.away ? "idle" : "live" }), title: port ?? undefined },
+      name: density ? t("roomMap:inspector.usbLedsLength", { count, metres: metresText(count / density) }) : t("roomMap:inspector.usbLeds", { count }),
+      status: {
+        text: [place, spare, how].filter(Boolean).join(" · "),
+        short: [place, spare].filter(Boolean).join(" · "),
+        ...(status === "unknown" ? {} : { tone: now.away ? "idle" : "live" }),
+        title: [spare && t("roomMap:inspector.usbSparePlace"), port].filter(Boolean).join(" · ") || undefined,
+      },
       roomy: true,
       main,
       quick: [],
-      more: [densityField],
+      more: [],
       verbs: [duplicate, remove],
       moreVerbs: [...lightVerbs, ...(locked && setup ? [away("setup", <IconSetup />, setup)] : []), ...(manage ? [away("manage", <IconLeave />, manage)] : []), ...lock.verbs],
     });
@@ -215,36 +239,21 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       </IconMark>
     ),
     name: measured
-      ? t("roomMap:inspector.usbLedsLength", { count: strip.ledCount, metres: formatNumber(strip.ledCount / density, 2) })
-      : t("roomMap:objectPanel.ledLabel", { count: String(strip.ledCount) }),
-    ...(measured && { shortName: t("roomMap:inspector.usbLeds", { count: strip.ledCount }) }),
+      ? t("roomMap:inspector.usbLedsLength", { count, metres: metresText(count / density) })
+      : t("roomMap:objectPanel.ledLabel", { count: String(count) }),
+    ...(measured && { shortName: t("roomMap:inspector.usbLeds", { count }) }),
     status: fit
       ? { text: fit, warn: gap.missing > 0, title: [note, connection?.text, port].filter(Boolean).join(" · ") }
       : connection && {
           ...connection,
-          ...(!now.away && { text: [connection.text, port && shortPortName(port)].filter(Boolean).join(" · "), short: connection.text }),
+          ...(!now.away && { text: [connection.text, spare, port && shortPortName(port)].filter(Boolean).join(" · "), short: connection.text }),
           title: port ?? undefined,
         },
     note,
     main,
     quick: [
       ...(coil ? poleFields(t, strip, coil, locked, update) : backlight ? [] : [heightField()]),
-      {
-        key: "leds",
-        label: t("roomMap:inspector.usbLedCountLabel"),
-        hint: t("roomMap:inspector.usbHint"),
-        kind: "number",
-        span: 2,
-        rank: 1,
-        decimals: 0,
-        step: 1,
-        min: 1,
-        max: 1000,
-        value: strip.ledCount,
-        disabled: locked,
-        onCommit: (ledCount, held) => ledCount !== undefined && update({ ledCount }, held),
-      },
-      densityField,
+      ...(linked ? [] : [ledsField, densityField]),
     ],
     // The picked point's own place, else the whole strip by its start.
     more: positionFields(t, point ?? { x: strip.startX, y: strip.startY }, locked, (to, held) => {
@@ -255,7 +264,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
       const { mountHeightMeters, rises } = moved;
       update({ ...place, ...(mountHeightMeters !== strip.mountHeightMeters && { mountHeightMeters, ...(rises !== undefined && { rises }) }) }, held);
     }),
-    verbs: [duplicate, remove],
+    verbs: [...(linked && openSetup && !setup ? [{ key: "setup", icon: <IconSetup />, label: t("roomMap:inspector.usbLedSetup"), onPress: openSetup }] : []), duplicate, remove],
     moreVerbs: [
       ...(around && !aroundFirst ? [{ key: "around", icon: <IconAround />, ...around }] : []),
       ...(stuck && aroundFirst ? [{ key: "wall", icon: <IconToWall />, label: t("roomMap:inspector.usbStickToWall"), onPress: () => update(stuck) }] : []),

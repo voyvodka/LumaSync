@@ -79,7 +79,7 @@ describe("stripShape — the runs", () => {
 
   it("gives a tape of a known density its own length, centred, and no more than the edge", () => {
     const length = (perMetre?: number) => {
-      const top = stripShape(layout(20, 0, 0, 0), screen, perMetre).runs[0]!;
+      const top = stripShape(layout(20, 0, 0, 0), screen, { ledsPerMeter: perMetre }).runs[0]!;
       expect(top.x0 + top.x1).toBeCloseTo(0);
       return top.x1 - top.x0;
     };
@@ -89,6 +89,45 @@ describe("stripShape — the runs", () => {
   });
 
   it("is nothing for a layout with no LEDs", () => {
-    expect(stripShape(layout(0, 0, 0, 0), screen)).toEqual({ leds: [], runs: [], cables: [] });
+    expect(stripShape(layout(0, 0, 0, 0), screen)).toEqual({ leds: [], runs: [], cables: [], spare: [] });
+  });
+});
+
+describe("stripShape — what is left over", () => {
+  const shape = (spare: number, more: Partial<LedCalibrationConfig> = {}, tv = screen, ledsPerMeter: number | undefined = 60) =>
+    stripShape(layout(34, 18, 34, 18, more), tv, { ledsPerMeter, spare });
+
+  it("folds every LED of it to and fro at the tape's own pitch, and nothing of the layout moves", () => {
+    const { spare, leds, runs } = shape(76);
+    expect(spare.reduce((sum, row) => sum + row.leds, 0)).toBe(76);
+    for (const row of spare) expect(Math.abs(row.x1 - row.x0)).toBeCloseTo(row.leds / 60, 6);
+    const ways = spare.map((row) => Math.sign(row.x1 - row.x0));
+    expect(ways.every((way, i) => i === 0 || way === -ways[i - 1]!)).toBe(true);
+    expect({ leds, runs }).toEqual({ leds: shape(0).leds, runs: shape(0).runs });
+    expect(shape(0).spare).toEqual([]);
+  });
+
+  it.each([
+    ["top left, off the middle", { startAnchor: "top-start" as const }, [-1, 1]],
+    ["bottom right", { startAnchor: "bottom-start" as const, direction: "ccw" as const }, [1, -1]],
+    ["bottom left", { startAnchor: "left-start" as const }, [-1, -1]],
+  ])("beside the last LED: %s", (_name, more, [sx, sy]) => {
+    const { spare, runs } = shape(76, more);
+    const last = runs[runs.length - 1]!;
+    expect([Math.sign(last.x1), Math.sign(last.y1)]).toEqual([sx, sy]);
+    const xs = spare.flatMap((row) => [row.x0, row.x1]);
+    const ys = spare.map((row) => row.y0);
+    expect(xs.every((x) => Math.sign(x) === sx && Math.abs(x) > 0.05 && Math.abs(x) < W / 2)).toBe(true);
+    expect(Math.sign(ys[0]!)).toBe(sy);
+    expect(ys.every((y) => Math.abs(y) < H / 2)).toBe(true);
+  });
+
+  // Four metres and more over behind a small screen, and one whose density nobody said.
+  it("stays inside the outline however much it is", () => {
+    for (const [leds, density] of [[1, 60], [600, 144], [300, 30], [900, undefined]] as const) {
+      const { spare } = shape(leds, {}, screen, density);
+      expect(spare.reduce((sum, row) => sum + row.leds, 0)).toBe(leds);
+      expect(spare.every((row) => Math.abs(row.y0) < H / 2)).toBe(true);
+    }
   });
 });

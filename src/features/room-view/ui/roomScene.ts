@@ -65,7 +65,7 @@ import { type LampFixture, lampFixture, type LampGlow } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
-import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
+import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
 import { buildSelectionMark, type SelectionMark } from "./scene/selection";
@@ -394,7 +394,7 @@ export function buildRoomScene(config: RoomMapConfig, options: RoomSceneOptions)
   const live = createLiveColours(config.usbStrips.map((strip) => usbStripObjectId(strip.stripId)));
   const backlight = backlightOf(config)?.strip;
   const behind = backlight && usbStripObjectId(backlight.stripId);
-  const screen = buildScreen(config, models, options.accents, (strip) => placementLayout(strip, config.usbStrips, options.strips ?? []), live.row(behind ?? ""));
+  const screen = buildScreen(config, models, options.accents, (strip) => placementTape(strip, config.usbStrips, options.strips ?? []), live.row(behind ?? ""));
   scene.userData.textures = [live.texture, ...(screen ? [screen.soft] : [])] satisfies Texture[];
   if (screen) {
     sort(screen.parts, TV_ANCHOR_OBJECT_ID);

@@ -488,8 +488,19 @@ position rather than `channelIndex` is repeating that bug.
 strip against the TV and handed per-edge counts to LED Setup as a draft ("LED counts from the map").
 It was removed with the canvas-first LED Setup: two places that could set the same counts meant the
 user had to reconcile them, and a strip drawn by eye in a room map is a worse measurement than the
-number printed on the strip. A strip's `ledCount` on the map follows LED Setup's save
-(`syncStripLedCount`), never the other way.
+number printed on the strip. LED Setup itself reads one thing of the map: the size of the followed screen, and
+with the strip's density it says about how many LEDs fit round it (`spareOffer`). It changes nothing until the user
+presses "Set the rest aside", and says nothing where the screen's shape is not the display's. Its other half stands: a
+strip's count follows LED Setup, never the other way.
+
+**A linked strip's LEDs and density are read from the strip, not from its place.** `withStripTapes`
+(`model/stripTapes.ts`) lays them over the placement before anything reads the room, wherever the strip hangs, and
+its card says them as text with LED Setup as the button. The placement's `ledCount` and `ledsPerMeter` are a copy for
+older builds, written by LED Setup's save (`syncStripCopy`); an undo can bring an older one back, and no reader of
+this build looks at it. The two fields stay for a strip drawn without a port, for one whose port no saved strip has,
+and for two placements on one port, which are two pieces with a count of their own: neither the save nor the
+reading touches those. A density is never put on a placement that has none said where that would stop it from
+lighting its screen: absent, it says that no hand has placed the strip (`backlightOf`).
 
 **The editor never mints a Hue channel, and every consumer addresses one by the bridge's
 `channelId`.** An "Add Hue channel" button once stamped a local `channelIndex` — by array length,
@@ -1226,7 +1237,7 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
 
 ## Gotchas
 
-- **Several writers store `roomMap`, and every one of them goes through `shellStore.update`.** The editor, the USB roster (a strip on a connect), LED Setup's count sync and the Devices channel map all write it. The editor used to save the whole config from its reducer — loaded once, saved again on unmount, never listening — so a strip the roster added or a count LED Setup synced while it was open was taken away by its next save; only `SettingsLayout` mounting one section at a time kept that from happening. Now the editor keeps a baseline (the map as it last loaded or saved it) and writes only what changed since, through `mergeEditorSave` (`model/roomMapMerge.ts`): top-level fields by reference, and `usbStrips` and `hueChannels` record by record — keyed by `stripId` and by area plus `channelIndex`, both under the file's numbers — because the other writers write those two. What the editor added or changed wins, what it deleted goes, everything else stays as stored. A record the editor changed takes only the fields it changed, so a `portName` the roster stamped or an `ledCount` LED Setup synced on the same strip stays. The first baseline is the stored map before the legacy-background conversion, so that conversion reaches the file. Saves run one after another in one queue for the window, the first at once so the unmount flush is under way before the editor goes, and each reads the baseline when it runs rather than when it was asked for: a save queued behind one that failed then writes the whole map, where it once wrote only its own change and lost the failed one's. Two writers changing the same field of the same record is still last-writer-wins. `verify:shell-contracts` fails on a `shellStore.save` or `saveShellState` that names `roomMap` or `hueBridgeSyncedPositions`. `roomMapVersion` was retired at schema 10 — everyone bumped it, nobody read it.
+- **Several writers store `roomMap`, and every one of them goes through `shellStore.update`.** The editor, the USB roster (a strip on a connect), LED Setup's copy of the count and the density, and the Devices channel map all write it. The editor used to save the whole config from its reducer — loaded once, saved again on unmount, never listening — so a strip the roster added or a count LED Setup synced while it was open was taken away by its next save; only `SettingsLayout` mounting one section at a time kept that from happening. Now the editor keeps a baseline (the map as it last loaded or saved it) and writes only what changed since, through `mergeEditorSave` (`model/roomMapMerge.ts`): top-level fields by reference, and `usbStrips` and `hueChannels` record by record — keyed by `stripId` and by area plus `channelIndex`, both under the file's numbers — because the other writers write those two. What the editor added or changed wins, what it deleted goes, everything else stays as stored. A record the editor changed takes only the fields it changed, so a `portName` the roster stamped or an `ledCount` LED Setup synced on the same strip stays. The first baseline is the stored map before the legacy-background conversion, so that conversion reaches the file. Saves run one after another in one queue for the window, the first at once so the unmount flush is under way before the editor goes, and each reads the baseline when it runs rather than when it was asked for: a save queued behind one that failed then writes the whole map, where it once wrote only its own change and lost the failed one's. Two writers changing the same field of the same record is still last-writer-wins. `verify:shell-contracts` fails on a `shellStore.save` or `saveShellState` that names `roomMap` or `hueBridgeSyncedPositions`. `roomMapVersion` was retired at schema 10 — everyone bumped it, nobody read it.
 - **The TV anchor's `x`/`y` is the footprint's top-left corner, not its centre.** The contract says
   so, the canvas draws it so, and Rust's room-aware sampler adds half the width to find the screen
   centre. The one frontend reader that took it for the centre — the since-removed "LED counts from
@@ -1266,8 +1277,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   way the strip runs. One with corners or heights (`isShapedStrip`) keeps its points: typed after the
   shape was made, which is the natural order, a density grew a desk's last leg through the wall and slid
   the whole U across the room, or took a door frame's right side away. The card says what is missing or
-  over, and "Fit to … m" is there to press where the longer run stays in the room. Dragging an end changes the run, never `ledCount`, and LED Setup's count sync
-  writes `ledCount` alone — refitting there would write the geometry the editor writes and lose a
+  over, and "Fit to … m" is there to press where the longer run stays in the room. Dragging an end changes the run, never `ledCount`, and LED Setup's copy
+  is the count and the density alone — refitting there would write the geometry the editor writes and lose a
   drag to last-writer-wins — so a run that no longer matches shows "Fit to … m" in the card instead.
   A refit happens when the count or density *changes*, not when a patch names them: "Onto the wall"
   sends the whole strip, and keying on the field's presence resized a strip it only moved. The TV's
@@ -1548,8 +1559,10 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   (`strips/model/stripShape.ts`, `scene/rimTape.ts`). The edge counts, the stand's gap, the start and the
   direction give the runs of tape on the panel's back, 16 mm in from its edge, and the cable where the strip
   crosses an edge that has no LEDs; the order is `buildLedSequence`'s, held to Rust's by the fixture both
-  languages read. With no density on the placement the LEDs are spread over each edge; with one a run has its
-  own length, centred. `placementLayout` finds the layout by the placement's port. A strip without a saved
+  languages read. With no density the LEDs are spread over each edge; with one a run has its
+  own length, centred. What is left over past the layout (`tape.leds`) is folded to and fro beside the last LED,
+  grey, off the screen's middle where its case is (`stripFold.ts`, which LED Setup's canvas uses too): how it
+  really lies nobody has said, so it cannot be picked or moved. `placementTape` finds the layout by the placement's port. A strip without a saved
   layout, without a port, or sharing its port with a second placement has no shape: its glow is drawn as before
   and no rectangle is guessed. The colours come from `lmPicture` at each LED's place, so tape, picture and wall
   agree. From afar each run is one line, and all runs turn to single LEDs at once, by the closest pitch
@@ -1562,9 +1575,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   (`useSavedStrips`), or the room was built twice as it opened.
 - **From above the strip behind the screen is a short tape along its back**, beside the glass and not under it, or it could
   not be told from it or pressed (`behind` in `model/aboveMarks.ts`). All four edges fall on
-  one line from there, so its shape is on its card (`model/backlightShape.ts`) and in 3D. The card shows LED Setup's
-  count and the port, with LED Setup as its button. It has no field for the count: that would edit the
-  placement's copy, which nothing about this strip reads.
+  one line from there, so its shape is on its card (`model/backlightShape.ts`) and in 3D. The card shows the strip's
+  LEDs, its length, what is left over and the port, with LED Setup as its button.
 - **A screen's style is what holds it, and it never moves the screen** (`tvAnchor.screenStyle`). A TV has
   two feet, a metal plate or a wooden frame, a monitor its column, a round foot or an arm clamped to the
   desk; the kind's first is stored as nothing, so a room that names none is drawn as it always was. One

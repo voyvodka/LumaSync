@@ -480,7 +480,9 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     usbLedSetup: "LED kurulumu",
     usbNotBehind: "Ekranın arkasında değil",
     usbPutBehind: "Ekranın arkasına koy",
-    usbDensityBehindHint: "Metredeki LED girilince her kenar bandın kendi boyunda çizilir. Boş bırakılırsa LED'ler kenara eşit dağıtılır.",
+    usbSpare_one: "{{count}} artan",
+    usbSpare_other: "{{count}} artan",
+    usbSparePlace: "Artan LED'lerin yeri temsilî",
     usbStickToWall: "Duvara yasla",
     usbAround: {
       door: "Kapının çevresine",

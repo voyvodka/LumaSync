@@ -28,6 +28,8 @@ describe("useSavedStrips", () => {
     const first = result.current;
     listed(stripRow("stopped", { layout: LAYOUT, name: "Desk" }), stripRow("lit", { id: "w", brand: "wled", address: "10.0.0.9" }));
     expect(result.current).toBe(first);
+    listed(stripRow("lit", { layout: LAYOUT, tape: { leds: 90 } }));
+    expect(result.current?.[0]?.tape).toEqual({ leds: 90 });
     listed(stripRow("lit"));
     expect(result.current).toEqual([{ id: "strip-1", transport: { kind: "serial", portName: "COM3" } }]);
   });

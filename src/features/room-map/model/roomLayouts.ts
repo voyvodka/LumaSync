@@ -8,7 +8,7 @@ import {
 } from "@/shared/contracts/roomLayouts";
 import { DEFAULT_ROOM_MAP, lightsSetAside, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
-import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
+import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
 
 import { heldInPlace } from "./backlight";
 import { detachHueChannel } from "./hueChannelPosition";
@@ -180,8 +180,8 @@ function reconcileStrips(
       const { portName: _port, ...drawn } = strip;
       return { was: strip.stripId, strip: drawn, device: false };
     }
-    const layout = placementLayout(strip, own, saved);
-    return { was: strip.stripId, strip: layout ? { ...strip, ledCount: layout.totalLeds } : strip, device: false };
+    const tape = placementTape(strip, own, saved);
+    return { was: strip.stripId, strip: tape ? { ...strip, ledCount: tape.leds } : strip, device: false };
   });
 
   const missing = linked.filter((strip) => onPort(own, strip.portName!).length === 0);

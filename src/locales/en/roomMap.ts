@@ -479,7 +479,9 @@ export default {
     usbLedSetup: "LED setup",
     usbNotBehind: "Not behind the screen",
     usbPutBehind: "Put behind the screen",
-    usbDensityBehindHint: "With LEDs per metre set, each side is drawn at the tape's own length. Empty spreads the LEDs evenly.",
+    usbSpare_one: "{{count}} left over",
+    usbSpare_other: "{{count}} left over",
+    usbSparePlace: "Where the leftover LEDs are drawn is only a guess",
     usbStickToWall: "Onto the wall",
     usbAround: {
       door: "Round the door",
