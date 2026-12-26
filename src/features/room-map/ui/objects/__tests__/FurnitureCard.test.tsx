@@ -24,7 +24,8 @@ function show(item: FurniturePlacement = table, config: Partial<RoomMapConfig> =
 /** Opens a picker by its name and presses one of its options; a pick lands after the list's short exit. */
 function choose(picker: string, option: string) {
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${picker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: `) }));
-  fireEvent.click(screen.getByRole("option", { name: option }));
+  // The models are tiles of pictures, every other list one of words.
+  fireEvent.click(within(screen.queryByTestId("model-grid") ?? document.body).getByRole(screen.queryByTestId("model-grid") ? "button" : "option", { name: option }));
   act(() => {
     vi.advanceTimersByTime(200);
   });
@@ -55,7 +56,7 @@ describe("FurnitureCard — model", () => {
     expect(screen.getByText("roomMap:inspector.modelAutoLabel")).toBeInTheDocument();
     fireEvent.click(picker);
     for (const v of ["desk", "coffee", "dining", "side"]) {
-      expect(screen.getByRole("option", { name: `roomMap:furniture.variant.${v}` })).toBeDefined();
+      expect(within(screen.getByTestId("model-grid")).getByRole("button", { name: `roomMap:furniture.variant.${v}` })).toBeDefined();
     }
   });
 
@@ -63,7 +64,7 @@ describe("FurnitureCard — model", () => {
   it("offers a box to be a computer or a speaker and no monitor, which the library adds", () => {
     show({ id: "b", type: "other", x: 1, y: 1, width: 0.6, height: 0.6 });
     fireEvent.click(screen.getByRole("button", { name: /^roomMap:inspector\.modelLabel: / }));
-    const offered = screen.getAllByRole("option").map((option) => option.textContent);
+    const offered = within(screen.getByTestId("model-grid")).getAllByRole("button").map((option) => option.textContent);
     expect(offered.slice(1)).toEqual(["roomMap:furniture.variant.computer", "roomMap:furniture.variant.speaker"]);
   });
 

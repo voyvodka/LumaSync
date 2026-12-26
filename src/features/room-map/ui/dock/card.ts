@@ -93,6 +93,7 @@ export interface PickField extends FieldPlace {
   testId?: string;
   /** What opens in place of the list of names. */
   panel?: (pick: (value: string) => void) => ReactNode;
+  panelWidth?: number;
   onChange: (next: string) => void;
 }
 

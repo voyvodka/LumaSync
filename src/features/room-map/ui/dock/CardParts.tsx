@@ -131,6 +131,7 @@ function Control({ field, describedBy }: { field: Field; describedBy?: string })
             describedBy={describedBy}
             testId={field.testId}
             panel={field.panel}
+            panelWidth={field.panelWidth}
             onChange={field.onChange}
           />
         </span>
