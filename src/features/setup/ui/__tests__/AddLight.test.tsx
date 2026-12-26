@@ -381,7 +381,7 @@ describe("a light the list does not show", () => {
     fireEvent.click(screen.getByTestId("found-no"));
     expect(work.addFound).not.toHaveBeenCalled();
     fireEvent.click(press("usb:COM3"));
-    fireEvent.click(screen.getByTestId("found-yes"));
+    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
     expect(work.addFound).toHaveBeenCalledExactlyOnceWith("usb:COM3", { vid: 0x303a, pid: 0x4001, serialNumber: "7CDFA1" });
     await act(async () => {});
   });
@@ -394,13 +394,13 @@ describe("a light the list does not show", () => {
     const own = await renderPage([], [stripRow("noController", { id: "desk", address: "COM3" })]);
     open();
     fireEvent.click(press("usb:COM3"));
-    fireEvent.click(screen.getByTestId("found-yes"));
+    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
     expect(work.moveOnto).toHaveBeenLastCalledWith("desk", "usb:COM3", BOARD);
     own.unmount();
     await renderPage([], [stripRow("lit", { id: "shelf", address: "COM9" })], { into: "shelf" });
     open();
     fireEvent.click(press("usb:COM3"));
-    fireEvent.click(screen.getByTestId("found-yes"));
+    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
     expect(work.moveOnto).toHaveBeenLastCalledWith("shelf", "usb:COM3", BOARD);
     expect(work.addFound).not.toHaveBeenCalled();
   });
@@ -410,10 +410,10 @@ describe("a light the list does not show", () => {
     await renderPage([], [stripRow("lit", { id: "panel", brand: "wled", address: "10.0.0.5" })]);
     open();
     fireEvent.click(press("usb:COM3"));
-    fireEvent.click(screen.getByTestId("found-yes"));
+    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
     expect(work.addFound).not.toHaveBeenCalled();
     expect(screen.getByTestId("found-question")).toHaveTextContent("setup:goesOff.one");
-    fireEvent.click(screen.getByTestId("found-yes"));
+    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
     expect(work.addFound).toHaveBeenCalledExactlyOnceWith("usb:COM3", BOARD);
   });
 });
