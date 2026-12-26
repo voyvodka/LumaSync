@@ -14,13 +14,12 @@
  * asserts on the same doubles its fresh modules call.
  */
 
-import { expect, vi } from "vitest";
+import { vi } from "vitest";
 
 import {
   DEFAULT_SHELL_STATE,
   type ShellState,
 } from "@/shared/contracts/shell";
-import type { LaunchPlace } from "../../launchApi";
 import { createFakeShellStateBackend, type FakeShellStateBackend } from "@/test/fakeShellStateBackend";
 
 // ---------------------------------------------------------------------------
@@ -53,42 +52,42 @@ export const tauriCoreModule = {
 // ---------------------------------------------------------------------------
 
 // Each mock is typed via its initialiser so TypeScript can see the return shape.
-export const outerPositionMock = vi.fn(() =>
+const outerPositionMock = vi.fn(() =>
   Promise.resolve<{ x: number; y: number }>({ x: 800, y: 300 }),
 );
-export const outerSizeMock = vi.fn(() =>
+const outerSizeMock = vi.fn(() =>
   Promise.resolve<{ width: number; height: number }>({ width: 320, height: 480 }),
 );
-export const innerSizeMock = vi.fn(() =>
+const innerSizeMock = vi.fn(() =>
   Promise.resolve<{ width: number; height: number }>({ width: 320, height: 452 }),
 );
-export const setPositionMock = vi.fn((_arg: unknown) => Promise.resolve<void>(undefined));
-export const setSizeMock = vi.fn((_arg: unknown) => Promise.resolve<void>(undefined));
-export const scaleFactorMock = vi.fn(() => Promise.resolve<number>(1));
-export const centerMock = vi.fn(() => Promise.resolve<void>(undefined));
-export const setMinSizeMock = vi.fn((_arg: unknown) => Promise.resolve<void>(undefined));
-export const showMock = vi.fn(() => Promise.resolve<void>(undefined));
-export const unminimizeMock = vi.fn(() => Promise.resolve<void>(undefined));
-export const minimizeMock = vi.fn(() => Promise.resolve<void>(undefined));
-export const setFocusMock = vi.fn(() => Promise.resolve<void>(undefined));
-export const isMaximizedMock = vi.fn(() => Promise.resolve(false));
-export const isMinimizedMock = vi.fn(() => Promise.resolve(false));
-export const unmaximizeMock = vi.fn(() => Promise.resolve<void>(undefined));
-export const setMaximizableMock = vi.fn((_arg: boolean) => Promise.resolve<void>(undefined));
-export const onMovedMock = vi.fn((_cb: unknown) =>
+const setPositionMock = vi.fn((_arg: unknown) => Promise.resolve<void>(undefined));
+const setSizeMock = vi.fn((_arg: unknown) => Promise.resolve<void>(undefined));
+const scaleFactorMock = vi.fn(() => Promise.resolve<number>(1));
+const centerMock = vi.fn(() => Promise.resolve<void>(undefined));
+const setMinSizeMock = vi.fn((_arg: unknown) => Promise.resolve<void>(undefined));
+const showMock = vi.fn(() => Promise.resolve<void>(undefined));
+const unminimizeMock = vi.fn(() => Promise.resolve<void>(undefined));
+const minimizeMock = vi.fn(() => Promise.resolve<void>(undefined));
+const setFocusMock = vi.fn(() => Promise.resolve<void>(undefined));
+const isMaximizedMock = vi.fn(() => Promise.resolve(false));
+const isMinimizedMock = vi.fn(() => Promise.resolve(false));
+const unmaximizeMock = vi.fn(() => Promise.resolve<void>(undefined));
+const setMaximizableMock = vi.fn((_arg: boolean) => Promise.resolve<void>(undefined));
+const onMovedMock = vi.fn((_cb: unknown) =>
   Promise.resolve<() => void>(() => {}),
 );
-export const onResizedMock = vi.fn((_cb: unknown) =>
+const onResizedMock = vi.fn((_cb: unknown) =>
   Promise.resolve<() => void>(() => {}),
 );
 
-export type MonitorInfo = {
+type MonitorInfo = {
   position: { x: number; y: number };
   size: { width: number; height: number };
   workArea?: { position: { x: number; y: number }; size: { width: number; height: number } };
 };
 
-export const availableMonitorsMock = vi.fn(() =>
+const availableMonitorsMock = vi.fn(() =>
   Promise.resolve<MonitorInfo[]>([
     { position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } },
   ]),
@@ -148,11 +147,6 @@ export const tauriEventModule = {
   listen: vi.fn().mockReturnValue(Promise.resolve(() => {})),
 };
 
-export const readLaunchPlaceMock = vi.fn<() => Promise<LaunchPlace>>(() => Promise.resolve("window"));
-export const launchApiModule = {
-  readLaunchPlace: () => readLaunchPlaceMock(),
-};
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -166,24 +160,8 @@ export function setupPersistedState(state: ShellState) {
   backend.seed(state as unknown as Record<string, unknown>);
 }
 
-/**
- * Extract the PhysicalPosition args from the first setPosition call.
- * Returns `{ x, y }` of the physical position passed to win.setPosition().
- */
-export function captureSetPositionArgs(): { x: number; y: number } {
-  expect(setPositionMock).toHaveBeenCalled();
-  const arg = setPositionMock.mock.calls[0][0] as { x: number; y: number };
-  return { x: arg.x, y: arg.y };
-}
-
-/** The stored state after the last save, which must have happened. */
-export function captureLastSavedState(): ShellState {
-  expect(backend.patches().length).toBeGreaterThan(0);
-  return backend.state() as unknown as ShellState;
-}
-
 /** A single monitor covering a typical 1920×1080 display */
-export const MONITOR_1080P: MonitorInfo = {
+const MONITOR_1080P: MonitorInfo = {
   position: { x: 0, y: 0 },
   size: { width: 1920, height: 1080 },
 };

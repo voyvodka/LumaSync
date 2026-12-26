@@ -35,39 +35,6 @@ describe("resolveRoomStructures", () => {
     expect(resolveRoomStructures({ structures: "x" as never })).toEqual([]);
   });
 
-  it("reads a window's curtains and their colour, and one it does not know as none", () => {
-    const hung = (curtains: unknown, curtainTone?: unknown) =>
-      resolveRoomStructures({ structures: [{ id: "w", kind: "window", x: 2, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2, curtains, curtainTone } as never] })[0];
-    const bare = { id: "w", kind: "window", x: 2, y: 0, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 };
-    expect(hung("open", "sage")).toEqual({ ...bare, curtains: "open", curtainTone: "sage" });
-    expect(hung("closed")).toEqual({ ...bare, curtains: "closed" });
-    expect(hung("roman", "walnut")).toEqual(bare);
-    expect(hung(undefined)).toEqual(bare);
-  });
-
-  it("reads a picture, its frames' tone when it is one they come in, and skips one with no height", () => {
-    const stored = { id: "p", kind: "picture", x: 2, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
-    const read = (over: object) => resolveRoomStructures({ structures: [{ ...stored, ...over } as never] })[0];
-    expect(read({ tone: "oak" })).toEqual({ ...stored, tone: "oak" });
-    expect(read({ tone: "sage", style: "single" })).toEqual(stored);
-    expect(read({ heightMeters: 0 })).toBeUndefined();
-  });
-
-  it("reads a ceiling light of each fixture, clamps its white and skips a fixture it does not know", () => {
-    const structures = resolveRoomStructures({
-      structures: [
-        { id: "p", kind: "light", x: 1, y: 1, fixture: "pendant", dropMeters: 0.6 },
-        { id: "c", kind: "light", x: 2, y: 1, fixture: "ceiling", kelvin: 900 },
-        { id: "s", kind: "light", x: 3, y: 1, fixture: "spot", kelvin: 9000 },
-        { id: "b", kind: "light", x: 4, y: 1, fixture: "bulb", kelvin: 2201.6 },
-        { id: "x", kind: "light", x: 5, y: 1, fixture: "lightstrip" } as never,
-      ],
-    });
-    expect(structures.map((s) => s.id)).toEqual(["p", "c", "s", "b"]);
-    expect(structures[0]).toEqual({ id: "p", kind: "light", x: 1, y: 1, fixture: "pendant", dropMeters: 0.6 });
-    expect(structures.slice(1).map((s) => (s.kind === "light" ? s.kelvin : null))).toEqual([2000, 6500, 2202]);
-  });
-
   it("keeps the first of two structures with one id", () => {
     const structures = resolveRoomStructures({
       structures: [

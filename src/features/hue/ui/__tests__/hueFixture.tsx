@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render } from "@testing-library/react";
 
 import type { HueRuntimeState, HueRuntimeWireStatusCode } from "@/shared/contracts/hue";
 import type { HueBridgeSummary } from "@/features/hue/hueOnboardingApi";
@@ -82,7 +82,7 @@ export const noBridge = { selectedBridgeId: null, selectedBridge: null, bridges:
 
 export const renderPage = (hue: UseHueOnboardingResult, props: Partial<HuePageProps> = {}) => render(pageOf(hue, props));
 
-export function pageOf(hue: UseHueOnboardingResult, props: Partial<HuePageProps> = {}) {
+function pageOf(hue: UseHueOnboardingResult, props: Partial<HuePageProps> = {}) {
   return (
     <HuePage
       isActive
@@ -100,9 +100,3 @@ export function pageOf(hue: UseHueOnboardingResult, props: Partial<HuePageProps>
   );
 }
 
-/** The element with this test id as a person meets it: `null` while it only lingers for its exit
- *  (a closing Reveal is `aria-hidden` until its motion ends). */
-export function shownByTestId(testId: string): HTMLElement | null {
-  const element = screen.queryByTestId(testId);
-  return element && !element.closest('[aria-hidden="true"]') ? element : null;
-}

@@ -164,8 +164,6 @@ export function closeRoomLights(subscription?: number): void {
   feed = null;
 }
 
-export const isRoomWatched = (): boolean => feed !== null;
-
 export function holdRoomPicture(still: boolean): void {
   isStill = still;
 }

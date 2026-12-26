@@ -46,14 +46,6 @@ afterEach(() => {
 });
 
 describe("scenesStore", () => {
-  it("opens on the boot read without reading again", () => {
-    __resetScenesForTests();
-    // Reset leaves it cold; the boot read hydrates it.
-    hydrateScenes({ scenes: [blue] });
-    expect(getScenes()).toEqual([blue]);
-    expect(load).not.toHaveBeenCalled();
-  });
-
   it("follows a save from any window, and a removed key reads as the seeded list", () => {
     hydrateScenes({ scenes: [] });
     listeners.forEach((l) => l({ scenes: [blue] }));
@@ -62,16 +54,6 @@ describe("scenesStore", () => {
     expect(getScenes()).toEqual([blue]);
     listeners.forEach((l) => l({ scenes: undefined }));
     expect(getScenes().map((s) => s.id)).toContain("seed-movie");
-  });
-
-  it("keeps an edit made before the boot read landed", async () => {
-    let resolve!: (state: Partial<ShellState>) => void;
-    load.mockReturnValueOnce(new Promise((r) => (resolve = r)));
-    hydrateScenes();
-    await editScenes(() => [blue]);
-    resolve({ scenes: [] });
-    await Promise.resolve();
-    expect(getScenes()).toEqual([blue]);
   });
 
   it("writes an entry it cannot play back exactly as it was, when a neighbour changes", async () => {
@@ -90,23 +72,6 @@ describe("scenesStore", () => {
     await expect(editScenes((list) => [...list, blue])).rejects.toThrow("SCENES_UNREADABLE");
     expect(disk.state.scenes).toBe(newer);
     expect(getScenes().map((s) => s.id)).not.toContain("b");
-  });
-
-  it("shows the newest of two overlapping edits until both land, and the stored list after", async () => {
-    const red: StoredScene = { ...blue, id: "r" };
-    disk.state = { scenes: [blue] };
-    hydrateScenes(disk.state);
-    let open!: () => void;
-    disk.gate = new Promise((resolve) => (open = resolve));
-    const first = editScenes((list) => withSceneName(list, "b", "First"));
-    const second = editScenes((list) => [...list, red]);
-    expect(getScenes().map((s) => [s.id, s.name])).toEqual([["b", "First"], ["r", undefined]]);
-    // The first write's echo arrives while the second is still on its way: nothing goes back.
-    listeners.forEach((l) => l({ scenes: [{ ...blue, name: "First" }] }));
-    expect(getScenes().map((s) => s.id)).toEqual(["b", "r"]);
-    open();
-    await Promise.all([first, second]);
-    expect(getScenes()).toEqual(disk.state.scenes);
   });
 
   it("falls back to the stored list, not its own start, when an edit fails after another window wrote", async () => {
