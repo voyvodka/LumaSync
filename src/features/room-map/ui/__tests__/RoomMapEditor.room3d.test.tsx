@@ -1395,3 +1395,44 @@ describe("RoomMapEditor from straight above", () => {
     expect(screen.queryByTestId("room-above")).toBeNull();
   });
 });
+
+describe("RoomMapEditor in 3D — a Hue lamp of several zones", () => {
+  const lamp = (fixture: "signe" | "tube", places: ReadonlyArray<readonly [number, number, number]>, over = {}) =>
+    places.map(([x, y, z], i) => ({ channelIndex: i, channelId: i, lightKey: `lamp:${i}`, entertainmentAreaId: "area", x, y, z, zOrigin: "bridge" as const, fixture, ...over }));
+  const stored = () => (store.state.roomMap as RoomMapConfig).hueChannels.map(({ x, y }) => [x, y].map((v) => Math.round(v * 1000) / 1000));
+  const menuTurns = () => {
+    act(() => room.props!.onMenu?.(hueChannelObjectId(0), 200, 200));
+    return screen.queryByRole("menuitem", { name: "roomMap:contextMenu.rotate" }) !== null;
+  };
+
+  // Its card has it face a way; R took its zones round, which the bridge was sent and nobody could see.
+  it("turns a tube by R and the menu, and neither a Signe whose zones stand a little apart", async () => {
+    const signe = await openEdit({ furniture: [SOFA], hueChannels: lamp("signe", [[0.2, 0.2, -0.8], [0.24, 0.2, 0], [0.28, 0.2, 0.8]]) });
+    act(() => room.props!.onPick?.(hueChannelObjectId(0)));
+    await press(signe, "r");
+    expect(screen.getByRole("button", { name: "roomMap:toolbar.undo" })).toHaveAttribute("aria-disabled", "true");
+    expect(menuTurns()).toBe(false);
+    cleanup();
+    const tube = await openEdit({ furniture: [SOFA], hueChannels: lamp("tube", [[0.2, 0.2, 0], [0.24, 0.2, 0], [0.28, 0.2, 0]]) });
+    act(() => room.props!.onPick?.(hueChannelObjectId(0)));
+    await press(tube, "r", { shiftKey: true });
+    await vi.waitFor(() => expect(stored()).toEqual([[0.24, 0.25], [0.24, 0.2], [0.24, 0.15]]));
+    expect(menuTurns()).toBe(true);
+  });
+
+  it("puts each of its channels where the room's new size has a light of its own", async () => {
+    const cube = { ...zone("a", [0, 1]), scaleX: 0.2, scaleY: 0.25, scaleZ: 0.4 };
+    const inCube = { zoneId: "a" };
+    await openEdit({ furniture: [{ ...SOFA, x: 0.1, y: 3 }], zones: [cube], hueChannels: lamp("tube", [[0, 0, 0], [0, 0, 0]], inCube).map((one, i) => ({ ...one, zoneRelativePosition: { x: i ? 0.8 : -0.8, y: 0, z: 0 } })) });
+    const width = screen.getByRole("spinbutton", { name: "roomMap:settings.roomWidth" });
+    fireEvent.focus(width);
+    fireEvent.change(width, { target: { value: "8" } });
+    await act(async () => void fireEvent.keyDown(width, { key: "Enter" }));
+    const sent = () => {
+      const { hueChannels, zones } = store.state.roomMap as RoomMapConfig;
+      return hueChannels.map((one) => zones[0]!.centerX + zones[0]!.scaleX * one.zoneRelativePosition!.x);
+    };
+    await vi.waitFor(() => expect((store.state.roomMap as RoomMapConfig).dimensions.widthMeters).toBe(8));
+    expect(sent()).toEqual([expect.closeTo(-0.16, 9), expect.closeTo(0.16, 9)]);
+  });
+});

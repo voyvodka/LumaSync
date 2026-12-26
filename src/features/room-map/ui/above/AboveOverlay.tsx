@@ -287,7 +287,7 @@ const Marks = memo(function Marks({
       {marks.lights.map((light) => {
         if (light.number === null) return null;
         const fan = fans.get(light.id);
-        const inZone = zone !== null && light.zoneId === zone.id;
+        const inZone = zone !== null && light.zoneIds.includes(zone.id);
         return (
           <span
             key={light.id}

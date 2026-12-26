@@ -1,9 +1,10 @@
 // A Hue lamp with several zones of colour has a bridge channel, and so a record, for each. The room works on the lamp:
 // `inLamps` shows one light for all of them, `withSegments` writes an edit of it back to every one.
 // See docs/architecture/room-map.md.
+import { type LampFamily, ONE_SIDED } from "@/features/room-view/model/lampFamily";
 import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, type HueZone, isSameHueChannel, type RoomCorner, type RoomDimensions, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
-import { findBoundZone, hueToPlanMetres, isOutsideRoom, resolveHueChannelWorld, resolveHueChannelWorldZ } from "./hueChannelPosition";
+import { detachHueChannel, findBoundZone, hueChannelZRange, hueToPlanMetres, isOutsideRoom, resolveHueChannelWorld, resolveHueChannelWorldZ } from "./hueChannelPosition";
 
 type Room = Pick<RoomMapConfig, "zones" | "dimensions">;
 type Point = Record<Axis, number>;
@@ -78,44 +79,59 @@ function isStill(was: HueChannelPlacement, now: HueChannelPlacement): boolean {
   );
 }
 
-/** How far the zones of a lamp come back in to stand between `lo` and `hi`: all by the same, and one too long for
+/** The same cube, or none, in both rooms: a light's place in it says the same place. */
+function sameCube(a: HueZone | null, b: HueZone | null): boolean {
+  if (!a || !b || a === b) return !a === !b;
+  const [was, now] = [frameOf(a), frameOf(b)];
+  return AXES.every((axis) => was.centre[axis] === now.centre[axis] && was.scale[axis] === now.scale[axis]);
+}
+
+type Reach = readonly [lo: number, hi: number];
+
+/** How far the zones of a lamp come back in for each to stand in its own reach: all by the same, and one too long for
  *  there in its middle. */
-function backIn(values: readonly number[], lo: number, hi: number): number {
-  const [low, high] = [Math.min(...values), Math.max(...values)];
-  if (high - low > hi - lo + STILL) return (lo + hi - low - high) / 2;
-  return Math.max(lo - low, 0) + Math.min(hi - high, 0);
+function backIn(values: readonly number[], reaches: readonly Reach[]): number {
+  const least = Math.max(...values.map((v, i) => reaches[i]![0] - v));
+  const most = Math.min(...values.map((v, i) => reaches[i]![1] - v));
+  if (least > most + STILL) return (least + most) / 2;
+  return Math.max(least, 0) + Math.min(most, 0);
+}
+
+const IN_ROOM: Reach = [-1, 1];
+function reachIn(cube: HueZone | null, axis: Axis): Reach {
+  if (!cube) return IN_ROOM;
+  const { centre, scale } = frameOf(cube);
+  return [centre[axis] - Math.abs(scale[axis]), centre[axis] + Math.abs(scale[axis])];
 }
 
 /** The records behind `light` with what was changed about it: every one goes as far as it did and takes what is said
- *  of it, and a wall or the edge of its zone stops them all where it stops the first. A plain light is its own. */
+ *  of it, and a wall or the edge of its cube stops them all where it stops the first. In a cube of another size they
+ *  stand as far apart as they did, and where theirs is gone in the place it gave them. A plain light is its own. */
 export function segmentsOf(light: HueChannelPlacement, room: Room): readonly HueChannelPlacement[] {
   const own = (light as Lamp)[SEGMENTS];
   if (!own) return [light];
   const { list, zones, dimensions, turned } = own;
   const was = middleOf(list, zones);
-  if (!turned && isStill(was, light)) return list;
+  if (!turned && isStill(was, light) && (zones === room.zones || list.every((one) => sameCube(boundTo(one, zones), boundTo(one, room.zones))))) return list;
 
   const [from, to] = [worldOf(was, zones), worldOf(light, room.zones)];
   const [side, sideNow] = [sideOf(dimensions), sideOf(room.dimensions)];
   const joins = (light.zoneId ?? null) !== (was.zoneId ?? null);
   const into = boundTo(light, room.zones);
   const goes = (axis: Axis) => Math.abs(to[axis] - from[axis]) >= STILL;
-  const stood = list.map((one): Point => {
+  const cubes = list.map((one) => (joins ? into : boundTo(one, room.zones)));
+  const places = list.map((one): Point => {
     const at = worldOf(one, zones);
     return { ...(isOutsideRoom(one, zones) ? from : at), z: one.zOrigin || !was.zOrigin ? at.z : from.z };
   });
-  const places = stood.map((at) => ({ ...at }));
   for (const axis of AXES) {
     if (goes(axis)) {
       const metres = (v: number, along: Point) => ((v + 1) / 2) * along[axis];
       const by = metres(to[axis], sideNow) - metres(from[axis], side);
       for (const at of places) at[axis] = ((metres(at[axis], side) + by) / sideNow[axis]) * 2 - 1;
     } else if (!joins && !(turned && axis !== "z")) continue;
-    const frame = into && frameOf(into);
-    const reach = frame ? Math.abs(frame.scale[axis]) : 1;
-    const edge = frame ? frame.centre[axis] : 0;
-    for (const [lo, hi] of [[edge - reach, edge + reach], [-1, 1]] as const) {
-      const by = backIn(places.map((at) => at[axis]), lo, hi);
+    for (const reaches of [cubes.map((cube) => reachIn(cube, axis)), cubes.map(() => IN_ROOM)]) {
+      const by = backIn(places.map((at) => at[axis]), reaches);
       if (by !== 0) for (const at of places) at[axis] += by;
     }
   }
@@ -123,22 +139,23 @@ export function segmentsOf(light: HueChannelPlacement, room: Room): readonly Hue
   return list.map((one, i) => {
     const at = places[i]!;
     const { zoneId, zoneRelativePosition: rel, ...rest } = one;
-    const zone = joins ? into : boundTo(one, room.zones);
-    const before = boundTo(one, zones);
+    const [before, cube] = [boundTo(one, zones), cubes[i]!];
+    const freed = before !== null && cube === null;
     const moved = AXES.filter((axis) => {
-      if (joins || turned || goes(axis)) return true;
-      return zone && before && (["centre", "scale"] as const).some((part) => frameOf(zone)[part][axis] !== frameOf(before)[part][axis]);
+      if (joins || turned || freed || goes(axis)) return true;
+      return cube && before && (["centre", "scale"] as const).some((part) => frameOf(cube)[part][axis] !== frameOf(before)[part][axis]);
     });
     const next: HueChannelPlacement = { ...rest };
     const seen = moved.some((axis) => axis !== "z") ? (["x", "y"] as const) : [];
     for (const axis of [...seen, ...(moved.includes("z") ? (["z"] as const) : [])]) next[axis] = at[axis];
     if (goes("z") || (light.zOrigin ?? null) !== (was.zOrigin ?? null)) next.zOrigin = light.zOrigin;
-    if (joins ? light.zoneId : zoneId) next.zoneId = joins ? light.zoneId : zoneId;
-    if (zone) {
-      const { centre, scale } = frameOf(zone);
+    const cubeId = joins ? light.zoneId : freed ? null : zoneId;
+    if (cubeId) next.zoneId = cubeId;
+    if (cube) {
+      const { centre, scale } = frameOf(cube);
       const now = (axis: Axis) => (rel && !moved.includes(axis) ? rel[axis] : scale[axis] === 0 ? (rel?.[axis] ?? 0) : (at[axis] - centre[axis]) / scale[axis]);
       next.zoneRelativePosition = { x: now("x"), y: now("y"), z: now("z") };
-    } else if (!joins && rel) next.zoneRelativePosition = rel;
+    } else if (!joins && !freed && rel) next.zoneRelativePosition = rel;
     for (const field of FLAT_FIELDS) {
       if ((light[field] ?? null) === (was[field] ?? null)) continue;
       if (light[field] == null) delete next[field];
@@ -148,6 +165,23 @@ export function segmentsOf(light: HueChannelPlacement, room: Room): readonly Hue
   });
 }
 
+/** The cubes a light is in, whole or with some of its zones. */
+export const cubesOf = (light: HueChannelPlacement): string[] => [...new Set(((light as Lamp)[SEGMENTS]?.list ?? [light]).flatMap((one) => one.zoneId || []))];
+
+/** Whether some of a light is in the cube and some is not. */
+export const isPartlyIn = (light: HueChannelPlacement, cubeId: string): boolean => light.zoneId !== cubeId && cubesOf(light).includes(cubeId);
+
+/** Out of the cube `cubeId`, or of every one, with each of its zones where that had it. */
+export function freedLight(light: HueChannelPlacement, room: Room, cubeId?: string): HueChannelPlacement {
+  const out = (one: HueChannelPlacement) => (cubeId === undefined || one.zoneId === cubeId ? detachHueChannel(one, room.zones) : one);
+  if (!(light as Lamp)[SEGMENTS]) return out(light);
+  const list = segmentsOf(light, room);
+  const freed = list.map(out);
+  if (freed.every((one, i) => one === list[i])) return light;
+  const next: Lamp = { ...middleOf(freed, room.zones), [SEGMENTS]: { list: freed, zones: room.zones, dimensions: room.dimensions } };
+  return next;
+}
+
 /** Where a light's zones stand on the plan, in metres, first to last; a plain light's one place. */
 export function segmentSpots(light: HueChannelPlacement, room: Room): RoomCorner[] {
   const { widthMeters, depthMeters } = room.dimensions;
@@ -155,21 +189,40 @@ export function segmentSpots(light: HueChannelPlacement, room: Room): RoomCorner
   return list.map((one) => hueToPlanMetres(resolveHueChannelWorld(one, zones), widthMeters, depthMeters));
 }
 
-/** Where a light's first zone comes among all of `lights`': a mode gives each its colour by that. */
-export function firstZone(lights: readonly HueChannelPlacement[], light: HueChannelPlacement): number {
-  return lights.slice(0, lights.indexOf(light)).reduce((sum, one) => sum + ((one as Lamp)[SEGMENTS]?.list.length ?? 1), 0);
+/** The place of each light's channels among all of `lights`', in the order of the stored list: a mode gives each channel
+ *  its colour by that, and a lamp's need not come one after the other. */
+export function channelStops(lights: readonly HueChannelPlacement[]): number[][] {
+  const lists = lights.map((light) => (light as Lamp)[SEGMENTS]?.list ?? [light]);
+  const all = lists.flat();
+  const stored = all.every((one) => storedAt.has(one)) ? [...all].sort((a, b) => storedAt.get(a)! - storedAt.get(b)!) : all;
+  const stop = new Map(stored.map((one, i) => [one, i]));
+  return lists.map((list) => list.map((one) => stop.get(one)!));
 }
 
 /** Every channel of the room's lamps on its own, for what asks where a light really is. */
 export const everySegment = (config: RoomMapConfig): HueChannelPlacement[] => config.hueChannels.flatMap((light) => segmentsOf(light, config));
 
-/** How far a lamp's middle stands over the lowest of its zones, and the highest over its middle, in metres. */
-export function reachUpDown(light: HueChannelPlacement, room: Room): { down: number; up: number } {
+/** How far the lowest of a lamp's zones stands under its middle, in metres. */
+export function reachDown(light: HueChannelPlacement, room: Room): number {
   const list = segmentsOf(light, room);
-  if (list.length === 1) return { down: 0, up: 0 };
+  if (list.length === 1) return 0;
   const heights = list.map((one) => resolveHueChannelWorldZ(one, room.zones));
-  const half = room.dimensions.heightMeters / 2;
-  return { down: (mean(heights) - Math.min(...heights)) * half, up: (Math.max(...heights) - mean(heights)) * half };
+  return ((mean(heights) - Math.min(...heights)) * room.dimensions.heightMeters) / 2;
+}
+
+/** The heights a light's middle can have for each of its zones to stand in the room and in its own cube: as
+ *  `hueChannelZRange`, whose cube is the one that ends them short. */
+export function lampZRange(light: HueChannelPlacement, zones: readonly HueZone[], room: Room): ReturnType<typeof hueChannelZRange> {
+  const list = segmentsOf(light, room);
+  if (list.length === 1) return hueChannelZRange(light, zones);
+  const heights = list.map((one) => resolveHueChannelWorldZ(one, room.zones));
+  const middle = mean(heights);
+  const own = list.map((one, i) => {
+    const { min, max, zone } = hueChannelZRange(one, zones);
+    return { min: min + middle - heights[i]!, max: max + middle - heights[i]!, zone };
+  });
+  const min = Math.max(...own.map((one) => one.min));
+  return { min, max: Math.max(Math.min(...own.map((one) => one.max)), min), zone: own.find((one) => one.zone)?.zone ?? null };
 }
 
 /** The way a lamp lies on the plan by where its zones stand, in degrees clockwise with 0 along the screen's wall;
@@ -178,6 +231,10 @@ export function lampAngle(light: HueChannelPlacement, room: Room): number | null
   const run = runOf(segmentSpots(light, room));
   return run && ((Math.atan2(run.along.y, run.along.x) * 180) / Math.PI + 360) % 360;
 }
+
+/** `lampAngle` for a light that is turned by it. One that shines to one side has a facing of its own to turn, whatever
+ *  way its zones lie. */
+export const turnAngle = (light: HueChannelPlacement, family: LampFamily, room: Room): number | null => (ONE_SIDED.has(family) ? null : lampAngle(light, room));
 
 /** The straight line that comes nearest to places taken one after another, and how far the furthest of them stands
  *  from its own place on it; null where they are on one spot. Places that lead nowhere lie along the screen's wall. */
@@ -207,7 +264,7 @@ export function turnedLamp(light: HueChannelPlacement, degrees: number, room: Ro
     return { x: about.x + (dx * c - dy * s) / w, y: about.y - (dx * s + dy * c) / d };
   });
   // A place past a wall is no place, so they come in before they are written.
-  const [byX, byY] = [backIn(spots.map((at) => at.x), -1, 1), backIn(spots.map((at) => at.y), -1, 1)];
+  const [byX, byY] = (["x", "y"] as const).map((axis) => backIn(spots.map((at) => at[axis]), spots.map(() => IN_ROOM))) as [number, number];
   const round = list.map((one, i): HueChannelPlacement => {
     const [x, y] = [spots[i]!.x + byX, spots[i]!.y + byY];
     const zone = boundTo(one, room.zones);
@@ -225,6 +282,8 @@ const shownFor = new WeakMap<RoomMapConfig, RoomMapConfig>();
 const storedFor = new WeakMap<RoomMapConfig, RoomMapConfig>();
 const lists = new WeakMap<readonly HueChannelPlacement[], Room & { lights: HueChannelPlacement[] }>();
 const lampFor = new WeakMap<HueChannelPlacement, Lamp>();
+/** Where a record comes in the stored list, for `channelStops`. */
+const storedAt = new WeakMap<HueChannelPlacement, number>();
 
 function lampOf(list: readonly HueChannelPlacement[], { zones, dimensions }: Room): HueChannelPlacement {
   const kept = lampFor.get(list[0]!);
@@ -241,7 +300,8 @@ function lampsIn(channels: HueChannelPlacement[], room: Room): HueChannelPlaceme
   const kept = lists.get(channels);
   if (kept && kept.zones === room.zones && kept.dimensions === room.dimensions) return kept.lights;
   const groups = new Map<string, { light: HueChannelPlacement; at: number }[]>();
-  const keyed = channels.map((light) => {
+  const keyed = channels.map((light, i) => {
+    storedAt.set(light, i);
     const segment = segmentOf(light);
     if (!segment) return null;
     const group = groups.get(segment.lamp) ?? [];
@@ -279,32 +339,20 @@ export function shownNumber(lights: readonly HueChannelPlacement[], channelIndex
   return (of ?? { channelIndex }).channelIndex;
 }
 
-/** A change to the lamps of `config` as one to its channels, the zones' own lists of them with it. */
+/** A change to the lamps of `config` as one to its channels. */
 export function withSegments(config: RoomMapConfig, patch: Partial<RoomMapConfig>): Partial<RoomMapConfig> {
   const shown = lampsIn(config.hueChannels, config);
   if (!patch.hueChannels || shown === config.hueChannels) return patch;
   if (patch.hueChannels === shown) return { ...patch, hueChannels: config.hueChannels };
   const room = { zones: patch.zones ?? config.zones, dimensions: patch.dimensions ?? config.dimensions };
-  let { zones } = room;
   const written = patch.hueChannels.flatMap((light) => {
-    const was = shown.find((one) => isSameHueChannel(one, light)) as Lamp | undefined;
     // A light written anew without its zones still has them.
-    const lamp: Lamp = was?.[SEGMENTS] && !(light as Lamp)[SEGMENTS] ? { ...light, [SEGMENTS]: was[SEGMENTS] } : light;
-    const list = segmentsOf(lamp, room);
-    if (was && list.length > 1 && (was.zoneId ?? null) !== (light.zoneId ?? null)) {
-      const own = new Set(list.map((one) => one.channelIndex));
-      const area = light.entertainmentAreaId;
-      zones = zones.map((zone) => {
-        if (area && zone.entertainmentAreaId !== area) return zone;
-        const others = zone.channelIndices.filter((index) => !own.has(index));
-        return { ...zone, channelIndices: zone.id === light.zoneId ? [...others, ...own] : others };
-      });
-    }
-    return list;
+    const own = (light as Lamp)[SEGMENTS] ?? (shown.find((one) => isSameHueChannel(one, light)) as Lamp | undefined)?.[SEGMENTS];
+    return segmentsOf(own ? ({ ...light, [SEGMENTS]: own } as Lamp) : light, room);
   });
   const known = config.hueChannels.flatMap((one) => written.find((light) => isSameHueChannel(light, one)) ?? []);
   const added = written.filter((light) => !config.hueChannels.some((one) => isSameHueChannel(light, one)));
   const next = [...known, ...added];
   const still = next.length === config.hueChannels.length && next.every((light, i) => light === config.hueChannels[i]);
-  return { ...patch, hueChannels: still ? config.hueChannels : next, ...(zones !== room.zones ? { zones } : {}) };
+  return { ...patch, hueChannels: still ? config.hueChannels : next };
 }

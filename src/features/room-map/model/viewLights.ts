@@ -9,7 +9,7 @@ import { type HueChannelPlacement, type HueZone, type RoomMapConfig, resolveHueF
 
 import { decorLightNames, listDecorLights } from "./decorLight";
 import { hueChannelName } from "./hueChannelLabel";
-import { firstZone } from "./hueLamps";
+import { channelStops, cubesOf } from "./hueLamps";
 import { decorLightObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "./objectId";
 import { resolveInspectorTarget } from "./resolveInspectorTarget";
 import { screenName } from "./screenName";
@@ -53,7 +53,8 @@ export interface ViewLightSources {
 
 function hueLight(channel: HueChannelPlacement, sources: ViewLightSources, t: TFunction): ViewLight {
   const { config, zones, areaChannels, liveChannelIds, families } = sources;
-  const zoneIndex = channel.zoneId ? zones.findIndex((z) => z.id === channel.zoneId) : -1;
+  const [cube] = cubesOf(channel);
+  const zoneIndex = cube ? zones.findIndex((z) => z.id === cube) : -1;
   const zone = zoneIndex >= 0 ? zones[zoneIndex] : undefined;
   const info = channel.channelId == null ? undefined : areaChannels.find((c) => c.channelId === channel.channelId);
   return {
@@ -68,7 +69,7 @@ function hueLight(channel: HueChannelPlacement, sources: ViewLightSources, t: TF
     unread: liveChannelIds === null && channel.channelId != null,
     unmatched: channel.channelId == null,
     stripId: null,
-    glow: lampColourCss(firstZone(config.hueChannels, channel)),
+    glow: lampColourCss(channelStops(config.hueChannels)[config.hueChannels.indexOf(channel)]?.[0] ?? 0),
   };
 }
 

@@ -7,7 +7,7 @@ import { landCarried } from "../carryLanding";
 import { moveGroup } from "../groupMove";
 import { turnGroup } from "../groupTurn";
 import { hueToPlanMetres, resolveHueChannelWorld, resolveHueChannelWorldZ, setHueChannelWorldZ } from "../hueChannelPosition";
-import { everySegment, inLamps, lampAngle, runOf, segmentSpots, segmentsOf, shownNumber, withSegments } from "../hueLamps";
+import { channelStops, everySegment, inLamps, lampAngle, runOf, segmentSpots, segmentsOf, shownNumber, withSegments } from "../hueLamps";
 import { assignChannel } from "../hueZoneRules";
 import { hueChannelObjectId } from "../objectId";
 import { type RoomObjectContext, ROOM_OBJECT_KINDS } from "../roomObjectKinds";
@@ -288,5 +288,40 @@ describe("a lamp whose zones were taken apart by hand", () => {
     const room = edited(mixed, (shown) => moveGroup(shown, new Set([idOf("tube")]), AREA, 0.1, 0.1));
     expectClose(shapeOf(room, "tube"), shapeOf(stored, "tube"));
     expect(room.hueChannels.map((channel) => channel.zoneId ?? null)).toEqual(mixed.hueChannels.map((channel) => channel.zoneId ?? null));
+  });
+});
+
+describe("a lamp shown in a room other than the one it was read in", () => {
+  const cube = stored.zones[0]!;
+  const sentIn = (room: RoomMapConfig, lamp: string) => segmentsOf(lampIn(stored, lamp), room).map((one) => {
+    const { x, y } = resolveHueChannelWorld(one, room.zones);
+    return [x, y, resolveHueChannelWorldZ(one, room.zones)];
+  });
+  const before = placesOf(stored).slice(9, 12);
+
+  // Its middle is where it was, and was all that was looked at.
+  it("keeps every zone where it stood in a cube of another size", () => {
+    expectClose(sentIn({ ...stored, zones: [{ ...cube, scaleY: 0.3 }] }, "tube").flat(), before.flat());
+  });
+
+  it("goes with a cube that was carried, each zone as far as the cube", () => {
+    expectClose(sentIn({ ...stored, zones: [{ ...cube, centerY: 0.1 }] }, "tube").flat(), before.flatMap(([x, y, z]) => [x!, y! + 0.1, z!]));
+  });
+
+  it("keeps them there without their cube, and names it no more", () => {
+    const room = { ...stored, zones: [] };
+    expectClose(sentIn(room, "tube").flat(), before.flat());
+    expect(segmentsOf(lampIn(stored, "tube"), room).some((one) => one.zoneId || one.zoneRelativePosition)).toBe(false);
+  });
+});
+
+describe("channelStops", () => {
+  it("gives each channel its own place in the list, whatever comes between those of a lamp", () => {
+    const keys = ["tube:1", "bulb:0", "tube:0", "signe:0", "tube:2", "signe:1"];
+    const hueChannels = keys.map((lightKey, i): HueChannelPlacement => ({ channelIndex: i, channelId: i, lightKey, x: 0, y: 0, z: 0 }));
+    const { hueChannels: shown } = inLamps({ ...DEFAULT_ROOM_MAP, hueChannels });
+    expect(shown.map((light, i) => [lampOf(light), channelStops(shown)[i]])).toEqual([["tube", [2, 0, 4]], ["bulb", [1]], ["signe", [3, 5]]]);
+    // One area's alone, as the room shows them.
+    expect(channelStops(shown.slice(1))).toEqual([[0], [1, 2]]);
   });
 });

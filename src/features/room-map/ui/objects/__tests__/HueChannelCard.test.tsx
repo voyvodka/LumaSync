@@ -485,3 +485,16 @@ describe("HueChannelCard — a lamp of several zones", () => {
     expect(field("roomMap:inspector.hueFacingLabel")).toBeInTheDocument();
   });
 });
+
+describe("HueChannelCard — a lamp with part of it in a zone", () => {
+  it("names the zone, and takes it out or wholly in", () => {
+    const hueChannels = [0, 1].map((i): HueChannelPlacement => ({ ...CHANNEL, channelIndex: i, channelId: i, lightKey: `lamp:${i}`, ...(i ? { zoneId: "a", zoneRelativePosition: { x: 0, y: 0, z: 0 } } : {}) }));
+    const config = inLamps({ ...ROOM, hueChannels, zones: [ZONE] });
+    const { actions } = renderCard({ kind: "hueChannel", channel: config.hueChannels[0]! }, { config, zones: [ZONE], channels: config.hueChannels });
+    expect(screen.getByRole("button", { name: /hueZoneLabel: .*zonePartly \{"zone":"Sofa"\}/ })).toBeInTheDocument();
+    pick("roomMap:inspector.hueZoneLabel", "roomMap:hueZones.unassignedTitle");
+    expect(actions.onAssignChannelToZone).toHaveBeenLastCalledWith(0, null);
+    pick("roomMap:inspector.hueZoneLabel", "Sofa");
+    expect(actions.onAssignChannelToZone).toHaveBeenLastCalledWith(0, "a");
+  });
+});

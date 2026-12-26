@@ -8,7 +8,6 @@ import { clamp } from "@/shared/lib/math";
 import { furnitureName } from "../../model/furnitureName";
 import { hueChannelDotText, hueChannelIdLabel, hueChannelName } from "../../model/hueChannelLabel";
 import {
-  hueChannelZRange,
   hueToMetres,
   hueToPlanMetres,
   metresToHue,
@@ -19,7 +18,7 @@ import {
 } from "../../model/hueChannelPosition";
 import { autoHueFacing } from "../../model/hueFacing";
 import { HANGING_FIXTURES, hangHeight, isHung } from "../../model/hueHang";
-import { lampAngle, reachUpDown } from "../../model/hueLamps";
+import { cubesOf, isPartlyIn, lampZRange, reachDown, turnAngle } from "../../model/hueLamps";
 import { lightStopped } from "../../model/innerStop";
 import { lightHeightMetres, pieceUnder, SITTING_METRES } from "../../model/lightSeat";
 import { hueChannelObjectId } from "../../model/objectId";
@@ -37,6 +36,7 @@ import { blinkMain, blinkStatus } from "../view/hueBlink";
 
 const AUTO = "auto";
 const NO_ZONE = "none";
+const PARTLY = "partly";
 const wrapDegrees = (degrees: number) => ((degrees % 360) + 360) % 360;
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 
@@ -74,12 +74,9 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const at = drag.held ?? { x: world.x, y: world.y, z: worldZ };
   const plan = hueToPlanMetres(at, widthMeters, depthMeters);
 
-  const reach = hueChannelZRange(channel, config.zones);
+  const range = lampZRange(channel, config.zones, config);
   const metres = (z: number) => hueToMetres(z, heightMeters);
-  // Its middle goes as far as leaves the lowest and the highest of its zones where a light can be.
-  const { down, up } = reachUpDown(channel, config);
-  const lowest = reach.min + (2 * down) / heightMeters;
-  const range = { ...reach, min: lowest, max: Math.max(reach.max - (2 * up) / heightMeters, lowest) };
+  const down = reachDown(channel, config);
   const toZ = (m: number) => clamp(metresToHue(m, heightMeters), range.min, range.max);
   const height = metres(clamp(at.z, range.min, range.max));
   const setHeight = (m: number) => actions.onHueChannelHeightChange(channelIndex, toZ(m));
@@ -119,16 +116,18 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
   const unread = channelId != null && liveChannelIds === null;
   const ghost = channelId != null && liveChannelIds !== null && !liveChannelIds.has(channelId);
   const bridgeChannel = channelId == null ? undefined : areaChannels.find((c) => c.channelId === channelId);
-  const zoneIndex = channel.zoneId ? zones.findIndex((z) => z.id === channel.zoneId) : -1;
+  const [cube] = cubesOf(channel);
+  const zoneIndex = cube ? zones.findIndex((z) => z.id === cube) : -1;
   const zone = zones[zoneIndex];
-  const limit = reach.zone && (reach.min > -1 || reach.max < 1) ? reach.zone : null;
+  const partly = zone !== undefined && isPartlyIn(channel, zone.id);
+  const limit = range.zone && Math.abs(range.zone.scaleZ) < 1 ? range.zone : null;
   const blink = blinkOf({ id, lightIds: bridgeChannel?.lightIds ?? [], ghost, unread });
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
   const online = hueBridgeStatus === "connected";
   const band =
     at.z <= -0.34 ? t("roomMap:inspector.hueHeightFloor") : at.z >= 0.34 ? t("roomMap:inspector.hueHeightCeiling") : t("roomMap:inspector.hueHeightEye");
 
-  const lies = ONE_SIDED.has(drawnAs) ? null : lampAngle(channel, config);
+  const lies = turnAngle(channel, drawnAs, config);
   const facing: Field = lies !== null
     ? angleField(t, Math.round(lies) % 360, locked, (angle, held) => angle !== undefined && actions.onTurnHueLamp(channelIndex, angle, held))
     : ONE_SIDED.has(drawnAs)
@@ -217,13 +216,14 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         kind: "pick",
         span: 3,
         rank: 1,
-        value: zone?.id ?? NO_ZONE,
+        value: partly ? PARTLY : (zone?.id ?? NO_ZONE),
         disabled: locked || zones.length === 0,
         options: [
+          ...(partly && zone ? [{ value: PARTLY, label: t("roomMap:inspector.zonePartly", { zone: zone.name }), mark: <Disc ring={getZoneColor(zone, zoneIndex)} /> }] : []),
           { value: NO_ZONE, label: t("roomMap:hueZones.unassignedTitle"), mark: <Disc /> },
           ...zones.map((z, i) => ({ value: z.id, label: z.name, mark: <Disc fill={getZoneColor(z, i)} /> })),
         ],
-        onChange: (next) => actions.onAssignChannelToZone(channelIndex, next === NO_ZONE ? null : next),
+        onChange: (next) => next !== PARTLY && actions.onAssignChannelToZone(channelIndex, next === NO_ZONE ? null : next),
       },
     ],
     more: [

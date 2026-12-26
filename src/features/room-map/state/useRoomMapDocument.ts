@@ -4,9 +4,10 @@ import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/room
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
 
 import { lightsOnShow } from "../model/hueChannelScope";
-import { inLamps, shownNumber, withSegments } from "../model/hueLamps";
+import { shownNumber } from "../model/hueLamps";
 import { hueChannelObjectId, parseObjectId } from "../model/objectId";
 import { isAreaRead, type RoomMapHueArea } from "../model/roomHueArea";
+import { useLamps } from "./useLamps";
 import { useRoomMapHueArea } from "./useRoomMapHueArea";
 import { type UseRoomMapHueChannelsReturn, useRoomMapHueChannels } from "./useRoomMapHueChannels";
 import { type UseRoomMapStateReturn, useRoomMapState } from "./useRoomMapState";
@@ -21,6 +22,9 @@ import { useSavedStrips } from "./useSavedStrips";
  *  those: the file, the history and the rooms keep a record for each of its zones. */
 export interface RoomMapDocument extends UseRoomMapStateReturn, RoomMapHueArea {
   hue: UseRoomMapHueChannelsReturn;
+  /** `apply` on the room as it is stored, a record for each zone of a lamp: for what is done to the room and to no
+   *  light in it, which each record goes through by itself. */
+  applyToRecords: UseRoomMapStateReturn["apply"];
   /** The rooms kept beside the open one, and the ways to change them. */
   rooms: UseRoomsReturn;
   /** The line over the dock, in either face. */
@@ -37,15 +41,7 @@ const NO_STRIPS: readonly SavedStrip[] = [];
 
 export function useRoomMapDocument(): RoomMapDocument {
   const state = useRoomMapState();
-  const config = useMemo(() => inLamps(state.config), [state.config]);
-  const { apply: applyStored } = state;
-  const apply = useCallback<UseRoomMapStateReturn["apply"]>(
-    (patch, ...options) => {
-      if (typeof patch === "function") applyStored((now, base) => withSegments(now, patch(inLamps(now), inLamps(base))), ...options);
-      else applyStored(patch.hueChannels ? (now) => withSegments(now, patch) : patch, ...options);
-    },
-    [applyStored],
-  );
+  const { config, apply, applyToRecords } = useLamps(state);
   const area = useRoomMapHueArea();
   const [mapWasRead] = useState(state.loading);
   const strips = useSavedStrips();
@@ -94,5 +90,5 @@ export function useRoomMapDocument(): RoomMapDocument {
 
   // Waited for with the map: read a moment later, each had the room built twice as it opened.
   const loading = state.loading || strips === null || (mapWasRead && !isAreaRead(area));
-  return { ...state, ...area, config, apply, selectedId: picked, undo, canUndo, loading, hue, rooms, notice, visibleHueChannels, scopedConfig, savedStrips: strips ?? NO_STRIPS };
+  return { ...state, ...area, config, apply, applyToRecords, selectedId: picked, undo, canUndo, loading, hue, rooms, notice, visibleHueChannels, scopedConfig, savedStrips: strips ?? NO_STRIPS };
 }

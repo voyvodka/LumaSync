@@ -39,16 +39,29 @@ number, in the middle of them all. A lamp remembers its records under a symbol, 
 drops, so it cannot reach the file. For the same reason two shown rooms are not compared by their JSON alone: a
 lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
 
-- An edit moves every zone by as much as it moved the lamp, in metres, and is held whole by a wall, the floor or
-  the edge of its room zone, where the first of them meets it. What was not changed is not rewritten, so a room
-  that is only opened stays as it is on disk. One longer than the room zone it joins stands with its middle in the
-  zone's middle, its ends out of it.
+- **What moves no lamp sends what it sent before.** A size typed or a wall pulled is worked out on the records
+  (`applyToRecords`, `useRoomSizes`): each has a place of its own to keep, and a cube grows round every one it
+  holds. A template, a room switch and the read of the file are on them anyway. An edit of a cube changes the cube
+  alone, and one deleted lets each zone out where it had it (`freedLight`). `segmentsOf` keeps a lamp read in one
+  room and shown in another by the same rule: a cube of another size leaves its zones as far apart as they were, and
+  one that is gone leaves them where they stood. The lamp's middle alone does not tell, since it is the same in the
+  middle of a cube of any size.
+- **What moves a lamp moves every zone by one step**, the one its middle was given, in metres: carried, snapped,
+  stepped, raised, put by a number, in a group. A wall, the floor, the ceiling or the edge of its cube stops them all
+  where it stops the first; one longer than there stands with its middle in the middle. A turn takes them round
+  their middle and then in from a wall by one step. What was not changed is not rewritten, so a room that is only
+  opened stays as it is on disk.
+- **A lamp can be in a cube with some of its zones**, dragged there before the room knew of lamps. The cube's card
+  counts it and shows half a ring, its own card names the cube, and a press takes the whole of it out where it is, or
+  wholly in (`cubesOf`, `isPartlyIn`). It is never put right unasked. A cube holds ten channels, and a lamp counts
+  by its own, since that is what the bridge counts.
 - A name, a lock, a look and a facing are written to all of them. Before that they are the first zone's that has
   one, and a lamp is locked while any of its zones is.
-- A lamp that lies along its zones has an angle and turns by R; its zones go round its middle. One whose zones are
-  on one spot faces a way, as before.
+- A lamp that lies along its zones has an angle, and the card, R and the menu turn it by that. One that shines to one
+  side has a facing instead, however its zones stand (`turnAngle`).
 - The lit part is cut into a piece for each zone (`scene/lampZones.ts`), each with its own channel's stop of a
-  palette, so the stops count the channels and not the lamps. The real lights are few: a lamp has one, in the mean
+  palette by the channel's place in the stored list (`channelStops`): the bridge may number another lamp's between
+  them. The real lights are few: a lamp has one, in the mean
   of its zones' colours.
 - **Zones someone carried apart are left where they are**, since that is where their light is taken from. A strip
   is drawn through them, bend and all, as the bridge itself places one round a screen. A rigid lamp is drawn whole
@@ -59,6 +72,8 @@ lamp turned on its spot reads the same (`spelled` in `RoomView3D.tsx`).
 `one_lamp.json` holds an area with a strip, a Signe, a tube and two bulbs as it stood and as it stood once each was
 moved, and what was sent for it, written down before the room knew of lamps. `channels_tests.rs` streams it,
 `save_load.rs` saves it to the bridge and `oneLamp.test.ts` makes the same moves on the lamps.
+`lampEdits.compare.test.ts` draws rooms with lamps wholly, partly and not in a cube, does every edit both on the
+lamps and on the records one by one, and holds the two rules above.
 
 **A Hue zone edit is checked before anything moves.** The rules — the size band, the walls, the ten
 lights an area carries, one area per zone — are pure functions in `model/hueZoneRules.ts` that return
