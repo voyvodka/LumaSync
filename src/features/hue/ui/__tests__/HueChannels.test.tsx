@@ -1,11 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { HueAreaChannelInfo } from "@/features/hue/hueOnboardingApi";
+import type { LampLooks } from "@/features/light-area/state/useLampLooks";
+import type { LightArea } from "@/shared/contracts/lightAreas";
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
 import { HUE_AREA_CHANNELS_STATUS } from "@/shared/contracts/hue";
-import { bridgeAction } from "./channelsMenu";
+import { bridgeAction, channelsValue } from "./channelsMenu";
 import { HueChannels } from "../HueChannels";
 
 // Mock i18n — return key as value (with interpolation support)
@@ -89,6 +91,83 @@ async function clickAndConfirm(user: User, which: "save" | "pull") {
 // ---------------------------------------------------------------------------
 // Channel identity — the bridge's id, raw
 // ---------------------------------------------------------------------------
+
+const area = (channelId: number, x: number, byHand = false): LightArea => {
+  const look = { x, y: 0.5, reach: 0.5, share: 0.8 };
+  return { channelId, now: look, own: look, lookAt: byHand ? { dx: 0, dy: 0 } : null };
+};
+const looksOf = (areas: LightArea[], over: Partial<LampLooks> = {}): LampLooks => ({
+  areas: { byChannel: new Map(areas.map((one) => [one.channelId, one])), aspect: 16 / 9, shareByHand: 0.8 },
+  listen: () => () => {},
+  setOnScreen: () => Promise.resolve(),
+  ...over,
+});
+
+describe("where a lamp takes its colour from", () => {
+  const names = { "light-0": "Left", "light-2": "Strip" };
+  // Two channels of one lamp, as the bridge lists a strip of two colours.
+  const channels = makeChannels().map((ch) => (ch.channelId === 5 ? { ...ch, lightIds: ["light-2"], lightCount: 1 } : { ...ch, lightCount: 1 }));
+  const drawing = () => screen.getByRole("img").getAttribute("aria-label");
+
+  it("draws the picked lamp's part of the picture, one row for each lamp", async () => {
+    render(<HueChannels {...defaultProps} channels={channels} lightNames={names} lampLooks={looksOf([area(0, 0), area(2, 0.4), area(5, 0.8, true)])} />);
+    expect(drawing()).toContain("Left");
+    expect(rows()).toHaveLength(2);
+    const strip = screen.getByRole("button", { name: "Strip" });
+    expect(strip.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.setup().click(strip);
+    expect(strip.getAttribute("aria-pressed")).toBe("true");
+    expect(drawing()).toContain("Strip");
+    // A part set by hand is the lamp's.
+    expect(within(rows()[1]!).getByText("hue:look.byHand")).toBeTruthy();
+    expect(within(rows()[0]!).queryByText("hue:look.byHand")).toBeNull();
+  });
+
+  it("sets the picked lamp on the screen, each lamp by its name, once the room has a record of every light", async () => {
+    const said: string[] = [];
+    const setOnScreen = vi.fn<NonNullable<LampLooks["setOnScreen"]>>(async () => void said.push("open"));
+    const onPositionChange = vi.fn<(updated: HueChannelPlacement[]) => Promise<void>>(async () => void said.push("saved"));
+    const looks = looksOf([area(0, 0), area(2, 0.4), area(5, 0.8)], { setOnScreen });
+    const user = userEvent.setup();
+    const { rerender } = render(<HueChannels {...defaultProps} channels={channels} lightNames={names} lampLooks={looks} placements={[]} onPositionChange={onPositionChange} />);
+    await user.click(screen.getByRole("button", { name: "Strip" }));
+
+    await user.click(screen.getByTestId("hue-set-on-screen"));
+
+    expect(said).toEqual(["saved", "open"]);
+    expect(onPositionChange.mock.calls[0]![0].map(({ channelId }) => channelId)).toEqual([0, 2, 5]);
+    expect(setOnScreen).toHaveBeenCalledWith(2, [{ name: "Left", channelIds: [0] }, { name: "Strip", channelIds: [2, 5] }]);
+
+    rerender(<HueChannels {...defaultProps} channels={channels} lightNames={names} lampLooks={looks} canLight={false} />);
+    expect(screen.getByTestId("hue-set-on-screen")).toBeDisabled();
+  });
+
+  it("is dragged in the drawing where the screen cannot be drawn on, and saved on the page", async () => {
+    const onPositionChange = vi.fn<(updated: HueChannelPlacement[]) => void>();
+    const { rerender } = render(
+      <HueChannels {...defaultProps} channels={channels} lightNames={names} lampLooks={looksOf([area(0, 0.5), area(2, 0.4), area(5, 0.8)], { setOnScreen: null })} onPositionChange={onPositionChange} />,
+    );
+    expect(screen.queryByTestId("hue-set-on-screen")).toBeNull();
+    expect(screen.getByTestId("hue-look-reset")).toBeDisabled();
+    const user = userEvent.setup();
+    act(() => screen.getByRole("application").focus());
+    await user.keyboard("{ArrowUp}");
+    const looks = () => onPositionChange.mock.lastCall![0].map(({ channelId, lookAt }) => [channelId, lookAt ?? null]);
+    expect(looks()).toEqual([[0, { dx: 0, dy: -0.01 }], [2, null], [5, null]]);
+
+    rerender(
+      <HueChannels {...defaultProps} channels={channels} lightNames={names} lampLooks={looksOf([area(0, 0.5, true), area(2, 0.4), area(5, 0.8)], { setOnScreen: null })} onPositionChange={onPositionChange} />,
+    );
+    await user.click(screen.getByTestId("hue-look-reset"));
+    expect(looks()).toEqual([[0, null], [2, null], [5, null]]);
+  });
+
+  it("draws nothing while nothing is known of it", () => {
+    render(<HueChannels {...defaultProps} channels={channels} lightNames={names} lampLooks={{ ...looksOf([]), areas: null }} />);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Left" })).toBeNull();
+  });
+});
 
 describe("channel identity", () => {
   it("labels each row with the bridge id rather than a 1-based ordinal", () => {
@@ -180,12 +259,12 @@ describe("CHAN-05: save to bridge write-back", () => {
   // A disabled button never shows its title, so the reason used to be invisible.
   it("says why save and pull are off while streaming, under them (H-9)", () => {
     render(<HueChannels {...writebackProps} isStreaming={true} />);
-    expect(screen.queryByText("hue:channelMap.streamingNote")).toBeNull();
+    expect(screen.queryByText(/hue:channelMap\.streamingNote/)).toBeNull();
     for (const item of [bridgeAction("save"), bridgeAction("pull")]) {
       expect(item).toBeDisabled();
-      expect(item).toHaveAccessibleDescription("hue:channelMap.streamingNote");
+      expect(item).toHaveAccessibleDescription(expect.stringContaining("hue:channelMap.streamingNote"));
     }
-    expect(screen.getByText("hue:channelMap.streamingNote")).toBeVisible();
+    expect(screen.getByText(/hue:channelMap\.streamingNote/)).toBeVisible();
   });
 
   it("shows no streaming note while idle", () => {
@@ -349,12 +428,12 @@ describe("bridge sync state", () => {
 
   it("says the bridge's arrangement is unknown with neither a read nor a snapshot", () => {
     render(<HueChannels {...syncProps} />);
-    expect(screen.getByText("hue:channelMap.sync.unknownShort")).toBeTruthy();
+    expect(channelsValue()).toBe("hue:channelMap.sync.unknownShort");
   });
 
   it("says the bridge has this arrangement when the snapshot matches", () => {
     render(<HueChannels {...syncProps} syncedPositions={matchingSnapshot()} />);
-    expect(screen.getByText("hue:channelMap.sync.inSyncShort")).toBeTruthy();
+    expect(channelsValue()).toBe("hue:channelMap.sync.inSyncShort");
   });
 
   it("reports an unpushed edit without calling it a fault", () => {
@@ -368,7 +447,7 @@ describe("bridge sync state", () => {
       />,
     );
 
-    expect(screen.getByText("hue:channelMap.sync.localAheadShort")).toBeTruthy();
+    expect(channelsValue()).toBe("hue:channelMap.sync.localAheadShort");
   });
 
   it("records what was pushed, so the state survives a restart", async () => {

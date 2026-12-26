@@ -53,7 +53,7 @@ export const SHELL_NOTICE_IDS = {
   OUTPUT_NONE: "output-none",
   START_FAILED: "start-failed",
   STOP_FAILED: "stop-failed",
-  PREVIEW_OPEN_FAILED: "preview-open-failed",
+  ON_SCREEN: "onScreen",
   HUE_LEFT_OUT: "hue-left-out",
   HUE_READY: "hue-ready",
   HUE_NOT_STARTED: "hue-not-started",

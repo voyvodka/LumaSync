@@ -408,7 +408,7 @@ describe("whether the bridge has this arrangement", () => {
     await rereadBridge();
 
     await waitFor(() => expect(screen.queryByText("hue:channelMap.loading")).toBeNull());
-    expect(syncLine()).toBe("hue:channelMap.sync.localAheadShort");
+    expect(syncLine()).toBe("hue:channelMap.sync.localAheadShort. hue:channelMap.streamingNote");
     expect(snapshots).toEqual([]);
   });
 

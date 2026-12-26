@@ -18,7 +18,7 @@ const tray: Catalogue<typeof enTray> = {
   tooltip: "LumaSync · {{mode}}, %{{percent}}",
   tooltipForApp: "LumaSync · {{mode}}, %{{percent}} · açık uygulama için",
   tooltipOff: "LumaSync · Işıklar kapalı",
-  tooltipPicture: "LumaSync · Test resmi",
+  tooltipPicture: "LumaSync · Ekranda ayarlanıyor",
   tooltipTrouble: "LumaSync · {{what}}",
   dark: {
     title: "Işıklar kendiliğinden söndü",

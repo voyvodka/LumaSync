@@ -23,7 +23,7 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 use self::items::{with_sign, NativeItems};
 use self::menu::{changes, Change, MenuView, Power, Slot, TrayFacts, BRIGHTNESS_STEPS, LIT_MODES};
-pub(crate) use self::menu::{Picture, TrayPlace, TrayPreview, TrayScene};
+pub(crate) use self::menu::{Picture, TrayPlace, TrayScene};
 use self::open::Heard;
 pub(crate) use self::texts::TrayTexts;
 use self::trouble::{Answer, Around, Run, Screen, Watch};
@@ -39,7 +39,6 @@ use crate::commands::lighting_mode::{
     LightingModeConfig, LightingModeKind, LightingRuntimeState, DEFAULT_EFFECT, DEFAULT_SOLID,
 };
 use crate::commands::notifications::{self, NotificationKind, NotificationPayload};
-use crate::commands::preview::show_from_tray;
 use crate::commands::runtime_telemetry::{CaptureRecovery, RuntimeHealth};
 use crate::commands::shell_state::{
     self, lit_mode_kind, smoothing_preset, PersistedShellState, ShellStateChanged,
@@ -58,7 +57,7 @@ const TRAY_ICON_ID: &str = "main-tray";
 pub struct TrayLabels {
     pub(crate) texts: TrayTexts,
     pub(crate) locked_modes: Vec<LightingModeKind>,
-    pub(crate) preview_available: bool,
+    pub(crate) has_a_light: bool,
     pub(crate) light_names: BTreeMap<String, String>,
     pub(crate) open_light: Option<String>,
 }
@@ -133,7 +132,6 @@ enum Action {
     Rerun(LightingModeKind),
     Play(Box<TrayPlay>),
     Dim(f32),
-    ShowPreview(bool),
     CloseOverlays,
     Quit,
 }
@@ -234,7 +232,6 @@ impl Desk {
             Slot::Mode(at) => Action::Run(LIT_MODES[at]),
             Slot::Scene(at) => return self.scene(at),
             Slot::Step(at) => Action::Dim(f32::from(BRIGHTNESS_STEPS[at]) / 100.0),
-            Slot::ShowPreview => Action::ShowPreview(!self.pressed().preview),
             Slot::CloseOverlays => Action::CloseOverlays,
             Slot::Quit => Action::Quit,
             Slot::Scenes | Slot::Brightness => return None,
@@ -310,9 +307,9 @@ fn around(facts: &TrayFacts, screen: Screen) -> Around<'_> {
     Around {
         lights: facts.lights.as_deref(),
         from_screen: facts.running.kind == LightingModeKind::Ambilight
-            && facts.preview.picture != Picture::Plays,
+            && facts.picture != Picture::Plays,
         screen,
-        has_a_light: facts.preview_available,
+        has_a_light: facts.has_a_light,
         idle: facts.phase == LightingPhase::Idle,
     }
 }
@@ -488,12 +485,11 @@ pub(crate) fn follow_update<R: Runtime>(app: &AppHandle<R>, available: bool) {
     update(app, |desk| desk.facts.update = available);
 }
 
-/// Every change of the preview session lands here, on the main thread and with none of its locks held.
-pub(crate) fn follow_preview<R: Runtime>(app: &AppHandle<R>, preview: TrayPreview) {
-    let on = preview.on;
-    update(app, |desk| desk.facts.preview = preview);
-    if !on {
-        // Compact beside the icon stayed open without the focus while they were on, and it is not lost twice.
+/// Every change of what is being set on the screen lands here, on the main thread and with none of its locks held.
+pub(crate) fn follow_on_screen<R: Runtime>(app: &AppHandle<R>, is_on: bool, picture: Picture) {
+    update(app, |desk| desk.facts.picture = picture);
+    if !is_on {
+        // Compact beside the icon stayed open without the focus while it was on, and it is not lost twice.
         beside::lost_focus(app);
     }
 }
@@ -527,7 +523,7 @@ pub fn update_tray_labels<R: Runtime>(app: AppHandle<R>, labels: TrayLabels) {
     let TrayLabels {
         texts,
         locked_modes,
-        preview_available,
+        has_a_light,
         light_names,
         open_light,
     } = labels;
@@ -536,7 +532,7 @@ pub fn update_tray_labels<R: Runtime>(app: AppHandle<R>, labels: TrayLabels) {
         new_words = desk.facts.texts != texts;
         desk.facts.texts = texts;
         desk.facts.locked = locked_modes;
-        desk.facts.preview_available = preview_available;
+        desk.facts.has_a_light = has_a_light;
         desk.facts.names = light_names;
         if let Some(id) = &open_light {
             desk.trouble.page_opened(id);
@@ -623,8 +619,8 @@ fn first_facts(saved: Option<&PersistedShellState>) -> TrayFacts {
             LightingModeKind::Ambilight,
             PersistedShellState::last_lit_kind,
         ),
-        preview: TrayPreview::default(),
-        preview_available: saved.is_some_and(|saved| has_a_strip(saved) || hue_is_paired(saved)),
+        picture: Picture::None,
+        has_a_light: saved.is_some_and(|saved| has_a_strip(saved) || hue_is_paired(saved)),
         bar: bar::shade(),
     }
 }
@@ -694,10 +690,7 @@ fn press<R: Runtime>(app: &AppHandle<R>, slot: Slot) {
     };
     // Let go of the desk first: what a line does comes back to it.
     let action = tray.desk().action(slot);
-    if matches!(
-        slot,
-        Slot::Mode(_) | Slot::Scene(_) | Slot::Step(_) | Slot::ShowPreview
-    ) {
+    if matches!(slot, Slot::Mode(_) | Slot::Scene(_) | Slot::Step(_)) {
         untick(app);
     }
     let Some(action) = action else {
@@ -715,7 +708,6 @@ fn perform<R: Runtime>(app: &AppHandle<R>, action: Action) {
         Action::Rerun(kind) => rerun_tray_lighting(app, kind),
         Action::Play(scene) => play_scene_from_tray(app, *scene),
         Action::Dim(brightness) => set_tray_brightness(app, brightness),
-        Action::ShowPreview(on) => show_from_tray(app, on),
         Action::CloseOverlays => close_all_overlays(app),
         Action::Quit => shutdown::begin(app, shutdown::ShutdownTrigger::TrayQuit, false),
     }

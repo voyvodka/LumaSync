@@ -373,7 +373,7 @@ const BRANDS: MockBrands = {
     { id: "yeelight:192.168.1.65", brand: "yeelight", name: "Bedside", model: "color4", address: "192.168.1.65", shape: "point", zones: 1, hasState: true, trouble: "allowLocalControl" },
     { id: "ddp:192.168.1.66", brand: "ddp", name: null, model: null, address: "192.168.1.66", shape: "chain", zones: null },
     { id: "sacn:192.168.1.67", brand: "sacn", name: null, model: null, address: "192.168.1.67", shape: "chain", zones: null },
-    { id: "openrgb:127.0.0.1", brand: "openrgb", name: null, model: null, address: "", shape: "chain", zones: 24, hasState: true, parts: ["ASUS TUF B650", "Corsair Vengeance", "Razer Mamba"] },
+    { id: "openrgb:127.0.0.1", brand: "openrgb", name: null, model: null, address: "", shape: "chain", zones: 24, hasState: true, parts: ["ASUS TUF B650", "Corsair Vengeance", "Corsair Vengeance", "Razer Mamba", "Lian Li Hub"], kinds: ["motherboard", "memory", "memory", "mouse"] },
     { id: "usb:COM21", brand: "skydimo", name: "Skydimo", model: null, address: "COM21", shape: "chain", zones: null },
     { id: "usb:COM22", brand: "awa", name: "HyperSerialPico", model: null, address: "COM22", shape: "chain", zones: null },
     { id: "nanoleaf_usb:hid", brand: "nanoleaf_usb", name: "Screen Mirror", model: "NL82K1", address: "", shape: "chain", zones: 48, hasState: true },

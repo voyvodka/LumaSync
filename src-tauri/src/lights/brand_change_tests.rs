@@ -1,9 +1,11 @@
 //! What is set on a light of another brand, the blink and the try that find it, and the report of it.
 
-use super::adding::lamp;
+use super::adding::{lamp, searches};
 use super::*;
+use crate::commands::led_output::LedColorOrder;
+use crate::lights::adding::add_light;
 use crate::lights::change::{update_in, Refusal};
-use crate::lights::commands::{blink_light, retry_light, update_light};
+use crate::lights::commands::{blink_found, blink_light, retry_light, update_light};
 use crate::lights::reporting::report_light;
 
 fn offered(names: &[&str]) -> Vec<LightBrand> {
@@ -59,6 +61,22 @@ fn a_light_takes_what_its_brand_and_its_shape_can_have() {
             Ok(with(
                 &ddp,
                 json!({ "hardware": { "colorOrder": "grb" }, "settings": { "variant": "drgb" } }),
+            )),
+        ),
+        (
+            &kit,
+            json!({ "layout": layout }),
+            Ok(with(
+                &kit,
+                json!({ "layout": layout, "settings": { "zones": layout["totalLeds"] } }),
+            )),
+        ),
+        (
+            &kit,
+            json!({ "layout": layout, "settings": { "zones": 7 } }),
+            Ok(with(
+                &kit,
+                json!({ "layout": layout, "settings": { "zones": 7 } }),
             )),
         ),
         (&bulb, json!({ "sides": both }), Err("sides")),
@@ -135,6 +153,32 @@ fn of_two_places_the_one_that_is_said_stays() {
     assert_eq!(refused, Err(Refusal::Invalid("sides".into())));
 }
 
+/// Until the user sets one it is the light's own, which its page has to show.
+#[test]
+fn a_light_says_in_which_order_it_takes_its_colours() {
+    let strip = json!({ "id": "strip", "brand": "ddp", "address": "192.168.1.61", "settings": { "zones": 4 }, "known": { "colorOrder": "bgr" } });
+    let (rig, fake) = rig(&["ddp", "govee"], json!([strip, bars()]));
+    let last = snapshot(&rig.handle()).lights;
+    let last = last.into_iter().find(|light| light.id == "strip").unwrap();
+    let said = last.device.unwrap().color_order;
+    assert_eq!(said, Some(LedColorOrder::Bgr), "as it was when it was open");
+    let says = |id: &str| {
+        let facts = Facts {
+            order: [1, 0, 2],
+            ..chain(4)
+        };
+        fake.last(id).1.comes(Some(facts));
+        let lights = snapshot(&rig.handle()).lights;
+        let light = lights.into_iter().find(|light| light.id == id);
+        light.unwrap().device.unwrap().color_order
+    };
+    assert_eq!(says("strip"), Some(LedColorOrder::Grb));
+    assert_eq!(says("bars"), None, "a Govee has none to set");
+    let brg = json!({ "hardware": { "colorOrder": "brg" } });
+    block_on(update_light(rig.handle(), "strip".into(), brg));
+    assert_eq!(says("strip"), None);
+}
+
 fn code(status: &crate::commands::status::CommandStatus) -> String {
     let details = status.details.as_deref().unwrap_or_default();
     format!("{} {details}", status.code).trim().into()
@@ -178,6 +222,67 @@ fn a_blink_finds_the_light_with_a_thread_and_says_when_it_is_not_reached() {
     assert_eq!(blink("bars"), "LIGHT_NOT_REACHED Off", "it never opened");
     fake.last("bars").1.says(|report| report.state = State::Lit);
     assert_eq!(blink("bars"), "LIGHT_BLINKED");
+}
+
+/// Of two memory sticks of one name each can be told before either is a light.
+#[test]
+fn a_found_part_blinks_and_is_put_back_before_it_is_a_light() {
+    let (rig, fake) = rig(&["asus", "openrgb"], json!([]));
+    let air = Arc::clone(&rig.app.state::<BrandsHandle>().air);
+    air.light("openrgb", Place::Here, b"");
+    searches(&rig);
+    let found = || {
+        let mut found = snapshot(&rig.handle()).found;
+        found.retain(|one| one.found_id.starts_with("openrgb"));
+        found
+    };
+    wait_until("OpenRGB is not found", || found().len() == 1);
+    let whole = found()[0].found_id.clone();
+    let blink = |id: &str| code(&block_on(blink_found(rig.handle(), id.into())).status);
+    assert_eq!(blink(&whole), "LIGHT_UNSUPPORTED", "nobody opened it yet");
+    assert_eq!(blink("openrgb:gone"), "LIGHT_NOT_FOUND");
+
+    let stick = |part: u16| Part {
+        part,
+        identity: Some(format!("stick {part}")),
+        name: Some("Memory".into()),
+        ..Part::default()
+    };
+    *fake.parts.lock().unwrap() = vec![stick(0), stick(1)];
+    *fake.says.lock().unwrap() = Ok(lamp());
+    let add =
+        |id: &str| code(&block_on(add_light(rig.handle(), id.into(), None, None, None)).status);
+    assert_eq!(add(&whole), "LIGHT_HAS_PARTS");
+    let [first, second] = &found()[..] else {
+        panic!("both sticks are there")
+    };
+    assert_eq!(add(&first.found_id), "LIGHT_ADDED");
+    assert_eq!(blink(&first.found_id), "LIGHT_UNSUPPORTED", "it is a light");
+
+    // By its own name: its number is another one once the server lists its controllers anew.
+    let id = "blink:openrgb:stick 1".to_string();
+    let ended = || fake.ended.lock().unwrap().contains(&id);
+    let driver = {
+        let (fake, id) = (Arc::clone(&fake), id.clone());
+        std::thread::spawn(move || {
+            wait_until("no thread was started for it", || fake.starts_of(&id) == 1);
+            let (spec, light) = fake.last(&id);
+            light.says(|report| report.state = State::Lit);
+            wait_until("it is not put back", || {
+                fake.ended.lock().unwrap().contains(&id)
+            });
+            let wished = light.wished().unwrap();
+            light.is_gone();
+            (spec, wished)
+        })
+    };
+    assert_eq!(blink(&second.found_id), "LIGHT_BLINKED");
+    let (spec, wished) = driver.join().unwrap();
+    assert!(ended());
+    assert_eq!((spec.brand.as_str(), spec.setup.part), ("openrgb", 1));
+    assert_eq!((wished.want, wished.pressed), (Want::Lit, true));
+    let rows = rig.saved("lights").unwrap()["rows"].clone();
+    assert_eq!(rows.as_array().unwrap().len(), 1, "nothing is written down");
 }
 
 #[test]

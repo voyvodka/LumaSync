@@ -16,6 +16,7 @@ use crate::commands::lighting_mode::test_support::{worker_test_guard, PushSource
 use crate::commands::lighting_mode::worker::start_ambilight_worker;
 use crate::commands::lighting_mode::AmbilightPayload;
 use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
+use crate::commands::test_pattern::{TestPatternKind, TestPatternLive, TestPatternSpeed};
 use crate::test_wait::wait_until;
 
 const fn ms(milliseconds: u64) -> Duration {
@@ -31,6 +32,7 @@ fn facts(shape: Shape, gap: u64, closest: Option<u64>) -> Facts {
             closest: closest.map(ms),
             ..Pace::CAREFUL
         },
+        order: [0, 1, 2],
     }
 }
 
@@ -204,6 +206,40 @@ fn an_effect_is_drawn_for_a_light_that_is_there_alone() {
     assert_eq!(picture.light.len(), 5);
     assert!(picture.light.iter().flatten().any(|light| *light > 0.0));
     worker.stop();
+}
+
+/// The light goes on sending in its own order, so the colour is turned round before that: what is lit is the place on
+/// the wire that is asked about.
+#[test]
+fn a_probe_lights_one_place_of_the_wire_whatever_order_the_light_has() {
+    let _guard = worker_test_guard();
+    for (order, slot, expected) in [
+        ([1, 0, 2], 0, [0.0, 255.0, 0.0]),
+        ([1, 2, 0], 1, [0.0, 0.0, 255.0]),
+        ([1, 2, 0], 2, [255.0, 0.0, 0.0]),
+    ] {
+        let light = Hosted::wanted_lit();
+        light.comes(Some(Facts {
+            order,
+            ..facts(Shape::Chain { zones: 2 }, 16, None)
+        }));
+        let mut shown = [0; 3];
+        shown[slot] = 255;
+        let probe = TestPatternLive {
+            kind: TestPatternKind::ChannelProbe { slot: slot as u8 },
+            speed: TestPatternSpeed::default(),
+        };
+        let probe = Arc::new(Mutex::new(probe));
+        let worker = worker(&light, PushSource::holding(frame(shown)), |pacing| {
+            pacing.synthetic = true;
+            pacing.pattern = Some(Arc::clone(&probe));
+        });
+        let given = next_picture(&light);
+        assert_eq!(given.light.len(), 2);
+        let sent = given.light[0].map(|light| if light > 0.5 { 255.0 } else { 0.0 });
+        assert_eq!(sent, expected, "{order:?} {slot}");
+        worker.stop();
+    }
 }
 
 #[test]

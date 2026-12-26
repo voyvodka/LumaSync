@@ -113,6 +113,18 @@ describe("a lamp of several zones in the room", () => {
     expect(everySegment(inLamps(stored))).toEqual(stored.hueChannels);
   });
 
+  it("has one look, written to every zone of it", () => {
+    const looking = (room: RoomMapConfig, lookAt: HueChannelPlacement["lookAt"]) =>
+      edited(room, (shown) => ({ hueChannels: shown.hueChannels.map((channel) => (lampOf(channel) === "strip" ? { ...channel, lookAt } : channel)) }));
+    const set = looking(stored, { dx: 0.2, dy: -0.1 });
+    expect(set.hueChannels.filter((channel) => channel.lookAt).map(lampOf)).toEqual(Array(5).fill("strip"));
+    expect(lampIn(set, "strip").lookAt).toEqual({ dx: 0.2, dy: -0.1 });
+    unmoved(set, "strip");
+    // The same said again changes nothing.
+    expect(looking(set, { dx: 0.2, dy: -0.1 }).hueChannels).toBe(set.hueChannels);
+    expect(looking(set, null).hueChannels.every((channel) => channel.lookAt == null)).toBe(true);
+  });
+
   it("is written with nothing in it but what its channels had", () => {
     expect(JSON.stringify(inLamps(stored))).not.toContain("list");
     const keys = new Set(edited(stored, (shown) => moveGroup(shown, new Set([idOf("tube")]), AREA, 0.1, 0.1)).hueChannels.flatMap((channel) => Reflect.ownKeys(channel)));

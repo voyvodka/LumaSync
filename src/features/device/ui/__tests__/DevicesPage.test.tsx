@@ -494,6 +494,30 @@ describe("DevicesPage — adding a controller that is plugged in", () => {
     expect(screen.getAllByTestId("strip-page")[1]).toBeVisible();
   });
 
+  it("a light of another brand stays in the list once it is lit, with the way to its place, and has a page of its own", async () => {
+    const found = foundUsb("COM9", { brands: ["skydimo"] });
+    const kit = brandRow("lit", {
+      id: "kit",
+      brand: "skydimo",
+      on: true,
+      device: { called: "Skydimo", partKind: null, model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: true, colorOrder: null },
+    });
+    listedWith([found], SERIAL_STRIP);
+    addLight.mockImplementation(async () => answers("LIGHT_ADDED", kit, SERIAL_STRIP) as Awaited<ReturnType<typeof lightsApi.addLight>>);
+    const onNavigateToLedSetup = vi.fn<(stripId: string) => void>();
+    const onNavigateToRoomMap = vi.fn<() => void>();
+    const user = userEvent.setup();
+    await renderSettled({ onNavigateToLedSetup, onNavigateToRoomMap });
+    const page = await openAdd(user);
+    await user.click(within(page).getByTestId("found-press"));
+    await user.click(await within(page).findByTestId("lit-show-place"));
+    expect(onNavigateToRoomMap).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("device-entry-add")).toHaveAttribute("aria-current", "page");
+    expect(onNavigateToLedSetup).not.toHaveBeenCalled();
+    await user.click(screen.getAllByTestId("device-entry-strip")[1]!);
+    expect(screen.getByTestId("brand-light-page")).toBeVisible();
+  });
+
   it("does not pull the user back who went on while it was added", async () => {
     listedWith([foundUsb("COM4")], SERIAL_STRIP, PAIRED);
     let answer!: () => void;

@@ -22,8 +22,8 @@ use super::super::super::lighting_mode::{
     LightingRuntimeState, Rig, RigSetup, YOURS,
 };
 use super::super::super::local_outputs::LocalOutputRegistry;
-use super::super::super::preview::scene::stop_preview_scene;
-use super::super::super::preview::SceneKind;
+use super::super::super::on_screen::scene::stop_scene;
+use super::super::super::on_screen::SceneKind;
 use super::super::light_restore::HueLightsAfterStop;
 use super::super::state_store::HueRuntimeTriggerSource;
 use super::super::test_bridge::areas::Meets;
@@ -193,11 +193,11 @@ fn without_the_app(over: Over) -> House {
         Over::Picture => {
             choose(&rig, Solid, BOTH);
             choose(&rig, Off, BOTH);
-            play(&rig, SceneKind::Spiral);
+            play(&rig, SceneKind::Colour);
         }
         Over::PictureOverMode => {
             choose(&rig, Solid, BOTH);
-            play(&rig, SceneKind::Spiral);
+            play(&rig, SceneKind::Colour);
         }
         Over::Test => {
             choose(&rig, Ambilight, STRIP);
@@ -371,10 +371,10 @@ fn press(rig: &Rig, pressed: Press) -> Vec<JoinHandle<()>> {
             Vec::new()
         }
         Press::PictureStopped => vec![spawn(async move {
-            stop_preview_scene(app).await.unwrap();
+            stop_scene(app).await.unwrap();
         })],
         Press::PicturePlayed => {
-            let played = start(rig, SceneKind::Sunset);
+            let played = start(rig, SceneKind::Screen);
             vec![spawn(async move {
                 played.await.unwrap();
             })]
@@ -464,7 +464,7 @@ fn to_the_end(rig: &Rig, over: Over) -> Vec<Value> {
     if is_an_apps {
         if rig.state().scene_active() {
             // The end of an app waits for a picture.
-            block_on(stop_preview_scene(rig.handle())).unwrap();
+            block_on(stop_scene(rig.handle())).unwrap();
         }
         app_closes(rig);
         // Whoever locked the computer is back, and finds what is theirs.
@@ -719,7 +719,7 @@ fn a_picture_goes_on_without_a_hue_that_does_not_come_back() {
             house.rig.log.packets().len() > packets
         });
         let stops = house.rig.hue.stop_lights().len();
-        block_on(stop_preview_scene(house.rig.handle())).unwrap();
+        block_on(stop_scene(house.rig.handle())).unwrap();
         wait_until("Hue is given back", || {
             given_back(&house.rig) && !house.rig.hue.runtime_active()
         });

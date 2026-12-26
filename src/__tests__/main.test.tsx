@@ -26,11 +26,13 @@ vi.mock("../App", () => ({
     throw new Error("the shell broke on its first render");
   },
 }));
-vi.mock("../features/preview/ui/PreviewBarApp", () => ({
-  PreviewBarApp: () => {
-    throw new Error("the popup broke");
+vi.mock("../features/light-area/ui/OnScreenApp", () => ({
+  OnScreenApp: () => {
+    throw new Error("the overlay broke");
   },
 }));
+const closeOnScreen = vi.hoisted(() => vi.fn<() => Promise<void>>(() => Promise.resolve()));
+vi.mock("../features/light-area/onScreenApi", () => ({ closeOnScreen }));
 
 async function start(label: string) {
   current.label = label;
@@ -56,8 +58,14 @@ describe("a window whose root breaks on its first render", () => {
     expect(showAtLaunchMock).toHaveBeenCalled();
   });
 
-  it("leaves the bar's visibility to the preview session", async () => {
-    await start("led-control-popup-0");
+  // It takes every press of the screen it lies over, so it has to go and not only be clear.
+  it("ends what is set on the screen, and draws nothing over it", async () => {
+    current.label = "on-screen-area-0";
+    vi.resetModules();
+    document.body.innerHTML = '<div id="root"></div>';
+    await import("../main");
+    await waitFor(() => expect(closeOnScreen).toHaveBeenCalled());
+    expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(showAtLaunchMock).not.toHaveBeenCalled();
   });
 });

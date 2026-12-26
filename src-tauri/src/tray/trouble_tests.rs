@@ -239,6 +239,7 @@ fn a_light_has_the_word_the_windows_give_it_but_for_one_that_is_not_reached() {
             LightReason::PowerCycle,
             LightReason::SetUniverse,
             LightReason::SwitchOffDynamicLighting,
+            LightReason::AllowInFirewall,
             LightReason::OtherDevice,
             LightReason::Unsupported,
             LightReason::KeychainLocked,

@@ -21,6 +21,7 @@ for (const [rustSource, rustEnum, tsSource, tsConst] of [
   [rustWire, "LightReason", lightsSource, "LIGHT_REASON"],
   [rustWire, "LightSearchState", lightsSource, "LIGHT_SEARCH_STATE"],
   [rustWire, "LightCountFrom", lightsSource, "LIGHT_COUNT_FROM"],
+  [rustWire, "LightPartKind", lightsSource, "LIGHT_PART_KIND"],
   // `afterOff` of the Hue row.
   [rustRestore, "HueLightsAfterStop", hueSource, "HUE_OFF_BEHAVIOR"],
 ]) {
@@ -33,7 +34,7 @@ for (const [rustSource, rustEnum, tsSource, tsConst] of [
   );
 }
 
-const rustCommands = ["adding", "commands", "pairing", "reporting"]
+const rustCommands = ["adding", "commands", "firewall", "pairing", "reporting"]
   .map((name) => stripComments(readOrEmpty(resolve(ROOT, `src-tauri/src/lights/${name}.rs`), `rust lights/${name}`)))
   .join("\n");
 for (const [union, constructor, tsConst, count] of [
@@ -42,6 +43,7 @@ for (const [union, constructor, tsConst, count] of [
   ["ReplaceLightStatusCode", "replace_status", "REPLACE_LIGHT_STATUS", 10],
   ["UpdateLightStatusCode", "update_status", "UPDATE_LIGHT_STATUS", 4],
   ["BlinkLightStatusCode", "blink_status", "BLINK_LIGHT_STATUS", 5],
+  ["FirewallSettingsStatusCode", "firewall_status", "FIREWALL_SETTINGS_STATUS", 3],
   ["RetryLightStatusCode", "retry_status", "RETRY_LIGHT_STATUS", 3],
   ["PairLightStatusCode", "pair_status", "PAIR_LIGHT_STATUS", 9],
   ["ReportLightStatusCode", "report_status", "REPORT_LIGHT_STATUS", 2],

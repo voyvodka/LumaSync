@@ -6,7 +6,7 @@ use super::super::runtime::later;
 use super::*;
 use crate::app_light::saved::AppLight;
 use crate::app_light::watch::{Lights, NotStarted, Turn};
-use crate::commands::preview::{choice_answered, choice_pressed, PreviewSessionState};
+use crate::commands::on_screen::{choice_answered, choice_pressed, OnScreenState};
 
 /// The lights, as the rule for apps asks for them.
 pub(crate) struct AppLighting<R: Runtime>(pub(crate) AppHandle<R>);
@@ -1035,7 +1035,7 @@ pub(super) fn adjusts_what_runs<R: Runtime>(
             mode.chosen_brightness().is_some()
                 && mode.kind == app.state::<LightingRuntimeState>().outputs.intent().kind
                 && app
-                    .try_state::<PreviewSessionState>()
+                    .try_state::<OnScreenState>()
                     .is_some_and(|preview| preview.has_scene())
         }
     }
@@ -1203,7 +1203,7 @@ pub(super) fn persist_delay_of_the_run<R: Runtime>(app: &AppHandle<R>) {
 pub(crate) fn note_borrowed<R: Runtime>(app: &AppHandle<R>, test: bool, picture: bool) {
     use crate::app_light::{hold_while, rule::Hold};
     hold_while(app, Hold::LedTest, test);
-    hold_while(app, Hold::Preview, picture);
+    hold_while(app, Hold::OnScreen, picture);
     if let Some(state) = app.try_state::<LightingRuntimeState>() {
         state.outputs.lights_changed.notify_waiters();
     }

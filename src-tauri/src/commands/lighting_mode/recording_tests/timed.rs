@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use lights::driver::Pace as DriverPace;
 use lights::shape::Shape;
 
+use super::super::borrowed::build_preview_emit_context;
 use super::super::config::{EffectId, EffectPayload, DEFAULT_EFFECT};
 use super::super::effect_source::{create_effect_frame_source, effect_ambilight, EffectLiveSlot};
 use super::super::effects::EffectDraw;
@@ -19,7 +20,6 @@ use super::super::live::{
     retune_ambilight_live, AmbilightLiveSettings, ColorCorrectionLive, RoomGeometryLive,
 };
 use super::super::pacing::{capture_interval_for, StripRate};
-use super::super::preview::build_preview_emit_context;
 use super::super::strip_set::StripSpec;
 use super::super::test_support::{worker_test_guard, PushSource, Watchdog};
 use super::super::usb_output::UsbOutputPlan;
@@ -363,6 +363,7 @@ impl Lights {
                     closest: closest.then_some(Duration::from_millis(8)),
                     ..DriverPace::CAREFUL
                 },
+                order: [0, 1, 2],
             }));
             light
         };

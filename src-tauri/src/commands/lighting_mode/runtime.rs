@@ -14,13 +14,13 @@ use log::{error, info};
 use tauri::Manager;
 use tauri::{AppHandle, Runtime};
 
+use super::borrowed::PreviewRuntime;
 use super::config::{LightingModeConfig, LightingModeKind, DEFAULT_SOLID};
 use super::driven::{DrivenLight, Run, Shown, Still};
 use super::effect_source::{create_effect_frame_source, EffectLiveSlot};
 use super::effects::EffectClockSlot;
 use super::live::{AmbilightLiveSettings, ColorCorrectionLive, RoomGeometryLive};
 use super::outputs;
-use super::preview::PreviewRuntime;
 use super::snapshot::LightingSnapshotCell;
 use super::strip_records::{StripRecords, StripState};
 use super::tuning::TuningCell;
@@ -55,7 +55,7 @@ pub struct AmbilightCaptureRequest {
     /// source; the live worker takes its calibration from
     /// `LightingModeConfig` directly.
     pub led_calibration: Option<LedCalibrationConfig>,
-    /// The LED preview's test: when `Some`, the frame-source factory builds a
+    /// The LED test: when `Some`, the frame-source factory builds a
     /// `SyntheticFrameSource` (test mode) instead of live screen capture.
     pub test_pattern: Option<TestPatternConfig>,
     /// Animation phase carried across the worker rebuild a pattern tweak forces.
@@ -197,7 +197,7 @@ pub(crate) struct LightingRuntimeOwner {
     /// the displays changed.
     pub(super) capture_watch: Arc<CaptureWatch>,
     pub(super) frame_source_factory: Arc<AmbilightFrameSourceFactory>,
-    /// The LED preview: the test pattern or scene that has the lights.
+    /// What borrows the lights: the test pattern or scene that has them.
     pub(super) preview: PreviewRuntime,
     /// The colours the 3D room asks for; every worker started here reads whether anybody does.
     pub(super) room: Arc<RoomFeed>,

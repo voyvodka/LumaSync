@@ -75,9 +75,13 @@ const shell: Catalogue<typeof enShell> = {
       },
       stopFailed: "{{targets}} durmadı — hâlâ yanıyor",
       stopFailedUsb: "{{targets}} durmadı — şeridi durdurmak için modu Kapalı'ya al",
-      previewOpenFailed: {
-        failed: "LED'lerin ekranda gösterilemiyor — bir pencere açılamadı",
-        noDisplay: "LED'lerin ekranda gösterilemiyor — bağlı ekran yok",
+      onScreen: {
+        noLight: "Ekranda ayarlanamıyor — bunu gösterecek ışık yok",
+        noHue: "Ekranda ayarlanamıyor — Hue yanmıyor",
+        noRoom: "Ekranda ayarlanamıyor — kayıtlı oda okunamıyor",
+        noDisplay: "Ekranda ayarlanamıyor — bağlı ekran yok",
+        failed: "Ekranda ayarlanamıyor — açılamadı",
+        notBack: "Işıklar önceki hâline dönemedi",
       },
       hueLeftOut: {
         unreachable: "Hue Bridge'e ulaşılamıyor — yalnızca {{output}} ile çalışıyor",
@@ -114,7 +118,7 @@ const shell: Catalogue<typeof enShell> = {
         oneWled: "{{name}} kapatıldı — şimdilik yalnızca bir WLED cihazı çalışabiliyor",
       },
       switchNotSaved: "Değişiklik kaydedilemedi — hiçbir şey değişmedi",
-      lightPuttingBack: "Işık unutuldu — eski hâline dönmesi sürüyor",
+      lightPuttingBack: "{{name}} unutuldu. Eski hâline dönmezse kendi uygulamasından düzelt",
       usbUnsupportedFallback: "USB şerit açılamadı — yalnızca Hue'ya geçildi",
       usbUnsupportedNoFallback: "USB şerit açılamadı ve kurulu başka ışık yok",
       hueColorNoLights: "Hue rengi uygulanmadı — alanda renkli ışık yok",

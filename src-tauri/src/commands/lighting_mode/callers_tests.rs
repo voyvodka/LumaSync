@@ -30,7 +30,7 @@ use crate::commands::displays::{
 };
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
-use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::on_screen::{OnScreenState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
 use crate::test_wait::wait_until;
@@ -703,7 +703,7 @@ fn start_test(rig: &Rig) {
         ),
         rig.app.state::<HueRuntimeStateStore>().inner(),
         rig.app.state::<RuntimeTelemetryState>().inner(),
-        rig.app.state::<PreviewSessionState>().inner(),
+        rig.app.state::<OnScreenState>().inner(),
         Some(TestPatternConfig {
             kind: TestPatternKind::Guide,
             brightness: 0.5,
@@ -863,48 +863,6 @@ fn retunes_reach_the_mode_a_test_stop_brought_back() {
     };
     assert_eq!(retune(&rig, tuning), "RETUNE_APPLIED");
     assert_eq!(rig.state().tuning.accepting_brightness(), Some(0.4));
-}
-
-/// The twin draws the layout the strip runs, so a layout being tested before
-/// it is saved shows as the strip shows it — not the saved one beside it.
-#[test]
-fn the_twin_draws_the_layout_the_running_mode_uses_not_the_saved_one() {
-    let rig = Rig::new(RigSetup::default());
-    let session = rig.app.state::<PreviewSessionState>();
-    session.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-1");
-    session.subscribe_for_test("led-twin-overlay-1", tauri::ipc::Channel::new(|_| Ok(())));
-
-    let mut unsaved = super::calibration_for_tests();
-    unsaved["counts"]["top"] = json!(32);
-    unsaved["totalLeds"] = json!(61);
-    let mut mode = ambilight();
-    mode.targets = Some(vec!["usb".to_string()]);
-    mode.led_calibration = Some(serde_json::from_value(unsaved).unwrap());
-    super::led_test_pattern::apply_and_broadcast(
-        &rig.handle(),
-        mode,
-        rig.state().inner(),
-        &super::strip_set::resolve_strips(
-            &[],
-            rig.app.state::<LocalOutputRegistry>().connected_outputs(),
-        ),
-        rig.app.state::<HueRuntimeStateStore>().inner(),
-        rig.app.state::<RuntimeTelemetryState>().inner(),
-        session.inner(),
-        Some(TestPatternConfig {
-            kind: TestPatternKind::Guide,
-            brightness: 0.5,
-            speed: TestPatternSpeed::default(),
-            display_aspect: 16.0 / 9.0,
-        }),
-        None,
-    )
-    .unwrap();
-
-    let layout = session
-        .twin_layout_for_test()
-        .expect("a subscribed twin has a layout");
-    assert_eq!(layout.leds.map(|leds| leds.total_leds), Some(61));
 }
 
 // ---------------------------------------------------------------------------
@@ -1456,7 +1414,7 @@ fn a_try_starts_a_picture_whose_worker_panicked_over_off_again() {
     });
     rig.app.manage(crate::lights::LightsState::default());
     breaks_after_the_first_frame(&rig);
-    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
     wait_until("the worker did not stop", || rig.state().worker_dead());
     let says = || json!(crate::lights::list::snapshot(&rig.handle()))["lights"][0].clone();
     wait_until("the row says it", || {
@@ -1607,7 +1565,7 @@ fn choosing_the_running_mode_again_takes_in_a_strip_that_came_since() {
 #[test]
 fn a_second_strip_that_binds_during_a_scene_joins_once_the_scene_ends() {
     let rig = running_on_the_first_of_two();
-    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
 
     let second = plug_in_second(&rig);
     output_connected(&rig.handle(), &second, ConnectedBy::User);

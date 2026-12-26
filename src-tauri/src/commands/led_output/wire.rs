@@ -134,6 +134,13 @@ impl LedColorOrder {
         }
     }
 
+    /// Inverse of [`Self::source_slots`].
+    pub fn of_slots(slots: [usize; 3]) -> Option<Self> {
+        (0..6)
+            .map(Self::from_u8)
+            .find(|order| order.source_slots() == slots)
+    }
+
     /// Inverse of `self as u8`, for the worker's live atomic. Unknown ⇒ `Rgb`.
     pub fn from_u8(value: u8) -> Self {
         match value {

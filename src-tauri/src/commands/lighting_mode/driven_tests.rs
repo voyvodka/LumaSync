@@ -25,7 +25,7 @@ use crate::app_light::watch::AppLights;
 use crate::away::AwayWatch;
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::SceneKind;
 use crate::test_wait::wait_until;
 
 use LightingModeKind::{Ambilight, Effect, Off, Solid};
@@ -263,7 +263,7 @@ fn a_mode_on_the_lamp_alone_comes_back_after_a_test_a_scene_and_a_blink() {
                 "named" => started(start_test(&rig, json!({ "lights": ["strip-1"] }))),
                 "lamp" => started(start_test(&rig, json!({ "lights": [LAMP] }))),
                 "scene" => {
-                    let scene = start_scene_queued(rig.handle(), SceneKind::Spiral);
+                    let scene = start_scene_queued(rig.handle(), SceneKind::Colour);
                     let scene = block_on(scene).unwrap();
                     assert!(matches!(scene, SceneLighting::Running { .. }));
                 }
@@ -370,8 +370,8 @@ fn a_scene_plays_on_the_lamp_alone_and_the_measured_one_does_not() {
         let rig = rig(lamp);
         choose(&rig, Off, &[]);
         // The delay is measured on the strips and Hue, and nothing would be lit.
-        assert!(!starts(&rig, SceneKind::Latency));
-        assert_eq!(starts(&rig, SceneKind::Spiral), lamp);
+        assert!(!starts(&rig, SceneKind::Delay));
+        assert_eq!(starts(&rig, SceneKind::Colour), lamp);
         assert_eq!(rig.running().with_lights, lamp);
         assert!(!rig.state().drives_serial(PORT));
         stop_scene_lighting(&rig.handle()).unwrap();

@@ -36,11 +36,21 @@ function setUp({ failure = null }: { failure?: StripBlink["failure"] } = {}) {
       {children}
     </LightingControlProvider>
   );
-  const { result } = renderHook(() => useLightControls({ identify, blink, canIdentify: true }), { wrapper });
-  return { of: result.current, identify, blink, switchLight };
+  const setOnScreen = vi.fn<(channelId: number) => void>();
+  const { result } = renderHook(() => useLightControls({ identify, blink, canIdentify: true, setOnScreen, channels: [{ channelIndex: 0, channelId: 7, x: 0, y: 0, z: 0 }] }), { wrapper });
+  return { of: result.current, identify, blink, switchLight, setOnScreen };
 }
 
 describe("useLightControls", () => {
+  it("sets a lamp on the real screen by the bridge's number for it, and not one that is out of reach", () => {
+    const { of, setOnScreen } = setUp();
+    of(LAMP).onScreen!.onPress();
+    expect(setOnScreen).toHaveBeenCalledWith(7);
+    expect(of(one({})).onScreen).toBeNull();
+    expect(of({ ...LAMP, light: { ...LAMP.light, ghost: true } }).onScreen).toBeNull();
+    expect(of({ ...LAMP, now: { ...lightNow("disconnected", ""), id: "hue" } }).onScreen!.blocked).toBe(true);
+  });
+
   it("switches a strip by its own light, and a Hue lamp with all of Hue, which it says", () => {
     const { of, switchLight } = setUp();
     of(one({})).turn!.onChange(false);

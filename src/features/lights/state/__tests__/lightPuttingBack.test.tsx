@@ -22,13 +22,13 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("a light that is forgotten and still being put back", () => {
   it.each([
-    ["LIGHT_FORGET_PARTIAL", true],
-    ["LIGHT_FORGOTTEN", false],
-    ["LIGHT_NOT_SAVED", false],
+    ["LIGHT_FORGET_PARTIAL", "Lamp"],
+    ["LIGHT_FORGOTTEN", null],
+    ["LIGHT_NOT_SAVED", null],
   ] as const)("after %s the shell says so: %s", async (code, said) => {
     answers(code);
     const { result } = renderHook(useLightPuttingBackNotice);
-    await act(async () => expect(await forgetOneLight("lamp")).toBe(code));
+    await act(async () => expect(await forgetOneLight("lamp", "Lamp")).toBe(code));
     expect(result.current).toBe(said);
   });
 });

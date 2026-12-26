@@ -99,9 +99,9 @@ pub(super) fn closes_for_lost_focus(
     now: Instant,
     shown: Instant,
     double_click: Duration,
-    leds_on_screen: bool,
+    set_on_screen: bool,
 ) -> bool {
-    !leds_on_screen && now >= shown + double_click
+    !set_on_screen && now >= shown + double_click
 }
 
 /// When a focus that did not close it is looked at again: once the system has settled on another window, and
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn the_focus_counts_once_a_second_click_can_no_longer_come() {
         let shown = Instant::now();
-        for (after, leds_on_screen, closes) in [
+        for (after, set_on_screen, closes) in [
             (0, false, false),
             (499, false, false),
             (500, false, true),
@@ -255,7 +255,7 @@ mod tests {
             (60_000, true, false),
         ] {
             assert_eq!(
-                closes_for_lost_focus(shown + after * MS, shown, DOUBLE, leds_on_screen),
+                closes_for_lost_focus(shown + after * MS, shown, DOUBLE, set_on_screen),
                 closes,
                 "{after} ms"
             );

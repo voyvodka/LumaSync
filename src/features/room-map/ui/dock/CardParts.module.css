@@ -25,6 +25,10 @@
     padding-top: 16px;
   }
   .tail > .button { margin-left: 4px; }
+  .lead { position: relative; margin-left: auto; }
+  .lead.button { margin-right: -4px; padding: 0 8px; }
+  .lead.button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .unseen { position: absolute; visibility: hidden; white-space: nowrap; font: 500 12.5px/1 var(--lm-sans); }
 
   .identity {
     display: flex;

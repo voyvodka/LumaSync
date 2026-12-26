@@ -17,6 +17,7 @@ const stored = vi.hoisted(() => ({ roomMap: null as unknown }));
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
     load: () => Promise.resolve({ roomMap: stored.roomMap }),
+    onSaved: () => () => {},
     update: () => Promise.resolve({}),
   },
 }));

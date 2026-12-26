@@ -76,9 +76,13 @@ const shell: AddedCatalogue<typeof enShell> = {
       },
       stopFailed: "{{targets}}: Stoppen fehlgeschlagen, das Licht ist noch an",
       stopFailedUsb: "{{targets}}: Stoppen fehlgeschlagen – Modus „Aus“ wählen, um den Streifen zu stoppen",
-      previewOpenFailed: {
-        failed: "Die LEDs können nicht auf dem Bildschirm erscheinen – ein Fenster ließ sich nicht öffnen",
-        noDisplay: "Die LEDs können nicht auf dem Bildschirm erscheinen – kein Bildschirm ist verbunden",
+      onScreen: {
+        noLight: "Einstellen am Bildschirm geht nicht – kein Licht kann es zeigen",
+        noHue: "Einstellen am Bildschirm geht nicht – Hue leuchtet nicht",
+        noRoom: "Einstellen am Bildschirm geht nicht – der gespeicherte Raum ist nicht lesbar",
+        noDisplay: "Einstellen am Bildschirm geht nicht – kein Bildschirm ist verbunden",
+        failed: "Einstellen am Bildschirm geht nicht – es ließ sich nicht öffnen",
+        notBack: "Die Lichter konnten nicht zu dem zurück, was an war",
       },
       hueLeftOut: {
         unreachable: "Hue Bridge nicht erreichbar – nur {{output}} läuft",
@@ -115,7 +119,7 @@ const shell: AddedCatalogue<typeof enShell> = {
         oneWled: "{{name}} ist ausgeschaltet – vorerst läuft nur ein WLED-Gerät",
       },
       switchNotSaved: "Nicht gespeichert – nichts wurde geändert",
-      lightPuttingBack: "Das Licht wurde entfernt – es kehrt noch in seinen alten Zustand zurück",
+      lightPuttingBack: "{{name}} wurde entfernt. Kehrt es nicht zurück, in der eigenen App richten",
       usbUnsupportedFallback: "Der USB-Streifen ließ sich nicht öffnen – nur Hue läuft",
       usbUnsupportedNoFallback: "Der USB-Streifen ließ sich nicht öffnen, und kein anderes Licht ist eingerichtet",
       hueColorNoLights: "Hue-Farbe nicht angewendet – der Bereich hat keine Farblampen",

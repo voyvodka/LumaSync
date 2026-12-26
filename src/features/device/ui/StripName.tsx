@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { changeLight } from "@/features/lights/state/lightCommands";
@@ -19,6 +19,8 @@ interface StripNameProps {
   /** Whether `name` is the user's; a device's name opens the field empty for a new one. */
   renamed: boolean;
   headingId: string;
+  /** For a page that puts focus back on its heading. */
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 /**
@@ -26,7 +28,7 @@ interface StripNameProps {
  * or leaving the field keeps what was typed, Esc puts the name back. The field holds the heading's
  * size so the row below never moves.
  */
-export function StripName({ stripId, name, renamed, headingId }: StripNameProps) {
+export function StripName({ stripId, name, renamed, headingId, headingRef }: StripNameProps) {
   const { t } = useTranslation();
   const hintId = useId();
   const [failed, setFailed] = useState(false);
@@ -44,7 +46,7 @@ export function StripName({ stripId, name, renamed, headingId }: StripNameProps)
   return (
     <div className={styles.nameBlock}>
       <div className={styles.nameLine}>
-        <h1 id={headingId} className={styles.title}>
+        <h1 ref={headingRef} id={headingId} tabIndex={headingRef ? -1 : undefined} className={styles.title}>
           {editing ? (
             <input
               {...field}

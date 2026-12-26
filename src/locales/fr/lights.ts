@@ -202,6 +202,13 @@ const lights: AddedCatalogue<typeof enLights> = {
       around: "Tout autour",
     },
   },
+  delay: {
+    try: "Essayer",
+    measuring: "Mesure…",
+    unseen: "Aucun changement n’a encore atteint les lumières",
+    toLights: "Jusqu’aux lumières : {{ms}} ms",
+    saveFailed: "Enregistrement impossible.",
+  },
   signal: {
     linkBudget: {
       constrained: "L’USB atteint au plus {{fps}} FPS sur ce ruban ({{baud}} bauds).",
@@ -250,6 +257,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     noArea: "Aucun espace",
     noAreaChosen: "Aucun espace choisi",
     usedElsewhere: "Utilisé ailleurs",
+    needsPermission: "Autorisation requise",
     needsUpdate: "Mise à jour requise",
     notSupported: "Non pris en charge",
     stopped: "Arrêté",
@@ -267,9 +275,10 @@ const lights: AddedCatalogue<typeof enLights> = {
     noDevice: "Sa disposition est conservée jusqu’à ce que vous en ajoutiez un.",
     newerVersion: "Ajouté par un LumaSync plus récent. Mettez à jour pour l’utiliser.",
     notOffered: "Cette version de LumaSync ne peut pas le piloter.",
-    unheard: "Elle est là, mais ses réponses n’arrivent pas. Un pare-feu sur cet ordinateur les bloque peut-être.",
+    unheard: "Elle est là, mais ses réponses n’arrivent pas. Une autre app ou un pare-feu les bloque peut-être.",
     pressButton: "Appuyez sur le bouton de la lumière, puis réessayez.",
     allowLocalControl: "Autorisez le contrôle local dans l’application du fabricant, puis réessayez.",
+    allowInFirewall: "Le pare-feu de Windows bloque ses réponses.",
     updateFirmware: "Mettez la lumière à jour dans l’application du fabricant.",
     powerCycle: "Débranchez-la du secteur, attendez quelques secondes et rebranchez-la.",
     setUniverse: "Elle n’accepte pas cet univers. Choisissez-en un autre.",

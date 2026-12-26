@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-blink-found"
+description = "Enables the blink_found command without any pre-configured scope."
+commands.allow = ["blink_found"]
+
+[[permission]]
+identifier = "deny-blink-found"
+description = "Denies the blink_found command without any pre-configured scope."
+commands.deny = ["blink_found"]

@@ -57,7 +57,7 @@ const SHELL_STATE_KEY_REFUSED: &str = "SHELL_STATE_KEY_REFUSED";
 /// drops the event as its own echo.
 pub const RUST_WRITER_ID: &str = "rust";
 
-type StateMap = Map<String, Value>;
+pub(crate) type StateMap = Map<String, Value>;
 
 // ---------------------------------------------------------------------------
 // Typed reads
@@ -264,11 +264,6 @@ impl PersistedShellState {
             paths_of(config, layers, &mut paths);
         }
         Some(paths)
-    }
-
-    /// Where the preview's bar was left, by display id; each place is read on its own.
-    pub fn preview_bar_places(&self) -> Option<StateMap> {
-        self.read("ledPreviewBar")
     }
 
     /// The mode last chosen. Its `targets` is not the saved selection —
@@ -555,6 +550,19 @@ fn kept_rooms(state: &StateMap) -> Option<Vec<&Value>> {
     Some(rooms)
 }
 
+/// The open room and those kept beside it, as far as they can be read.
+pub(crate) fn rooms(state: &StateMap) -> Vec<&Value> {
+    let mut rooms: Vec<&Value> = state.get("roomMap").into_iter().collect();
+    for (key, list) in ROOM_LISTS {
+        let entries = state.get(key).and_then(|kept| kept.get(list));
+        for entry in entries.and_then(Value::as_array).into_iter().flatten() {
+            rooms.extend(entry.get("config"));
+            rooms.extend(entry.get("before").and_then(|copy| copy.get("config")));
+        }
+    }
+    rooms
+}
+
 /// The same rooms to change, as far as they can be read.
 pub(crate) fn for_each_kept_room(state: &mut StateMap, mut edit: impl FnMut(&mut Value)) {
     for (key, list) in ROOM_LISTS {
@@ -663,9 +671,6 @@ pub struct ShellStateStore {
     /// `None` keeps the state for this process only.
     path: Option<PathBuf>,
     inner: Mutex<Option<Loaded>>,
-    /// How many have come for the lock, whether they have it yet or not.
-    #[cfg(test)]
-    came: std::sync::atomic::AtomicUsize,
 }
 
 impl ShellStateStore {
@@ -673,8 +678,6 @@ impl ShellStateStore {
         Self {
             path: Some(path),
             inner: Mutex::new(None),
-            #[cfg(test)]
-            came: Default::default(),
         }
     }
 
@@ -682,8 +685,6 @@ impl ShellStateStore {
         Self {
             path: None,
             inner: Mutex::new(None),
-            #[cfg(test)]
-            came: Default::default(),
         }
     }
 
@@ -705,14 +706,7 @@ impl ShellStateStore {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn came(&self) -> usize {
-        self.came.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
     fn lock(&self) -> MutexGuard<'_, Option<Loaded>> {
-        #[cfg(test)]
-        self.came.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -917,6 +911,8 @@ fn diff(previous: &StateMap, next: &StateMap) -> (StateMap, Vec<String>) {
     (set, remove)
 }
 
+const NEVER_RELEASED_KEY: &str = "ledPreviewBar";
+
 fn state_of(root: &StateMap) -> Option<&StateMap> {
     root.get(SHELL_STORE_KEY).and_then(Value::as_object)
 }
@@ -978,12 +974,18 @@ fn parse_root(bytes: &[u8]) -> Result<StateMap, String> {
 }
 
 fn load(path: Option<&Path>) -> Loaded {
-    let fresh = |root: StateMap, disk_is_good: bool| Loaded {
-        as_found: state_of(&root).is_some().then(|| root.clone()),
-        root,
-        revision: 0,
-        disk_is_good,
-        is_recovered: false,
+    let fresh = |mut root: StateMap, disk_is_good: bool| {
+        // Only builds between two releases wrote it, so it goes without a schema step.
+        if let Some(state) = root.get_mut(SHELL_STORE_KEY).and_then(Value::as_object_mut) {
+            state.remove(NEVER_RELEASED_KEY);
+        }
+        Loaded {
+            as_found: state_of(&root).is_some().then(|| root.clone()),
+            root,
+            revision: 0,
+            disk_is_good,
+            is_recovered: false,
+        }
     };
     let recovered = |path: &Path| Loaded {
         is_recovered: true,
@@ -1319,9 +1321,6 @@ fn window_wrote<R: Runtime>(
     }
     super::lighting_mode::outputs::note_settings_saved(app, keys());
     super::hue::health::note_settings_saved(app, keys());
-    if changed.set.contains_key("uiZoom") || changed.remove.iter().any(|key| key == "uiZoom") {
-        super::preview::apply_ui_zoom_later(app);
-    }
 }
 
 /// A window's write on a blocking thread: it syncs up to two files. Awaited, so
@@ -1467,6 +1466,22 @@ mod tests {
             leftovers.is_empty(),
             "temp files left behind: {leftovers:?}"
         );
+    }
+
+    /// Every write takes the whole state back to the disk, so it would have stayed for good.
+    #[test]
+    fn a_key_no_release_wrote_goes_with_the_first_read() {
+        let dir = TempDir::new();
+        let old = json!({ "shell-state": { "schemaVersion": 13, "language": "tr", "ledPreviewBar": {} } });
+        dir.write_raw(&dir.file(), &old.to_string());
+        let store = dir.store();
+        assert_eq!(
+            state(&store),
+            json!({ "schemaVersion": 13, "language": "tr" })
+        );
+        patch(&store, json!({ "language": "en" }));
+        let now = &dir.disk(&dir.file())["shell-state"];
+        assert_eq!(*now, json!({ "schemaVersion": 13, "language": "en" }));
     }
 
     #[test]

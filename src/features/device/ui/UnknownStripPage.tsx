@@ -2,7 +2,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { lightViewOf, lightWhyOf } from "@/features/lights/model/lightState";
-import { brandName } from "@/features/lights/model/lights";
+import { makerName } from "@/features/lights/model/lights";
 import type { LightRow } from "@/shared/contracts/lights";
 import { DeviceStateRow } from "@/shared/ui/DeviceStateRow/DeviceStateRow";
 
@@ -20,7 +20,7 @@ export function UnknownStripPage({ isActive, light, name }: { isActive: boolean;
   const why = lightWhyOf(light);
   const { word } = lightViewOf(light);
   // Its heading says the brand until it is given a name.
-  const brand = light.name !== null && light.brand !== null ? brandName(light.brand, t) : null;
+  const brand = light.name !== null && light.brand !== null ? makerName(light.brand) : null;
   return (
     <section className={pageStyles.page} hidden={!isActive} aria-labelledby={headingId} data-testid="unknown-strip-page">
       <StripName stripId={light.id} name={name} renamed={light.name !== null} headingId={headingId} />

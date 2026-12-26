@@ -1,4 +1,4 @@
-import { blinkOneLight } from "@/features/lights/state/lightCommands";
+import { blinkFoundLight, blinkOneLight } from "@/features/lights/state/lightCommands";
 import { BLINK_LIGHT_STATUS, type BlinkLightStatusCode, type LightId } from "@/shared/contracts/lights";
 import { createStore, useStoreSelector } from "@/shared/lib/store";
 
@@ -20,9 +20,14 @@ const OUTCOME = {
 
 /** Blinks this strip alone, over whatever runs, which goes on after. Only a blink the strip took is worth
  *  asking about. */
-export async function flashStrip(id: LightId): Promise<FlashOutcome> {
+export const flashStrip = (id: LightId): Promise<FlashOutcome> => flashed(blinkOneLight(id));
+
+/** The same for one that was found and is no light yet, which is as it was after. */
+export const flashFound = (foundId: string): Promise<FlashOutcome> => flashed(blinkFoundLight(foundId));
+
+async function flashed(blinked: Promise<BlinkLightStatusCode>): Promise<FlashOutcome> {
   try {
-    return OUTCOME[await blinkOneLight(id)];
+    return OUTCOME[await blinked];
   } catch (error) {
     console.error("[LumaSync] blinking a strip failed:", error);
     return "failed";

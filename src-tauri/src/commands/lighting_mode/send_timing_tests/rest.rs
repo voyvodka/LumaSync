@@ -193,7 +193,7 @@ fn a_preview_opened_over_a_still_screen_gets_its_frame_at_once() {
         change: Some((ms(20_123.0), Change::PreviewOpens, Finds::Waiting)),
         ..resting(Strip::Wled)
     });
-    let took = *ran.twin.first().expect("a frame") - ran.changed_at;
+    let took = *ran.lamps.first().expect("a frame") - ran.changed_at;
     assert!(took <= ms(17.0), "after {took:?}");
 }
 

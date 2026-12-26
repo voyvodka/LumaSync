@@ -24,7 +24,7 @@ use super::preview_scene::{start_scene_queued, stop_scene_lighting};
 use super::test_support::{Rig, RigSetup};
 use super::LightingModeKind;
 use crate::app_light::saved::AppLight;
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::SceneKind;
 use crate::test_wait::wait_until;
 
 use LightingModeKind::{Ambilight, Off, Solid};
@@ -273,8 +273,8 @@ fn a_test_pauses_the_lamps_it_does_not_name_and_they_come_back() {
 fn the_scene_that_measures_the_delay_pauses_the_lamp() {
     let rig = lit(Solid, &["usb"]);
     for (scene, is) in [
-        (SceneKind::Spiral, Want::Lit),
-        (SceneKind::Latency, Want::Paused),
+        (SceneKind::Colour, Want::Lit),
+        (SceneKind::Delay, Want::Paused),
     ] {
         block_on(start_scene_queued(rig.handle(), scene)).unwrap();
         assert_eq!(told(&rig, LAMP), is, "{scene:?}");
@@ -410,7 +410,7 @@ fn a_picture_shown_over_a_pause_goes_back_to_the_pause() {
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
     assert_eq!(told(&rig, LAMP), Want::Paused);
 
-    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
     assert_eq!(told(&rig, LAMP), Want::Lit);
     stop_scene_lighting(&rig.handle()).unwrap();
     rig.wait_for_rest();

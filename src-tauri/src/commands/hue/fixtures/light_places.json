@@ -180,6 +180,16 @@
     "expected": [0]
   },
   {
+    "name": "so does one an older build kept a hand-set look of",
+    "roomMap": {
+      "hueChannels": [{ "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": 0, "y": 0, "z": 0, "zOrigin": "bridge", "lookAt": { "dx": 0, "dy": 0 } }],
+      "hueLightsAside": [{ "channelIndex": 2, "channelId": 2, "lightKey": "left:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0 }],
+      "zones": []
+    },
+    "channels": [{ "channelId": 0, "lightKey": "left:0", "x": 0, "y": 0 }],
+    "expected": [0]
+  },
+  {
     "name": "a channel that lost a lamp keeps its place",
     "roomMap": {
       "hueChannels": [

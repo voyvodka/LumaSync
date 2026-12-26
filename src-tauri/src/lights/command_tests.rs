@@ -34,10 +34,8 @@ use crate::commands::lighting_mode::{
 };
 use crate::commands::local_outputs::{LocalOutputRegistry, NotStarted, UsbOutputPlan};
 use crate::commands::local_reconnect::LocalReconnect;
-use crate::commands::preview::scene::{
-    start_preview_scene, stop_preview_scene, StartPreviewScenePayload,
-};
-use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::on_screen::scene::{start_scene, stop_scene};
+use crate::commands::on_screen::{OnScreenState, SceneKind};
 use crate::commands::shell_state::{patch_shell_state, ShellStateStore};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::WledDeviceInfo;
@@ -430,7 +428,7 @@ fn a_blink_that_cannot_be_seen_says_why_and_leaves_the_mode() {
     assert_eq!(blink(&rig, "shelf"), "LIGHT_NOT_REACHED");
     assert_eq!(applies(&rig), 0, "the mode was stopped for nothing");
 
-    rig.state().mark_scene_for_tests(SceneKind::ColorFields);
+    rig.state().mark_scene_for_tests(SceneKind::Colour);
     assert_eq!(blink(&rig, "desk"), "LIGHT_BUSY");
 }
 
@@ -453,15 +451,12 @@ fn a_display(id: &str) -> DisplayInfoPayload {
 #[test]
 fn a_strip_a_picture_has_or_takes_is_not_said_to_have_blinked() {
     let (rig, _ports) = two_strips();
-    let preview = rig.app.state::<PreviewSessionState>();
-    preview.open_for_test("tv", "led-twin-overlay-1", "led-control-popup-1");
+    let preview = rig.app.state::<OnScreenState>();
+    preview.open_for_test("tv", "on-screen-area-1");
     let building = block_on(preview.hold_scene_build_for_test());
-    let kind = SceneKind::Spiral;
+    let kind = SceneKind::Colour;
     rig.app.manage(TestDisplays::new(vec![a_display("tv")]));
-    let picture = tauri::async_runtime::spawn(start_preview_scene(
-        rig.handle(),
-        StartPreviewScenePayload { kind },
-    ));
+    let picture = tauri::async_runtime::spawn(start_scene(rig.handle(), kind));
     wait_until("it was not pressed", || preview.has_scene());
     let state = rig.state();
     let turn = state.hold_transition_for_tests();
@@ -469,18 +464,16 @@ fn a_strip_a_picture_has_or_takes_is_not_said_to_have_blinked() {
     drop(turn);
     drop(building);
     let played = block_on(picture).unwrap().unwrap();
-    assert_eq!(played.status.code, "PREVIEW_SCENE_STARTED");
-    block_on(stop_preview_scene(rig.handle())).unwrap();
+    assert_eq!(played.status.code, "ON_SCREEN_UPDATED");
+    block_on(stop_scene(rig.handle())).unwrap();
 
     let blinking = rig.handle();
     let blink =
         std::thread::spawn(move || said(&block_on(blink_light(blinking, "desk".to_string()))));
     wait_until("it began", || state.test_pattern_active());
-    let played = block_on(start_preview_scene(
-        rig.handle(),
-        StartPreviewScenePayload { kind },
-    ));
-    assert_eq!(played.unwrap().status.code, "PREVIEW_SCENE_STARTED");
+    preview.open_for_test("tv", "on-screen-area-1");
+    let played = block_on(start_scene(rig.handle(), kind));
+    assert_eq!(played.unwrap().status.code, "ON_SCREEN_UPDATED");
     assert_eq!(blink.join().unwrap(), "LIGHT_BUSY");
     assert!(state.scene_active());
 }

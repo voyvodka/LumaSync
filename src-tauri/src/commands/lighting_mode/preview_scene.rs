@@ -1,14 +1,16 @@
-//! What a preview scene does to the lights: Ambilight on the user's own
-//! settings while the scene plays, and the mode it interrupted back after.
+//! What a scene does to the lights: Ambilight on the user's own
+//! settings while something is set on the screen, and the mode it interrupted back after.
 //! The scene is not the user's mode, so like a test pattern it is never saved
 //! and the runtime snapshot keeps showing the mode it interrupted.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use log::warn;
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::config::{LightingModeConfig, LightingModeKind};
+use super::borrowed::build_lamp_sink;
+use super::config::{LightingModeConfig, LightingModeKind, OUTPUT_DELAY_RANGE_MS};
 use super::hydrate::{hydrate_mode_payload, stamp_stand_in};
 use super::latency::{LatencyResult, LatencySink};
 use super::led_test_pattern::{
@@ -16,32 +18,32 @@ use super::led_test_pattern::{
     restore_mode_after_test, settle_after_restore, start_led_test_pattern_blocking,
     stop_led_test_pattern_blocking,
 };
-use super::live::retune_ambilight_live;
 use super::outputs::{
     ambilight_payload_for, chosen_targets, dark_while_away, join_local_sink, latest_choice,
 };
-use super::preview::build_twin_sink;
 use super::runtime::LightingRuntimeState;
-use super::snapshot::{OutputTarget, OutputTargets};
+use super::snapshot::{OutputTarget, OutputTargets, SnapshotSink};
 use super::strip_set::{strips_from, StripSet};
 use super::transition::{
     apply_mode_change, note_applied_mode, run_mode_transition, switch_off_left_strips, ApplyRequest,
 };
 use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::aim_capture;
-use crate::commands::hue::hue_config::hue_start_request;
-use crate::commands::hue::state_store::{HueRuntimeStateStore, HueRuntimeTriggerSource};
+use crate::commands::hue::frame::HueAreaChannel;
+use crate::commands::hue::hue_config::{hue_start_request, room_sampling_from_state};
+use crate::commands::hue::sender::place_indices;
+use crate::commands::hue::state_store::{
+    HueChannelPlacementOverride, HueRuntimeStateStore, HueRuntimeTriggerSource, PlaceStanding,
+};
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::on_screen::{EndedBy, OnScreenState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
+use crate::models::room_map::{HueLookAt, RoomSampling};
 
 pub enum SceneLighting {
-    /// Ambilight runs for the scene, at this brightness, cropping black bars or not.
     Running {
-        brightness: f32,
-        black_borders: bool,
         /// Hue shows it too, its stream being up.
         on_hue: bool,
     },
@@ -63,17 +65,17 @@ pub enum SceneRestore {
     Off(CommandStatus),
 }
 
-/// Each latency sample, to the bar.
+/// Each sample of the delay, to the overlay.
 fn latency_sink<R: Runtime>(app: &AppHandle<R>) -> LatencySink {
     let app = app.clone();
     Arc::new(move |result: &LatencyResult| {
-        crate::commands::preview::scene::send_latency(&app, result);
+        crate::commands::on_screen::scene::send_latency(&app, result);
     })
 }
 
 /// The outputs a scene lights: those of the lights that are on that can be driven now, or
 /// every one that can where nobody ever chose. Hue only with its stream already
-/// up: the preview borrows one first (`borrow_hue_for_picture`), as a test pattern does.
+/// up: the session borrows one first (`borrow_hue_for_picture`), as a test pattern does.
 fn scene_targets(chosen: Option<&OutputTargets>, usb: bool, hue: bool) -> Vec<OutputTarget> {
     let wants = |target: OutputTarget| chosen.is_none_or(|chosen| chosen.contains(&target));
     let mut targets = Vec::new();
@@ -112,9 +114,7 @@ pub struct ScenePress {
 
 impl ScenePress {
     fn is_newest<R: Runtime>(self, app: &AppHandle<R>) -> bool {
-        app.state::<PreviewSessionState>()
-            .is_last_press(self.number)
-            && latest_choice(app) == self.choice
+        app.state::<OnScreenState>().is_last_press(self.number) && latest_choice(app) == self.choice
     }
 }
 
@@ -137,7 +137,7 @@ fn light_scene<R: Runtime>(
         strips.primary().is_some(),
         hue_streams(app),
     );
-    let measuring = kind == SceneKind::Latency;
+    let measuring = kind == SceneKind::Delay;
     // The delay is measured on the strips and Hue alone.
     let shows_lights = !measuring && runtime_state.outputs.driven.any_on();
     if targets.is_empty() && !shows_lights {
@@ -160,36 +160,29 @@ fn light_scene<R: Runtime>(
     );
     stamp_stand_in(&mut config, &strips);
     hydrate_mode_payload(&mut config, &|| persisted.clone());
+    let looks = app.state::<OnScreenState>().looks();
+    config.room_geometry = with_looks(config.room_geometry, &looks, hue_runtime_state.inner());
     if measuring {
         // A flip must reach the output as it is: unsmoothed — a saved preset
-        // would win over the alpha, so it goes too — the frame uncropped, and not held back.
+        // would win over the alpha, so it goes too — and the frame uncropped. It is held back as long as the
+        // user has the lights held back, which is what is tried.
         let ambilight = config.ambilight.get_or_insert_with(Default::default);
         ambilight.smoothing_alpha = Some(1.0);
         ambilight.lighting_smoothing_preset = None;
         ambilight.hue_intensity_preset = None;
         ambilight.black_border_detection = false;
-        ambilight.output_delay_ms = None;
     }
     let telemetry_state = app.state::<RuntimeTelemetryState>();
-    let preview_session = app.state::<PreviewSessionState>();
+    let preview_session = app.state::<OnScreenState>();
 
     runtime_state.tuning.close_blocking();
     let (result, failed_prior, replaced) = {
         let mut owner = runtime_state.lock_owner()?;
-        // A second scene keeps the first one's prior, which is the user's mode,
-        // and the brightness and black-bar switch the user gave the scene — the
-        // switch not from the latency scene, which forces it off.
+        // A second scene keeps the first one's prior, which is the user's mode.
         let previous = owner.preview.scene;
         let replaced = previous.map(|_| owner.active_mode.clone());
         if previous.is_none() {
             owner.preview.session_prior = Some(owner.active_mode.clone());
-        } else if let Some(running) = owner.active_mode.ambilight.as_ref() {
-            let (brightness, black_borders) = (running.brightness, running.black_border_detection);
-            let ambilight = config.ambilight.get_or_insert_with(Default::default);
-            ambilight.brightness = brightness;
-            if !measuring && previous != Some(SceneKind::Latency) {
-                ambilight.black_border_detection = black_borders;
-            }
         }
         owner.preview.scene = Some(kind);
         owner.preview.scene_press = press;
@@ -210,8 +203,8 @@ fn light_scene<R: Runtime>(
                 preview_scene: true,
                 latency_sink: measuring.then(|| latency_sink(app)),
                 telemetry: telemetry_state.shared_snapshot(),
-                twin_sink: Some(build_twin_sink(app)),
-                preview_gate: Some(preview_session.twin_open()),
+                lamp_sink: Some(build_lamp_sink(app)),
+                preview_gate: Some(preview_session.lamp_gate()),
             },
         );
         if is_ambilight_start_ok(&result.status.code) {
@@ -237,12 +230,7 @@ fn light_scene<R: Runtime>(
             if on_hue {
                 runtime_state.outputs.hold_hue_for_picture(press);
             }
-            let ambilight = result.mode.ambilight.as_ref();
-            Ok(SceneLighting::Running {
-                brightness: ambilight.map_or(1.0, |ambilight| ambilight.brightness),
-                black_borders: ambilight.is_some_and(|ambilight| ambilight.black_border_detection),
-                on_hue,
-            })
+            Ok(SceneLighting::Running { on_hue })
         }
         Some(prior) => {
             let restored = restore_interrupted(app, prior);
@@ -321,7 +309,7 @@ fn play_again<R: Runtime>(app: &AppHandle<R>, kind: SceneKind, press: u64) -> Re
     let lit = light_scene(app, kind, press)?;
     if !matches!(lit, SceneLighting::Running { .. }) {
         stop_scene_lighting(app)?;
-        crate::commands::preview::scene_superseded(app, press);
+        crate::commands::on_screen::scene_superseded(app, press, EndedBy::Failed);
     }
     Ok(())
 }
@@ -407,12 +395,19 @@ pub fn stop_scene_lighting<R: Runtime>(app: &AppHandle<R>) -> Result<SceneRestor
 /// scene's last frame would otherwise stay on it.
 fn restore_interrupted<R: Runtime>(
     app: &AppHandle<R>,
-    prior: Option<LightingModeConfig>,
+    mut prior: Option<LightingModeConfig>,
 ) -> Result<SceneRestore, String> {
+    // Tried and saved meanwhile. A delay retuned in the main window is in the store, which goes over this one.
+    if let Some(ambilight) = prior.as_mut().and_then(|prior| prior.ambilight.as_mut()) {
+        let saved = shell_state::persisted(app).and_then(|saved| saved.ambilight());
+        if let Some(delay_ms) = saved.and_then(|saved| saved.output_delay_ms) {
+            ambilight.output_delay_ms = Some(delay_ms);
+        }
+    }
     let runtime_state = app.state::<LightingRuntimeState>();
     let hue_runtime_state = app.state::<HueRuntimeStateStore>();
     let telemetry_state = app.state::<RuntimeTelemetryState>();
-    let preview_session = app.state::<PreviewSessionState>();
+    let preview_session = app.state::<OnScreenState>();
     let apply_with = |mode: LightingModeConfig, strips: &StripSet| {
         apply_and_broadcast(
             app,
@@ -474,38 +469,86 @@ fn restore_interrupted<R: Runtime>(
     Ok(outcome)
 }
 
-/// The scene's brightness, live and never saved. `false` with no scene running.
-pub fn set_scene_brightness(state: &LightingRuntimeState, brightness: f32) -> bool {
-    let mut owner = state.lock_owner_recovered();
-    if owner.preview.scene.is_none() {
-        return false;
+/// `room` with where the open session has lights look over what is saved. A light with no place of its own there
+/// has the one the stream has it at.
+fn with_looks(
+    room: Option<RoomSampling>,
+    looks: &BTreeMap<u8, Option<HueLookAt>>,
+    hue: &HueRuntimeStateStore,
+) -> Option<RoomSampling> {
+    if looks.is_empty() {
+        return room;
     }
-    let Some(live) = owner.ambilight_live.clone() else {
-        return false;
-    };
-    let mut ambilight = owner.active_mode.ambilight.clone().unwrap_or_default();
-    ambilight.brightness = brightness;
-    retune_ambilight_live(&live, &ambilight);
-    owner.active_mode.ambilight = Some(ambilight);
-    true
+    let mut room = room.unwrap_or_else(|| RoomSampling::without_tv(None, Vec::new()));
+    let context = hue.output_live().current();
+    let channels = context.iter().flat_map(|context| &context.channels);
+    let told: Vec<HueAreaChannel> = channels
+        .filter(|channel| looks.contains_key(&channel.channel_id))
+        .cloned()
+        .collect();
+    let placements = room.hue_placements_mut();
+    let places = place_indices(&told, placements);
+    for (channel, place) in told.iter().zip(places) {
+        let look = looks[&channel.channel_id];
+        match place {
+            Some(at) => placements[at].look_at = look,
+            None => placements.push(HueChannelPlacementOverride {
+                channel_id: channel.channel_id,
+                position_x: channel.position_x,
+                position_y: channel.position_y,
+                position_z: channel.position_z,
+                light_key: channel.light_key.clone(),
+                fixture: None,
+                look_at: look,
+                standing: PlaceStanding::Given,
+            }),
+        }
+    }
+    Some(room)
 }
 
-/// The scene's black-bar switch, live; never saved, since the scene is not the
-/// user's mode. `None` with no scene playing; otherwise what the scene now runs
-/// with, which for the latency scene stays off: its flips must reach the output
-/// uncropped.
-pub fn set_scene_black_borders(state: &LightingRuntimeState, enabled: bool) -> Option<bool> {
+pub(crate) const MOST_HELD_BACK_MS: u16 = OUTPUT_DELAY_RANGE_MS.1;
+
+/// Has the running scene follow what is dragged in the open session: where the lights look, over the room as it is
+/// saved, and how long they are held back. Nothing starts anew.
+pub fn publish_dragged<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<LightingRuntimeState>();
+    let hue = app.state::<HueRuntimeStateStore>();
+    let session = app.state::<OnScreenState>();
+    let saved = shell_state::persisted(app)
+        .and_then(|saved| room_sampling_from_state(&saved, hue.stream_area().as_deref()));
     let mut owner = state.lock_owner_recovered();
-    let scene = owner.preview.scene?;
-    let live = owner.ambilight_live.clone()?;
-    if scene == SceneKind::Latency {
-        return Some(false);
+    // Under the lock, so that what comes from here on is the next one's and this one has the newest.
+    session.follows_now();
+    let Some(scene) = owner.preview.scene else {
+        return;
+    };
+    if scene == SceneKind::Delay {
+        if let (Some(live), Some(delay_ms)) = (&owner.ambilight_live, session.held_back()) {
+            live.hold_back(delay_ms);
+        }
+        return;
     }
-    let mut ambilight = owner.active_mode.ambilight.clone().unwrap_or_default();
-    ambilight.black_border_detection = enabled;
-    retune_ambilight_live(&live, &ambilight);
-    owner.active_mode.ambilight = Some(ambilight);
-    Some(enabled)
+    let room = with_looks(saved, &session.looks(), hue.inner());
+    owner.active_mode.room_geometry.clone_from(&room);
+    if let Some(cell) = &owner.room_geometry_live {
+        cell.publish(room);
+    }
+}
+
+/// Saves how long the lights are held back, as the slider in the main window does. Waits for no light: the mode under the scene
+/// takes it from the file (`restore_interrupted`).
+pub fn keep_delay<R: Runtime>(app: &AppHandle<R>, delay_ms: u16) -> Result<(), String> {
+    let state = app.state::<LightingRuntimeState>();
+    shell_state::keep_output_delay(app, delay_ms)?;
+    state.tuning.keep_delay(delay_ms);
+    let sink: Arc<dyn SnapshotSink> = Arc::new(app.clone());
+    state.snapshot.publish_coalesced(sink, |snapshot| {
+        if let Some(ambilight) = snapshot.mode.ambilight.as_mut() {
+            ambilight.output_delay_ms = Some(delay_ms);
+        }
+    });
+    Ok(())
 }
 
 #[cfg(test)]

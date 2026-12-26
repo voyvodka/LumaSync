@@ -1,5 +1,5 @@
 import { DISPLAY_OVERLAY_STATUS, OVERLAY_NO_DISPLAY, type DisplayTargetBlockedCode } from "@/shared/contracts/display";
-import { LED_TEST_STATUS, type LedTestStatusCode } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS, type LedTestStatusCode } from "@/shared/contracts/ledTest";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 
 /**

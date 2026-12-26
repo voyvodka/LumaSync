@@ -246,7 +246,7 @@ const STATES: [LightState; 8] = [
     LightState::Blocked,
 ];
 
-const REASONS: [LightReason; 24] = [
+const REASONS: [LightReason; 25] = [
     LightReason::NoAnswer,
     LightReason::PortInUse,
     LightReason::PortRefused,
@@ -267,13 +267,14 @@ const REASONS: [LightReason; 24] = [
     LightReason::PowerCycle,
     LightReason::SetUniverse,
     LightReason::SwitchOffDynamicLighting,
+    LightReason::AllowInFirewall,
     LightReason::OtherDevice,
     LightReason::Unsupported,
     LightReason::KeychainLocked,
     LightReason::Fault,
 ];
 
-const STEPS: [UserStep; 9] = [
+const STEPS: [UserStep; 10] = [
     UserStep::PressButton,
     UserStep::AllowLocalControl,
     UserStep::UpdateFirmware,
@@ -283,6 +284,7 @@ const STEPS: [UserStep; 9] = [
     UserStep::SetUniverse,
     UserStep::MoveToWifi,
     UserStep::SwitchOffDynamicLighting,
+    UserStep::AllowInFirewall,
 ];
 
 /// By the names the fixture has them.
@@ -349,6 +351,7 @@ fn brand_reports(given: &Value, saved: &Saved) -> BrandReports {
             },
             to_scale: false,
             pace: Pace::CAREFUL,
+            order: [0, 1, 2],
         });
         let report = Report {
             state: state_of_a_light(said["state"].as_str().unwrap()),
@@ -422,6 +425,7 @@ fn the_fixture_holds_whatever_a_thread_can_say() {
             UserStep::PressButton | UserStep::AllowLocalControl | UserStep::UpdateFirmware => {}
             UserStep::PowerCycle | UserStep::Replug | UserStep::SetZoneCount => {}
             UserStep::SetUniverse | UserStep::MoveToWifi | UserStep::SwitchOffDynamicLighting => {}
+            UserStep::AllowInFirewall => {}
         }
     }
 }

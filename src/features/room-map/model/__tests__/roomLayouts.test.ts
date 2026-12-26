@@ -91,6 +91,14 @@ describe("reconcileRoomSwitch", () => {
     expect(next.hueChannels[1]!.x).toBe(0.2);
   });
 
+  it("takes where a light looks from the room it opens, as it takes its place", () => {
+    const lookAt = { dx: 0.3, dy: 0 };
+    const opened = (here: HueChannelPlacement, there: HueChannelPlacement) =>
+      switchRoom({ activeId: "a", rooms: [{ id: "a" }, { id: "b", config: room({ hueChannels: [there] }) }] }, room({ hueChannels: [here] }), "b", [], newStripId)!.roomMap.hueChannels[0]!.lookAt;
+    expect(opened(light(0), light(0, { lookAt }))).toEqual(lookAt);
+    expect(opened(light(0, { lookAt }), light(0))).toBeUndefined();
+  });
+
   it("matches a light by the bridge's id when its ordinal moved", () => {
     const current = room({ hueChannels: [light(0, { channelId: 20, x: 0 })] });
     const target = room({ hueChannels: [light(3, { channelId: 20, x: 0.6 }), light(0, { channelId: 99, x: -0.6 })] });
@@ -228,6 +236,21 @@ describe("reconcileRoomSwitch", () => {
     expect(next.usbStrips.slice(theirs.length).map((s) => s.stripId)).toEqual(live.map((s) => s.stripId));
   });
 
+  it("knows a strip by its light, whatever port each room has for it", () => {
+    const strips = [saved("/dev/new", { id: "desk" }), { ...saved("-"), id: "wall", transport: null }];
+    const live = [run("s-live", { lightId: "desk", portName: "/dev/new", ledCount: 120 }), run("s-wall", { lightId: "wall" })];
+    const theirs = [run("s-old", { lightId: "desk", portName: "/dev/old", startX: 1 }), run("s-w", { lightId: "wall", startX: 3, endX: 4 })];
+    const next = reconcileRoomSwitch(room({ usbStrips: live }), room({ usbStrips: theirs }), strips, newStripId);
+    expect(next.usbStrips).toEqual([{ ...theirs[0], stripId: "s-live", portName: "/dev/new", ledCount: 120 }, { ...theirs[1], stripId: "s-wall" }]);
+    // One room says it by the port alone, as an older build does.
+    const older = [run("s-old", { portName: "/dev/new", startX: 1 })];
+    const met = reconcileRoomSwitch(room({ usbStrips: live.slice(0, 1) }), room({ usbStrips: older }), strips, newStripId);
+    expect(met.usbStrips).toEqual([{ ...older[0], stripId: "s-live", lightId: "desk", ledCount: 120 }]);
+    // Of no strip there is any more: a drawing.
+    const gone = reconcileRoomSwitch(room(), room({ usbStrips: [run("s", { lightId: "gone", portName: "/dev/x" })] }), strips, newStripId);
+    expect(gone.usbStrips).toEqual([run("s")]);
+  });
+
   it("keeps the other room's strip, port and place when the room being left had it deleted", () => {
     const theirs = run("s-old", { portName: "/dev/a", corners: [{ x: 1, y: 1 }], ledsPerMeter: 30, locked: true });
     const next = reconcileRoomSwitch(room(), room({ usbStrips: [theirs] }), [saved("/dev/a")], newStripId);
@@ -336,6 +359,9 @@ describe("room operations", () => {
 
     const worked = goBack(beside.roomLayouts, { ...made, laidOut: { template: "bedroom", edited: true } }, "a", [], newStripId)!;
     expect(worked.roomLayouts.rooms.map((r) => r.id)).toEqual(["a", "b", "c"]);
+    // Setting where a lamp looks changes nothing of the template.
+    const looking = goBack(beside.roomLayouts, { ...made, hueChannels: [light(0, { lookAt: { dx: 0.1, dy: 0 } })] }, "a", [], newStripId)!;
+    expect(looking.roomLayouts.rooms.map((r) => r.id)).toEqual(["a", "b", "c"]);
     const named = goBack(renameRoom(beside.roomLayouts, "c", "Ofis"), made, "a", [], newStripId)!;
     expect(named.roomLayouts.rooms.map((r) => r.id)).toEqual(["a", "b", "c"]);
   });
@@ -348,6 +374,10 @@ describe("room operations", () => {
     expect(rooms(copied.roomMap)).toEqual(["a", "b"]);
     expect(rooms({ ...copied.roomMap, hueChannels: [light(0), light(1)] })).toEqual(["a", "b"]);
     expect(rooms({ ...copied.roomMap, hueChannels: [light(0, { x: 0.4 })] })).toEqual(["a", "b", "c"]);
+    const lookAt = { dx: 0.1, dy: 0 };
+    expect(rooms({ ...copied.roomMap, hueChannels: [light(0, { lookAt })] })).toEqual(["a", "b", "c"]);
+    expect(rooms({ ...copied.roomMap, hueChannels: [light(0), light(1, { lookAt })] })).toEqual(["a", "b", "c"]);
+    expect(rooms({ ...copied.roomMap, hueChannels: [light(0, { lookAt: null })] })).toEqual(["a", "b"]);
     expect(rooms({ ...copied.roomMap, zones: [zone("z", [])] })).toEqual(["a", "b", "c"]);
   });
 

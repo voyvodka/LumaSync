@@ -3,7 +3,6 @@ import common from "./common";
 import device from "./device";
 import hue from "./hue";
 import lights from "./lights";
-import preview from "./preview";
 import roomMap from "./roomMap";
 import settings from "./settings";
 import setup from "./setup";
@@ -18,7 +17,6 @@ export const de = {
   device,
   hue,
   lights,
-  preview,
   roomMap,
   settings,
   setup,

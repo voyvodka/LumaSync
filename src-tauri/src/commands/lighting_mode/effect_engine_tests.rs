@@ -175,6 +175,7 @@ fn a_room_without_a_tv_draws_its_lights_where_the_map_puts_them() {
         channel_id: 0,
         light_key: None,
         fixture: None,
+        look_at: None,
         standing: Default::default(),
         position_x: 0.95,
         position_y: -0.6,

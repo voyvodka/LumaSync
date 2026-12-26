@@ -357,6 +357,7 @@ mod tests {
                 channel_id: 0,
                 light_key: None,
                 fixture: None,
+                look_at: None,
                 standing: Default::default(),
                 position_x: f32::NAN,
                 position_y: 0.0,

@@ -1,4 +1,4 @@
-import type { FoundLight, LightRow, LightSearchState, LightsSnapshot } from "@/shared/contracts/lights";
+import type { FoundLight, LightBrand, LightRow, LightSearchState, LightsSnapshot } from "@/shared/contracts/lights";
 import { createRevisionedStore, useRevisioned } from "@/shared/lib/revisionedStore";
 
 import { getLights } from "../lightsApi";
@@ -24,6 +24,13 @@ export function useFoundLights(): readonly FoundLight[] {
 
 export function useLightSearchState(): LightSearchState | null {
   return useRevisioned(lightsStore, ({ snapshot }) => snapshot?.search ?? null);
+}
+
+const NO_BRANDS: readonly LightBrand[] = [];
+
+/** The brands this build adds lights of. */
+export function useOfferedBrands(): readonly LightBrand[] {
+  return useRevisioned(lightsStore, ({ snapshot }) => snapshot?.offered ?? NO_BRANDS, sameRows);
 }
 
 /** Two slices that say the same: every snapshot brings new objects. */

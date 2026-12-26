@@ -119,7 +119,7 @@ describe("App navigation", () => {
     );
     render(<App />);
     await bootDone();
-    const told = () => invokeMock.mock.calls.filter(([command]) => command === "hold_app_lights").map(([, args]) => args.held);
+    const told = () => invokeMock.mock.calls.filter(([command, args]) => command === "hold_app_lights" && args.reason === "sceneEdit").map(([, args]) => args.held);
     expect(told()).toEqual([false]);
 
     const before = { mode: { kind: "off" as const }, smoothing: "moderate" as const, forApp: false };

@@ -1,10 +1,10 @@
 //! The frames the app draws the lights by: a page asks for them with a `Channel` and gets raw bytes.
-//! One encoding and one way to send them, for the twin of the preview (`preview::feed`) and for the
-//! room (`room_feed`), each with a layout of its own that says whose colours they are.
+//! One encoding and one way to send them, with a layout of their own that says whose colours they are
+//! (`room_feed`).
 //!
 //! A 16-byte little-endian header — seq, layout revision, LED count, lamp count, each a u32 — then
-//! packed RGB for every LED and every Hue lamp. Mirrors `TWIN_FRAME` in
-//! `src/shared/contracts/preview.ts`.
+//! packed RGB for every LED and every Hue lamp. Mirrors `LIGHT_FRAME` in
+//! `src/shared/contracts/roomLights.ts`.
 
 use tauri::ipc::{Channel, InvokeResponseBody};
 
@@ -24,7 +24,7 @@ type Colours = Vec<[u8; 3]>;
 /// saturated than the wall. The 2.2 is the screen's, not the strip's — the
 /// user's LED gamma is in the light already. Encoded from the float: rounding to
 /// a byte first leaves the dark end a handful of steps, stretched into bands.
-pub fn twin_colour_linear(linear: [f32; 3]) -> [u8; 3] {
+pub fn screen_colour_of(linear: [f32; 3]) -> [u8; 3] {
     linear.map(|v| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8)
 }
 
@@ -35,7 +35,7 @@ pub fn static_frame(mode: &LightingModeConfig) -> [u8; 3] {
         (LightingModeKind::Solid, Some(solid)) => {
             let plan = EncoderPlan::new(&mode.color_correction.clone().unwrap_or_default());
             let light = plan.correct_precise([solid.r, solid.g, solid.b].map(f32::from));
-            twin_colour_linear(scale_brightness(light, solid.brightness))
+            screen_colour_of(scale_brightness(light, solid.brightness))
         }
         _ => [0, 0, 0],
     }
@@ -55,7 +55,7 @@ pub(super) fn painted_frame(
     let plan = EncoderPlan::new(&mode.color_correction.clone().unwrap_or_default());
     let shown = |parts: &[PartColour]| -> Colours {
         let lights = lights_of(parts, |rgb| plan.correct_precise(rgb.map(f32::from)));
-        let shown = |light| twin_colour_linear(scale_brightness(light, solid.brightness));
+        let shown = |light| screen_colour_of(scale_brightness(light, solid.brightness));
         lights.into_iter().map(shown).collect()
     };
     let of_strip = |&(id, leds): &(Option<&str>, usize)| {
@@ -143,5 +143,56 @@ impl FrameStream {
             Ok(()) => Sent::Frame(self.seq),
             Err(_) => Sent::Closed,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::lighting_mode::SolidColorPayload;
+
+    #[test]
+    fn a_dark_light_keeps_its_steps() {
+        // Two linear levels a byte apart at the dark end land on different
+        // screen values, and full and none stay full and none.
+        assert_ne!(screen_colour_of([0.001; 3]), screen_colour_of([0.003; 3]));
+        assert_eq!(screen_colour_of([1.0, 0.0, 1.0]), [255, 0, 255]);
+    }
+
+    #[test]
+    fn a_screen_shows_the_light_and_not_the_pwm_byte() {
+        // Gamma 2.2 sends mid grey as 56; the strip makes about a fifth of full
+        // light, which a screen shows at 128 again.
+        let plan = EncoderPlan::default();
+        assert_eq!(plan.correct([128; 3]), [56; 3]);
+        for code in [0u8, 128, 255] {
+            let light = plan.correct_precise([f32::from(code); 3]);
+            assert_eq!(screen_colour_of(light), [code; 3]);
+        }
+    }
+
+    /// Solid has no worker, so its frame comes from the mode: the colour as the
+    /// strip makes it, dimmed by the mode's brightness; Off is black.
+    #[test]
+    fn a_still_mode_draws_its_own_colour() {
+        let solid = |brightness| LightingModeConfig {
+            kind: LightingModeKind::Solid,
+            solid: Some(SolidColorPayload {
+                r: 255,
+                g: 0,
+                b: 128,
+                brightness,
+                kelvin: None,
+                painted: None,
+            }),
+            ..LightingModeConfig::default()
+        };
+        assert_eq!(static_frame(&solid(1.0)), [255, 0, 128]);
+        let [r, _, _] = static_frame(&solid(0.25));
+        assert!(
+            r > 255 / 4 && r < 255,
+            "a quarter of the light looks brighter than a quarter: {r}"
+        );
+        assert_eq!(static_frame(&LightingModeConfig::default()), [0; 3]);
     }
 }

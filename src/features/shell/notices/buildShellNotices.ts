@@ -9,7 +9,7 @@ import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/
 import type { StripLossReason } from "@/features/mode/state/useLightingModeOrchestrator";
 import type { HueSolidColorStatusCode } from "@/features/mode/model/hueSolidColorStatus";
 import type { OutputAvailability } from "@/features/mode/model/outputAvailability";
-import type { PreviewOpenFailure } from "@/features/preview/previewOpenFailure";
+import type { OnScreenTrouble } from "@/features/light-area/state/onScreenStore";
 import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import type { UpdateCheckFailure } from "@/features/updater/useUpdateCheckFailedNotice";
 import {
@@ -22,7 +22,7 @@ import { CAPTURE_DISPLAY_STATE, type CaptureDisplayState, type DisplayId } from 
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { HUE_LEFT_OUT_REASON, type HueLeftOutReason } from "@/shared/contracts/lighting";
 import { HUE_LIGHT_ID, LIGHT_REASON, LIGHT_STATE, type LightId } from "@/shared/contracts/lights";
-import { PREVIEW_STATUS } from "@/shared/contracts/preview";
+import { ON_SCREEN_STATUS } from "@/shared/contracts/onScreen";
 import { SECTION_IDS, type SectionId, type UIMode } from "@/shared/contracts/shell";
 import { parseCommandError } from "@/shared/contracts/status";
 import { CAPTURE_RECOVERY, type CaptureRecovery } from "@/shared/contracts/telemetry";
@@ -87,7 +87,7 @@ export interface ShellNoticeInput {
   /** The bound WLED device and the strip layout disagree on the LED count. */
   wledLengthMismatch: { panelLeds: number; frameLeds: number } | null;
   stopFailedTargets: HueRuntimeTarget[] | null;
-  previewOpenFailure: PreviewOpenFailure | null;
+  onScreenTrouble: OnScreenTrouble | null;
   hueLeftOut: HueLeftOutReason | null;
   /** The bridge a mode went on without answers again, and Hue waits to be turned on. */
   hueReady: boolean;
@@ -105,7 +105,7 @@ export interface ShellNoticeInput {
   /** A switch could not be saved, so it stands where it stood. */
   switchNotSaved: boolean;
   /** A light was forgotten and does not show its own state again yet. */
-  lightPuttingBack: boolean;
+  lightPuttingBack: string | null;
   /** A mode was chosen, in the tray say, with every light switched off. */
   noLightOn: boolean;
   /** Hue is switched on, and in this session. */
@@ -191,9 +191,14 @@ const START_FAILED_MESSAGE: Record<Exclude<CaptureFailureBucket, "permission" | 
   [CAPTURE_FAILURE_BUCKET.STOPPED_BY_USER]: "shell:notices.messages.startFailed.stoppedByUser",
 };
 
-const PREVIEW_OPEN_FAILED_MESSAGE: Record<PreviewOpenFailure, TranslationKey> = {
-  [PREVIEW_STATUS.DISPLAY_NOT_FOUND]: "shell:notices.messages.previewOpenFailed.noDisplay",
-  [PREVIEW_STATUS.OPEN_FAILED]: "shell:notices.messages.previewOpenFailed.failed",
+const ON_SCREEN_MESSAGE: Record<OnScreenTrouble, TranslationKey> = {
+  [ON_SCREEN_STATUS.NO_OUTPUT]: "shell:notices.messages.onScreen.noLight",
+  [ON_SCREEN_STATUS.NO_LIGHT]: "shell:notices.messages.onScreen.noHue",
+  [ON_SCREEN_STATUS.NO_GEOMETRY]: "shell:notices.messages.onScreen.noRoom",
+  [ON_SCREEN_STATUS.CAPTURE_DENIED]: "shell:notices.messages.capturePermission",
+  [ON_SCREEN_STATUS.DISPLAY_NOT_FOUND]: "shell:notices.messages.onScreen.noDisplay",
+  [ON_SCREEN_STATUS.OPEN_FAILED]: "shell:notices.messages.onScreen.failed",
+  [ON_SCREEN_STATUS.RESTORE_FAILED]: "shell:notices.messages.onScreen.notBack",
 };
 
 /** The `usb` target's name for the user: a WLED device drives that channel too. */
@@ -515,16 +520,17 @@ export function buildShellNotices(
       shownBy: stopFailedTargets.every((target) => target === "hue") ? NOTICE_VIEW.DEVICES_HUE : undefined,
     });
   }
-  if (input.previewOpenFailure) {
+  if (input.onScreenTrouble) {
     notices.push({
-      id: SHELL_NOTICE_IDS.PREVIEW_OPEN_FAILED,
+      id: SHELL_NOTICE_IDS.ON_SCREEN,
       tier: NOTICE_TIER.ERROR_EVENT,
       severity: NOTICE_SEVERITY.ERROR,
       kind: "event",
-      message: t(PREVIEW_OPEN_FAILED_MESSAGE[input.previewOpenFailure]),
+      message: t(ON_SCREEN_MESSAGE[input.onScreenTrouble]),
+      action: input.onScreenTrouble === ON_SCREEN_STATUS.CAPTURE_DENIED ? captureSettingsAction : undefined,
       dismissible: true,
-      source: input.previewOpenFailure,
-      testId: "preview-open-failed-notice",
+      source: input.onScreenTrouble,
+      testId: "on-screen-notice",
     });
   }
 
@@ -703,13 +709,13 @@ export function buildShellNotices(
       testId: "switch-not-saved-notice",
     });
   }
-  if (input.lightPuttingBack) {
+  if (input.lightPuttingBack !== null) {
     notices.push({
       id: SHELL_NOTICE_IDS.LIGHT_PUTTING_BACK,
       tier: NOTICE_TIER.INFO,
       severity: NOTICE_SEVERITY.INFO,
       kind: "event",
-      message: t("shell:notices.messages.lightPuttingBack"),
+      message: t("shell:notices.messages.lightPuttingBack", { name: input.lightPuttingBack }),
       dismissible: true,
       source: true,
       testId: "light-putting-back-notice",

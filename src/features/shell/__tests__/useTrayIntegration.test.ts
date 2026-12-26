@@ -30,12 +30,12 @@ describe("useTrayIntegration", () => {
     __resetScenesForTests();
   });
 
-  const naming = { id: "hue", name: null, kind: "hue", brand: "hue", ordinal: null } as const;
+  const naming = { id: "hue", name: null, kind: "hue", called: null, ordinal: null } as const;
 
   it("says what the windows call each light, and again only for another name", async () => {
     const strips = (second: string | null) => [
-      { id: "a", name: null, kind: "usb", brand: "adalight", ordinal: 1 } as const,
-      { id: "b", name: second, kind: "usb", brand: "adalight", ordinal: 2 } as const,
+      { id: "a", name: null, kind: "usb", called: null, ordinal: 1 } as const,
+      { id: "b", name: second, kind: "usb", called: null, ordinal: 2 } as const,
       naming,
     ];
     const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
@@ -51,8 +51,8 @@ describe("useTrayIntegration", () => {
     await waitFor(() => expect(updateTrayLabelsMock.mock.lastCall?.[0].lightNames.b).toBe("Masa & TV"));
   });
 
-  it("calls a light nobody named by its brand", async () => {
-    renderHook(() => useTrayIntegration({ lights: [{ id: "bars", name: null, kind: "brand", brand: "govee", ordinal: 2 }] }));
+  it("calls a light nobody named as the pages do", async () => {
+    renderHook(() => useTrayIntegration({ lights: [{ id: "bars", name: null, kind: "brand", called: "Govee", ordinal: 2 }] }));
     await waitFor(() => expect(updateTrayLabelsMock.mock.lastCall?.[0].lightNames).toEqual({ bars: "Govee 2" }));
   });
 
@@ -142,13 +142,13 @@ describe("useTrayIntegration", () => {
   // "Show LEDs on Screen" runs in Rust; the window only says whether there is a light for it.
   it("says whether there is a light to show, and again when that changes", async () => {
     const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
-      initialProps: { previewAvailable: false } as Parameters<typeof useTrayIntegration>[0],
+      initialProps: { hasALight: false } as Parameters<typeof useTrayIntegration>[0],
     });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(1));
-    expect(updateTrayLabelsMock.mock.calls[0][0].previewAvailable).toBe(false);
+    expect(updateTrayLabelsMock.mock.calls[0][0].hasALight).toBe(false);
 
-    view.rerender({ previewAvailable: true });
+    view.rerender({ hasALight: true });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(2));
-    expect(updateTrayLabelsMock.mock.calls[1][0].previewAvailable).toBe(true);
+    expect(updateTrayLabelsMock.mock.calls[1][0].hasALight).toBe(true);
   });
 });

@@ -17,10 +17,9 @@ use super::{AmbilightPayload, LightingModeKind, SolidColorPayload};
 use crate::commands::ambilight_capture::scripted::ScriptedCapture;
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::led_output::{scale_brightness, ColorCorrectionConfig, EncoderPlan};
-use crate::commands::light_frames::twin_colour_linear;
+use crate::commands::light_frames::screen_colour_of;
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::feed::refresh;
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::room_feed::look_for_tests;
 use crate::commands::shell_state::{patch_as_window, ShellStatePatchRequest, ShellStateStore};
 use crate::events::SHELL_STATE_CHANGED_EVENT;
 
@@ -426,7 +425,7 @@ fn an_effect_takes_a_correction_in_place() {
 }
 
 #[test]
-fn the_preview_draws_the_correction_the_lights_show() {
+fn the_room_draws_the_correction_the_lights_show() {
     for kind in [LightingModeKind::Solid, LightingModeKind::Ambilight] {
         let (rig, _) = rig_with(1, json!({}));
         choose(&rig, kind, &["usb"]);
@@ -439,32 +438,32 @@ fn the_preview_draws_the_correction_the_lights_show() {
         }
         let frames: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
         let sink = Arc::clone(&frames);
-        let session = rig.app.state::<PreviewSessionState>();
-        session.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-1");
-        session.subscribe_for_test(
-            "led-twin-overlay-1",
-            Channel::new(move |body| {
+        let look = || {
+            let sink = Arc::clone(&sink);
+            let on_frame = Channel::new(move |body| {
                 if let InvokeResponseBody::Raw(bytes) = body {
                     sink.lock().unwrap().push(bytes);
                 }
                 Ok(())
-            }),
-        );
+            });
+            look_for_tests(&rig.handle(), on_frame)
+        };
+        look();
 
         assert_eq!(retune(&rig, correction_alone(warm())), "RETUNE_APPLIED");
         let brightness = rig.state().snapshot.read().brightness;
         let light = EncoderPlan::new(&warm()).correct_precise(SHOWN.map(f32::from));
-        let expected = twin_colour_linear(scale_brightness(light, brightness));
+        let expected = screen_colour_of(scale_brightness(light, brightness));
         let drawn = || {
             let frames = frames.lock().unwrap();
             frames.last().is_some_and(|last| last[16..19] == expected)
         };
-        wait_until("the preview kept the old correction", drawn);
+        wait_until("the room kept the old correction", drawn);
 
-        // Any later look at what runs draws it too.
+        // The room looked at again draws it too.
         frames.lock().unwrap().clear();
-        refresh(&rig.handle());
-        wait_until("the refresh drew another correction", drawn);
+        look();
+        wait_until("the room drew another correction", drawn);
     }
 }
 

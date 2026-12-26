@@ -29,7 +29,7 @@ import {
   type ApplyOutputsResult,
   type LightingRuntimeSnapshot,
 } from "../../src/shared/contracts/lightingRuntime";
-import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
+import { LED_TEST_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/ledTest";
 import { dispatch } from "../dispatch";
 import { handlerFor } from "../handlers";
 import { applyLightingMode } from "../handlers/device";
@@ -334,7 +334,7 @@ describe("the mock tells a test's window that the test ended", () => {
   const ended = async () =>
     ((await dispatch(LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME)) as LightingRuntimeSnapshot).endedTestRun;
   const startTest = () =>
-    dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.START_TEST_PATTERN, {
+    dispatch<LedTestPatternResult>(LED_TEST_COMMANDS.START, {
       payload: { pattern: { kind: "guide" }, brightness: 0.5, targets: ["usb"] },
     });
   const choose = (kind: "solid" | "ambilight" | "off") =>
@@ -350,7 +350,7 @@ describe("the mock tells a test's window that the test ended", () => {
   });
 
   it.each([
-    ["its stop", () => dispatch(PREVIEW_COMMANDS.STOP_TEST_PATTERN)],
+    ["its stop", () => dispatch(LED_TEST_COMMANDS.STOP)],
     ["a mode choice", () => choose("solid")],
     ["Off", () => choose("off")],
     ["an unplug", () => dropLocalOutput("unplugged")],

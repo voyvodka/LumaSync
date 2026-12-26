@@ -75,7 +75,7 @@ function open(first: LightingModeConfig) {
           paints={paints}
           isAll={picked.length === 0}
           colour="#ff0000"
-          controlsOf={() => ({ blink: { busy: false, blocked: null, failure: null, onPress: () => {} }, turn: null })}
+          controlsOf={() => ({ blink: { busy: false, blocked: null, failure: null, onPress: () => {} }, turn: null, onScreen: null })}
           onPick={(id, additive) => setPicked(additive ? [...picked, id] : [id])}
           onPickAll={setPicked}
           onHint={() => {}}

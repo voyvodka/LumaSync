@@ -1,6 +1,5 @@
-//! What the strips and the lamps show, for the 3D room on the app's own page: the feed of the
-//! preview's twin (`preview::feed`) with a slower beat, every strip of the run and a layout that says
-//! which light each colour is of. Contract: `src/shared/contracts/roomLights.ts`. Design:
+//! What the strips and the lamps show, for the 3D room on the app's own page: every
+//! strip of the run at a slow beat, with a layout that says which light each colour is of. Contract: `src/shared/contracts/roomLights.ts`. Design:
 //! docs/architecture/room-map.md, "The room shows the strips' own colours".
 //!
 //! It is held to three things. Nobody looks: a worker reads one number and does no more. Somebody

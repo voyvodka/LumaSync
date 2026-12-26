@@ -20,7 +20,7 @@ use super::{
     AmbilightPayload, EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload,
 };
 use crate::commands::hue_intensity::LightingSmoothingPreset;
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::SceneKind;
 
 pub(super) const YOURS: f32 = 0.35;
 pub(super) const NIGHT: f32 = 0.12;
@@ -520,16 +520,21 @@ fn the_running_mode_started_again_keeps_the_level() {
     assert_eq!(levels(&rig), (Some(NIGHT), Some(NIGHT), YOURS));
 }
 
-/// The preview borrows the lights at the user's brightness, and gives them back at the level.
+/// A picture borrows the lights at the user's brightness, and gives them back at the level.
 #[test]
 fn a_preview_scene_takes_neither_the_level_nor_the_brightness() {
     let rig = night();
 
-    let started = start_scene_lighting(&rig.handle(), SceneKind::Spiral).unwrap();
+    let started = start_scene_lighting(&rig.handle(), SceneKind::Colour).unwrap();
     assert!(
-        matches!(started, SceneLighting::Running { brightness, .. } if brightness == YOURS),
-        "the preview ran at the scene's level"
+        matches!(started, SceneLighting::Running { .. }),
+        "it did not start"
     );
+    let shown = rig
+        .running()
+        .ambilight
+        .map(|ambilight| ambilight.brightness);
+    assert_eq!(shown, Some(YOURS), "it ran at the scene's level");
     stop_scene_lighting(&rig.handle()).unwrap();
 
     assert_eq!(rig.running().chosen_brightness(), Some(NIGHT));
@@ -983,11 +988,11 @@ fn a_sunrise_scene_from_the_tray_goes_on_from_the_one_that_runs() {
     assert_eq!(started, Some(twenty_minutes_ago));
 }
 
-/// The preview runs Ambilight itself, and a scene is the user's choice, which ends it.
+/// A picture runs Ambilight itself, and a scene is the user's choice, which ends it.
 #[test]
 fn a_scene_of_the_running_kind_from_the_tray_ends_a_preview() {
     let rig = dimmed();
-    start_scene_lighting(&rig.handle(), SceneKind::Spiral).unwrap();
+    start_scene_lighting(&rig.handle(), SceneKind::Colour).unwrap();
     assert!(rig.state().scene_active());
 
     play(&rig, film(), Some(NIGHT), None);

@@ -140,7 +140,7 @@ pub(crate) enum Shown {
 pub(crate) struct Run {
     pub source: u64,
     pub shown: Shown,
-    /// Nobody chose it for the lights: a test, a scene of the preview, or the light of an app over lights
+    /// Nobody chose it for the lights: a test, what is set on the screen, or the light of an app over lights
     /// that were off.
     pub borrowed: bool,
     /// Solid: nobody draws for the lights, and one that is lit is given this.
@@ -177,6 +177,15 @@ const BLINKS: u64 = 1 << 63;
 /// How bright a blink is, as one of a strip.
 const BLINK_LEVEL: f32 = 0.5;
 
+/// What a light is given while it blinks, white or dark.
+pub(crate) fn blink_picture(white: bool) -> Drawn {
+    Drawn {
+        cut: true,
+        ahead: true,
+        ..plain([f32::from(u8::from(white)); 3], BLINK_LEVEL)
+    }
+}
+
 /// Why a light does not blink.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoBlink {
@@ -201,12 +210,8 @@ impl Blinking {
         if told.blinks_at(self).is_none() {
             return false;
         }
-        let mut picture = Drawn {
-            cut: true,
-            ahead: true,
-            ..plain([f32::from(u8::from(white)); 3], BLINK_LEVEL)
-        };
-        self.light.slot.put(self.source, &mut picture);
+        let slot = &self.light.slot;
+        slot.put(self.source, &mut blink_picture(white));
         true
     }
 }

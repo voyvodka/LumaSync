@@ -11,6 +11,14 @@ import { useSceneEdit } from "./scenesStore";
 export function useHoldAppLights(onLights: boolean): void {
   const held = useSceneEdit() !== null && onLights;
   useEffect(() => {
-    void holdAppLights(held);
+    void holdAppLights(held, "sceneEdit");
+  }, [held]);
+}
+
+/** LED Setup is on screen: the same hold, and what is set on the real screen ends. A reload can leave Rust with the
+ *  word of the page before it, so it is told at the start too. */
+export function useHoldForLedSetup(held: boolean): void {
+  useEffect(() => {
+    void holdAppLights(held, "ledSetup");
   }, [held]);
 }

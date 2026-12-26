@@ -6,7 +6,7 @@ import { lightingSource, rustLightingSource } from "./sources.mjs";
 
 // ---------------------------------------------------------------------------
 // Lighting-mode status codes — derived Rust → TS parity. Only literal first
-// args count; the preview call sites pass a constant and belong to preview.ts.
+// args count; the test pattern's call sites pass a constant and belong to ledTest.ts.
 // ---------------------------------------------------------------------------
 
 console.log("\n[ Lighting-mode status codes — Rust → lighting.ts parity ]");

@@ -11,18 +11,18 @@
  *
  * These drive the handler through `dispatch()`, the same path the frontend's
  * `invoke()` bridge takes — `{ payload }`, not a bare argument object; see
- * `previewApi.ts`'s `startLedTestPattern`.
+ * `ledTestApi.ts`'s `startLedTestPattern`.
  */
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { LedTestPatternResult } from "../../src/shared/contracts/preview";
-import { PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
+import type { LedTestPatternResult } from "../../src/shared/contracts/ledTest";
+import { LED_TEST_COMMANDS } from "../../src/shared/contracts/ledTest";
 import { dispatch } from "../dispatch";
 import { SCENARIOS } from "../scenarios";
 import { getWorld, setWorld } from "../state";
 
 async function startPattern(targets?: ("usb" | "hue")[]): Promise<LedTestPatternResult> {
-  return dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.START_TEST_PATTERN, {
+  return dispatch<LedTestPatternResult>(LED_TEST_COMMANDS.START, {
     payload: {
       pattern: { kind: "channelProbe", slot: 0 },
       brightness: 0.5,
@@ -120,7 +120,7 @@ describe("stop_led_test_pattern always reports previewOnly: false", () => {
   });
 
   it("reports previewOnly: false even with nothing connected — the field describes the ended test, not the restored mode", async () => {
-    const result = await dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
+    const result = await dispatch<LedTestPatternResult>(LED_TEST_COMMANDS.STOP);
 
     expect(result.previewOnly).toBe(false);
     expect(result.status.code).toBe("LED_TEST_PATTERN_STOPPED");
@@ -128,7 +128,7 @@ describe("stop_led_test_pattern always reports previewOnly: false", () => {
 
   it("reports previewOnly: false with a strip connected too", async () => {
     setWorld(SCENARIOS["usb-only"].build());
-    const result = await dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
+    const result = await dispatch<LedTestPatternResult>(LED_TEST_COMMANDS.STOP);
 
     expect(result.previewOnly).toBe(false);
   });
@@ -140,7 +140,7 @@ describe("stop_led_test_pattern reports the restored mode's activity", () => {
     setWorld(SCENARIOS["usb-only"].build());
     expect(getWorld().lighting.mode.kind).toBe("ambilight");
 
-    const result = await dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
+    const result = await dispatch<LedTestPatternResult>(LED_TEST_COMMANDS.STOP);
 
     expect(result.active).toBe(true);
     expect(getWorld().lighting.mode.kind).toBe("ambilight");
@@ -149,7 +149,7 @@ describe("stop_led_test_pattern reports the restored mode's activity", () => {
   it("is inactive when nothing ran before the test", async () => {
     setWorld(SCENARIOS.empty.build());
 
-    const result = await dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
+    const result = await dispatch<LedTestPatternResult>(LED_TEST_COMMANDS.STOP);
 
     expect(result.active).toBe(false);
   });
@@ -160,7 +160,7 @@ describe("stop_led_test_pattern reports the restored mode's activity", () => {
     world.serial.connectedPort = null;
     setWorld(world);
 
-    const result = await dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
+    const result = await dispatch<LedTestPatternResult>(LED_TEST_COMMANDS.STOP);
 
     expect(result.active).toBe(false);
     expect(getWorld().lighting.mode.kind).toBe("off");

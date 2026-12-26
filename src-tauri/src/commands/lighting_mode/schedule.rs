@@ -1,11 +1,11 @@
 //! When each output of the worker is served. Every strip keeps its own pace (`StripPace`); Hue's
-//! targets, the preview's frames and the cost of a run without strips are kept here.
+//! targets, the pages' frames and the cost of a run without strips are kept here.
 //! docs/architecture/output-timing.md, "Every output has its own beat".
 
 use std::time::{Duration, Instant};
 
+use super::borrowed::LAMP_FRAME_INTERVAL_MS;
 use super::pacing::{resolve_quality_config, AmbilightWorkerQualityState, StripPace};
-use super::preview::TWIN_FRAME_INTERVAL_MS;
 use crate::commands::led_output::StripWire;
 use crate::commands::runtime_quality::SendBeat;
 
@@ -18,7 +18,7 @@ const HUE_TARGET_INTERVAL: Duration = Duration::from_millis(25);
 /// is late by.
 pub(super) const REST_REFRESH: Duration = Duration::from_millis(500);
 
-const TWIN_FRAME_INTERVAL: Duration = Duration::from_millis(TWIN_FRAME_INTERVAL_MS);
+const TWIN_FRAME_INTERVAL: Duration = Duration::from_millis(LAMP_FRAME_INTERVAL_MS);
 
 /// What one step of the outputs is for.
 #[derive(Clone, Copy, Debug)]
@@ -41,13 +41,13 @@ pub(super) struct OutputSchedule {
     /// With no strip, a Hue-only gate keeps the capture cost for the latency report.
     hue_only: Option<AmbilightWorkerQualityState>,
     hue: SendBeat,
-    twin: SendBeat,
+    lamps: SendBeat,
     rests: bool,
     /// One moment for all of them, so that several outputs at rest cost one wake.
     refresh_at: Option<Instant>,
-    /// Hue and the preview have what they rest on. Once is enough: neither can lose it on the way.
+    /// Hue and the pages have what they rest on. Once is enough: neither can lose it on the way.
     hue_is_quiet: bool,
-    twin_is_quiet: bool,
+    lamps_are_quiet: bool,
     /// The 3D room's frames. They ask for no step of the outputs, so that a page that looks changes
     /// nothing about when a light is sent to: the room is served by the steps there are.
     room: SendBeat,
@@ -63,11 +63,11 @@ impl OutputSchedule {
                 )
             }),
             hue: SendBeat::default(),
-            twin: SendBeat::default(),
+            lamps: SendBeat::default(),
             rests: false,
             refresh_at: None,
             hue_is_quiet: false,
-            twin_is_quiet: false,
+            lamps_are_quiet: false,
             room: SendBeat::default(),
             room_is_quiet: false,
         }
@@ -77,7 +77,7 @@ impl OutputSchedule {
     pub(super) fn stir<'a>(&mut self, strips: impl Iterator<Item = &'a mut StripPace>) {
         strips.for_each(StripPace::stir);
         self.hue_is_quiet = false;
-        self.twin_is_quiet = false;
+        self.lamps_are_quiet = false;
         self.room_is_quiet = false;
     }
 
@@ -164,7 +164,7 @@ impl OutputSchedule {
         &self,
         strips: impl Iterator<Item = &'a StripPace>,
         hue_streams: bool,
-        twin_watches: bool,
+        lamps_watched: bool,
         now: Instant,
     ) -> Instant {
         let hue = self.due_or_refresh(self.hue_is_quiet, self.hue.due(now));
@@ -175,8 +175,8 @@ impl OutputSchedule {
         if hue_streams {
             next = next.min(hue);
         }
-        if twin_watches {
-            next = next.min(self.due_or_refresh(self.twin_is_quiet, self.twin.due(now)));
+        if lamps_watched {
+            next = next.min(self.due_or_refresh(self.lamps_are_quiet, self.lamps.due(now)));
         }
         next
     }
@@ -197,10 +197,10 @@ impl OutputSchedule {
         taken || out_of_turn
     }
 
-    pub(super) fn take_twin_turn(&mut self, now: Instant, turn: Turn) -> bool {
+    pub(super) fn take_lamp_turn(&mut self, now: Instant, turn: Turn) -> bool {
         take(
-            &mut self.twin,
-            &mut self.twin_is_quiet,
+            &mut self.lamps,
+            &mut self.lamps_are_quiet,
             now,
             turn,
             TWIN_FRAME_INTERVAL,

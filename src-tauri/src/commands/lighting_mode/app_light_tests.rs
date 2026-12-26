@@ -780,23 +780,17 @@ fn nothing_starts_or_ends_while_a_test_has_the_lights() {
 /// LED Setup and an edit are held by the page, which can go without a word.
 #[test]
 fn what_the_page_holds_ends_with_the_page() {
-    use crate::app_light::hold_app_lights;
-    use crate::commands::preview::session::{hold_preview, HoldPreviewPayload};
+    use crate::app_light::{hold_app_lights, HoldReason};
     let rig = rig();
     let last = |rig: &Rig| apps(rig).heard_for_tests().pop();
-    let led_setup = |held| {
-        let session = rig
-            .app
-            .state::<crate::commands::preview::PreviewSessionState>();
-        hold_preview(rig.handle(), session, HoldPreviewPayload { held }).unwrap();
-    };
+    let led_setup = |held| hold_app_lights(rig.handle(), held, HoldReason::LedSetup);
     led_setup(true);
     assert_eq!(last(&rig).as_deref(), Some("Hold(LedSetup)"));
     led_setup(false);
     assert_eq!(last(&rig).as_deref(), Some("GoOn(LedSetup)"));
 
     led_setup(true);
-    hold_app_lights(rig.handle(), true);
+    hold_app_lights(rig.handle(), true, HoldReason::SceneEdit);
     assert_eq!(last(&rig).as_deref(), Some("Hold(SceneEdit)"));
     crate::main_page_loads_anew(&rig.handle());
     let heard = apps(&rig).heard_for_tests();
@@ -805,7 +799,7 @@ fn what_the_page_holds_ends_with_the_page() {
         ["GoOn(LedSetup)", "GoOn(SceneEdit)"]
     );
     // A page that opens says at its start that it holds nothing, and that is no end of a hold.
-    hold_app_lights(rig.handle(), false);
+    hold_app_lights(rig.handle(), false, HoldReason::SceneEdit);
     assert_eq!(apps(&rig).heard_for_tests().len(), heard.len());
 }
 

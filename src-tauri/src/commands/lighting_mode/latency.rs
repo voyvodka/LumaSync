@@ -1,7 +1,8 @@
 //! The latency scene's measurement: pipeline delay, from the moment a frame
 //! was captured to the moment the last byte of the output that carries it is
 //! out. The scene flips the screen between black and white; a frame on the far
-//! side of a flip starts a sample, and the first send after it ends one. What
+//! side of a flip starts a sample, and the first send of it ends one: with the
+//! lights held back that is not the first after it. What
 //! the strip then does with the bytes, and the display's own delay, are not in
 //! it.
 
@@ -13,7 +14,7 @@ use serde::Serialize;
 
 use crate::commands::ambilight_capture::CapturedFrame;
 
-/// `LatencyResult` in `src/shared/contracts/preview.ts`.
+/// `LatencyResult` in `src/shared/contracts/onScreen.ts`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LatencyResult {
@@ -24,7 +25,7 @@ pub struct LatencyResult {
     pub dropped: u32,
 }
 
-/// Hands a new result to the preview session; without the Tauri runtime type.
+/// Hands a new result to the session on the screen; without the Tauri runtime type.
 pub type LatencySink = Arc<dyn Fn(&LatencyResult) + Send + Sync>;
 
 /// Samples kept for the median: a few seconds of flips.
@@ -33,15 +34,22 @@ const KEPT: usize = 15;
 /// black; between, a transition caught mid-way, which decides nothing.
 const BRIGHT: f32 = 0.6;
 const DARK: f32 = 0.25;
-/// A flip whose send has not come by then was lost, not slow.
+/// A flip whose send has not come so long after it was due was lost, not slow.
 const LOST_AFTER: Duration = Duration::from_millis(500);
+
+/// A flip on its way: when it was captured, and when the lights are to show it.
+#[derive(Clone, Copy)]
+struct Flip {
+    captured_at: Instant,
+    due_at: Instant,
+}
 
 #[derive(Default)]
 pub(super) struct LatencyMeter {
     lit: Option<bool>,
-    pending: Option<Instant>,
-    /// The flip a link is still carrying, when it was captured.
-    on_the_wire: Option<Instant>,
+    pending: Option<Flip>,
+    /// The flip a link is still carrying.
+    on_the_wire: Option<Flip>,
     samples: VecDeque<f32>,
     dropped: u32,
 }
@@ -49,7 +57,8 @@ pub(super) struct LatencyMeter {
 impl LatencyMeter {
     /// A newly captured frame at `level` (0..1 mean light). The first frame
     /// only says where the scene is; each change after it starts a sample.
-    pub(super) fn observe_frame(&mut self, level: f32, captured_at: Instant) {
+    /// The lights show it `held_back` later.
+    pub(super) fn observe_frame(&mut self, level: f32, captured_at: Instant, held_back: Duration) {
         let lit = if level >= BRIGHT {
             true
         } else if level <= DARK {
@@ -61,37 +70,41 @@ impl LatencyMeter {
         if previous.is_none() || previous == Some(lit) {
             return;
         }
-        if self.pending.replace(captured_at).is_some() {
+        let flip = Flip {
+            captured_at,
+            due_at: captured_at + held_back,
+        };
+        if self.pending.replace(flip).is_some() {
             self.dropped += 1;
         }
     }
 
     /// An output went out at `sent_at`. `Some` when that ended a sample.
     pub(super) fn observe_sent(&mut self, sent_at: Instant) -> Option<LatencyResult> {
-        let captured_at = self.pending.take()?;
-        Some(self.sample(captured_at, sent_at))
+        let flip = self.pending.take_if(|flip| flip.due_at <= sent_at)?;
+        Some(self.sample(flip, sent_at))
     }
 
     /// An output was handed to a link that is not done with it. `true` when that carries a flip, and
     /// `observe_last_byte` ends its sample.
-    pub(super) fn observe_queued(&mut self) -> bool {
-        let Some(captured_at) = self.pending.take() else {
+    pub(super) fn observe_queued(&mut self, at: Instant) -> bool {
+        let Some(flip) = self.pending.take_if(|flip| flip.due_at <= at) else {
             return false;
         };
-        if self.on_the_wire.replace(captured_at).is_some() {
+        if self.on_the_wire.replace(flip).is_some() {
             self.dropped += 1;
         }
         true
     }
 
     pub(super) fn observe_last_byte(&mut self, at: Instant) -> Option<LatencyResult> {
-        let captured_at = self.on_the_wire.take()?;
-        Some(self.sample(captured_at, at))
+        let flip = self.on_the_wire.take()?;
+        Some(self.sample(flip, at))
     }
 
-    fn sample(&mut self, captured_at: Instant, out_at: Instant) -> LatencyResult {
-        let delay = out_at.saturating_duration_since(captured_at);
-        if delay > LOST_AFTER {
+    fn sample(&mut self, flip: Flip, out_at: Instant) -> LatencyResult {
+        let delay = out_at.saturating_duration_since(flip.captured_at);
+        if out_at.saturating_duration_since(flip.due_at) > LOST_AFTER {
             self.dropped += 1;
         } else {
             if self.samples.len() == KEPT {
@@ -150,10 +163,10 @@ mod tests {
     fn a_flip_followed_by_a_send_is_one_sample() {
         let t0 = Instant::now();
         let mut meter = LatencyMeter::default();
-        meter.observe_frame(0.0, t0);
+        meter.observe_frame(0.0, t0, Duration::ZERO);
         assert_eq!(meter.observe_sent(t0 + ms(5)), None, "no flip yet");
 
-        meter.observe_frame(1.0, t0 + ms(500));
+        meter.observe_frame(1.0, t0 + ms(500), Duration::ZERO);
         let result = meter.observe_sent(t0 + ms(523)).expect("a sample");
 
         assert_eq!(result.samples_ms.len(), 1);
@@ -166,12 +179,15 @@ mod tests {
     fn a_flip_on_a_link_ends_with_its_last_byte_whatever_comes_after_it() {
         let t0 = Instant::now();
         let mut meter = LatencyMeter::default();
-        meter.observe_frame(0.0, t0);
-        assert!(!meter.observe_queued(), "no flip yet");
-        meter.observe_frame(1.0, t0 + ms(500));
-        assert!(meter.observe_queued());
-        assert!(!meter.observe_queued(), "the next packet carries no flip");
-        meter.observe_frame(0.0, t0 + ms(560));
+        meter.observe_frame(0.0, t0, Duration::ZERO);
+        assert!(!meter.observe_queued(t0), "no flip yet");
+        meter.observe_frame(1.0, t0 + ms(500), Duration::ZERO);
+        assert!(meter.observe_queued(t0 + ms(510)));
+        assert!(
+            !meter.observe_queued(t0 + ms(520)),
+            "the next packet carries no flip"
+        );
+        meter.observe_frame(0.0, t0 + ms(560), Duration::ZERO);
 
         let result = meter.observe_last_byte(t0 + ms(543)).expect("a sample");
 
@@ -181,14 +197,30 @@ mod tests {
         assert_eq!(result.dropped, 0);
     }
 
+    /// The strip goes on getting the old colours until then, and a rest sends them too.
+    #[test]
+    fn a_flip_that_is_held_back_ends_with_the_first_send_it_is_in() {
+        let t0 = Instant::now();
+        let mut meter = LatencyMeter::default();
+        meter.observe_frame(0.0, t0, ms(120));
+        meter.observe_frame(1.0, t0 + ms(500), ms(120));
+        assert_eq!(meter.observe_sent(t0 + ms(510)), None);
+        assert!(!meter.observe_queued(t0 + ms(619)));
+
+        let result = meter.observe_sent(t0 + ms(640)).expect("a sample");
+
+        assert!((result.median_ms - 140.0).abs() < 0.01);
+        assert_eq!(result.dropped, 0);
+    }
+
     #[test]
     fn a_mid_transition_frame_decides_nothing() {
         let t0 = Instant::now();
         let mut meter = LatencyMeter::default();
-        meter.observe_frame(0.0, t0);
-        meter.observe_frame(0.45, t0 + ms(500));
+        meter.observe_frame(0.0, t0, Duration::ZERO);
+        meter.observe_frame(0.45, t0 + ms(500), Duration::ZERO);
         assert_eq!(meter.observe_sent(t0 + ms(510)), None);
-        meter.observe_frame(0.9, t0 + ms(533));
+        meter.observe_frame(0.9, t0 + ms(533), Duration::ZERO);
         let result = meter.observe_sent(t0 + ms(550)).expect("a sample");
         assert!((result.median_ms - 17.0).abs() < 0.01);
     }
@@ -197,9 +229,9 @@ mod tests {
     fn a_flip_overtaken_or_sent_too_late_is_dropped() {
         let t0 = Instant::now();
         let mut meter = LatencyMeter::default();
-        meter.observe_frame(0.0, t0);
-        meter.observe_frame(1.0, t0 + ms(500));
-        meter.observe_frame(0.0, t0 + ms(1000));
+        meter.observe_frame(0.0, t0, Duration::ZERO);
+        meter.observe_frame(1.0, t0 + ms(500), Duration::ZERO);
+        meter.observe_frame(0.0, t0 + ms(1000), Duration::ZERO);
         let late = meter.observe_sent(t0 + ms(1600)).expect("an answer");
         assert_eq!(late.dropped, 2);
         assert!(late.samples_ms.is_empty());
@@ -209,11 +241,11 @@ mod tests {
     fn the_median_keeps_the_newest_samples() {
         let t0 = Instant::now();
         let mut meter = LatencyMeter::default();
-        meter.observe_frame(0.0, t0);
+        meter.observe_frame(0.0, t0, Duration::ZERO);
         let mut last = None;
         for i in 0..20u64 {
             let at = t0 + ms(500 * (i + 1));
-            meter.observe_frame(if i % 2 == 0 { 1.0 } else { 0.0 }, at);
+            meter.observe_frame(if i % 2 == 0 { 1.0 } else { 0.0 }, at, Duration::ZERO);
             last = meter.observe_sent(at + ms(10 + i));
         }
         let result = last.expect("samples");

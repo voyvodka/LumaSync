@@ -33,7 +33,7 @@ use crate::commands::hue::state_store::test_helpers::dummy_active_stream_context
 use crate::commands::hue::state_store::{HueActiveOutputContext, HueRuntimeStateStore};
 use crate::commands::led_output::{LedOutputBridge, LedOutputError};
 use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry, UsbOutputPlan};
-use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::on_screen::{OnScreenState, SceneKind};
 use crate::commands::runtime_telemetry::{read_runtime_telemetry, RuntimeTelemetryState};
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
 use crate::commands::wled_discovery::let_go_of_wled;
@@ -71,7 +71,7 @@ pub(super) fn send_test(rig: &Rig, display_aspect: f32) -> LedTestPatternResult 
         &resolve_strips(&[], connected),
         handle.state::<HueRuntimeStateStore>().inner(),
         handle.state::<RuntimeTelemetryState>().inner(),
-        handle.state::<PreviewSessionState>().inner(),
+        handle.state::<OnScreenState>().inner(),
         Some(TestPatternConfig {
             kind: TestPatternKind::Guide,
             brightness: 0.5,
@@ -163,7 +163,7 @@ fn a_test_over_off_ends_when_its_strip_is_unplugged() {
 fn a_scene_over_off_ends_when_its_strip_is_unplugged() {
     let rig = Rig::new(RigSetup::default());
     let held = count_open_ports(&rig);
-    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
     wait_until("the scene lit the strip", || {
         held.load(Ordering::SeqCst) == 1
     });
@@ -342,7 +342,7 @@ fn a_lock_ends_a_test_or_a_scene_over_off_and_leaves_the_strip_dark() {
         let rig = Rig::new(RigSetup::default());
         rig.app.manage(AwayWatch::default());
         if scene {
-            block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+            block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
         } else {
             light_a_test(&rig);
         }
@@ -450,7 +450,7 @@ fn press_test(rig: &Rig) -> LedTestPatternResult {
 fn a_test_that_is_refused_leaves_the_scene_playing() {
     let rig = Rig::new(RigSetup::default());
     choose(&rig, LightingModeKind::Solid, &["usb"]);
-    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
 
     assert_eq!(
         press_test(&rig).status.code,
@@ -475,7 +475,7 @@ fn a_test_or_a_scene_does_not_start_behind_a_lock() {
             rig.running().kind == LightingModeKind::Off
         });
 
-        let scene = block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+        let scene = block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
         assert!(matches!(scene, SceneLighting::NobodyThere));
         assert!(!rig.worker_running() && !rig.state().scene_active());
         let test = press_test(&rig);
@@ -492,7 +492,7 @@ fn a_test_or_a_scene_does_not_start_behind_a_lock() {
             press_test(&rig).status.code,
             "LED_TEST_PATTERN_INVALID_PARAMS"
         );
-        block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+        block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
         assert!(rig.state().scene_active());
     }
 }
@@ -510,7 +510,7 @@ fn a_test_or_a_scene_starts_behind_a_lock_when_the_lights_are_kept_on_while_away
         press_test(&rig).status.code,
         "LED_TEST_PATTERN_INVALID_PARAMS"
     );
-    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
     assert!(rig.state().scene_active());
 }
 

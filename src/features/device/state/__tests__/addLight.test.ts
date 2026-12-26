@@ -6,7 +6,7 @@ import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { AddLightStatusCode, FindLightStatusCode, LightDeviceResult, LightRow, LightsSnapshot, ReplaceLightStatusCode } from "@/shared/contracts/lights";
 import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
-import { foundWled, hueRow, lightsFound, lightsNow, stripRow } from "@/test/lights";
+import { brandRow, foundWled, hueRow, lightsFound, lightsNow, stripRow } from "@/test/lights";
 
 import type * as roster from "../../model/usbStripRoster";
 import { addAt, addFound, moveOnto } from "../addLight";
@@ -20,11 +20,12 @@ const mocks = vi.hoisted(() => ({
   retryLight: vi.fn<typeof lightsApi.retryLight>(),
   ensure: vi.fn<typeof roster.ensureStripForPort>(async () => []),
   move: vi.fn<typeof roster.moveStripToPort>(async () => {}),
+  off: vi.fn<typeof roster.moveStripOffPort>(async () => {}),
   load: vi.fn<() => Promise<ShellState>>(),
 }));
 vi.mock("@/features/lights/lightsApi", () => mocks);
 vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: mocks.load } }));
-vi.mock("../../model/usbStripRoster", () => ({ ensureStripForPort: mocks.ensure, moveStripToPort: mocks.move }));
+vi.mock("../../model/usbStripRoster", () => ({ ensureStripForPort: mocks.ensure, moveStripToPort: mocks.move, moveStripOffPort: mocks.off }));
 
 const desk = stripRow("lit", { id: "desk", address: "COM3" });
 const shelf = stripRow("oneColour", { id: "shelf", address: "COM4", brand: "adalight" });
@@ -55,13 +56,31 @@ beforeEach(() => {
 
 describe("adding what was found", () => {
   it.each([
-    ["LIGHT_NEEDS_SETTING", "device:strip.add.needsSetting"],
-    ["LIGHT_HAS_PARTS", "device:strip.add.hasParts"],
     ["LIGHT_SECRET_NOT_SAVED", "device:strip.add.keyNotSaved"],
   ] as const)("says what %s asks of the user", async (code, message) => {
     mocks.addLight.mockResolvedValue(answer<AddLightStatusCode>(code, lightsNow(desk)));
     expect(await addFound("usb:COM4")).toMatchObject({ kind: "problem", problem: { message, code } });
     expect(heard).toEqual([]);
+  });
+
+  it.each([
+    [answer<AddLightStatusCode>("LIGHT_HAS_PARTS", lightsNow(desk)), { kind: "parts", parts: [] }],
+    [answer<AddLightStatusCode>("LIGHT_NOT_OPENED", lightsNow(desk), { reason: "needsPairing" }), { kind: "needs", what: "pairing", foundId: "usb:COM4" }],
+    [answer<AddLightStatusCode>("LIGHT_NOT_OPENED", lightsNow(desk), { reason: "allowLocalControl" }), { kind: "needs", what: "permission", foundId: "usb:COM4" }],
+    [{ ...answer<AddLightStatusCode>("LIGHT_NEEDS_SETTING", lightsNow(desk)), status: { code: "LIGHT_NEEDS_SETTING", message: "", details: "zones" } } as const, { kind: "needs", what: "zones", foundId: "usb:COM4" }],
+    // A word this build does not know is no step it could open.
+    [{ ...answer<AddLightStatusCode>("LIGHT_NEEDS_SETTING", lightsNow(desk)), status: { code: "LIGHT_NEEDS_SETTING", message: "", details: "colour" } } as const, { kind: "problem" }],
+  ])("says what a light needs before it can be one: %#", async (result, outcome) => {
+    mocks.addLight.mockResolvedValue(result);
+    expect(await addFound("usb:COM4")).toMatchObject(outcome);
+    expect(heard).toEqual([]);
+  });
+
+  it("knows a light that can never say that it is lit", async () => {
+    const box = brandRow("lit", { id: "box", brand: "ddp", device: { called: "DDP", partKind: null, model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: false, colorOrder: null } });
+    mocks.addLight.mockResolvedValue(added(box));
+    expect(await addFound("ddp:10.0.0.9")).toEqual({ kind: "added", id: "box", unsure: true });
+    expect(mocks.ensure).not.toHaveBeenCalled();
   });
 
   it("makes a second strip beside the first, puts it in the room, and tells who listens", async () => {
@@ -108,7 +127,7 @@ describe("adding what was found", () => {
     ["LIGHT_NOT_SAVED", null, "disk full", "setup:notAdded", "device:strip.add.notSaved", "LIGHT_NOT_SAVED"],
     ["LIGHT_NOT_OPENED", "portInUse", "CONNECT_IO_ERROR", "lights:state.openFailed", "lights:why.portInUse", "CONNECT_IO_ERROR"],
     // Linux alone, where the group is what helps.
-    ["LIGHT_NOT_OPENED", "permissionDenied", null, "lights:state.openFailed", "device:healthCheck.serialHealthCodes.CONNECT_PERMISSION_DENIED.hint", "LIGHT_NOT_OPENED"],
+    ["LIGHT_NOT_OPENED", "permissionDenied", null, "lights:state.needsPermission", "device:healthCheck.serialHealthCodes.CONNECT_PERMISSION_DENIED.hint", "LIGHT_NOT_OPENED"],
     ["LIGHT_NOT_OPENED", "noAnswer", null, "lights:state.unreachable", "lights:why.noAnswer", "LIGHT_NOT_OPENED"],
   ] as const)("says why with %s (%s), and touches nothing", async (code, reason, details, word, message, shown) => {
     mocks.addLight.mockResolvedValue({ ...answer<AddLightStatusCode>(code, lightsNow(desk), { reason }), status: { code, message: "", details } });
@@ -163,14 +182,17 @@ describe("giving a light another device", () => {
     expect(heard).toEqual([{ id: before.id, replaced: before.brand !== null }]);
   });
 
-  it("leaves the room alone for a WLED device, and for one that would not open", async () => {
+  it("lets go of the port in the room for a WLED device, and leaves the room alone for one that would not open", async () => {
     mocks.replaceLight.mockResolvedValueOnce(
       answer<ReplaceLightStatusCode>("LIGHT_REPLACED", lightsNow({ ...desk, brand: "wled", address: "10.0.0.7" }), { lightId: "desk" }),
     );
     await moveOnto("desk", "wled:10.0.0.7");
+    expect(mocks.off).toHaveBeenCalledExactlyOnceWith("COM3", "desk");
+    lightsStore.ingest(lightsNow(desk));
     mocks.replaceLight.mockResolvedValueOnce(answer<ReplaceLightStatusCode>("LIGHT_NOT_OPENED", lightsNow(desk), { reason: "noAnswer" }));
     expect(await moveOnto("desk", "wled:10.0.0.7")).toMatchObject({ problem: { message: "lights:why.noAnswer" } });
     expect(mocks.move).not.toHaveBeenCalled();
+    expect(mocks.off).toHaveBeenCalledOnce();
   });
 });
 
@@ -180,8 +202,8 @@ describe("a typed address", () => {
   it("adds what answers there, or gives it to the light it was typed for", async () => {
     mocks.findLightAt.mockResolvedValue(found("LIGHT_FOUND", lightsFound([panel], [desk]), panel.foundId));
     mocks.addLight.mockResolvedValue(added(shelf));
-    await addAt("10.0.0.7", null);
-    expect(mocks.findLightAt).toHaveBeenCalledWith("wled", "10.0.0.7");
+    await addAt("10.0.0.7", null, { brand: "wled" });
+    expect(mocks.findLightAt).toHaveBeenCalledWith("wled", "10.0.0.7", undefined);
     expect(mocks.addLight).toHaveBeenCalledExactlyOnceWith(panel.foundId);
 
     mocks.findLightAt.mockResolvedValue(found("LIGHT_FOUND", lightsFound([panel], [desk]), panel.foundId));
@@ -200,7 +222,7 @@ describe("a typed address", () => {
   it("leaves what a question has to be asked about in the list", async () => {
     mocks.findLightAt.mockResolvedValue(found("LIGHT_FOUND", lightsFound([panel], [desk]), panel.foundId));
     const asksFirst = vi.fn<(each: typeof panel) => boolean>(() => true);
-    expect(await addAt("10.0.0.7", "desk", asksFirst)).toEqual({ kind: "asked" });
+    expect(await addAt("10.0.0.7", "desk", { asksFirst })).toEqual({ kind: "asked" });
     expect(asksFirst).toHaveBeenCalledExactlyOnceWith(panel);
     expect(mocks.replaceLight).not.toHaveBeenCalled();
   });

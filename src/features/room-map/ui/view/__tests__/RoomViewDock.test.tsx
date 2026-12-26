@@ -56,7 +56,8 @@ const open = (over: Partial<RoomViewDockProps> = {}) => {
   render(<RoomViewDock {...all} />);
   return all;
 };
-const card = (of: ViewLight, now: LightNow = lightNow("connected", of.kind === "usb" ? "COM3" : null), blink = blinkOf(), turn: LightSwitch | null = null) => ({ light: of, now, controls: { blink, turn } });
+const setOnScreen = vi.fn<() => void>();
+const card = (of: ViewLight, now: LightNow = lightNow("connected", of.kind === "usb" ? "COM3" : null), blink = blinkOf(), turn: LightSwitch | null = null) => ({ light: of, now, controls: { blink, turn, onScreen: { blocked: false, onPress: setOnScreen } } });
 const announced = () => screen.getAllByRole("status").find((element) => element.classList.contains("sr-only"))?.textContent;
 
 describe("RoomViewDock", () => {
@@ -111,6 +112,14 @@ describe("RoomViewDock", () => {
     expect(screen.getByText("lights:state.notConnected · COM3")).toBeInTheDocument();
     view.rerender(<RoomViewDock {...props({ selected: card({ ...SHELF, ghost: true }) })} />);
     expect(screen.getByText("roomMap:inspector.hueGhostShort")).toBeInTheDocument();
+  });
+
+  it("sets the lamp on the real screen, unless the list has that beside it", () => {
+    const view = render(<RoomViewDock {...props({ selected: card(SHELF) })} />);
+    fireEvent.click(screen.getByTestId("view-card-on-screen"));
+    expect(setOnScreen).toHaveBeenCalledTimes(1);
+    view.rerender(<RoomViewDock {...props({ selected: card(SHELF), list: { ...props().list, open: true } })} />);
+    expect(screen.queryByTestId("view-card-on-screen")).toBeNull();
   });
 
   it("blinks the light, or first turns on the one that is off", () => {

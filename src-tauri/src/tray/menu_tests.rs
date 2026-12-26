@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::lighting_mode::snapshot::LightingRuntimeSnapshot;
 use crate::commands::lighting_mode::{AmbilightPayload, DEFAULT_EFFECT, DEFAULT_SOLID};
-use crate::lights::wire::LightState;
+use crate::lights::wire::{LightDevice, LightState, SavedLightSettings};
 use crate::tray::trouble::tests::light;
 use crate::tray::trouble::Word;
 use crate::tray::Desk;
@@ -27,8 +27,8 @@ pub(in crate::tray) fn facts() -> TrayFacts {
         solid: DEFAULT_SOLID,
         effect: DEFAULT_EFFECT,
         last_lit: LightingModeKind::Ambilight,
-        preview: TrayPreview::default(),
-        preview_available: true,
+        picture: Picture::None,
+        has_a_light: true,
         bar: None,
     }
 }
@@ -406,8 +406,27 @@ fn brand_lights_nobody_named_are_told_apart_by_a_number() {
         let brand = LightBrand::named(brand).unwrap();
         light(id, brand, LightState::Silent)
     };
+    let calls_itself = |id: &str, name: &str| LightRow {
+        device: Some(LightDevice {
+            called: name.into(),
+            part_kind: None,
+            model: None,
+            shape: None,
+            sides: None,
+            settings: SavedLightSettings::default(),
+            counts: Vec::new(),
+            count_from: None,
+            hint: None,
+            confirmed: true,
+            color_order: None,
+        }),
+        ..of(id, "openrgb")
+    };
     let mut facts = facts();
     facts.lights = Some(vec![
+        calls_itself("keys", "Logitech G915"),
+        calls_itself("first", "Corsair Vengeance"),
+        calls_itself("second", "Corsair Vengeance"),
         of("desk", "adalight"),
         of("a", "robobloq"),
         of("shelf", "lumasync"),
@@ -415,6 +434,8 @@ fn brand_lights_nobody_named_are_told_apart_by_a_number() {
         of("bars", "govee"),
     ]);
     for (id, shown) in [
+        ("keys", "Logitech G915"),
+        ("second", "Corsair Vengeance 2"),
         ("shelf", "Strip"),
         ("a", "Robobloq 1"),
         ("b", "Robobloq 2"),
@@ -546,25 +567,6 @@ fn every_word_for_a_light_is_there() {
 }
 
 #[test]
-fn the_preview_is_grey_without_a_light_and_never_while_it_is_on() {
-    let mut facts = facts();
-    for (on, available, line) in [
-        (false, true, (true, Some(false))),
-        (false, false, (false, Some(false))),
-        (true, false, (true, Some(true))),
-        (true, true, (true, Some(true))),
-    ] {
-        facts.preview.on = on;
-        facts.preview_available = available;
-        let says = &facts.view().lines[&Slot::ShowPreview];
-        assert_eq!((says.enabled, says.checked), line, "{on} {available}");
-        // The rescue is for a preview nobody can reach any more.
-        let rescue = &facts.view().lines[&Slot::CloseOverlays];
-        assert_eq!((rescue.enabled, rescue.checked), (true, None));
-    }
-}
-
-#[test]
 fn only_what_reads_differently_is_drawn() {
     let mut facts = facts();
     facts.running.kind = LightingModeKind::Ambilight;
@@ -600,7 +602,7 @@ fn only_what_reads_differently_is_drawn() {
 fn a_press_puts_every_tick_back_and_nothing_else() {
     let view = facts().view();
     let ticks = changes(&view, &view, true);
-    assert_eq!(ticks.len(), LIT_MODES.len() + BRIGHTNESS_STEPS.len() + 1);
+    assert_eq!(ticks.len(), LIT_MODES.len() + BRIGHTNESS_STEPS.len());
     assert!(ticks
         .iter()
         .all(|change| matches!(change, Change::Checked(_, false))));

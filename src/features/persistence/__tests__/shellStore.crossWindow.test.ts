@@ -203,14 +203,14 @@ describe("the migration write-back", () => {
 
   it("returns the migrated state when the write-back is refused outright", async () => {
     backend.seed(LEGACY);
-    const twin = await openWindow();
+    const overlay = await openWindow();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     invokeThrough = (command, args) =>
       command === SHELL_COMMANDS.REPLACE_SHELL_STATE
-        ? Promise.reject("replace_shell_state not allowed on window led-twin-overlay-0")
+        ? Promise.reject("replace_shell_state not allowed on window on-screen-area-0")
         : backend.invoke(command, args)!;
 
-    const loaded = await twin.shellStore.load();
+    const loaded = await overlay.shellStore.load();
 
     expect(loaded.schemaVersion).toBe(SHELL_STATE_SCHEMA_VERSION);
     expect(loaded).not.toHaveProperty("hueChannelRegionOverrides");

@@ -3,6 +3,7 @@
  * come to, and what each says of itself. The rules are `lights/adding.rs`, `pairing.rs` and `change.rs`; what a real
  * device would answer stands with it in the world (`MockBrandDevice`).
  */
+import { makerName } from "../src/features/lights/model/lights";
 import lightBrands from "../src/shared/contracts/lightBrands.json";
 import {
   LIGHT_COUNT_FROM,
@@ -13,6 +14,7 @@ import {
   type LightBrand,
   type LightBrandInfo,
   type LightChange,
+  type LightPartKind,
   type LightRow,
   type LightSettings,
 } from "../src/shared/contracts/lights";
@@ -42,11 +44,13 @@ const rowsOf = (): Stored[] => {
 const pairs = (brand: LightBrand) => infoOf(brand).way === "button";
 const partId = (device: MockBrandDevice, part: number) => `${device.id}#${part}`;
 
-/** What `found` has of them: while somebody looks, one row for each light of a device that was opened. */
+/** What `found` has of them, the ports always and the rest while somebody looks: one row for each light of a device that was opened. */
 export function foundOfBrands(typed: readonly string[], looks: string): FoundLight[] {
   const { offered, devices, paired, opened, lights } = brandsOf();
   const listening = looks === LIGHT_SEARCH_STATE.LISTENING;
-  const there = devices.filter(({ brand, address, id }) => offered.includes(brand) && (typed.includes(id) || (listening && (infoOf(brand).way !== "address" || address === ""))));
+  const isPort = ({ brand, address }: MockBrandDevice) => infoOf(brand).by === "usb" && address !== "";
+  const answers = ({ brand, address }: MockBrandDevice) => listening && (infoOf(brand).way !== "address" || address === "");
+  const there = devices.filter((device) => offered.includes(device.brand) && (typed.includes(device.id) || isPort(device) || answers(device)));
   return there.flatMap((device) => {
     const lightOn = (part: number | null) => Object.entries(lights).find(([, on]) => on.device === device.id && on.part === part)?.[0] ?? null;
     const row = (foundId: string, name: string | null, part: number | null): FoundLight => {
@@ -57,8 +61,10 @@ export function foundOfBrands(typed: readonly string[], looks: string): FoundLig
         brands: [device.brand],
         deviceName: name,
         model: device.model,
+        variant: null,
         address: device.address,
         part,
+        partKind: part === null ? null : (device.kinds?.[part] ?? null),
         needs: locked ? "pairing" : asks ? "zones" : null,
         deviceZones: null,
         lightId: lightOn(part),
@@ -105,7 +111,7 @@ function deviceFields({ device, part }: FoundBrand): Stored {
     ...(address === "" ? {} : { address }),
     ...(part === null ? {} : { part }),
     ...(pairs(brand) ? { keyRef: `key-of-${device.id}` } : {}),
-    known: { ...(zones === null ? {} : { zones }), model, shape, hasState: hasState ?? false, name: part === null ? name : parts![part] },
+    known: { ...(zones === null ? {} : { zones }), model, shape, hasState: hasState ?? false, name: part === null ? name : parts![part], partKind: part === null ? null : (device.kinds?.[part] ?? null) },
   };
 }
 
@@ -200,7 +206,7 @@ const withoutNulls = (fields: object): Stored =>
 
 /** What its thread would say of it. */
 export function drivenRow(stored: Stored, bare: LightRow, runs: boolean): LightRow {
-  const known = (stored.known ?? {}) as { zones?: number; model?: string | null; shape?: MockBrandDevice["shape"]; name?: string | null; hasState?: boolean };
+  const known = (stored.known ?? {}) as { zones?: number; model?: string | null; shape?: MockBrandDevice["shape"]; name?: string | null; hasState?: boolean; partKind?: LightPartKind | null };
   const settings = (stored.settings ?? {}) as LightSettings;
   const device = brandsOf().devices.find(({ id }) => id === brandsOf().lights[bare.id]?.device);
   const on = stored.on === true;
@@ -223,6 +229,8 @@ export function drivenRow(stored: Stored, bare: LightRow, runs: boolean): LightR
     deviceZones: zones,
     afterOff: known.hasState ? ((stored.afterOff as LightRow["afterOff"]) ?? "turnOff") : null,
     device: {
+      called: (infoOf(bare.brand!).parts && known.name) || makerName(bare.brand!, settings.variant),
+      partKind: known.partKind ?? null,
       model: known.model ?? null,
       shape: known.shape ?? null,
       sides: (stored.sides as NonNullable<LightRow["device"]>["sides"]) ?? null,
@@ -231,6 +239,7 @@ export function drivenRow(stored: Stored, bare: LightRow, runs: boolean): LightR
       countFrom: zones === null ? null : settings.zones ? LIGHT_COUNT_FROM.USER : LIGHT_COUNT_FROM.DEVICE,
       hint: null,
       confirmed: infoOf(bare.brand!).way !== "address" && infoOf(bare.brand!).by !== "usb",
+      colorOrder: infoOf(bare.brand!).hardware.includes("colorOrder") && !(stored.hardware as LightRow["hardware"] | undefined)?.colorOrder ? "rgb" : null,
     },
   };
 }

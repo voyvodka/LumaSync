@@ -1,14 +1,25 @@
+import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
 
 import { kindOf } from "./lights";
 
+/** A strip or a WLED device, which LED Setup lays out. */
+export function isStripRow(row: Pick<LightRow, "brand" | "reason">): boolean {
+  const kind = kindOf(row);
+  return kind === "usb" || kind === "wled";
+}
+
 /** The strips and WLED devices among the lights: those that have a layout and a place in the room. */
 export function stripRows(lights: readonly LightRow[]): LightRow[] {
-  return lights.filter((row) => {
-    const kind = kindOf(row);
-    return kind === "usb" || kind === "wled";
-  });
+  return lights.filter(isStripRow);
 }
+
+/** The same as the room draws them. */
+export const savedStripsOf = (lights: readonly LightRow[]): SavedStrip[] =>
+  stripRows(lights).map((row) => {
+    const portName = portOf(row);
+    return { id: row.id, transport: portName === null ? null : { kind: "serial", portName }, ...(row.layout ? { layout: row.layout } : {}), ...(row.tape ? { tape: row.tape } : {}) };
+  });
 
 /** The strip a setting that names none applies to, as `primary_strip` picks it in Rust: the first one that is
  *  on by itself, whatever the outputs are, else the first. */

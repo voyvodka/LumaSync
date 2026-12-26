@@ -46,6 +46,7 @@ const adding = (): LightAdding => ({
   addAt: vi.fn<LightAdding["addAt"]>(async (_address, id) => ({ kind: "added", id: id! })),
   forgetProblem: () => {},
   stayHere: () => {},
+  done: () => {},
 });
 
 const onSwitch = vi.fn<WledStripPageProps["onSwitch"]>(async () => {});
@@ -138,7 +139,7 @@ describe("WledStripPage", () => {
     fireEvent.change(within(row).getByTestId("wled-address-input"), { target: { value: "192.168.1.77" } });
     fireEvent.click(within(row).getByTestId("wled-address-add"));
     // Its own, whichever strip comes first: the address was saved on that one.
-    await waitFor(() => expect(work.addAt).toHaveBeenCalledExactlyOnceWith("192.168.1.77", "strip-2"));
+    await waitFor(() => expect(work.addAt).toHaveBeenCalledExactlyOnceWith("192.168.1.77", "strip-2", { brand: "wled" }));
   });
 
   it("Forget asks first, beside the menu, and a refusal is told", async () => {

@@ -202,6 +202,13 @@ const lights: Catalogue<typeof enLights> = {
       around: "Çevre boyunca",
     },
   },
+  delay: {
+    try: "Dene",
+    measuring: "Ölçülüyor…",
+    unseen: "Henüz hiçbir geçiş ışıklara ulaşmadı",
+    toLights: "Işıklara: {{ms}} ms",
+    saveFailed: "Kaydedilemedi.",
+  },
   signal: {
     linkBudget: {
       constrained: "USB bu şeritte en çok {{fps}} fps taşıyor ({{baud}} baud).",
@@ -249,6 +256,7 @@ const lights: Catalogue<typeof enLights> = {
     noArea: "Alan yok",
     noAreaChosen: "Alan seçilmedi",
     usedElsewhere: "Başka uygulamada",
+    needsPermission: "İzin gerekiyor",
     needsUpdate: "Güncelleme gerekir",
     notSupported: "Desteklenmiyor",
     stopped: "Durdu",
@@ -265,9 +273,10 @@ const lights: Catalogue<typeof enLights> = {
     noDevice: "Yenisini ekleyene kadar düzeni duruyor.",
     newerVersion: "Daha yeni bir LumaSync ile eklendi. Kullanmak için güncelle.",
     notOffered: "Bu LumaSync sürümü bu ışığı çalıştıramıyor.",
-    unheard: "Işık orada, ama yanıtları ulaşmıyor. Bu bilgisayardaki güvenlik duvarı engelliyor olabilir.",
+    unheard: "Işık orada, ama yanıtları ulaşmıyor. Başka bir uygulama ya da güvenlik duvarı engelliyor olabilir.",
     pressButton: "Işığın üzerindeki düğmeye bas, sonra yeniden dene.",
     allowLocalControl: "Üreticisinin uygulamasında yerel denetime izin ver, sonra yeniden dene.",
+    allowInFirewall: "Windows güvenlik duvarı yanıtlarını engelliyor.",
     updateFirmware: "Işığı üreticisinin uygulamasında güncelle.",
     powerCycle: "Fişini çek, birkaç saniye bekle ve yeniden tak.",
     setUniverse: "Bu evreni almıyor. Başka bir evren seç.",

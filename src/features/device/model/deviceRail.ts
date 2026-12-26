@@ -48,9 +48,9 @@ export function deviceRailEntries(input: DeviceRailInput): DeviceRailEntry[] {
   return [...strips, ...hue, { kind: "add", id: "add", plugged: plugged.length }];
 }
 
-/** On a cable rather than on the network. */
+/** On a cable: neither on the network nor a part or a program of this computer. */
 export function isUsbFound({ brands }: Pick<FoundLight, "brands">): boolean {
-  return brands.every((brand) => lightBrands[brand].by !== "network");
+  return brands.every((brand) => lightBrands[brand].by === "usb");
 }
 
 /** The last path segment of a port, for a strip whose controller reports no product name. */

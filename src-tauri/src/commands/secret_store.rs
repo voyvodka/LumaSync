@@ -365,7 +365,7 @@ impl SecretStore for DevFileStore {
 /// - **Errors are never cached**, so one flaky D-Bus call cannot pin the rest
 ///   of the session to the plaintext fallback.
 /// - **A read that races a write is discarded** rather than cached — see
-///   `generation`. A stale key surviving a re-pair is worse than the reads
+///   `generations`. A stale key surviving a re-pair is worse than the reads
 ///   this cache removes.
 ///
 /// The cost is that a credential edited outside the app (Keychain Access,
@@ -378,10 +378,16 @@ pub struct CachedStore {
 
 #[derive(Default)]
 struct CacheState {
-    /// Bumped by every write. A read that began before the write landed sees
+    /// Bumped for its slot by every write there. A read that began before the write landed sees
     /// the mismatch and drops its result instead of caching it.
-    generation: u64,
+    generations: HashMap<String, u64>,
     entries: HashMap<String, Option<String>>,
+}
+
+impl CacheState {
+    fn generation(&self, slot: &str) -> u64 {
+        self.generations.get(slot).copied().unwrap_or_default()
+    }
 }
 
 impl CachedStore {
@@ -403,10 +409,11 @@ impl CachedStore {
     }
 
     /// The others stay: one that cannot be written says nothing of them, and the keychain may be locked by the time
-    /// they are read again.
+    /// they are read again. A read of one of them that is under way goes on, and is kept.
     fn evict(&self, slot: &str) {
         let mut state = self.lock();
-        state.generation = state.generation.wrapping_add(1);
+        let generation = state.generation(slot).wrapping_add(1);
+        state.generations.insert(slot.to_string(), generation);
         state.entries.remove(slot);
     }
 }
@@ -425,13 +432,13 @@ impl SecretStore for CachedStore {
             if let Some(cached) = state.entries.get(slot) {
                 return Ok(cached.clone());
             }
-            state.generation
+            state.generation(slot)
         };
 
         let value = self.inner.get(slot)?;
 
         let mut state = self.lock();
-        if state.generation == generation {
+        if state.generation(slot) == generation {
             state.entries.insert(slot.to_string(), value.clone());
         }
         Ok(value)

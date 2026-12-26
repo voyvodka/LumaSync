@@ -10,6 +10,21 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+  .action {
+    flex: none;
+    margin-right: auto;
+    padding: 2px 8px;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--lm-ink-dim);
+    font-size: 11.5px;
+    transition: color var(--lm-dur-quick);
+  }
+  .action:hover:enabled { color: var(--lm-ink); }
+  .action:disabled { opacity: 0.45; }
+  :global(:root[data-reduced-motion]) .action { transition: none; }
+  .action:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
   .value {
     flex-shrink: 0;
     min-width: 5ch;

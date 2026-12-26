@@ -9,7 +9,7 @@ import { buildObjectList } from "../objectList";
 const t = ((key: string, opts?: Record<string, string>) =>
   opts ? `${key}(${Object.values(opts).join(",")})` : key) as unknown as TFunction;
 
-const NAMES = lightNames(new Map(), new Map(), t);
+const NAMES = lightNames(new Map(), [], t);
 
 function configWith(overrides: Partial<RoomMapConfig>): RoomMapConfig {
   return {

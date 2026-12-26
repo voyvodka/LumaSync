@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TWIN_FRAME } from "@/shared/contracts/preview";
+import { LIGHT_FRAME } from "@/shared/contracts/roomLights";
 import type { RoomLightsLayout, RoomLightsSubscribeResult } from "@/shared/contracts/roomLights";
 import type { RoomColours } from "../../model/roomLightsFrame";
 import type * as api from "../../roomLightsApi";
@@ -36,11 +36,11 @@ const answer = (of: RoomLightsLayout | null, subscription = 1): RoomLightsSubscr
 });
 
 function frame(revision: number, ...leds: number[]): ArrayBuffer {
-  const buffer = new ArrayBuffer(TWIN_FRAME.HEADER_BYTES + leds.length * 3);
+  const buffer = new ArrayBuffer(LIGHT_FRAME.HEADER_BYTES + leds.length * 3);
   const view = new DataView(buffer);
-  view.setUint32(TWIN_FRAME.REVISION_OFFSET, revision, true);
-  view.setUint32(TWIN_FRAME.LED_COUNT_OFFSET, leds.length, true);
-  new Uint8Array(buffer, TWIN_FRAME.HEADER_BYTES).set(leds.flatMap((led) => [led, led, led]));
+  view.setUint32(LIGHT_FRAME.REVISION_OFFSET, revision, true);
+  view.setUint32(LIGHT_FRAME.LED_COUNT_OFFSET, leds.length, true);
+  new Uint8Array(buffer, LIGHT_FRAME.HEADER_BYTES).set(leds.flatMap((led) => [led, led, led]));
   return buffer;
 }
 

@@ -18,7 +18,8 @@ import {
   type LightingRuntimeSnapshot,
 } from "../../src/shared/contracts/lightingRuntime";
 import type { LightingModeKind } from "../../src/shared/contracts/mode";
-import { PREVIEW_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/preview";
+import { LED_TEST_COMMANDS, type LedTestPatternResult } from "../../src/shared/contracts/ledTest";
+import { ON_SCREEN_COMMANDS } from "../../src/shared/contracts/onScreen";
 import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
 import type { LedStrip } from "../../src/shared/contracts/strips";
 import { dispatch } from "../dispatch";
@@ -99,16 +100,16 @@ describe("the lights of a world", () => {
     });
     const pattern = { kind: "solid", r: 255, g: 255, b: 255 };
     const start = (lights: string[]) =>
-      dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.START_TEST_PATTERN, { payload: { pattern, brightness: 1, lights } });
+      dispatch<LedTestPatternResult>(LED_TEST_COMMANDS.START, { payload: { pattern, brightness: 1, lights } });
     expect(await start(["shelf"])).toMatchObject({ active: true, previewOnly: true });
     expect(says(lightRows())).toEqual(["desk: ready", "shelf: unplugged"]);
     expect(await start(["desk"])).toMatchObject({ active: true, previewOnly: false });
     expect(await start(["attic"])).toMatchObject({ active: false, status: { details: "attic" } });
-    await dispatch(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
+    await dispatch(LED_TEST_COMMANDS.STOP);
     expect(says(lightRows())).toEqual(["desk: lit", "shelf: unplugged"]);
   });
 
-  it("says that a picture lights them over Off, and that a test before it ended", async () => {
+  it("says that what is set on the screen lights them over Off, and that a test before it ended", async () => {
     open("furnished");
     mutate((w) => {
       w.shellState.lastOutputTargets = ["usb", "hue"];
@@ -116,20 +117,19 @@ describe("the lights of a world", () => {
     });
     expect(says(lightRows())).toEqual(["strip-1: ready", "strip-2: off", "hue: ready"]);
     const pattern = { kind: "guide" };
-    const test = await dispatch<LedTestPatternResult>(PREVIEW_COMMANDS.START_TEST_PATTERN, { payload: { pattern, brightness: 1 } });
-    await dispatch(PREVIEW_COMMANDS.OPEN_PREVIEW);
+    const test = await dispatch<LedTestPatternResult>(LED_TEST_COMMANDS.START, { payload: { pattern, brightness: 1 } });
     let heard: string[] = [];
     const stop = subscribe(() => {
       heard = says(lightRows());
     });
 
-    await dispatch(PREVIEW_COMMANDS.START_SCENE, { payload: { kind: "spiral" } });
+    await dispatch(ON_SCREEN_COMMANDS.OPEN, { payload: { show: "delay" } });
 
     stop();
     expect(heard).toEqual(["strip-1: lit", "strip-2: off", "hue: lit"]);
     const { endedTestRun } = await dispatch<LightingRuntimeSnapshot>(LIGHTING_RUNTIME_COMMANDS.GET_LIGHTING_RUNTIME, {});
     expect(endedTestRun).toBe(test.runId);
-    await dispatch(PREVIEW_COMMANDS.STOP_SCENE);
+    await dispatch(ON_SCREEN_COMMANDS.CLOSE);
     expect(says(lightRows())).toEqual(["strip-1: ready", "strip-2: off", "hue: ready"]);
   });
 
@@ -251,13 +251,12 @@ describe("the lights of a world", () => {
 
     open("two-strips");
     const pattern = { kind: "solid", r: 255, g: 255, b: 255 };
-    await dispatch(PREVIEW_COMMANDS.START_TEST_PATTERN, { payload: { pattern, brightness: 1 } });
+    await dispatch(LED_TEST_COMMANDS.START, { payload: { pattern, brightness: 1 } });
     expect(blink("desk")).toBe("LIGHT_BUSY");
-    await dispatch(PREVIEW_COMMANDS.STOP_TEST_PATTERN);
-    await dispatch(PREVIEW_COMMANDS.OPEN_PREVIEW);
-    await dispatch(PREVIEW_COMMANDS.START_SCENE, { payload: { kind: "colorFields" } });
+    await dispatch(LED_TEST_COMMANDS.STOP);
+    await dispatch(ON_SCREEN_COMMANDS.OPEN, { payload: { show: "delay" } });
     expect(blink("desk")).toBe("LIGHT_BUSY");
-    await dispatch(PREVIEW_COMMANDS.CLOSE_PREVIEW);
+    await dispatch(ON_SCREEN_COMMANDS.CLOSE);
     expect(blink("desk")).toBe("LIGHT_BLINKED");
   });
 

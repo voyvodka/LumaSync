@@ -106,6 +106,7 @@ import { fieldGesture } from "../state/fieldGesture";
 import { useAboveFeed } from "../state/useAboveFrame";
 import { useAboveGround } from "../state/useAboveGround";
 import { useCameraCommand } from "../state/useCameraCommand";
+import { useLampOnScreen } from "../state/useLampOnScreen";
 import { useHueIdentify } from "../state/useHueIdentify";
 import { canCopy, useGroupKeys } from "../state/useGroupKeys";
 import { useGroupSelection } from "../state/useGroupSelection";
@@ -954,6 +955,7 @@ export function RoomMapEditor({
   const identify = useHueIdentify(doc.hueBridgeIp);
   const { report: reportSpot, follow: followSpot } = useStandingSpot();
   const blinkOf = (target: BlinkTarget) => hueBlink(identify, target, hueBridgeConfigured && doc.hueBridgeIp !== null, t);
+  const setLampOnScreen = useLampOnScreen({ areaId: hueAreaId, areaChannels, placed: visibleHueChannels, families: lampFamilies, names });
   // Its sentence says what to do and is longer than the card has room for, so it goes over the dock,
   // and leaves with the light it is about.
   const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false, unread: false }).failure : null;
@@ -1366,6 +1368,7 @@ export function RoomMapEditor({
           group={groupSelection()}
           followSpot={preview ? null : followSpot}
           blinkOf={blinkOf}
+          onSetOnScreen={setLampOnScreen}
           channels={visibleHueChannels}
           areaChannels={areaChannels}
           liveChannelIds={liveChannelIds}

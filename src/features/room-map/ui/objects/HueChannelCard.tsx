@@ -30,7 +30,7 @@ import type { CardRender, Field, HeightStop } from "../dock/card";
 import { angleField, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
 import styles from "../dock/CardParts.module.css";
 import type { CardSource } from "../dock/DockCard";
-import { IconIdentify } from "../dock/dockIcons";
+import { IconIdentify, IconOnScreen } from "../dock/dockIcons";
 import { IconHang, IconTogether } from "../dock/menuIcons";
 import { Disc } from "../dock/DockParts";
 import { FAMILY_KEY } from "../view/viewLightLabel";
@@ -46,7 +46,7 @@ const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 /** A Hue light: its height and zone in the bar, and the one thing asked of it most, which one it is. */
 export function HueChannelCard({ channel, source, children }: { channel: HueChannelPlacement; source: CardSource; children: CardRender }) {
   const { t } = useTranslation();
-  const { config, zones, areaChannels, liveChannelIds, hueBridgeStatus, lampFamilies, actions, blinkOf } = source;
+  const { config, zones, areaChannels, liveChannelIds, hueBridgeStatus, lampFamilies, actions, blinkOf, onSetOnScreen } = source;
   const { channelIndex, channelId } = channel;
   const { widthMeters, depthMeters, heightMeters } = config.dimensions;
   const id = hueChannelObjectId(channelIndex);
@@ -191,6 +191,10 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
               title: hueChannelIdLabel(channelId) ?? undefined,
             }),
     main: lock.main ?? blinkMain(blink, t, <IconIdentify />),
+    lead:
+      onSetOnScreen && channelId != null && !ghost
+        ? { key: "onScreen", word: t("hue:look.set"), label: t("hue:look.setWhere"), icon: <IconOnScreen />, disabled: !online, onPress: () => onSetOnScreen(channelId) }
+        : undefined,
     stick: {
       key: "height",
       label: t("roomMap:inspector.heightLabel"),
@@ -270,7 +274,9 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
         { bounds: { x: widthMeters, y: depthMeters }, onScrubEnd: drag.release },
       ),
     ],
-    verbs: lies === null ? [] : [rotateVerb(t, actions.onRotate, locked)],
+    verbs: [
+      ...(lies === null ? [] : [rotateVerb(t, actions.onRotate, locked)]),
+    ],
     moreVerbs: [
       ...(isLampApart(lampSpots(channel, config), drawnAs)
         ? [{ key: "together", label: t("roomMap:inspector.hueTogether"), icon: <IconTogether />, disabled: locked, onPress: () => actions.onBringLampTogether(channelIndex, drawnAs) }]

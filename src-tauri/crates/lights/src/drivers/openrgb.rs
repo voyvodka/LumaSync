@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use crate::driver::{
     ask, ms, secs, Before, Card, Driver, Duration, End, Frame, Framing, Heard, Link, Look, Met,
-    News, Out, Outcome, Pace, Part, Seek, Setup, Trouble, Wire,
+    News, Out, Outcome, Pace, Part, PartKind, Seek, Setup, Trouble, Wire,
 };
 use crate::light::{Profile, Rgb8};
 use crate::shape::{self, CountFrom, Shape};
@@ -125,6 +125,7 @@ struct Mode {
 
 struct Controller {
     name: String,
+    kind: Option<PartKind>,
     /// The serial number, or where it is plugged in, behind the name: the list has no better one.
     described: String,
     /// The same, and which of them where the list has several.
@@ -163,10 +164,23 @@ fn keys(matrix: &[u8]) -> Option<Vec<(usize, shape::Cell)>> {
     Some(keys)
 }
 
+/// By the numbers of the server's own list of device types.
+fn kind(number: u32) -> Option<PartKind> {
+    match number {
+        0 => Some(PartKind::Motherboard),
+        1 => Some(PartKind::Memory),
+        2 => Some(PartKind::GraphicsCard),
+        5 => Some(PartKind::Keyboard),
+        6 => Some(PartKind::Mouse),
+        _ => None,
+    }
+}
+
 impl Controller {
     fn read(payload: &[u8]) -> Option<Self> {
         let mut reader = Reader(payload);
-        reader.take(8)?;
+        let _size = reader.long()?;
+        let kind = kind(reader.long()?);
         let name = reader.text()?;
         let [_vendor, _about, _version] = [reader.text()?, reader.text()?, reader.text()?];
         let (serial, location) = (reader.text()?, reader.text()?);
@@ -219,6 +233,7 @@ impl Controller {
             identity: described.clone(),
             described,
             name,
+            kind,
             mode,
             mode_data,
             per_led,
@@ -377,6 +392,7 @@ impl Driver for OpenRgb {
                 part: place as u16,
                 identity: Some(controller.identity),
                 name: Some(controller.name),
+                kind: controller.kind,
             })
             .collect())
     }

@@ -39,7 +39,7 @@ pub(crate) use listing::TestDisplays;
 use watch::{Look, Seen};
 
 /// Metadata for one enumerated display, used to size and position the
-/// calibration and LED-twin overlay windows.
+/// overlay windows.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayInfoPayload {
@@ -524,7 +524,7 @@ fn settle_heard<R: Runtime>(
         report(&verdict, saved.as_ref());
         announce(app, &snapshot);
         super::overlay_window::follow_displays(app, &snapshot.displays);
-        super::preview::follow_displays(app, &snapshot);
+        super::on_screen::follow_displays(app, &snapshot);
     }
     let (Some(record), Some(saved)) = (verdict.healed, saved) else {
         return Some(snapshot);

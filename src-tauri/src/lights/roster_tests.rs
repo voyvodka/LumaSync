@@ -198,6 +198,7 @@ fn chain(zones: u16) -> Facts {
         shape: Shape::Chain { zones },
         to_scale: false,
         pace: Pace::CAREFUL,
+        order: [0, 1, 2],
     }
 }
 
@@ -218,7 +219,8 @@ fn a_thread_gets_what_the_row_says() {
             "sides": [{ "side": "left" }, { "side": "right", "turned": true }, { "side": "left" }, { "side": "up" }],
             "known": { "zones": 15, "model": "H6056", "hasState": true },
         },
-        { "id": "round", "brand": "ddp", "address": "192.168.1.61", "layout": layout, "settings": { "zones": 9 } },
+        { "id": "round", "brand": "ddp", "address": "192.168.1.61", "layout": layout },
+        { "id": "counted", "brand": "ddp", "address": "192.168.1.62", "layout": layout, "settings": { "zones": 9 } },
         { "id": "tape", "brand": "awa", "address": "COM7", "usb": { "vid": 0x303A, "pid": 0x80C2, "serial": "5A7B2210", "location": "1-4" } },
         { "id": "lamp", "brand": "govee", "address": "192.168.1.63", "sides": [{ "side": "top" }], "layout": layout, "known": { "shape": "point" } },
         { "id": "all", "brand": "govee", "address": "192.168.1.64" },
@@ -255,6 +257,9 @@ fn a_thread_gets_what_the_row_says() {
     let round = told(&rig, "round").unwrap();
     assert!(!round.on && !round.restores);
     assert!(matches!(round.area, Area::Strip(ref layout) if layout.total_leds == total));
+
+    let (counted, _) = fake.last("counted");
+    assert_eq!(counted.setup.zones, Some(9), "the user counted since");
 
     let (tape, _) = fake.last("tape");
     assert_eq!(tape.place, Place::Port("COM7".into()));
@@ -961,23 +966,25 @@ fn a_kit_that_is_not_plugged_in_says_so_while_nothing_runs() {
 #[test]
 fn only_a_list_that_can_be_read_says_what_is_owed_no_more() {
     let owed = json!({ "brand": "govee", "identity": null, "before": { "on": true }, "darkened": false, "at": 1 });
-    let left = json!({ "version": 1, "owed": { "bars": owed, "gone": owed }, "held": {}, "startedAt": null });
+    let left = json!({ "version": 1, "owed": { "bars": owed, "blink:stick": owed, "gone": owed }, "held": {}, "startedAt": null });
     let rows = |rows: Value| json!({ "lights": { "rows": rows } });
+    let all = vec!["bars", "blink:stick", "gone"];
     for (saved, kept) in [
-        (rows(json!([bars()])), vec!["bars"]),
+        // The blink of one that is no light yet was cut off: the next one puts it back.
+        (rows(json!([bars()])), vec!["bars", "blink:stick"]),
         // Of a brand that is not offered by now, or that a later build added.
         (
             rows(json!([{ "id": "bars", "brand": "hologram" }])),
-            vec!["bars"],
+            vec!["bars", "blink:stick"],
         ),
-        (rows(json!([])), vec![]),
-        (json!({ "lights": "x" }), vec!["bars", "gone"]),
-        (json!({ "lights": { "rows": {} } }), vec!["bars", "gone"]),
-        (json!({}), vec!["bars", "gone"]),
+        (rows(json!([])), vec!["blink:stick"]),
+        (json!({ "lights": "x" }), all.clone()),
+        (json!({ "lights": { "rows": {} } }), all.clone()),
+        (json!({}), all.clone()),
         // Begun anew: the first write set the damaged one aside.
         (
             json!({ "lights": { "rows": [bars()] }, "lightsUnread": ["x"] }),
-            vec!["bars", "gone"],
+            all.clone(),
         ),
     ] {
         let path = nowhere("left");

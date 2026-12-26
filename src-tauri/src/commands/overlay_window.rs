@@ -1,5 +1,5 @@
-//! The transparent click-through overlay windows: the builder and placement the
-//! LED preview shares, and the calibration overlay's commands. Test patterns
+//! The transparent overlay windows: the builder and placement that what is set on
+//! the screen shares, and the calibration overlay's commands. Test patterns
 //! live in `lighting_mode::start_led_test_pattern` — this module deliberately
 //! has no output path of its own.
 
@@ -202,8 +202,8 @@ pub(crate) fn follow_displays<R: Runtime>(app: &AppHandle<R>, displays: &[Displa
 pub enum Clicks {
     /// It reaches the window below.
     PassThrough,
-    /// The overlay's page gets it, still without the focus.
-    Taken,
+    /// The overlay's page gets it, and the keys with the focus.
+    WithFocus,
 }
 
 /// What one overlay is, beside the display it fills.
@@ -221,7 +221,7 @@ pub struct OverlaySpec<'a> {
 
 /// Build a transparent, always-on-top overlay window sized and
 /// positioned to fill `target_display`, click-through or not. Extracted from `open_overlay_window`
-/// so the LED-twin overlay can reuse the exact window recipe (transparent
+/// so what is set on the screen can reuse the exact window recipe (transparent
 /// background, ignore-cursor-events, Windows child-HWND clickthrough
 /// propagation) without duplicating it.
 pub fn build_transparent_overlay<R: Runtime>(
@@ -242,12 +242,12 @@ pub fn build_transparent_overlay<R: Runtime>(
         .transparent(true)
         // No `background_color`: wry forces (0,0,0,0) on a transparent webview
         // anyway, while tao's window layer drops the alpha and erases the client
-        // area with an opaque brush. `focusable(false)` keeps the overlay out of
+        // area with an opaque brush. `focusable(false)` keeps an overlay clicks go through out of
         // the activation chain (WS_EX_NOACTIVATE on Windows).
         // See docs/architecture/ui-and-shell.md.
-        .focusable(false)
+        .focusable(spec.clicks == Clicks::WithFocus)
         // macOS gives the first press on a window behind another app to nobody else.
-        .accept_first_mouse(spec.clicks == Clicks::Taken)
+        .accept_first_mouse(spec.clicks == Clicks::WithFocus)
         .visible(spec.visible);
     if let Some(script) = spec.init_script {
         builder = builder.initialization_script(script);
@@ -258,7 +258,7 @@ pub fn build_transparent_overlay<R: Runtime>(
         .map_err(|error| format!("OVERLAY_WINDOW_OPEN_FAILED: {error}"))?;
 
     place_on_display(&window, target_display)?;
-    if spec.clicks == Clicks::Taken {
+    if spec.clicks == Clicks::WithFocus {
         return Ok(window);
     }
     window

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-on-screen"
+description = "Enables the get_on_screen command without any pre-configured scope."
+commands.allow = ["get_on_screen"]
+
+[[permission]]
+identifier = "deny-get-on-screen"
+description = "Denies the get_on_screen command without any pre-configured scope."
+commands.deny = ["get_on_screen"]

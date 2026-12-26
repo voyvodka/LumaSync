@@ -1620,6 +1620,54 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn cached_store_drops_a_read_that_raced_a_write_of_its_own_account_alone() {
+        /// Whoever reads the app key finds that another account is written meanwhile, and then its own.
+        struct Raced {
+            backing: Arc<InMemoryStore>,
+            written: std::sync::Mutex<Vec<&'static str>>,
+            cache: std::sync::OnceLock<std::sync::Weak<CachedStore>>,
+        }
+        impl SecretStore for Arc<Raced> {
+            fn set(&self, slot: &str, value: &str) -> Result<(), String> {
+                self.backing.set(slot, value)
+            }
+            fn get(&self, slot: &str) -> Result<Option<String>, String> {
+                let read = self.backing.get(slot);
+                let next = self.written.lock().unwrap().pop();
+                if let Some(slot) = next {
+                    let cache = self.cache.get().and_then(std::sync::Weak::upgrade);
+                    cache.unwrap().set(slot, "new")?;
+                }
+                read
+            }
+            fn delete(&self, slot: &str) -> Result<(), String> {
+                self.backing.delete(slot)
+            }
+            fn backend(&self) -> CredentialBackend {
+                self.backing.backend()
+            }
+        }
+
+        for (written, reads) in [("light.lamp", 1), (KEY_HUE_APP_KEY, 2)] {
+            let backing = Arc::new(InMemoryStore::default());
+            backing.set(KEY_HUE_APP_KEY, "old").unwrap();
+            let raced = Arc::new(Raced {
+                backing: Arc::clone(&backing),
+                written: std::sync::Mutex::new(vec![written]),
+                cache: std::sync::OnceLock::new(),
+            });
+            let store = Arc::new(CachedStore::new(Box::new(Arc::clone(&raced))));
+            raced.cache.set(Arc::downgrade(&store)).unwrap();
+
+            let before = backing.get_calls();
+            assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap().as_deref(), Some("old"));
+            let kept = if reads == 1 { "old" } else { "new" };
+            assert_eq!(store.get(KEY_HUE_APP_KEY).unwrap().as_deref(), Some(kept));
+            assert_eq!(backing.get_calls() - before, reads, "{written} was written");
+        }
+    }
+
+    #[test]
     fn cached_store_does_not_cache_a_backend_error() {
         let backing = Arc::new(InMemoryStore::default());
         backing.set(KEY_HUE_APP_KEY, "kc-user").unwrap();

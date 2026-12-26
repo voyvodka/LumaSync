@@ -27,6 +27,7 @@ const NULLABILITY_NAME_ALIASES = {
   CommandStatus: "CommandStatusOf",
   DisplayInfoPayload: "DisplayInfo",
   // Serialised into the calibration overlay window, not returned by a command.
+  Content: "PictureContent",
   OverlayPreviewCountsPayload: "OverlayPreviewCounts",
   OverlayPreviewSequenceItemPayload: "OverlayPreviewSequenceItem",
   // `lights/wire.rs` has a `LightSettings` of its own, for what a window says before an add.
@@ -214,9 +215,13 @@ const checkedPairs = nullabilityPairs.filter(
 // 115 → 116: `StripTape`.
 // 116 → 117: `HueAreaRoom`.
 // 117 → 118: `UsbBoard`.
-// 118 → 123: `LightPlaceSide`, `SavedLightSettings`, `LightDevice`, `LightBrandOffer`, `LightReportResult`.
-// 123 → 124: `Stretch`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 124;
+// 118 → 119: `HueLookAt`.
+// 119 → 122: `LightLook`, `LightArea` and `ReadLightAreasResult`.
+// 122 → 119: `PreviewSessionResult`, `PreviewBar`, `LedPreviewBarPlace`, `PreviewLights`, `TwinLayout`, `TwinLamp` and
+// `TwinSubscribeResult` left; `OnScreenLamp`, `OnScreenResult` came.
+// 119 → 120: `Stretch`.
+// 120 → 125: `LightPlaceSide`, `SavedLightSettings`, `LightDevice`, `LightBrandOffer`, `LightReportResult`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 125;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

@@ -1,6 +1,6 @@
 //! Lighting mode state machine — owns the Off/Solid/Ambilight transitions,
 //! the ambilight capture→sample→correct→send worker thread, and the LED
-//! test-pattern preview path that reuses the same worker plumbing.
+//! test-pattern path that reuses the same worker plumbing.
 //!
 //! This file is the façade: the code lives in the submodules below, split by
 //! what it does, and the paths the rest of the crate uses are re-exported here.
@@ -13,12 +13,14 @@
 //! - `worker`, `frame_pipeline`, `sampling`, `smoothing`, `schedule`, `pacing`,
 //!   `output_profile`, `usb_output` — the ambilight worker and what it drives
 //! - `scene_look` — which of the user's scenes the running light is
-//! - `preview`, `led_test_pattern` — the twin feed and the LED test pattern
+//! - `borrowed`, `preview_scene`, `led_test_pattern` — what borrows the lights: a picture on the screen and the LED
+//!   test, with the lamps' feed for the overlay
 //! - `outputs`, `snapshot`, `tuning`, `hue_driver` — the lighting transaction
 
 use std::sync::atomic::AtomicUsize;
 
 mod blink;
+pub mod borrowed;
 mod config;
 pub(crate) mod config_check;
 pub(crate) mod driven;
@@ -29,12 +31,12 @@ pub mod hue_driver;
 mod hydrate;
 pub mod latency;
 pub mod led_test_pattern;
+pub(crate) mod light_area;
 mod live;
 pub(crate) mod output_profile;
 pub mod outputs;
 mod pacing;
 mod painting;
-pub mod preview;
 pub mod preview_scene;
 mod runtime;
 mod sampling;
@@ -59,8 +61,7 @@ pub(crate) use runtime::later;
 pub use runtime::LightingRuntimeState;
 pub use transition::stop_lighting_blocking;
 
-pub(crate) use blink::{blink_strip, BlinkRefusal};
-pub(crate) use hydrate::layout_to_draw;
+pub(crate) use blink::{beats, blink_strip, Beats, BlinkRefusal};
 pub(crate) use painting::{hue_colours, lights_of, PartColour};
 pub(crate) use preview_scene::revive_borrowed_queued;
 pub(crate) use strip_set::strip_to_drive;
@@ -180,9 +181,9 @@ mod schedule_tests;
 mod picture_quality_tests;
 
 #[cfg(test)]
-mod preview_scene_tests;
+mod borrowed_tests;
 #[cfg(test)]
-mod preview_tests;
+mod preview_scene_tests;
 
 #[cfg(test)]
 mod picture_press_tests;

@@ -27,7 +27,7 @@ use super::{blink_strip, LightingModeKind};
 use crate::app_light::saved::AppLight;
 use crate::app_light::watch::Lights;
 use crate::away::{is_away, note as note_away, Reason};
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::SceneKind;
 use crate::test_wait::wait_until;
 
 const LAMPS: [&str; 3] = ["lamp", "back", "shelf"];
@@ -135,7 +135,7 @@ fn act(dice: &mut Dice) -> Act {
             Act::Test(dice.once_in(2).then_some(some))
         }
         14 => Act::StopTest,
-        15 => Act::Scene(dice.of(&[SceneKind::Spiral, SceneKind::Latency])),
+        15 => Act::Scene(dice.of(&[SceneKind::Colour, SceneKind::Delay])),
         16 => Act::StopScene,
         17 => Act::AppStarts(dice.of(&[
             AppLight::Scene("campfire".into()),

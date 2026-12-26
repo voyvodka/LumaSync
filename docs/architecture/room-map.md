@@ -288,6 +288,11 @@ faces and with one room too, since its list is where that one is copied and a ne
 - **One change at a time.** A second change of rooms is refused from the first press until its write settles.
   A new name or a delete in the list holds nothing up, or the press that leaves a name field was lost. All of the
   window's room-map writes run in one queue. A map opened again waits for that queue before it reads, or it would show the room the last visit was still leaving.
+- **Where a light looks on the picture is set outside the editor** (`lookAt`), so the open room takes it in
+  from the file as it takes in a light the bridge names: no step to undo, and no undo or save puts an old one
+  back (`looksOnFile`, `keepNamedLights`). It goes with the room like the light's place, and the zones of one
+  lamp all have the same. A build from before it does not know it: it lights by the lamp's place, and an undo
+  or a change of rooms there can lose it.
 - **The writer is a module, not the editor.** `state/roomWriter.ts` lives as long as the page: the queue, the map on
   screen with its undo, what is held, and the change of rooms. `useRoomMapState` opens a map in it and shows
   it, and `useRooms` says in words what became of a change. So the map is saved without a render, and something
@@ -331,7 +336,7 @@ faces and with one room too, since its list is where that one is copied and a ne
   - *A put back reads the file before it looks whether anything is held,* and does nothing between that look and the
     change on screen. Read in between, a drag begun meanwhile was saved over it later.
   - *Into the open room a copy goes as a room opens* (`reconcileRoomSwitch`): the lights and strips are the devices' by
-    now, their places the copy's. A strip the room still has by its id keeps the port it has now.
+    now, their places the copy's. A strip the room still has by its own id is of the light, and on the port, it has now.
   - *It is a key of its own.* As entries of `roomLayouts` the copies would be cut at twelve rooms, and their extra fields
     dropped by a build that does not know them. The lights follow `roomMap` alone, and a save of the copies applies no
     mode again.
@@ -353,7 +358,7 @@ faces and with one room too, since its list is where that one is copied and a ne
   - *Lights only the opened room knows stay, with place and zone.* The room being left may have been reset by
     an older build, or the bridge not read yet, and mapping the current lights alone wiped the kept room's for
     good. One whose number is another light's now is set aside by its key; without one it goes.
-  - *A strip only the opened room has keeps its port* while a saved strip (`stripsOf`) is on it. Its absence
+  - *A strip only the opened room has stays that strip* while it is saved (`stripsOf`). Its absence
     next door means it was deleted there, not unplugged here.
   - *A strip only the room being left has* comes in as a first connect does: it takes the one strip drawn
     there when no other could be meant, held where it was drawn as a connect holds it, unless it had a port
@@ -720,7 +725,7 @@ read, by key:
 | Back right, 1.25 m up | bottom right | right side, a little above the middle | 0.10 → 0.37 |
 | Ceiling, middle of the room | middle | top middle | 0.50 → 0.62 |
 
-It is Hue's picture alone: strips do not read it, an effect keeps its own virtual screen (`picture-quality.md`), and a solid colour samples nothing. The LED preview draws the lamps by the same geometry (`hue_lamp_screen_points`); under a solid colour they still stand in a row. A test pattern reads the saved room as Ambilight does, with a TV as well: it used to read every room by depth. The assumed screen never goes on the wire (`geometry()` is only ever a placed TV).
+It is Hue's picture alone: strips do not read it, an effect keeps its own virtual screen (`picture-quality.md`), and a solid colour samples nothing. The drawing on the Hue page and the area on the real screen are asked of the same geometry (`light_areas`). A test pattern reads the saved room as Ambilight does, with a TV as well: it used to read every room by depth. The assumed screen never goes on the wire (`geometry()` is only ever a placed TV).
 
 **Room-aware sampling goes by the screen, and distance never excludes a light.** When the room map has a TV, the mode payload carries a `roomGeometry` projection — room dimensions, the TV footprint, and the Hue placements again — and the ambilight worker samples each Hue channel by where it stands relative to the screen (`commands/room_affinity.rs`), placed or assumed. The Hue cube maps onto room metres as `x_m = (x+1)/2·W`, `y_m = (1−y)/2·D`, `z_m = (z+1)/2·H`. Horizontal sampling is the light's offset from the TV centre along the picture's right, in half-TV-widths, clamped, so a lamp well to the left of the screen samples its left edge rather than a point off the frame. Vertical comes from **height**, piecewise: floor → bottom row, TV mount height → centre, ceiling → top row. Depth does not stand in for vertical, which is wrong for a floor lamp beside the TV; an unknown height (`positionZ` absent) samples at mount height rather than letting depth decide. The mount height defaults to 40% of the room height (`DEFAULT_TV_MOUNT_HEIGHT_FRACTION`), resolved at runtime rather than written so it follows a room-height edit. Distance from the screen centre — 3-D, normalised by the farthest room corner — only sets the ambience blend (`screen_affinity`) and never how far a lamp looks (that is by what it is, `picture-quality.md`), and no light is ever dropped. Affinity runs from `1` at the screen centre down to `ROOM_AFFINITY_FLOOR` (0.25) at the farthest corner, linearly in distance, rather than to `0`: the scene stage blends `b = 1 − aff·(1 − lean)`, so at `0` a far light took the frame-wide ambience alone and lost its side of the picture, and every lamp at the back of the room showed the same colour. The floor keeps at least a quarter of the light's own region wherever the frame is structured enough to keep regions at all (`lean < 1`). Geometry that fails validation (non-positive room, TV outside it, a mount above the ceiling, a non-finite placement) is logged as `[room-geometry] rejected — <reason>` and the worker reads by the bridge's `x` and depth, the old rule (`legacy_sample_table`), which has no floor; it is never a refused mode change and has no status code. `RoomAwareIndicator` still shows only where a TV is placed, and does not say that removing it turns anything off. Sampling stays relative to the TV rather than to a viewer: a viewer anchor was considered and dropped, and `RoomGeometry` can take an optional one later without breaking the shape.
 
@@ -1020,7 +1025,7 @@ light blinks, as on the Devices page: two at once would not tell which is which.
 have been read it says that instead of calling the light unmatched. What a stream cannot reach, or a key the
 bridge refuses, is said after the press, whole: beside the name in View, over the dock in Edit.
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
-credential; a strip, or the screen through its backlight strip, blinks as the saved light on its port, by its
+credential; a strip, or the screen through its backlight strip, blinks as the light it is, by its
 id. How each strip stands is that light's word (`useUsbStripStatus`), the one Lights has for it; of two saved
 on one port it is the first. A strip's card has that word for every state, and one that cannot be lit, switched off or for want of a port, an answer or its LEDs' setup, says it in Edit too (`awayWordOf`): after its height from above
 and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs, but for one
@@ -1048,10 +1053,12 @@ it was left for the session.
   one with no place in the room, are kept beside it, and are let go of once anything else is selected. ⇧ adds one, in
   the list and in the room; from two on every row has a tick, so the pointer alone will do. The row the pointer or the
   keys are on rings its light (`hintedId`), the strip behind the screen through the screen.
-- *Under the list* is what is done to the one picked: its switch and Blink, which the dock's card then leaves out. A
+- *Under the list* is what is done to the one picked: its switch, Blink and, of a Hue lamp, "Set on screen"
+  (`useLampOnScreen`; `ui-and-shell.md`, "Set on the screen"), which the dock's card then leaves out. A
   Hue lamp's switch is all of Hue's and says so. The panel hangs from the top and gives way at its foot: the place is
   as tall with nothing picked, and a white, which is 104 px shorter than the wheel, leaves the list as long as that
-  does. So neither a row nor "Colour | White" moves under a second press, and nothing keeps a hole for the wheel. In a window under 1000 px wide or 720 high the two take turns in one place, and ‹ leads back.
+  does. So neither a row nor "Colour | White" moves under a second press, and nothing keeps a hole for the wheel. In a
+  window under 1000 px wide or 720 high the two take turns in one place, and ‹ leads back.
 - *Its colour* is there too, under Solid (`useLightPaint`, `model/lightColours.ts`, `contracts-and-state.md` for how it
   is kept). With nothing picked the wheel is everybody's, the one of the Lights page, and takes back what single lights
   had. With lights picked it is theirs alone, and "Brightness" is a share beside everybody's: a warm white has no darker
@@ -1366,13 +1373,13 @@ light (two rows on one port, and the first is forgotten), so the layout is looke
 | The lights go off | They go out with the strip's light, in their own colours; one the run left out stays dark |
 | They come on again before that is through | From the light that is left: the old colours fade at it, new ones bring the rest back over 200 ms |
 
-Which strips a run leaves out is said by the layout. Where the room asks for none (reduced motion, under the
-preview, on a computer too slow for it) it is read off the list of lights: a strip that is not lit while some light is.
+Which strips a run leaves out is said by the layout. Where the room asks for none (reduced motion, on a
+computer too slow for it) it is read off the list of lights: a strip that is not lit while some light is.
 A list with nothing lit says nothing, since it and the mode reach the page one after the other, and what was known
 last holds. Edit does not ask: a strip that could be lit has the mode's colour there.
 
-*What stops it.* Leaving View, Off, a covered window (at once, while the room itself is kept 30 s), a
-hidden one, and the preview, which has the same colours over the screen (`useLiveRoom`). Rust ends it by
+*What stops it.* Leaving View, Off, a covered window (at once, while the room itself is kept 30 s) and a
+hidden one (`useLiveRoom`). Rust ends it by
 itself when the main window hides, minimises or loads its page anew and when the channel is gone, so a page
 that forgot cannot keep it open. Reduced motion keeps the still colours. Edit does too: the room is arranged
 there, and a picture that moves under the hand is in the way.
@@ -1548,6 +1555,31 @@ its programs, so each step compiled them again on the main thread (about 30 ms i
 WebKit); the old scene is now freed after the next draw. Generating the rounded boxes was half of
 `buildRoomScene`; `block` keeps a template instead. A height step on a Hue light in the
 Showroom fell from about 60 ms of main-thread work to about 16 ms.
+
+**A strip in the room names its light** (`UsbStripPlacement.lightId`, `strips/model/placementStrip.ts`). It was found by
+its port alone, so a light on the network could have no place of its own, and a cable in another socket had to be
+written into the room before the strip was found again.
+
+- *The id counts, and where it names no light that is there, the port does.* A room an older build wrote has the port
+  alone and is read as ever; no step rewrites it, and nothing at a launch does. `placementStrip` is the one reader. Until
+  the lights are read there is no strip, which is not the same as "of none".
+- *The port is written beside the id for every strip on a cable.* An older build knows nothing else, and one that
+  opens the file after a strip has changed its socket finds it. So `moveStripToPort` writes the new port into every room
+  and copy (`mapStoredRooms`), and not only into the open one.
+- *What else stands on the port a strip moves to* was of a strip that is gone. Where the room has a place for the one
+  that moves, the other is only drawn from then on; it would be read as a second piece. Where it has none, the place
+  that is there becomes its.
+- *A strip that goes to the network* leaves its port in every room and keeps its places by the id (`moveStripOffPort`).
+- *A build that knows the port alone can pair a place with another strip*, up to 1.5.5-rc.6: it writes the port and
+  leaves the id as it was. Here such a place is still the old strip's, since the id counts. Nothing tells the two
+  cases apart, a socket that changed and a strip that did.
+- *Bound or only drawn* is `isBound`, either of the two. A strip that is only drawn is adopted by the first light that
+  is added, goes with a template, and is what a copy of a strip is (`unbound`).
+- *Several places of one light are pieces of it*, whether they say so by the id or by the port, and none of them is
+  the whole strip.
+- *An id is not given twice.* A strip that is added takes none that a place in any room or copy still names
+  (`new_strip_id`), or it would lie where a forgotten one lay.
+- *Which light it is is no edit* (`roomVersion`), like the port and the count.
 
 ## Gotchas
 

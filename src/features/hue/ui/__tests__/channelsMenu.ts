@@ -9,7 +9,9 @@ export function bridgeAction(which: "save" | "pull"): HTMLElement {
   return screen.getByRole("button", { name });
 }
 
-/** What the channels row says about the bridge (its value). */
+/** How the places stand against the bridge's, under its "…"; what the row itself says while it has a word. */
 export function channelsValue(): string {
-  return screen.getByTestId("hue-channels-value").textContent ?? "";
+  const value = screen.queryByTestId("hue-channels-value");
+  if (value) return value.textContent ?? "";
+  return bridgeAction("save").parentElement?.querySelector("p")?.textContent ?? "";
 }

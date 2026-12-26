@@ -4,9 +4,9 @@ import {
   type StoredRoomLayout,
   type StoredRoomLayouts,
 } from "@/shared/contracts/roomLayouts";
-import { DEFAULT_ROOM_MAP, lightsSetAside, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, lightsSetAside, resolveHueLookAt, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
-import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
+import { areBoundAlike, boundAs, isBound, placementsOf, placementStrip, type SavedStrip, placementTape, unbound } from "@/features/strips/model/placementStrip";
 
 import { heldInPlace } from "./backlight";
 import { detachHueChannel } from "./hueChannelPosition";
@@ -80,7 +80,7 @@ function placedAs(channel: HueChannelPlacement, placed: HueChannelPlacement): Hu
     ...(channel.channelId != null ? {} : { channelId: placed.channelId }),
     ...(channel.lightKey || !placed.lightKey ? {} : { lightKey: placed.lightKey }),
   };
-  for (const key of ["zOrigin", "label", "locked", "zoneId", "zoneRelativePosition", "facing", "fixture"] as const) {
+  for (const key of ["zOrigin", "label", "locked", "zoneId", "zoneRelativePosition", "facing", "fixture", "lookAt"] as const) {
     if (placed[key] === undefined) delete next[key];
     else (next as unknown as Record<string, unknown>)[key] = placed[key];
   }
@@ -125,9 +125,8 @@ function reconcileLights(current: RoomMapConfig, target: RoomMapConfig): Pick<Ro
  *  word on that place (`placedByHand`), not the tape's. */
 function onDevice(placement: UsbStripPlacement, device: UsbStripPlacement): UsbStripPlacement {
   return {
-    ...placement,
+    ...boundAs(placement, device),
     stripId: device.stripId,
-    portName: device.portName,
     ledCount: device.ledCount,
     ...(typeof device.ledsPerMeter === "number" ? { ledsPerMeter: device.ledsPerMeter } : {}),
   };
@@ -135,11 +134,11 @@ function onDevice(placement: UsbStripPlacement, device: UsbStripPlacement): UsbS
 
 /**
  * `target`'s strips in its own order, with what the devices say now.
- * - A port both rooms have keeps the device's id, port, LED count and density; the place is `target`'s,
+ * - A strip both rooms have keeps the device's id, light, port, LED count and density; the place is `target`'s,
  *   whatever else a newer build stores with it.
- * - A port only `target` has keeps its strip and its port while a saved strip is on that port: the room
- *   being left may have had it deleted. No saved strip there, and it is a drawn one again.
- * - A port only `current` has comes in as a first connect does: it takes the one strip `target` has
+ * - One only `target` has stays what it is while it is saved: the room being left may have had it deleted. Of no
+ *   saved strip, it is a drawn one again.
+ * - One only `current` has comes in as a first connect does: it takes the one strip `target` has
  *   drawn when no other could be meant, else it is laid new.
  */
 function reconcileStrips(
@@ -148,34 +147,33 @@ function reconcileStrips(
   saved: readonly SavedStrip[],
   newStripId: () => string,
 ): Pick<RoomMapConfig, "usbStrips" | "tvAnchor"> {
-  const linked = (current.usbStrips ?? []).filter((strip) => Boolean(strip.portName));
+  const linked = (current.usbStrips ?? []).filter(isBound);
   const devices = new Set(linked.map((strip) => strip.stripId));
   const own = target.usbStrips ?? [];
-  const onPort = (strips: readonly UsbStripPlacement[], port: string) => strips.filter((strip) => strip.portName === port);
+  const alike = (strips: readonly UsbStripPlacement[], strip: UsbStripPlacement) => {
+    const light = placementStrip(strip, saved);
+    return light ? placementsOf(light, strips, saved) : strips.filter((other) => !placementStrip(other, saved) && areBoundAlike(other, strip));
+  };
 
   let strips: { was: string; strip: UsbStripPlacement; device: boolean }[] = own.map((strip) => {
-    const { portName } = strip;
-    if (!portName) return { was: strip.stripId, strip, device: false };
-    const now = onPort(linked, portName);
-    const mine = onPort(own, portName);
+    if (!isBound(strip)) return { was: strip.stripId, strip, device: false };
+    const now = alike(linked, strip);
+    const mine = alike(own, strip);
     if (now.length > 0) {
       // One controller split into other runs over there: which run is which nobody has said.
       const device = now.length === mine.length ? now[mine.indexOf(strip)] : undefined;
       return { was: strip.stripId, strip: device ? onDevice(strip, device) : strip, device: device !== undefined };
     }
-    if (!saved.some((s) => s.transport?.kind === "serial" && s.transport.portName === portName)) {
-      const { portName: _port, ...drawn } = strip;
-      return { was: strip.stripId, strip: drawn, device: false };
-    }
+    if (!placementStrip(strip, saved)) return { was: strip.stripId, strip: unbound(strip), device: false };
     const tape = placementTape(strip, own, saved);
     return { was: strip.stripId, strip: tape ? { ...strip, ledCount: tape.leds } : strip, device: false };
   });
 
-  const missing = linked.filter((strip) => onPort(own, strip.portName!).length === 0);
-  const drawn = strips.filter((entry) => !entry.strip.portName);
+  const missing = linked.filter((strip) => alike(own, strip).length === 0);
+  const drawn = strips.filter((entry) => !isBound(entry.strip));
   const only = drawn.length === strips.length && drawn.length === 1 && linked.length === 1 ? missing[0] : undefined;
-  // One that had a port until now was laid by a connect or marked as it was moved: only a drawn one needs the word.
-  const place = (strip: UsbStripPlacement) => (own[0]?.portName ? strip : heldInPlace(strip, target.tvAnchor));
+  // One that was of a strip until now was laid by a connect or marked as it was moved: only a drawn one needs the word.
+  const place = (strip: UsbStripPlacement) => (own[0] && isBound(own[0]) ? strip : heldInPlace(strip, target.tvAnchor));
   if (only) strips = strips.map((entry) => ({ ...entry, strip: onDevice(place(entry.strip), only), device: true }));
   else {
     for (const device of missing) {
@@ -240,15 +238,26 @@ export function switchRoom(
   return { roomMap, roomLayouts: { activeId: targetId, rooms } };
 }
 
+const areaLight = (light: HueChannelPlacement) => `${light.entertainmentAreaId ?? ""}:${light.channelIndex}`;
+const lookOf = (light: HueChannelPlacement) => JSON.stringify(resolveHueLookAt(light) ?? null);
+
+/** Whether a light looks where the user has it look, and not as in the room before. A template says nothing of it, so
+ *  such a room still counts as untouched. */
+function hasALookOfItsOwn(room: RoomMapConfig, old: RoomMapConfig): boolean {
+  const before = new Map(old.hueChannels.map((light) => [areaLight(light), lookOf(light)]));
+  return room.hueChannels.some((light) => resolveHueLookAt(light) && lookOf(light) !== before.get(areaLight(light)));
+}
+
 /** Whether nothing was done to the room since it was made from `old`: laid out from a template and not
  *  changed, or a copy of it. The bridge may have named lights meanwhile, which are not its own. */
 function asItWasMade(room: RoomMapConfig, name: string | undefined, old: RoomMapConfig, oldName: string | undefined): boolean {
+  if (hasALookOfItsOwn(room, old)) return false;
   if (name === undefined && isUntouched(room)) return true;
   if (name !== oldName) return false;
   const { laidOut: _a, hueChannels: lights, ...rest } = room;
   const { laidOut: _b, hueChannels: before, ...oldRest } = old;
   const stood = (list: readonly HueChannelPlacement[]) =>
-    new Map(list.map((light) => [`${light.entertainmentAreaId ?? ""}:${light.channelIndex}`, JSON.stringify([light.x, light.y, light.z, light.zoneId ?? null, light.zoneRelativePosition ?? null, light.label ?? null])]));
+    new Map(list.map((light) => [areaLight(light), JSON.stringify([light.x, light.y, light.z, light.zoneId ?? null, light.zoneRelativePosition ?? null, light.label ?? null, lookOf(light)])]));
   const now = stood(lights);
   const same = [...stood(before)].every(([light, place]) => (now.get(light) ?? place) === place);
   return same && JSON.stringify(rest) === JSON.stringify(oldRest);

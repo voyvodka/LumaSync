@@ -12,7 +12,7 @@ import { Toggle } from "@/shared/ui/Toggle/Toggle";
 import { groupLights, type ListedLight, LONG_LIST } from "../../model/lightList";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { DOCK_BOTTOM_PX, DOCK_HEIGHT_PX, LIGHTS_PANEL_PX, ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
-import { IconBack, IconIdentify, IconSearch } from "../dock/dockIcons";
+import { IconBack, IconIdentify, IconOnScreen, IconSearch } from "../dock/dockIcons";
 import { LampGlyph } from "../objects/LampGlyph";
 import { AllLightsGlyph } from "./AllLightsGlyph";
 import styles from "./RoomLightsPanel.module.css";
@@ -304,7 +304,7 @@ export function RoomLightsPanel({ id, ref, listed, picked, isAll, colour, contro
 function Picked({ only, count, total, controls, paints, back }: { only: ListedLight | null; count: number; total: number; controls: LightControls | null; paints: LightPaint; back: ReactNode }) {
   const { t } = useTranslation();
   const lights = (n: number) => t("roomMap:view.lightCount", { count: n });
-  const { blink = null, turn = null } = controls ?? {};
+  const { blink = null, turn = null, onScreen = null } = controls ?? {};
   const { along } = paints;
   const focus = useKeptFocus<HTMLDivElement>(`${paints.takeBack?.label}:${paints.elsewhere !== null}`);
   const line = only ? (only.word ? t(only.word) : (turn?.hint ?? null)) : count === 0 ? lights(total) : null;
@@ -338,6 +338,7 @@ function Picked({ only, count, total, controls, paints, back }: { only: ListedLi
             data-testid="list-blink"
           />
         )}
+        {onScreen && <IconButton label={t("hue:look.setWhere")} icon={<IconOnScreen />} className={styles.blink} disabled={onScreen.blocked} onClick={onScreen.onPress} data-testid="list-on-screen" />}
         {only && turn && <Toggle checked={turn.on} label={turn.hint ? `${only.light.name}. ${turn.hint}` : only.light.name} disabled={turn.busy} onChange={turn.onChange} data-testid="list-switch" />}
       </div>
       {blink?.failure && (

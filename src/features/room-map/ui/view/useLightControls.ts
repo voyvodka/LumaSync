@@ -4,7 +4,10 @@ import { useTranslation } from "react-i18next";
 import { FLASH_PROBLEM_KEYS } from "@/features/device/state/stripFlash";
 import { useOptionalLightingActions, useOptionalLightingState } from "@/features/mode/state/lightingControl";
 
+import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
+
 import type { ListedLight } from "../../model/lightList";
+import { parseObjectId } from "../../model/objectId";
 import type { HueIdentify } from "../../state/useHueIdentify";
 import type { StripBlink } from "../../state/useStripBlink";
 import { type Blink, hueBlink } from "./hueBlink";
@@ -22,15 +25,28 @@ export interface LightControls {
   blink: Blink;
   /** `null` for one that has none, and whose way on is its page on Devices. */
   turn: LightSwitch | null;
+  /** Sets which part of the picture it takes its colour from, on the real screen: a Hue lamp's alone. */
+  onScreen: { blocked: boolean; onPress: () => void } | null;
 }
 
 /** A Hue light blinks through the bridge and is on with all of Hue; a strip flashes white and has a switch of its own. */
-export function useLightControls({ identify, blink, canIdentify }: { identify: HueIdentify; blink: StripBlink; canIdentify: boolean }): (one: ListedLight) => LightControls {
+export interface LightControlSources {
+  identify: HueIdentify;
+  blink: StripBlink;
+  canIdentify: boolean;
+  /** `null` where nothing can be set on the screen. */
+  setOnScreen: ((channelId: number) => void) | null;
+  channels: readonly HueChannelPlacement[];
+}
+
+export function useLightControls({ identify, blink, canIdentify, setOnScreen, channels }: LightControlSources): (one: ListedLight) => LightControls {
   const { t } = useTranslation();
   const actions = useOptionalLightingActions();
   const busy = useOptionalLightingState((state) => state?.isModeTransitioning ?? false);
   return useCallback(
     ({ id, light, lightId, group, now }) => {
+      const ref = group === "hue" && !light.ghost ? parseObjectId(id) : null;
+      const channelId = ref?.kind === "hue" ? channels.find((one) => one.channelIndex === ref.channelIndex)?.channelId : null;
       const failure = blink.failure?.id === id ? blink.failure.outcome : null;
       return {
         blink:
@@ -51,8 +67,9 @@ export function useLightControls({ identify, blink, canIdentify }: { identify: H
                 hint: group === "hue" ? t("roomMap:view.list.hueTogether") : null,
                 onChange: (on) => void actions.switchLight({ id: lightId }, on),
               },
+        onScreen: setOnScreen && channelId != null ? { blocked: now.away, onPress: () => setOnScreen(channelId) } : null,
       };
     },
-    [t, actions, busy, identify, blink, canIdentify],
+    [t, actions, busy, identify, blink, canIdentify, setOnScreen, channels],
   );
 }

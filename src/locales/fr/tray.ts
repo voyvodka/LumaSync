@@ -20,7 +20,7 @@ const tray: AddedCatalogue<typeof enTray> = {
   /** An app's light runs, and what is changed under it is that run's alone. */
   tooltipForApp: "LumaSync · {{mode}}, {{percent}} % · pour l’app ouverte",
   tooltipOff: "LumaSync · Lumières éteintes",
-  tooltipPicture: "LumaSync · Image de test",
+  tooltipPicture: "LumaSync · Réglage à l’écran",
   tooltipTrouble: "LumaSync · {{what}}",
   /** The OS notification once every light went out by itself, with the window hidden. */
   dark: {

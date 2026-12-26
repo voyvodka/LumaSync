@@ -43,6 +43,8 @@ interface RangeRowProps {
    * settles into it near by, and the readout takes it back there. `label` names that press.
    */
   neutral?: { value: number; label: string };
+  /** Something to press beside the name. */
+  action?: { label: string; onPress: () => void; disabled?: boolean; testId?: string };
   /** A CSS background for the track in place of the amber fill — Solid's whites. */
   track?: string;
   testId?: string;
@@ -68,6 +70,7 @@ export function RangeRow({
   onDragStart,
   onDragEnd,
   neutral,
+  action,
   track,
   testId,
 }: RangeRowProps) {
@@ -208,6 +211,11 @@ export function RangeRow({
         <span key={label} className={styles.label} data-swapped={named.current.renamed || undefined}>
           {label}
         </span>
+        {action ? (
+          <button type="button" className={styles.action} onClick={action.onPress} disabled={disabled || action.disabled} data-testid={action.testId}>
+            {action.label}
+          </button>
+        ) : null}
         {neutral && !atNeutral && !disabled ? (
           <button
             key={readout}

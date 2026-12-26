@@ -26,7 +26,7 @@ const listed = (id: string, name: string, group: LightGroupId = "hue", over: Par
 const FEW = [listed("hue-0", "Shelf"), listed("hue-1", "Işık tüpü"), listed("usb-s1", "Desk", "strips", { word: "lights:state.off" })];
 const MANY = [...Array.from({ length: 8 }, (_, i) => listed(`hue-${i}`, `Spot ${i}`)), listed("hue-8", "Işık tüpü"), listed("usb-s1", "Desk", "strips"), listed("light-hall", "Hall", "apart")];
 
-const controls = (over: Partial<LightControls> = {}): LightControls => ({ blink: { busy: false, blocked: null, failure: null, onPress: vi.fn<() => void>() }, turn: null, ...over });
+const controls = (over: Partial<LightControls> = {}): LightControls => ({ blink: { busy: false, blocked: null, failure: null, onPress: vi.fn<() => void>() }, turn: null, onScreen: null, ...over });
 
 function open(lights: readonly ListedLight[], over: Partial<RoomLightsPanelProps> = {}) {
   const on = { hint: vi.fn<RoomLightsPanelProps["onHint"]>(), close: vi.fn<() => void>() };
@@ -166,6 +166,16 @@ describe("RoomLightsPanel", () => {
     expect(onChange).toHaveBeenCalledWith(false);
     fireEvent.click(screen.getByTestId("list-blink"));
     expect(blink).toHaveBeenCalledTimes(1);
+  });
+
+  it("sets where a lamp takes its colour from on the real screen, and offers it for no other", () => {
+    const onPress = vi.fn<() => void>();
+    open(FEW, { controlsOf: (one) => controls({ onScreen: one.group === "hue" ? { blocked: false, onPress } : null }) });
+    fireEvent.click(row("Shelf"));
+    fireEvent.click(screen.getByRole("button", { name: "hue:look.setWhere" }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+    fireEvent.click(row(/Desk/));
+    expect(screen.queryByTestId("list-on-screen")).toBeNull();
   });
 
   it("offers no blink that cannot work, and says why", () => {

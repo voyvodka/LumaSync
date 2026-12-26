@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
+import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconHouseLight, IconLed } from "@/shared/ui/icons";
 
 import type { LightNames } from "../../model/lightNames";
@@ -12,7 +13,7 @@ import type { Card, Main } from "../dock/card";
 import { driveMain } from "../dock/cardFields";
 import { IconMark, Identity, MainButton } from "../dock/CardParts";
 import parts from "../dock/CardParts.module.css";
-import { IconIdentify } from "../dock/dockIcons";
+import { IconIdentify, IconOnScreen } from "../dock/dockIcons";
 import { Disc } from "../dock/DockParts";
 import { blinkMain, blinkStatus } from "./hueBlink";
 import type { LightControls } from "./useLightControls";
@@ -44,6 +45,8 @@ export function ViewLightCard({ light, now, level, controls, controlsAreBeside, 
   const facts = useViewLightFacts()(light);
   const blink = controlsAreBeside ? null : (controls?.blink ?? null);
   const turn = controlsAreBeside ? null : (controls?.turn ?? null);
+
+  const onScreen = controlsAreBeside ? null : (controls?.onScreen ?? null);
 
   const main = (): Main | null | undefined => {
     if (light.kind === "decor") return drive && driveMain(t, drive.channels, drive.names, drive.onDrive);
@@ -104,6 +107,7 @@ export function ViewLightCard({ light, now, level, controls, controlsAreBeside, 
         </p>
       )}
       <div className={parts.tail}>
+        {onScreen && <IconButton className={parts.icon} label={t("hue:look.setWhere")} icon={<IconOnScreen />} disabled={onScreen.blocked} onClick={onScreen.onPress} data-testid="view-card-on-screen" />}
         {first && <MainButton main={first} />}
         {onPlace && <MainButton main={{ label: t("roomMap:view.list.place"), testId: "view-card-place", onPress: onPlace }} />}
         {onEdit && <MainButton main={{ label: t("roomMap:view.edit"), testId: "view-card-edit", onPress: onEdit }} />}

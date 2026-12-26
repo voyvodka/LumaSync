@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "on-screen-picture",
+  "description": "The app's own picture under what is set on the screen, for Ambilight to follow: a full-screen window that draws what the session names. It reads the session and the shell state, listens for the session event, and bridges its console into the log. No window API and no write. Policy: docs/architecture/ui-and-shell.md, \"Capabilities\".",
+  "windows": [
+    "on-screen-picture-*"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "log:allow-log",
+    "allow-get-shell-state",
+    "allow-get-on-screen"
+  ]
+}

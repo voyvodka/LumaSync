@@ -117,10 +117,26 @@ pub fn is_held<R: Runtime>(app: &AppHandle<R>) -> bool {
         .is_some_and(|apps| apps.is_held())
 }
 
-/// The page edits a scene with the lights following it.
+/// `APP_LIGHT_HOLD` in `src/shared/contracts/appLight.ts`.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HoldReason {
+    /// A scene is edited with the lights following it.
+    SceneEdit,
+    /// LED Setup is open and has its own say over the lights and the screen.
+    LedSetup,
+}
+
 #[tauri::command]
-pub fn hold_app_lights<R: Runtime>(app: AppHandle<R>, held: bool) {
-    hold_while(&app, Hold::SceneEdit, held);
+pub fn hold_app_lights<R: Runtime>(app: AppHandle<R>, held: bool, reason: HoldReason) {
+    let hold = match reason {
+        HoldReason::SceneEdit => Hold::SceneEdit,
+        HoldReason::LedSetup => Hold::LedSetup,
+    };
+    hold_while(&app, hold, held);
+    if held && hold == Hold::LedSetup {
+        crate::commands::on_screen::end_if_on(&app, crate::commands::on_screen::EndedBy::LedSetup);
+    }
 }
 
 /// The page of the main window went, or cannot be seen: whatever it held the rules for is over.

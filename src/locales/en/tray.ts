@@ -17,7 +17,7 @@ export default {
   /** An app's light runs, and what is changed under it is that run's alone. */
   tooltipForApp: "LumaSync · {{mode}}, {{percent}}% · for the open app",
   tooltipOff: "LumaSync · Lights off",
-  tooltipPicture: "LumaSync · Test picture",
+  tooltipPicture: "LumaSync · Set on screen",
   tooltipTrouble: "LumaSync · {{what}}",
   /** The OS notification once every light went out by itself, with the window hidden. */
   dark: {

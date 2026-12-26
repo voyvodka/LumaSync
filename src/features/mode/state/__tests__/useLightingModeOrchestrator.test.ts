@@ -10,7 +10,7 @@ import type {
   LightingRuntimeSnapshot,
 } from "@/shared/contracts/lightingRuntime";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
-import type { PreviewSession } from "@/shared/contracts/preview";
+import type { OnScreenSession } from "@/shared/contracts/onScreen";
 import { NO_RUNTIME_HEALTH_ISSUES, type RuntimeHealth } from "@/shared/contracts/telemetry";
 
 const applyOutputsMock = vi.fn<typeof modeApiModule.applyOutputs>();
@@ -46,19 +46,16 @@ vi.mock("../../captureApi", () => ({
 }));
 
 import { BOOT_HUE_RETRY_GAVE_UP_NOTICE_MS, useLightingModeOrchestrator } from "../useLightingModeOrchestrator";
-import { adoptPreviewSession } from "@/features/preview/state/previewSessionStore";
+import { adoptOnScreen } from "@/features/light-area/state/onScreenStore";
 import type * as modeApiModule from "../../modeApi";
 import type * as captureApiModule from "../../captureApi";
 
-const PLAYING: PreviewSession = {
-  state: "scene",
+const PLAYING: OnScreenSession = {
+  state: "open",
+  show: "delay",
   displayId: "display-1",
-  bar: { open: true, opensUp: false, side: "center", narrow: false },
-  ledsHeldForCapture: false,
-  lights: { strip: "lit", hue: "notSetUp" },
-  scene: "spiral",
-  sceneBrightness: 1,
-  sceneBlackBorders: false,
+  starting: false,
+  content: { x: 0, y: 0, width: 1, height: 1 },
 };
 
 let revision = 0;
@@ -540,22 +537,22 @@ describe("useLightingModeOrchestrator", () => {
     });
   });
 
-  describe("while a test picture has the lights", () => {
+  describe("while something is set on the screen", () => {
     const FILM = { level: null };
     const ambilight = { brightness: 0.6, smoothingAlpha: 0.2 };
-    afterEach(() => act(() => adoptPreviewSession({ state: "closed" })));
+    afterEach(() => act(() => adoptOnScreen({ state: "closed", endedBy: null })));
 
-    // The snapshot goes on showing the mode the picture interrupted, and a retune would only be stored.
-    const STARTING = { ...PLAYING, state: "live", sceneStarting: true } as PreviewSession;
+    // The snapshot goes on showing the mode it interrupted, and a retune would only be stored.
+    const STARTING = { ...PLAYING, starting: true } as const;
     it.each([
       ["the interrupted mode", { kind: "ambilight" }, undefined, PLAYING],
       ["a scene of its kind", { kind: "ambilight", ambilight }, FILM, PLAYING],
-      ["the mode a picture is about to interrupt", { kind: "ambilight" }, undefined, STARTING],
-    ] as const)("sends a press on %s as a choice, which ends the picture", async (_what, mode, scene, session) => {
+      ["the mode it is about to interrupt", { kind: "ambilight" }, undefined, STARTING],
+    ] as const)("sends a press on %s as a choice, which ends that", async (_what, mode, scene, session) => {
       getLightingRuntimeMock.mockResolvedValue(running({ kind: "ambilight", ambilight: { ...ambilight, brightness: 1 } }));
       const { view } = mount();
       await settle();
-      act(() => adoptPreviewSession(session));
+      act(() => adoptOnScreen(session));
 
       await act(() => view.result.current.handleLightingModeChange(mode, scene));
 
@@ -563,12 +560,12 @@ describe("useLightingModeOrchestrator", () => {
       expect(retuneLightingMock).not.toHaveBeenCalled();
     });
 
-    it("leaves a press on the running mode alone again once the picture is over", async () => {
+    it("leaves a press on the running mode alone again once that is over", async () => {
       getLightingRuntimeMock.mockResolvedValue(running({ kind: "ambilight", ambilight }));
       const { view } = mount();
       await settle();
-      act(() => adoptPreviewSession(PLAYING));
-      act(() => adoptPreviewSession({ state: "closed" }));
+      act(() => adoptOnScreen(PLAYING));
+      act(() => adoptOnScreen({ state: "closed", endedBy: null }));
 
       await act(() => view.result.current.handleLightingModeChange({ kind: "ambilight" }));
 

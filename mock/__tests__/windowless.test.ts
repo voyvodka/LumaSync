@@ -13,19 +13,21 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { APP_LIGHT_COMMANDS } from "../../src/shared/contracts/appLight";
 import { DISPLAY_OVERLAY_COMMANDS } from "../../src/shared/contracts/display";
 import { LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
 import { PLATFORM_COMMANDS } from "../../src/shared/contracts/platform";
-import { PREVIEW_COMMANDS, PREVIEW_STATUS } from "../../src/shared/contracts/preview";
+import { LED_TEST_COMMANDS } from "../../src/shared/contracts/ledTest";
+import { ON_SCREEN_COMMANDS, ON_SCREEN_STATUS } from "../../src/shared/contracts/onScreen";
 import { SHELL_COMMANDS } from "../../src/shared/contracts/shell";
 import { handlerFor, INTENTIONALLY_UNMAPPED, PASSTHROUGH_COMMANDS } from "../handlers";
 import { SCENARIOS } from "../scenarios";
 import { setWorld } from "../state";
-import { resetPreviewSession } from "../handlers/windowless";
+import { resetOnScreen } from "../handlers/onScreen";
 
 beforeEach(() => {
   setWorld(SCENARIOS.furnished.build());
-  resetPreviewSession();
+  resetOnScreen();
 });
 
 const call = (command: string) => {
@@ -42,8 +44,7 @@ describe("commands whose effect needs a window the browser does not have", () =>
   });
 
   it.each([
-    PREVIEW_COMMANDS.OPEN_PREVIEW,
-    PREVIEW_COMMANDS.CLOSE_PREVIEW,
+    ON_SCREEN_COMMANDS.CLOSE,
     DISPLAY_OVERLAY_COMMANDS.CLOSE_DISPLAY_OVERLAY,
     DISPLAY_OVERLAY_COMMANDS.UPDATE_DISPLAY_OVERLAY_PREVIEW,
     PLATFORM_COMMANDS.SHOW_NOTIFICATION,
@@ -59,34 +60,22 @@ describe("commands whose effect needs a window the browser does not have", () =>
     expect(open("gone")).toMatchObject({ ok: false, code: "OVERLAY_DISPLAY_NOT_FOUND" });
   });
 
+  const openOnScreen = () => handlerFor(ON_SCREEN_COMMANDS.OPEN)?.({ payload: { show: "delay" } });
+
   it("reads back the session the caller just opened and closed", () => {
-    expect(call(PREVIEW_COMMANDS.OPEN_PREVIEW)).toMatchObject({
-      session: { state: "live" },
-      status: { code: PREVIEW_STATUS.OPENED },
-    });
-    expect(handlerFor(PREVIEW_COMMANDS.HOLD_PREVIEW)?.({ payload: { held: true } })).toMatchObject({
-      status: { code: PREVIEW_STATUS.HOLD_UPDATED },
-    });
-    expect(call(PREVIEW_COMMANDS.OPEN_PREVIEW)).toMatchObject({
-      session: { state: "live" },
-      status: { code: PREVIEW_STATUS.ALREADY_OPEN },
-    });
-    expect(call(PREVIEW_COMMANDS.CLOSE_PREVIEW)).toMatchObject({
-      session: { state: "closed" },
-      status: { code: PREVIEW_STATUS.CLOSED },
-    });
-    expect(call(PREVIEW_COMMANDS.CLOSE_PREVIEW)).toMatchObject({ status: { code: PREVIEW_STATUS.NOT_OPEN } });
+    expect(openOnScreen()).toMatchObject({ session: { state: "open", show: "delay" }, status: { code: ON_SCREEN_STATUS.OPENED } });
+    expect(openOnScreen()).toMatchObject({ status: { code: ON_SCREEN_STATUS.UPDATED } });
+    expect(call(ON_SCREEN_COMMANDS.CLOSE)).toMatchObject({ session: { state: "closed", endedBy: "done" }, status: { code: ON_SCREEN_STATUS.CLOSED } });
   });
 
   it.each([
-    ["a mode", LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: { origin: "user", mode: { kind: "ambilight" } } }],
-    ["a test", PREVIEW_COMMANDS.START_TEST_PATTERN, { payload: { pattern: { kind: "guide" }, brightness: 0.5 } }],
-  ])("ends a playing picture with %s, as Rust does", (_what, command, args) => {
-    call(PREVIEW_COMMANDS.OPEN_PREVIEW);
-    handlerFor(PREVIEW_COMMANDS.START_SCENE)?.({ payload: { kind: "spiral" } });
-    expect(call(PREVIEW_COMMANDS.GET_SESSION)).toMatchObject({ state: "scene" });
+    ["a mode", LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, { request: { origin: "user", mode: { kind: "ambilight" } } }, "modeChosen"],
+    ["a test", LED_TEST_COMMANDS.START, { payload: { pattern: { kind: "guide" }, brightness: 0.5 } }, "modeChosen"],
+    ["LED Setup", APP_LIGHT_COMMANDS.HOLD_APP_LIGHTS, { held: true, reason: "ledSetup" }, "ledSetup"],
+  ])("ends what is set on the screen with %s, as Rust does", (_what, command, args, endedBy) => {
+    openOnScreen();
     handlerFor(command)?.(args);
-    expect(call(PREVIEW_COMMANDS.GET_SESSION)).toMatchObject({ state: "live" });
+    expect(call(ON_SCREEN_COMMANDS.GET)).toEqual({ state: "closed", endedBy });
   });
 
   it("leaves nothing on the unmapped list without a runtime answer", () => {

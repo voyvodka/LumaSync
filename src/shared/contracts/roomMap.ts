@@ -18,6 +18,7 @@
  */
 
 import type { HueChannelPlacementOverride } from "./hue";
+import type { LightId } from "./lights";
 
 // ---------------------------------------------------------------------------
 // Room Map Commands
@@ -116,7 +117,26 @@ export interface HueChannelPlacement {
   /** The fixture the room draws in place of the one the bridge's archetype names — a plain bulb in
    *  a lamp the bridge cannot know about. Absent ⇒ from the bridge. Read through `resolveHueFixture`. */
   fixture?: HueFixture | null;
+  /** Where on the picture the user has the light look. Absent or `null` ⇒ where its place in the room says.
+   *  Any step that can be read is by hand, one of nothing too, and the light then shows that part alone:
+   *  write `null` for none. Read through `resolveHueLookAt`; the stream reads `HueLookAt::read`. */
+  lookAt?: HueLookAt | null;
 }
+
+/** A step from the light's own point on the picture, not from the light, so a light moved in the room takes
+ *  it along. Every part of one lamp has the same. */
+export interface HueLookAt {
+  /** Shares of the picture's width and height, to the right and down, -1..1. The point is held to the
+   *  picture when it is read. */
+  dx: number;
+  dy: number;
+  /** How far round the point, as a share of the picture's width, {@link HUE_LOOK_REACH}. Absent ⇒ as far as
+   *  a light of its kind looks. */
+  reach?: number;
+}
+
+/** The narrowest and the widest a light can be set to look. */
+export const HUE_LOOK_REACH = { MIN: 0.1, MAX: 1 } as const;
 
 /** The fixtures the 3D room draws a Hue light as. */
 export const HUE_FIXTURES = {
@@ -153,6 +173,21 @@ export function resolveHueFixture(channel: HueChannelPlacement): HueFixture | un
   const fixture: unknown = channel.fixture;
   return typeof fixture === "string" && HUE_FIXTURE_VALUES.has(fixture) ? (fixture as HueFixture) : undefined;
 }
+
+/** What is no step is none, and one too far is held, by the rule of `HueLookAt::read` in Rust: both are held to
+ *  `channel_placements.json`. */
+export function resolveHueLookAt(channel: Pick<HueChannelPlacement, "lookAt">): HueLookAt | undefined {
+  const { dx, dy, reach } = (typeof channel.lookAt === "object" && channel.lookAt ? channel.lookAt : {}) as Partial<Record<keyof HueLookAt, unknown>>;
+  if (!isFiniteNumber(dx) || !isFiniteNumber(dy)) return undefined;
+  const within = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+  return {
+    dx: within(dx, -1, 1),
+    dy: within(dy, -1, 1),
+    ...(isFiniteNumber(reach) && { reach: within(reach, HUE_LOOK_REACH.MIN, HUE_LOOK_REACH.MAX) }),
+  };
+}
+
+const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 /** The stored facing in [0, 360) when it is a number, else none (turned to its nearest wall). */
 export function resolveHueFacing(channel: HueChannelPlacement): number | undefined {
@@ -232,8 +267,7 @@ export function mergeHueChannels(
 
 export interface UsbStripPlacement {
   /** The placement's own key: unique on the map, the editor's object id and the save-merge key.
-   *  Not a `LedStrip.id`, even when the two are equal — the strip a placement draws is the one on
-   *  its `portName`. */
+   *  Not a `LedStrip.id`, even when the two are equal: `lightId` says which strip it draws. */
   stripId: string;
   /** Starting corner position on room perimeter */
   startX: number;
@@ -244,15 +278,12 @@ export interface UsbStripPlacement {
   /** Number of LEDs on this strip segment */
   ledCount: number;
   locked?: boolean;
-  /**
-   * USB serial port the strip is bound to (e.g.
-   * `/dev/tty.usbserial-110`). Multiple `UsbStripPlacement` rows can
-   * share the same `portName` so a single controller can host
-   * multiple physical segments. Optional for backwards compatibility
-   * with strips authored before it existed; consumers must treat `undefined`
-   * as "not yet linked" and surface a re-pair affordance instead of
-   * blocking the user.
-   */
+  /** The light it draws, by its id. Several placements of one strip are pieces of it. Absent in what an older build
+   *  wrote; one that names no light falls back to `portName`, so read it through `placementStrip`. With neither the
+   *  strip is a drawing of none. */
+  lightId?: LightId;
+  /** The port of that strip, for a strip on a cable. Always written beside `lightId`: an older build finds the strip
+   *  by it alone. */
   portName?: string;
   /** The strip's height above the floor in metres; absent ⇒ at the skirting. Drawing-only: Rust
    *  reads a strip's id and port alone. Read through `resolveStripMountHeight`. */

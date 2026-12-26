@@ -25,7 +25,7 @@ captured frame. Now the frame and the output steps are separate:
 - **Analysis** (`AmbilightFramePipeline::analyze`) runs per new frame: strip sampling, the scene
   stage, the smoothing targets for the strips and Hue.
 - **Output steps** (`advance`) run whenever an output is due — a strip at its send interval, Hue's
-  target every 25 ms, the preview's twin every 16 ms while it is open — and
+  target every 25 ms, the overlay's lamps every 16 ms while it is open — and
   right after each new frame: the smoothers move by the time that passed, and each output that is
   due takes its share (the Hue sender eases on its own tick — `hue.md`). A still screen therefore keeps
   the strip refreshed without sampling anything.
@@ -47,8 +47,7 @@ moves its next turn on by one interval from the last one, whenever the wake came
 until the earliest turn. It used to walk a fixed grid and then ask each gate whether a whole interval
 had passed since the last *send*: any wake less late than the one before it — half of them — failed
 that by microseconds and waited for the next grid point. WLED got about 42 frames a second instead of
-62, a still 164-LED strip 14 instead of 22, Hue 25 targets instead of 40, the twin 40 frames instead
-of 62. A tolerance in the gate would only move that edge. A turn taken late brings the next one closer,
+62, a still 164-LED strip 14 instead of 22, Hue 25 targets instead of 40. A tolerance in the gate would only move that edge. A turn taken late brings the next one closer,
 never closer than 8 ms for WLED (`RuntimeQualityConfig::closest_ms`), and a long stall is followed by
 one turn, not by all it missed.
 
@@ -75,7 +74,7 @@ A serial strip has no such turn: its packet would wait for the wire in the write
 
 **When an output is served and what it gets are two files each.** The loop (`worker.rs`) asks
 `OutputSchedule` and each strip's `StripPace` whose turn it is and calls `StripOutput::send`,
-`feed_twin` or `push_hue`; those (`worker/strips.rs`, `twin.rs`) know the colours and no clock. The
+`feed_lamps` or `push_hue`; those (`worker/strips.rs`, `page.rs`) know the colours and no clock. The
 numbers an output is served by are in its `OutputProfile` (`output_profile.rs`) as `OutputLimits`, beside
 what it can show: its rate, its shortest gap, its refresh at rest and its own delay. Each strip runs by
 the rules in `pacing.rs` and the limits are read off them. The rate counts for the colours too: no light
@@ -86,7 +85,7 @@ byte is out says so through `last_byte_at`; the serial writer does.
 **Whatever the worker reads besides frames wakes it.** A still screen brings no frame, so a changed
 setting used to wait for the next beat, and a stop for up to 50 ms. Every writer of something the loop
 reads now pokes the slot it waits on: the live settings, the room map, the Hue stream coming or going,
-the preview's gate, a capture that fails, a stop. A bare notify would be lost between the loop's reading and its wait, so
+the overlay's gate, a capture that fails, a stop. A bare notify would be lost between the loop's reading and its wait, so
 `poke` raises a counter under the slot's lock; the loop notes it *before* it reads anything, the stop
 included, and the wait ends when it differs. The wait for an early frame's turn hears pokes too, and
 nothing else (`Seen::seq` is `None`): that frame is in the slot already, and another would end it at
@@ -116,7 +115,7 @@ reads one number a turn and wakes no more often. Who asks and what for is in
 
 **A still screen is sent twice a second.** Once every light has arrived, each strip gets those colours
 three times at its beat (`FINAL_SENDS`: WLED listens on UDP, and a lost last packet must not leave it
-beside them), Hue's sender and the preview once, and then everything goes out again every 500 ms in one
+beside them), Hue's sender and the pages once, and then everything goes out again every 500 ms in one
 step (`REST_REFRESH`), so that five outputs wake the worker no more often than one. Not less: WLED leaves
 its live mode without packets, and the original Adalight sketch turns its strip off after 15 seconds.
 The worker used to wake 62 times a second for a WLED strip that showed the same picture, 100 with Hue
@@ -228,7 +227,7 @@ bytes, and a Wayland session, go through `xcap` as before.
 between black and white every 500 ms; the worker (`lighting_mode/latency.rs`) takes a frame on the far
 side of a flip as the start of a sample and the last byte of the first send after it as its end — for
 WLED when the datagrams are sent, with no strip the hand-off to the Hue sender, whose own 50 ms pace is
-not in the number — and reports the median of the last fifteen to the preview's bar on `preview://latency`. A
+not in the number — and reports the median of the last fifteen to the overlay on `on-screen://delay`, with the delay the user has set in it: a send before the flip is due does not end the sample. A
 serial packet is only queued when `send` returns: its writer starts it when the wire is free, and the
 wire then takes 43 ms for 164 LEDs. The writer therefore says when the last byte is out, expected while
 the packet waits and exact from its start (`WriterSlot::last_byte_at`), and the worker reads that just

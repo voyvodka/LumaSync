@@ -71,6 +71,18 @@ function crashSection(crash: CrashReport): string {
   return ["", "The app showed \"Something went wrong\":", "", "```", cut, "```", ""].join("\n");
 }
 
+/** Of a light's report: with its line breaks encoded it has to fit into a URL that GitHub takes. */
+const REPORT_LIMIT = 4500;
+
+/** The form with what a light said of itself in it. The oldest steps go first where it is too long; the copy has all. */
+export function buildLightReportUrl(brand: string, report: string): string {
+  const [head, ...steps] = report.split(/\n(?=\d+ )/);
+  while (steps.length > 0 && [head, ...steps].join("\n").length > REPORT_LIMIT) steps.shift();
+  const text = [head, ...steps].join("\n").slice(0, REPORT_LIMIT);
+  const body = ["## Description", "", "", "## What LumaSync knows of the light", "", "```", text, "```", ""].join("\n");
+  return `${REPO_URL}/issues/new?${new URLSearchParams({ title: `[Bug] ${brand}: `, body }).toString()}`;
+}
+
 /** A new-issue form on GitHub, from the bug template, with version and OS filled in, and a crash when there was one. */
 export function buildIssueReportUrl(appVersion: string, os: OsName | null, crash?: CrashReport): string {
   const body = issueBody(appVersion, os);

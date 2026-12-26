@@ -635,6 +635,15 @@ impl TuningCell {
         }
     }
 
+    /// The delay was set where no payload is sent, so the one stored has it too. With none stored the saved one counts.
+    pub(crate) fn keep_delay(&self, delay_ms: u16) {
+        let mut inner = self.lock();
+        if let Some(ambilight) = inner.stored.ambilight.as_mut() {
+            ambilight.output_delay_ms = Some(delay_ms);
+            inner.stored.generation += 1;
+        }
+    }
+
     /// The same for the painting of the first Solid payload of a session.
     pub(crate) fn recall_painted(
         &self,
@@ -1008,7 +1017,6 @@ pub async fn retune_lighting<R: Runtime>(
             if chose_a_look {
                 schedule_persist(&app);
             }
-            crate::commands::preview::feed::refresh(&app);
             crate::commands::room_feed::refresh(&app);
             retune_status("RETUNE_APPLIED", "The running lighting mode was retuned.")
         }

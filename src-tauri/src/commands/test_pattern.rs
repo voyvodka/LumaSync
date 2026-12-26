@@ -1,4 +1,4 @@
-//! Synthetic test-pattern frame source for the LED preview.
+//! Synthetic test-pattern frame source for the LED tests.
 //!
 //! A test runs with **screen capture off**. Instead of grabbing real
 //! screen pixels, [`SyntheticFrameSource`] renders a procedural SCREEN-SPACE
@@ -14,8 +14,7 @@
 //! are re-read from a shared cell each frame, so a colour drag retunes the
 //! running source instead of rebuilding the worker per commit. Brightness is
 //! intentionally NOT baked into the rendered frame — it flows through the
-//! worker's existing brightness path (LumaSync v1 header byte + the twin's
-//! post-EWMA scalar) so a synthetic run dims identically to live ambilight.
+//! worker's existing brightness path (LumaSync v1 header byte) so a synthetic run dims identically to live ambilight.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -81,7 +80,7 @@ fn frame_size_for_aspect(aspect: f32) -> (u32, u32) {
 }
 
 // ---------------------------------------------------------------------------
-// Wire types — mirror `src/shared/contracts/preview.ts`
+// Wire types — mirror `src/shared/contracts/ledTest.ts`
 // ---------------------------------------------------------------------------
 
 /// Animation cadence for time-varying patterns. Mirrors the TS
@@ -136,8 +135,8 @@ pub enum TestPatternKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TestPatternConfig {
     pub kind: TestPatternKind,
-    /// Master brightness scalar (0..1). Applied downstream by the worker /
-    /// twin, not baked into the rendered frame.
+    /// Master brightness scalar (0..1). Applied downstream by the worker,
+    /// not baked into the rendered frame.
     pub brightness: f32,
     pub speed: TestPatternSpeed,
     /// Target display aspect (width / height). The synthetic frame adopts it so

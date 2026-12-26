@@ -10,13 +10,15 @@ export interface HueOffBehaviorRowProps {
   /** `null` until the saved value is known, so a saved "go back" never shows "turn off" first. */
   value: HueOffBehavior | null;
   onChange: (next: HueOffBehavior) => void;
+  /** Names the choice where it is another light's than Hue's. */
+  label?: string;
 }
 
 /**
  * What pressing Off does to the Hue lights. The parent only saves it: Rust reads the saved value
  * when an Off runs, so nothing reaches the running mode.
  */
-export function HueOffBehaviorRow({ value, onChange }: HueOffBehaviorRowProps) {
+export function HueOffBehaviorRow({ value, onChange, label }: HueOffBehaviorRowProps) {
   const { t } = useTranslation();
   const labels: Record<HueOffBehavior, string> = {
     [HUE_OFF_BEHAVIOR.TURN_OFF]: t("hue:offBehavior.turnOff"),
@@ -29,7 +31,7 @@ export function HueOffBehaviorRow({ value, onChange }: HueOffBehaviorRowProps) {
       hint={t("hue:offBehavior.description")}
       control={
         <ChoiceStrip
-          label={t("hue:offBehavior.title")}
+          label={label ?? t("hue:offBehavior.title")}
           value={value}
           testIdPrefix="hue-off-behavior-"
           options={ORDER.map((candidate) => ({ value: candidate, label: labels[candidate] }))}

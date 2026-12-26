@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::commands::local_reconnect::launch_gathered;
-use crate::commands::preview::{choice_answered, choice_pressed};
+use crate::commands::on_screen::{choice_answered, choice_pressed};
 use crate::lights::switch::{LightChoice, Switched};
 use crate::lights::{count_lights, LightCounts};
 

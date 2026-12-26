@@ -22,7 +22,7 @@ const file = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   full: false,
   unreadable: false,
-  saved: new Set<() => void>(),
+  saved: new Set<(saved: object) => void>(),
 }));
 
 vi.mock("@/features/persistence/shellStore", () => ({
@@ -41,7 +41,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
       file.state = { ...file.state, ...asRustReads(partial) };
       return file.state;
     },
-    onSaved: (listener: () => void) => {
+    onSaved: (listener: (saved: object) => void) => {
       file.saved.add(listener);
       return () => file.saved.delete(listener);
     },
@@ -92,7 +92,7 @@ const writeElsewhere = (patch: (now: RoomMapConfig) => Partial<RoomMapConfig>) =
   file.state = { ...file.state, roomMap: { ...now, ...patch(now) } };
 };
 const saveElsewhere = async () => {
-  for (const listener of [...file.saved]) listener();
+  for (const listener of [...file.saved]) listener({});
   await settle();
 };
 function hold() {

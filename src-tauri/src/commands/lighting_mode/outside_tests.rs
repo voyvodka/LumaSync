@@ -24,7 +24,7 @@ use crate::app_light::saved::AppLight;
 use crate::app_light::watch::AppLights;
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::SceneKind;
 use crate::commands::shell_state::SHELL_STATE_CHANGED_EVENT;
 
 const YOURS: f32 = 0.35;
@@ -327,7 +327,7 @@ pub(super) fn held(by: Held) -> (Rig, &'static str) {
             "hand"
         }
         Held::Picture => {
-            play(&rig, SceneKind::Spiral);
+            play(&rig, SceneKind::Colour);
             "hand"
         }
         Held::SceneEdit => {

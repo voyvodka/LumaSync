@@ -28,7 +28,7 @@ use super::start_order::{
 use super::supervised::{CaptureSession, OpenCapture, OpenOrder, OpenedCapture, StartedBy};
 use super::target::{select_named_monitor, CaptureTarget, DisplayCandidate, NativeDisplay};
 use super::{reasons, AmbilightCaptureError};
-use crate::commands::preview::exclusion::windows_build;
+use crate::commands::on_screen::exclusion::windows_build;
 
 fn monitor_of(target: &CaptureTarget) -> Result<Monitor, AmbilightCaptureError> {
     match target {

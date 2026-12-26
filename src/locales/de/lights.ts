@@ -202,6 +202,13 @@ const lights: AddedCatalogue<typeof enLights> = {
       around: "Rundherum",
     },
   },
+  delay: {
+    try: "Testen",
+    measuring: "Wird gemessen …",
+    unseen: "Noch kein Wechsel hat die Lichter erreicht",
+    toLights: "Bis zu den Lichtern: {{ms}} ms",
+    saveFailed: "Das ließ sich nicht speichern.",
+  },
   signal: {
     linkBudget: {
       constrained: "USB schafft bei diesem Streifen höchstens {{fps}} FPS ({{baud}} Baud).",
@@ -251,6 +258,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     noArea: "Kein Bereich",
     noAreaChosen: "Kein Bereich gewählt",
     usedElsewhere: "Anderswo genutzt",
+    needsPermission: "Braucht Erlaubnis",
     needsUpdate: "Braucht ein Update",
     notSupported: "Nicht unterstützt",
     stopped: "Gestoppt",
@@ -268,9 +276,10 @@ const lights: AddedCatalogue<typeof enLights> = {
     noDevice: "Die Anordnung bleibt erhalten, bis ein Controller hinzukommt.",
     newerVersion: "Von einem neueren LumaSync hinzugefügt. Zum Verwenden aktualisieren.",
     notOffered: "Diese LumaSync-Version kann es nicht ansteuern.",
-    unheard: "Es ist da, aber seine Antworten kommen nicht an. Vielleicht hält eine Firewall auf diesem Computer sie zurück.",
+    unheard: "Es ist da, aber seine Antworten kommen nicht an. Vielleicht hält eine andere App oder eine Firewall sie zurück.",
     pressButton: "Drücke die Taste am Licht und versuche es dann erneut.",
     allowLocalControl: "Erlaube in der App des Herstellers die lokale Steuerung und versuche es dann erneut.",
+    allowInFirewall: "Die Windows-Firewall blockiert seine Antworten.",
     updateFirmware: "Aktualisiere das Licht in der App des Herstellers.",
     powerCycle: "Zieh den Netzstecker, warte ein paar Sekunden und steck ihn wieder ein.",
     setUniverse: "Es nimmt dieses Universum nicht an. Stell ein anderes ein.",

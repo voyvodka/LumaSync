@@ -207,6 +207,16 @@ are read by the round stay as they were, or a second round would not know what t
   its key has gone once to the device at the old address, in the home network.
 - Its record may still name the address it had, so that one does not count while it is looked for.
 
+**Kept out by the firewall.** A Govee answers a search at the port it was asked from and every other question at port
+4002, which Windows gives to no program that the user refused when it asked. The light is found and mute then, and so it
+is where another program streams to it: `Unheard` says that alone. So the host asks Windows (`by_the_firewall`,
+`lights/firewall.rs`): `INetFwMgr::IsPortAllowed` answers for this program and that port by the rules there are. Only
+where it says no does `Unheard` become `AllowInFirewall`, for which the page has a button. On Windows 11 it said no for a
+program with a rule that blocks it, and yes for one with a rule that lets it in and for one that has none. A firewall of
+another maker is not known there, and macOS and Linux are not asked, so there it stays "its answers do not arrive".
+Such a light is tried again like one that is silent, and Windows is asked every two seconds meanwhile, as after its
+Dynamic Lighting. As soon as it is let in it comes without a press, and one that nobody wants lit is said to be well.
+
 A program on this computer (`Seek::Here`) is one try to connect to its port. That it listens is all that is known of
 it then.
 

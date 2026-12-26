@@ -1,3 +1,4 @@
+import { boundAs, isBound } from "@/features/strips/model/placementStrip";
 import { DEFAULT_ROOM_DIMENSIONS, resolveLaidOut, resolveRoomFootprint, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { backlightOf } from "./backlight";
@@ -17,12 +18,12 @@ export function isBare(config: RoomMapConfig): boolean {
     !config.tvAnchor &&
     config.furniture.length === 0 &&
     !(Array.isArray(config.structures) && config.structures.length > 0) &&
-    config.usbStrips.every((strip) => Boolean(strip.portName))
+    config.usbStrips.every(isBound)
   );
 }
 
 /**
- * Whether nothing the user placed would be lost with this room. A strip linked to a port does not count
+ * Whether nothing the user placed would be lost with this room. A strip that is of a light does not count
  * while it lies as its connect left it — connecting a controller on Devices → USB writes one, and that
  * must not take the templates away from a first-time USB user. One bent, raised, locked or moved does:
  * a template keeps the strip but lays it out anew. Hue channels do not count: the bridge sync seeds them
@@ -78,12 +79,12 @@ function bringStrips(strips: readonly UsbStripPlacement[], current: RoomMapConfi
 /**
  * A template applied over the current map. The layout is the template's, but
  * what the user connected and what the bridge sync owns stay: every
- * port-linked strip is kept — the first one takes the template's strip
- * placement, keeping its id, port and LED count — and the Hue channels and
+ * strip that is of a light is kept — the first one takes the template's strip
+ * placement, keeping its id, light, port and LED count — and the Hue channels and
  * zones (other areas' included) are carried over untouched, the lights set aside with them.
  */
 export function applyRoomTemplate(current: RoomMapConfig, template: RoomMapConfig): RoomMapConfig {
-  const [first, ...others] = current.usbStrips.filter((strip) => Boolean(strip.portName));
+  const [first, ...others] = current.usbStrips.filter(isBound);
   const [placement, ...otherTemplateStrips] = template.usbStrips;
 
   let usbStrips: UsbStripPlacement[];
@@ -96,9 +97,8 @@ export function applyRoomTemplate(current: RoomMapConfig, template: RoomMapConfi
     // The template's screen names its strip by the id the connected one replaces.
     if (tvAnchor?.backlightStripId === placement.stripId) tvAnchor = { ...tvAnchor, backlightStripId: first.stripId };
     const own = {
-      ...placement,
+      ...boundAs(placement, first),
       stripId: first.stripId,
-      portName: first.portName,
       ledCount: first.ledCount,
       // The density is the tape's, like its LED count; the template's run is still drawn as is. A `null`
       // is the word on the place it had (`placedByHand`), and stays there.

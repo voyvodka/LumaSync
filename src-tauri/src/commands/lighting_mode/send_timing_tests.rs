@@ -11,11 +11,12 @@ use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use super::borrowed::Content;
+use super::borrowed::{build_preview_emit_context, LampGate};
 use super::config::AmbilightPayload;
 use super::latency::{LatencyResult, LatencySink};
 use super::live::{retune_ambilight_live, AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::{capture_interval_for, SerialSendBudget, StripRate};
-use super::preview::{build_preview_emit_context, TwinGate};
 use super::runtime::LightingWorkerRuntime;
 use super::strip_set::StripSpec;
 use super::test_support::{worker_test_guard, PushSource, Watchdog};
@@ -36,6 +37,7 @@ use crate::commands::led_output::{
     LedOutputBridge, LedOutputError, LedPacketSender, StripWire, DEFAULT_SERIAL_BAUD,
     LED_FRAME_HEADER_BYTES,
 };
+use crate::commands::on_screen::colours::LampColour;
 use crate::commands::room_feed::{Cut, RoomFeed};
 use crate::commands::runtime_telemetry::{
     read_runtime_health, read_runtime_telemetry, RuntimeHealth, RuntimeTelemetrySnapshot,
@@ -168,7 +170,7 @@ enum Finds {
 struct Levers {
     settings: Arc<AmbilightLiveSettings>,
     hue: Arc<HueOutputLive>,
-    preview: Arc<TwinGate>,
+    preview: Arc<LampGate>,
 }
 
 impl Levers {
@@ -211,7 +213,7 @@ struct Script {
     attempts: usize,
     strip: Vec<Sent>,
     hue: Vec<Duration>,
-    twin: Vec<Duration>,
+    lamps: Vec<Duration>,
     room: Vec<Duration>,
     beside: Vec<Duration>,
     wakes: Vec<Duration>,
@@ -560,7 +562,7 @@ impl Case {
 struct Ran {
     strip: Vec<Sent>,
     hue: Vec<Duration>,
-    twin: Vec<Duration>,
+    lamps: Vec<Duration>,
     room: Vec<Duration>,
     beside: Vec<Duration>,
     wakes: Vec<Duration>,
@@ -665,7 +667,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
         channels: vec![lamp()],
         color_sender,
     });
-    let preview = Arc::new(TwinGate::default());
+    let preview = Arc::new(LampGate::default());
     preview.set(case.preview);
     let time = Arc::new(TestTime {
         levers: Levers {
@@ -694,7 +696,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
             attempts: AMBILIGHT_FRAME_ATTEMPTS.load(Ordering::SeqCst),
             strip: Vec::new(),
             hue: Vec::new(),
-            twin: Vec::new(),
+            lamps: Vec::new(),
             room: Vec::new(),
             beside: Vec::new(),
             wakes: Vec::new(),
@@ -713,7 +715,7 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
         }),
         released: held.then(|| Mutex::new(released)),
     });
-    let twin = Arc::clone(&time);
+    let lamps = Arc::clone(&time);
     let clock = Arc::clone(&time);
     let popup = Arc::clone(&time);
     let page = Arc::clone(&time);
@@ -757,13 +759,13 @@ fn start(case: Case, ends: Duration, held: bool) -> Running {
         Arc::clone(&telemetry),
         case.hue.then_some(hue),
         Some({
-            Arc::new(move |_: &[[u8; 3]], _: &[[u8; 3]]| {
-                let mut script = twin.lock();
+            Arc::new(move |_: &[LampColour], _: Content| {
+                let mut script = lamps.lock();
                 let now = script.now;
                 if now < script.ends {
-                    script.twin.push(now);
+                    script.lamps.push(now);
                 }
-            }) as super::preview::TwinFrameSink
+            }) as super::borrowed::LampSink
         }),
         looks_at,
         RoomGeometryLive::new(None),
@@ -814,7 +816,7 @@ fn run_for(case: Case, lasts: Duration) -> Ran {
     Ran {
         strip: std::mem::take(&mut script.strip),
         hue: std::mem::take(&mut script.hue),
-        twin: std::mem::take(&mut script.twin),
+        lamps: std::mem::take(&mut script.lamps),
         room: std::mem::take(&mut script.room),
         beside: std::mem::take(&mut script.beside),
         wakes: std::mem::take(&mut script.wakes),
@@ -1020,12 +1022,12 @@ fn the_preview_gets_its_frames_whatever_it_runs_beside() {
                 run(Case::new(strip, Picture::Still, late)
                     .with_hue()
                     .with_preview())
-                .twin
+                .lamps
                 .len(),
             );
             assert!(
                 frames >= PREVIEW_LEAST,
-                "the preview got {frames:.1} frames a second beside {strip:?}, wakes up to {late} ms late"
+                "the overlay got {frames:.1} frames a second beside {strip:?}, wakes up to {late} ms late"
             );
         }
     }
@@ -1397,7 +1399,7 @@ fn send_timing_report() {
                     "{name:9} {picture:?} late 0-{late}: strip {:.1} hue {:.1} preview {:.1} wakes {:.1} | {:.1}/{:.1}/{:.1} | {:.1}",
                     a_second(ran.strip.len()),
                     a_second(ran.hue.len()),
-                    a_second(ran.twin.len()),
+                    a_second(ran.lamps.len()),
                     a_second(ran.wakes.len()),
                     waits[0],
                     waits[1],

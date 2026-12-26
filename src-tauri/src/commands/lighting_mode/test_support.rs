@@ -38,7 +38,7 @@ use crate::commands::hue::state_store::{
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::local_reconnect::WledAskHandle;
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::on_screen::OnScreenState;
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{ShellStateStore, SHELL_STATE_CHANGED_EVENT};
 use crate::commands::status::CommandStatus;
@@ -950,7 +950,7 @@ impl Rig {
         })));
         app.manage(HueRuntimeStateStore::streaming_into(hue.output_live()));
         app.manage(LocalOutputRegistry::default());
-        app.manage(PreviewSessionState::default());
+        app.manage(OnScreenState::default());
         app.manage(crate::commands::displays::DisplayState::default());
         app.manage(RuntimeTelemetryState::default());
         app.manage(ShellStateStore::in_memory());
@@ -1054,8 +1054,11 @@ impl Rig {
             .collect()
     }
 
+    /// By revision: two that are published at once can arrive the other way round, and a page keeps the higher.
     pub(crate) fn published(&self) -> Vec<Value> {
-        self.snapshots.lock().unwrap().clone()
+        let mut snapshots = self.snapshots.lock().unwrap().clone();
+        snapshots.sort_by_key(|snapshot| snapshot["revision"].as_u64());
+        snapshots
     }
 
     /// The strip is saved as the light `id`, on, and its port can be opened again once it was let go of: it

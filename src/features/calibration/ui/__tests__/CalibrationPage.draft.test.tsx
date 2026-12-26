@@ -15,7 +15,7 @@ import {
   type DisplayInfo,
   type DisplayOverlayCommandResult,
 } from "@/shared/contracts/display";
-import { LED_TEST_STATUS, type LedTestStatusCode } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS, type LedTestStatusCode } from "@/shared/contracts/ledTest";
 import { displaySnapshot } from "@/test/displays";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { lightsNow, stripRow } from "@/test/lights";

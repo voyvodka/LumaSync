@@ -380,7 +380,7 @@ static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
 /// whether it left the app out. The app is looked up among off-screen
 /// windows too, since the main window may be hidden; whether a windowless
 /// moment still lists it is unverified, so the caller retries once the
-/// twin exists.
+/// overlay exists.
 fn build_filter(
     display: &SCDisplay,
     wanted: OwnWindows,

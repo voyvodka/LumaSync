@@ -5,8 +5,7 @@ import { MODE_KINDS } from "@/features/mode/model/modeKinds";
 import { usePreference } from "@/features/persistence/preferences";
 import { outputAvailability } from "@/features/mode/model/outputAvailability";
 import { ModeStrip } from "@/features/mode/ui/ModeStrip";
-import { usePlayingPicture } from "@/features/preview/state/previewSessionStore";
-import { PictureCard } from "@/features/preview/ui/PictureCard";
+import { useIsOnScreen } from "@/features/light-area/state/onScreenStore";
 import { useMissingHueArea } from "@/features/hue/state/missingHueArea";
 import { roomAwareStatus } from "@/features/room-map/model/roomAware";
 import { Scenes } from "@/features/scenes/ui/Scenes";
@@ -86,7 +85,8 @@ export function LightsPage({
   const areaLamps = useAreaLamps();
   const changeStage = useStageChange(onModeChange, mode.kind !== LIGHTING_MODE_KIND.OFF);
   const lastLit = usePreference("lastLitKind");
-  const picture = usePlayingPicture();
+  // The lights follow the screen for as long as something is set on it, whatever was chosen.
+  const isOnScreen = useIsOnScreen();
   // Why the mode buttons are dim — no output, still checking — is said by the shell notice queue, not
   // here (docs/architecture/ui-and-shell.md).
   // Without a reachable sink an activated mode starts a worker with nowhere to send frames; a
@@ -137,7 +137,7 @@ export function LightsPage({
           <h1 className="sr-only">{t("settings:nav.sections.lights")}</h1>
           <ModeStrip
             variant="full"
-            value={picture === null ? kind : null}
+            value={isOnScreen ? null : kind}
             // Off is never locked: lights left running behind a lock could not be switched off otherwise.
             isDisabled={(k) => k !== LIGHTING_MODE_KIND.OFF && nonOffLocked}
             busy={isModeTransitioning}
@@ -153,26 +153,22 @@ export function LightsPage({
             // The kind alone: Rust keeps each mode's last settings.
             onSelect={(next) => changeStage(MODE_KINDS[next].config({}))}
           />
-          <Scenes mode={normalized} showsMode={picture === null} disabled={nonOffLocked} busy={isModeTransitioning} onApply={onModeChange} />
-          {picture !== null ? (
-            <PictureCard kind={picture} />
-          ) : (
-            <ModeStage
-              mode={normalized}
-              linkNote={linkNote}
-              onModeChange={changeStage}
-              lastLit={lastLit}
-              // Kind only: Rust brings back that mode's saved settings.
-              onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
-              onAddLight={availability === "none" ? (missingArea === null ? onAddOutput : onOpenHue) : undefined}
-              missingArea={missingArea}
-              noneIsOn={availability === "off"}
-              ownColours={onOpenRoom && { countOf: (painted) => paintedCount(painted, lights, areaLamps), onOpen: onOpenRoom }}
-              trouble={
-                fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
-              }
-            />
-          )}
+          <Scenes mode={normalized} showsMode={!isOnScreen} disabled={nonOffLocked} busy={isModeTransitioning} onApply={onModeChange} />
+          <ModeStage
+            mode={normalized}
+            linkNote={linkNote}
+            onModeChange={changeStage}
+            lastLit={lastLit}
+            // Kind only: Rust brings back that mode's saved settings.
+            onTurnOn={nonOffLocked || isModeTransitioning ? undefined : () => onModeChange({ kind: lastLit })}
+            onAddLight={availability === "none" ? (missingArea === null ? onAddOutput : onOpenHue) : undefined}
+            missingArea={missingArea}
+            noneIsOn={availability === "off"}
+            ownColours={onOpenRoom && { countOf: (painted) => paintedCount(painted, lights, areaLamps), onOpen: onOpenRoom }}
+            trouble={
+              fix && !isWithoutArea(fix) && onOpenLight ? { name: lightName(fix, t), word: t(fix.word), onOpen: () => onOpenLight(fix) } : undefined
+            }
+          />
         </div>
       </div>
       <OutputsRail

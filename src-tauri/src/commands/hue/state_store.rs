@@ -34,7 +34,7 @@ use super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueRgb, HueSolidCo
 use super::light_restore::{HueLightRestore, RestorePace};
 use super::sender::{is_shutdown_signaled, DeactivateToken, ShutdownSignal};
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
-use crate::models::room_map::{known_fixture, HueFixture};
+use crate::models::room_map::{known_fixture, known_look, HueFixture, HueLookAt};
 
 // ---------------------------------------------------------------------------
 // Retry policy tunables (consumed by retry.rs)
@@ -161,6 +161,10 @@ pub struct HueChannelPlacementOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "known_fixture")]
     pub fixture: Option<HueFixture>,
+    /// Where on the picture the user has it look. Absent: where its place in the room says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "known_look")]
+    pub look_at: Option<HueLookAt>,
     #[serde(skip)]
     pub standing: PlaceStanding,
 }

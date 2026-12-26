@@ -10,7 +10,6 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use serialport::SerialPortInfo;
 use tauri::async_runtime::{block_on, spawn};
-use tauri::ipc::Channel;
 use tauri::Manager;
 
 use super::app_light_life_tests::{
@@ -38,8 +37,7 @@ use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSend
 use crate::commands::lighting_mode::outputs::ConnectedBy;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::local_reconnect::LocalReconnect;
-use crate::commands::preview::feed::refresh;
-use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::on_screen::SceneKind;
 use crate::commands::shell_state::ShellStateStore;
 use crate::lights::commands::forget_light;
 
@@ -409,7 +407,7 @@ fn before(from: On, during: While) -> World {
     }
     match during {
         While::Picture => {
-            block_on(start(&world.rig, SceneKind::Spiral)).unwrap();
+            block_on(start(&world.rig, SceneKind::Colour)).unwrap();
         }
         While::Test => test_strip_a(&world),
         While::App => {
@@ -933,32 +931,6 @@ fn a_hue_switched_on_while_the_last_strip_is_let_go_of_stays_on() {
     let mode = plain(LightingModeKind::Solid);
     assert_eq!(world.choose(mode), "OUTPUTS_APPLIED");
     assert!(world.rig.hue.streaming());
-}
-
-// ---------------------------------------------------------------------------
-// The preview
-// ---------------------------------------------------------------------------
-
-/// The band around the screen went away with the strip, and with every light off nothing was drawn.
-#[test]
-fn a_strip_that_is_off_keeps_its_band_in_the_preview() {
-    for to in [on(false, false, false), on(false, false, true)] {
-        let world = before(
-            on(true, false, to.hue),
-            While::Mode(LightingModeKind::Ambilight),
-        );
-        let preview = world.rig.app.state::<PreviewSessionState>();
-        preview.subscribe_for_test("led-twin-overlay-1", Channel::new(|_| Ok(())));
-        let band = || {
-            refresh(&world.rig.handle());
-            let layout = preview.twin_layout_for_test().unwrap();
-            layout.leds.map(|leds| leds.total_leds)
-        };
-        assert_eq!(band(), Some(59), "while it is on");
-        world.press(&[("a", false)]);
-        world.rest();
-        assert_eq!(band(), Some(59), "{to:?}");
-    }
 }
 
 // ---------------------------------------------------------------------------
