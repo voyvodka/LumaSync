@@ -444,9 +444,93 @@ fn nobody_is_told_anything_once_the_app_quits() {
     assert!(!driven.has("other"));
 }
 
+/// A blink lights it over whatever its last word was, and leaves it that word.
+#[test]
+fn a_blink_leaves_a_light_the_word_it_had() {
+    for (name, before, is) in [LIT, LIT_OVER_A_PAUSE, PAUSED, PUT_BACK, SWITCHED_OFF] {
+        for heard in [false, true] {
+            let driven = Arc::new(self::driven());
+            before(&driven);
+            let was = wish(&driven);
+            if heard {
+                hears(&driven);
+            }
+            let blink = driven.blink("lamp").unwrap();
+            let lit = wish(&driven);
+            assert_eq!((lit.want, lit.pressed), (Want::Lit, true), "{name}");
+            assert_ne!(lit.source, was.source);
+            assert!(blink.shows(false));
+            // The end of a turn is nothing to it.
+            driven.turn_is_over(false, true);
+            assert!(blink.shows(true));
+            drop(blink);
+            let now = wish(&driven);
+            // What it read as it began was dark already.
+            let then = if is == DARK && heard { BACK } else { is };
+            assert_eq!(
+                (now.want, now.source),
+                (then, was.source),
+                "{name}, {heard}"
+            );
+            assert!(now.turn > lit.turn);
+        }
+    }
+}
+
+#[test]
+fn a_blink_is_over_with_the_next_word_and_not_with_a_run_that_starts_anew() {
+    let driven = Arc::new(self::driven());
+    driven.runs(Some(run(1)));
+    let blink = driven.blink("lamp").unwrap();
+    assert_eq!(driven.blink("lamp").err(), Some(NoBlink::Blinks));
+    driven.runs(Some(run(2)));
+    assert!(blink.shows(true), "a setting was saved");
+    drop(blink);
+    assert_eq!((want(&driven), wish(&driven).source), (Want::Lit, 2));
+
+    let blink = driven.blink("lamp").unwrap();
+    driven.ends(Said::Off, BY);
+    assert_eq!(want(&driven), DARK);
+    assert!(!blink.shows(true));
+    let told = wish(&driven);
+    drop(blink);
+    assert_eq!(wish(&driven), told);
+
+    // One that begins to run is seen at once.
+    let blink = driven.blink("lamp").unwrap();
+    driven.runs(Some(run(3)));
+    assert!(!blink.shows(true));
+    assert_eq!(wish(&driven).source, 3);
+
+    // Its thread is another one.
+    let blink = driven.blink("lamp").unwrap();
+    let row = light(&driven);
+    let new = Arc::<Hosted>::default();
+    driven.put(DrivenLight {
+        light: Arc::clone(&new),
+        ..row
+    });
+    assert!(!blink.shows(true));
+    assert_eq!(new.wished().unwrap().source, 3);
+    drop(blink);
+    driven.take_out("lamp");
+    assert_eq!(driven.blink("lamp").err(), Some(NoBlink::NotThere));
+}
+
 /// The host puts back what is lit at the end. Lit over an Off, that would light the room.
 #[test]
 fn a_light_that_is_lit_over_an_off_or_a_pause_is_dark_when_the_app_quits() {
+    for (name, before, is) in [PAUSED, SWITCHED_OFF, PUT_BACK] {
+        let blinks = Arc::new(self::driven());
+        before(&blinks);
+        let blink = blinks.blink("lamp").unwrap();
+        blinks.close();
+        assert_eq!(want(&blinks), is, "{name}");
+        assert!(!blink.shows(true));
+        drop(blink);
+        assert_eq!(want(&blinks), is, "{name}");
+        assert_eq!(blinks.blink("lamp").err(), Some(NoBlink::NotThere));
+    }
     for (_, before, is) in [PAUSED, SWITCHED_OFF] {
         let driven = driven();
         before(&driven);
@@ -495,6 +579,14 @@ fn a_run_without_a_worker_gives_its_colour_to_whoever_is_lit() {
     assert_eq!(given(&driven), None, "that is another run's");
     driven.fill(1, still(30));
     assert_eq!(given(&driven), Some((30.0, true)));
+
+    let driven = Arc::new(driven);
+    let blink = driven.blink("lamp").unwrap();
+    assert_eq!(given(&driven), Some((255.0, true)));
+    driven.fill(1, still(40));
+    assert_eq!(given(&driven), None);
+    drop(blink);
+    assert_eq!(given(&driven), Some((40.0, true)), "the newest one");
 
     driven.ends(Said::Paused, BY);
     driven.fill(1, still(50));

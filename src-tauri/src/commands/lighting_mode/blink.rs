@@ -1,14 +1,20 @@
-//! Three beats of white on one strip, over whatever runs: a test that names the strip and is stopped by
-//! itself. docs/architecture/device-output.md ("Blink is a short test").
+//! Three beats of white on one light, over whatever runs. On a strip it is a test that names the strip and
+//! is stopped by itself: docs/architecture/device-output.md ("Blink is a short test"). A light with a thread
+//! of its own blinks beside the run: docs/architecture/lighting-transaction.md, "What a light with a thread
+//! of its own is told".
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use lights::life::State;
 use log::info;
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::driven::NoBlink;
 use super::led_test_pattern::{
     start_led_test_pattern_blocking, stop_led_test_pattern_blocking, StartLedTestPatternPayload,
 };
+use super::outputs::dark_while_away;
 use super::runtime::{LightingRuntimeOwner, LightingRuntimeState};
 use super::strip_set::{strips_from, DrivenStrip};
 use super::transition::run_mode_transition;
@@ -23,6 +29,11 @@ use crate::commands::test_pattern::TestPatternKind;
 const BEAT_ON: Duration = Duration::from_millis(350);
 const BEAT_OFF: Duration = Duration::from_millis(220);
 const BEATS: usize = 3;
+
+/// How long a light with a thread of its own is waited for: one that is dark is found and opened first.
+const OPENS_WITHIN: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 6_000 });
+/// How often it is looked at meanwhile.
+const LOOKS: Duration = Duration::from_millis(20);
 
 const WHITE: TestPatternKind = TestPatternKind::Solid {
     r: 255,
@@ -43,11 +54,14 @@ pub(crate) enum BlinkRefusal {
     Busy,
 }
 
-/// Blinks the saved strip `id` and gives the lights back.
+/// Blinks the light `id`, a saved strip or one with a thread of its own, and gives the lights back.
 pub(crate) async fn blink_strip<R: Runtime>(
     app: &AppHandle<R>,
     id: &str,
 ) -> Result<(), BlinkRefusal> {
+    if app.state::<LightingRuntimeState>().outputs.driven.has(id) {
+        return blink_hosted(app, id).await;
+    }
     // Not in the turn alone: that can come after a wait for the bridge, for the picture itself.
     if has_a_picture(app) {
         return Err(BlinkRefusal::Busy);
@@ -92,6 +106,65 @@ pub(crate) async fn blink_strip<R: Runtime>(
     Ok(())
 }
 
+/// No turn at the lights: nothing else changes for it, and whatever runs goes on.
+async fn blink_hosted<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), BlinkRefusal> {
+    if is_borrowed(app) {
+        return Err(BlinkRefusal::Busy);
+    }
+    if dark_while_away(app) {
+        return Err(BlinkRefusal::NotReached(Some("away".to_string())));
+    }
+    let driven = Arc::clone(&app.state::<LightingRuntimeState>().outputs.driven);
+    let light = driven.blink(id).map_err(|why| match why {
+        NoBlink::Blinks => BlinkRefusal::Busy,
+        NoBlink::NotThere => BlinkRefusal::NotReached(None),
+    })?;
+    let from = tokio::time::Instant::now();
+    loop {
+        let state = light.light.report().state;
+        if state == State::Lit {
+            break;
+        }
+        if !light.shows(true) {
+            return cut_short(app).and(Err(BlinkRefusal::NotReached(None)));
+        }
+        if from.elapsed() >= OPENS_WITHIN {
+            return Err(BlinkRefusal::NotReached(Some(format!("{state:?}"))));
+        }
+        tokio::time::sleep(LOOKS).await;
+    }
+    for beat in 0..BEATS {
+        if !light.shows(true) {
+            return cut_short(app);
+        }
+        tokio::time::sleep(BEAT_ON).await;
+        if beat + 1 < BEATS {
+            if !light.shows(false) {
+                return cut_short(app);
+            }
+            tokio::time::sleep(BEAT_OFF).await;
+        }
+    }
+    info!("[blink] {id} blinked");
+    Ok(())
+}
+
+/// Something else was wanted of the light before the blink was over. It was seen by then.
+fn cut_short<R: Runtime>(app: &AppHandle<R>) -> Result<(), BlinkRefusal> {
+    if is_borrowed(app) {
+        Err(BlinkRefusal::Busy)
+    } else {
+        Ok(())
+    }
+}
+
+/// A test or a picture of the preview has the lights.
+fn is_borrowed<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let state = app.state::<LightingRuntimeState>();
+    let is_shown = state.lock_owner_recovered().preview.has_the_lights();
+    is_shown || has_a_picture(app)
+}
+
 /// A picture of the preview plays or is on its way.
 fn has_a_picture<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.try_state::<PreviewSessionState>()
@@ -109,8 +182,7 @@ fn driven<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<DrivenStrip> {
 
 /// Runs in the turn at the lights. The number of the test it started.
 fn start<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<u64, BlinkRefusal> {
-    let state = app.state::<LightingRuntimeState>();
-    if state.lock_owner_recovered().preview.has_the_lights() || has_a_picture(app) {
+    if is_borrowed(app) {
         return Err(BlinkRefusal::Busy);
     }
     let strip = driven(app, id).ok_or(BlinkRefusal::NotReached(None))?;

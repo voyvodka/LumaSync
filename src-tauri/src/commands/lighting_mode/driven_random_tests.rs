@@ -15,7 +15,7 @@ use tauri::Manager;
 use super::app_light_life_tests::{
     ambilight, apps, boot, kind_only, solid, strip_comes, with_the_rule,
 };
-use super::driven::{Driven, DrivenLight, Said, Shown, Word, LIGHT_ROWS_CHANGED};
+use super::driven::{Blinking, Driven, DrivenLight, Said, Shown, Word, LIGHT_ROWS_CHANGED};
 use super::led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
 use super::outputs::{
     apply_outputs_with, drop_local_output, latest_choice, note_settings_saved,
@@ -86,6 +86,9 @@ enum Act {
     RowChanged(&'static str, bool),
     /// The strip is laid out, or not yet.
     Layout(bool),
+    /// It goes on until its light is told something else, or is stopped.
+    BlinkLamp(&'static str),
+    StopBlinks,
     Refresh,
     RestartHue,
     Blink,
@@ -113,7 +116,7 @@ enum Step {
 fn act(dice: &mut Dice) -> Act {
     use LightingModeKind::{Ambilight, Effect, Off, Solid};
     let reason = |dice: &mut Dice| dice.of(&[Reason::Locked, Reason::DisplayOff, Reason::Asleep]);
-    match dice.below(31) {
+    match dice.below(34) {
         0..=4 => {
             let targets = dice.once_in(2).then(|| dice.below(TARGETS.len()));
             Act::Choose(dice.of(&[Solid, Ambilight, Effect]), targets)
@@ -148,6 +151,8 @@ fn act(dice: &mut Dice) -> Act {
         26 => Act::AddAnew(dice.of(&LAMPS)),
         27 => Act::RowChanged(dice.of(&LAMPS), dice.once_in(2)),
         28 => Act::Layout(false),
+        30 | 31 => Act::BlinkLamp(dice.of(&LAMPS)),
+        32 => Act::StopBlinks,
         29 => Act::Layout(true),
         23 => Act::LampsForTheStrip(dice.once_in(2).then_some(Ambilight)),
         _ => Act::RestartHue,
@@ -213,6 +218,7 @@ struct World {
     rig: Rig,
     /// An app that closes under a test waits for its end.
     closing: Vec<JoinHandle<()>>,
+    blinks: Vec<Blinking>,
     /// The words of the log that were looked at.
     seen: usize,
     /// Lights that were told to go dark and have not done it, with no mode chosen since.
@@ -241,6 +247,7 @@ impl World {
         }
         let mut world = Self {
             closing: Vec::new(),
+            blinks: Vec::new(),
             seen: 0,
             owed_an_off: BTreeSet::new(),
             held: BTreeSet::new(),
@@ -372,6 +379,15 @@ impl World {
                     strip["layout"] = calibration();
                 }
                 self.rig.seed(json!({ "ledStrips": [strip] }));
+                None
+            }
+            Act::BlinkLamp(id) => {
+                let driven = Arc::clone(&self.rig.state().outputs.driven);
+                self.blinks.extend(driven.blink(id));
+                None
+            }
+            Act::StopBlinks => {
+                self.blinks.clear();
                 None
             }
             Act::Refresh => Some(spawn(async move {
@@ -718,6 +734,7 @@ impl World {
             ));
         }
         let pausing = self.is_pausing();
+        self.blinks.retain(|blink| blink.shows(true));
         for id in LAMPS {
             let on = self.driven().light(id).unwrap().on;
             let word = self.driven().word_for_tests(id).0;
@@ -732,6 +749,13 @@ impl World {
             // What its thread was told is that word, also when it is another thread by now.
             let light = self.driven().light(id).unwrap().light;
             let wish = light.wished();
+            let mut blinks = self.blinks.iter();
+            if blinks.any(|blink| Arc::ptr_eq(&blink.light, &light)) {
+                if wish.is_none_or(|wish| wish.want != Want::Lit) {
+                    return Err(format!("{id} blinks and is {wish:?}"));
+                }
+                continue;
+            }
             if wish.map(|wish| wish.want) != word {
                 return Err(format!("{id} was told {wish:?}, and its word is {word:?}"));
             }
@@ -767,12 +791,21 @@ impl World {
                 return Err(format!("{id} is lit over its Off as the app quits"));
             }
         }
+        let left = LAMPS.map(|id| self.driven().light(id).unwrap().light.wished());
         drop(turn);
         super::stop_lighting_blocking(&app).unwrap();
         for one in begun.into_iter().flatten() {
             block_on(one).unwrap();
         }
         self.rig.wait_for_rest();
+        self.blinks.clear();
+        for (id, wish) in LAMPS.into_iter().zip(left) {
+            if self.driven().light(id).unwrap().light.wished() != wish {
+                return Err(format!(
+                    "{id} was told something after the app had begun to quit"
+                ));
+            }
+        }
         let since = self.driven().log().len() - said.len();
         if since > 0 {
             return Err(format!("{since} words after the app had begun to quit"));

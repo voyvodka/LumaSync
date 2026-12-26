@@ -1111,8 +1111,14 @@ the whole choice (`Still`), asks it for each light and gives the colour with the
 later has it at once; a retune changes it in place (`Driven::fill`). A test that names such a light is drawn for as
 many LEDs as that light has along the screen.
 
+*A blink of such a light is beside the run* (`Driven::blink`). It takes no turn, stops nothing and restarts nothing: the
+light follows a source of its own for three beats and is then given its own word again, or what the run shows now. A
+run that starts anew under it, for a setting, waits for its end; any other word ends it at once, an Off first of all.
+An Off the light had not heard is still that Off afterwards. One it had heard is "put back", since the dark it was in is
+what the blink read as it began. Under a test, a scene or a lock none starts.
+
 *From the first moment of the quit nobody is told anything.* The host puts the lights back then, and a start still under
-way must not light one again. One that a test or an app lit over an Off or a pause is given that word first: the host
+way must not light one again. One that a blink, a test or an app lit over an Off or a pause is given that word first: the host
 puts back what is lit, and that is from before the Off.
 
 `driven_said_tests.rs` holds the table, `driven_turn_tests.rs` the turns, and `driven_random_tests.rs` does whatever can

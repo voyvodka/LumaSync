@@ -151,6 +151,64 @@ struct Row {
     back_to: Option<Want>,
     /// The request that chose it, until it was told so.
     pressed: Option<u64>,
+    /// It blinks, and takes the pictures of this source in place of the run's. The rest here stays what the
+    /// light is told as soon as that is over.
+    blink: Option<u64>,
+}
+
+/// The sources of blinks, far from any run's.
+const BLINKS: u64 = 1 << 63;
+
+/// How bright a blink is, as one of a strip.
+const BLINK_LEVEL: f32 = 0.5;
+
+/// Why a light does not blink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NoBlink {
+    /// There is no such light, or the app quits.
+    NotThere,
+    /// It blinks already.
+    Blinks,
+}
+
+/// One light that blinks, beside whatever runs. Dropped, the light is given what the run wants of it.
+pub(crate) struct Blinking {
+    driven: Arc<Driven>,
+    id: String,
+    source: u64,
+    pub light: Arc<Hosted>,
+}
+
+impl Blinking {
+    /// Paints it white or dark. `false`: it was told something else since, and the blink is over.
+    pub(crate) fn shows(&self, white: bool) -> bool {
+        let told = self.driven.lock();
+        if told.blinks_at(self).is_none() {
+            return false;
+        }
+        let mut picture = Drawn {
+            cut: true,
+            ahead: true,
+            ..plain([f32::from(u8::from(white)); 3], BLINK_LEVEL)
+        };
+        self.light.slot.put(self.source, &mut picture);
+        true
+    }
+}
+
+impl Drop for Blinking {
+    fn drop(&mut self) {
+        let mut told = self.driven.lock();
+        let Some(at) = told.blinks_at(self) else {
+            return;
+        };
+        let row = &mut told.rows[at];
+        row.blink = None;
+        if let (Some(want), source) = (row.want, row.source) {
+            let wish = told.next_wish(want, source, false);
+            told.sends(at, wish);
+        }
+    }
 }
 
 impl Row {
@@ -172,6 +230,7 @@ struct Told {
     said: Option<Said>,
     /// Counts what the lights are told, so that nothing older than the last word is followed.
     turn: u64,
+    blinks: u64,
     /// The app quits: the lights are the host's to put back, and a turn still under way lights none.
     is_closed: bool,
     #[cfg(test)]
@@ -287,17 +346,15 @@ impl Told {
         let row = &mut self.rows[at];
         #[cfg(test)]
         let is_first = row.want.is_none();
+        // A run that starts anew, say for a setting, cuts no blink short. Any other word ends it.
+        let blinks_on = row.blink.is_some() && (row.want, want) == (Some(Want::Lit), Want::Lit);
         row.want = Some(want);
-        self.turn += 1;
-        let wish = Wish {
-            want,
-            turn: self.turn,
-            source: row.source,
-            pressed,
-        };
-        // `false` is a light that is being let go of for good.
-        row.light.light.slot.wish(wish);
-        self.fills(at);
+        let source = row.source;
+        let wish = self.next_wish(want, source, pressed);
+        if !blinks_on {
+            self.rows[at].blink = None;
+            self.sends(at, wish);
+        }
         #[cfg(test)]
         let row = &self.rows[at];
         #[cfg(test)]
@@ -315,10 +372,34 @@ impl Told {
 }
 
 impl Told {
+    fn next_wish(&mut self, want: Want, source: u64, pressed: bool) -> Wish {
+        self.turn += 1;
+        Wish {
+            want,
+            turn: self.turn,
+            source,
+            pressed,
+        }
+    }
+
+    /// `wish` to the light, with its colour where nobody draws one.
+    fn sends(&self, at: usize, wish: Wish) {
+        // `false` is a light that is being let go of for good.
+        self.rows[at].light.light.slot.wish(wish);
+        self.fills(at);
+    }
+
+    /// Where the light of `blink` is, for as long as that is not over.
+    fn blinks_at(&self, blink: &Blinking) -> Option<usize> {
+        let is_its = |row: &Row| row.light.id == blink.id && row.blink == Some(blink.source);
+        let at = self.rows.iter().position(is_its);
+        at.filter(|_| !self.is_closed)
+    }
+
     /// Its colour to a light that is lit, where nobody draws one.
     fn fills(&self, at: usize) {
         let row = &self.rows[at];
-        let takes_it = row.want == Some(Want::Lit);
+        let takes_it = row.want == Some(Want::Lit) && row.blink.is_none();
         let run = self.run.as_ref().filter(|run| run.source == row.source);
         if let (true, Some(still)) = (takes_it, run.and_then(|run| run.still.as_ref())) {
             row.light
@@ -391,11 +472,14 @@ impl Driven {
                     source: 0,
                     back_to: None,
                     pressed: None,
+                    blink: None,
                 });
                 None
             }
         };
         if let Some(want) = last {
+            // The blink was the other thread's.
+            told.rows[at].blink = None;
             told.tell(at, want, false, true);
             #[cfg(test)]
             if let Some(word) = told.log.last_mut() {
@@ -462,6 +546,38 @@ impl Driven {
         }
     }
 
+    /// Lights the light `id` for a blink of its own, on or off as it is, and takes it back from whoever has
+    /// it. It is dark or lit as before once the blink is dropped.
+    pub(crate) fn blink(self: &Arc<Self>, id: &str) -> Result<Blinking, NoBlink> {
+        let mut told = self.lock();
+        let at = told.rows.iter().position(|row| row.light.id == id);
+        let at = at.filter(|_| !told.is_closed).ok_or(NoBlink::NotThere)?;
+        if told.rows[at].blink.is_some() {
+            return Err(NoBlink::Blinks);
+        }
+        told.blinks += 1;
+        let source = BLINKS + told.blinks;
+        let row = &mut told.rows[at];
+        let light = Arc::clone(&row.light.light);
+        // It reads how the light is before it lights it, and puts that back: dark, once an Off was heard.
+        // Asked before the wish, which it has not answered either.
+        if matches!(row.want, None | Some(Want::Left(End::Dark))) && !row.owes_its_off() {
+            row.want = Some(Want::Left(End::PutBack));
+        }
+        row.blink = Some(source);
+        let wish = told.next_wish(Want::Lit, source, true);
+        light.slot.wish(wish);
+        drop(told);
+        let blinking = Blinking {
+            driven: Arc::clone(self),
+            id: id.to_string(),
+            source,
+            light,
+        };
+        blinking.shows(true);
+        Ok(blinking)
+    }
+
     /// `by`: the request it came with.
     pub(crate) fn press(&self, press: Press, by: u64) {
         let mut told = self.lock();
@@ -491,7 +607,7 @@ impl Driven {
     }
 
     /// No light is told anything from here on. The host puts back what is lit then, so one that is lit over an
-    /// Off or a pause, by a test or an app, is given that word first.
+    /// Off or a pause, by a blink, a test or an app, is given that word first.
     pub(crate) fn close(&self) {
         let mut told = self.lock();
         if told.is_closed {
@@ -500,7 +616,9 @@ impl Driven {
         for at in 0..told.rows.len() {
             let row = &told.rows[at];
             let is_lit = row.want == Some(Want::Lit);
-            if let Some(want) = row.back_to.filter(|_| is_lit) {
+            let left = row.back_to.filter(|_| is_lit);
+            let left = left.or(row.want.filter(|_| row.blink.is_some() && !is_lit));
+            if let Some(want) = left {
                 told.tell(at, want, false, true);
             }
         }

@@ -8,12 +8,14 @@ use lights::driver::{End, Pace};
 use lights::life::{State, Want};
 use lights::shape::Shape;
 use serde_json::{json, Value};
-use tauri::async_runtime::block_on;
+use tauri::async_runtime::{block_on, spawn};
 
 use super::app_light_life_tests::{
     ambilight, boot, closes, kind_only, scenes, solid, starts, with_the_rule,
 };
+use super::blink::{blink_strip, BlinkRefusal};
 use super::driven::{DrivenLight, Still};
+use super::gone_output_tests::away_changes;
 use super::led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
 use super::outputs::{
     apply_outputs_with, drop_local_output, refresh_running_with, ApplyOutputsRequest, Gone,
@@ -372,4 +374,101 @@ fn a_scene_and_the_light_of_an_app_are_drawn_for_the_lamp_too() {
         follows_the_run(&rig, &lamp);
         assert!(next(&lamp).fills);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Blink
+// ---------------------------------------------------------------------------
+
+fn blinks(rig: &Rig) -> Result<(), BlinkRefusal> {
+    block_on(blink_strip(&rig.handle(), LAMP))
+}
+
+/// Everything else goes on: the strip is sent nothing, and the capture is the same.
+#[test]
+fn a_blink_is_beside_the_run_and_the_lamp_is_back_in_it() {
+    for (kind, targets) in [(Solid, &["usb"][..]), (Ambilight, &["hue"]), (Effect, &[])] {
+        let (rig, lamp) = with_a_lamp();
+        choose(&rig, kind, Some(targets));
+        next(&lamp);
+        let (sent, asked) = (rig.log.packets().len(), rig.capture.asked().len());
+        let source = lamp.wished().unwrap().source;
+        let app = rig.handle();
+        let blink = spawn(async move { blink_strip(&app, LAMP).await });
+        for level in [1.0, 0.0, 1.0] {
+            wait_until("the beat is on the lamp", || {
+                let given = lamp.given();
+                given.is_some_and(|given| given.fills && given.light == [[level; 3]])
+            });
+        }
+        assert_ne!(lamp.wished().unwrap().source, source);
+        assert_eq!(blinks(&rig), Err(BlinkRefusal::Busy), "it blinks already");
+        block_on(blink).unwrap().unwrap();
+
+        follows_the_run(&rig, &lamp);
+        assert_eq!(lamp.wished().unwrap().source, source);
+        wait_until("the run is on the lamp", || next(&lamp).light != [[1.0; 3]]);
+        assert_eq!(rig.capture.asked().len(), asked);
+        if kind == Solid {
+            assert_eq!(rig.log.packets().len(), sent);
+        }
+    }
+}
+
+/// What the lamp showed before is read as it blinks. Put back after an Off it had not heard, it would be
+/// lit again.
+#[test]
+fn a_blink_over_an_off_ends_as_dark_as_it_was() {
+    for heard in [false, true] {
+        let (rig, lamp) = with_a_lamp();
+        choose(&rig, Solid, Some(&[]));
+        choose(&rig, Off, None);
+        if heard {
+            lamp.says(|report| report.at_rest = true);
+        }
+        opens(&lamp, 5);
+        blinks(&rig).unwrap();
+        let end = if heard { End::PutBack } else { End::Dark };
+        assert_eq!(lamp.wished().unwrap().want, Want::Left(end), "{heard}");
+    }
+}
+
+#[test]
+fn an_off_during_a_blink_is_the_last_word() {
+    let (rig, lamp) = with_a_lamp();
+    choose(&rig, Solid, Some(&[]));
+    next(&lamp);
+    let app = rig.handle();
+    let blink = spawn(async move { blink_strip(&app, LAMP).await });
+    wait_until("it blinks", || lamp.given().is_some());
+    choose(&rig, Off, None);
+    assert_eq!(lamp.wished().unwrap().want, Want::Left(End::Dark));
+    block_on(blink).unwrap().unwrap();
+    assert_eq!(lamp.wished().unwrap().want, Want::Left(End::Dark));
+    assert!(lamp.given().is_none());
+}
+
+#[test]
+fn a_blink_says_why_it_was_none() {
+    let (rig, lamp) = with_a_lamp();
+    with_the_rule(&rig);
+    choose(&rig, Solid, Some(&[]));
+
+    // It is looked for, and does not answer.
+    lamp.says(|report| report.state = State::Opening);
+    let opening = Some("Opening".to_string());
+    assert_eq!(blinks(&rig), Err(BlinkRefusal::NotReached(opening)));
+    follows_the_run(&rig, &lamp);
+
+    let test = json!({ "pattern": { "kind": "guide" }, "brightness": 1.0 });
+    let test = start_led_test_pattern(rig.handle(), serde_json::from_value(test).unwrap());
+    assert!(block_on(test).unwrap().active);
+    assert_eq!(blinks(&rig), Err(BlinkRefusal::Busy));
+    block_on(stop_led_test_pattern(rig.handle())).unwrap();
+
+    away_changes(&rig, true);
+    rig.wait_for_rest();
+    let away = Some("away".to_string());
+    assert_eq!(blinks(&rig), Err(BlinkRefusal::NotReached(away)));
+    assert_eq!(lamp.wished().unwrap().want, Want::Paused);
 }
