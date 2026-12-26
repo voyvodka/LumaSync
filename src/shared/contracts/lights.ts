@@ -108,11 +108,11 @@ export interface LightSettings {
 export const LIGHT_STATE = {
   /** Switched off, or let go of for this session, and nothing is sent to it. */
   OFF: "off",
-  /** Switched on, and no mode lights it now. With a `reason`, which only lights of other brands have here, its last
-   *  try came to that. */
+  /** Switched on, and no mode lights it now. With a `reason` its last try came to that, but for `setZoneCount`. */
   READY: "ready",
   OPENING: "opening",
-  /** A mode lights it. Of Solid nothing tells whether its colour still arrives. */
+  /** A mode lights it. Of Solid nothing tells whether its colour still arrives. Its one `reason` is
+   *  `setZoneCount`. */
   LIT: "lit",
   /** It answered and has stopped, or what a running mode sends does not arrive; `detail` has the code
    *  of that. LumaSync goes on trying. */
@@ -127,7 +127,7 @@ export const LIGHT_STATE = {
 
 export type LightState = (typeof LIGHT_STATE)[keyof typeof LIGHT_STATE];
 
-/** Why it is not lit. Free of brands: one sentence each, for every light. */
+/** Why it is not lit, or not as it could be. Free of brands: one sentence each, for every light. */
 export const LIGHT_REASON = {
   /** Not one answer yet, or none any more from a bridge. */
   NO_ANSWER: "noAnswer",
@@ -139,7 +139,8 @@ export const LIGHT_REASON = {
   REPLUG: "replug",
   /** It has a layout and no device: forgotten, or never saved by the build that wrote the file. */
   NO_DEVICE: "noDevice",
-  /** Nobody has said how many LEDs it has. */
+  /** Nobody has said how many LEDs it has. A strip that is `lit` or `ready` takes one colour meanwhile, so there it
+   *  is a hint and nothing is wrong; a light that is `blocked` for it takes none. */
   SET_ZONE_COUNT: "setZoneCount",
   /** There is no key for it, or it is refused. */
   NEEDS_PAIRING: "needsPairing",

@@ -28,9 +28,7 @@ const lights: Catalogue<typeof enLights> = {
     chooseArea: "Alan seç",
     trouble: "{{name}}: {{word}}",
     openLight: "Sayfasını aç",
-    noLeds: "Şeridin LED'leri kurulmadı",
     forApp: "Bu ışık ve görünümündeki değişiklikler yalnızca açık uygulama için",
-    setUpLeds: "LED'leri kur",
   },
   bar: {
     title: "Işıklar",
@@ -241,6 +239,7 @@ const lights: Catalogue<typeof enLights> = {
     openFailed: "Açılamadı",
     noController: "Denetleyici yok",
     noLeds: "LED'leri kurulmadı",
+    oneColour: "Tek renk · yerini göster",
     unreachable: "Ulaşılamıyor",
     repair: "Yeniden eşleştir",
     noLights: "Işık yok",

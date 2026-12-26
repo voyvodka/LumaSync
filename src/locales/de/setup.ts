@@ -65,8 +65,6 @@ const setup: AddedCatalogue<typeof enSetup> = {
   },
   goesOff: {
     one: "„{{name}}“ ausschalten?",
-    several: "Die Streifen ausschalten?",
-    usbOrWled: "WLED und USB-Streifen leuchten noch nicht zusammen.",
     oneWled: "Vorerst leuchtet nur ein WLED-Gerät.",
     yes: "Ausschalten",
   },

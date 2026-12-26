@@ -429,7 +429,7 @@ describe("DevicesPage hue runtime controls", () => {
 // ---------------------------------------------------------------------------
 
 describe("DevicesPage — adding a controller that is plugged in", () => {
-  const SECOND = stripRow("noLeds", { id: "strip-2", address: "COM4" });
+  const SECOND = stripRow("oneColour", { id: "strip-2", address: "COM4" });
   const answers = (code: "LIGHT_ADDED" | "LIGHT_REPLACED", light: LightRow, ...others: LightRow[]) => ({
     status: { code, message: "", details: null },
     lightId: light.id,

@@ -15,7 +15,8 @@ pub(super) enum StripState {
     Refused,
     /// The last run wrote it: an Off paints it black.
     Ended,
-    /// Painted black, its session kept warm for the run that takes it back.
+    /// Painted black for the run of others, which hands it back: a port keeps its session warm, a WLED
+    /// device is kept black.
     Held,
     /// Only its cached session is left.
     Idle,
@@ -39,6 +40,11 @@ impl StripRecord {
             UsbOutputPlan::Serial(port) => Some(port),
             UsbOutputPlan::Wled(_) => None,
         }
+    }
+
+    fn is_among(&self, outputs: &[UsbOutputPlan]) -> bool {
+        let plan = &self.strip.plan;
+        outputs.iter().any(|output| output.is_same_output(plan))
     }
 
     /// Its cached serial session is the runtime's to keep or drop.
@@ -104,7 +110,7 @@ impl StripRecords {
         self.0 = run;
     }
 
-    /// Lets go of every port but `keep`. A port that stays, a mode restart on the ports already in
+    /// Lets go of every port but those of the run, `keep`. A port that stays, a mode restart on the ports already in
     /// use, is left untouched: that is the DTR invariant `stop_previous` also protects, see
     /// docs/architecture/device-output.md (DTR reset). Only a genuine switch releases a handle, so
     /// an abandoned port can be opened by another app (e.g. the Arduino IDE) instead of staying
@@ -115,13 +121,8 @@ impl StripRecords {
     /// the board. Each strip is blanked with its own record, the length and encoding it ran with.
     /// The writes run under the runtime lock and are waited for together, and how long they took is logged
     /// so a slow controller shows up in the log.
-    pub(super) fn release_others(&mut self, bridge: &LedOutputBridge, keep: &[String]) {
-        let released = |record: &StripRecord| {
-            record
-                .serial_port()
-                .filter(|_| record.holds_session())
-                .is_some_and(|port| keep.iter().all(|kept| kept != port))
-        };
+    pub(super) fn release_others(&mut self, bridge: &LedOutputBridge, keep: &[UsbOutputPlan]) {
+        let released = |record: &StripRecord| record.holds_session() && !record.is_among(keep);
         let leaving: Vec<&StripRecord> = self.0.iter().filter(|one| released(one)).collect();
         if leaving.is_empty() {
             return;
@@ -132,16 +133,18 @@ impl StripRecords {
         self.0.retain(|record| !released(record));
     }
 
-    /// For a run on the strips it names alone — a test pattern, a scene, a latency run: paints the strips beside it black but keeps their sessions, so the Ambilight it
-    /// hands back to finds them warm, instead of a reopen that resets each board and waits out its
-    /// settle.
-    pub(super) fn hold_others(&mut self, bridge: &LedOutputBridge, keep: &[String]) {
-        let handed_over = |record: &StripRecord| {
-            record.state == StripState::Ended
-                && record
-                    .serial_port()
-                    .is_some_and(|port| keep.iter().all(|kept| kept != port))
-        };
+    /// For a run on the strips it names alone, `keep` — a test pattern, a scene, a latency run: paints the
+    /// strips beside it black but keeps their sessions, so the Ambilight it hands back to finds them warm,
+    /// instead of a reopen that resets each board and waits out its settle.
+    ///
+    /// The WLED devices among them, which go back to their own light where nobody keeps them black.
+    pub(super) fn hold_others(
+        &mut self,
+        bridge: &LedOutputBridge,
+        keep: &[UsbOutputPlan],
+    ) -> Vec<ActiveStrip> {
+        let handed_over =
+            |record: &StripRecord| record.state == StripState::Ended && !record.is_among(keep);
         let leaving: Vec<&StripRecord> = self.0.iter().filter(|one| handed_over(one)).collect();
         blank_lit(bridge, &leaving, "hand-over");
         for record in &mut self.0 {
@@ -149,6 +152,12 @@ impl StripRecords {
                 record.state = StripState::Held;
             }
         }
+        let held = self.0.iter().filter(|record| {
+            record.state == StripState::Held
+                && record.serial_port().is_none()
+                && !record.is_among(keep)
+        });
+        held.map(|record| record.strip.clone()).collect()
     }
 
     /// The mode's strip did not start, and these beside it had the colour already: black again, their
@@ -167,7 +176,8 @@ impl StripRecords {
         blank_lit(bridge, &run.iter().collect::<Vec<_>>(), "a failed start");
         self.0
             .retain(|old| run.iter().all(|new| new.strip.plan != old.strip.plan));
-        self.0.extend(run.into_iter().map(|record| StripRecord {
+        let ports = run.into_iter().filter(StripRecord::holds_session);
+        self.0.extend(ports.map(|record| StripRecord {
             state: StripState::Held,
             ..record
         }));
@@ -195,6 +205,16 @@ impl StripRecords {
         let ended = self.in_state(StripState::Ended).cloned().collect();
         self.settle(StripState::Ended);
         ended
+    }
+
+    /// The WLED devices a run on other lights kept black. For when that run is over and has not handed them
+    /// back: nobody keeps them black any more.
+    pub(super) fn take_held_devices(&mut self) -> Vec<ActiveStrip> {
+        let held = |record: &StripRecord| {
+            record.state == StripState::Held && record.serial_port().is_none()
+        };
+        let devices = self.0.extract_if(.., |record| held(record));
+        devices.map(|record| record.strip).collect()
     }
 
     /// `port`'s session is being dropped, so nothing but the run that still writes it has a reason

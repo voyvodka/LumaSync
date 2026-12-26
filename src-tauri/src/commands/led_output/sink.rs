@@ -80,6 +80,12 @@ impl SerialSink {
         self
     }
 
+    /// `OutputStage::set_uncounted`.
+    pub(crate) fn uncounted(mut self, leds: Option<usize>) -> Self {
+        self.encoder.stage.set_uncounted(leds);
+        self
+    }
+
     /// It shows what was drawn for it: an effect, a test. See `EncoderPlan::for_drawn`.
     pub(crate) fn drawn(mut self, drawn: bool) -> Self {
         let plan = self.encoder.stage.plan_mut();
@@ -119,8 +125,9 @@ impl SerialSink {
         Self::write(&self.bridge, self.port_name.as_deref(), packet, leds)
     }
 
-    /// For a frame that lights the first `lit`.
-    fn leds(&self, lit: usize) -> PacketLeds {
+    /// For a frame of so many colours.
+    fn leds(&self, colours: usize) -> PacketLeds {
+        let lit = self.encoder.stage.lights(colours);
         self.reach
             .packet_for(StripRun::of(lit, self.tape, 0).length)
     }

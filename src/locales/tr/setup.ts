@@ -65,8 +65,6 @@ const setup: Catalogue<typeof enSetup> = {
   },
   goesOff: {
     one: "“{{name}}” sönsün mü?",
-    several: "Şeritlerin sönsün mü?",
-    usbOrWled: "WLED ile USB şerit şimdilik birlikte yanamıyor.",
     oneWled: "Şimdilik tek WLED cihazı yanabiliyor.",
     yes: "Sönsün",
   },

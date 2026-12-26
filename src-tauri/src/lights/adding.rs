@@ -527,7 +527,7 @@ fn add_in(
     let strip = LedStrip {
         id: id.clone(),
         name: None,
-        // Until it is switched on, which is what switches the other kind off.
+        // Until it is switched on, which is what switches another WLED device off.
         enabled: false,
         transport: Some(transport),
         hardware: StripHardware {

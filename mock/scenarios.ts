@@ -49,7 +49,7 @@ export const SCENARIO_IDS = [
   "three-lights",
   "light-off",
   "all-off",
-  "usb-or-wled",
+  "usb-and-wled",
   "later-lights",
   "later-lights-alone",
   "room-strips",
@@ -411,7 +411,7 @@ function twelveLights(): MockWorld {
         sofa: { state: "unplugged", reason: null, detail: "PORT_NOT_FOUND" },
         ceiling: blockedFor("portInUse", "CONNECT_IO_ERROR"),
         mirror: blockedFor("fault", "LED_OUTPUT_WRITE_FAILED"),
-        stairs: blockedFor("setZoneCount"),
+        stairs: { state: "lit", reason: "setZoneCount", detail: null },
       },
     ),
   );
@@ -575,13 +575,13 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     summary: "Two USB strips and Hue, each switched off. There is nothing for a mode to run on.",
     build: () => ({ ...deskShelfAndHue("desk", "shelf", "hue"), scenario: "all-off" }),
   },
-  "usb-or-wled": {
-    id: "usb-or-wled",
-    label: "Lights: USB on, WLED off",
-    summary: "A USB strip that is on and a WLED device that is off. Switching one on switches the other off.",
+  "usb-and-wled": {
+    id: "usb-and-wled",
+    label: "Lights: USB and WLED",
+    summary: "A USB strip and a WLED device, both lit. Hue is not set up.",
     build: () => {
-      const w = strips([usbStrip("desk", "COM10", "Desk"), { ...wledStrip("panel", "192.168.1.42", "Panel"), enabled: false }]);
-      return { ...w, wled: { ...furnished().wled, connectedHost: null }, scenario: "usb-or-wled" };
+      const w = strips([usbStrip("desk", "COM10", "Desk"), wledStrip("panel", "192.168.1.42", "Panel")]);
+      return { ...w, wled: { ...furnished().wled, connectedHost: "192.168.1.42" }, scenario: "usb-and-wled" };
     },
   },
   "later-lights": {

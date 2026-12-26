@@ -1011,22 +1011,214 @@ fn an_accepted_start_is_shown_and_saved() {
     });
 }
 
-/// "routes a USB target with no calibration to the editor instead of
-/// dispatching (D-05)"
-#[test]
-fn a_usb_start_without_a_calibration_touches_nothing() {
-    let rig = Rig::new(RigSetup {
+// ---------------------------------------------------------------------------
+// A strip nobody has laid out
+// ---------------------------------------------------------------------------
+
+/// LumaSync v1: a header, brightness, the count, three bytes an LED and a checksum.
+fn leds_of(packet: &[u8]) -> Vec<[u8; 3]> {
+    let (pixels, rest) = packet[5..packet.len() - 1].as_chunks::<3>();
+    assert!(rest.is_empty());
+    let count = usize::from(u16::from_le_bytes([packet[3], packet[4]]));
+    assert_eq!(count, pixels.len());
+    pixels.to_vec()
+}
+
+/// What the LEDs of a packet draw together, each colour 20 mA at full.
+fn draws_ma(packet: &[u8]) -> f32 {
+    let steps = leds_of(packet)
+        .into_iter()
+        .flatten()
+        .map(u32::from)
+        .sum::<u32>();
+    // The firmware dims by the frame's brightness.
+    steps as f32 * f32::from(packet[2]) / 255.0 * 20.0 / 255.0
+}
+
+fn without_a_layout() -> Rig {
+    Rig::new(RigSetup {
         calibrated: false,
         ..RigSetup::default()
+    })
+}
+
+/// Every mode was refused, and Hue stayed dark with it.
+#[test]
+fn a_strip_without_a_layout_is_lit_in_one_colour_and_holds_nobody_back() {
+    let white = || LightingModeConfig {
+        solid: Some(SolidColorPayload {
+            r: 255,
+            g: 255,
+            b: 255,
+            brightness: 1.0,
+            kelvin: None,
+        }),
+        ..solid(255)
+    };
+    let effect = || LightingModeConfig {
+        kind: LightingModeKind::Effect,
+        ..LightingModeConfig::default()
+    };
+    for targets in [&[Usb][..], &[Usb, Hue]] {
+        for mode in [white(), ambilight(1.0), effect()] {
+            let rig = without_a_layout();
+            let kind = mode.kind;
+            let result = apply(&rig, user(Some(mode), Some(targets)));
+            assert_eq!(result.status.code, "OUTPUTS_APPLIED", "{kind:?}");
+            assert_eq!(result.snapshot.active_targets, targets);
+            assert_eq!(rig.hue.streaming(), targets.contains(&Hue));
+            wait_until("it is lit", || {
+                let packets = rig.log.packets();
+                packets.last().is_some_and(|(_, last)| draws_ma(last) > 0.0)
+            });
+            let packets = rig.log.packets();
+            for (_, packet) in &packets {
+                assert_eq!(leds_of(packet).len(), 300, "{kind:?}");
+                assert!(draws_ma(packet) <= 400.0, "{kind:?}");
+                // The brightness is in the pixels.
+                assert_eq!(packet[2], 255);
+            }
+
+            apply(&rig, user(Some(kind_only(LightingModeKind::Off)), None));
+            let last = rig.log.packets().pop().unwrap().1;
+            assert_eq!(leds_of(&last), [[0; 3]; 300], "{kind:?}");
+        }
+    }
+}
+
+/// Its colour has no place on the screen, and one frame that did not fit the layout took Hue's lamps with it. The
+/// saved layout is the strip's that is away.
+#[test]
+fn the_preview_goes_on_beside_a_strip_without_a_layout() {
+    for mode in [ambilight(1.0), solid(200)] {
+        let strip = |id: &str, port: &str| {
+            json!({ "id": id, "enabled": true, "hardware": {},
+                "transport": { "kind": "serial", "portName": port } })
+        };
+        let mut away = strip("away", "COM98");
+        away["layout"] = calibration();
+        let rig = super::picture_press_tests::with_preview(Rig::new(RigSetup {
+            state: json!({ "ledStrips": [away, strip("here", super::TEST_PORT)] }),
+            calibrated: false,
+            ..RigSetup::default()
+        }));
+        let frames: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+        let to = Arc::clone(&frames);
+        let preview = rig
+            .app
+            .state::<crate::commands::preview::PreviewSessionState>();
+        preview.subscribe_for_test(
+            "led-twin-overlay-1",
+            tauri::ipc::Channel::new(move |body| {
+                if let tauri::ipc::InvokeResponseBody::Raw(bytes) = body {
+                    to.lock().unwrap().push(bytes);
+                }
+                Ok(())
+            }),
+        );
+        let kind = mode.kind;
+        apply(&rig, user(Some(mode), Some(&[Usb, Hue])));
+        wait_until("no frame fits its layout", || {
+            let layout = preview.twin_layout_for_test();
+            let fits = |layout: &crate::commands::preview::feed::TwinLayout| {
+                assert_eq!(layout.leds, None, "{kind:?}");
+                let length = 16 + 3 * layout.lamps.len();
+                let revision = layout.layout_revision.to_le_bytes();
+                let frames = frames.lock().unwrap();
+                let last = frames.last();
+                !layout.lamps.is_empty()
+                    && last.is_some_and(|last| last.len() == length && last[4..8] == revision)
+            };
+            rig.hue.streaming() && layout.as_ref().is_some_and(fits)
+        });
+    }
+}
+
+/// Three beats of white at half were 1.8 A.
+#[test]
+fn a_blink_of_a_strip_without_a_layout_keeps_to_the_limit() {
+    let rig = without_a_layout();
+    rig.seed(
+        json!({ "ledStrips": [{ "id": "new", "enabled": true, "hardware": {},
+        "transport": { "kind": "serial", "portName": super::TEST_PORT } }] }),
+    );
+    block_on(super::blink::blink_strip(&rig.handle(), "new")).unwrap();
+    let drawn: Vec<f32> = rig
+        .log
+        .packets()
+        .iter()
+        .map(|(_, packet)| draws_ma(packet))
+        .collect();
+    let most = drawn.iter().copied().fold(0.0, f32::max);
+    assert!((300.0..=400.0).contains(&most), "{drawn:?}");
+}
+
+/// The strip that stands in is laid out while it is lit, and the saved primary has no layout either.
+#[test]
+fn a_layout_that_is_saved_for_a_stand_in_reaches_it_too() {
+    let strip = |id: &str, port: &str, layout: serde_json::Value| {
+        json!({ "id": id, "enabled": true, "hardware": {}, "layout": layout,
+            "transport": { "kind": "serial", "portName": port } })
+    };
+    let strips = |here: serde_json::Value| {
+        let away = strip("away", "COM98", serde_json::Value::Null);
+        json!({ "ledStrips": [away, strip("here", super::TEST_PORT, here)] })
+    };
+    let rig = without_a_layout();
+    rig.seed(strips(serde_json::Value::Null));
+    apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb])));
+    assert_eq!(rig.running().led_calibration, None);
+    rig.seed(strips(calibration()));
+    note_settings_saved(
+        &rig.handle(),
+        [crate::models::led_strips::OTHER_STRIPS_CHANGED],
+    );
+    wait_until("it is lit along its layout", || {
+        let last = rig.log.packets().pop().unwrap().1;
+        leds_of(&last)[..59].iter().any(|led| *led != [0; 3])
+            && rig
+                .running()
+                .led_calibration
+                .is_some_and(|layout| layout.total_leds == 59)
     });
+}
 
-    let result = apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb])));
+/// The slider does something all the way, although one white LED alone is over what each may have.
+#[test]
+fn a_strip_without_a_layout_follows_the_brightness() {
+    let rig = without_a_layout();
+    let drawn = |brightness: f32| {
+        let mode = LightingModeConfig {
+            solid: Some(SolidColorPayload {
+                r: 255,
+                g: 200,
+                b: 120,
+                brightness,
+                kelvin: None,
+            }),
+            ..solid(255)
+        };
+        apply(&rig, user(Some(mode), Some(&[Usb])));
+        draws_ma(&rig.log.packets().pop().unwrap().1)
+    };
+    let drawn = [1.0, 0.75, 0.5, 0.25, 0.1].map(drawn);
+    assert!(
+        drawn[0] > 350.0 && drawn.is_sorted_by(|a, b| a > b),
+        "{drawn:?}"
+    );
+}
 
-    assert_eq!(result.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
-    assert!(events(&rig).is_empty(), "{:?}", events(&rig));
-    assert!(rig.log.packets().is_empty());
-    assert_eq!(result.snapshot.phase, LightingPhase::Idle);
-    assert_eq!(result.snapshot.mode.kind, LightingModeKind::Off);
+/// It is saved while the strip is lit, and the strip is one of many LEDs from then on.
+#[test]
+fn a_layout_that_is_saved_takes_the_strip_out_of_its_one_colour() {
+    let rig = without_a_layout();
+    apply(&rig, user(Some(ambilight(1.0)), Some(&[Usb])));
+    rig.seed(json!({ "ledCalibration": calibration() }));
+    note_settings_saved(&rig.handle(), ["ledCalibration"]);
+    wait_until("it is lit along its layout", || {
+        let last = rig.log.packets().pop().unwrap().1;
+        leds_of(&last).len() == 59
+    });
 }
 
 /// "fills omitted payloads from the current mode and carries the selected targets"

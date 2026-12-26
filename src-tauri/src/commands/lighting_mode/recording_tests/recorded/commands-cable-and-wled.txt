@@ -1,0 +1,94 @@
+# math 6f6900d9
+# a solid colour
+COM-TEST 115200 183 dba337dd 43321
+wled 187 2063b4ce 28437
+# a drag of the colour
+COM-TEST 115200 183 7dfcd311 39377
+wled 187 7716fe55 25889
+# goes on
+COM-TEST 115200 183 83e11033 61623
+wled 187 ff2bed46 40589
+# and ends in the dark
+COM-TEST 115200 183 3f1a8009 4270
+wled 187 375f375c 2565
+# the colour correction moves
+COM-TEST 115200 183 e75704a3 3330
+wled 187 264ea70d 1977
+# the screen locks
+COM-TEST 115200 183 12275683 1341
+wled 187 f33fcaea 605
+wled:off:127.0.0.1
+# and is unlocked
+COM-TEST 115200 183 e75704a3 3330
+wled 187 264ea70d 1977
+# a test over the solid colour
+COM-TEST 115200 183 afe6f259 62157
+wled 187 f33fcaea 605
+wled 187 f33fcaea 605
+# and the test ends
+COM-TEST 115200 183 e75704a3 3330
+wled 187 264ea70d 1977
+# the screen is followed
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
+# a test over the followed screen
+COM-TEST 115200 183 afe6f259 62157
+wled 187 f33fcaea 605
+wled 187 f33fcaea 605
+# and the test ends
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
+# the screen locks while it is followed
+COM-TEST 115200 183 12275683 1341
+wled 187 f33fcaea 605
+wled:off:127.0.0.1
+# and is unlocked again
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
+# an effect
+COM-TEST 115200 183 12275683 1341
+wled 187 f33fcaea 605
+# the screen again
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
+# a solid colour after it
+COM-TEST 115200 183 64f2383b 28745
+wled 187 39eb5d01 18833
+# off
+COM-TEST 115200 183 12275683 1341
+wled 187 f33fcaea 605
+hue:stop:mode_control
+wled:off:127.0.0.1
+# off once more
+hue:stop:mode_control
+# an effect from the dark
+COM-TEST 115200 183 12275683 1341
+wled 187 f33fcaea 605
+# off from the effect
+COM-TEST 115200 183 12275683 1341
+wled 187 f33fcaea 605
+hue:stop:mode_control
+wled:off:127.0.0.1
+# the screen from the dark
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
+# off from the screen
+COM-TEST 115200 183 12275683 1341
+wled 187 f33fcaea 605
+hue:stop:mode_control
+wled:off:127.0.0.1
+# a solid colour before the end
+COM-TEST 115200 183 64f2383b 28745
+wled 187 39eb5d01 18833
+# the output is let go of
+COM-TEST 115200 183 64f2383b 28745
+wled 187 f33fcaea 605
+wled:off:127.0.0.1
+# another day begins
+COM-TEST 115200 183 dba337dd 43321
+wled 187 2063b4ce 28437
+# the app quits
+# another day begins
+COM-TEST 115200 183 f584401f 35456
+wled 187 ba968468 23403
+# the app quits

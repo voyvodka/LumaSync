@@ -1677,8 +1677,6 @@
   "shell:notices.messages.stopFailedUsb": "830224b6",
   "shell:notices.messages.switchNotSaved": "1d8cbd91",
   "shell:notices.messages.switchedOff.oneWled": "4d3c0971",
-  "shell:notices.messages.switchedOff.strips": "34ec2b40",
-  "shell:notices.messages.switchedOff.usbOrWled": "2aaba674",
   "shell:notices.messages.unplugged.one": "0ba674f7",
   "shell:notices.messages.unplugged.several": "723e20d1",
   "shell:notices.messages.unpluggedLightsOff.one": "34f2a170",

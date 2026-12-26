@@ -72,10 +72,10 @@ describe("adding a light in the mock", () => {
     expect(lightsSnapshot().search).toBe("idle");
   });
 
-  it("adds a second and a third strip beside the first, each lit once it has its LEDs", () => {
+  it("adds a second and a third strip beside the first, each lit at once", () => {
     open("second-strip-found");
     expect(add("usb:COM11")).toMatchObject({ status: { code: "LIGHT_ADDED" }, lightId: "strip-2", reason: null });
-    expect(says()).toEqual(["desk: lit", "strip-2: blocked"]);
+    expect(says()).toEqual(["desk: lit", "strip-2: lit"]);
     expect(lightRows()[1]).toMatchObject({ on: true, address: "COM11", reason: "setZoneCount" });
     expect(add("usb:COM11")).toMatchObject({ status: { code: "LIGHT_ALREADY_ADDED" }, lightId: "strip-2" });
 
@@ -83,15 +83,15 @@ describe("adding a light in the mock", () => {
     expect(says()).toEqual(["desk: lit", "shelf: lit", "bed: lit"]);
   });
 
-  it("switches the strips off for a WLED device, and keeps them in the list", () => {
+  it("adds a WLED device beside the strips, which stay on", () => {
     open("second-strip-found");
     const { foundId } = findAt("192.168.1.57");
     expect(add(foundId!)).toMatchObject({ status: { code: "LIGHT_ADDED" }, lightId: "strip-2" });
     expect(lightRows().map(({ id, brand, on }) => [id, brand, on])).toEqual([
-      ["desk", "lumasync", false],
+      ["desk", "lumasync", true],
       ["strip-2", "wled", true],
     ]);
-    expect(getWorld().serial.connectedPort).toBeNull();
+    expect(getWorld().serial.connectedPort).toBe("COM10");
   });
 
   it("opens a board nobody knows for the strip the user said it is, until that is forgotten", () => {

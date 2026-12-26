@@ -23,6 +23,7 @@ use crate::app_light::rule::Hold;
 use crate::app_light::saved::AppLight;
 use crate::app_light::watch::AppLights;
 use crate::commands::hue_intensity::LightingSmoothingPreset;
+use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::SceneKind;
 use crate::commands::shell_state::SHELL_STATE_CHANGED_EVENT;
 
@@ -637,15 +638,12 @@ fn whoever_comes_before_the_start_keeps_the_lights() {
 }
 
 #[test]
-fn a_mode_the_strip_has_no_layout_for_leaves_what_runs_at_its_brightness() {
+fn a_refused_mode_leaves_what_runs_at_its_brightness() {
     let rig = rig_from(From::Ambilight);
     let before = stands(&rig);
-    rig.seed(json!({ "ledCalibration": null }));
+    rig.app.state::<LocalOutputRegistry>().poison_for_tests();
     let answer = ask(&rig, asking(Show::Colour, Some(ASKED)));
-    assert!(
-        !answer.status.code.starts_with("OUTPUTS_APPLIED"),
-        "{answer:?}"
-    );
+    assert_eq!(answer.status.code, "OUTPUTS_REFUSED", "{answer:?}");
     assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
     assert_eq!(stands(&rig), before);
     assert_eq!(rig.state().tuning.stored().brightness, Some(YOURS));

@@ -34,7 +34,7 @@ impl PacketEncoder {
         brightness: f32,
         length: usize,
     ) -> &[u8] {
-        let in_pixels = self.brightness_in_pixels(brightness);
+        let (brightness, in_pixels) = self.brightness_of(brightness);
         let order = self.stage.plan().color_order();
         let pixels = self.stage.render(colours, saturation, in_pixels);
         write_packet(
@@ -51,7 +51,7 @@ impl PacketEncoder {
 
     /// `light` of a picture given in codes, exactly as drawn.
     pub(super) fn drawn(&mut self, codes: &[[u8; 3]], brightness: f32, length: usize) -> &[u8] {
-        let in_pixels = self.brightness_in_pixels(brightness);
+        let (brightness, in_pixels) = self.brightness_of(brightness);
         let order = self.stage.plan().color_order();
         let pixels = self.stage.render_drawn(codes, in_pixels);
         write_packet(
@@ -66,13 +66,17 @@ impl PacketEncoder {
         &self.packet
     }
 
-    /// What the pixels themselves are dimmed by. A LumaSync v1 frame carries its brightness and the
-    /// firmware applies it; Adalight has no field for it, and the slider did nothing there until the
-    /// host dimmed the pixels.
-    fn brightness_in_pixels(&self, brightness: f32) -> f32 {
+    /// What the frame says, and what the pixels themselves are dimmed by. A LumaSync v1 frame carries its
+    /// brightness and the firmware applies it; Adalight has no field for it, and the slider did nothing
+    /// there until the host dimmed the pixels. The few steps an uncounted strip is sent are dimmed here
+    /// too: the firmware would round most of them away.
+    fn brightness_of(&self, brightness: f32) -> (f32, f32) {
         match self.profile {
-            FirmwareProfile::LumaSyncV1 => 1.0,
-            FirmwareProfile::Adalight => brightness.clamp(0.0, 1.0),
+            FirmwareProfile::LumaSyncV1 if self.stage.is_uncounted() => {
+                (1.0, brightness.clamp(0.0, 1.0))
+            }
+            FirmwareProfile::LumaSyncV1 => (brightness, 1.0),
+            FirmwareProfile::Adalight => (brightness, brightness.clamp(0.0, 1.0)),
         }
     }
 }
@@ -133,6 +137,23 @@ pub fn encode_packet_for_output(
 ) -> Vec<u8> {
     let mut encoder = PacketEncoder::new(profile, chip_type, plan.clone());
     encoder.drawn(rgb_triplets, brightness, length);
+    encoder.packet
+}
+
+/// `encode_packet_for_output` for a strip nobody has counted: one colour for `leds` of them, black up to
+/// `length`.
+pub fn encode_uncounted(
+    profile: FirmwareProfile,
+    chip_type: LedChipType,
+    brightness: f32,
+    colour: [u8; 3],
+    leds: usize,
+    plan: &EncoderPlan,
+    length: usize,
+) -> Vec<u8> {
+    let mut encoder = PacketEncoder::new(profile, chip_type, plan.clone());
+    encoder.stage.set_uncounted(Some(leds));
+    encoder.drawn(&[colour], brightness, length);
     encoder.packet
 }
 

@@ -6,6 +6,7 @@ use log::info;
 
 use super::config::{LightingModeConfig, LightingModeKind};
 use super::strip_set::StripSet;
+use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::shell_state::PersistedShellState;
 
 /// Stamps the saved hardware of the strip the mode is for. Then, when the saved primary is unplugged
@@ -13,6 +14,7 @@ use crate::commands::shell_state::PersistedShellState;
 /// setup, whatever that lacks: never the primary's firmware or chip. Runs before `hydrate_mode_payload`, which reads the primary's.
 pub(super) fn stamp_stand_in(payload: &mut LightingModeConfig, strips: &StripSet) {
     payload.saved_hardware = strips.payload_hardware();
+    payload.unplaced = false;
     let Some(setup) = strips.stand_in() else {
         return;
     };
@@ -21,11 +23,23 @@ pub(super) fn stamp_stand_in(payload: &mut LightingModeConfig, strips: &StripSet
         .as_ref()
         .is_some_and(|layout| layout.total_leds > 1);
     if !laid_out {
-        payload.led_calibration.clone_from(&setup.layout);
+        payload.led_calibration = setup.usable_layout().cloned();
+        payload.unplaced = payload.led_calibration.is_none();
     }
     payload.firmware_profile.get_or_insert(setup.profile);
     payload.chip_type.get_or_insert(setup.chip);
     payload.color_order.get_or_insert(setup.color_order);
+}
+
+/// The layout a mode that brings none is applied with: that of the strip it is for.
+pub(super) fn saved_layout_for(
+    strips: &StripSet,
+    load: &dyn Fn() -> Option<PersistedShellState>,
+) -> Option<LedCalibrationConfig> {
+    let mut payload = LightingModeConfig::default();
+    stamp_stand_in(&mut payload, strips);
+    maybe_hydrate_led_calibration(&mut payload, load);
+    payload.led_calibration
 }
 
 /// Every payload hydrator, run by both mode entry points (`set_lighting_mode`
@@ -48,8 +62,7 @@ pub(super) fn hydrate_mode_payload(
 ///
 /// 1. A payload calibration with `total_leds > 1` is kept — caller-wins.
 /// 2. Otherwise the persisted `ledCalibration`, the user's saved setup.
-/// 3. With neither, `None` stays, so the legacy 1-LED fallback inside
-///    `apply_mode_change` keeps the v1.3 firmware compat path unchanged.
+/// 3. With neither, `None`: the strip takes one colour (`uncounted_leds`).
 ///
 /// This function is the **only** safety net for frontend payload drops
 /// (a v1.5 hardware-repro bug where every Solid frame and every
@@ -70,9 +83,13 @@ pub(super) fn maybe_hydrate_led_calibration(
     if payload_total_leds > 1 {
         return;
     }
+    payload.led_calibration = None;
+    if payload.unplaced {
+        return;
+    }
 
     if let Some(persisted) = load().and_then(|state| state.led_calibration()) {
-        if persisted.total_leds > 1 {
+        if persisted.drives_leds() {
             info!(
                 "[set_lighting_mode] led_calibration fallback engaged — payload_total_leds={payload_total_leds} disk_total_leds={} (frontend payload missing or degenerate; using persisted shell-state)",
                 persisted.total_leds
@@ -83,7 +100,7 @@ pub(super) fn maybe_hydrate_led_calibration(
     }
 
     info!(
-        "[set_lighting_mode] led_calibration unavailable — payload_total_leds={payload_total_leds} disk_total_leds=0 (legacy 1-LED frame will be emitted)"
+        "[set_lighting_mode] led_calibration unavailable — payload_total_leds={payload_total_leds} disk_total_leds=0 (one colour for the whole strip)"
     );
 }
 

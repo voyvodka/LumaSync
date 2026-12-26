@@ -81,9 +81,11 @@ describe("the shared list of lights", () => {
   it("gives a reason to every light that waits for the user", () => {
     for (const row of rows) {
       if (row.state === LIGHT_STATE.BLOCKED || row.state === LIGHT_STATE.TAKEN) expect(row.reason).not.toBeNull();
-      if (row.state === LIGHT_STATE.LIT || row.state === LIGHT_STATE.OFF) expect(row.reason).toBeNull();
+      if (row.state === LIGHT_STATE.OFF) expect(row.reason).toBeNull();
+      // A strip nobody has laid out takes one colour.
+      if (row.state === LIGHT_STATE.LIT) expect([null, LIGHT_REASON.SET_ZONE_COUNT]).toContain(row.reason);
       // Its last try, while nothing runs. No strip, WLED device or Hue says it.
-      if (row.state === LIGHT_STATE.READY && isOwn(row)) expect(row.reason).toBeNull();
+      if (row.state === LIGHT_STATE.READY && isOwn(row)) expect([null, LIGHT_REASON.SET_ZONE_COUNT]).toContain(row.reason);
     }
   });
 });

@@ -3,7 +3,6 @@ import type { TFunction } from "i18next";
 import { LIGHT_VIEW, needsLeds } from "@/features/lights/model/lightState";
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
 import { isInTrouble, isWithoutArea, lightName, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
-import type { SwitchedOff } from "@/features/lights/model/switchedOff";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
@@ -74,7 +73,6 @@ export interface ShellNoticeInput {
   outputCheckingDue: boolean;
   hueProbeGaveUp: boolean;
   hueProbeChecking: boolean;
-  calibrationRequired: boolean;
   /** A `permission`-bucket failure is the lasting condition, every other bucket an event. */
   startFailure: CaptureFailureNotice | null;
   captureStalled: CaptureStall | null;
@@ -103,7 +101,7 @@ export interface ShellNoticeInput {
   /** The strip that is switched off and whose port is there again; the user has not silenced it. */
   stripOff: LightId | null;
   /** Lights that went off with a press on another one, which they cannot run beside. */
-  switchedOff: SwitchedOff | null;
+  switchedOff: { id: LightId } | null;
   /** A switch could not be saved, so it stands where it stood. */
   switchNotSaved: boolean;
   /** A mode was chosen, in the tray say, with every light switched off. */
@@ -225,18 +223,6 @@ export function startFailureMessage(failure: CaptureFailureNotice, t: TFunction)
   return t(START_FAILED_MESSAGE[failure.bucket]);
 }
 
-const SWITCHED_OFF_MESSAGE = {
-  usbOrWled: "shell:notices.messages.switchedOff.usbOrWled",
-  oneWled: "shell:notices.messages.switchedOff.oneWled",
-} as const satisfies Record<SwitchedOff["why"], TranslationKey>;
-
-/** What went off with the press on another light, by its name where it is one. */
-function switchedOffMessage({ ids, why }: SwitchedOff, lights: readonly Light[], t: TFunction): string {
-  const off = lights.filter(({ id }) => ids.includes(id));
-  if (off.length !== 1) return t("shell:notices.messages.switchedOff.strips");
-  return t(SWITCHED_OFF_MESSAGE[why], { name: lightName(off[0]!, t) });
-}
-
 function stalledMessage(stall: CaptureStall, t: TFunction): string {
   switch (stall.bucket) {
     case CAPTURE_FAILURE_BUCKET.PERMISSION:
@@ -297,7 +283,6 @@ export function buildShellNotices(
   // Only a word that is there says it.
   const hueInTrouble = input.lights.some((light) => light.kind === "hue" && light.tone === "fault");
   const stripAway = input.lights.some((light) => light.kind !== "hue" && light.word === LIGHT_VIEW.notConnected.word);
-  const unlaid = input.lights.find(needsLeds);
   const devicesAction = (category?: DeviceCategory) => ({
     label: t("shell:notices.actions.devices"),
     onClick: () => handlers.openDevices(category),
@@ -346,15 +331,13 @@ export function buildShellNotices(
       ? null
       : input.captureStalled;
   const missingDisplay = input.missingDisplay && missingDisplayMessage(input.missingDisplay, t);
-  // No output, checking and calibration explain why the Lights mode buttons
+  // No output and checking explain why the Lights mode buttons
   // are dim, so they show where those buttons are: always in compact, and on
   // the Lights section in full.
   const onLights = compact || input.activeSection === SECTION_IDS.LIGHTS;
   // Only with nothing else to light: beside a strip it is no more than a light not added yet.
   const missingArea = input.availability === "none" ? input.missingHueArea : null;
   const outputNoneShown = onLights && input.availability === "none";
-  // With nothing to send frames to, calibrating is not the next step.
-  const calibrationShown = onLights && input.calibrationRequired && input.availability !== "none";
 
   // ── Capture ──────────────────────────────────────────────────────────
   if (permission) {
@@ -693,13 +676,14 @@ export function buildShellNotices(
       testId: "strip-off-notice",
     });
   }
-  if (input.switchedOff) {
+  const switchedOff = input.lights.find(({ id }) => id === input.switchedOff?.id);
+  if (switchedOff) {
     notices.push({
       id: SHELL_NOTICE_IDS.SWITCHED_OFF,
       tier: NOTICE_TIER.INFO,
       severity: NOTICE_SEVERITY.INFO,
       kind: "event",
-      message: switchedOffMessage(input.switchedOff, input.lights, t),
+      message: t("shell:notices.messages.switchedOff.oneWled", { name: lightName(switchedOff, t) }),
       dismissible: true,
       source: input.switchedOff,
       testId: "switched-off-notice",
@@ -785,7 +769,7 @@ export function buildShellNotices(
     });
   }
 
-  // ── Outputs and calibration ──────────────────────────────────────────
+  // ── Outputs ──────────────────────────────────────────────────────────
   if (outputNoneShown) {
     const offerRetry = input.hueProbeGaveUp && handlers.retryHueProbe !== undefined;
     // A light the user has is put right; only without one is adding the next step.
@@ -817,20 +801,6 @@ export function buildShellNotices(
       saidOn: input.lightsOff && !offerRetry ? NOTICE_SAID_ON.LIGHTS : undefined,
     });
   }
-  if (calibrationShown) {
-    notices.push({
-      id: SHELL_NOTICE_IDS.CALIBRATION_REQUIRED,
-      tier: NOTICE_TIER.ERROR_CONDITION,
-      severity: NOTICE_SEVERITY.ERROR,
-      kind: "condition",
-      message: t("shell:notices.messages.calibrationRequired"),
-      action: unlaid === undefined ? ledSetupAction : lightAction(unlaid),
-      dismissible: false,
-      source: true,
-      testId: "calibration-required-notice",
-      saidOn: input.lightsOff && unlaid !== undefined ? NOTICE_SAID_ON.LIGHTS : undefined,
-    });
-  }
 
   if (onLights && input.availability === "checking" && input.outputCheckingDue) {
     notices.push({
@@ -845,13 +815,8 @@ export function buildShellNotices(
     });
   }
   // The user stays on the page of the strip they added, and this says what comes next.
-  // The calibration notice says the same, and wins.
   const nextLight = input.lights.find(({ id }) => id === input.ledSetupNext);
-  if (
-    nextLight !== undefined &&
-    !input.ledSetupOpen &&
-    !calibrationShown
-  ) {
+  if (nextLight !== undefined && !input.ledSetupOpen) {
     notices.push({
       id: SHELL_NOTICE_IDS.LED_SETUP_NEXT,
       tier: NOTICE_TIER.INFO,

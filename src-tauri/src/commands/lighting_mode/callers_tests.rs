@@ -174,7 +174,7 @@ fn a_popup_choice_is_saved_for_the_next_launch() {
 }
 
 #[test]
-fn a_popup_choice_on_an_uncalibrated_strip_is_refused_before_anything_moves() {
+fn a_popup_choice_lights_a_strip_that_has_no_layout() {
     let rig = Rig::new(RigSetup {
         calibrated: false,
         ..RigSetup::default()
@@ -189,9 +189,9 @@ fn a_popup_choice_on_an_uncalibrated_strip_is_refused_before_anything_moves() {
         ),
     );
 
-    assert_eq!(result.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
-    assert!(rig.log.events().is_empty(), "{:?}", rig.log.events());
-    assert_eq!(result.snapshot.mode.kind, LightingModeKind::Off);
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(result.snapshot.mode.kind, LightingModeKind::Ambilight);
+    wait_until("it is lit", || !rig.log.packets().is_empty());
 }
 
 #[test]
@@ -317,21 +317,18 @@ fn a_tray_choice_that_fails_publishes_its_outcome() {
 }
 
 #[test]
-fn a_tray_solid_without_a_layout_publishes_the_calibration_refusal() {
+fn a_tray_solid_that_is_refused_publishes_its_answer() {
     let rig = Rig::new(RigSetup {
-        calibrated: false,
+        serial_connected: false,
         ..RigSetup::default()
     });
 
     let result = apply(&rig, tray_request(LightingModeKind::Solid));
 
-    assert_eq!(result.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
+    assert_eq!(result.status.code, "OUTPUTS_REFUSED");
     let outcome = last_outcome(&rig);
     assert_eq!(outcome["origin"], json!("tray"));
-    assert_eq!(
-        outcome["status"]["code"],
-        json!("OUTPUTS_CALIBRATION_REQUIRED")
-    );
+    assert_eq!(outcome["status"]["code"], json!("OUTPUTS_REFUSED"));
 }
 
 /// The notification names what was pressed; the snapshot's mode is what goes on running.
@@ -339,11 +336,11 @@ fn a_tray_solid_without_a_layout_publishes_the_calibration_refusal() {
 fn an_answer_names_the_mode_that_was_asked_for() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, ambilight(), &["usb"]);
-    rig.seed(json!({ "ledCalibration": null }));
+    rig.set_serial_connected(false);
 
     let result = apply(&rig, tray_request(LightingModeKind::Solid));
 
-    assert_eq!(result.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
+    assert_eq!(result.status.code, "OUTPUTS_REFUSED");
     assert_eq!(result.snapshot.mode.kind, LightingModeKind::Ambilight);
     assert_eq!(last_outcome(&rig)["kind"], json!("solid"));
 }
@@ -954,7 +951,7 @@ fn an_unknown_target_is_a_coded_refusal_and_nothing_is_recorded() {
 }
 
 #[test]
-fn a_saved_calibration_that_does_not_add_up_refuses_the_start_and_keeps_what_runs() {
+fn a_saved_calibration_that_does_not_add_up_counts_as_none() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(1), &["usb"]);
     let mut broken = super::calibration_for_tests();
@@ -970,17 +967,17 @@ fn a_saved_calibration_that_does_not_add_up_refuses_the_start_and_keeps_what_run
         ),
     );
 
-    assert_eq!(result.status.code, "OUTPUTS_REFUSED");
-    assert_eq!(
-        result
-            .outcome
-            .apply_status
-            .as_ref()
-            .map(|s| s.code.as_str()),
-        Some("LIGHTING_MODE_INVALID_CONFIG")
-    );
-    assert_eq!(rig.running().kind, LightingModeKind::Solid);
-    assert!(!rig.worker_running());
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    assert_eq!(rig.running().led_calibration, None);
+    // The strip is current: a save that leaves the layout as wrong as it was starts nothing.
+    let applies = mode_applies(&rig);
+    note_settings_saved(&rig.handle(), ["ledCalibration"]);
+    let state = rig.state();
+    wait_until("nobody read what was saved", || {
+        !state.outputs.has_settings_to_read()
+    });
+    rig.wait_for_rest();
+    assert_eq!(mode_applies(&rig), applies);
 }
 
 /// An effect chosen in a window is saved with its payload, and the tray's

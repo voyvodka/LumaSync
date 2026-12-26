@@ -208,9 +208,9 @@ describe("the search", () => {
 });
 
 describe("before a press takes something away", () => {
-  const tv = stripRow("lit", { id: "tv", name: "TV" });
+  const tv = stripRow("lit", { id: "tv", name: "TV", brand: "wled", address: "10.0.0.5" });
 
-  it("asks whether the lights that cannot run beside it may go off", async () => {
+  it("asks whether the WLED device whose place it takes may go off", async () => {
     await renderPage([foundWled("10.0.0.6")], [tv]);
     fireEvent.click(press("wled:10.0.0.6"));
     expect(screen.getByTestId("found-question")).toHaveTextContent("setup:goesOff.one(TV)");
@@ -357,7 +357,7 @@ describe("a light the list does not show", () => {
   });
 
   it("goes back to the list where the press on it has something to ask", async () => {
-    await renderPage([], [stripRow("lit", { id: "tv" })]);
+    await renderPage([], [stripRow("lit", { id: "tv", brand: "wled", address: "10.0.0.5" })]);
     open();
     await ask("10.0.0.6");
     const asksFirst = work.addAt.mock.calls[0]![2]!;
@@ -405,14 +405,11 @@ describe("a light the list does not show", () => {
     expect(work.addFound).not.toHaveBeenCalled();
   });
 
-  it("asks a second time where another light goes off for the board", async () => {
+  it("asks nothing more beside a WLED device, whose place no cable takes", async () => {
     serial.ports = [UNKNOWN];
     await renderPage([], [stripRow("lit", { id: "panel", brand: "wled", address: "10.0.0.5" })]);
     open();
     fireEvent.click(press("usb:COM3"));
-    await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
-    expect(work.addFound).not.toHaveBeenCalled();
-    expect(screen.getByTestId("found-question")).toHaveTextContent("setup:goesOff.one");
     await act(async () => void fireEvent.click(screen.getByTestId("found-yes")));
     expect(work.addFound).toHaveBeenCalledExactlyOnceWith("usb:COM3", BOARD);
   });

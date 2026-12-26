@@ -41,7 +41,7 @@ use crate::commands::preview::{PreviewSessionState, SceneKind};
 use crate::commands::shell_state::{patch_shell_state, ShellStateStore};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_discovery::WledDeviceInfo;
-use crate::test_wait::{wait_until, FAR_OFF};
+use crate::test_wait::{wait_until, Gate, FAR_OFF};
 
 /// `code details` of an answer.
 fn said(result: &LightCommandResult) -> String {
@@ -847,6 +847,45 @@ fn what_kept_hue_out_is_forgotten_by_a_press_and_told_again_by_the_next_start() 
     in_use_once(&rig);
     choose_hue(&rig);
     assert_eq!(hue_says(&rig), "taken otherApp");
+}
+
+/// Every worker of the runtime is held until this is opened, so nothing goes on that a press left for later.
+fn hold_what_is_left_for_later() -> Gate {
+    let gate = Gate::default();
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    for _ in 0..workers {
+        let held = gate.clone();
+        tauri::async_runtime::spawn(async move { held.pass() });
+    }
+    wait_until("a worker is free", || gate.came() == workers);
+    gate
+}
+
+/// The try used to take its place among the presses only once a worker came to it: a choice made meanwhile was
+/// then the older one, and got back the Hue it had just left out.
+#[test]
+fn a_choice_after_a_try_at_hue_is_the_newer_one() {
+    let (rig, _ports) = rig_with(json!([strip("desk", TEST_PORT)]));
+    rig.seed(json!({ "lastOutputTargets": ["usb", "hue"] }));
+    choose(&rig, LightingModeKind::Ambilight);
+    assert!(rig.hue.streaming());
+
+    let gate = hold_what_is_left_for_later();
+    assert_eq!(retry(&rig, "hue"), "LIGHT_RETRYING");
+    let without_hue = ApplyOutputsRequest {
+        mode: None,
+        targets: Some(vec!["usb".to_string()]),
+        lights: None,
+        origin: LightingOrigin::User,
+        scene: None,
+    };
+    block_on(apply_outputs_with(&rig.handle(), without_hue)).unwrap();
+    gate.open();
+    rig.wait_for_rest();
+
+    assert_eq!(rig.running().targets, Some(vec!["usb".to_string()]));
+    assert!(!rig.hue.streaming());
+    assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb"])));
 }
 
 /// Pairing again writes the same bridge and the same place of the key.

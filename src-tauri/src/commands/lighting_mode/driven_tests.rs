@@ -319,10 +319,9 @@ fn a_test_that_names_the_lamp_lights_it_and_sizes_its_picture_round_the_screen()
     assert_eq!(test.status.code, "LED_TEST_PATTERN_NO_CALIBRATION");
 }
 
-/// A strip without a layout is refused beside the lamp as it is beside Hue: it would be lit at a length
-/// that is not its own.
+/// It takes a mode in one colour, and a test has nothing to draw on it.
 #[test]
-fn a_strip_that_is_not_laid_out_is_refused_beside_the_lamp_too() {
+fn a_strip_that_is_not_laid_out_is_lit_beside_the_lamp_too() {
     for lamp in [true, false] {
         let rig = rig_with(
             lamp,
@@ -332,7 +331,8 @@ fn a_strip_that_is_not_laid_out_is_refused_beside_the_lamp_too() {
             },
         );
         let result = choose(&rig, Solid, &["usb"]);
-        assert_eq!(result.status.code, "OUTPUTS_CALIBRATION_REQUIRED");
+        assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+        assert!(!rig.log.packets().is_empty());
         let test = start_test(&rig, json!({}));
         assert_eq!(test.status.code, "LED_TEST_PATTERN_NO_CALIBRATION");
     }
@@ -916,28 +916,21 @@ fn the_light_of_an_app_starts_on_the_lamp_whatever_else_is_there() {
     }
 }
 
-/// The strip was never laid out, so the choice of a mode on it is answered before anything is tried.
 #[test]
-fn a_strip_without_a_layout_leaves_no_mode_running_on_a_light_that_is_off() {
-    for lamp_goes in [false, true] {
-        let rig = rig_with(
-            true,
-            RigSetup {
-                calibrated: false,
-                ..RigSetup::default()
-            },
-        );
-        running(&rig, Solid, &[]);
-        turn_lamp(&rig, !lamp_goes);
-        let result = choose(&rig, Ambilight, &["usb"]);
-        assert_eq!(
-            result.status.code, "OUTPUTS_CALIBRATION_REQUIRED",
-            "{result:?}"
-        );
-        assert_eq!(rig.running().kind, if lamp_goes { Off } else { Solid });
-        assert_eq!(rig.state().snapshot.read().active, !lamp_goes);
-        assert!(rig.log.packets().is_empty());
-    }
+fn a_mode_moves_from_a_light_that_is_off_to_a_strip_without_a_layout() {
+    let rig = rig_with(
+        true,
+        RigSetup {
+            calibrated: false,
+            ..RigSetup::default()
+        },
+    );
+    running(&rig, Solid, &[]);
+    turn_lamp(&rig, false);
+    let result = choose(&rig, Ambilight, &["usb"]);
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED", "{result:?}");
+    assert_eq!(rig.running().kind, Ambilight);
+    wait_until("the strip is lit", || !rig.log.packets().is_empty());
 }
 
 /// A test has the lights. The mode it interrupted comes back when it ends, as far as it has a light.

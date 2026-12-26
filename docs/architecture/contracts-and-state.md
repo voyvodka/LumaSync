@@ -453,12 +453,12 @@ The first line that fits counts:
 | let go of (`DISCONNECTED`), or a WLED device beside the one that is bound, also once that one is forgotten | `off`, although it is switched on |
 | WLED at launch: still asked; given up | `opening`; `blocked`, `noAnswer` |
 | WLED bound and silent | `silent` |
-| no layout, or one that cannot drive LEDs | `blocked`, `setZoneCount` |
 | connected, on a port or device that an earlier row has too | `ready` |
 | connected, and a run asked for it and it did not start | `blocked`, `fault` |
 | connected, not written to | `ready` |
 | written to by a worker that ended on a panic; by one whose sends to it fail now | `blocked`, `fault`; `silent` |
 | written to | `lit` |
+| `ready` or `lit`, and no layout or one that cannot drive LEDs | the same, with `setZoneCount`: it takes one colour, and nothing is wrong |
 | Hue: no key; no area | `blocked`: `needsPairing`; `noLights` |
 | Hue: streaming for a mode; for one whose worker ended on a panic; a start under way; reconnecting | `lit`; `blocked`, `fault`; `opening`; `silent` |
 | Hue: the launch waits for the area; gave it up | `opening`, `held`; `blocked`, `held` |
@@ -485,7 +485,7 @@ the other.
   of all: `usb` would otherwise bring back every one of them.
 - *`usb`* is among the outputs exactly while a strip is on. *`hue`* is its own output, and only a choice that names it
   moves it.
-- *One kind at a time* (`device-output.md`): the light that comes on switches the other kind off.
+- *One WLED device at a time* (`device-output.md`): the one that comes on switches another off.
 - *A light without a device* has no switch and stays as it is. An id no light has refuses the whole choice, and so does
   a light this build does not drive: a strip on a transport a newer build added, or a light of a brand that is not offered. No window sends
   one, since such a row has no switch, so a choice that does was made over an older list. To leave the light out
@@ -530,8 +530,8 @@ comes with two `brands`: which of them it is shows when it is added.
   light's, because the write failed or the light is off, is let go of again.
 - *One write saves the light and switches it on*, through `switch_lights`, so what cannot run beside it goes off
   with its row, name and layout kept. The rest is the turn a press of a switch takes (`follow_switched`): the
-  other strips stay lit while the new one is asked what it runs. A strip without a layout is in the list as
-  `setZoneCount` and joins the mode once it has one.
+  other strips stay lit while the new one is asked what it runs. A strip without a layout is lit at once
+  in one colour, and its row says `setZoneCount` until it has one.
 - *Which brand.* The user's word counts first, then what the controller answers. A silent one keeps what the light
   ran, also through a time on a WLED device, and is Adalight where it never ran anything
   (`device-output.md`, "A new strip's firmware").

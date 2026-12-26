@@ -172,7 +172,7 @@ describe("StripPage — the strip's state and its one action", () => {
 
   it("a connected strip with no layout makes Set up the amber, and it opens LED Setup", async () => {
     const onNavigateToLedSetup = vi.fn<() => void>();
-    await renderPage({ light: strip("noLeds"), onNavigateToLedSetup });
+    await renderPage({ light: strip("oneColour"), onNavigateToLedSetup });
 
     expect(screen.getByTestId("strip-state")).toHaveTextContent("device:strip.state.connected");
     expect(screen.queryByTestId("strip-why")).toBeNull();

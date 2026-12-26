@@ -28,8 +28,6 @@ const lights: AddedCatalogue<typeof enLights> = {
     chooseArea: "Bereich wählen",
     trouble: "{{name}}: {{word}}",
     openLight: "Seite öffnen",
-    noLeds: "Die LEDs des Streifens sind nicht eingerichtet",
-    setUpLeds: "LEDs einrichten",
     forApp: "Dieses Licht und jede Änderung daran gelten nur für die offene App",
   },
   bar: {
@@ -243,6 +241,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     openFailed: "Nicht zu öffnen",
     noController: "Kein Controller",
     noLeds: "Keine LEDs eingerichtet",
+    oneColour: "Einfarbig · Platz zeigen",
     unreachable: "Nicht erreichbar",
     repair: "Neu koppeln",
     noLights: "Keine Lampen",

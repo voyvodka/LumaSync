@@ -13,7 +13,7 @@ import { portOf } from "@/features/lights/model/stripRows";
 import { sameRows, useFoundLights, useLightRows } from "@/features/lights/state/lightsStore";
 import type { UsbBoard } from "@/shared/contracts/device";
 import { HUE_CREDENTIAL_STATUS, HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
-import { FIND_LIGHT_STATUS, LIGHT_BRAND, type FoundLight, type LightId, type LightRow } from "@/shared/contracts/lights";
+import { FIND_LIGHT_STATUS, LIGHT_BRAND, type LightId, type LightRow } from "@/shared/contracts/lights";
 import { cx } from "@/shared/lib/cx";
 import { useStableCallback } from "@/shared/lib/useStableCallback";
 import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
@@ -72,9 +72,6 @@ const everyRow = (rows: readonly LightRow[] | null) => rows;
 const NO_LIGHTS: readonly LightRow[] = [];
 /** What the light has instead of the device it is asked about. */
 const LACKS = { usb: "setup:same.usb", wled: "setup:same.wled", noController: "setup:same.noController" } as const;
-const NOT_TOGETHER = { usbOrWled: "setup:goesOff.usbOrWled", oneWled: "setup:goesOff.oneWled" } as const;
-/** What any cable is to the lights that are on, before it has said what it runs. */
-const A_CABLE = { brands: [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT] };
 const NOBODY: readonly string[] = [FIND_LIGHT_STATUS.NO_ANSWER, FIND_LIGHT_STATUS.OTHER_DEVICE];
 
 /**
@@ -167,17 +164,6 @@ export function AddLight({
   };
 
   const no = { label: t("device:strip.firmware.cancel"), testId: "found-no", onAnswer: () => {} };
-  /** The lights that go off as `found` becomes a light, or is given to `light`. */
-  const goesOff = (found: Pick<FoundLight, "brands">, light: LightId | undefined, onAnswer: () => void): Question | null => {
-    const gone = givesWay(found, lights, light);
-    if (gone === null) return null;
-    const [first] = gone.ids;
-    return {
-      text: gone.ids.length === 1 && first !== undefined ? t("setup:goesOff.one", { name: nameOf(first) }) : t("setup:goesOff.several"),
-      why: t(NOT_TOGETHER[gone.why]),
-      answers: [no, { label: t("setup:goesOff.yes"), testId: "found-yes", onAnswer }],
-    };
-  };
   const questionOf = (row: FoundRow): Question | null => {
     if (row.kind === "bridge") {
       if (pairedBridgeId === null) return null;
@@ -187,13 +173,23 @@ export function AddLight({
         answers: [no, { label: t("setup:replaceBridge.yes"), testId: "found-yes", onAnswer: () => take(row) }],
       };
     }
+    /** The WLED device that goes off as `row` becomes a light, or is given to `light`. */
+    const goesOff = (light: LightId | undefined, onAnswer: () => void): Question | null => {
+      const gone = givesWay(row.found, lights, light);
+      if (gone === null) return null;
+      return {
+        text: t("setup:goesOff.one", { name: nameOf(gone) }),
+        why: t("setup:goesOff.oneWled"),
+        answers: [no, { label: t("setup:goesOff.yes"), testId: "found-yes", onAnswer }],
+      };
+    };
     const missing = isAdding ? lights.find(({ id }) => id === row.found.maybeLightId) : undefined;
     if (missing !== undefined) {
       const { brand, id } = missing;
       const asNew = () => take(row);
       const asThis = () => void adding.move(id, row.key);
-      const isNew = { label: t("setup:same.no"), testId: "found-new", onAnswer: asNew, next: goesOff(row.found, undefined, asNew) };
-      const isSame = { label: t("setup:same.yes"), testId: "found-same", onAnswer: asThis, next: goesOff(row.found, id, asThis) };
+      const isNew = { label: t("setup:same.no"), testId: "found-new", onAnswer: asNew, next: goesOff(undefined, asNew) };
+      const isSame = { label: t("setup:same.yes"), testId: "found-same", onAnswer: asThis, next: goesOff(id, asThis) };
       const kind = brand === null ? "noController" : brand === LIGHT_BRAND.WLED ? "wled" : "usb";
       return {
         text: t("setup:same.question", { name: nameOf(id) }),
@@ -201,7 +197,7 @@ export function AddLight({
         answers: [no, isNew, isSame],
       };
     }
-    return goesOff(row.found, into, () => take(row));
+    return goesOff(into, () => take(row));
   };
 
   const next = rows.length === 1 && !isAdding ? rows[0]!.key : nextRow(rows, now, (key) => adding.problems[key] !== undefined);
@@ -251,7 +247,7 @@ export function AddLight({
         question={{
           text: t("setup:unknown.question"),
           why: t("setup:unknown.why"),
-          answers: [no, { label: t("setup:unknown.yes"), testId: "found-yes", onAnswer: open, next: goesOff(A_CABLE, on, open) }],
+          answers: [no, { label: t("setup:unknown.yes"), testId: "found-yes", onAnswer: open }],
         }}
         onPress={open}
       />

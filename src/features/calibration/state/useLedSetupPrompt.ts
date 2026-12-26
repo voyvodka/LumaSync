@@ -6,7 +6,7 @@ import { lightAdded } from "@/features/lights/state/lightAdded";
 import type { LightId } from "@/shared/contracts/lights";
 
 export interface LedSetupPromptInput {
-  lights: readonly Pick<Light, "id" | "reason">[];
+  lights: readonly Pick<Light, "id" | "brand" | "reason">[];
   /** LED Setup is on view: the step is being taken. */
   onLedSetup: boolean;
 }

@@ -56,7 +56,7 @@ describe("German and French", () => {
   it("begins no German word for a light's state with a noun", async () => {
     await changeLanguage("de");
     const words = Object.values(LIGHT_VIEW).map(({ word }) => t(word));
-    const inLine = ["an", "aus", "nicht", "kein", "keine", "bereit", "verbindet…", "wartet…", "neu", "anderswo", "braucht", "gestoppt", "abgebrochen"];
+    const inLine = ["an", "aus", "nicht", "kein", "keine", "bereit", "einfarbig", "verbindet…", "wartet…", "neu", "anderswo", "braucht", "gestoppt", "abgebrochen"];
     expect(words.filter((word) => !inLine.includes(lowerFirst(word, "de").split(" ")[0]!))).toEqual([]);
   });
 

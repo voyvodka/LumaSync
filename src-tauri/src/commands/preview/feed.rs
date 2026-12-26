@@ -324,10 +324,12 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let still = view.still.as_ref().map(static_frame);
+    // A strip that is lit with no layout has no place on the screen, and the saved one is another strip's.
+    let saved = || shell_state::persisted(app).and_then(|state| state.led_calibration());
     let leds = view
         .layout
         .filter(|layout| layout.total_leds > 1)
-        .or_else(|| shell_state::persisted(app).and_then(|state| state.led_calibration()));
+        .or_else(|| saved().filter(|_| !view.drives_strip));
     let total = leds.as_ref().map_or(0, |layout| layout.total_leds as usize);
     let hue = app.try_state::<HueRuntimeStateStore>();
     if let Some(store) = &hue {

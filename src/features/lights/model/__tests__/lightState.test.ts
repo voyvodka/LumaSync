@@ -6,7 +6,7 @@ import en from "@/locales/en/lights";
 import tr from "@/locales/tr/lights";
 import { brandRow, hueRow, stripRow } from "@/test/lights";
 
-import { LIGHT_VIEW, lightViewOf, lightWhyOf } from "../lightState";
+import { LIGHT_VIEW, leadsOn, lightViewOf, lightWhyOf, needsLeds } from "../lightState";
 
 const view = (row: LightRow) => Object.entries(LIGHT_VIEW).find(([, view]) => view === lightViewOf(row))?.[0];
 
@@ -21,7 +21,8 @@ describe("lightViewOf", () => {
     ["its cable is being opened", stripRow("connecting"), "connecting"],
     ["its port is another app's", stripRow("openFailed"), "openFailed"],
     ["its port asks to be plugged in again", stripRow("openFailed", { reason: "replug" }), "openFailed"],
-    ["nobody set its LEDs up", stripRow("noLeds"), "noLeds"],
+    ["nobody set its LEDs up and it takes none", stripRow("noLeds"), "noLeds"],
+    ["nobody set its LEDs up and it is lit in one colour", stripRow("oneColour"), "oneColour"],
     ["it has a layout and no controller", stripRow("noController", { brand: null }), "noController"],
     ["a newer build added it", stripRow("needsUpdate", { brand: null }), "needsUpdate"],
     ["this build does not offer its brand", brandRow(), "notSupported"],
@@ -46,7 +47,22 @@ describe("lightViewOf", () => {
       const key = lightViewOf(row).word.replace("lights:state.", "") as keyof typeof en.state;
       expect(en.state[key], row.state).toBeTruthy();
       expect(tr.state[key], row.state).toBeTruthy();
-      expect(key === "lit", row.id).toBe(row.state === "lit");
+      expect(lightViewOf(row).tone === "lit", row.id).toBe(row.state === "lit");
+    }
+  });
+
+  it("says of a strip nobody laid out that it takes one colour, before a mode runs too", () => {
+    expect(lightViewOf(stripRow("ready", { reason: "setZoneCount" }))).toEqual({ word: LIGHT_VIEW.oneColour.word, tone: "rest" });
+  });
+
+  // Another brand's light takes none until its count is known, and LED Setup is not where that is said.
+  it("keeps the one colour and LED Setup to USB strips and WLED", () => {
+    for (const brand of ["lumasync", "adalight", "wled", "govee"] as const) {
+      const row = stripRow("oneColour", { brand });
+      const isStrip = brand !== "govee";
+      expect(needsLeds(row), brand).toBe(isStrip);
+      expect(lightViewOf(row), brand).toBe(isStrip ? LIGHT_VIEW.oneColour : LIGHT_VIEW.lit);
+      expect(leadsOn({ ...row, tone: "lit" }), brand).toBe(isStrip);
     }
   });
 

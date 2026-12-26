@@ -103,11 +103,11 @@ describe("useTrayFailureNotification", () => {
     const view = mount();
 
     view.rerender({ last: outcome(1) });
-    view.rerender({ last: outcome(2, "OUTPUTS_CALIBRATION_REQUIRED", {}) });
+    view.rerender({ last: outcome(2, "OUTPUTS_REFUSED", { hueNotStarted: "auth" }) });
     expect(showNotificationMock).toHaveBeenCalledTimes(2);
 
     view.rerender({ last: outcome(3, "OUTPUTS_APPLIED", {}) });
-    view.rerender({ last: outcome(4, "OUTPUTS_CALIBRATION_REQUIRED", {}) });
+    view.rerender({ last: outcome(4, "OUTPUTS_REFUSED", { hueNotStarted: "auth" }) });
     expect(showNotificationMock).toHaveBeenCalledTimes(3);
   });
 

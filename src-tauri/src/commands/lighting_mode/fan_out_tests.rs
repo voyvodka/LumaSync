@@ -432,6 +432,74 @@ fn a_solid_colour_goes_to_every_strip_in_its_own_order_and_length() {
     stop(&mut owner);
 }
 
+/// A strip that is laid out is sent the same bytes whatever is beside it, and a test has nothing for the other.
+#[test]
+fn a_strip_without_a_layout_beside_one_with_takes_one_colour_and_changes_nothing_for_it() {
+    let _guard = worker_test_guard();
+    let beside = |mode: LightingModeConfig| {
+        let mut bare = saved_strip("b", "COM-B", 20, None);
+        bare.layout = None;
+        ApplyRequest {
+            strips: resolve_strips(
+                &[saved_strip("a", "COM-A", 30, None), bare],
+                ["COM-A", "COM-B"]
+                    .map(|port| UsbOutputPlan::Serial(port.into()))
+                    .into(),
+            ),
+            ..ApplyRequest::unconnected(mode)
+        }
+    };
+    let first_on = |request: ApplyRequest| {
+        let (mut owner, recorder, _) = two_strips();
+        apply_mode_change(&mut owner, request);
+        let first = |port| recorder.to(port).into_iter().next();
+        let first = [first("COM-A"), first("COM-B")];
+        stop(&mut owner);
+        first
+    };
+    for mode in [red(30), ambilight(30)] {
+        let [alone, _] = first_on(a_alone(mode.clone()));
+        let [a, b] = first_on(beside(mode));
+        assert_eq!(a, alone);
+        let b = b.expect("it is lit");
+        assert_eq!(b.len(), frame_len(300));
+        let steps: u32 = shows(&b).iter().map(|byte| u32::from(*byte)).sum();
+        assert!((1..=5100).contains(&steps), "{steps}");
+    }
+    // Saved first, it is the one the mode is for, and the mode has no layout.
+    for mode in [red(30), ambilight(30)] {
+        let [alone, _] = first_on(a_alone(mode.clone()));
+        let mut bare = saved_strip("b", "COM-B", 20, None);
+        bare.layout = None;
+        let strips = resolve_strips(
+            &[bare, saved_strip("a", "COM-A", 30, None)],
+            ["COM-A", "COM-B"]
+                .map(|port| UsbOutputPlan::Serial(port.into()))
+                .into(),
+        );
+        assert_eq!(
+            strips.primary(),
+            Some(&UsbOutputPlan::Serial("COM-B".into()))
+        );
+        let [a, b] = first_on(ApplyRequest {
+            strips,
+            ..ApplyRequest::unconnected(LightingModeConfig {
+                led_calibration: None,
+                ..mode
+            })
+        });
+        assert_eq!(a, alone, "it shows the picture");
+        assert_eq!(b.expect("it is lit").len(), frame_len(300));
+    }
+    let test = ApplyRequest {
+        test_pattern: Some(red_test_pattern()),
+        strips: beside(ambilight(30)).strips.only(&["a".into(), "b".into()]),
+        ..ApplyRequest::unconnected(ambilight(30))
+    };
+    let [a, b] = first_on(test);
+    assert!(a.is_some() && b.is_none());
+}
+
 /// Every kind, after a run on both: the strip that is switched off by then is painted black by its own
 /// length and its port is free.
 #[test]

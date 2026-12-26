@@ -54,7 +54,7 @@ function drives(target: "usb" | "hue"): boolean {
   return mode.kind !== "off" && driven.includes(target);
 }
 
-/** The world connects one output of each kind, and its health tells of the one that is driven. */
+/** The world has one health, and it tells of whatever is driven. */
 function drivenStanding(): MockLightStanding {
   const { workerStopped, outputFailureCode } = runtimeHealth();
   if (workerStopped) return blocked(LIGHT_REASON.FAULT, "LIGHTING_WORKER_STOPPED");
@@ -63,9 +63,10 @@ function drivenStanding(): MockLightStanding {
 }
 
 function connectedStanding(strip: LedStrip): MockLightStanding {
-  if (strip.layout === undefined) return blocked(LIGHT_REASON.SET_ZONE_COUNT);
   const tested = getWorld().testLights;
-  return (tested?.includes(strip.id) ?? drives("usb")) ? drivenStanding() : just(LIGHT_STATE.READY);
+  const standing = (tested?.includes(strip.id) ?? drives("usb")) ? drivenStanding() : just(LIGHT_STATE.READY);
+  const isHinted = strip.layout === undefined && (standing.state === LIGHT_STATE.LIT || standing.state === LIGHT_STATE.READY);
+  return isHinted ? { ...standing, reason: LIGHT_REASON.SET_ZONE_COUNT } : standing;
 }
 
 function isConnected({ transport }: LedStrip): boolean {

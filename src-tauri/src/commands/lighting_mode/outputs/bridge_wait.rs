@@ -78,7 +78,7 @@ async fn go_dark<R: Runtime>(app: &AppHandle<R>, ticket: u64) {
         outputs.driven.ends(said, by);
     }
     match ended {
-        Ok(Some(wled)) => power_off_left_wled(app, wled.ip).await,
+        Ok(Some(wled)) => wled.switch_off(app).await,
         Ok(None) => {}
         Err(error) => warn!("[outputs] the strip was not darkened early: {error}"),
     }
@@ -98,7 +98,7 @@ fn save_shown_off<R: Runtime>(app: &AppHandle<R>) {
 pub(super) async fn end_run<R: Runtime>(
     app: &AppHandle<R>,
     darken: bool,
-) -> Result<Option<WledSinkConfig>, String> {
+) -> Result<Option<LeftWled>, String> {
     let ended = blocking(app, move |app| end_lighting_blocking(app, darken)).await?;
     Ok(ended.wled)
 }

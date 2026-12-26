@@ -9,7 +9,6 @@ import type { LightingModeConfig } from "@/shared/contracts/mode";
 import { useMirroredStore, useStoreSelector, type Store } from "@/shared/lib/store";
 import { useStableHandlers } from "@/shared/lib/useStableCallback";
 
-import type { ModeGuardReason } from "./modeGuard";
 
 /**
  * What the mode controls read: the runtime snapshot as the orchestrator
@@ -21,7 +20,6 @@ export interface LightingControlState {
   lightingMode: LightingModeConfig;
   /** This window's own choices in flight; see `useLightingModeOrchestrator`. */
   isModeTransitioning: boolean;
-  modeLockReason: ModeGuardReason | null;
   /** Why the running mode goes on without Hue; `null` while Hue is in it, was not asked for, or Off. */
   hueHeldOutReason: HueLeftOutReason | null;
   /** What runs is an app's light, so what is changed under it lasts for that run alone. */

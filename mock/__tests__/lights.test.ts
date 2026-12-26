@@ -51,7 +51,7 @@ describe("the lights of a world", () => {
     expect(says(open("three-lights"))).toEqual(["desk: lit", "panel: lit", "hue: lit"]);
     expect(says(open("light-off"))).toEqual(["desk: lit", "shelf: off", "hue: lit"]);
     expect(says(open("all-off"))).toEqual(["desk: off", "shelf: off", "hue: off"]);
-    expect(says(open("usb-or-wled"))).toEqual(["desk: lit", "panel: off"]);
+    expect(says(open("usb-and-wled"))).toEqual(["desk: lit", "panel: lit"]);
     expect(open("twelve-lights")).toHaveLength(12);
   });
 
@@ -78,7 +78,7 @@ describe("the lights of a world", () => {
     expect(says(open("furnished"))).toEqual(["strip-1: lit", "strip-2: off", "hue: ready"]);
     expect(says(open("hue-unreachable"))[2]).toBe("hue: silent noAnswer");
     expect(says(open("hue-key-expired"))[2]).toBe("hue: blocked needsPairing");
-    expect(says(open("usb-only"))).toEqual(["strip-1: blocked setZoneCount"]);
+    expect(says(open("usb-only"))).toEqual(["strip-1: lit setZoneCount"]);
     expect(open("empty")).toEqual([]);
   });
 
@@ -202,18 +202,21 @@ describe("the lights of a world", () => {
     expect((await choose({ desk: true }, "solid")).snapshot).toMatchObject({ active: true, lightsLit: 1 });
   });
 
-  it("runs cables or one WLED device, and Hue beside either", async () => {
+  it("runs cables, Hue and one WLED device beside each other, and another device in its place", async () => {
     open("three-lights");
     mutate((w) => {
       w.lightsSay = undefined;
+      const panel = w.shellState.ledStrips!.find(({ id }) => id === "panel")!;
+      const sink = { ip: "192.168.1.57", port: 4048, ledCount: 60, protocol: "ddp" as const };
+      w.shellState.ledStrips!.push({ ...panel, id: "door", enabled: false, transport: { kind: "wled", sink } });
     });
     await choose({ desk: true });
-    expect(switches()).toEqual({ desk: true, panel: false, hue: true });
-    expect(getWorld().wled.connectedHost).toBeNull();
-    await choose({ panel: true, hue: false });
-    expect(switches()).toEqual({ desk: false, panel: true, hue: false });
-    expect(says(lightRows())).toEqual(["desk: off", "panel: lit", "hue: off"]);
-    expect(getWorld().serial.connectedPort).toBeNull();
+    expect(switches()).toEqual({ desk: true, panel: true, door: false, hue: true });
+    expect(getWorld().wled.connectedHost).toBe("192.168.1.42");
+    await choose({ door: true });
+    expect(switches()).toEqual({ desk: true, panel: false, door: true, hue: true });
+    expect(getWorld()).toMatchObject({ serial: { connectedPort: "COM10" }, wled: { connectedHost: "192.168.1.57" } });
+    expect(says(lightRows()).slice(0, 3)).toEqual(["desk: lit", "panel: off", "door: lit"]);
   });
 
   it("refuses a light it does not have, and lights beside outputs", async () => {

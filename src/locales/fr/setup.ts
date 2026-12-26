@@ -65,8 +65,6 @@ const setup: AddedCatalogue<typeof enSetup> = {
   },
   goesOff: {
     one: "Éteindre « {{name}} » ?",
-    several: "Éteindre vos rubans ?",
-    usbOrWled: "WLED et rubans USB ne s’allument pas encore ensemble.",
     oneWled: "Un seul appareil WLED à la fois pour l’instant.",
     yes: "Éteindre",
   },

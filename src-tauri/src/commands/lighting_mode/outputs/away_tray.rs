@@ -261,9 +261,14 @@ pub fn note_settings_saved<'k, R: Runtime>(
 /// running mode already carries it; a mode off the strip does not read it.
 pub(super) fn calibration_is_current<R: Runtime>(app: &AppHandle<R>) -> bool {
     let running = app.state::<LightingRuntimeState>().snapshot.read().mode;
-    !running_targets(&running).contains(&OutputTarget::Usb)
-        || running.led_calibration
-            == shell_state::persisted(app).and_then(|state| state.led_calibration())
+    if !running_targets(&running).contains(&OutputTarget::Usb) {
+        return true;
+    }
+    let saved = shell_state::persisted(app);
+    let Ok(strips) = strips_from(&app.state::<LocalOutputRegistry>(), saved.as_ref()) else {
+        return false;
+    };
+    running.led_calibration == saved_layout_for(&strips, &|| saved.clone())
 }
 
 /// Test hook called while a transaction compares the strips, off its thread.
@@ -587,11 +592,18 @@ async fn take_hue_out<R: Runtime>(
     released
 }
 
-/// Opens a fresh Hue stream for the running mode. While Off there is none to join: a Hue that was missing is
-/// in the session again, and nothing else is touched.
-pub(crate) async fn restart_hue_with<R: Runtime>(
+/// A fresh start of Hue that is in the intent already and has its ticket, waiting only for its turn.
+pub(crate) struct HueRestart {
+    ticket: u64,
+    picture: Option<u64>,
+}
+
+/// Asks for a fresh Hue stream for the running mode, in the press itself: asked for later, it would come after a
+/// press that followed it and bring back the Hue that one left out. While Off there is none to join: a Hue that
+/// was missing is in the session again, and nothing else is touched.
+pub(crate) fn prepare_hue_restart<R: Runtime>(
     app: &AppHandle<R>,
-) -> Result<ApplyOutputsResult, String> {
+) -> Result<HueRestart, Box<ApplyOutputsResult>> {
     let state = app.state::<LightingRuntimeState>();
     let Some(ticket) = state.outputs.admit_hue_restart() else {
         info!("[outputs] Hue restart: lighting is off, nothing to join");
@@ -599,12 +611,12 @@ pub(crate) async fn restart_hue_with<R: Runtime>(
         state
             .snapshot
             .publish(app, |snapshot| snapshot.select(&intent));
-        return Ok(ApplyOutputsResult {
+        return Err(Box::new(ApplyOutputsResult {
             status: nothing_running_status(),
             request_id: state.outputs.lease_id(),
             snapshot: state.snapshot.read(),
             outcome: ApplyOutputsOutcome::default(),
-        });
+        }));
     };
     let picture = choice_pressed(app);
     cancel_boot_retry(app, "Hue was restarted");
@@ -612,12 +624,34 @@ pub(crate) async fn restart_hue_with<R: Runtime>(
     state
         .snapshot
         .publish(app, |snapshot| snapshot.hue_held_out_reason = None);
+    Ok(HueRestart { ticket, picture })
+}
+
+pub(crate) async fn run_hue_restart<R: Runtime>(
+    app: &AppHandle<R>,
+    HueRestart { ticket, picture }: HueRestart,
+) -> Result<ApplyOutputsResult, String> {
     let _ = blocking(app, |app| {
-        persist_hue_target(app);
+        // A press since then may have left Hue out, and saved that.
+        let intent = app.state::<LightingRuntimeState>().outputs.intent();
+        if intent.targets.contains(&OutputTarget::Hue) {
+            persist_hue_target(app);
+        }
         Ok(())
     })
     .await;
     let restarted = run_ticketed(app, ticket, TxKind::HueRestart).await;
     choice_answered(app, picture);
     restarted
+}
+
+/// `prepare_hue_restart` and its turn in one, for a caller with nothing to order.
+#[cfg(test)]
+pub(crate) async fn restart_hue_with<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<ApplyOutputsResult, String> {
+    match prepare_hue_restart(app) {
+        Ok(restart) => run_hue_restart(app, restart).await,
+        Err(answered) => Ok(*answered),
+    }
 }

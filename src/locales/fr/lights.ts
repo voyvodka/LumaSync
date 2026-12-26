@@ -28,8 +28,6 @@ const lights: AddedCatalogue<typeof enLights> = {
     chooseArea: "Choisir un espace",
     trouble: "{{name}} : {{word}}",
     openLight: "Ouvrir sa page",
-    noLeds: "Les LED du ruban ne sont pas configurées",
-    setUpLeds: "Configurer les LED",
     forApp: "Cette lumière, et tout changement de son aspect, ne vaut que pour l’app ouverte",
   },
   bar: {
@@ -242,6 +240,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     openFailed: "Ouverture échouée",
     noController: "Aucun contrôleur",
     noLeds: "LED non configurées",
+    oneColour: "Une couleur · montrer sa place",
     unreachable: "Injoignable",
     repair: "À réassocier",
     noLights: "Aucune lampe",

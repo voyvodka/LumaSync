@@ -18,7 +18,7 @@ describe("stripViewOf", () => {
     expect(view(stripRow("lit"))).toBe(STRIP_PAGE_VIEW.connected);
     expect(view(stripRow("ready"))).toBe(STRIP_PAGE_VIEW.connected);
     // Its Layout row says what is missing.
-    expect(view(stripRow("noLeds"))).toBe(STRIP_PAGE_VIEW.connected);
+    expect(view(stripRow("oneColour"))).toBe(STRIP_PAGE_VIEW.connected);
     expect(view(stripRow("ready"), { unlit: true })).toBe(STRIP_PAGE_VIEW.unlit);
     expect(view(stripRow("ready"), { unlit: true, firmwareMismatch: true })).toBe(STRIP_PAGE_VIEW.firmwareMismatch);
     // What the user said of a blink is old news once it is gone.

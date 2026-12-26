@@ -84,24 +84,16 @@ describe("LightsCompact output gate", () => {
   });
 
   // A red line on top and a button in the middle that could not be pressed.
-  it("offers the layout in the middle when a strip without one holds the modes back", async () => {
-    let openLedSetup: ReturnType<typeof renderWithShellStores>["navigationActions"]["openLedSetup"] | undefined;
+  it("turns on with a strip that has no layout", async () => {
     await act(async () => {
-      openLedSetup = renderWithShellStores(<SettingsLayout />, {
+      renderWithShellStores(<SettingsLayout />, {
         navigation: { uiMode: "compact", activeSection: SECTION_IDS.LIGHTS },
-        lights: [stripLight("noLeds")],
-        lighting: {
-          lightingMode: { kind: "off" },
-          localSink: { transport: "serial", id: "COM-TEST" },
-          bootstrapDone: true,
-          modeLockReason: "CALIBRATION_REQUIRED",
-        },
-      }).navigationActions.openLedSetup;
+        lights: [stripLight("ready", { reason: "setZoneCount" })],
+        lighting: { lightingMode: { kind: "off" }, localSink: { transport: "serial", id: "COM-TEST" }, bootstrapDone: true },
+      });
     });
-    expect(screen.getByText("lights:stage.noLeds")).toBeInTheDocument();
-    expect(screen.queryByTestId("stage-turn-on")).toBeNull();
-    screen.getByTestId("stage-set-up-leds").click();
-    expect(openLedSetup).toHaveBeenCalledWith("strip-1");
+    expect(screen.getByText("lights:stage.dormant")).toBeInTheDocument();
+    expect(screen.getByTestId("stage-turn-on")).toBeEnabled();
   });
 
   it("only says that no light is on while each is switched off, and has the button back with one", async () => {

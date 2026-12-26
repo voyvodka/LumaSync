@@ -62,8 +62,6 @@ export default {
   },
   goesOff: {
     one: "Turn “{{name}}” off?",
-    several: "Turn your strips off?",
-    usbOrWled: "WLED and USB strips can't light together yet.",
     oneWled: "Only one WLED device can light for now.",
     yes: "Turn off",
   },

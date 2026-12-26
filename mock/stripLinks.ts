@@ -11,15 +11,15 @@ const isOn = (strip: LedStrip, device: StripTransport) =>
     : strip.transport?.kind === "serial" && strip.transport.portName === device.portName;
 
 /** The saved strips with one switched on on `device`: its own, else the first without a device, else a new one.
- *  Cables and a WLED device do not run together, so the other kind is switched off. */
+ *  One WLED device runs at a time, so another one is switched off. */
 export function withStripOn(state: ShellState, device: StripTransport): Pick<ShellState, "ledStrips"> {
   const strips = [...stripsOf(state)];
   const own = strips.findIndex((strip) => isOn(strip, device));
   let at = own !== -1 ? own : strips.findIndex(({ transport }) => transport === null);
   if (at === -1) at = strips.push({ id: `strip-${strips.length + 1}`, enabled: true, transport: device, hardware: {} }) - 1;
   strips[at] = { ...strips[at]!, transport: device, enabled: true };
-  const beside = ({ transport }: LedStrip) => device.kind === "serial" && transport?.kind === "serial";
-  return { ledStrips: strips.map((strip, index) => (index === at || beside(strip) ? strip : { ...strip, enabled: false })) };
+  const leaves = ({ transport }: LedStrip) => device.kind === "wled" && transport?.kind === "wled";
+  return { ledStrips: strips.map((strip, index) => (index !== at && leaves(strip) ? { ...strip, enabled: false } : strip)) };
 }
 
 /** The first saved port, whether or not its strip is on. */

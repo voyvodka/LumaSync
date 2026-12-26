@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { lightsOf, type Light } from "@/features/lights/model/lights";
-import type { SwitchedOff } from "@/features/lights/model/switchedOff";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
 import { CAPTURE_DISPLAY_STATE } from "@/shared/contracts/display";
 import { CAPTURE_RECOVERY } from "@/shared/contracts/telemetry";
@@ -40,7 +39,6 @@ describe("buildShellNotices", () => {
   it("orders every source by tier: error conditions, error events, warnings, info", () => {
     const everything: Partial<ShellNoticeInput> = {
       availability: "checking",
-      calibrationRequired: true,
       captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.DISPLAY, reason: "", recovery: null },
       stopFailedTargets: ["hue"],
       previewOpenFailure: "PREVIEW_OPEN_FAILED",
@@ -48,11 +46,8 @@ describe("buildShellNotices", () => {
       usbHeldOut: "unplugged",
       hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS,
     };
-    // The builder lists notices by source (outputs after Hue and USB); only
-    // the tier sort puts "calibration required" above them.
     expect(build(everything).map((n) => n.id)).toEqual([
       SHELL_NOTICE_IDS.CAPTURE_STALLED,
-      SHELL_NOTICE_IDS.CALIBRATION_REQUIRED,
       SHELL_NOTICE_IDS.STOP_FAILED,
       SHELL_NOTICE_IDS.PREVIEW_OPEN_FAILED,
       SHELL_NOTICE_IDS.HUE_LEFT_OUT,
@@ -67,7 +62,7 @@ describe("buildShellNotices", () => {
     ).toEqual([SHELL_NOTICE_IDS.CAPTURE_PERMISSION, SHELL_NOTICE_IDS.OUTPUT_NONE, SHELL_NOTICE_IDS.STOP_FAILED]);
     const transient = { bucket: CAPTURE_FAILURE_BUCKET.TRANSIENT, reason: "X" };
     const ids = build({ ...everything, startFailure: transient }).map((n) => n.id);
-    expect(ids.indexOf(SHELL_NOTICE_IDS.START_FAILED)).toBeGreaterThan(ids.indexOf(SHELL_NOTICE_IDS.CALIBRATION_REQUIRED));
+    expect(ids.indexOf(SHELL_NOTICE_IDS.START_FAILED)).toBeGreaterThan(-1);
     expect(ids.indexOf(SHELL_NOTICE_IDS.START_FAILED)).toBeLessThan(ids.indexOf(SHELL_NOTICE_IDS.STOP_FAILED));
   });
 
@@ -82,7 +77,6 @@ describe("buildShellNotices", () => {
       ["a refused key", { hueLeftOut: HUE_LEFT_OUT_REASON.AUTH, lights: lights("lit", "repair") }],
       ["no area", { hueLeftOut: HUE_LEFT_OUT_REASON.CONFIG, lights: lights("lit", "noLights") }],
       ["no lights in the area", { hueLeftOut: HUE_LEFT_OUT_REASON.NO_LIGHTS, lights: lights("lit", "noLights") }],
-      ["no LED layout", { calibrationRequired: true, lights: lights("noLeds") }],
       ["nothing to light", { availability: "none" }],
     ])("leaves %s to the light's word or the stage", (_what, overrides) => {
       expect(saidOn(overrides)).toEqual(["lights"]);
@@ -97,8 +91,6 @@ describe("buildShellNotices", () => {
       ["an area another app has", { hueLeftOut: HUE_LEFT_OUT_REASON.IN_USE }],
       ["a bridge that stayed busy", { hueLeftOut: HUE_LEFT_OUT_REASON.BUSY_GAVE_UP }],
       ["a search that can be tried again", { availability: "none", hueProbeGaveUp: true }],
-      // The stage has its button only while the lights are off: lit, every control was dead with no word of why.
-      ["no LED layout while a mode runs", { calibrationRequired: true, lightsOff: false, lights: lights("noLeds", "lit") }],
       ["nothing to light while a mode is set", { availability: "none", lightsOff: false, lights: lights("off", "repair") }],
       ["a denied screen", { startFailure: PERMISSION }],
       ["Hue that did not start", { hueNotStarted: HUE_LEFT_OUT_REASON.UNREACHABLE }],
@@ -581,16 +573,10 @@ describe("buildShellNotices", () => {
     });
 
     // The row went off by itself: without a line it read as a fault.
-    it("says in one line what went off with a press on another light", () => {
-      const desk = stripLight("off", { name: "Desk" });
-      const shelf = stripLight("off", { id: "shelf", name: "Shelf" });
+    it("says which WLED device went off with a press on another one", () => {
       const panel = stripLight("off", { id: "panel", brand: "wled", address: "10.0.0.5" });
-      const message = (ids: string[], why: SwitchedOff["why"]) =>
-        byId({ switchedOff: { ids, why }, lights: [desk, shelf, panel] }, SHELL_NOTICE_IDS.SWITCHED_OFF).message;
-      expect(message(["panel"], "usbOrWled")).toBe("shell:notices.messages.switchedOff.usbOrWled[name=lights:light.wled]");
-      expect(message(["strip-1"], "usbOrWled")).toBe("shell:notices.messages.switchedOff.usbOrWled[name=Desk]");
-      expect(message(["strip-1", "shelf"], "usbOrWled")).toBe("shell:notices.messages.switchedOff.strips");
-      expect(message(["panel"], "oneWled")).toBe("shell:notices.messages.switchedOff.oneWled[name=lights:light.wled]");
+      const notice = byId({ switchedOff: { id: "panel" }, lights: [stripLight("lit"), panel] }, SHELL_NOTICE_IDS.SWITCHED_OFF);
+      expect(notice.message).toBe("shell:notices.messages.switchedOff.oneWled[name=lights:light.wled]");
     });
 
     it("says that a switch could not be saved", () => {
@@ -649,13 +635,12 @@ describe("buildShellNotices", () => {
     });
   });
 
-  describe("outputs and calibration", () => {
+  describe("outputs", () => {
     // They explain the dim Lights mode buttons, so they go where those are.
     // Full mode used to draw its own copies inline on the Lights page.
     it.each([
       [{ availability: "checking" as const }, SHELL_NOTICE_IDS.OUTPUT_CHECKING],
       [{ availability: "none" as const }, SHELL_NOTICE_IDS.OUTPUT_NONE],
-      [{ calibrationRequired: true }, SHELL_NOTICE_IDS.CALIBRATION_REQUIRED],
     ])("shows %o in compact and on the full Lights section, nowhere else", (input, id) => {
       expect(build({ ...input, uiMode: "compact" }).map((n) => n.id)).toEqual([id]);
       expect(build({ ...input, uiMode: "compact", activeSection: SECTION_IDS.DEVICES }).map((n) => n.id)).toEqual([id]);
@@ -671,12 +656,11 @@ describe("buildShellNotices", () => {
     });
 
     it.each(["compact", "full"] as const)(
-      "grades no output and calibration as error conditions and checking as info (%s)",
+      "grades no output as an error condition and checking as info (%s)",
       (uiMode) => {
         // No output is amber: nothing failed, there is nothing to light yet.
         for (const [input, id, severity] of [
           [{ availability: "none" as const }, SHELL_NOTICE_IDS.OUTPUT_NONE, NOTICE_SEVERITY.WARNING],
-          [{ calibrationRequired: true }, SHELL_NOTICE_IDS.CALIBRATION_REQUIRED, NOTICE_SEVERITY.ERROR],
         ] as const) {
           const notice = byId({ ...input, uiMode }, id);
           expect([notice.tier, notice.severity, notice.kind, notice.dismissible]).toEqual([
@@ -717,15 +701,6 @@ describe("buildShellNotices", () => {
       expect(handlers.openLight).toHaveBeenCalledWith(expect.objectContaining({ id: "strip-1" }));
     });
 
-    // LED Setup without a strip named opens the first one, whichever is in the way.
-    it("opens the layout of the strip that has none", () => {
-      const handlers = makeHandlers();
-      const [desk] = lights("lit");
-      const shelf: Light = stripLight("noLeds", { id: "strip-2" });
-      byId({ calibrationRequired: true, lights: [desk!, shelf] }, SHELL_NOTICE_IDS.CALIBRATION_REQUIRED, handlers).action?.onClick();
-      expect(handlers.openLight).toHaveBeenCalledWith(shelf);
-    });
-
     it("offers a retry once the bridge probe gave up, and shows it pending while it runs", () => {
       const handlers = makeHandlers();
       const notice = byId({ availability: "none", hueProbeGaveUp: true }, SHELL_NOTICE_IDS.OUTPUT_NONE, handlers);
@@ -747,30 +722,9 @@ describe("buildShellNotices", () => {
       expect(pending.action?.label).toBe("shell:notices.actions.checking");
     });
 
-    it("leaves calibration unsaid while there is no output to calibrate for", () => {
-      for (const uiMode of ["compact", "full"] as const) {
-        expect(build({ availability: "none", calibrationRequired: true, uiMode }).map((n) => n.id)).toEqual([
-          SHELL_NOTICE_IDS.OUTPUT_NONE,
-        ]);
-      }
-    });
-
-    // A calibrated strip that is merely unplugged must not be told to go and
-    // calibrate, and an uncalibrated one that is connected must not be called missing.
-    it("keeps the calibration reason distinct from the offline reason", () => {
-      expect(build({ calibrationRequired: true, uiMode: "full" }).map((n) => n.id)).toEqual([
-        SHELL_NOTICE_IDS.CALIBRATION_REQUIRED,
-      ]);
-      expect(build({ availability: "none", uiMode: "full" }).map((n) => n.id)).toEqual([SHELL_NOTICE_IDS.OUTPUT_NONE]);
-    });
-
-    it.each(["compact", "full"] as const)("explains the calibration lock and opens LED setup (%s)", (uiMode) => {
-      const handlers = makeHandlers();
-      const notice = byId({ calibrationRequired: true, uiMode }, SHELL_NOTICE_IDS.CALIBRATION_REQUIRED, handlers);
-      expect(notice.message).toBe("shell:notices.messages.calibrationRequired");
-      expect(notice.action?.label).toBe("shell:notices.actions.ledSetup");
-      notice.action?.onClick();
-      expect(handlers.openLedSetup).toHaveBeenCalledOnce();
+    // It is lit in one colour, and its row leads on: every mode was locked, and a red line said so.
+    it.each(["compact", "full"] as const)("says nothing of a strip with no layout (%s)", (uiMode) => {
+      expect(build({ uiMode, activeSection: SECTION_IDS.LIGHTS, lightFaultsDue: true, lights: lights("oneColour", "lit") })).toEqual([]);
     });
   });
 
@@ -811,12 +765,6 @@ describe("buildShellNotices", () => {
 
     it("is gone on LED Setup itself", () => {
       expect(build({ ...next, activeSection: SECTION_IDS.DEVICES, ledSetupOpen: true })).toEqual([]);
-    });
-
-    it("gives way to the calibration notice, which says the same", () => {
-      expect(
-        build({ ...next, activeSection: SECTION_IDS.LIGHTS, calibrationRequired: true }).map((n) => n.id),
-      ).toEqual([SHELL_NOTICE_IDS.CALIBRATION_REQUIRED]);
     });
   });
 

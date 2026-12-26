@@ -207,10 +207,18 @@ pub(super) fn of_strip(strip: &Strip, facts: &StripFacts) -> Standing {
     }
 }
 
+/// One without a layout is lit in one colour. That it has none is said where nothing else is.
 fn of_connected(strip: &Strip, output: &UsbOutputPlan, facts: &StripFacts) -> Standing {
-    if !strip.laid_out {
-        return Standing::blocked(LightReason::SetZoneCount);
+    let standing = of_written(output, facts);
+    match standing.state {
+        LightState::Lit | LightState::Ready if !strip.laid_out => {
+            Standing::because(standing.state, LightReason::SetZoneCount)
+        }
+        _ => standing,
     }
+}
+
+fn of_written(output: &UsbOutputPlan, facts: &StripFacts) -> Standing {
     if facts.second_on_it {
         return Standing::just(LightState::Ready);
     }

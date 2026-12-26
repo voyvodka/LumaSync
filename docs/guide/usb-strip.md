@@ -59,4 +59,4 @@ strip's page says so under **Firmware**, where you can change it.
 USB at 115200 baud carries about 23 pictures a second to 164 LEDs, and fewer to a longer strip. If you can set the speed in
 your Adalight sketch, build it for a faster one, such as 500000, and choose the same under **Speed**. Otherwise, use WLED.
 
-The app uses one strip at a time, USB or WLED, together with Hue.
+Several USB strips, one WLED device and Hue run at the same time.
