@@ -108,8 +108,9 @@ export function sizesOf({ type, variant, kind }: PieceKind): Sizes {
     const [from, to] = [inches(SIZE_UNITS.inch.min), inches(SIZE_UNITS.inch.max)];
     return { usual: [width, depth, top], least: [from, depth, LEAST_TYPED_M], most: [to, depth, MAX_FURNITURE_TOP_METRES] };
   }
-  const [wide, deep] = variant === "cornerLeft" || variant === "cornerRight" ? CORNER_LEAST : [least, least];
-  const [low, high] = type === "rug" ? [top, top] : [least, MAX_FURNITURE_TOP_METRES];
+  // A mirror is thinner than the least of anything else, and comes in that.
+  const [wide, deep] = variant === "cornerLeft" || variant === "cornerRight" ? CORNER_LEAST : [Math.min(least, width), Math.min(least, depth)];
+  const [low, high] = type === "rug" || kind === "wall_shelf" ? [top, top] : [least, MAX_FURNITURE_TOP_METRES];
   return { usual: [width, depth, top], least: [wide, deep, low], most: [most, most, high] };
 }
 
@@ -128,7 +129,7 @@ export const legColoursOf = ({ kind }: PieceKind): readonly string[] | undefined
 
 type Side = "width" | "depth" | "height";
 /** What nothing sets: a size that says it is taken, and the thing keeps its own. */
-export const fixedOf = (kind: string): readonly Side[] | undefined => (kind === "monitor" ? ["depth"] : kind === COLUMN || kind === "rug" || kind === "round_rug" ? ["height"] : undefined);
+export const fixedOf = (kind: string): readonly Side[] | undefined => (kind === "monitor" ? ["depth"] : kind === COLUMN || kind === "wall_shelf" || kind === "rug" || kind === "round_rug" ? ["height"] : undefined);
 
 /** The least a desk of each shape is made, along its back and away from it. */
 export const leastByShapeOf = ({ kind }: PieceKind): Readonly<Record<string, readonly [number, number]>> | undefined => (kind === "desk" ? DESK_MIN : undefined);

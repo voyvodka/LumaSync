@@ -22,6 +22,7 @@ export const KNOWN_DYNAMIC_PREFIXES = [
   "roomMap:inspector.deskShape",
   "roomMap:inspector.screenKind",
   "roomMap:inspector.screenStyle",
+  "roomMap:inspector.screenCurve",
   "roomMap:surfaces.floor",
   "roomMap:surfaces.walls",
   "settings:nav.sections",

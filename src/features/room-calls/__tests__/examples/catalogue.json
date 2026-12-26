@@ -257,6 +257,39 @@
        "back": true
       },
       {
+       "kind": "laptop",
+       "name": "Laptop",
+       "size": {"usual": [0.33, 0.3, 0.23], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor", "on"],
+       "back": true
+      },
+      {
+       "kind": "mirror",
+       "name": "Mirror",
+       "size": {"usual": [0.6, 0.05, 1.7], "least": [0.1, 0.05, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
+       "kind": "wall_shelf",
+       "name": "Wall shelf",
+       "size": {"usual": [0.8, 0.22, 0.26], "least": [0.1, 0.1, 0.26], "most": [30, 30, 0.26]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true,
+       "fixed": ["height"]
+      },
+      {
+       "kind": "radiator",
+       "name": "Radiator",
+       "size": {"usual": [1, 0.1, 0.6], "least": [0.1, 0.1, 0.1], "most": [30, 30, 3]},
+       "colours": ["oak", "walnut", "white", "black"],
+       "stands": ["floor"],
+       "back": true
+      },
+      {
        "kind": "monitor",
        "name": "Monitor",
        "size": {"usual": [0.598, 0.2, 0.436], "least": [0.221, 0.2, 0.1], "most": [3.321, 0.2, 3]},
@@ -264,7 +297,7 @@
        "stands": ["floor", "on"],
        "back": true,
        "shapes": ["16:9", "16:10", "21:9", "32:9", "4:3", "9:16"],
-       "legs": ["column", "disc", "arm"],
+       "legs": ["column", "disc", "arm", "twoArms", "twoArmsFoot"],
        "fixed": ["depth"]
       },
       {
@@ -327,8 +360,8 @@
       "tube",
       "bulb"
      ],
-     "house_lights": ["pendant", "ceiling", "spot", "bulb"],
-     "screens": {"tv": ["feet", "plate", "frame"], "monitor": ["column", "disc", "arm"]},
+     "house_lights": ["pendant", "ceiling", "spot", "bulb", "floor_lamp"],
+     "screens": {"tv": ["feet", "plate", "frame"], "monitor": ["column", "disc", "arm", "twoArms", "twoArmsFoot"]},
      "aspects": ["16:9", "16:10", "21:9", "32:9", "4:3", "9:16"],
      "curtain_colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
      "picture_colours": ["oak", "walnut", "white", "black"],

@@ -60,7 +60,7 @@ describe("the limits a caller is told", () => {
   const size = (kind: string) => all.kinds.find((one) => one.kind === kind)!;
 
   it("say which sides nothing sets, and give those one size", () => {
-    expect(all.kinds.filter(({ fixed }) => fixed).map(({ kind, fixed }) => [kind, fixed])).toEqual([["rug", ["height"]], ["round_rug", ["height"]], ["monitor", ["depth"]], ["column", ["height"]]]);
+    expect(all.kinds.filter(({ fixed }) => fixed).map(({ kind, fixed }) => [kind, fixed])).toEqual([["rug", ["height"]], ["round_rug", ["height"]], ["wall_shelf", ["height"]], ["monitor", ["depth"]], ["column", ["height"]]]);
     for (const { fixed, size: is } of all.kinds) {
       ["width", "depth", "height"].forEach((side, i) => expect(is.least[i] === is.most[i]).toBe(fixed?.includes(side) ?? false));
     }
