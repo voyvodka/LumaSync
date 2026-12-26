@@ -264,6 +264,7 @@ pub fn to_room_geometry(
             y: anchor.y,
             width: anchor.width,
             height: anchor.height,
+            rotation: anchor.rotation,
             locked: None,
             mount_height_meters: anchor.mount_height_meters,
         },

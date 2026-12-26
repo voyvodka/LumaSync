@@ -7,7 +7,7 @@ import { stripsOf } from "@/features/strips/model/stripSelectors";
 import type { StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import { FIRST_ROOM_ID } from "@/shared/contracts/roomLayouts";
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
-import { DEFAULT_ROOM_MAP } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, withReadableScreenAngle } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
 import { parseCommandError } from "@/shared/contracts/status";
 import { type HueAreaRead, lightReader, type NumberedLights, readLightsInRooms } from "../model/hueLightNumbers";
@@ -174,7 +174,7 @@ async function storeEdit(roomId: string, edit: (room: RoomMapConfig) => RoomMapC
 
 /** The room after `action`, for one that is not on screen. */
 const editedRoom = (roomId: string, config: RoomMapConfig, action: RoomMapAction): RoomMapConfig =>
-  roomMapReducer({ ...initialRoomMapState(), roomId, config }, action).config;
+  roomMapReducer({ ...initialRoomMapState(), roomId, config: withReadableScreenAngle(config) }, action).config;
 
 export interface OutsideWrite {
   roomId: string;
@@ -252,7 +252,7 @@ function openedRoom(stored: RoomMapConfig): RoomMapConfig {
   }
   // A file written while zones were cubes in Hue units, or by an older build after 11 → 12, can
   // hold zones that are not cubes in metres.
-  return cubeZones(loaded);
+  return cubeZones(withReadableScreenAngle(loaded));
 }
 
 /** Config, undo history and selection for the room-map editor, in one reducer.

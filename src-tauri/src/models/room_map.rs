@@ -8,7 +8,7 @@
 //! struct here would be an unread copy free to drift — which is exactly what
 //! happened to the one that shipped with the `save_room_map` stub.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::commands::hue::state_store::HueChannelPlacementOverride;
 
@@ -32,12 +32,65 @@ pub struct TvAnchorPlacement {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// Where it faces, in the plan's degrees: clockwise about the footprint's middle, 180 into the
+    /// room from the TV wall. Absent is 180 as well; `turned` reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "finite_or_none")]
+    pub rotation: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locked: Option<bool>,
     /// Absent ⇒ `DEFAULT_TV_MOUNT_HEIGHT_FRACTION` of the room height, resolved
     /// at runtime so it follows a room-height edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mount_height_meters: Option<f64>,
+}
+
+/// What is no finite number is no angle. One field that does not parse drops the whole anchor, and
+/// the lights would go by a screen that is made up.
+fn finite_or_none<'de, D: Deserializer<'de>>(stored: D) -> Result<Option<f64>, D::Error> {
+    let value = serde_json::Value::deserialize(stored)?;
+    Ok(value.as_f64().filter(|degrees| degrees.is_finite()))
+}
+
+/// The turn from facing the room to where a screen faces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScreenTurn {
+    pub sin: f64,
+    pub cos: f64,
+}
+
+impl ScreenTurn {
+    /// A way across the plan as someone before the screen has it: to their right, and toward them.
+    pub fn seen(&self, dx: f64, dy: f64) -> (f64, f64) {
+        (dx * self.cos + dy * self.sin, dy * self.cos - dx * self.sin)
+    }
+}
+
+impl TvAnchorPlacement {
+    /// None for one that faces the room, whichever number says so: it is read as it was before a
+    /// screen had an angle, to the last bit.
+    pub fn turned(&self) -> Option<ScreenTurn> {
+        let faces = self.rotation?.rem_euclid(360.0);
+        if !faces.is_finite() || (faces - 180.0).abs() < 1e-6 {
+            return None;
+        }
+        let (sin, cos) = (faces - 180.0).to_radians().sin_cos();
+        Some(ScreenTurn { sin, cos })
+    }
+
+    /// The point lights are measured from, in room metres: the middle of the screen's back edge. A
+    /// turned one that hangs flat has it on the wall, where a rounded sum falls just past it.
+    pub fn screen_point(&self, room: &RoomDimensions) -> (f64, f64) {
+        let across = self.x + self.width / 2.0;
+        let Some(turn) = self.turned() else {
+            return (across, self.y);
+        };
+        let half = self.height / 2.0;
+        (
+            (across + turn.sin * half).clamp(0.0, room.width_meters),
+            (self.y + half - turn.cos * half).clamp(0.0, room.depth_meters),
+        )
+    }
 }
 
 /// What the ambilight worker samples Hue channels by. A wire projection of the
@@ -95,6 +148,7 @@ impl RoomSampling {
             y: 0.0,
             width: ASSUMED_SCREEN_WIDTH_METERS,
             height: 0.0,
+            rotation: None,
             locked: None,
             mount_height_meters: None,
         };

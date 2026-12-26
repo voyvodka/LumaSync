@@ -331,6 +331,7 @@ fn room_geometry(
             y: 0.0,
             width: 1.2,
             height: 0.1,
+            rotation: None,
             locked: None,
             mount_height_meters: None,
         },
