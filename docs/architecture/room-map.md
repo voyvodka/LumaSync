@@ -49,6 +49,13 @@ Covered by another window or another Space, the window's document reads hidden t
 stays mounted for 30 s (`COVERED_KEEP_MS` in `RoomView3DHost.tsx`, read from `useWindowPresence`):
 flicking between windows rebuilt the room on every return.
 
+**A view adopted again builds nothing for the same room.** Another page and back reads the map from the file
+once more, so every object in it is new; the view compares what is in them (`sameRoom`), and takes the read map as
+the one it built from, since the next edit is told by identity. The area is waited for with the map
+(`isAreaRead`), and the lamps' shapes and the saved strips are handed on as the very ones of last time
+(`useHueLampFamilies`, `useSavedStrips`). Each of these once came a moment later as something new: the room was built
+three times on every return, the lamps as bulbs in between, before the page could be used.
+
 **A new view compiles the programs the bloom draws with, not the canvas's.** three keys a program
 on its render target and on the shadow switch, and the bloom draws the room twice into its own
 targets — lit, and darkened with shadows off — so `compileAsync` on the canvas built programs
@@ -58,15 +65,29 @@ before the view counts as ready; the first frame then took 40 ms. The stage keep
 loading line up until that frame is drawn (`onDrawn`), carrying on from the map's own on a first
 open and held back 200 ms on a rebuild so a quick one never shows it; a parked view is adopted
 already drawn and shows none. It is not held for the busy minimum (`useHeldFlag`): that kept it over
-a room already drawn. Three.js is fetched by the first view that opens, not as the map is read: a head
+a room already drawn. A room built later goes the same way: another number of lamps that cast
+a shadow, or a finish the room before had none of, needs other programs, and linked by the frame that first
+drew with them they took 90 ms each. In a furnished room of 12.5 × 8 m whose Hue lights came in just after
+it had opened, that was 0.7 and then 2.7 s in which no press was answered. The canvas keeps its picture until they are
+ready (`readyToDraw`), which for an edit that needs none is at once. Three.js is fetched by the first view that opens, not as the map is read: a head
 start won nothing measurable (737 ms to the first picture of the L-desk either way), and the first-run
 templates loaded a scene nobody had asked for. The editor is fetched as the View | Edit switch is reached;
 the first press on Edit is a transition, so the room stays up, the switch keeps its focus and nothing
 blanks while the chunk is read.
 
+**A room is built in slices, and a press on another page wins over it.** `roomSteps` yields after each piece, light
+and merged mesh; `make` in `RoomView3D.tsx` works through it 8 ms at a time (`SLICE_MS`) and then lets the page have
+a turn (`nextTurn`), and the programs are asked for in the same way (`compileScene`). So it goes for a first room,
+another room or template, new lamp shapes, and the build after a run of edits. The room before stays, live, until the
+new one is whole: the next edit gives a half-built one up, and so does leaving the page. A press on the room that
+stands finishes it at once (`settleNow`), since a carry lifts from it. An edit with an answer to see now, as a piece
+added or turned, is still built in one go.
+
 So the room holds still across View | Edit, and only the chrome arrives: the
-dock's box stays where it was while its content rises 4 px into it, and the corner drops 4 px into
-place. A stage switch fades the new surface under a dock, a
+dock's box stays where it was while its content rises 4 px into it, and of the corner what the other face
+had not fades in. The corner is held at its right end, so what both faces have stands there in one order: the
+camera, the daylight, the room-aware pill. With each face's own between them the daylight went 125 px and the
+camera 37 at every switch, in a row that faded and dropped as a whole. A stage switch fades the new surface under a dock, a
 corner and any alert that stay. A pick from the first-run templates fades the whole face in. The distances live in the keyframes, because WebKit drops a
 `var()` read inside one. The flat picture's
 place is kept for the session as well, for the same room size (`useFlatView`). The View | Edit switch is the surface's
@@ -84,9 +105,9 @@ the zones and the room's finish.
 **Over a room, the templates are a drawer above the dock, and the room behind is the preview.**
 Templates, in the dock or the room's settings, opens them over the room instead of replacing it,
 so a template is judged in the room it would become. The card the pointer or the keys rest on for
-160 ms is shown in place of the room — laid out by `applyRoomTemplate`, so the strips and lights
+160 ms, still but for a hand's own tremor, is shown in place of the room — laid out by `applyRoomTemplate`, so the strips and lights
 kept are the ones a pick would keep — and leaving the cards shows the room again; a sweep across
-them builds nothing on the way. A preview is only looked at: nothing reaches the map or its
+them builds nothing on the way, and one still being built as the pointer goes on is given up (`giveUp`). A preview is only looked at: nothing reaches the map or its
 history, the selection reads as none (it may name a piece the template lacks), and the stage
 under the drawer takes no press. A pick leaves the editor where it is; whether the template takes the
 room's place, as one undo step, or opens beside it is the next note's. One that opens beside it stays on
@@ -105,10 +126,12 @@ What is in a room is said by its drawing; the sentence that said it too is the c
 for a screen reader, which is a loss for someone who would rather read.
 
 In 3D each change to or from a template plays out piece by piece (`planMorph`, `scene/morph.ts`):
-the new room is built at once, then pieces of a kind are paired nearest first, both rooms measured
+the new room is built and its programs made, then pieces of a kind are paired nearest first, both rooms measured
 from their middles since the ids never match, and each pair slides, turns and stretches from where
-it stood; a piece the new room has no place for is pressed down into the floor, and one it adds
-grows up out of it, nearest the middle first. Every moving piece is a lifted copy for the ~0.6 s,
+it stood; a piece the new room has no place for is pressed down into the floor and gone as it gets there, and one
+it adds grows up out of it, nearest the middle first, and is not to be seen before: pressed flat, either lay about on
+the floor until the last piece had come. A long frame moves them on by 50 ms at the most: the first ones upload the
+room, and by the clock alone half the way was over with them. Every moving piece is a lifted copy for the ~0.6 s,
 the ones going rehomed out of the old scene before it is disposed; a press, a carry or another
 change ends it at once, and reduced motion skips it. The walls and the room's size change at once:
 a wall is not a piece that lifts. The editor marks such a change with `morphKey`, so an ordinary
@@ -297,7 +320,8 @@ one being edited, or every zone of the area with the zones toggle — since one 
 unseen. The light card's zone picker still assigns, at the zone's middle. From its corner the room has no grid, so the switch for it is hidden (the zones' one is
 not), and the keys list drops the pointer's panning and
 box selection. Edit opens on the 3D room; the stage picked
-is remembered for the session, like the face, and not stored. The corner's capsule is the same on every stage, so the stage
+is remembered for the session, like the face, and not stored. The corner's capsule is the same on every stage, and the
+daylight, of which there is none to set from above, only shows there that it is full, so the stage
 switch and undo stay under the pointer when the stage changes. A second 3D stage instead of moving the dock into View
 was chosen because the editor's actions — some forty callbacks over the map, its zones and images —
 would otherwise be built twice.
@@ -1199,7 +1223,9 @@ The card's X and Y take the same path. Stepped or dragged, each step rebuilt the
 about 90 ms a step in the furnished Showroom, so dragging the field stuttered. A config that differs
 from the one the scene was built from only by one piece, the TV or a strip slid across the floor
 (`pieceNudge`) lifts that piece without its riders, which the card does not move, and slides it
-and the selection's mark; the room is built once the edits rest for 250 ms (`SETTLE_MS`). Any other
+and the selection's mark; the room is built once the edits rest for 250 ms (`SETTLE_MS`). A window,
+a door or a picture resized or put higher (`hungAnew`) is drawn anew alone, with its wall's gaps and every wall as high
+as it asks for (`rehang`): built whole for each, the room showed some four steps a second of a hand's sixty. Any other
 edit within 200 ms of a build waits for that rest too, rather than building on every step. A press
 in the room builds a waiting one first, and a landed carry builds at once, so a carry never lifts a
 piece already lifted. A Hue light, or a strip behind the TV, has nothing to lift and builds as any
