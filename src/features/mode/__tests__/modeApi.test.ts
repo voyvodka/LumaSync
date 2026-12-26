@@ -8,6 +8,7 @@ import {
   applyOutputs,
   releaseHueAfterTest,
   retuneLighting,
+  setLightsFromOutside,
   type ModeApiError,
 } from "../modeApi";
 
@@ -68,6 +69,15 @@ describe("modeApi wrappers", () => {
     expect(invokeMock).toHaveBeenCalledWith("retune_lighting", {
       tuning: { ambilight: { brightness: 0.4 } },
     });
+  });
+
+  it("sends what a program outside asks for as it is", async () => {
+    const invokeMock = mockCommands({ set_lights_from_outside: APPLIED });
+    const request = { mode: { kind: "ambilight" }, brightness: 0.4, lights: { hue: true } } as const;
+
+    await setLightsFromOutside(request, invokeMock);
+
+    expect(invokeMock).toHaveBeenCalledExactlyOnceWith("set_lights_from_outside", { request });
   });
 
   it("borrows Hue for a test only when the test targets it, and always hands it back", async () => {
