@@ -180,6 +180,18 @@ fn of_two_adds_at_once_one_asks_the_light_and_both_name_it() {
     wait_until("nobody asks the light", || {
         !fake.asked.lock().unwrap().is_empty()
     });
+    // The second one stands behind the first by now, or asks the light beside it.
+    let waits = || {
+        rig.app
+            .state::<LightsState>()
+            .waits_to_add
+            .load(Ordering::SeqCst)
+    };
+    let asked = || fake.asked.lock().unwrap().len();
+    wait_until("the second add is not there", || {
+        waits() == 1 || asked() == 2
+    });
+    assert_eq!(asked(), 1);
     drop(held);
     let answers = adds.into_iter().map(|add| add.join().unwrap());
     let (mut codes, ids): (Vec<_>, Vec<_>) = answers
@@ -385,6 +397,44 @@ fn a_board_with_one_header_is_the_light_once_it_was_added() {
         looks + 1,
         "for its parts alone"
     );
+}
+
+/// OpenRGB found one controller, and later a second.
+#[test]
+fn a_controller_that_appears_after_the_add_can_be_added_in_the_same_search() {
+    let (rig, fake) = rig(&["openrgb"], json!([]));
+    let air = Arc::clone(&rig.app.state::<BrandsHandle>().air);
+    air.light("openrgb", Place::Here, b"");
+    let found = || {
+        let mut found = snapshot(&rig.handle()).found;
+        found.retain(|one| one.found_id.starts_with("openrgb"));
+        found
+    };
+    searches(&rig);
+    wait_until("OpenRGB is not found", || found().len() == 1);
+    let id = found()[0].found_id.clone();
+    let controller = |part, name: &str| Part {
+        part,
+        identity: Some(name.to_lowercase()),
+        name: Some(name.into()),
+    };
+    *fake.parts.lock().unwrap() = vec![controller(0, "Keyboard")];
+    *fake.says.lock().unwrap() = Ok(lamp());
+    let keyboard = adds(&rig, &id, None, None).light_id;
+    assert!(keyboard.is_some());
+    assert_eq!(code(&adds(&rig, &id, None, None)), "LIGHT_ALREADY_ADDED");
+
+    // It takes the first place in the list.
+    *fake.parts.lock().unwrap() = vec![controller(0, "Mouse"), controller(1, "Keyboard")];
+    assert_eq!(code(&adds(&rig, &id, None, None)), "LIGHT_HAS_PARTS");
+    let parts = found();
+    let lights: Vec<_> = parts.iter().map(|one| one.light_id.clone()).collect();
+    assert_eq!(lights, [None, keyboard]);
+    assert_eq!(
+        code(&adds(&rig, &parts[0].found_id, None, None)),
+        "LIGHT_ADDED"
+    );
+    assert_eq!(rows(&rig).len(), 2);
 }
 
 /// Its path is another one after each plug, and it is the same light.

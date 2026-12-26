@@ -139,9 +139,24 @@ pub struct LightsState {
     /// One for good: whoever lists HID devices has a thread that can hang.
     pub(super) finder: OnceLock<Finder>,
     /// Held while a found device is asked how it is and saved.
-    pub(super) adding: tokio::sync::Mutex<()>,
+    adding: tokio::sync::Mutex<()>,
+    /// How often somebody had to wait for that.
+    #[cfg(test)]
+    pub(super) waits_to_add: std::sync::atomic::AtomicUsize,
     /// Held from a count to its publish, so an older one is never published last.
     counting: Mutex<()>,
+}
+
+impl LightsState {
+    pub(super) async fn one_at_a_time(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        if let Ok(first) = self.adding.try_lock() {
+            return first;
+        }
+        #[cfg(test)]
+        self.waits_to_add
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.adding.lock().await
+    }
 }
 
 /// `lights_on` and `lights_lit` of the lighting snapshot.

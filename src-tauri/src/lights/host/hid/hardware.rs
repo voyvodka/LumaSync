@@ -69,11 +69,10 @@ fn known(ids: &str) -> Option<Known> {
     let hex = |text: &str| u16::from_str_radix(text.get(..4)?, 16).ok();
     let after = |mark: &str| ids.split_once(mark).map(|(_, rest)| rest);
     let id = |name: &str| {
-        let usb = after(&format!("{name}_")).and_then(hex);
-        // By Bluetooth the vendor has its register in front, in two digits.
-        let register = if name == "VID" { 2 } else { 0 };
-        let by_radio = || hex(after(&format!("{name}&"))?.get(register..)?);
-        usb.or_else(by_radio)
+        let rest = after(&format!("{name}_")).or_else(|| after(&format!("{name}&")))?;
+        let digits = rest.split(['_', '&', '\0']).next()?;
+        // By Bluetooth the vendor has its register in front: four digits, or two by Low Energy.
+        hex(digits.get(digits.len().checked_sub(4)?..)?)
     };
     let (page, usage) = after("HID_DEVICE_UP:")?.split_once("_U:")?;
     Some(Known {
@@ -108,6 +107,13 @@ mod tests {
                     "HID_DEVICE_UP:0001_U:0006",
                 ]),
                 of(0x046D, 0xB342, (1, 6)),
+            ),
+            (
+                ids(&[
+                    r"HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&09cc",
+                    "HID_DEVICE_UP:0001_U:0005",
+                ]),
+                of(0x054C, 0x09CC, (1, 5)),
             ),
             (ids(&[r"HID\VID_046D&PID_C33F", "HID_DEVICE"]), None),
             (ids(&["ROOT\\VHF", "HID_DEVICE_UP:0059_U:0001"]), None),

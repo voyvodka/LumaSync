@@ -677,7 +677,7 @@ async fn add_of_a_brand<R: Runtime>(
 ) -> Add {
     let added = {
         let lights = app.state::<LightsState>();
-        let _one_at_a_time = lights.adding.lock().await;
+        let _one_at_a_time = lights.one_at_a_time().await;
         // Whoever was ahead can have added it.
         match is_no_place(app, &seen) {
             Some(refused) => refused,
@@ -720,7 +720,9 @@ async fn look_and_save<R: Runtime>(
             only.name = only.name.take().or(found.met.name.clone());
         }
         let has_several = parts.len() > 1;
-        let is_there = search::has_parts(app, found_id, parts.clone());
+        // A program on this computer can have another light in a moment. A board has the headers it has.
+        let stays = has_several || !brand.is_here();
+        let is_there = stays && search::has_parts(app, found_id, parts.clone());
         if has_several {
             return if is_there { Add::HasParts } else { Add::Gone };
         }

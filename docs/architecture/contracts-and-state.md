@@ -578,7 +578,8 @@ comes with two `brands`: which of them it is shows when it is added.
 - *A device with several lights* answers `LIGHT_HAS_PARTS`, and its headers stand in `found` in its place, each a
   light of its own. Which brands have some says `parts` in `lightBrands.json`, held against the drivers by a test, so no
   other device is opened once more for the question. The name of a header stays the row's, whatever the board calls
-  itself. One that turns out to have a single light is that light, under the `foundId` it had.
+  itself. One that turns out to have a single light is that light, under the `foundId` it had. A program on this
+  computer is asked anew at each press instead: OpenRGB can have found another controller by then.
 - *One light of another brand is added at a time* (`LightsState::adding`). A second question to a kit would find its port
   taken by the first, and say so of a light that is in the list a moment later. Strips do not wait for it, so the write
   looks once more at whether there is room.
