@@ -111,7 +111,7 @@ export function lampsOn(config: RoomMapConfig, carried: Pick<ReadonlySet<string>
   const goes = ({ id, locked }: FurniturePlacement): boolean => {
     if (locked) return false;
     const model = all.get(id);
-    return carried.has(furnitureObjectId(id)) || (model !== undefined && "on" in model && model.on !== null && carried.has(model.on));
+    return carried.has(furnitureObjectId(id)) || (model !== undefined && "on" in model && typeof model.on === "string" && carried.has(model.on));
   };
   return config.hueChannels.filter((lamp) => {
     if (lamp.locked || hueChannelZRange(lamp, config.zones).zone) return false;

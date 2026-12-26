@@ -10,11 +10,13 @@ import { canFollow } from "../../model/followedScreen";
 import { furnitureObjectId } from "../../model/objectId";
 import { pieceNames } from "../../model/objectList";
 import { outsideOutline } from "../../model/roomFootprint";
+import { sharesStand } from "@/features/room-view/model/sharedStand";
+import { standPicked } from "../../model/standEdit";
 import type { CardRender } from "../dock/card";
 import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
-import { STYLE_UNSEEN, useScreenFields } from "./screenFields";
+import { otherArm, standPanel, STYLE_UNSEEN, useScreenFields } from "./screenFields";
 
 const STYLES = SCREEN_STYLES_OF.monitor;
 const mm = (v: number) => Math.round(v * 1000) / 1000;
@@ -28,7 +30,7 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
   const model = classifyFurniture(config).get(item.id) as MonitorModel;
   const { base, tall } = model;
   const update = (patch: Partial<FurniturePlacement>, held?: boolean) => actions.onUpdateFurniture(item.id, patch, held);
-  const { size, shape } = useScreenFields({ width: item.width, aspect: model.aspect, locked, testId: "monitor-size", update });
+  const { size, shape, bend, lean } = useScreenFields({ width: item.width, aspect: model.aspect, kind: "monitor", curve: item.screenCurve, tilt: model.tilt ?? 0, locked, testId: "monitor-size", update });
   const lock = lockParts(t, locked, () => actions.onToggleLock(id));
   const outside = outsideOutline(item.x + item.width / 2, item.y + item.height / 2, resolveRoomFootprint(config));
   const unseen = screenStyleUnseen(monitorHold(model));
@@ -79,8 +81,17 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
         disabled: locked,
         testId: "monitor-style",
         options: STYLES.map((value) => ({ value, label: t(`roomMap:inspector.screenStyle.${value}`) })),
-        onChange: (next) => update({ screenStyle: next === STYLES[0] ? undefined : (next as ScreenStyle) }),
+        ...standPanel(t, STYLES, model.style),
+        onChange: (next) => {
+          const screenStyle = next === STYLES[0] ? undefined : (next as ScreenStyle);
+          // From the clamp to the foot the one it shares with goes too.
+          if (sharesStand(model.style) && sharesStand(screenStyle)) actions.onUpdateStands(standPicked(config, item.id, screenStyle));
+          else update({ screenStyle });
+        },
       },
+      ...otherArm(t, source, item.id, model.style, locked),
+      bend,
+      lean,
       ...positionFields(t, item, locked, (to, held) => actions.onMoveObject(id, to.x ?? item.x, to.y ?? item.y, held)),
     ],
     verbs: [duplicateVerb(t, () => actions.onDuplicate(id)), deleteVerb(t, () => actions.onDelete(id), locked)],

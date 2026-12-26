@@ -6,6 +6,7 @@ import {
   CURTAIN_STYLES,
   CURTAIN_TONES,
   DECOR_LIGHT_FIXTURES,
+  DOOR_TONES,
   PICTURE_TONES,
   type DecorLightFixture,
   type RoomMapConfig,
@@ -84,6 +85,7 @@ function resolveStructure(entry: Record<string, unknown>): RoomStructure | null 
         heightMeters: e.heightMeters,
         hinge: e.hinge === "right" ? "right" : "left",
         swing: e.swing === "out" ? "out" : "in",
+        ...oneOf("tone", e.tone, DOOR_TONES),
       };
     case STRUCTURE_KINDS.NICHE:
       if (!finite(e.x) || !finite(e.y) || !positive(e.width) || !atLeastZero(e.bottomMeters) || !positive(e.heightMeters) || !positive(e.depth)) return null;

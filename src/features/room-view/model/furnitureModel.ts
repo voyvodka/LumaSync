@@ -20,16 +20,22 @@ import {
   resolveFurnitureType,
   resolveFurnitureVariant,
   resolveScreenAspect,
+  resolveScreenCurve,
+  resolveScreenTilt,
+  type ScreenCurve,
   resolveScreenKind,
   resolveScreenStyle,
   resolveScreenRotation,
   screenHeightPerWidth,
   screenTurn,
+  SCREEN_CURVES,
   SCREEN_KINDS,
   type ScreenAspect,
   type ScreenKind,
   type ScreenStyle,
 } from "@/shared/contracts/roomMap";
+
+import type { StandPole } from "./sharedStand";
 
 import { coveredRects, deskPlan, legsFit, type LocalRect, pieceOf } from "./deskPlan";
 import { deskHangs, wallBehind } from "./deskWall";
@@ -72,7 +78,7 @@ export type FurnitureModel =
   | { kind: "nightstand" }
   | { kind: "tvUnit" }
   | { kind: "bed" }
-  | { kind: "plant"; style: "topiary" | "leafy" | "palm" }
+  | ({ kind: "plant"; style: "topiary" | "leafy" | "palm" } & MaybeStood)
   | { kind: "rug"; round: boolean }
   | { kind: "stool" }
   | { kind: "beanbag" }
@@ -84,7 +90,18 @@ export type FurnitureModel =
   | { kind: "computer"; base: number; on: string | null; under: string | null }
   | { kind: "speaker"; base: number; on: string | null }
   | MonitorModel
-  | { kind: "box" };
+  | { kind: "laptop"; base: number; on: string | null }
+  | ({ kind: "mirror" } & MaybeStood)
+  /** `base`: its board's height, where it is on its wall. */
+  | { kind: "wallShelf"; base: number; on: null }
+  | { kind: "radiator" }
+  | ({ kind: "box" } & MaybeStood);
+
+/** What stands on the floor, and small enough on another piece: `base` its top and `on` its object id. */
+interface MaybeStood {
+  base?: number;
+  on?: string;
+}
 
 /** Where a second monitor stands along a desk the followed screen is not on, for the keyboard before it, and whether
  *  it faces the desk's back, which is then the side its sitter is on. `screenX` stays the followed screen's: its desk
@@ -104,6 +121,10 @@ export interface MonitorModel {
   on: string | null;
   width: number;
   aspect: ScreenAspect;
+  curve?: ScreenCurve;
+  tilt?: number;
+  /** The two-arm stand it is on. */
+  pole?: StandPole;
   style: ScreenStyle;
   tall: number;
   mount: number;
@@ -189,10 +210,17 @@ export const cornerRun = (width: number, depth: number) => ({ runD: Math.min(0.9
 /** How much of a TV unit is the open bay between its two wings; a short one is all doors. */
 export const tvUnitBay = (width: number) => (width >= 1.1 ? width * 0.36 : 0);
 
-/** The radius a screen is bent to, or null for a flat one. Only a monitor made much wider than 16:9 is
- *  bent, and a very wide one more gently: its half width has to fit inside the radius. */
-export const screenBend = (kind: ScreenKind, aspect: ScreenAspect, width: number): number | null =>
-  kind === SCREEN_KINDS.MONITOR && screenHeightPerWidth(aspect) < 0.45 ? Math.max(1.8, width) : null;
+/** The radius a screen is bent to, or null for a flat one: 1.8 m or 1 m for a monitor, 3 m for a TV, as they are sold. A
+ *  very wide one is bent more gently, since its half width has to fit inside the radius. */
+export function screenBend(kind: ScreenKind, aspect: ScreenAspect, width: number, stored?: unknown): number | null {
+  const curve = resolveScreenCurve(stored) ?? curveUnsaid(kind, aspect);
+  if (curve === SCREEN_CURVES.FLAT) return null;
+  if (kind === SCREEN_KINDS.TV) return Math.max(3, width);
+  return curve === SCREEN_CURVES.STRONG ? Math.max(1, width * 0.7) : Math.max(1.8, width);
+}
+/** With no bend picked, only a monitor made much wider than 16:9 has one. */
+export const curveUnsaid = (kind: ScreenKind, aspect: ScreenAspect): ScreenCurve =>
+  kind === SCREEN_KINDS.MONITOR && screenHeightPerWidth(aspect) < 0.45 ? SCREEN_CURVES.SLIGHT : SCREEN_CURVES.FLAT;
 
 /** A door every half metre or so, in the flat picture and in the room. */
 export const wardrobeDoors = (width: number) => clamp(Math.round(width / 0.5), 2, 12);
@@ -394,13 +422,48 @@ function readModels(config: RoomMapConfig): Map<string, FurnitureModel> {
       case "other":
         // The two that stand on another piece wait for every other to be read.
         if (variant === undefined) models.set(item.id, { kind: "box" });
+        else if (variant === FURNITURE_VARIANTS.MIRROR || variant === FURNITURE_VARIANTS.RADIATOR) models.set(item.id, { kind: variant });
+        else if (variant === FURNITURE_VARIANTS.WALL_SHELF) models.set(item.id, { kind: "wallShelf", base: resolveFurnitureTop(item) ?? WALL_SHELF_HEIGHT, on: null });
         break;
       default:
         break;
     }
   }
-  for (const { item, type, variant } of typed) if (type === "other" && variant !== undefined) models.set(item.id, standingModel(item, variant, config, models));
+  for (const { item } of typed) {
+    const model = models.get(item.id);
+    if (!model || !isSmall(model)) continue;
+    const host = hostWhole(item, items, models);
+    if (host) models.set(item.id, { ...model, ...host });
+  }
+  for (const { item, type, variant } of typed) if (type === "other" && variant !== undefined && !models.has(item.id)) models.set(item.id, standingModel(item, variant, config, models));
   return models;
+}
+
+const isSmall = (model: FurnitureModel): model is Extract<FurnitureModel, MaybeStood & { kind: "box" | "plant" | "mirror" }> => model.kind === "box" || model.kind === "plant" || model.kind === "mirror";
+
+/** What a box, a plant or a mirror that is all within it stands on. In a table's or a desk's outline it may as well be under it,
+ *  and stays on the floor. */
+const HOSTS = new Set<FurnitureModel["kind"]>(["cabinet", "bookshelf", "wardrobe", "nightstand", "dresser", "tvUnit", "counter", "island", "fridge"]);
+const HOST_SLACK = 0.02;
+
+function hostWhole(item: FurniturePlacement, items: readonly FurniturePlacement[], models: ReadonlyMap<string, FurnitureModel>): { base: number; on: string } | null {
+  const { x, y } = centreOf(item);
+  const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => pieceTurnedCorner(item, sx, sy)));
+  let best: { base: number; on: string } | null = null;
+  for (const host of items) {
+    const model = models.get(host.id);
+    if (!model || !HOSTS.has(model.kind) || !covers(host, x, y) || !corners.every((at) => covers(host, at.x, at.y, HOST_SLACK))) continue;
+    const base = placedSurfaceTop(model, resolveFurnitureTop(host));
+    if (!best || base > best.base) best = { base, on: furnitureObjectId(host.id) };
+  }
+  return best;
+}
+
+function pieceTurnedCorner(item: FurniturePlacement, sx: number, sy: number): { x: number; y: number } {
+  const { x, y } = centreOf(item);
+  const a = ((item.rotation ?? 0) * Math.PI) / 180;
+  const [dx, dy] = [(sx * item.width) / 2, (sy * item.height) / 2];
+  return { x: x + dx * Math.cos(a) - dy * Math.sin(a), y: y + dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
 /** A desk's or a table's legs leave room under it; anything else reaches the floor. */
@@ -426,6 +489,8 @@ function monitorModel(item: FurniturePlacement, base: number, on: string | null,
     on,
     width: item.width,
     aspect,
+    ...(resolveScreenCurve(item.screenCurve) && { curve: resolveScreenCurve(item.screenCurve) }),
+    ...(resolveScreenTilt(item) !== 0 && { tilt: resolveScreenTilt(item) }),
     style: resolveScreenStyle(item.screenStyle, SCREEN_KINDS.MONITOR),
     tall,
     mount: top - tall / 2,
@@ -442,7 +507,7 @@ function standingModel(item: FurniturePlacement, variant: FurnitureVariant, conf
   const onUnit = unit !== null && onDrawnUnit(unit, x, y, 0);
   const on = seat ? furnitureObjectId(seat.item.id) : onUnit ? TV_ANCHOR_OBJECT_ID : null;
   const base = seat?.top ?? (onUnit ? TV_UNIT_HEIGHT : 0);
-  if (variant === FURNITURE_VARIANTS.SPEAKER) return { kind: "speaker", base, on };
+  if (variant === FURNITURE_VARIANTS.SPEAKER || variant === FURNITURE_VARIANTS.LAPTOP) return { kind: variant, base, on };
   if (variant === FURNITURE_VARIANTS.MONITOR) return monitorModel(item, base, on, seat && models.get(seat.item.id)?.kind === "desk" ? seat.item : null, config);
   const over = seat && models.get(seat.item.id)!;
   const hung = over?.kind === "desk" && over.look?.legs === DESK_LEGS.WALL;
@@ -450,8 +515,11 @@ function standingModel(item: FurniturePlacement, variant: FurnitureVariant, conf
   return beneath ? { kind: "computer", base: 0, on: null, under: on } : { kind: "computer", base, on, under: null };
 }
 
-/** The top a piece stands on: the floor for all but a computer, a speaker and a monitor. */
-export const baseOf = (model: FurnitureModel | undefined): number => (model && "base" in model ? model.base : 0);
+/** Whether it is stood on what is under it: what is made to be, and what is small enough. */
+export const isStood = (model: FurnitureModel): boolean => "base" in model || isSmall(model);
+
+/** The top a piece stands on: the floor for most. */
+export const baseOf = (model: FurnitureModel | undefined): number => (model && "base" in model ? (model.base ?? 0) : 0);
 
 /** A rug, a bed's frame edge: too low to stand anything on as a surface of its own. */
 const LOWEST_SEAT = 0.05;
@@ -467,6 +535,7 @@ export function pieceAt(
   for (const item of items) {
     const model = models.get(item.id);
     if (!model) continue;
+    if (baseOf(model) > 0) continue;
     const top = placedSurfaceTop(model, resolveFurnitureTop(item));
     if (top < LOWEST_SEAT || (best && top <= best.top)) continue;
     if (covers(item, x, y)) best = { item, top };
@@ -720,18 +789,27 @@ export function autoVariant(model: FurnitureModel): FurnitureVariant | null {
     case "speaker":
       return FURNITURE_VARIANTS.SPEAKER;
     case "monitor":
-      return FURNITURE_VARIANTS.MONITOR;
+    case "laptop":
+    case "mirror":
+    case "wallShelf":
+    case "radiator":
+      return model.kind;
     default:
       return null;
   }
 }
 
+/** A box or a plant on another piece is a small one until it is given a height. */
+const SMALL = 0.4;
+
 export const COMPUTER_HEIGHT = 0.46;
 export const SPEAKER_HEIGHT = 0.27;
+/** How high a wall shelf's board is until it is given a height. */
+export const WALL_SHELF_HEIGHT = 1.4;
 
 /** How high a piece is drawn, from what it stands on: a monitor set lower than its stand goes is held over the top. */
 export const drawnTop = (item: FurniturePlacement, model: FurnitureModel): number =>
-  model.kind === "monitor" ? modelTop(model) : (resolveFurnitureTop(item) ?? modelTop(model));
+  model.kind === "monitor" || model.kind === "wallShelf" ? modelTop(model) : (resolveFurnitureTop(item) ?? modelTop(model));
 
 /** The model's own height: the top of what it is, for `topMeters`' placeholder and scaling. A monitor's is where
  *  its panel ends, a height of its own included. */
@@ -766,7 +844,7 @@ export function modelTop(model: FurnitureModel): number {
     case "bed":
       return 0.99;
     case "plant":
-      return model.style === "palm" ? 1.6 : model.style === "leafy" ? 0.9 : 1.15;
+      return (model.style === "palm" ? 1.6 : model.style === "leafy" ? 0.9 : 1.15) * (model.on ? SMALL : 1);
     case "rug":
       return 0.012;
     case "stool":
@@ -785,10 +863,19 @@ export function modelTop(model: FurnitureModel): number {
       return COMPUTER_HEIGHT;
     case "speaker":
       return SPEAKER_HEIGHT;
+    case "laptop":
+      return 0.23;
+    case "mirror":
+      return model.on ? 1.7 * SMALL : 1.7;
+    // The board and what is on it.
+    case "wallShelf":
+      return 0.26;
+    case "radiator":
+      return 0.6;
     case "monitor":
       return model.mount + model.tall / 2;
     case "box":
-      return 0.75;
+      return model.on ? 0.75 * SMALL : 0.75;
   }
 }
 
@@ -818,6 +905,12 @@ export function surfaceTop(model: FurnitureModel): number {
     case "computer":
     case "speaker":
     case "monitor":
+    case "laptop":
+    case "mirror":
+    case "radiator":
+      return 0;
+    // The board is over what may stand below it: a monitor there went up on it.
+    case "wallShelf":
       return 0;
     default:
       return modelTop(model);
@@ -847,6 +940,8 @@ export function contactShade(model: FurnitureModel): number {
       return 0.2;
     case "rug":
       return 0.12;
+    case "wallShelf":
+      return 0;
     case "desk":
       return model.look?.legs === DESK_LEGS.WALL ? 0.14 : 0.26;
     default:
@@ -917,6 +1012,9 @@ export interface FurnitureColours {
   woodToned: boolean;
 }
 
+/** What comes in a case of its own colour and not in wood. */
+const MADE = new Set<FurnitureModel["kind"]>(["computer", "speaker", "monitor", "laptop"]);
+
 export function furnitureColours(item: FurniturePlacement, model: FurnitureModel): FurnitureColours {
   // The model's own colours: one seat with arms reads as an armchair and takes the warm upholstery,
   // a small armless seat is a slipper chair, a sofa stays slate.
@@ -933,8 +1031,8 @@ export function furnitureColours(item: FurniturePlacement, model: FurnitureModel
           ? FURNITURE_TONE_COLORS.slate
           : FURNITURE_TONE_COLORS.sage;
   // Wardrobes are painted unless a tone says otherwise: a wall of them in oak read as one brown block.
-  const ownWood = model.kind === "wardrobe" ? FURNITURE_TONE_COLORS.white : "base" in model ? FURNITURE_TONE_COLORS.black : FURNITURE_TONE_COLORS.oak;
-  const plain: FurnitureColours = { fabric: ownFabric, wood: ownWood, woodToned: model.kind === "wardrobe" || "base" in model };
+  const ownWood = model.kind === "wardrobe" || model.kind === "radiator" ? FURNITURE_TONE_COLORS.white : model.kind === "laptop" ? FURNITURE_TONE_COLORS.grey : MADE.has(model.kind) ? FURNITURE_TONE_COLORS.black : FURNITURE_TONE_COLORS.oak;
+  const plain: FurnitureColours = { fabric: ownFabric, wood: ownWood, woodToned: model.kind === "wardrobe" || model.kind === "radiator" || MADE.has(model.kind) };
   const tone = resolveFurnitureTone(item);
   // A plant's tone is its pot, whichever family the tone comes from.
   if (model.kind === "plant") return { ...plain, fabric: toneColour(tone ?? "cream", true) };
@@ -959,6 +1057,7 @@ export function ownLegs(legs: DeskLook["legs"], top: number): OwnLook {
   return { colours: [top], tone: DESK_LEG_TONES.find((tone) => FURNITURE_TONE_COLORS[tone] === top) };
 }
 
-/** Curtains are cream and frames walnut until one is picked. */
+/** Curtains are cream, frames walnut and doors dark oak until one is picked. */
+export const OWN_DOOR: OwnLook = { colours: [0x93694a] };
 export const OWN_CURTAINS: OwnLook = { colours: [LINEN], tone: "cream" };
 export const OWN_FRAMES: OwnLook = { colours: [FURNITURE_TONE_COLORS.walnut], tone: "walnut" };

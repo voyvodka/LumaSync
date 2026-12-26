@@ -2,8 +2,8 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { OWN_CURTAINS, OWN_FRAMES } from "@/features/room-view/model/furnitureModel";
-import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, type DoorStructure, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
+import { OWN_CURTAINS, OWN_DOOR, OWN_FRAMES } from "@/features/room-view/model/furnitureModel";
+import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, DOOR_TONES, type DoorStructure, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
 import { widestMakingWay } from "../../model/makeWay";
@@ -117,6 +117,14 @@ function DoorCard({ item, source, children }: { item: DoorStructure; source: Car
           const [swing, hinge] = next.split("-") as [DoorStructure["swing"], DoorStructure["hinge"]];
           source.actions.onUpdateWallItem(item, { swing, hinge });
         },
+      },
+      {
+        key: "tone",
+        label: t("roomMap:inspector.toneLabel"),
+        kind: "node",
+        span: 1,
+        rank: 1,
+        node: <TonePicker value={item.tone} tones={DOOR_TONES} own={OWN_DOOR} disabled={!!item.locked} onChange={(tone) => source.actions.onUpdateWallItem(item, { tone })} />,
       },
     ],
   });

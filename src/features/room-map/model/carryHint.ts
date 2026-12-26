@@ -1,6 +1,7 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { isBacklightStrip } from "./backlight";
+import { isRaisedPiece } from "./furnitureKinds";
 import { parseObjectId } from "./objectId";
 import { ROOM_OBJECT_KINDS, type RoomObjectContext } from "./roomObjectKinds";
 
@@ -12,7 +13,7 @@ export function carryHint(config: RoomMapConfig, selectedId: string | null, ctx:
   if (!ref) return null;
   switch (ref.kind) {
     case "furniture":
-      return ROOM_OBJECT_KINDS.furniture.isLocked(config, ref) || !config.furniture.some((f) => f.id === ref.furnitureId) ? null : "turn";
+      return ROOM_OBJECT_KINDS.furniture.isLocked(config, ref) || !config.furniture.some((f) => f.id === ref.furnitureId) ? null : isRaisedPiece(config.furniture.find((f) => f.id === ref.furnitureId)!) ? "rise" : "turn";
     case "tv":
       return config.tvAnchor && !ROOM_OBJECT_KINDS.tv.isLocked(config) ? "rise" : null;
     case "hue":

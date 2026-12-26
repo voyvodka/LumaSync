@@ -15,12 +15,13 @@ import { furnitureName } from "../../model/furnitureName";
 import { furnitureTile } from "../../model/paletteTiles";
 import { monitorToFollow } from "../../model/followedScreen";
 import { type PlacedMonitor, type PlacedScreen, placeAtWall, placeDesk, placeMonitor, placeScreen, screenAs } from "../../model/placeAtWall";
-import { placeComputer, placeDoor, placePicture, placeSpeakers, placeWindow } from "../../model/placeExtras";
+import { placeComputer, placeLaptop, placeDoor, placePicture, placeSpeakers, placeWindow } from "../../model/placeExtras";
 import { screenKindName } from "../../model/screenName";
 import { type NewWallItem, WALL_ITEM_LABEL, type WallItem } from "../../model/wallItems";
 import { TYPE_DOT_COLOR } from "../../model/zoneColor";
 import { useCardDrag } from "../../state/useCardDrag";
 import { usePaletteKeys } from "../../state/usePaletteKeys";
+import { DecorGlyph } from "../objects/DecorGlyph";
 import { FurnitureGlyph } from "../objects/FurnitureGlyph";
 import { PictureGlyph } from "../objects/PictureGlyph";
 import { DoorGlyph, WindowGlyph } from "../objects/WallGlyphs";
@@ -49,6 +50,8 @@ export interface LibraryPopoverProps {
   /** The monitor there is in a room whose lights follow none. */
   onFollowMonitor: (furnitureId: string, event: MouseEvent<HTMLButtonElement>) => void;
   onAddWallItem: (item: NewWallItem | null, event: MouseEvent<HTMLButtonElement>) => void;
+  /** A floor lamp of the house's own, which LumaSync does not drive. */
+  onAddHouseLamp?: Press;
   onAddPieces: (pieces: readonly NewPiece[], event: MouseEvent<HTMLButtonElement>) => void;
   /** The screen the room has, as it is drawn; null without one. */
   screen: ScreenKind | null;
@@ -77,7 +80,7 @@ interface Card {
   onClick: Press;
 }
 
-export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onAddImage, hue, drop }: LibraryPopoverProps) {
+export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, onAddWallItem, onAddHouseLamp, onAddPieces, onAddMonitor, onFollowMonitor, onAddFurniture, onAddTv, onAddScreen, onSelectTv, onAddStrip, onAddZone, onAddImage, hue, drop }: LibraryPopoverProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLSpanElement | null>(null);
@@ -158,6 +161,10 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
     const name = t(WALL_ITEM_LABEL[id]);
     return { id, name, label: t("roomMap:palette.add", { name }), glyph, onClick: (event) => onAddWallItem(place(config), event) };
   };
+  const houseLamp = (onClick: Press): Card => {
+    const name = t("roomMap:view.family.floorLamp");
+    return { id: "houseLamp", name, label: t("roomMap:palette.add", { name }), title: `${name} · ${t("roomMap:inspector.decorNotDriven")}`, glyph: <DecorGlyph size={30} />, onClick };
+  };
   const cards: Card[] =
     shown === LIBRARY_TABS.FURNITURE
       ? [
@@ -173,7 +180,12 @@ export function LibraryPopover({ open, onClose, anchorRef, id, config, screen, o
           furnitureCard("plant"),
           furnitureCard("rug"),
           wallCard("kitchen"),
-          ...EXTRAS.map((variant) => furnitureCard("other", variant, () => (variant === "speaker" ? placeSpeakers(config) : [placeComputer(config)]))),
+          ...EXTRAS.map((variant) =>
+            variant === "speaker" || variant === "computer" || variant === "laptop"
+              ? furnitureCard("other", variant, () => (variant === "speaker" ? placeSpeakers(config) : [variant === "laptop" ? placeLaptop(config) : placeComputer(config)]))
+              : wallCard("other", variant),
+          ),
+          ...(onAddHouseLamp ? [houseLamp(onAddHouseLamp)] : []),
           onWall("picture", <PictureGlyph />, placePicture),
           onWall("window", <WindowGlyph />, placeWindow),
           onWall("door", <DoorGlyph />, placeDoor),

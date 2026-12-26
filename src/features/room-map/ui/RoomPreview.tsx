@@ -65,7 +65,7 @@ export function RoomPreview({ config, className }: { config: RoomMapConfig; clas
       {tv && (
         <Turned about={middleOf(tv)} degrees={screenTurn(tv)}>
           <svg x={tv.x} y={tv.y} width={tv.width} height={tv.height} overflow="visible">
-            <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} hold={hold && heldFacingFoot(hold, middleOf(tv))} middle={tv.y + tv.height / 2} />
+            <ScreenGlyph width={tv.width} depth={tv.height} kind={screenKindOf(config)} aspect={resolveScreenAspect(tv.screenAspect)} bent={tv.screenCurve} hold={hold && heldFacingFoot(hold, middleOf(tv))} middle={tv.y + tv.height / 2} />
           </svg>
         </Turned>
       )}

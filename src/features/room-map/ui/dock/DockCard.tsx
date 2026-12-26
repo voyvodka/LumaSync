@@ -61,6 +61,8 @@ export interface CardActions {
   /** Has the lights go by this monitor in place of the one they follow. */
   onFollowMonitor: (id: string) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurniturePlacement>, held?: boolean) => void;
+  /** What holds a monitor, and the one it shares a stand with. */
+  onUpdateStands: (patch: Partial<RoomMapConfig>) => void;
   /** A desk's shape or legs: an undo step for each press. */
   onUpdateDesk: (id: string, patch: Partial<FurniturePlacement>, beside?: BesideDesk) => void;
   onUpdateUsbStrip: (stripId: string, patch: Partial<UsbStripPlacement>, held?: boolean) => void;
@@ -72,7 +74,7 @@ export interface CardActions {
   onTurnHueLamp: (channelIndex: number, angle: number, held?: boolean) => void;
   /** Zones that were carried off by themselves, back on the lamp drawn as `family`. */
   onBringLampTogether: (channelIndex: number, family: LampFamily) => void;
-  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture">, worldZ?: number, held?: boolean) => void;
+  onUpdateHueChannel: (channelIndex: number, patch: Pick<HueChannelPlacement, "facing" | "fixture" | "lying">, worldZ?: number, held?: boolean) => void;
   onUpdateDecorLight: (structureId: string, patch: { fixture: DecorLightFixture }) => void;
   /** Metres; `undefined` hangs it where its fixture hangs. */
   onDecorLightHeightChange: (structureId: string, height: number | undefined, held?: boolean) => void;

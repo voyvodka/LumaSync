@@ -44,7 +44,7 @@ const byNumber = (lights: readonly HueChannelPlacement[], index: number, id: num
 /** Nobody has touched it since it was seeded from the bridge. `positionX` alone would not say: a running
  *  stream lists a light where the app has put it. */
 function asTheBridgeHasIt(light: HueChannelPlacement, ch: HueAreaChannelInfo): boolean {
-  const given = light.label || light.locked || light.zoneId || light.facing != null || light.fixture || resolveHueLookAt(light) || light.zOrigin === HUE_CHANNEL_HEIGHT_ORIGIN.USER;
+  const given = light.label || light.locked || light.zoneId || light.facing != null || light.lying || light.fixture || resolveHueLookAt(light) || light.zOrigin === HUE_CHANNEL_HEIGHT_ORIGIN.USER;
   return !given && Math.abs(light.x - (ch.bridgePositionX ?? ch.positionX)) < 1e-6 && Math.abs(light.y - (ch.bridgePositionY ?? ch.positionY)) < 1e-6;
 }
 

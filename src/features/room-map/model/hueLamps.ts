@@ -22,7 +22,7 @@ const SEGMENTS = Symbol("segments");
 type Lamp = HueChannelPlacement & { [SEGMENTS]?: Segments };
 
 const AXES = ["x", "y", "z"] as const;
-const FLAT_FIELDS = ["label", "locked", "facing", "fixture", "lookAt"] as const;
+const FLAT_FIELDS = ["label", "locked", "facing", "lying", "fixture", "lookAt"] as const;
 const STILL = 1e-9;
 /** Further apart than this on the plan, a lamp's zones say which way it lies. */
 const LIES_M = 0.05;

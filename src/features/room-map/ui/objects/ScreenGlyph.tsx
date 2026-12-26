@@ -26,6 +26,7 @@ export function ScreenGlyph({
   depth,
   kind,
   aspect,
+  bent,
   hold = null,
   middle = 0,
   dark = false,
@@ -35,6 +36,8 @@ export function ScreenGlyph({
   depth: number;
   kind: ScreenKind;
   aspect: ScreenAspect;
+  /** How it was picked to be bent, as stored. */
+  bent?: unknown;
   /** What holds it, for a style other than the kind's own; without it the kind's own is drawn. */
   hold?: ScreenHold | null;
   /** How far from the TV wall its middle is drawn: the 3D room moves a monitor out from there. */
@@ -47,7 +50,7 @@ export function ScreenGlyph({
   const w = Math.max(width, 0.05);
   const d = Math.max(depth, 0.02);
   const monitor = kind === SCREEN_KINDS.MONITOR;
-  const curve = screenBend(kind, aspect, w);
+  const curve = screenBend(kind, aspect, w, bent);
   const mid = d / 2;
   // Twice the bend, where a quadratic's middle handle sits.
   const bend = curve === null ? 0 : (w * w) / (8 * curve);
@@ -77,6 +80,12 @@ export function ScreenGlyph({
         <g data-stand="arm" transform={`translate(${w / 2} ${mid})`}>
           <path className={styles.foot} d={`M0 -0.05 L${post.dx * 0.42} ${Math.max((post.dy - 0.05) / 2 - 0.045, 0.02 - middle)} L${post.dx} ${post.dy}`} fill="none" stroke={FOOT} />
           <rect x={post.dx - 0.0375} y={post.dy - 0.031} width={0.075} height={0.062} rx={0.01} fill={CASE} transform={`rotate(${post.turn} ${post.dx} ${post.dy})`} />
+        </g>
+      )}
+      {hold?.pole && (
+        <g data-stand="pole" transform={`translate(${w / 2} ${mid})`}>
+          <path className={styles.foot} d={`M0 -0.05 L${hold.pole.dx} ${hold.pole.dy}`} fill="none" stroke={FOOT} />
+          <circle cx={hold.pole.dx} cy={hold.pole.dy} r={0.035} fill={CASE} />
         </g>
       )}
       {ownStand &&
