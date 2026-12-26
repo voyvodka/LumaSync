@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { LightId } from "@/shared/contracts/lights";
+import { LIGHT_BRAND, type LightId } from "@/shared/contracts/lights";
 import { useHeldValue } from "@/shared/lib/useHeldFlag";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRow";
@@ -35,7 +35,7 @@ export function WledAddressRow({ adding, light, blocked }: WledAddressRowProps) 
     setInvalid(error);
     adding.forgetProblem(ADDRESS_ROW);
     if (error) return;
-    const outcome = await adding.addAt(address.trim(), light);
+    const outcome = await adding.addAt(address.trim(), light, { brand: LIGHT_BRAND.WLED });
     if (outcome !== null && outcome.kind !== "problem") setAddress("");
   };
 

@@ -214,10 +214,10 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("retry_light", MAIN_ONLY),
     ("forget_light", MAIN_ONLY),
     // Each is granted with the first screen that calls it.
-    ("pair_light", NO_WINDOW),
-    ("stop_pairing", NO_WINDOW),
+    ("pair_light", MAIN_ONLY),
+    ("stop_pairing", MAIN_ONLY),
     ("report_light", NO_WINDOW),
-    ("get_light_brands", NO_WINDOW),
+    ("get_light_brands", MAIN_ONLY),
     // The 3D room's own colours: nobody else has a room to draw.
     ("subscribe_room_lights", MAIN_ONLY),
     ("unsubscribe_room_lights", MAIN_ONLY),
@@ -242,6 +242,7 @@ const MAIN_WINDOW_PRIVILEGES: &[&str] = &[
     "copy_background_image",
     // They reach an address, open a port, or take a setup away.
     "find_light_at",
+    "pair_light",
     "add_light",
     "replace_light",
     "forget_light",

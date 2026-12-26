@@ -107,7 +107,6 @@ const device: Catalogue<typeof enDevice> = {
       tooMany: "En fazla 32 ışık olabilir.",
       notSaved: "Değişiklik kaydedilemedi. Hiçbir şey değişmedi.",
       needsSetting: "Önce onunla ilgili bir bilgi daha gerekiyor. Hiçbir şey değişmedi.",
-      hasParts: "Birden çok ışığı var. Onları listeden tek tek ekle.",
       keyNotSaved: "Anahtarı anahtarlığa kaydedilemedi. Anahtarlığın kilidini açıp yeniden dene.",
       failed: "Eklenemedi. Hiçbir şey değişmedi.",
     },

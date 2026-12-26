@@ -108,7 +108,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       tooMany: "Mehr als 32 Lichter sind nicht möglich.",
       notSaved: "Die Änderung wurde nicht gespeichert. Es wurde nichts geändert.",
       needsSetting: "LumaSync braucht dazu erst noch eine Angabe. Es wurde nichts geändert.",
-      hasParts: "Es hat mehrere Lichter. Bitte einzeln aus der Liste hinzufügen.",
       keyNotSaved: "Der Schlüsselbund hat seinen Schlüssel nicht angenommen. Bitte den Schlüsselbund entsperren und erneut versuchen.",
       failed: "Hinzufügen fehlgeschlagen. Es wurde nichts geändert.",
     },

@@ -360,8 +360,8 @@ describe("a light the list does not show", () => {
     await renderPage([], [stripRow("lit", { id: "tv", brand: "wled", address: "10.0.0.5" })]);
     open();
     await ask("10.0.0.6");
-    const asksFirst = work.addAt.mock.calls[0]![2]!;
-    expect(asksFirst(foundWled("10.0.0.6"))).toBe(true);
+    const { asksFirst } = work.addAt.mock.calls[0]![2]!;
+    expect(asksFirst!(foundWled("10.0.0.6"))).toBe(true);
     expect(screen.getByTestId("add-light")).toHaveAttribute("data-step", "list");
   });
 

@@ -723,6 +723,17 @@ setup, turn on), with one page for strips and another for the bridge; the first 
 - *Nobody pressed for this search*, so it stays in the home network: `discover_hue_bridges` with `localOnly` leaves
   Philips' server out. "Not in the list?" is a press, and asks it. On macOS the search waits for a press as well, since
   the system asks about the local network. What is not in the list is asked for by its address, WLED first and then Hue.
+- *A light of another brand is one more row*, called by its maker, with a mark for what it is. What stands on this
+  computer (a mainboard, OpenRGB) comes last and is never the amber row, since it is there with every start. The system
+  lists some USB devices only while somebody looks, so those of the first round do not count as plugged in just now.
+- *What a light needs first is a step of the same page* (`model/addStep.ts`, `state/useBrandSteps.ts`): a drawing, one
+  sentence, one thing to do (`StepPage`). Its button (`pair_light`, let go of with the step), a switch in its maker's app, a
+  number it cannot say, or its address where it never answers. What answers the step goes on by itself.
+- *"Not in the list?" opens the brands* once this build offers one beside USB, WLED and Hue, and is the address page while
+  it does not. A brand that is picked says what it wants, and the search goes on: a light of it that comes while the page
+  looks on is lit without a press, after 1.5 s in which no second one came. One that was there already waits for a press.
+- *A light that can never say that it is lit* (`confirmed: false`) blinks, and the user is asked once whether it lit up.
+  "No" takes it out of the list and brings back what was typed.
 - *"Light it" on a strip without a layout opens LED Setup*, and the lights come on once that is saved
   (`useLitOnceReady`), unless a mode runs, which the strip joins by itself. The first card there says so.
 - *A Hue Bridge leads to its rooms* on the same page, and to what was guessed about the one that is lit

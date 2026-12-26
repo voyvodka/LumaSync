@@ -254,7 +254,7 @@ export const lightsHandlers = {
       if (missing) return { ...answer(FIND_LIGHT_STATUS.NEEDS_SETTING, "It cannot say this of itself.", missing), foundId: null };
       mutate((w) => {
         w.foundAt = [...new Set([...(w.foundAt ?? []), ofBrand.id])];
-        if (settings?.zones) w.brands = { ...w.brands!, devices: w.brands!.devices.map((each) => (each === ofBrand ? { ...each, zones: settings.zones! } : each)) };
+        if (settings?.zones) w.brands = { ...w.brands!, devices: w.brands!.devices.map((each) => (each.id === ofBrand.id ? { ...each, zones: settings.zones! } : each)) };
       });
       return { ...answer(FIND_LIGHT_STATUS.FOUND, "There is a light at the address."), foundId: ofBrand.id };
     }

@@ -102,6 +102,51 @@
   .bridgeWhy { max-width: 46ch; margin: -6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--lm-ink-dim); }
   .safety { max-width: 56ch; margin: 22px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--lm-ink-faint); }
 
+  /* A step of a brand: its drawing, one sentence, one thing to do. */
+  .picture { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--lm-ink-dim); }
+  .picture text { fill: var(--lm-ink); stroke: none; font-size: 11px; font-weight: 500; }
+  .bridge[data-look="over"] .picture { color: var(--lm-line-2); }
+  .bridge[data-look="over"] .picture text { fill: var(--lm-ink-faint); }
+  .bridge[data-look="over"] .bridgeSays { color: var(--lm-amber); }
+  .quiet { opacity: 0.6; }
+  .plate { fill: var(--lm-panel-2); stroke: none; }
+  .port { fill: var(--lm-bg); }
+  .track { stroke: var(--lm-line-2); stroke-width: 3; }
+  .bridge[data-look="waits"] :is(.hot, .port) { stroke: var(--lm-amber); }
+  .hotFill { fill: currentColor; stroke: none; }
+  .lamps { stroke-width: 9; }
+  .bridge[data-look="waits"] .lamps { stroke: var(--lm-amber); }
+  .bridge[data-look="waits"] .hotFill { fill: var(--lm-amber); }
+  .bridge:not([data-look="over"]) .ink { stroke: var(--lm-ink); }
+  .minute { visibility: hidden; stroke: var(--lm-amber); stroke-width: 3; stroke-dasharray: 1; transform: rotate(-90deg); transform-origin: 110px 66px; }
+  .bridge[data-look="waits"] .minute { visibility: visible; animation: minute 60s linear forwards; }
+  .doneDisc { fill: var(--lm-bg); stroke: var(--lm-green); stroke-width: 2; }
+  .doneTick { stroke: var(--lm-green); stroke-width: 2.4; }
+  .stepActs { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 8px; min-height: 32px; }
+  .wholeLine { flex-basis: 100%; }
+  .field { display: grid; gap: 4px; font-size: 11px; text-align: left; color: var(--lm-ink-dim); }
+  .field input { width: 132px; }
+  .field[data-short] input { width: 76px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 10px; margin: 4px 0 6px; padding: 0; list-style: none; }
+  .tile {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 18px 6px 14px;
+    border: 1px solid var(--lm-line);
+    border-radius: 12px;
+    background: var(--lm-panel);
+    font-size: 12.5px;
+    color: var(--lm-ink-dim);
+    transition: border-color var(--lm-dur-quick);
+  }
+  .tile span { color: var(--lm-ink); }
+  .tile svg { height: 40px; }
+  .tile:hover { border-color: var(--lm-line-2); }
+  .tile:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
   /* What is lit, and the few things that were guessed about it. */
   .lit { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
   .litSays { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13.5px; font-weight: 600; color: var(--lm-ink-dim); }
@@ -116,11 +161,14 @@
   .askedWhy:empty { display: none; }
   .answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 
-  :global(:root[data-reduced-motion]) :is(.step, .rows > .row, .dots[data-moving] i, .ring circle) { animation: none; }
+  :global(:root[data-reduced-motion]) :is(.step, .rows > .row, .dots[data-moving] i, .ring circle, .minute) { animation: none; }
+  :global(:root[data-reduced-motion]) .tile { transition: none; }
 
   @media (forced-colors: active) {
     .ring { stroke: Highlight; }
     .dots i { background: CanvasText; }
-    :is(.link, .back):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+    .bridge[data-look="waits"] :is(.hot, .port, .minute) { stroke: Highlight; }
+    .tile { border-color: ButtonText; }
+    :is(.link, .back, .tile):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   }
 }

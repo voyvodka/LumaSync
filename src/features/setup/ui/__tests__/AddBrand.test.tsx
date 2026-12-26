@@ -1,0 +1,248 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { useLightAdding } from "@/features/device/state/useLightAdding";
+import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
+import { hueState, noBridge } from "@/features/hue/ui/__tests__/hueFixture";
+import type * as lightsApi from "@/features/lights/lightsApi";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import type { FoundLight, LightBrand, LightDevice, LightRow, LightsSnapshot, PairLightStatusCode } from "@/shared/contracts/lights";
+import { __resetSessionStateForTests } from "@/shared/lib/useSessionState";
+import { brandRow, foundUsb, foundWled, lightsFound } from "@/test/lights";
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key}(${values.name})` : key) }),
+}));
+const api = vi.hoisted(() => ({
+  addLight: vi.fn<typeof lightsApi.addLight>(),
+  blinkLight: vi.fn<typeof lightsApi.blinkLight>(),
+  findLightAt: vi.fn<typeof lightsApi.findLightAt>(),
+  forgetLight: vi.fn<typeof lightsApi.forgetLight>(),
+  getLightBrands: vi.fn<typeof lightsApi.getLightBrands>(),
+  pairLight: vi.fn<typeof lightsApi.pairLight>(),
+  startLightSearch: vi.fn<typeof lightsApi.startLightSearch>(),
+  stopLightSearch: vi.fn<typeof lightsApi.stopLightSearch>(),
+  stopPairing: vi.fn<typeof lightsApi.stopPairing>(),
+}));
+vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}), ...api }));
+vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
+vi.mock("@/features/device/useSerialPorts", () => ({ useSerialPorts: () => ({ ports: [] }) }));
+vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: async () => ({}) } }));
+vi.mock("@/shared/lib/issueReport", () => ({ detectOsName: () => "Windows" }));
+vi.mock("@/features/shell/windowVisibilityApi", () => ({ getMainWindowVisibility: () => Promise.resolve({ visible: true }) }));
+vi.mock("@/features/shell/windowVisibilityEventsApi", () => ({ listenMainWindowVisibility: () => Promise.resolve(() => {}) }));
+
+import { AddLight } from "../AddLight";
+
+const OFFERED: LightBrand[] = ["govee", "nanoleaf", "wiz", "ddp", "skydimo", "awa"];
+const GOVEE = foundWled("10.0.0.7", { foundId: "govee:1", brands: ["govee"], deviceName: null, model: "H619A" });
+const PANELS = foundWled("10.0.0.8", { foundId: "nanoleaf:1", brands: ["nanoleaf"], deviceName: "Shapes", needs: "pairing" });
+const KIT = foundUsb("COM9", { foundId: "usb:COM9", brands: ["skydimo", "awa"] });
+const device = (confirmed: boolean): LightDevice => ({ model: null, shape: "chain", sides: null, screen: null, settings: {}, counts: [], countFrom: null, hint: null, confirmed });
+
+const onDone = vi.fn<(id: string) => void>();
+const discover = vi.fn<UseHueOnboardingResult["discover"]>(async () => {});
+let there: { found: FoundLight[]; lights: LightRow[] } = { found: [], lights: [] };
+const now = (): LightsSnapshot => ({ ...lightsFound(there.found, there.lights), offered: OFFERED });
+const found = (...lights: FoundLight[]) => {
+  there = { ...there, found: lights };
+  act(() => void lightsStore.ingest(now()));
+};
+const says = <T extends string>(code: T, details: string | null = null) => ({ status: { code, message: "", details }, snapshot: now() });
+
+function Page() {
+  const adding = useLightAdding(onDone);
+  const hue = hueState({ ...noBridge, credentials: null, bridges: [], discover });
+  return <AddLight isActive title="Add" hue={hue} adding={adding} onOpenHue={() => {}} onHueDone={() => {}} />;
+}
+async function open(...lights: FoundLight[]) {
+  there = { found: [], lights: [] };
+  found(...lights);
+  const view = render(<Page />);
+  await act(async () => {});
+  return view;
+}
+const click = async (testId: string) => {
+  fireEvent.click(screen.getByTestId(testId));
+  await act(async () => {});
+};
+const openBrand = async (brand: string) => {
+  await click("not-in-list");
+  await click(`brand-${brand}`);
+};
+const pressRow = async (key: string) => {
+  const row = screen.getAllByTestId("found-row").find((each) => each.dataset.row === key)!;
+  fireEvent.click(within(row).getByTestId("found-press"));
+  await act(async () => {});
+};
+const step = () => screen.getByTestId("add-light").dataset.step;
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  __resetSessionStateForTests();
+  api.getLightBrands.mockResolvedValue(OFFERED.map((brand) => ({ brand, offered: true, reachable: brand !== "awa", way: "found" })));
+  api.startLightSearch.mockImplementation(async () => now());
+  api.stopLightSearch.mockImplementation(async () => now());
+  api.stopPairing.mockImplementation(async () => now());
+  api.blinkLight.mockImplementation(async () => says("LIGHT_BLINKED"));
+  api.forgetLight.mockImplementation(async () => says("LIGHT_FORGOTTEN"));
+  api.addLight.mockImplementation(async (foundId) => {
+    const brand = there.found.find((each) => each.foundId === foundId)!.brands[0]!;
+    there = { ...there, lights: [brandRow("ready", { id: "new", brand, on: true, device: device(brand !== "ddp") })] };
+    return { ...says("LIGHT_ADDED"), lightId: "new", reason: null };
+  });
+});
+afterEach(() => vi.useRealTimers());
+
+describe("a brand that is not in the list", () => {
+  it("is one of those this computer reaches, beside USB, WLED and Hue, by its name", async () => {
+    await open();
+    await click("not-in-list");
+    expect(within(screen.getByTestId("brand-tiles")).getAllByRole("button").map(({ textContent }) => textContent)).toEqual([
+      "ESPHome, Tasmota",
+      "Govee",
+      "Nanoleaf",
+      "Philips Hue",
+      "setup:brands.usb",
+      "Skydimo",
+      "WiZ",
+      "WLED",
+    ]);
+    await click("add-light-back");
+    expect(step()).toBe("list");
+  });
+
+  it("is lit by itself once it comes, and by a press where it was there already", async () => {
+    await open(GOVEE);
+    await openBrand("govee");
+    expect(screen.getByTestId("step-says")).toHaveTextContent("setup:wish.lanControl");
+    await wait(5_000);
+    expect(api.addLight).not.toHaveBeenCalled();
+    expect(screen.getAllByTestId("found-row")).toHaveLength(1);
+    found(GOVEE, { ...GOVEE, foundId: "govee:2", address: "10.0.0.9" });
+    await wait(2_000);
+    expect(api.addLight).toHaveBeenCalledExactlyOnceWith("govee:2", undefined, { brand: "govee" });
+    expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
+    expect(step()).toBe("list");
+  });
+
+  it("leaves the choice to the user where two came at once", async () => {
+    await open();
+    await openBrand("govee");
+    found(GOVEE, { ...GOVEE, foundId: "govee:2", address: "10.0.0.9" });
+    await wait(5_000);
+    expect(api.addLight).not.toHaveBeenCalled();
+    expect(screen.getAllByTestId("found-row")).toHaveLength(2);
+  });
+
+  it("says after a minute what may be wrong, and looks on", async () => {
+    await open();
+    await openBrand("govee");
+    await wait(61_000);
+    expect(screen.getByTestId("step")).toHaveAttribute("data-look", "over");
+    expect(screen.getByTestId("step")).toHaveTextContent("setup:wish.settingLate");
+    found(GOVEE);
+    expect(screen.getByTestId("step")).toHaveAttribute("data-look", "done");
+  });
+
+  it("asks which kit is on a cable that several share", async () => {
+    await open(KIT);
+    api.addLight.mockResolvedValueOnce({ ...says("LIGHT_NEEDS_SETTING", "brand"), lightId: null, reason: null });
+    await pressRow("usb:COM9");
+    expect(within(screen.getByTestId("brand-tiles")).getAllByRole("button")).toHaveLength(2);
+    await click("brand-skydimo");
+    expect(api.addLight).toHaveBeenLastCalledWith("usb:COM9", undefined, { brand: "skydimo" });
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+});
+
+it("shows what to allow where a light lets nobody in, and lights it on the next try", async () => {
+  const lamp = foundWled("10.0.0.5", { foundId: "wiz:1", brands: ["wiz"], deviceName: null });
+  await open(lamp);
+  api.addLight.mockResolvedValueOnce({ ...says("LIGHT_NOT_OPENED"), lightId: null, reason: "allowLocalControl" });
+  await pressRow("wiz:1");
+  expect(screen.getByTestId("step")).toHaveTextContent("setup:wish.inWiz");
+  await wait(1_000);
+  await click("permit-try");
+  expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
+});
+
+describe("a light with a button", () => {
+  let press: (code: PairLightStatusCode, details?: string) => Promise<void>;
+  beforeEach(() => {
+    api.pairLight.mockImplementation(
+      () => new Promise((resolve) => (press = async (code, details) => act(async () => resolve(says(code, details ?? null))))),
+    );
+  });
+
+  it("is lit once its button was held, with no press in the window", async () => {
+    await open(PANELS);
+    await pressRow("nanoleaf:1");
+    expect(api.pairLight).toHaveBeenCalledExactlyOnceWith({ foundId: "nanoleaf:1" });
+    expect(api.addLight).not.toHaveBeenCalled();
+    await press("LIGHT_PAIRED");
+    expect(api.addLight).toHaveBeenCalledExactlyOnceWith("nanoleaf:1");
+    expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
+    expect(api.stopPairing).not.toHaveBeenCalled();
+  });
+
+  it("tries again after the minute, says where it has no button, and is let go of with the page", async () => {
+    const view = await open(PANELS);
+    await pressRow("nanoleaf:1");
+    await press("LIGHT_BUTTON_NOT_SEEN", "allowLocalControl");
+    expect(screen.getByTestId("step")).toHaveTextContent("hue:state.pairingTimedOut");
+    expect(screen.getByTestId("step")).toHaveTextContent("setup:pair.byApp");
+    await click("pair-again");
+    expect(api.pairLight).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("step")).toHaveAttribute("data-look", "waits");
+    view.unmount();
+    expect(api.stopPairing).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a light that never answers", () => {
+  const BOX = foundWled("10.0.0.9", { foundId: "ddp:1", brands: ["ddp"], deviceName: null });
+  const type = (field: string, value: string) => fireEvent.change(screen.getByTestId(`details-${field}`), { target: { value } });
+  beforeEach(() => {
+    api.findLightAt.mockImplementation(async () => {
+      there = { ...there, found: [BOX] };
+      return { ...says("LIGHT_FOUND"), foundId: "ddp:1" };
+    });
+  });
+
+  it("asks nobody before its address and its number are ones", async () => {
+    await open();
+    await openBrand("ddp");
+    type("address", "10.0.0.9");
+    type("zones", "0");
+    await click("details-submit");
+    expect(screen.getByTestId("step-says")).toHaveTextContent("setup:details.number");
+    expect(screen.getByTestId("details-zones")).toHaveAttribute("aria-invalid", "true");
+    expect(api.findLightAt).not.toHaveBeenCalled();
+  });
+
+  it("is shown to the user, who says whether it lit up: a No takes it out and keeps what was typed", async () => {
+    await open();
+    await openBrand("ddp");
+    type("address", "10.0.0.9");
+    type("zones", "60");
+    await click("details-submit");
+    expect(api.findLightAt).toHaveBeenCalledExactlyOnceWith("ddp", "10.0.0.9", { zones: 60, variant: "drgb" });
+    expect(api.blinkLight).toHaveBeenCalledExactlyOnceWith("new");
+    expect(onDone).not.toHaveBeenCalled();
+    await click("seen-no");
+    expect(api.forgetLight).toHaveBeenCalledExactlyOnceWith("new");
+    expect(screen.getByTestId("step-says")).toHaveTextContent("setup:details.dark");
+    expect(screen.getByTestId("details-zones")).toHaveValue("60");
+
+    await click("firmware-tasmota");
+    await wait(1_000);
+    await click("details-submit");
+    expect(api.findLightAt).toHaveBeenLastCalledWith("ddp", "10.0.0.9", { zones: 60 });
+    await click("seen-yes");
+    expect(onDone).toHaveBeenCalledExactlyOnceWith("new");
+    expect(api.forgetLight).toHaveBeenCalledOnce();
+  });
+});

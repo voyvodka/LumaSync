@@ -1,7 +1,6 @@
 import {
   FORGET_LIGHT_STATUS,
   type ForgetLightStatusCode,
-  type LightBrand,
   type LightChange,
   type LightCommandResult,
   type LightId,
@@ -13,10 +12,12 @@ import {
   blinkLight,
   findLightAt,
   forgetLight,
+  pairLight,
   replaceLight,
   retryLight,
   startLightSearch,
   stopLightSearch,
+  stopPairing,
   updateLight,
 } from "../lightsApi";
 import { lightPuttingBack } from "./lightPuttingBack";
@@ -40,6 +41,11 @@ export async function forgetOneLight(id: LightId): Promise<ForgetLightStatusCode
   return code;
 }
 
+/** Out of the list again, a light that was added a moment ago and that nobody saw. There is nothing to say of it. */
+export async function takeBackLight(id: LightId): Promise<void> {
+  await answered(forgetLight(id)).catch((error: unknown) => console.error("[LumaSync] taking the light back failed:", error));
+}
+
 /** The whole answer of a command that says more than a code; its list is taken like any other. */
 async function taken<T extends { snapshot: LightsSnapshot }>(command: Promise<T>): Promise<T> {
   const result = await command;
@@ -49,6 +55,9 @@ async function taken<T extends { snapshot: LightsSnapshot }>(command: Promise<T>
 
 export const addFoundLight = (...device: Parameters<typeof addLight>) => taken(addLight(...device));
 export const replaceLightDevice = (...given: Parameters<typeof replaceLight>) => taken(replaceLight(...given));
-export const askAddress = (brand: LightBrand, address: string) => taken(findLightAt(brand, address));
+export const askAddress = (...asked: Parameters<typeof findLightAt>) => taken(findLightAt(...asked));
+/** Waits for the button of a light, up to a minute. */
+export const giveKey = async (of: Parameters<typeof pairLight>[0]) => (await taken(pairLight(of))).status;
+export const stopWaitingForKey = async () => void lightsStore.ingest(await stopPairing());
 export const searchLights = async () => void lightsStore.ingest(await startLightSearch());
 export const endLightSearch = async () => void lightsStore.ingest(await stopLightSearch());

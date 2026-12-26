@@ -17,7 +17,7 @@ import { LIGHT_BRAND, LIGHT_REASON, type LightId, type LightRow } from "@/shared
 import { retryOneLight } from "@/features/lights/state/lightCommands";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import type { DeviceCategory, DeviceCategoryRequest } from "../model/deviceCategories";
-import { portOf, primaryStripRow } from "@/features/lights/model/stripRows";
+import { isStripRow, portOf, primaryStripRow } from "@/features/lights/model/stripRows";
 import { categoryOfEntry, deviceRailEntries, entryForCategory, type DeviceRailEntry } from "../model/deviceRail";
 import { railItem, stripName } from "./deviceRailRows";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
@@ -162,7 +162,7 @@ export function DevicesPage({
       setChanging(null);
       setStoredEntry(`strip:${id}`);
       const light = lightsStore.store.get().snapshot?.lights.find((row) => row.id === id);
-      if (light?.layout === null) onNavigateToLedSetup?.(id);
+      if (light?.layout === null && isStripRow(light)) onNavigateToLedSetup?.(id);
     },
     [setStoredEntry, onNavigateToLedSetup],
   );

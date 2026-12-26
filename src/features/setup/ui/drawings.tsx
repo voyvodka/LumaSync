@@ -1,9 +1,11 @@
 // The list's own drawings. What a light is, never whose: no maker's mark stands here.
 
-import lightBrands from "@/shared/contracts/lightBrands.json";
 import type { ReactNode } from "react";
 
-import type { FoundRow } from "../model/foundRows";
+import { LIGHT_BRAND, type LightBrand, type LightBrandInfo } from "@/shared/contracts/lights";
+
+import { infoOf } from "../model/brandCatalogue";
+import { isUnnamedUsb, type FoundRow } from "../model/foundRows";
 
 const mark = (children: ReactNode) => (
   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -31,6 +33,56 @@ const WIFI = mark(
   </>,
 );
 
+const STRIP = mark(
+  <>
+    <path d="M1.4 10.6c2.6-4.6 5-4.4 6.6-2.2s4 2.4 6.6-2.4" />
+    <path strokeWidth="2.7" d="M3.2 8.4h.01M6.4 7h.01M9.6 9.4h.01M12.8 8.4h.01" />
+  </>,
+);
+const PANELS = mark(<path d="M5.3 1.9l3 1.75v3.5L5.3 8.9l-3-1.75v-3.5zM10.7 7.1l3 1.75v3.5l-3 1.75-3-1.75v-3.5z" />);
+const KEYBOARD = mark(
+  <>
+    <rect x="1.5" y="4.3" width="13" height="7.6" rx="1.5" />
+    <path d="M4.3 6.9h.01M6.8 6.9h.01M9.3 6.9h.01M11.8 6.9h.01M5.3 9.4h5.4" />
+  </>,
+);
+const BOARD = mark(
+  <>
+    <rect x="2.5" y="2.5" width="11" height="11" rx="1.4" />
+    <rect x="5.3" y="5" width="4" height="4" rx=".6" />
+    <path d="M11.4 5v4M5.3 11.3h5" />
+  </>,
+);
+const BOX = mark(
+  <>
+    <rect x="1.5" y="5" width="7" height="6" rx="1.3" />
+    <path d="M8.5 8h6" />
+    <path strokeWidth="2.7" d="M11 8h.01M14 8h.01" />
+  </>,
+);
+
+const FORM_MARK: Record<LightBrandInfo["form"], ReactNode> = {
+  strip: STRIP,
+  bars: STRIP,
+  bulb: BULB,
+  panels: PANELS,
+  box: BOX,
+  keyboard: KEYBOARD,
+  board: BOARD,
+};
+
+const OWN_MARK: Partial<Record<LightBrand, ReactNode>> = {
+  openrgb: KEYBOARD,
+  twinkly: mark(
+    <>
+      <path d="M1.4 4c4 3.2 9.2 3.2 13.2 0M4 5.7v2.4M8 6.5v2.4M12 5.7v2.4" />
+      <circle cx="4" cy="9.7" r="1.5" />
+      <circle cx="8" cy="10.5" r="1.5" />
+      <circle cx="12" cy="9.7" r="1.5" />
+    </>,
+  ),
+};
+
 export function UsbMark() {
   return USB;
 }
@@ -41,8 +93,9 @@ export function BulbMark() {
 
 export function RowMark({ row }: { row: FoundRow }) {
   if (row.kind === "bridge") return BULB;
-  const by = row.found.brands.map((brand) => lightBrands[brand].by);
-  return by.every((one) => one !== "network") ? USB : WIFI;
+  if (isUnnamedUsb(row.found)) return USB;
+  const [brand = LIGHT_BRAND.WLED] = row.found.brands;
+  return brand === LIGHT_BRAND.WLED ? WIFI : (OWN_MARK[brand] ?? FORM_MARK[infoOf(brand).form]);
 }
 
 /** A plug on its cable and the port it goes into. */

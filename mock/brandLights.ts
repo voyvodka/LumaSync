@@ -42,11 +42,13 @@ const rowsOf = (): Stored[] => {
 const pairs = (brand: LightBrand) => infoOf(brand).way === "button";
 const partId = (device: MockBrandDevice, part: number) => `${device.id}#${part}`;
 
-/** What `found` has of them: while somebody looks, one row for each light of a device that was opened. */
+/** What `found` has of them, the ports always and the rest while somebody looks: one row for each light of a device that was opened. */
 export function foundOfBrands(typed: readonly string[], looks: string): FoundLight[] {
   const { offered, devices, paired, opened, lights } = brandsOf();
   const listening = looks === LIGHT_SEARCH_STATE.LISTENING;
-  const there = devices.filter(({ brand, address, id }) => offered.includes(brand) && (typed.includes(id) || (listening && (infoOf(brand).way !== "address" || address === ""))));
+  const isPort = ({ brand, address }: MockBrandDevice) => infoOf(brand).by === "usb" && address !== "";
+  const answers = ({ brand, address }: MockBrandDevice) => listening && (infoOf(brand).way !== "address" || address === "");
+  const there = devices.filter((device) => offered.includes(device.brand) && (typed.includes(device.id) || isPort(device) || answers(device)));
   return there.flatMap((device) => {
     const lightOn = (part: number | null) => Object.entries(lights).find(([, on]) => on.device === device.id && on.part === part)?.[0] ?? null;
     const row = (foundId: string, name: string | null, part: number | null): FoundLight => {

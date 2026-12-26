@@ -34,8 +34,9 @@ export async function stopLightSearch(): Promise<LightsSnapshot> {
   return invokeCommand(LIGHTS_COMMANDS.STOP_LIGHT_SEARCH);
 }
 
-export async function findLightAt(brand: LightBrand, address: string): Promise<FindLightResult> {
-  return invokeCommand(LIGHTS_COMMANDS.FIND_LIGHT_AT, { brand, address });
+/** With no `brand`, whoever is there. `settings`: what a brand that never answers has to be told. */
+export async function findLightAt(brand: LightBrand | undefined, address: string, settings?: LightSettings): Promise<FindLightResult> {
+  return invokeCommand(LIGHTS_COMMANDS.FIND_LIGHT_AT, { brand, address, settings });
 }
 
 export async function getLightBrands(): Promise<LightBrandOffer[]> {

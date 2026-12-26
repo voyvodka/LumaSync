@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { lightAdded } from "@/features/lights/state/lightAdded";
 import { lightsStore } from "@/features/lights/state/lightsStore";
-import { LAYOUT, hueRow, lightsNow, stripRow } from "@/test/lights";
+import { LAYOUT, brandRow, hueRow, lightsNow, stripRow } from "@/test/lights";
 
 import { forgetPressedLight, useLitOnceReady } from "../useLitOnceReady";
 
@@ -32,6 +32,13 @@ it("answers the press on a strip once its LEDs are set up, and once", () => {
   listed(laidOut);
   expect(turnOn).toHaveBeenCalledTimes(1);
   listed({ ...laidOut, name: "TV" });
+  expect(turnOn).toHaveBeenCalledTimes(1);
+});
+
+it("lights a light of another brand at once: it has no layout to wait for", () => {
+  mount();
+  listed(brandRow("ready", { id: "tv", on: true }));
+  added();
   expect(turnOn).toHaveBeenCalledTimes(1);
 });
 

@@ -108,7 +108,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       tooMany: "32 lumières au maximum.",
       notSaved: "La modification n’a pas été enregistrée. Rien n’a changé.",
       needsSetting: "LumaSync a d’abord besoin d’une précision de plus. Rien n’a changé.",
-      hasParts: "L’appareil a plusieurs lumières. Ajoutez-les une par une depuis la liste.",
       keyNotSaved: "Le trousseau n’a pas accepté sa clé. Déverrouillez le trousseau et réessayez.",
       failed: "L’ajout a échoué. Rien n’a changé.",
     },

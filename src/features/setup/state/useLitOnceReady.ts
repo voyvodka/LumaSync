@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef } from "react";
 
 import { lightAdded } from "@/features/lights/state/lightAdded";
+import { isStripRow } from "@/features/lights/model/stripRows";
 import { useLightRows } from "@/features/lights/state/lightsStore";
 import type { LightingOutcome } from "@/shared/contracts/lightingRuntime";
 import { HUE_LIGHT_ID, LIGHT_STATE, type LightId, type LightRow } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import { createStore, useStoreSelector } from "@/shared/lib/store";
 
-type Standing = "gone" | "notYet" | "off" | "ready";
+/** `now`: a light of another brand, which lacks nothing once it is in the list. */
+type Standing = "gone" | "notYet" | "off" | "ready" | "now";
 
 interface LitOnceReadyInput {
   lightsOff: boolean;
@@ -39,6 +41,7 @@ function standingOf(id: LightId | null, rows: readonly LightRow[] | null): Stand
     return light.state === LIGHT_STATE.READY || light.state === LIGHT_STATE.LIT ? "ready" : "notYet";
   }
   if (light === undefined) return "gone";
+  if (!isStripRow(light)) return "now";
   return light.layout === null ? "notYet" : "ready";
 }
 
@@ -95,7 +98,7 @@ export function useLitOnceReady({ lightsOff, turnOn, lastOutcome }: LitOnceReady
       lacked.current = wanted;
       return;
     }
-    const isDue = standing === "ready" && (wanted === HUE_LIGHT_ID || lacked.current === wanted);
+    const isDue = standing === "now" || (standing === "ready" && (wanted === HUE_LIGHT_ID || lacked.current === wanted));
     if (isDue && latest.current.lightsOff) latest.current.turnOn();
     lacked.current = null;
     pressed.set(null);
