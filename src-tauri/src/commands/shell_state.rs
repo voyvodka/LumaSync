@@ -27,7 +27,7 @@ use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKin
 use crate::app_light::saved::AppRules;
 use crate::models::led_strips::{self, tape_of, LedStrip, SavedStrip, StripTransport};
 use crate::models::room_map::{
-    RoomDimensions, ScreenLight, StripPlacementRecord, TvAnchorPlacement,
+    DrawnScreen, RoomDimensions, StripPlacementRecord, TvAnchorPlacement,
 };
 use crate::models::strip_tape::StripTape;
 
@@ -470,9 +470,9 @@ impl PersistedShellState {
                     read_value::<StripPlacementRecord>(strip, "roomMap.usbStrips[]")
                 })
                 .collect(),
-            screen_light: room
+            screen: room
                 .get("tvAnchor")
-                .map(ScreenLight::read)
+                .map(DrawnScreen::read)
                 .unwrap_or_default(),
         })
     }

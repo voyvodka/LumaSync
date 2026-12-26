@@ -148,5 +148,18 @@ mod tests {
         let behind = json!({ "stripId": "s", "lightId": "ceiling", "ledCount": 8,
             "startX": 1.4, "startY": 0.05, "endX": 2.6, "endY": 0.05 });
         assert!(matches!(reads(behind), Reads::Strip { .. }));
+        let on_its_back = json!({ "stripId": "s", "lightId": "ceiling", "ledCount": 8, "mountHeightMeters": 1.2,
+            "startX": 1.4, "startY": 0.05, "endX": 2.6, "endY": 0.05 });
+        assert!(matches!(reads(on_its_back), Reads::Strip { .. }));
+    }
+
+    /// A connect lays a second strip off the wall and says no density; a hand that moves one writes `null`.
+    #[test]
+    fn a_strip_only_a_connect_placed_goes_on_by_its_layout() {
+        let mut placed = json!({ "stripId": "s", "lightId": "ceiling", "ledCount": 8,
+            "startX": 1.0, "startY": 2.0, "endX": 3.0, "endY": 2.0 });
+        assert!(matches!(reads(placed.clone()), Reads::Strip { .. }));
+        placed["ledsPerMeter"] = serde_json::Value::Null;
+        assert!(matches!(reads(placed), Reads::Points { .. }));
     }
 }

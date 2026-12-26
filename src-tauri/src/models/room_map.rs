@@ -11,6 +11,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::commands::hue::state_store::HueChannelPlacementOverride;
+use crate::commands::room_affinity::DEFAULT_TV_MOUNT_HEIGHT_FRACTION;
 
 /// What a Hue light is, `HUE_FIXTURES` in `roomMap.ts`: by the user's word, else by the bridge's.
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq, Eq, Hash)]
@@ -243,8 +244,12 @@ pub struct StripPlacementRecord {
     pub port_name: Option<String>,
     #[serde(default)]
     pub mount_height_meters: Option<f64>,
+    /// `Some(None)` is the user's word that it has none: it was put where it lies. Without the key nobody but a
+    /// connect has placed it.
+    #[serde(default, deserialize_with = "said_or_null")]
+    pub leds_per_meter: Option<Option<f64>>,
     #[serde(default)]
-    pub leds_per_meter: Option<f64>,
+    pub locked: Option<bool>,
     #[serde(default)]
     pub corners: Option<Vec<PlanPoint>>,
     #[serde(default)]
@@ -269,6 +274,15 @@ pub struct WrapRecord {
     pub length_meters: Option<f64>,
 }
 
+fn said_or_null<'de, D: Deserializer<'de>>(stored: D) -> Result<Option<Option<f64>>, D::Error> {
+    Option::<f64>::deserialize(stored).map(Some)
+}
+
+/// `BEHIND_M`, `BEFORE_M` and `BEHIND_REACH` in `room-map/model/backlight.ts`: how far behind the screen's back a
+/// strip is still behind it, how far before its glass, and how far over and under the panel.
+const BEHIND_M: f64 = 0.35;
+const BEFORE_M: f64 = 0.1;
+const BEHIND_REACH_M: f64 = 0.15;
 /// `BACKLIGHT_REACH_M` in `room-map/model/backlight.ts`.
 const BACKLIGHT_REACH_M: f64 = 1.0;
 
@@ -289,33 +303,48 @@ impl StripPlacementRecord {
                 .is_some_and(|rises| rises.iter().any(|v| v.abs() > 1e-6))
     }
 
-    /// A level strip without a height of its own near the screen is or may be the one behind it, whichever the
-    /// page takes: that one goes on by its layout.
+    /// It is not said to run anywhere but round the screen: where it lies a connect put it, or that is behind the
+    /// screen or near enough to be taken for it by the page. It goes on by its layout.
     fn is_by_the_screen(
         &self,
         tv: &TvAnchorPlacement,
-        named: &ScreenLight,
+        screen: &DrawnScreen,
         room: &RoomDimensions,
     ) -> bool {
-        if let ScreenLight::Strip(id) = named {
-            if *id == self.strip_id {
-                return true;
-            }
+        if matches!(&screen.light, ScreenLight::Strip(id) if *id == self.strip_id) {
+            return true;
         }
-        if *named == ScreenLight::None
-            || self.wrap.is_some()
-            || self.is_shaped()
-            || self.mount_height_meters.is_some()
-        {
+        let is_plain =
+            self.wrap.is_none() && !self.is_shaped() && self.mount_height_meters.is_none();
+        if is_plain && self.leds_per_meter.is_none() && self.locked != Some(true) {
+            return true;
+        }
+        if screen.light == ScreenLight::None || self.wrap.is_some() {
             return false;
         }
         let (screen_x, screen_y) = tv.screen_point(room);
-        let (x, y) = (
+        let seen = |x: f64, y: f64| {
+            let (dx, dy) = (x - screen_x, y - screen_y);
+            tv.turned().map_or((dx, dy), |turn| turn.seen(dx, dy))
+        };
+        if !is_plain {
+            let mount = tv
+                .mount_height_meters
+                .unwrap_or(room.height_meters * DEFAULT_TV_MOUNT_HEIGHT_FRACTION);
+            let up = tv.width * screen.height_per_width / 2.0 + BEHIND_REACH_M;
+            // Without a height of its own a bent strip hangs from the screen's middle, as far as anybody has said.
+            let foot = self.mount_height_meters.map_or(mount, |_| 0.0);
+            return self.points().into_iter().all(|[x, y, z]| {
+                let (along, before) = seen(x, y);
+                along.abs() <= tv.width / 2.0 + BEHIND_REACH_M
+                    && (-BEHIND_M..=tv.height + BEFORE_M).contains(&before)
+                    && (foot + z - mount).abs() <= up
+            });
+        }
+        let (along, before) = seen(
             (self.start_x + self.end_x) / 2.0,
             (self.start_y + self.end_y) / 2.0,
         );
-        let (dx, dy) = (x - screen_x, y - screen_y);
-        let (along, before) = tv.turned().map_or((dx, dy), |turn| turn.seen(dx, dy));
         let length = (self.end_x - self.start_x).hypot(self.end_y - self.start_y);
         let reach = BACKLIGHT_REACH_M.max(tv.width / 2.0).max(length / 2.0);
         along.abs() <= reach && before.abs() <= BACKLIGHT_REACH_M
@@ -367,27 +396,59 @@ impl ScreenLight {
     }
 }
 
+/// What the map says of the screen beside where it stands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawnScreen {
+    pub light: ScreenLight,
+    /// `resolveScreenAspect` in `roomMap.ts`, the other way up.
+    pub height_per_width: f64,
+}
+
+impl Default for DrawnScreen {
+    fn default() -> Self {
+        Self {
+            light: ScreenLight::Unsaid,
+            height_per_width: 9.0 / 16.0,
+        }
+    }
+}
+
+impl DrawnScreen {
+    pub fn read(anchor: &serde_json::Value) -> Self {
+        let aspect = || {
+            let (wide, high) = anchor.get("screenAspect")?.as_str()?.split_once(':')?;
+            let (wide, high) = (wide.parse::<f64>().ok()?, high.parse::<f64>().ok()?);
+            (wide > 0.0 && high > 0.0).then_some(high / wide)
+        };
+        let light = ScreenLight::read(anchor);
+        Self {
+            light,
+            height_per_width: aspect().unwrap_or(Self::default().height_per_width),
+        }
+    }
+}
+
 impl RoomRun {
     /// Of `placements`, those away from the screen that are the whole of a light: which piece of one that is drawn
     /// as several has which LEDs nobody has said.
     pub fn away_from(
         tv: &TvAnchorPlacement,
-        light: &ScreenLight,
+        screen: &DrawnScreen,
         room: &RoomDimensions,
         placements: &[StripPlacementRecord],
     ) -> Vec<Self> {
         // An undo can leave the name of a strip that is gone, which says nothing.
         let is_there = |id: &String| placements.iter().any(|strip| strip.strip_id == *id);
-        let light = match light {
-            ScreenLight::Strip(id) if !is_there(id) => &ScreenLight::Unsaid,
-            light => light,
-        };
+        let mut screen = screen.clone();
+        if matches!(&screen.light, ScreenLight::Strip(id) if !is_there(id)) {
+            screen.light = ScreenLight::Unsaid;
+        }
         let is_run = |strip: &&StripPlacementRecord| {
             let is_bound = strip.light_id.is_some() || strip.port_name.is_some();
             let of_it = placements
                 .iter()
                 .filter(|other| other.is_of_the_same_light(strip));
-            is_bound && of_it.count() == 1 && !strip.is_by_the_screen(tv, light, room)
+            is_bound && of_it.count() == 1 && !strip.is_by_the_screen(tv, &screen, room)
         };
         let run = |strip: &StripPlacementRecord| Self {
             light_id: strip.light_id.clone(),
@@ -395,6 +456,7 @@ impl RoomRun {
             points: strip.points(),
             leds_per_meter: strip
                 .leds_per_meter
+                .flatten()
                 .filter(|density| *density > 0.0 && strip.is_shaped()),
         };
         placements.iter().filter(is_run).map(run).collect()

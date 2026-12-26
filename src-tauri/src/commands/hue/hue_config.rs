@@ -11,7 +11,7 @@ use super::state_store::{
 };
 use crate::commands::shell_state::PersistedShellState;
 use crate::models::room_map::{
-    HueFixture, HueLookAt, RoomDimensions, RoomGeometry, RoomRun, RoomSampling, ScreenLight,
+    DrawnScreen, HueFixture, HueLookAt, RoomDimensions, RoomGeometry, RoomRun, RoomSampling,
     StripPlacementRecord, TvAnchorPlacement, ZoneRelativePosition,
 };
 
@@ -40,7 +40,7 @@ pub struct RoomPlacementView {
     pub tv_anchor: Option<TvAnchorPlacement>,
     pub dimensions: Option<RoomDimensions>,
     pub strips: Vec<StripPlacementRecord>,
-    pub screen_light: ScreenLight,
+    pub screen: DrawnScreen,
 }
 
 /// One `HueChannelPlacement`, reduced to what the projection reads.
@@ -273,7 +273,7 @@ pub fn to_room_geometry(
         .and_then(|area| to_channel_placements(Some(view), area))
         .unwrap_or_default();
     Some(RoomGeometry {
-        runs: RoomRun::away_from(anchor, &view.screen_light, &dimensions, &view.strips),
+        runs: RoomRun::away_from(anchor, &view.screen, &dimensions, &view.strips),
         dimensions,
         tv: TvAnchorPlacement {
             x: anchor.x,

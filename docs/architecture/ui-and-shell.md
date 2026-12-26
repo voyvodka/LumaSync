@@ -867,8 +867,9 @@ gains no strip it did not ask for; one missing from the map offers "Add to room 
 the same function and is the way on when a write failed, which the strip's page says. What was just added opens as
 the strip it became and asks whether it lit: one blink and a question beside the button, because a port that opens
 says nothing about the ground and data wiring a strip also needs.
-The placement a connect makes changes no light: it lies behind the screen, and only one away from it is read by its
-place (`picture-quality.md`, "A strip away from the screen"). So the room map stays off the first-run path. A strip linked to
+The placement a connect makes changes no light: wherever it lies, a strip nobody has moved goes on by its layout, and
+only one the user has put away from the screen is read by its place (`picture-quality.md`, "A strip away from the
+screen"). So the room map stays off the first-run path. A strip linked to
 a port does not make the map "non-empty" (`room-map/model/roomTemplate.ts`), so a USB user's first
 visit still opens on the template picker, and applying a template keeps every port-linked strip —
 the first takes the template's strip placement — along with the Hue channels and zones. USB devices that fail the VID/PID allowlist are named behind "Not in the list?", each with "Try" and one question before anything is opened (`device-output.md`, "A board nobody knows is asked about"): off the list itself, since most of them are something else. A port with no USB id, the computer's own or a Bluetooth one, is not named.
