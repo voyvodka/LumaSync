@@ -97,6 +97,7 @@ pub(super) fn apply_and_broadcast<R: Runtime>(
                 strips: strips.clone(),
                 // A test says itself whether it shows one.
                 lights_on: !starts_a_test && runtime_state.outputs.driven.any_on(),
+                lights: runtime_state.outputs.driven.all(),
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate,
                 restart_dead_worker: false,
@@ -330,8 +331,10 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
         if strips.driven.is_empty() && led_calibration.is_none() {
             led_calibration = first_layout;
         }
-        if !names_a_strip && led_calibration.is_none() && ids.iter().any(|id| driven.has(id)) {
-            led_calibration = Some(round_the_screen());
+        if !names_a_strip && led_calibration.is_none() {
+            let light = ids.iter().find_map(|id| driven.light(id));
+            // As many as it has where that is known, so that none is passed over.
+            led_calibration = light.map(|light| light.layout().unwrap_or_else(round_the_screen));
         }
     }
     let hue_available = hue_runtime_state

@@ -123,6 +123,8 @@ mod off_first_tests;
 mod gone_output_tests;
 
 #[cfg(test)]
+mod driven_draw_tests;
+#[cfg(test)]
 mod driven_random_tests;
 #[cfg(test)]
 mod driven_tests;

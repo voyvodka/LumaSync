@@ -259,7 +259,7 @@ pub(super) fn calibration_is_current<R: Runtime>(app: &AppHandle<R>) -> bool {
 pub(crate) struct StripsCheckProbe(pub(crate) Box<dyn Fn() + Send + Sync>);
 
 /// The running mode drives the strips the saved setup asks for, each as it is
-/// saved. A strip that is not connected, or that the mode would leave out, is
+/// saved, and draws for the lights there are. A strip that is not connected, or that the mode would leave out, is
 /// saved without restarting anything.
 pub(super) fn strips_are_current<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     #[cfg(test)]
@@ -271,8 +271,9 @@ pub(super) fn strips_are_current<R: Runtime>(app: &AppHandle<R>) -> Result<bool,
         shell_state::persisted(app).as_ref(),
     )?;
     let state = app.state::<LightingRuntimeState>();
+    let lights = state.outputs.driven.all();
     let owner = state.lock_owner_recovered();
-    Ok(drives_strips_of(&owner, &strips))
+    Ok(owner.draws_for(&lights) && drives_strips_of(&owner, &strips))
 }
 
 /// The request a tray mode sends. The payload is left out on purpose: the

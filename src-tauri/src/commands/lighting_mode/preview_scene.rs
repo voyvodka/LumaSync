@@ -198,6 +198,7 @@ fn light_scene<R: Runtime>(
                 mode: config,
                 strips,
                 lights_on: shows_lights,
+                lights: runtime_state.outputs.driven.all(),
                 hue_output: Some(hue_runtime_state.output_live()),
                 waive_hue_gate: false,
                 // Pressed again, a scene starts anew where its worker or its capture died.

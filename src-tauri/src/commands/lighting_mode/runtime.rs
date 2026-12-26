@@ -14,8 +14,8 @@ use log::{error, info};
 use tauri::Manager;
 use tauri::{AppHandle, Runtime};
 
-use super::config::{LightingModeConfig, LightingModeKind};
-use super::driven::{Run, Shown};
+use super::config::{LightingModeConfig, LightingModeKind, DEFAULT_SOLID};
+use super::driven::{DrivenLight, Run, Shown, Still};
 use super::effect_source::{create_effect_frame_source, EffectLiveSlot};
 use super::effects::EffectClockSlot;
 use super::live::{AmbilightLiveSettings, ColorCorrectionLive, RoomGeometryLive};
@@ -25,6 +25,7 @@ use super::snapshot::LightingSnapshotCell;
 use super::strip_records::{StripRecords, StripState};
 use super::tuning::TuningCell;
 use super::usb_output::{SolidHold, UsbOutputPlan};
+use super::worker::HostedSpec;
 use super::worker::LeftOut;
 use crate::commands::ambilight_capture::supervised::{CaptureWatch, ForRun, StartedBy};
 use crate::commands::ambilight_capture::{
@@ -205,6 +206,8 @@ pub(crate) struct LightingRuntimeOwner {
     /// The number of the run, for the lights with a thread of their own: another one with each start, and the
     /// same through a retune.
     pub(super) source: u64,
+    /// The lights with a thread of their own that the running worker draws for.
+    pub(super) hosted: Vec<HostedSpec>,
 }
 
 impl Default for LightingRuntimeOwner {
@@ -228,6 +231,7 @@ impl Default for LightingRuntimeOwner {
             room: Arc::default(),
             closing: Arc::default(),
             source: 0,
+            hosted: Vec::new(),
         }
     }
 }
@@ -244,6 +248,25 @@ impl LightingRuntimeOwner {
             None
         };
         interrupted.unwrap_or(&self.active_mode)
+    }
+
+    /// The running worker draws for just these lights, each where it is. Whether one is on makes no
+    /// difference: the worker knows them all, and one that is off reads nothing.
+    pub(super) fn draws_for(&self, lights: &[DrivenLight]) -> bool {
+        self.worker.is_none()
+            || (self.hosted.len() == lights.len()
+                && lights
+                    .iter()
+                    .zip(&self.hosted)
+                    .all(|(light, spec)| light.is_drawn_by(spec)))
+    }
+
+    fn still(&self) -> Option<Still> {
+        if self.active_mode.kind != LightingModeKind::Solid {
+            return None;
+        }
+        let payload = self.active_mode.solid.clone().unwrap_or(DEFAULT_SOLID);
+        Some(Still::new(payload, &self.correction.snapshot().1))
     }
 
     /// What runs, for the lights with a thread of their own.
@@ -264,6 +287,7 @@ impl LightingRuntimeOwner {
             source: self.source,
             shown,
             borrowed: preview.has_the_lights(),
+            still: self.still(),
         })
     }
 }

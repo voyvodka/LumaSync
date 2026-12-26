@@ -185,6 +185,8 @@ fn a_drag_of_the_colour_reaches_no_strip_where_the_lamp_is_alone() {
 fn a_lamp_that_is_switched_restarts_no_worker() {
     for targets in [&["usb"][..], &["hue"], &["usb", "hue"]] {
         let rig = rig(false);
+        // One the worker does not know yet is another matter.
+        turn_lamp(&rig, false);
         running(&rig, Ambilight, targets);
         for on in [true, false] {
             turn_lamp(&rig, on);

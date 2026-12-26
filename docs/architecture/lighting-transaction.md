@@ -1103,8 +1103,17 @@ choice that switches a light on for that one; "Start again" on the page of the b
 until it was sent, and gone with an Off or with a choice that lit nothing. Each has the number of its request: an Off
 whose run is still being stopped forgets no choice that came after it.
 
+**What such a light is shown.** Ambilight, an effect, a test and a scene have a worker, and it is started for **every**
+one of these lights, on or off: one that is off is not open and reads nothing. So a switch opens no second capture and
+restarts nothing, and only a light that is added, placed anew or has another thread does (`draws_for`). Its pictures
+carry the number of the run, and a light takes them once it was told that number. Solid has no worker. `Driven` keeps
+the whole choice (`Still`), asks it for each light and gives the colour with the word that lights it, so one that comes
+later has it at once; a retune changes it in place (`Driven::fill`). A test that names such a light is drawn for as
+many LEDs as that light has along the screen.
+
 *From the first moment of the quit nobody is told anything.* The host puts the lights back then, and a start still under
-way must not light one again.
+way must not light one again. One that a test or an app lit over an Off or a pause is given that word first: the host
+puts back what is lit, and that is from before the Off.
 
 `driven_said_tests.rs` holds the table, `driven_turn_tests.rs` the turns, and `driven_random_tests.rs` does whatever can
 be done in any order and asks after each step whether the rules still hold; `LUMASYNC_DRIVEN_SEEDS` runs more of it.

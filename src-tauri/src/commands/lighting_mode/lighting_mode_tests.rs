@@ -1273,6 +1273,7 @@ fn a_solid_retune_while_hue_is_down_reaches_the_next_stream() {
         hue: Some(Arc::clone(&slot)),
         correction: Arc::clone(&owner.correction),
         running: super::config::DEFAULT_SOLID,
+        lights: Default::default(),
     };
     block_on(tuning.commit(Some(accepting), 0, true, |_, _| {}));
 

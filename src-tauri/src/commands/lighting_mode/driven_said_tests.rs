@@ -36,6 +36,7 @@ fn run(source: u64) -> Run {
         source,
         shown: Shown::All,
         borrowed: false,
+        still: None,
     }
 }
 
@@ -441,6 +442,63 @@ fn nobody_is_told_anything_once_the_app_quits() {
     driven.put_for_tests("other", true);
     assert_eq!(driven.log(), told);
     assert!(!driven.has("other"));
+}
+
+/// The host puts back what is lit at the end. Lit over an Off, that would light the room.
+#[test]
+fn a_light_that_is_lit_over_an_off_or_a_pause_is_dark_when_the_app_quits() {
+    for (_, before, is) in [PAUSED, SWITCHED_OFF] {
+        let driven = driven();
+        before(&driven);
+        driven.runs(Some(borrowed(7)));
+        assert_eq!(want(&driven), Want::Lit);
+        driven.close();
+        assert_eq!(want(&driven), is);
+    }
+    let driven = driven();
+    driven.runs(Some(run(1)));
+    driven.close();
+    assert_eq!(want(&driven), Want::Lit, "the host puts it back");
+}
+
+/// Solid has no worker, so what a light shows is given with the word that lights it, and only then.
+#[test]
+fn a_run_without_a_worker_gives_its_colour_to_whoever_is_lit() {
+    let still = |level: u8| {
+        let payload = SolidColorPayload {
+            r: level,
+            g: level,
+            b: level,
+            brightness: 1.0,
+            kelvin: None,
+        };
+        Still::new(payload, &ColorCorrectionConfig::default())
+    };
+    let given = |driven: &Driven| {
+        let given = light(driven).light.given();
+        given.map(|given| {
+            (
+                (given.light[0][0].powf(1.0 / 2.2) * 255.0).round(),
+                given.fills,
+            )
+        })
+    };
+    let driven = driven();
+    driven.runs(Some(Run {
+        still: Some(still(10)),
+        ..run(1)
+    }));
+    assert_eq!(given(&driven), Some((10.0, true)));
+    driven.turn_is_over(false, false);
+    assert_eq!(given(&driven), None, "it has it");
+    driven.fill(2, still(20));
+    assert_eq!(given(&driven), None, "that is another run's");
+    driven.fill(1, still(30));
+    assert_eq!(given(&driven), Some((30.0, true)));
+
+    driven.ends(Said::Paused, BY);
+    driven.fill(1, still(50));
+    assert_eq!(given(&driven), None);
 }
 
 #[test]

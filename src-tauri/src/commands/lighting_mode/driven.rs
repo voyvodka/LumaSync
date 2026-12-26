@@ -8,9 +8,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use lights::driver::End;
 use lights::life::Want;
+use lights::rounding::Rounding;
 
-use super::worker::Area;
-use crate::lights::host::{Hosted, Wish};
+use super::config::SolidColorPayload;
+use super::worker::{Area, HostedSpec};
+use crate::commands::led_calibration::LedCalibrationConfig;
+use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
+use crate::lights::host::{Drawn, Hosted, Wish};
 
 /// What a write of the lights' rows names when it changed anything a light is driven by, for
 /// `note_settings_saved`. Never for a name, or for what a light said of itself.
@@ -24,8 +28,6 @@ pub(crate) struct DrivenLight {
     /// Off puts it back to what it was, where another goes dark.
     pub restores: bool,
     pub light: Arc<Hosted>,
-    /// For the worker that draws for it, which is given none yet.
-    #[allow(dead_code)]
     pub area: Area,
 }
 
@@ -37,6 +39,65 @@ impl DrivenLight {
         } else {
             End::Dark
         })
+    }
+
+    /// What the worker of the run `source` draws for it by.
+    pub(super) fn for_worker(self, source: u64) -> HostedSpec {
+        HostedSpec {
+            light: self.light,
+            source,
+            area: self.area,
+        }
+    }
+
+    /// Its LEDs along the screen, as many as it said last.
+    pub(super) fn layout(&self) -> Option<LedCalibrationConfig> {
+        let facts = self.light.facts();
+        self.area.layout(facts.map(|facts| facts.shape.zones()))
+    }
+
+    /// A worker that has `spec` draws for this one, where it is. Whether it is on is none of its business.
+    pub(super) fn is_drawn_by(&self, spec: &HostedSpec) -> bool {
+        Arc::ptr_eq(&self.light, &spec.light) && self.area == spec.area
+    }
+}
+
+/// What a run shows that has no worker to draw for the lights: the whole choice, asked for each of them.
+#[derive(Clone)]
+pub(crate) struct Still {
+    payload: SolidColorPayload,
+    plan: EncoderPlan,
+}
+
+impl std::fmt::Debug for Still {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.payload.fmt(f)
+    }
+}
+
+impl Still {
+    pub(crate) fn new(payload: SolidColorPayload, correction: &ColorCorrectionConfig) -> Self {
+        Self {
+            payload,
+            plan: EncoderPlan::new(correction),
+        }
+    }
+
+    /// Every light has the one colour, as every strip and Hue have.
+    fn of(&self, _light: &DrivenLight) -> Drawn {
+        let SolidColorPayload { r, g, b, .. } = self.payload;
+        let colour = self.plan.correct_precise([r, g, b].map(f32::from));
+        plain(colour, self.payload.brightness.clamp(0.0, 1.0))
+    }
+}
+
+fn plain(colour: [f32; 3], level: f32) -> Drawn {
+    Drawn {
+        light: vec![colour],
+        fills: true,
+        level,
+        rounding: Rounding::Drawn,
+        ..Drawn::default()
     }
 }
 
@@ -60,13 +121,15 @@ pub(crate) enum Shown {
 }
 
 /// What runs. Each start of a run has a number, and a light takes the pictures of the one it was told.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct Run {
     pub source: u64,
     pub shown: Shown,
     /// Nobody chose it for the lights: a test, a scene of the preview, or the light of an app over lights
     /// that were off.
     pub borrowed: bool,
+    /// Solid: nobody draws for the lights, and one that is lit is given this.
+    pub still: Option<Still>,
 }
 
 /// The user chose it, so a light that somebody else took is taken back.
@@ -221,11 +284,11 @@ impl Told {
     }
 
     fn tell(&mut self, at: usize, want: Want, pressed: bool, _pausing: bool) {
-        self.turn += 1;
         let row = &mut self.rows[at];
         #[cfg(test)]
         let is_first = row.want.is_none();
         row.want = Some(want);
+        self.turn += 1;
         let wish = Wish {
             want,
             turn: self.turn,
@@ -234,6 +297,9 @@ impl Told {
         };
         // `false` is a light that is being let go of for good.
         row.light.light.slot.wish(wish);
+        self.fills(at);
+        #[cfg(test)]
+        let row = &self.rows[at];
         #[cfg(test)]
         self.log.push(Word {
             id: row.light.id.clone(),
@@ -245,6 +311,21 @@ impl Told {
             is_first,
             is_said_again: false,
         });
+    }
+}
+
+impl Told {
+    /// Its colour to a light that is lit, where nobody draws one.
+    fn fills(&self, at: usize) {
+        let row = &self.rows[at];
+        let takes_it = row.want == Some(Want::Lit);
+        let run = self.run.as_ref().filter(|run| run.source == row.source);
+        if let (true, Some(still)) = (takes_it, run.and_then(|run| run.still.as_ref())) {
+            row.light
+                .light
+                .slot
+                .put(row.source, &mut still.of(&row.light));
+        }
     }
 }
 
@@ -269,6 +350,18 @@ impl Driven {
         let told = self.lock();
         let mut rows = told.rows.iter().map(|row| &row.light);
         rows.any(|light| light.on && ids.contains(&light.id))
+    }
+
+    pub(crate) fn light(&self, id: &str) -> Option<DrivenLight> {
+        let told = self.lock();
+        let mut rows = told.rows.iter().map(|row| &row.light);
+        rows.find(|light| light.id == id).cloned()
+    }
+
+    /// Every one of them, on or off, in the order they came.
+    pub(crate) fn all(&self) -> Vec<DrivenLight> {
+        let told = self.lock();
+        told.rows.iter().map(|row| row.light.clone()).collect()
     }
 
     /// `light` is as the list has it from here on; the turn that follows a change of it settles the rest. A
@@ -355,6 +448,20 @@ impl Driven {
         told.settle(true);
     }
 
+    /// Another colour for the run `source`, while it runs.
+    pub(crate) fn fill(&self, source: u64, still: Still) {
+        let mut told = self.lock();
+        let Some(run) = told.run.as_mut().filter(|run| run.source == source) else {
+            return;
+        };
+        run.still = Some(still);
+        if !told.is_closed {
+            for at in 0..told.rows.len() {
+                told.fills(at);
+            }
+        }
+    }
+
     /// `by`: the request it came with.
     pub(crate) fn press(&self, press: Press, by: u64) {
         let mut told = self.lock();
@@ -383,9 +490,21 @@ impl Driven {
         }
     }
 
-    /// No light is told anything from here on.
+    /// No light is told anything from here on. The host puts back what is lit then, so one that is lit over an
+    /// Off or a pause, by a test or an app, is given that word first.
     pub(crate) fn close(&self) {
-        self.lock().is_closed = true;
+        let mut told = self.lock();
+        if told.is_closed {
+            return;
+        }
+        for at in 0..told.rows.len() {
+            let row = &told.rows[at];
+            let is_lit = row.want == Some(Want::Lit);
+            if let Some(want) = row.back_to.filter(|_| is_lit) {
+                told.tell(at, want, false, true);
+            }
+        }
+        told.is_closed = true;
     }
 
     /// Whether anybody is there to be told.
@@ -398,7 +517,7 @@ impl Driven {
 impl Driven {
     /// The light `id` is there from here on, switched `on` or off, with a thread that stands still.
     pub(crate) fn put_for_tests(&self, id: &str, on: bool) {
-        let light = self.light_for_tests(id).unwrap_or_else(|| DrivenLight {
+        let light = self.light(id).unwrap_or_else(|| DrivenLight {
             id: id.to_string(),
             on,
             restores: false,
@@ -414,9 +533,7 @@ impl Driven {
     }
 
     pub(crate) fn light_for_tests(&self, id: &str) -> Option<DrivenLight> {
-        let told = self.lock();
-        let mut rows = told.rows.iter().map(|row| &row.light);
-        rows.find(|light| light.id == id).cloned()
+        self.light(id)
     }
 
     /// The last word of the light, and the run it was told.

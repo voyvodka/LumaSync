@@ -269,7 +269,7 @@ impl World {
     }
 
     fn change(&self, id: &str, change: impl FnOnce(&mut DrivenLight)) {
-        let mut light = self.driven().light_for_tests(id).unwrap();
+        let mut light = self.driven().light(id).unwrap();
         change(&mut light);
         self.driven().put(light);
     }
@@ -351,7 +351,7 @@ impl World {
                 None
             }
             Act::AddAnew(id) => {
-                let mut light = self.driven().light_for_tests(id).unwrap();
+                let mut light = self.driven().light(id).unwrap();
                 light.light = Arc::default();
                 self.driven().take_out(id);
                 self.driven().put(light);
@@ -532,7 +532,7 @@ impl World {
                 }
             }
             Step::Forgotten(id) => {
-                let mut light = self.driven().light_for_tests(id).unwrap();
+                let mut light = self.driven().light(id).unwrap();
                 light.light = Arc::default();
                 self.driven().take_out(id);
                 note_settings_saved(&self.rig.handle(), [LIGHT_ROWS_CHANGED]);
@@ -595,7 +595,7 @@ impl World {
     fn hears(&mut self, dice: &mut Dice) {
         for id in LAMPS {
             let is_unplugged = dice.once_in(3);
-            let light = self.driven().light_for_tests(id).unwrap().light;
+            let light = self.driven().light(id).unwrap().light;
             light.says(|report| (report.at_rest, report.owes) = (true, is_unplugged));
             if !is_unplugged && self.wants()[id] == Some(Want::Left(End::Dark)) {
                 self.owed_an_off.remove(id);
@@ -719,7 +719,7 @@ impl World {
         }
         let pausing = self.is_pausing();
         for id in LAMPS {
-            let on = self.driven().light_for_tests(id).unwrap().on;
+            let on = self.driven().light(id).unwrap().on;
             let word = self.driven().word_for_tests(id).0;
             let is_shown = run.as_ref().is_some_and(|run| match &run.shown {
                 Shown::All => true,
@@ -730,7 +730,7 @@ impl World {
                 return Err(format!("{id} is {word:?}: on {on}, shown {is_shown}",));
             }
             // What its thread was told is that word, also when it is another thread by now.
-            let light = self.driven().light_for_tests(id).unwrap().light;
+            let light = self.driven().light(id).unwrap().light;
             let wish = light.wished();
             if wish.map(|wish| wish.want) != word {
                 return Err(format!("{id} was told {wish:?}, and its word is {word:?}"));
@@ -760,6 +760,13 @@ impl World {
         let begun: Vec<_> = (0..2).map(|_| self.begin(&act(dice))).collect();
         state.mark_closing();
         let said = self.driven().log();
+        for id in LAMPS {
+            // The host puts back what is lit, and that is from before an Off it had not heard.
+            let is_lit = self.driven().word_for_tests(id).0 == Some(Want::Lit);
+            if is_lit && self.owed_an_off.contains(id) {
+                return Err(format!("{id} is lit over its Off as the app quits"));
+            }
+        }
         drop(turn);
         super::stop_lighting_blocking(&app).unwrap();
         for one in begun.into_iter().flatten() {
