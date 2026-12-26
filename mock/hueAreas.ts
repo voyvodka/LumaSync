@@ -54,8 +54,18 @@ export const HOUSEHOLD: MockHueLamp[] = [
   lamp("spare", "Yedek ampul", "sultan_bulb", "", [at(0.8, 0.9, -0.2)]),
 ];
 
+/** Three that show several colours at once, beside two that show one: along the screen's wall, up a corner and along
+ *  the left wall. */
+export const GRADIENT_LAMPS: MockHueLamp[] = [
+  lamp("gradient-tv", "TV gradyan şerit", "hue_lightstrip_tv", "Oturma odası", [at(-0.32, 0.93, -0.25), at(0.32, 0.93, -0.25)], HUE_AREA_PLACE_FROM.TYPE),
+  lamp("gradient-signe", "Signe", "hue_signe", "Oturma odası", [at(0.86, 0.84, -0.95), at(0.86, 0.84, 0.15)]),
+  lamp("gradient-tube", "Işık tüpü", "hue_tube", "Oturma odası", [at(-0.93, -0.1, -0.35), at(-0.93, 0.5, -0.35)]),
+  lamp("reading", "Okuma lambası", "floor_shade", "Oturma odası", [at(-0.75, -0.75, 0.15)]),
+  lamp("corner", "Masa lambası", "table_shade", "Oturma odası", [at(0.75, -0.55, -0.4)]),
+];
+
 export function areaOf(id: string, name: string, lampIds: readonly string[], more: Partial<MockHueArea> = {}): MockHueArea {
-  const lights = HOUSEHOLD.filter((light) => lampIds.some((lampId) => light.lightId === `light-${lampId}`)).map(
+  const lights = [...HOUSEHOLD, ...GRADIENT_LAMPS].filter((light) => lampIds.some((lampId) => light.lightId === `light-${lampId}`)).map(
     ({ serviceId, points }) => ({ serviceId, points }),
   );
   return counted({ id, name, roomName: null, activeStreamer: false, channelCount: 0, lightCount: 0, ...more, lights });

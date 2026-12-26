@@ -17,8 +17,8 @@ import { readStoredScenes } from "../src/features/scenes/model/sceneLibrary";
 import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
 import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
-import { areaOf, HOUSEHOLD } from "./hueAreas";
-import { ROOM_MAP_PRESETS } from "./roomMaps";
+import { areaOf, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
+import { furnishedOnly, ROOM_MAP_PRESETS } from "./roomMaps";
 import type { MockDisplay, MockHueArea, MockLightStanding, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
@@ -30,6 +30,7 @@ export const SCENARIO_IDS = [
   "hue-no-area",
   "hue-one-area",
   "hue-areas",
+  "hue-gradient-lamps",
   "hue-area-empty",
   "hue-unreachable",
   "hue-key-expired",
@@ -698,6 +699,16 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       ),
       scenario: "hue-areas",
     }),
+  },
+  "hue-gradient-lamps": {
+    id: "hue-gradient-lamps",
+    label: "Hue: lamps of several colours",
+    summary: "A gradient strip, a Signe and a tube beside two plain lamps, all in a furnished room.",
+    build: () => {
+      const area = areaOf("area-tv", "Oturma odası", ["gradient-tv", "gradient-signe", "gradient-tube", "reading", "corner"]);
+      const w = hueAreas([area], { mine: ["area-tv"], chosen: "area-tv", isLit: true });
+      return { ...w, hue: { ...w.hue, lamps: GRADIENT_LAMPS }, shellState: { ...w.shellState, roomMap: furnishedOnly() }, scenario: "hue-gradient-lamps" };
+    },
   },
   "hue-area-empty": {
     id: "hue-area-empty",
