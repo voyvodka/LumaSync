@@ -51,6 +51,7 @@ fn room_geometry(
         },
         hue_placements: placements,
         light_places: Vec::new(),
+        runs: Vec::new(),
     })
 }
 

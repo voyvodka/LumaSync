@@ -548,7 +548,7 @@ impl WorkerLoop {
         let settings = FrameSettings::read(&self.live_settings);
         if !self.reanalyze
             && self.analyzed_with == Some(settings)
-            && !self.pipeline.hue_resample_due()
+            && !self.pipeline.room_resample_due()
         {
             return false;
         }

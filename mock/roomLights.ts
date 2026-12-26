@@ -12,9 +12,11 @@ import type { EffectId } from "../src/shared/contracts/effects";
 import { DEFAULT_EFFECT, LIGHTING_MODE_KIND } from "../src/shared/contracts/mode";
 import { LIGHT_FRAME, ROOM_LIGHTS_EVENTS, type RoomLightsChannel, type RoomLightsLayout } from "../src/shared/contracts/roomLights";
 import { paletteOf, paletteStops } from "../src/features/mode/model/effectSwatch";
+import { litLeds, secondLap, zigzagOf } from "../src/features/strips/model/stripLaps";
 import { stripShape } from "../src/features/strips/model/stripShape";
 import { kelvinToRgb } from "../src/shared/lib/color";
 import { huePaintKey, paintedParts } from "../src/shared/lib/painting";
+import { readTape } from "../src/features/strips/model/stripTape";
 import { emitMockEvent } from "./events";
 import { filmColour } from "./film";
 import { lightRows } from "./lights";
@@ -37,7 +39,7 @@ let isStill = new URLSearchParams(globalThis.location?.search ?? "").get("pictur
 const isOff = () => getWorld().lighting.mode.kind === LIGHTING_MODE_KIND.OFF;
 const lit = () => lightRows().filter((row) => row.brand !== LIGHT_BRAND.HUE && row.state === LIGHT_STATE.LIT && (row.layout || row.device));
 /** One that nobody laid out has the zones it says. */
-const ledsOf = (row: LightRow) => row.layout?.totalLeds ?? row.deviceZones ?? 1;
+const ledsOf = (row: LightRow) => (row.layout ? litLeds(row.layout, readTape(row.tape)) : (row.deviceZones ?? 1));
 
 function layoutNow(): RoomLightsLayout {
   const strips = lit().map((row) => ({ id: row.id, leds: ledsOf(row) }));
@@ -107,7 +109,8 @@ export function roomColours(seconds: number): { leds: Rgb[]; lamps: Rgb[] } {
     leds: lit().flatMap((row) => {
       const looks = paintedParts(painted, row.id, ledsOf(row));
       if (!row.layout) return Array.from({ length: ledsOf(row) }, (_, i): Rgb => (looks[i] ? own(looks[i]!) : shown(i / ledsOf(row), (i + 0.5) / ledsOf(row), 0.5)));
-      return stripShape(row.layout, { width: 1.6, height: 0.9 }).leds.map(({ x, y }, i, all) => {
+      const [layout, tape] = [row.layout, readTape(row.tape)];
+      return stripShape(layout, { width: 1.6, height: 0.9 }, { second: secondLap(layout, tape), zigzag: zigzagOf(layout, tape) }).leds.map(({ x, y }, i, all) => {
         const look = looks[i];
         return look ? own(look) : shown(i / all.length, x / 1.6 + 0.5, y / 0.9 + 0.5);
       });

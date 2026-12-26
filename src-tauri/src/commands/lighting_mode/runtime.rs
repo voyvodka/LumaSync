@@ -40,6 +40,7 @@ use crate::commands::runtime_telemetry::{clear_worker_stopped, SharedRuntimeTele
 use crate::commands::test_pattern::{
     create_synthetic_frame_source, TestPatternConfig, TestPatternLiveSlot,
 };
+use crate::models::strip_tape::StripTape;
 
 /// Request passed to the frame-source factory on worker start.
 /// Carries both the display to capture and the LED calibration config
@@ -55,6 +56,8 @@ pub struct AmbilightCaptureRequest {
     /// source; the live worker takes its calibration from
     /// `LightingModeConfig` directly.
     pub led_calibration: Option<LedCalibrationConfig>,
+    /// Of that strip, for how it is laid.
+    pub tape: StripTape,
     /// The LED test: when `Some`, the frame-source factory builds a
     /// `SyntheticFrameSource` (test mode) instead of live screen capture.
     pub test_pattern: Option<TestPatternConfig>,
@@ -82,6 +85,7 @@ pub(super) fn frame_sources_over(opener: Arc<dyn OpenCapture>) -> Arc<AmbilightF
             Ok(create_synthetic_frame_source(
                 test,
                 req.led_calibration,
+                req.tape,
                 req.pattern_phase,
                 req.pattern_live,
             ))

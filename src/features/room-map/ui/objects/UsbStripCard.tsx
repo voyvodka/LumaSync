@@ -74,7 +74,8 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
   const count = tape?.leds ?? strip.ledCount;
   /** What it is called, where a light is drawn by it; its LEDs then stand under it. */
   const lit = source.names.lightOf(strip);
-  const spare = tape && tape.spare > 0 ? t("roomMap:inspector.usbSpare", { count: tape.spare }) : null;
+  const dark = tape && tape.spare > 0 ? t(tape.second ? "calibration:setup.dark" : "roomMap:inspector.usbSpare", { count: tape.spare }) : null;
+  const spare = [backlight && tape?.second && t("calibration:setup.laps"), backlight && tape?.zigzag && t("calibration:setup.rows", { count: tape.zigzag.lines }), dark].filter(Boolean).join(" · ") || null;
   const stuck = locked || backlight ? null : stickStripToWall(strip, config);
   const near = locked || backlight ? null : stripAround(strip, config);
   const around = near && { label: t(AROUND[near.kind]), onPress: () => update(stripPlacePatch(near.strip)) };
@@ -215,7 +216,7 @@ export function UsbStripCard({ strip, source, children }: { strip: UsbStripPlace
         text: [lit && leds, place, spare, how].filter(Boolean).join(" · "),
         short: [lit && t("roomMap:inspector.usbLeds", { count }), place, spare].filter(Boolean).join(" · "),
         ...(status === "unknown" ? {} : { tone: now.away ? "idle" : "live" }),
-        title: [spare && t("roomMap:inspector.usbSparePlace"), port].filter(Boolean).join(" · ") || undefined,
+        title: [dark && t("roomMap:inspector.usbSparePlace"), port].filter(Boolean).join(" · ") || undefined,
       },
       roomy: true,
       main,

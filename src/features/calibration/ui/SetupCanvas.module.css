@@ -36,6 +36,7 @@
   }
 
   /* The LEDs of the strip that get no light. */
+  .lap { fill: none; stroke-width: 3.6; stroke-linecap: round; pointer-events: none; animation: fade-in var(--lm-dur-base) var(--lm-ease-out); }
   .spare { fill: none; stroke: var(--lm-ink-dim); stroke-linecap: round; pointer-events: none; animation: fade-in var(--lm-dur-base) var(--lm-ease-out); }
 
   .edge { animation: fade-in var(--lm-dur-base) var(--lm-ease-out); transition: opacity var(--lm-dur-base) var(--lm-ease-out); }
@@ -111,6 +112,7 @@
   :global(:root[data-reduced-motion]) .head,
   :global(:root[data-reduced-motion]) .tail,
   :global(:root[data-reduced-motion]) .edge,
+  :global(:root[data-reduced-motion]) .lap,
   :global(:root[data-reduced-motion]) .spare,
   :global(:root[data-reduced-motion]) .firstRing,
   :global(:root[data-reduced-motion]) .ripple,
@@ -121,6 +123,7 @@
   @media (forced-colors: active) {
     .flowLine, .head, .firstRing { stroke: Highlight; }
     .dot { fill: CanvasText; }
+    .lap { stroke: CanvasText; }
     .spare { stroke: GrayText; }
   }
 }

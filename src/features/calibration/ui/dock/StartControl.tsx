@@ -14,13 +14,15 @@ import styles from "./StartControl.module.css";
 interface StartControlProps {
   shape: StripShape;
   start: StartPoint;
+  /** Which way the lines of a strip run that lies to and fro: that is what the direction then turns. */
+  lines: "across" | "down" | null;
   onSetStart: (start: StartPoint) => void;
   onNudge: (step: 1 | -1) => void;
   onDirection: (direction: LedDirection) => void;
 }
 
 /** Where the strip starts: ‹ and › step the named places, the name opens their list, ↻ turns the direction. */
-export function StartControl({ shape, start, onSetStart, onNudge, onDirection }: StartControlProps) {
+export function StartControl({ shape, start, lines, onSetStart, onNudge, onDirection }: StartControlProps) {
   const { t } = useTranslation();
   const placeLabel = usePlaceLabel();
   const [open, setOpen] = useState(false);
@@ -40,8 +42,8 @@ export function StartControl({ shape, start, onSetStart, onNudge, onDirection }:
   };
   const name = placeLabel(shape, start.led);
   // The tooltip says which way it runs now, matching the icon; the name says what a press does.
-  const wayNow = t(start.direction === "cw" ? "calibration:setup.cw" : "calibration:setup.ccw");
-  const turnLabel = t(start.direction === "cw" ? "calibration:setup.toCcw" : "calibration:setup.toCw");
+  const wayNow = lines ? t(lines === "across" ? "calibration:setup.rowsAcross" : "calibration:setup.rowsDown") : t(start.direction === "cw" ? "calibration:setup.cw" : "calibration:setup.ccw");
+  const turnLabel = lines ? t(lines === "across" ? "calibration:setup.toRowsDown" : "calibration:setup.toRowsAcross") : t(start.direction === "cw" ? "calibration:setup.toCcw" : "calibration:setup.toCw");
 
   return (
     <div className={styles.start}>

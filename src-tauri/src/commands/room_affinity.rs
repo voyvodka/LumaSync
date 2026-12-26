@@ -122,13 +122,22 @@ pub fn room_aware_samples(geometry: &RoomGeometry, spots: &[Spot]) -> Option<Vec
         }
     };
     let sample = |&[x, y, z]: &Spot| {
-        room.sample_at(
+        room.sample_at([
             held(x, room.width),
             held(y, room.depth),
             held(z, room.height),
-        )
+        ])
     };
     Some(spots.iter().map(sample).collect())
+}
+
+/// The same for the LEDs of a strip, each at its place in room metres.
+pub fn room_aware_samples_at(
+    geometry: &RoomGeometry,
+    places: &[[f64; 3]],
+) -> Option<Vec<HueRoomSample>> {
+    let room = resolve(geometry).ok()?;
+    Some(places.iter().map(|&place| room.sample_at(place)).collect())
 }
 
 impl ResolvedRoom {
@@ -144,10 +153,11 @@ impl ResolvedRoom {
             .position_z
             .map(|hz| (f64::from(hz.clamp(-1.0, 1.0)) + 1.0) / 2.0 * self.height)
             .unwrap_or(self.mount);
-        self.sample_at(x_m, y_m, z_m)
+        self.sample_at([x_m, y_m, z_m])
     }
 
-    fn sample_at(&self, x_m: f64, y_m: f64, z_m: f64) -> HueRoomSample {
+    /// Of a place in room metres.
+    fn sample_at(&self, [x_m, y_m, z_m]: [f64; 3]) -> HueRoomSample {
         // Left and right are those of someone before the screen.
         let across = match &self.turn {
             None => x_m - self.screen_x,
@@ -204,6 +214,7 @@ mod tests {
             },
             hue_placements: Vec::new(),
             light_places: Vec::new(),
+            runs: Vec::new(),
         }
     }
 

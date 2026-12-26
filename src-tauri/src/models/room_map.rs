@@ -216,6 +216,239 @@ pub struct RoomGeometry {
     /// Read from the file and never on the wire.
     #[serde(skip)]
     pub light_places: Vec<LightPlace>,
+    /// The strips that run away from the screen. Read from the map in Rust, for Rust alone.
+    #[serde(skip)]
+    pub runs: Vec<RoomRun>,
+}
+
+/// Where a strip runs through the room, away from the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoomRun {
+    pub light_id: Option<String>,
+    pub port_name: Option<String>,
+    /// In room metres and above the floor, from its first LED on.
+    pub points: Vec<[f64; 3]>,
+    /// Of one that is bent; a straight one is spread over its run.
+    pub leds_per_meter: Option<f64>,
+}
+
+/// One of `roomMap.usbStrips`, `UsbStripPlacement` in `roomMap.ts`.
+#[derive(Clone, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StripPlacementRecord {
+    pub strip_id: String,
+    pub start_x: f64,
+    pub start_y: f64,
+    pub end_x: f64,
+    pub end_y: f64,
+    #[serde(default)]
+    pub light_id: Option<String>,
+    #[serde(default)]
+    pub port_name: Option<String>,
+    #[serde(default)]
+    pub mount_height_meters: Option<f64>,
+    #[serde(default)]
+    pub leds_per_meter: Option<f64>,
+    #[serde(default)]
+    pub corners: Option<Vec<PlanPoint>>,
+    #[serde(default)]
+    pub rises: Option<Vec<f64>>,
+    #[serde(default)]
+    pub wrap: Option<WrapRecord>,
+}
+
+#[derive(Clone, Copy, Deserialize, Debug)]
+pub struct PlanPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// `StripWrap` in `roomMap.ts`.
+#[derive(Clone, Copy, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WrapRecord {
+    pub diameter_meters: f64,
+    pub turns: f64,
+    #[serde(default)]
+    pub length_meters: Option<f64>,
+}
+
+/// `BACKLIGHT_REACH_M` in `room-map/model/backlight.ts`.
+const BACKLIGHT_REACH_M: f64 = 1.0;
+
+impl StripPlacementRecord {
+    fn is_of_the_same_light(&self, other: &Self) -> bool {
+        match (&self.light_id, &other.light_id) {
+            (Some(own), Some(others)) => own == others,
+            _ => self.port_name.is_some() && self.port_name == other.port_name,
+        }
+    }
+
+    fn is_shaped(&self) -> bool {
+        let is_bent = self.corners.as_ref().is_some_and(|list| !list.is_empty());
+        is_bent
+            || self
+                .rises
+                .as_ref()
+                .is_some_and(|rises| rises.iter().any(|v| v.abs() > 1e-6))
+    }
+
+    /// A level strip without a height of its own near the screen is or may be the one behind it, whichever the
+    /// page takes: that one goes on by its layout.
+    fn is_by_the_screen(
+        &self,
+        tv: &TvAnchorPlacement,
+        named: &ScreenLight,
+        room: &RoomDimensions,
+    ) -> bool {
+        if let ScreenLight::Strip(id) = named {
+            if *id == self.strip_id {
+                return true;
+            }
+        }
+        if *named == ScreenLight::None
+            || self.wrap.is_some()
+            || self.is_shaped()
+            || self.mount_height_meters.is_some()
+        {
+            return false;
+        }
+        let (screen_x, screen_y) = tv.screen_point(room);
+        let (x, y) = (
+            (self.start_x + self.end_x) / 2.0,
+            (self.start_y + self.end_y) / 2.0,
+        );
+        let (dx, dy) = (x - screen_x, y - screen_y);
+        let (along, before) = tv.turned().map_or((dx, dy), |turn| turn.seen(dx, dy));
+        let length = (self.end_x - self.start_x).hypot(self.end_y - self.start_y);
+        let reach = BACKLIGHT_REACH_M.max(tv.width / 2.0).max(length / 2.0);
+        along.abs() <= reach && before.abs() <= BACKLIGHT_REACH_M
+    }
+
+    fn points(&self) -> Vec<[f64; 3]> {
+        let foot = self.mount_height_meters.unwrap_or(0.0);
+        if let Some(wrap) = &self.wrap {
+            let round = std::f64::consts::PI * wrap.diameter_meters * wrap.turns;
+            let climbs = wrap.length_meters.map_or(0.0, |length| {
+                (length * length - round * round).max(0.0).sqrt()
+            });
+            return vec![
+                [self.start_x, self.start_y, foot],
+                [self.start_x, self.start_y, foot + climbs],
+            ];
+        }
+        let corners = self
+            .corners
+            .iter()
+            .flatten()
+            .map(|corner| (corner.x, corner.y));
+        let rises = self.rises.as_deref().unwrap_or_default();
+        let later = corners.chain([(self.end_x, self.end_y)]).enumerate();
+        let later = later.map(|(at, (x, y))| [x, y, foot + rises.get(at).copied().unwrap_or(0.0)]);
+        std::iter::once([self.start_x, self.start_y, foot])
+            .chain(later)
+            .collect()
+    }
+}
+
+/// `TvAnchorPlacement.backlightStripId` in `roomMap.ts`: a strip by its place on the map, none by the user's word,
+/// or nothing said.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum ScreenLight {
+    #[default]
+    Unsaid,
+    None,
+    Strip(String),
+}
+
+impl ScreenLight {
+    pub fn read(anchor: &serde_json::Value) -> Self {
+        match anchor.get("backlightStripId") {
+            Some(serde_json::Value::Null) => Self::None,
+            Some(serde_json::Value::String(id)) => Self::Strip(id.clone()),
+            _ => Self::Unsaid,
+        }
+    }
+}
+
+impl RoomRun {
+    /// Of `placements`, those away from the screen that are the whole of a light: which piece of one that is drawn
+    /// as several has which LEDs nobody has said.
+    pub fn away_from(
+        tv: &TvAnchorPlacement,
+        light: &ScreenLight,
+        room: &RoomDimensions,
+        placements: &[StripPlacementRecord],
+    ) -> Vec<Self> {
+        // An undo can leave the name of a strip that is gone, which says nothing.
+        let is_there = |id: &String| placements.iter().any(|strip| strip.strip_id == *id);
+        let light = match light {
+            ScreenLight::Strip(id) if !is_there(id) => &ScreenLight::Unsaid,
+            light => light,
+        };
+        let is_run = |strip: &&StripPlacementRecord| {
+            let is_bound = strip.light_id.is_some() || strip.port_name.is_some();
+            let of_it = placements
+                .iter()
+                .filter(|other| other.is_of_the_same_light(strip));
+            is_bound && of_it.count() == 1 && !strip.is_by_the_screen(tv, light, room)
+        };
+        let run = |strip: &StripPlacementRecord| Self {
+            light_id: strip.light_id.clone(),
+            port_name: strip.port_name.clone(),
+            points: strip.points(),
+            leds_per_meter: strip
+                .leds_per_meter
+                .filter(|density| *density > 0.0 && strip.is_shaped()),
+        };
+        placements.iter().filter(is_run).map(run).collect()
+    }
+
+    /// That of a light: the one that names it, else the one on its port that names none.
+    pub fn of_light<'a>(
+        runs: &'a [Self],
+        id: Option<&str>,
+        port: Option<&str>,
+    ) -> Option<&'a Self> {
+        let names_it = |run: &&Self| id.is_some() && run.light_id.as_deref() == id;
+        let is_on_it = |run: &&Self| {
+            run.light_id.is_none() && port.is_some() && run.port_name.as_deref() == port
+        };
+        runs.iter()
+            .find(names_it)
+            .or_else(|| runs.iter().find(is_on_it))
+    }
+
+    /// Where the first `lit` of its `said` LEDs are.
+    pub fn places(&self, lit: usize, said: usize) -> Vec<[f64; 3]> {
+        let apart = |a: &[f64; 3], b: &[f64; 3]| {
+            let steps = a.iter().zip(b).map(|(a, b)| (a - b).powi(2));
+            steps.sum::<f64>().sqrt()
+        };
+        let lengths: Vec<f64> = self
+            .points
+            .windows(2)
+            .map(|leg| apart(&leg[0], &leg[1]))
+            .collect();
+        let whole: f64 = lengths.iter().sum();
+        let pitch = self
+            .leds_per_meter
+            .map_or(whole / said.max(1) as f64, |density| 1.0 / density);
+        let place = |at: usize| {
+            let mut left = ((at as f64 + 0.5) * pitch).min(whole);
+            for (leg, length) in self.points.windows(2).zip(&lengths) {
+                if left <= *length && *length > 0.0 {
+                    let share = left / length;
+                    return std::array::from_fn(|axis| {
+                        leg[0][axis] + (leg[1][axis] - leg[0][axis]) * share
+                    });
+                }
+                left -= length;
+            }
+            self.points.last().copied().unwrap_or_default()
+        };
+        (0..lit).map(place).collect()
+    }
 }
 
 /// `DEFAULT_ROOM_DIMENSIONS` in `roomMap.ts`: the room of someone who has drawn none.
@@ -269,6 +502,7 @@ impl RoomSampling {
             tv,
             hue_placements,
             light_places,
+            runs: Vec::new(),
         })
     }
 

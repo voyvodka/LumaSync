@@ -237,7 +237,7 @@ impl Edges {
         }
     }
 
-    /// The light of every LED of a strip, into `out`. An LED keeps its place on the screen, one
+    /// The light of every LED of a strip, behind what `out` has. An LED keeps its place on the screen, one
     /// beside a black bar takes the picture's nearest edge, and none looks into the bars.
     pub(super) fn strip(
         &mut self,
@@ -245,7 +245,6 @@ impl Edges {
         shape: &StripShape,
         out: &mut Vec<[f32; 3]>,
     ) {
-        out.clear();
         let (w, h) = self.size;
         let (rows, cols) = &self.content;
         for item in sequence {

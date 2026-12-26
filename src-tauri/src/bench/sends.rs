@@ -228,6 +228,7 @@ pub(super) fn run(
             }) as Box<dyn Write + Send>)
         }),
         vec![StripSpec {
+            id: None,
             plan,
             layout: leds.map(layout),
             wire: wire(),

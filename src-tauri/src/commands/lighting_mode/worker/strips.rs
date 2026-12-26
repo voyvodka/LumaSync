@@ -9,23 +9,24 @@ use log::{info, warn};
 use super::WorkerPacing;
 use crate::commands::ambilight_capture::{BlackBorderInsets, CapturedFrame};
 use crate::commands::hue::frame::HueAreaChannel;
-use crate::commands::led_calibration::sample_frame_within_insets;
 use crate::commands::led_output::correction::oklab::{oklab_of_lights, Oklab};
 use crate::commands::led_output::output_stage::Rounding;
 use crate::commands::led_output::{EncoderPlan, LedColorOrder, LedOutputBridge, SerialSink};
 use crate::commands::lighting_mode::frame_pipeline::{
-    strip_topology_for, AmbilightFramePipeline, FramePipelineConfig, Reads, StageConfig,
+    AmbilightFramePipeline, FramePipelineConfig, Reads, StageConfig,
 };
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
 use crate::commands::lighting_mode::output_profile::OutputProfile;
 use crate::commands::lighting_mode::pacing::StripPace;
 use crate::commands::lighting_mode::sampling::{
-    sample_window_for, strip_for_worker, FrameSampler, SampleWindow,
+    read_strip, sample_window_for, strip_for_worker, FrameSampler,
 };
+use crate::commands::lighting_mode::strip_in_room::StripInRoom;
 use crate::commands::lighting_mode::strip_set::StripSpec;
 use crate::commands::lighting_mode::usb_output::{ActiveUsbSink, UsbOutputPlan};
 use crate::commands::lighting_mode::AMBILIGHT_FRAME_ATTEMPTS;
 use crate::commands::wled_sink::CorrectedWledSink;
+use crate::models::room_map::RoomSampling;
 
 /// One strip's output. The loop decides when it is served, by its `pace`; `send` decides what it
 /// gets.
@@ -136,6 +137,7 @@ pub(super) fn open_strips(
     live_settings: &AmbilightLiveSettings,
     initial_frame: &CapturedFrame,
     pacing: &WorkerPacing,
+    room: Option<&RoomSampling>,
 ) -> Result<OpenedStrips, String> {
     let synthetic = pacing.synthetic;
     let mut stages = Vec::with_capacity(strips.len());
@@ -147,51 +149,54 @@ pub(super) fn open_strips(
     let mut sampler = FrameSampler::default();
     let size = (initial_frame.width as usize, initial_frame.height as usize);
     let content = whole.content_bounds(size.0, size.1);
-    sampler.read(initial_frame, &content, is_painted(pacing), false, |_| true);
+    sampler.read(initial_frame, &content, is_painted(pacing), true, |_| true);
     for (stage, spec) in strips.iter().enumerate() {
-        // Per-LED calibration: build the strip sequence once at worker start. Each iteration calls
+        // Per-LED calibration: build the strip's laps once at worker start. Each iteration calls
         // the sampler to produce per-LED colours from edge regions of the captured frame.
-        let (led_sequence, strip_shape, total_leds) =
-            strip_for_worker(spec.layout.as_ref(), spec.plan.is_some());
-        info!(
-            "[start_ambilight_worker] led sequence resolved — strip={stage} total_leds={total_leds} sequence_len={} calibration_present={}",
-            led_sequence.len(),
-            spec.layout.is_some()
-        );
+        let (laid, lit) =
+            strip_for_worker(spec.layout.as_ref(), spec.wire.tape, spec.plan.is_some());
         // A synthetic test paints exact per-LED blocks; the live window is wider
         // than the whole comet, so it averaged in unlit screen and dimmed the head.
-        let sample_window =
-            sample_window_for(synthetic, spec.layout.is_some(), spec.plan.is_some());
+        let window = sample_window_for(synthetic, spec.layout.is_some(), spec.plan.is_some());
         info!(
-            "[start_ambilight_worker] sample_window={sample_window:?} synthetic={synthetic} calibration_present={} strip_output={}",
+            "[start_ambilight_worker] led sequence resolved — strip={stage} lit={lit} sample_window={window:?} synthetic={synthetic} calibration_present={} strip_output={}",
             spec.layout.is_some(),
             spec.plan.is_some()
         );
-        let mut sampled = Vec::with_capacity(led_sequence.len());
-        let (leds, shape) = (&led_sequence, &strip_shape);
-        match sample_window {
-            SampleWindow::Edge => sampler.strip(leds, shape, &mut sampled),
-            SampleWindow::Box(share) => {
-                let out = &mut sampled;
-                sample_frame_within_insets(initial_frame, leds, shape, share, &whole, out);
-            }
+        let strip = StripInRoom::of(spec, laid, window, lit);
+        // Only what is captured is read by the room: a test is painted, and an effect drawn, round the screen.
+        let in_room = (!is_drawn(pacing) && spec.layout.is_some()).then_some(&strip);
+        let (reads, topology) = strip.reads(in_room.and(room));
+        let mut sampled = Vec::with_capacity(usize::from(lit));
+        match &reads {
+            Reads::Strip { laps, window } => read_strip(
+                &mut sampler,
+                initial_frame,
+                laps,
+                *window,
+                &whole,
+                &mut sampled,
+            ),
+            Reads::Points {
+                points,
+                reach,
+                painted,
+                ..
+            } => sampler.lamps(initial_frame, points, reach, *painted, &mut sampled),
         }
+        let leds = sampled.len();
         initial_sampled.push(sampled);
-        let leds = led_sequence.len();
         stages.push(StageConfig {
-            reads: Reads::Strip {
-                sequence: led_sequence,
-                shape: strip_shape,
-                window: sample_window,
-            },
-            topology: strip_topology_for(spec.layout.as_ref()),
+            reads,
+            topology,
             send_interval: Duration::ZERO,
+            in_room: in_room.cloned(),
         });
         let Some(plan) = spec.plan.as_ref() else {
             continue;
         };
         let uncounted = spec.uncounted();
-        let sent_leds = uncounted.unwrap_or(total_leds);
+        let sent_leds = uncounted.unwrap_or(lit);
         let pace = StripPace::of(plan, sent_leds, spec.wire);
         let pace = match uncounted {
             Some(_) => pace.of_assumed_length(),

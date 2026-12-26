@@ -5,20 +5,24 @@
 
 use std::time::Duration;
 
-use super::super::sampling::{FrameSampler, HueSampleTable, SampleWindow};
+use super::super::sampling::{
+    read_strip, FrameSampler, HueSampleTable, SampleWindow, PAINTED_WINDOW,
+};
 use super::super::smoothing::{Pace, TimeSmoother};
 use crate::commands::ambilight_capture::{BlackBorderInsets, CapturedFrame};
 use crate::commands::ambilight_scene::{LightSetState, LightTopology, SceneAnalyzer};
-use crate::commands::led_calibration::{
-    sample_frame_within_insets, LedSegment, LedSequenceItem, StripShape,
-};
+use crate::commands::led_calibration::LedSegment;
+use crate::commands::led_laps::Lap;
+use crate::commands::lighting_mode::strip_in_room::StripInRoom;
+use crate::models::room_map::RoomSampling;
 
 /// What each zone of a light shows of the picture.
+#[derive(Clone, Debug, PartialEq)]
 pub(in super::super) enum Reads {
     /// What is beside each LED of a strip round the screen.
     Strip {
-        sequence: Vec<LedSequenceItem>,
-        shape: StripShape,
+        /// Its times round, in the order its LEDs are in.
+        laps: Vec<Lap>,
         window: SampleWindow,
     },
     /// The picture round a place of its own for each zone, the near part counting most.
@@ -29,6 +33,8 @@ pub(in super::super) enum Reads {
         affinity: Vec<f32>,
         /// How far each looks round there, as a share of the picture's width.
         reach: Vec<f32>,
+        /// How much of a picture painted for the lights each takes instead, each way.
+        painted: f32,
     },
 }
 
@@ -38,6 +44,8 @@ pub(in super::super) struct StageConfig {
     pub topology: LightTopology,
     /// Between two sends of its output; zero for one nothing is sent to, or that glides by itself.
     pub send_interval: Duration,
+    /// A strip that shows what is captured: where it runs in the room decides what it reads.
+    pub in_room: Option<StripInRoom>,
 }
 
 impl From<HueSampleTable> for StageConfig {
@@ -47,10 +55,12 @@ impl From<HueSampleTable> for StageConfig {
                 points: table.sample_points,
                 affinity: table.affinity,
                 reach: table.reach,
+                painted: PAINTED_WINDOW,
             },
             // What they look at overlaps already, and mixed once more they would be one grey.
             topology: LightTopology::Apart,
             send_interval: Duration::ZERO,
+            in_room: None,
         }
     }
 }
@@ -61,6 +71,7 @@ pub(super) struct Stage {
     pub(super) reads: Reads,
     topology: LightTopology,
     pub(super) send_interval: Duration,
+    in_room: Option<StripInRoom>,
     pub(super) scene_state: LightSetState,
     pub(super) smoother: TimeSmoother,
     /// A strip's samples of the newest frame, taken by `read` while the worker still
@@ -78,6 +89,7 @@ impl Stage {
             reads: config.reads,
             topology: config.topology,
             send_interval: config.send_interval,
+            in_room: config.in_room,
             scene_state: LightSetState::default(),
             smoother: TimeSmoother::leading(config.send_interval),
             fresh: Vec::new(),
@@ -94,13 +106,29 @@ impl Stage {
         self.sampled.clear();
     }
 
+    pub(super) fn is_in_room(&self) -> bool {
+        self.in_room.is_some()
+    }
+
+    /// The strip was moved in the room, or away from the screen or back behind it.
+    pub(super) fn place_in(&mut self, room: Option<&RoomSampling>) {
+        let Some(strip) = &self.in_room else {
+            return;
+        };
+        let (reads, topology) = strip.reads(room);
+        if reads != self.reads {
+            (self.reads, self.topology) = (reads, topology);
+            self.sampled.clear();
+        }
+    }
+
     pub(super) fn has_points(&self) -> bool {
         matches!(&self.reads, Reads::Points { points, .. } if !points.is_empty())
     }
 
     pub(super) fn reads_edge(&self, segment: LedSegment) -> bool {
-        matches!(&self.reads, Reads::Strip { shape, window: SampleWindow::Edge, .. }
-            if shape.pitches(segment) > 0)
+        matches!(&self.reads, Reads::Strip { laps, window: SampleWindow::Edge }
+            if laps.iter().any(|lap| lap.shape.pitches(segment) > 0))
     }
 
     /// A strip's lights of `frame`, for the next `take`.
@@ -110,20 +138,8 @@ impl Stage {
         frame: &CapturedFrame,
         insets: &BlackBorderInsets,
     ) {
-        let Reads::Strip {
-            sequence,
-            shape,
-            window,
-        } = &self.reads
-        else {
-            return;
-        };
-        let out = &mut self.fresh;
-        match *window {
-            SampleWindow::Edge => sampler.strip(sequence, shape, out),
-            SampleWindow::Box(share) => {
-                sample_frame_within_insets(frame, sequence, shape, share, insets, out);
-            }
+        if let Reads::Strip { laps, window } = &self.reads {
+            read_strip(sampler, frame, laps, *window, insets, &mut self.fresh);
         }
     }
 
@@ -132,12 +148,12 @@ impl Stage {
     pub(super) fn take(&mut self, sampler: &FrameSampler, frame: &CapturedFrame) {
         match &self.reads {
             Reads::Strip { .. } => std::mem::swap(&mut self.sampled, &mut self.fresh),
-            Reads::Points { points, reach, .. } => {
-                self.sampled.clear();
-                let lamps = points.iter().zip(reach);
-                self.sampled
-                    .extend(lamps.map(|(&place, &reach)| sampler.lamp(frame, place, reach)));
-            }
+            Reads::Points {
+                points,
+                reach,
+                painted,
+                ..
+            } => sampler.lamps(frame, points, reach, *painted, &mut self.sampled),
         }
     }
 

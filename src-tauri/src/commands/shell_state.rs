@@ -28,7 +28,10 @@ use super::room_affinity::DEFAULT_TV_MOUNT_HEIGHT_FRACTION;
 use crate::app_light::saved::AppRules;
 use crate::models::led_strips::{self, tape_of, LedStrip, SavedStrip, StripTransport};
 use crate::models::light_places::light_places;
-use crate::models::room_map::{RoomDimensions, TvAnchorPlacement, DEFAULT_ROOM_HEIGHT_METERS};
+use crate::models::room_map::{
+    RoomDimensions, ScreenLight, StripPlacementRecord, TvAnchorPlacement,
+    DEFAULT_ROOM_HEIGHT_METERS,
+};
 use crate::models::strip_tape::StripTape;
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
@@ -472,6 +475,16 @@ impl PersistedShellState {
                 .collect(),
             tv_anchor,
             dimensions,
+            strips: records("usbStrips")
+                .into_iter()
+                .filter_map(|strip| {
+                    read_value::<StripPlacementRecord>(strip, "roomMap.usbStrips[]")
+                })
+                .collect(),
+            screen_light: room
+                .get("tvAnchor")
+                .map(ScreenLight::read)
+                .unwrap_or_default(),
         })
     }
 }

@@ -27,6 +27,8 @@ use super::led_calibration::{
     build_led_sequence, led_to_screen_pos, LedCalibrationConfig, LedSegment, LedSegmentCounts,
     LedSequenceItem, StripShape,
 };
+use super::led_laps::Zigzag;
+use crate::models::strip_tape::StripTape;
 
 /// Long axis of the rendered synthetic frame. Mirrors the macOS/Windows
 /// live-capture downscale target so the edge sampler sees a comparable grid;
@@ -178,12 +180,14 @@ impl TestPatternLive {
 pub fn create_synthetic_frame_source(
     config: TestPatternConfig,
     calibration: Option<LedCalibrationConfig>,
+    tape: StripTape,
     phase_slot: Option<Arc<AtomicU32>>,
     live_slot: Option<TestPatternLiveSlot>,
 ) -> Box<dyn AmbilightFrameSource> {
     Box::new(SyntheticFrameSource::new(
         config,
         calibration,
+        tape,
         phase_slot,
         live_slot,
     ))
@@ -203,6 +207,8 @@ pub struct SyntheticFrameSource {
     /// Strip layout, so the comet can paint one exact block per LED.
     sequence: Vec<LedSequenceItem>,
     shape: StripShape,
+    /// The strip lies to and fro across the screen instead.
+    zigzag: Option<Zigzag>,
     width: u32,
     height: u32,
     phase: f32,
@@ -220,6 +226,7 @@ impl SyntheticFrameSource {
     fn new(
         config: TestPatternConfig,
         calibration: Option<LedCalibrationConfig>,
+        tape: StripTape,
         phase_slot: Option<Arc<AtomicU32>>,
         live_slot: Option<TestPatternLiveSlot>,
     ) -> Self {
@@ -254,6 +261,7 @@ impl SyntheticFrameSource {
             kind: config.kind,
             speed: config.speed,
             total_leds,
+            zigzag: calibration.as_ref().and_then(|cal| Zigzag::of(cal, tape)),
             sequence,
             shape,
             width,
@@ -301,6 +309,12 @@ impl SyntheticFrameSource {
                 pixels_rgb.resize(w * h, [r, g, b]);
             }
             TestPatternKind::Guide => {
+                if let Some(zigzag) = &self.zigzag {
+                    pixels_rgb.resize(w * h, [0; 3]);
+                    let tail = self.tail_fraction();
+                    guide_across(&mut pixels_rgb, w, h, zigzag, self.phase, tail);
+                    return CapturedFrame::new(self.width, self.height, pixels_rgb);
+                }
                 render_guide(
                     &mut pixels_rgb,
                     w,
@@ -495,6 +509,47 @@ fn render_guide(
     }
 }
 
+/// The guide on a strip laid to and fro: the light runs along it, LED #1 and each line's two ends are marked.
+fn guide_across(
+    pixels: &mut [[u8; 3]],
+    w: usize,
+    h: usize,
+    zigzag: &Zigzag,
+    phase: f32,
+    tail: f32,
+) {
+    let (across, down) = if zigzag.is_across {
+        (zigzag.per_line, zigzag.lines)
+    } else {
+        (zigzag.lines, zigzag.per_line)
+    };
+    let cell = |at: f32, cells: usize, size: usize| {
+        let half = size as f32 / cells as f32 / 2.0;
+        let from = (at * size as f32 - half).round().max(0.0) as usize;
+        from..((at * size as f32 + half).round() as usize).clamp(from + 1, size.max(from + 1))
+    };
+    for at in 0..zigzag.leds {
+        let on_it = at % zigzag.per_line;
+        let is_end = on_it == 0 || on_it + 1 == zigzag.per_line || at + 1 == zigzag.leds;
+        let behind = (phase - at as f32 / zigzag.leds as f32).rem_euclid(1.0);
+        let colour = if at == 0 {
+            GUIDE_START
+        } else if is_end {
+            GUIDE_EDGE_END
+        } else if behind < tail {
+            GUIDE_LIGHT.map(|v| (f32::from(v) * (1.0 - behind / tail)).round() as u8)
+        } else {
+            continue;
+        };
+        let (x, y) = zigzag.place(at);
+        for row in cell(y, down, h).filter(|&row| row < h) {
+            for col in cell(x, across, w).filter(|&col| col < w) {
+                pixels[row * w + col] = colour;
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Pattern renderers
 // ---------------------------------------------------------------------------
@@ -552,7 +607,13 @@ mod tests {
     }
 
     fn source(kind: TestPatternKind, speed: TestPatternSpeed) -> Box<dyn AmbilightFrameSource> {
-        create_synthetic_frame_source(cfg(kind, speed), Some(lopsided_calibration()), None, None)
+        create_synthetic_frame_source(
+            cfg(kind, speed),
+            Some(lopsided_calibration()),
+            StripTape::default(),
+            None,
+            None,
+        )
     }
 
     #[test]

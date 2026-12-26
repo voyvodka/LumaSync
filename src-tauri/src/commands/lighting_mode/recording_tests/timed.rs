@@ -254,6 +254,7 @@ fn around(leds: u16) -> LedCalibrationConfig {
 impl Lights {
     fn strip(mut self, plan: UsbOutputPlan, layout: LedCalibrationConfig, wire: StripWire) -> Self {
         self.strips.push(StripSpec {
+            id: None,
             plan: Some(plan),
             layout: Some(layout),
             wire,

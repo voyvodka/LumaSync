@@ -20,7 +20,7 @@ use super::smoothing::{Pace, SMOOTHING_REFERENCE_INTERVAL};
 use crate::commands::ambilight_capture::{BlackBorderInsets, CapturedFrame};
 use crate::commands::ambilight_scene::{LightSetState, LightTopology, SceneAnalyzer};
 use crate::commands::hue::frame::{HueAreaChannel, HueRgb};
-use crate::commands::led_calibration::LedCalibrationConfig;
+use crate::commands::led_laps::Lap;
 use crate::commands::led_output::correction::light_of_codes;
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
@@ -42,16 +42,11 @@ const STILL_AFTER: Duration = Duration::from_millis(100);
 /// a visible step; the strip gets none, the patterns being continuous.
 const EFFECT_HUE_ALPHA: f32 = 1.0 / 6.0;
 
-/// Chain topology of the calibrated strip: closed only for a full perimeter.
-pub(super) fn strip_topology_for(led_calibration: Option<&LedCalibrationConfig>) -> LightTopology {
+/// Chain topology of a strip: closed only for one whole time round. With a second the last LED is somewhere on it,
+/// while the first one of that lies beside the end of the first.
+pub(super) fn strip_topology_for(laps: &[Lap]) -> LightTopology {
     LightTopology::Chain {
-        closed: led_calibration.is_some_and(|cal| {
-            cal.counts.top > 0
-                && cal.counts.right > 0
-                && cal.counts.bottom > 0
-                && cal.counts.left > 0
-                && cal.bottom_missing == 0
-        }),
+        closed: matches!(laps, [lap] if lap.shape.is_closed()),
     }
 }
 
@@ -119,6 +114,8 @@ pub(super) struct AmbilightFramePipeline {
     hue_channels: Option<Vec<HueAreaChannel>>,
     room_geometry: Arc<RoomGeometryLive>,
     room_generation: u64,
+    /// The one the strips were placed by, which is done before the frame is read.
+    strips_generation: u64,
     plan: EncoderPlan,
     /// The mode's, applied by each output on its way out, as one factor with its own.
     saturation: f32,
@@ -148,8 +145,12 @@ impl AmbilightFramePipeline {
             });
         let hue = config.stages.len();
         let stages = config.stages.into_iter().chain([hue_table.into()]);
+        let mut stages: Vec<Stage> = stages.map(Stage::new).collect();
+        for stage in &mut stages {
+            stage.place_in(initial_geometry.as_ref());
+        }
         Self {
-            stages: stages.map(Stage::new).collect(),
+            stages,
             hue,
             scene_enabled: config.scene_enabled,
             scene: SceneAnalyzer::new(),
@@ -160,6 +161,7 @@ impl AmbilightFramePipeline {
             hue_channels: config.hue_channels,
             room_geometry: config.room_geometry,
             room_generation,
+            strips_generation: room_generation,
             plan: EncoderPlan::new(&config.color_correction)
                 .for_drawn(config.painted || config.effect.is_some()),
             saturation: 1.0,
@@ -234,14 +236,31 @@ impl AmbilightFramePipeline {
         self.plan.follow(corrected);
     }
 
-    /// A room-map change moved where the Hue channels sample since the last
-    /// analysis. The worker re-analyses the frame it has for it: a still
-    /// screen brings no new frame to carry the change.
-    pub(super) fn hue_resample_due(&self) -> bool {
+    /// A room-map change moved where the Hue channels, or a strip away from the
+    /// screen, sample since the last analysis. The worker re-analyses the frame it
+    /// has for it: a still screen brings no new frame to carry the change.
+    pub(super) fn room_resample_due(&self) -> bool {
+        let generation = self.room_geometry.generation();
+        let is_seen = self.stages.iter().any(Stage::is_in_room);
+        self.hue_resample_due() || (is_seen && generation != self.strips_generation)
+    }
+
+    fn hue_resample_due(&self) -> bool {
         self.hue_channels
             .as_deref()
             .is_some_and(|channels| !channels.is_empty())
             && self.room_geometry.generation() != self.room_generation
+    }
+
+    fn place_strips(&mut self) {
+        if self.room_geometry.generation() == self.strips_generation {
+            return;
+        }
+        let (seen, geometry) = self.room_geometry.snapshot();
+        self.strips_generation = seen;
+        for stage in &mut self.stages {
+            stage.place_in(geometry.as_ref());
+        }
     }
 
     /// Per-LED colours of every strip, in physical order, sampled inside the
@@ -254,6 +273,7 @@ impl AmbilightFramePipeline {
             // `analyze` draws the effect; the tick frame has nothing to sample.
             return;
         }
+        self.place_strips();
         self.border_cache.update_if_due(frame);
         let insets = self.border_cache.insets();
         let content = insets.content_bounds(frame.width as usize, frame.height as usize);
@@ -486,9 +506,7 @@ impl AmbilightFramePipeline {
         let stages = self.stages.iter().enumerate();
         let places = stages.map(|(at, stage)| match &stage.reads {
             _ if at == hue => Places::Hue(channels),
-            Reads::Strip {
-                sequence, shape, ..
-            } => Places::Strip(sequence, shape),
+            Reads::Strip { laps, .. } => Places::Strip(laps),
             Reads::Points { points, .. } => Places::Screen(points),
         });
         let drawn = effect.draw(now, places, geometry.as_ref());

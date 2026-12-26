@@ -4,7 +4,7 @@ import { shellStore } from "@/features/persistence/shellStore";
 import { changeLight } from "@/features/lights/state/lightCommands";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { withStripLayout } from "@/features/strips/model/stripWrites";
-import { MAX_TAPE_LEDS, readTape } from "@/features/strips/model/stripTape";
+import { MAX_TAPE_LEDS, readTape, saidLeds } from "@/features/strips/model/stripTape";
 import { useEndedTestRun } from "@/features/mode/state/lightingControl";
 import { focusCurrentWindow } from "@/features/shell/windowApi";
 import type { LeaveGuard } from "@/features/shell/navigationStore";
@@ -37,7 +37,7 @@ import {
   type StartPoint,
 } from "../model/startPoint";
 import { sumSegmentCounts } from "../model/contracts";
-import { withSpareApart, withSpareBack, withStripLeds, type ScreenSize } from "../model/stripLength";
+import { type Laid, laidOf, type StripDraft, withLaid, withSpareApart, withSpareBack, withStripLeds, type ScreenSize } from "../model/stripLength";
 import {
   CALIBRATION_NOTICE_KEYS,
   noticeDetail,
@@ -666,6 +666,10 @@ export function useCalibrationSession({
 
   /** The strip has a tape on file: one that says nothing any more is cleared there. A strip without one is never sent any. */
   const hasTapeRef = useRef(initialTape != null);
+  /** Fields an older page of this strip may have on file, sent as cleared only where they are there. */
+  const hasLaidRef = useRef({ laps: initialTape?.laps !== undefined, rows: initialTape?.rows !== undefined });
+  /** The edges and the tape as they were before the strip was laid another way, for the way back. */
+  const onceRef = useRef<StripDraft | null>(null);
   /** Lets a save tell whether the page was edited while its write was in flight. */
   const editCountRef = useRef(0);
 
@@ -725,6 +729,24 @@ export function useCalibrationSession({
     edit((draft) => ({ ...withSpareBack({ draft, tape: editorState.tape }, displayAspect()), rule: { kind: "hold" } }));
   }, [edit, editorState.tape, displayAspect]);
 
+  /** The strip lies once round the screen, twice, or to and fro behind it. */
+  const handleLaid = useCallback((laid: Laid) => {
+    edit((draft) => {
+      const own = { draft, tape: editorState.tape };
+      const leds = saidLeds(sumSegmentCounts(draft.counts), own.tape);
+      const before = onceRef.current;
+      if (laidOf(own.tape) === "once") onceRef.current = own;
+      const isBefore = laid === "once" && before && saidLeds(sumSegmentCounts(before.draft.counts), before.tape) === leds;
+      const next = isBefore ? before : withLaid(own, laid, { ledsPerMeter: own.tape.ledsPerMeter ?? placedDensity, screen, display: displayAspect() });
+      return { ...next, rule: { kind: "hold" } };
+    });
+  }, [edit, editorState.tape, placedDensity, screen, displayAspect]);
+
+  const handleRows = useCallback((rows: number) => {
+    editCountRef.current += 1;
+    setEditorState((prev) => updateEditorTape(prev, { ...prev.tape, rows }));
+  }, []);
+
   /** Skipping the total: one LED per edge, both pairs linked, for the numbers on the canvas to take from there. */
   const handleSkipTotal = useCallback(() => {
     edit(() => ({ draft: draftFromCounts({ top: 1, right: 1, bottom: 1, left: 1 }, 0), rule: { kind: "layout" } }));
@@ -774,11 +796,13 @@ export function useCalibrationSession({
         // The strip it made is in the list from here on.
         await lightsStore.refresh();
       } else {
-        const { leds = null, ledsPerMeter = null } = savedState.tape;
-        const saysTape = hasTapeRef.current || leds !== null || ledsPerMeter !== null;
-        const code = await changeLight(stripId, { layout: savedState.current, ...(saysTape && { tape: { leds, ledsPerMeter } }) });
+        const { leds = null, ledsPerMeter = null, laps = null, rows = null } = savedState.tape;
+        const saysTape = hasTapeRef.current || leds !== null || ledsPerMeter !== null || rows !== null;
+        const laid = { ...((laps !== null || hasLaidRef.current.laps) && { laps }), ...((rows !== null || hasLaidRef.current.rows) && { rows }) };
+        const code = await changeLight(stripId, { layout: savedState.current, ...(saysTape && { tape: { leds, ledsPerMeter, ...laid } }) });
         if (code !== UPDATE_LIGHT_STATUS.UPDATED) throw new Error(code);
         hasTapeRef.current = saysTape;
+        hasLaidRef.current = { laps: laps !== null, rows: rows !== null };
       }
     } catch (error) {
       // The draft stays as it was, so Retry saves exactly what failed.
@@ -867,6 +891,8 @@ export function useCalibrationSession({
     handleDensity,
     handleSpareApart,
     handleSpareBack,
+    handleLaid,
+    handleRows,
     handleSkipTotal,
     handlePickLed,
     handlePickCorner,

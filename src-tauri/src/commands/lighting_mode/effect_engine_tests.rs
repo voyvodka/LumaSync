@@ -15,6 +15,7 @@ use crate::commands::hue::frame::{HueAreaChannel, HueScreenRegion};
 use crate::commands::led_calibration::{
     build_led_sequence, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem, StripShape,
 };
+use crate::commands::led_laps::Lap;
 use crate::models::room_map::RoomSampling;
 
 fn hue_channel(channel_id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel {
@@ -72,7 +73,8 @@ impl StripAndHue {
         room: Option<&RoomSampling>,
     ) -> Drawn<'_> {
         let hue = Places::Hue(channels.unwrap_or_default());
-        let lights = [Places::Strip(sequence, shape), hue];
+        let laps = [Lap::of(sequence.to_vec(), shape.clone())];
+        let lights = [Places::Strip(&laps), hue];
         let drawn = self.0.draw(now, lights.into_iter(), room);
         Drawn { hue: &drawn[1] }
     }

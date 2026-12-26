@@ -8,7 +8,8 @@ use std::f32::consts::TAU;
 
 use super::noise::seed_of;
 use crate::commands::hue::frame::HueAreaChannel;
-use crate::commands::led_calibration::{led_to_screen_pos, LedSequenceItem, StripShape};
+use crate::commands::led_calibration::led_to_screen_pos;
+use crate::commands::led_laps::Lap;
 use crate::commands::room_affinity::DEFAULT_TV_MOUNT_HEIGHT_FRACTION;
 use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, ScreenTurn};
 
@@ -132,8 +133,8 @@ pub(crate) fn screen_in_room(geometry: Option<&RoomGeometry>) -> Screen {
 /// Where the zones of one light are.
 #[derive(Clone, Copy)]
 pub(crate) enum Places<'a> {
-    /// Round the screen, in the strip's order.
-    Strip(&'a [LedSequenceItem], &'a StripShape),
+    /// Round the screen, in the strip's order, each of its laps from its own start.
+    Strip(&'a [Lap]),
     /// On the screen: from -1 at its left and bottom edge to 1 at its right and top one.
     Screen(&'a [(f32, f32)]),
     /// Where the room map, or without one the bridge, has each channel.
@@ -149,7 +150,7 @@ pub(crate) fn emitters_at(
     screen: &Screen,
 ) -> Vec<Emitter> {
     match places {
-        Places::Strip(sequence, shape) => strip_emitters(sequence, shape, before, screen),
+        Places::Strip(laps) => strip_emitters(laps, before, screen),
         Places::Screen(points) => screen_emitters(points, before, screen),
         Places::Hue(channels) => hue_emitters(channels, room, screen),
     }
@@ -172,28 +173,21 @@ fn screen_emitters(points: &[(f32, f32)], before: u32, screen: &Screen) -> Vec<E
 }
 
 /// The strip's LEDs around the screen, in strip order.
-fn strip_emitters(
-    sequence: &[LedSequenceItem],
-    shape: &StripShape,
-    before: u32,
-    screen: &Screen,
-) -> Vec<Emitter> {
-    let last = sequence.len().saturating_sub(1).max(1) as f32;
-    sequence
-        .iter()
-        .enumerate()
-        .map(|(i, item)| {
-            let (sx, sy) = led_to_screen_pos(item, shape);
-            Emitter {
-                pos: [
-                    screen.center[0] + (sx * 2.0 - 1.0) * screen.half_width,
-                    screen.center[1],
-                    screen.center[2] + (1.0 - sy * 2.0) * screen.half_height,
-                ],
-                u: i as f32 / last,
-                seed: seed_of(&[1, before + i as u32]),
-                lamp: false,
-            }
+fn strip_emitters(laps: &[Lap], before: u32, screen: &Screen) -> Vec<Emitter> {
+    let leds = laps.iter().flat_map(|lap| {
+        let leds = lap.sequence.iter().enumerate();
+        leds.map(move |(at, item)| (led_to_screen_pos(item, &lap.shape), lap.along(at)))
+    });
+    leds.enumerate()
+        .map(|(i, ((sx, sy), along))| Emitter {
+            pos: [
+                screen.center[0] + (sx * 2.0 - 1.0) * screen.half_width,
+                screen.center[1],
+                screen.center[2] + (1.0 - sy * 2.0) * screen.half_height,
+            ],
+            u: along,
+            seed: seed_of(&[1, before + i as u32]),
+            lamp: false,
         })
         .collect()
 }

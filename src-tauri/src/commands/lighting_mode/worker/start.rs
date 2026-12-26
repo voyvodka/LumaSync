@@ -116,6 +116,7 @@ pub(in super::super) fn start_ambilight_worker(
         &live_settings,
         &initial_frame,
         &pacing,
+        room_geometry.snapshot().1.as_ref(),
     )?;
     let hosted = hosted::beside(&mut stages, &mut pacing, waits_on);
     if !initial_frame.held {

@@ -4,7 +4,7 @@ import lightBrands from "@/shared/contracts/lightBrands.json";
 import type { LightBrand, LightBrandInfo, LightId, LightRow } from "@/shared/contracts/lights";
 import type { RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { backlightOf } from "./backlight";
+import { backlightOf, heldInPlace } from "./backlight";
 import { brandOf, givenTo, newBrandLamp } from "./brandLamps";
 import { floorSpot } from "./floorSpot";
 import { AT_CEILING_M } from "./hueHang";
@@ -53,6 +53,11 @@ export function lightPlaced(config: RoomMapConfig, light: PlaceableLight, isTher
     if (waiting.length === 1) {
       const [strip] = waiting as [UsbStripPlacement];
       return { patch: { usbStrips: config.usbStrips.map((one) => (one === strip ? { ...strip, lightId: light.id } : one)) }, objectId: usbStripObjectId(strip.stripId) };
+    }
+    // The one strip that is drawn, and is nobody's yet, is this one, as for a strip on a port.
+    const [drawn] = config.usbStrips;
+    if (drawn && config.usbStrips.length === 1 && drawn.lightId === undefined && !drawn.portName) {
+      return { patch: { usbStrips: [{ ...heldInPlace(drawn, config.tvAnchor), lightId: light.id }] }, objectId: usbStripObjectId(drawn.stripId) };
     }
     const strip: UsbStripPlacement = { stripId: `usb-${newId()}`, ...newStripPlace(config), ledCount: light.deviceZones ?? 60, lightId: light.id };
     const placed = { ...config, usbStrips: [...config.usbStrips, strip] };

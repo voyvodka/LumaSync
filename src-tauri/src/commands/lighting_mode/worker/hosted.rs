@@ -16,14 +16,16 @@ use super::{OutputStep, WorkerLoop, WorkerPacing};
 use crate::commands::ambilight_capture::LatestFrame;
 use crate::commands::ambilight_scene::LightTopology;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegment};
+use crate::commands::led_laps::{laps_of, Lap};
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::lighting_mode::frame_pipeline::{strip_topology_for, Reads, StageConfig};
 use crate::commands::lighting_mode::light_area::placed_areas;
 use crate::commands::lighting_mode::sampling::soft::{BULB, SEGMENT};
-use crate::commands::lighting_mode::sampling::{sample_window_for, strip_for_worker};
+use crate::commands::lighting_mode::sampling::{sample_window_for, PAINTED_WINDOW};
 use crate::commands::runtime_quality::SendBeat;
 use crate::lights::host::{Drawn, Facts, Hosted};
 use crate::models::room_map::RoomSampling;
+use crate::models::strip_tape::StripTape;
 
 mod sides;
 
@@ -226,6 +228,7 @@ fn placed_reads(spec: &HostedSpec, facts: &Facts, room: Option<&RoomSampling>) -
         points: areas.iter().map(|area| area.point).collect(),
         affinity: areas.iter().map(|area| area.affinity).collect(),
         reach: areas.iter().map(|area| area.reach).collect(),
+        painted: PAINTED_WINDOW,
     })
 }
 
@@ -240,24 +243,26 @@ fn stage_of(
         points: Vec::new(),
         affinity: Vec::new(),
         reach: Vec::new(),
+        painted: PAINTED_WINDOW,
     };
     let Some(facts) = facts else {
         return StageConfig {
             reads: nothing,
             topology: LightTopology::Apart,
             send_interval: Duration::ZERO,
+            in_room: None,
         };
     };
     let send_interval = facts.pace.gap;
     let zones = u16::try_from(facts.shape.zones()).unwrap_or(u16::MAX);
-    let along_the_edges = |sequence, shape, topology| StageConfig {
+    let along_the_edges = |laps, topology| StageConfig {
         reads: Reads::Strip {
-            sequence,
-            shape,
+            laps,
             window: sample_window_for(synthetic, true, true),
         },
         topology,
         send_interval,
+        in_room: None,
     };
     if let Some(reads) = placed_reads(spec, facts, room) {
         return StageConfig {
@@ -265,6 +270,7 @@ fn stage_of(
             // As Hue's: what they look at overlaps already.
             topology: LightTopology::Apart,
             send_interval,
+            in_room: None,
         };
     }
     match &spec.area {
@@ -275,19 +281,22 @@ fn stage_of(
                     points: vec![(0.0, 0.0); zones],
                     affinity: vec![1.0; zones],
                     reach: vec![BULB; zones],
+                    painted: PAINTED_WINDOW,
                 },
                 topology: LightTopology::Apart,
                 send_interval,
+                in_room: None,
             }
         }
         Area::Strip(layout) => {
             let layout = fitted(layout, zones);
-            let (sequence, shape, _) = strip_for_worker(Some(&layout), true);
-            along_the_edges(sequence, shape, strip_topology_for(Some(&layout)))
+            let laps = laps_of(&layout, StripTape::default());
+            let topology = strip_topology_for(&laps);
+            along_the_edges(laps, topology)
         }
         Area::Sides(sides) => {
             let (sequence, shape, topology) = cut(sides, zones);
-            along_the_edges(sequence, shape, topology)
+            along_the_edges(vec![Lap::of(sequence, shape)], topology)
         }
         Area::Screen {
             left,
@@ -310,8 +319,10 @@ fn stage_of(
                     affinity: vec![1.0; points.len()],
                     reach: vec![reach; points.len()],
                     points,
+                    painted: PAINTED_WINDOW,
                 },
                 send_interval,
+                in_room: None,
             }
         }
     }
