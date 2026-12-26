@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
+import type { StoredRemovedRoom } from "@/shared/contracts/roomCopies";
 import type { StoredRoomLayout, StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import { resolveLaidOut, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
@@ -74,6 +75,18 @@ function shownRooms({ rooms, activeId }: ListedRooms, open: OpenRoom, t: TFuncti
 export function roomNames(list: ListedRooms, open: OpenRoom, t: TFunction): Map<string, string> {
   return new Map([...shownRooms(list, open, t)].map(([id, { name }]) => [id, name]));
 }
+
+/** The rooms as they are, each with the number it is shown with, whether or not the list would say the same. */
+export function numberedRooms(list: ListedRooms, open: OpenRoom, t: TFunction): StoredRoomLayout[] {
+  const shown = shownRooms(list, open, t);
+  return list.rooms.map((room) => {
+    const own = shown.get(room.id);
+    return own ? { ...room, number: { of: own.of, n: own.n } } : room;
+  });
+}
+
+/** What a removed room was called in the list. */
+export const removedRoomName = (room: StoredRemovedRoom, t: TFunction): string => roomNames({ rooms: [room], activeId: "" }, {}, t).get(room.id) ?? "";
 
 /** `to` with each room's number written where it can no longer be told from the list, so a room that is
  *  deleted, renamed or added changes no other's name. Each side with its own open room's config. */

@@ -82,7 +82,7 @@ pub(super) fn choose_again(state: &mut StateMap, area_id: &str) -> bool {
 }
 
 /// Whatever is kept under `old` goes under `new`: the places and zones of the open
-/// room and of every room kept beside it, the lights set aside, the bridge's
+/// room and of every room and copy kept beside it, the lights set aside, the bridge's
 /// positions as last known, and the leave to change it.
 pub(super) fn move_area(state: &mut StateMap, old: &str, new: &str) {
     let move_room = |room: &mut Value| {
@@ -98,15 +98,7 @@ pub(super) fn move_area(state: &mut StateMap, old: &str, new: &str) {
     if let Some(room) = state.get_mut("roomMap") {
         move_room(room);
     }
-    let kept = state
-        .get_mut("roomLayouts")
-        .and_then(|layouts| layouts.get_mut("rooms"))
-        .and_then(Value::as_array_mut);
-    for room in kept.into_iter().flatten() {
-        if let Some(config) = room.get_mut("config") {
-            move_room(config);
-        }
-    }
+    shell_state::for_each_kept_room(state, move_room);
     let positions = state
         .get_mut(SYNCED_POSITIONS)
         .and_then(Value::as_object_mut);

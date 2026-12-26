@@ -10,6 +10,7 @@ import { detachHueChannel } from "./hueChannelPosition";
 import { seedChannelPlacements } from "./hueChannelSeeding";
 import { isUnread, NO_LIGHTS_KEY, onlySharing } from "./hueLightKey";
 import { HUE_AREA_CHANNEL_LIMIT } from "./hueZoneRules";
+import { mapStoredRooms, type StoredRooms } from "./storedRooms";
 
 /** A clean answer about one area. No channels is an answer too: it has no lights. */
 export interface HueAreaRead {
@@ -197,27 +198,13 @@ export function lightReader(read: HueAreaRead): (room: RoomMapConfig) => Numbere
   };
 }
 
-type StoredLights = Pick<ShellState, "roomMap" | "roomLayouts" | "hueBridgeSyncedPositions">;
+type StoredLights = StoredRooms & Pick<ShellState, "hueBridgeSyncedPositions">;
 
-const isRoom = (config: unknown): config is RoomMapConfig => typeof config === "object" && config !== null && !Array.isArray(config);
-
-/** One write for everything on file that names the area's lights by number: the open room, every kept one,
- *  their zones and what the bridge was last known to hold. `null` when nothing changes. */
+/** One write for everything on file that names the area's lights by number: the open room, every kept one and
+ *  every copy, their zones and what the bridge was last known to hold. `null` when nothing changes. */
 export function readLightsInRooms(stored: StoredLights, read: HueAreaRead): Partial<StoredLights> | null {
-  const write: Partial<StoredLights> = {};
   const before = stored.roomMap ?? DEFAULT_ROOM_MAP;
-  const { room } = readLights(before, read);
-  if (room !== before) write.roomMap = room;
-
-  const rooms: unknown = stored.roomLayouts?.rooms;
-  if (stored.roomLayouts && Array.isArray(rooms)) {
-    const next = stored.roomLayouts.rooms.map((kept) => {
-      if (!isRoom(kept?.config)) return kept;
-      const { room: config } = numberLights(kept.config, read);
-      return config === kept.config ? kept : { ...kept, config };
-    });
-    if (!sameItems(next, stored.roomLayouts.rooms)) write.roomLayouts = { ...stored.roomLayouts, rooms: next };
-  }
+  const write: Partial<StoredLights> = mapStoredRooms(stored, (room, isOpen) => (isOpen ? readLights : numberLights)(room, read).room);
 
   const held = stored.hueBridgeSyncedPositions?.[read.areaId];
   const ids = held ? renumber(before, read).ids : new Map<number, number | null>();
