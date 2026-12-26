@@ -8,7 +8,7 @@ import type { SavedStrip } from "@/features/strips/model/placementStrip";
 
 import { readLightsInRooms } from "../hueLightNumbers";
 import { underArea } from "../movedArea";
-import { copiesAfter, copiesAfterOpening, copiesOfListed, copiesWrite, putBackKept, putBackOpen, roomCopiesOf, setRoomAside, takeRoomIn } from "../roomCopies";
+import { copiesAfterList, copiesWrite, copyAfterOutside, copyOfNow, putBackKept, putBackOpen, roomCopiesOf, setRoomAside, takeRoomIn, withCopy } from "../roomCopies";
 import { switchRoom } from "../roomLayouts";
 import { removedRoomName, roomNames } from "../roomNames";
 import { roomVersion } from "../roomVersion";
@@ -33,44 +33,29 @@ const never = () => {
 
 describe("the copy of a room", () => {
   const [was, first, second, mine] = [furnished("a"), furnished("a", "out"), furnished("a", "out", "out-2"), furnished("a", "out", "mine")];
-  const outside = (before: RoomMapConfig, at = 5) => ({ was: before, at });
+  const copy = { config: was, at: 5, left: roomVersion(first) };
 
-  it("is of before the first change from outside, and stays that through more of them and edits by hand", () => {
-    const one = copiesAfter(NONE, { roomId: "r", now: first, outside: outside(was) }).copies;
-    expect(one.changed).toEqual([{ roomId: "r", config: was, at: 5, left: roomVersion(first) }]);
-    const byHand = copiesAfter(one, { roomId: "r", now: mine }).copies;
-    expect(byHand).toBe(one);
-    const two = copiesAfter(byHand, { roomId: "r", now: second, outside: outside(mine, 9) }).copies;
-    expect(two.changed).toEqual([{ roomId: "r", config: was, at: 5, left: roomVersion(second) }]);
+  it("is of before the first change from outside, and stays that through more of them", () => {
+    expect(copyAfterOutside(undefined, was, first, 5)).toEqual(copy);
+    expect(copyAfterOutside(copy, first, second, 9)).toEqual({ ...copy, left: roomVersion(second) });
   });
 
-  it("goes when a step back makes the room what it was, and comes with the step forward", () => {
-    const { copies } = copiesAfter(NONE, { roomId: "r", now: first, outside: outside(was) });
-    const back = copiesAfter(copies, { roomId: "r", now: was, redoable: true });
-    expect(back.copies.changed).toEqual([]);
-    expect(back.undone).toEqual(copies.changed[0]);
-    expect(copiesAfter(back.copies, { roomId: "r", now: first, undone: back.undone }).copies.changed).toEqual(copies.changed);
-    // One of two steps forward is not all that was done from outside, and still is of it.
-    expect(copiesAfter(back.copies, { roomId: "r", now: second, undone: back.undone, redoable: true }).copies.changed).toEqual(copies.changed);
+  it("still tells the user's edits after another change from outside came on top of them", () => {
+    expect(copyAfterOutside(copy, mine, furnished("a", "out", "mine", "out-2"), 9)).toEqual(copy);
   });
 
-  it("ends with an edit by hand once the step back was made, for nothing in the room is from outside then", () => {
-    const { copies } = copiesAfter(NONE, { roomId: "r", now: first, outside: outside(was) });
-    const back = copiesAfter(copies, { roomId: "r", now: was, redoable: true });
-    const own = copiesAfter(back.copies, { roomId: "r", now: furnished("a", "mine"), undone: back.undone });
-    expect(own).toEqual({ copies: NONE, undone: null });
-  });
-
-  it("is spent once it was put back, until that is undone", () => {
-    const { copies } = copiesAfter(NONE, { roomId: "r", now: first, outside: outside(was) });
-    const back = copiesAfter(copies, { roomId: "r", now: was, outside: "back" });
-    expect(back.copies.changed).toEqual([]);
-    expect(copiesAfter(back.copies, { roomId: "r", now: mine, undone: back.undone, redoable: true }).copies.changed).toEqual(copies.changed);
+  it("is none once the room is as it was, and the next change starts from there", () => {
+    expect(copyAfterOutside(copy, first, was, 9)).toBeUndefined();
+    expect(copyOfNow(copy, was)).toBeUndefined();
+    expect(copyOfNow(copy, mine)).toBe(copy);
+    expect(copyAfterOutside(copy, was, second, 9)).toEqual({ config: was, at: 9, left: roomVersion(second) });
   });
 
   it("goes with its room out of the list, and the key with the last of them", () => {
     const copies = { changed: [copyOf("a", was), copyOf("b", was)], removed: [] };
-    expect(copiesOfListed(copies, { activeId: "b", rooms: [{ id: "b" }] }).changed.map((copy) => copy.roomId)).toEqual(["b"]);
+    const both = { activeId: "b", rooms: [{ id: "a", config: was }, { id: "b" }] };
+    expect(copiesAfterList(copies, both, { activeId: "b", rooms: [{ id: "b" }] }, was).changed.map((one) => one.roomId)).toEqual(["b"]);
+    expect(copiesAfterList(copies, both, both, was)).toBe(copies);
     expect(copiesWrite(copies, NONE)).toEqual({ roomCopies: undefined });
     expect(copiesWrite(copies, copies)).toEqual({});
   });
@@ -78,20 +63,22 @@ describe("the copy of a room", () => {
   it("does not take a room that opens for an edited one", () => {
     const opened = { ...first, usbStrips: [strip("s", "COM3")] };
     const copies = { changed: [copyOf("a", was, first)], removed: [] };
-    expect(copiesAfterOpening(copies, "a", first, opened).changed[0]!.left).toBe(roomVersion(opened));
-    expect(copiesAfterOpening(copies, "a", mine, opened)).toBe(copies);
+    const from = (config: RoomMapConfig) => ({ activeId: "b", rooms: [{ id: "a", config }, { id: "b" }] });
+    const to = { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: was }] };
+    expect(copiesAfterList(copies, from(first), to, opened).changed[0]!.left).toBe(roomVersion(opened));
+    expect(copiesAfterList(copies, from(mine), to, opened)).toBe(copies);
   });
 });
 
 describe("roomVersion", () => {
   const light: HueChannelPlacement = { channelIndex: 0, channelId: 4, lightKey: "a:0", entertainmentAreaId: "area-1", x: 0.1, y: 0.2, z: 0.3 };
   const zone = { id: "z", name: "Desk", entertainmentAreaId: "area-1", centerX: 0, centerY: 0, centerZ: 0, scaleX: 0.4, scaleY: 0.5, scaleZ: 0.8, channelIndices: [0], borderColor: "#fff" };
-  const full = room({ hueChannels: [light, { ...light, channelIndex: 1, x: 0.5 }], zones: [zone], usbStrips: [strip("s", "COM3")], furniture: [piece("sofa")] });
+  const full = room({ hueChannels: [light, { ...light, channelIndex: 1, channelId: 5, lightKey: "b:0", x: 0.5 }], zones: [zone], usbStrips: [strip("s", "COM3")], furniture: [piece("sofa")] });
 
   it("is the same for what the bridge and a device say", () => {
     const said = room({
       ...full,
-      hueChannels: [{ ...light, channelIndex: 7, x: 0.5, lightKey: "b:0" }, { ...light, channelId: 9, entertainmentAreaId: "area-2" }],
+      hueChannels: [{ ...full.hueChannels[1]!, channelIndex: 0, channelId: 7 }, { ...light, channelIndex: 1, channelId: 9, entertainmentAreaId: "area-2" }],
       hueLightsAside: [light],
       zones: [{ ...zone, entertainmentAreaId: "area-2", channelIndices: [7] }],
       usbStrips: [strip("s", "COM9", { ledCount: 90 })],
@@ -104,6 +91,10 @@ describe("roomVersion", () => {
     const edits: Partial<RoomMapConfig>[] = [
       { hueChannels: [{ ...light, x: 0.11 }, full.hueChannels[1]!] },
       { hueChannels: [{ ...light, label: "Lamp" }, full.hueChannels[1]!] },
+      // Two lamps in each other's places.
+      { hueChannels: [{ ...light, x: 0.5 }, { ...full.hueChannels[1]!, x: 0.1 }] },
+      { hueChannels: full.hueChannels.map(({ lightKey: _key, ...one }) => one) },
+      { hueChannels: [{ ...light, lightKey: null, x: 0.5 }, { ...full.hueChannels[1]!, lightKey: null, x: 0.1 }] },
       { zones: [{ ...zone, scaleX: 0.5 }] },
       { usbStrips: [strip("s", "COM3", { endX: 2.9 })] },
       { furniture: [{ ...piece("sofa"), rotation: 15 }] },
@@ -276,8 +267,7 @@ describe("roomCopies.parity.json", () => {
   it("is what a changed room and a removed one leave", () => {
     const withPlan = (name: string) => ({ dimensions: {}, imageLayers: [{ id: "i", path: `/app/room-map-backgrounds/${name}.png` }] }) as unknown as RoomMapConfig;
     const now = furnished("out");
-    let copies = copiesAfter(NONE, { roomId: "b", now, outside: { was: withPlan("before"), at: 1 } }).copies;
-    copies = copiesAfter(copies, { roomId: "c", now, outside: { was: withPlan("changed"), at: 1 } }).copies;
+    const copies = withCopy(withCopy(NONE, "b", copyAfterOutside(undefined, withPlan("before"), now, 1)), "c", copyAfterOutside(undefined, withPlan("changed"), now, 1));
     const layouts = { activeId: "c", rooms: [{ id: "c" }, { id: "b", name: "Salon", config: withPlan("removed") }] };
     const gone = setRoomAside({ layouts, open: now, copies }, "b", 2, [], never, t);
     if (typeof gone === "string") throw new Error(gone);

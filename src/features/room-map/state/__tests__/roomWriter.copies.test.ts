@@ -6,15 +6,36 @@ import type { ShellState } from "@/shared/contracts/shell";
 
 import type { StoredRooms } from "../../model/storedRooms";
 import { roomCopiesOf } from "../../model/roomCopies";
-import { deleteRoom, switchRoom } from "../../model/roomLayouts";
+import { deleteOpenRoom, deleteRoom, switchRoom } from "../../model/roomLayouts";
 import type { RoomMap } from "../roomWriter";
 
-const file = vi.hoisted(() => ({ state: {} as Record<string, unknown>, writes: 0, full: false, saved: new Set<() => void>() }));
+const file = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+  writes: 0,
+  full: false,
+  /** While there is one, a read or a write waits for it. */
+  reading: null as Promise<void> | null,
+  writing: null as Promise<void> | null,
+  saved: new Set<() => void>(),
+}));
+/** Holds the next reads or writes until it is called. */
+function hold(what: "reading" | "writing") {
+  let release = () => {};
+  file[what] = new Promise((resolve) => (release = resolve));
+  return () => {
+    file[what] = null;
+    release();
+  };
+}
 
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
-    load: async () => structuredClone(file.state),
+    load: async () => {
+      if (file.reading) await file.reading;
+      return structuredClone(file.state);
+    },
     update: async (fn: (current: Record<string, unknown>) => Record<string, unknown> | null) => {
+      if (file.writing) await file.writing;
       const partial = fn(structuredClone(file.state));
       if (partial === null) return file.state;
       if (file.full) throw new Error("disk full");
@@ -70,6 +91,8 @@ beforeEach(async () => {
     state: { roomMap: room("a-sofa"), roomLayouts: { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: room("b-sofa") }] }, ledStrips: [], lastSection: "lights" } satisfies Partial<ShellState>,
     writes: 0,
     full: false,
+    reading: null,
+    writing: null,
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -293,6 +316,224 @@ describe("what no person did to a room changed from outside", () => {
     expect(copied("a")).toEqual(["a-sofa"]);
     expect(copies().changed[0]!.config.hueChannels.map((one) => [one.lightKey, one.channelIndex])).toEqual(onDisk().roomMap!.hueChannels.map((one) => [one.lightKey, one.channelIndex]));
     expect(copies().changed[0]!.config.hueChannels).toHaveLength(2);
+  });
+});
+
+describe("the way back, through the undo history", () => {
+  const wayBack = () => [copied("a"), copies().changed[0]?.edited];
+
+  it("tells an edit by hand between two changes from outside", async () => {
+    const map = await openMap();
+    await outside("out");
+    map.apply("a", add("mine"));
+    await outside("out-2");
+    expect(wayBack()).toEqual([["a-sofa"], true]);
+    expect(await app.putRoomBack({ roomId: "a", unlessEdited: true })).toBe("edited");
+    expect(idsOnDisk("a")).toEqual(["a-sofa", "out", "mine", "out-2"]);
+    map.undo();
+    map.undo();
+    await settle();
+    expect(wayBack()).toEqual([["a-sofa"], false]);
+  });
+
+  it("is not there for a room from before the change, however far back, and the next one starts anew", async () => {
+    const map = await openMap();
+    map.apply("a", add("mine"));
+    await outside("out");
+    for (let i = 0; i < 2; i++) {
+      map.undo();
+      await settle();
+      expect(wayBack()).toEqual([undefined, undefined]);
+    }
+    map.redo();
+    await settle();
+    expect(wayBack()).toEqual([undefined, undefined]);
+    map.redo();
+    await settle();
+    expect(wayBack()).toEqual([["a-sofa", "mine"], false]);
+    map.undo();
+    map.undo();
+    map.apply("a", add("other"));
+    await outside("out-2");
+    expect(wayBack()).toEqual([["a-sofa", "other"], false]);
+  });
+
+  it("is there again when a put back is undone from under a later edit", async () => {
+    const map = await openMap();
+    await outside("out");
+    await app.putRoomBack({ roomId: "a" });
+    map.apply("a", add("mine"));
+    await settle();
+    expect(wayBack()).toEqual([undefined, undefined]);
+    map.undo();
+    map.undo();
+    await settle();
+    expect(idsOnDisk("a")).toEqual(["a-sofa", "out"]);
+    expect(wayBack()).toEqual([["a-sofa"], false]);
+  });
+
+  it("is not made for a change that never reached the file and was undone", async () => {
+    const map = await openMap();
+    file.full = true;
+    await outside("out");
+    map.undo();
+    map.apply("a", add("mine"));
+    await settle();
+    file.full = false;
+    map.retrySave();
+    await settle();
+    expect(idsOnDisk("a")).toEqual(["a-sofa", "mine"]);
+    expect(file.state).not.toHaveProperty("roomCopies");
+  });
+
+  it("goes with the user's own edits back to the room as it was, and an edit from there is none from outside", async () => {
+    const map = await openMap();
+    await outside("out");
+    map.apply("a", (now) => ({ furniture: now.furniture.filter((one) => one.id !== "out") }));
+    await settle();
+    expect(wayBack()).toEqual([undefined, undefined]);
+    map.apply("a", add("mine"));
+    await settle();
+    expect(wayBack()).toEqual([undefined, undefined]);
+  });
+
+  it("comes along when the room opens", async () => {
+    const map = await openMap();
+    await outside("out", "b");
+    await map.changeRoom((layouts, now, strips) => switchRoom(layouts, now, "b", strips, () => "new"));
+    map.apply("b", add("mine"));
+    await settle();
+    expect(copied("b")).toEqual(["b-sofa"]);
+    expect(await app.putRoomBack({ roomId: "b" })).toBe("back");
+    expect(idsOnDisk("b")).toEqual(["b-sofa"]);
+  });
+
+  it("stays gone in every step once the user keeps the room", async () => {
+    const map = await openMap();
+    await outside("out");
+    map.apply("a", add("mine"));
+    await settle();
+    await app.keepRoom("a");
+    map.undo();
+    await settle();
+    expect(idsOnDisk("a")).toEqual(["a-sofa", "out"]);
+    expect(file.state).not.toHaveProperty("roomCopies");
+  });
+});
+
+describe("what the user does while the file is slow", () => {
+  it.each([
+    ["a held key's step", (map: RoomMap) => map.apply("a", add("mine"), { gesture: "nudge", continued: true })],
+    ["a press, and an edit when it is let go", (map: RoomMap) => {
+      window.dispatchEvent(new Event("pointerdown"));
+      setTimeout(() => {
+        map.apply("a", add("mine"));
+        window.dispatchEvent(new Event("pointerup"));
+      }, 20);
+    }],
+  ])("comes before the put back that waits for a read: %s", async (_what, act) => {
+    const map = await openMap();
+    await outside("out");
+    const release = hold("reading");
+    const asked = app.putRoomBack({ roomId: "a", unlessEdited: true });
+    await settle();
+    act(map);
+    release();
+    expect(await asked).toBe("edited");
+    await settle();
+    expect(idsIn(map.view().map.config)).toEqual(["a-sofa", "out", "mine"]);
+    expect(idsOnDisk("a")).toEqual(["a-sofa", "out", "mine"]);
+    expect(await app.putRoomBack({ roomId: "a" })).toBe("back");
+    expect([idsOnDisk("a"), idsIn(map.view().map.config)]).toEqual([["a-sofa"], ["a-sofa"]]);
+  });
+
+  it("goes to the file when the map closes while the put back reads", async () => {
+    await openMap();
+    await outside("out");
+    const release = hold("reading");
+    const asked = app.putRoomBack({ roomId: "a" });
+    await settle();
+    for (const close of closing) close();
+    closing = [];
+    release();
+    expect(await asked).toBe("back");
+    expect(idsOnDisk("a")).toEqual(["a-sofa"]);
+  });
+
+  it("is in the room that is removed meanwhile, wherever it is kept by then", async () => {
+    const map = await openMap();
+    await outside("out");
+    const release = hold("writing");
+    const asked = remove("a");
+    await settle();
+    map.apply("a", add("mine"));
+    release();
+    expect(await asked).toBe("removed");
+    await settle();
+    // A floor plan that was still being copied in.
+    map.apply("a", (now) => ({ imageLayers: [...now.imageLayers, { ...plan, id: "plan-2" }] }));
+    await settle();
+    expect(idsOnDisk("b")).toEqual(["b-sofa"]);
+    const [gone] = copies().removed;
+    expect(idsIn(gone!.config)).toEqual(["a-sofa", "out", "mine"]);
+    expect(gone!.config.imageLayers.map((one) => one.id)).toEqual(["plan", "plan-2"]);
+    expect(idsIn(gone!.before!.config)).toEqual(["a-sofa"]);
+    // From outside there is no such room any more.
+    expect(await outside("out-2")).toBe("gone");
+    expect(await app.bringRoomBack("a")).toBe("back");
+    expect(copies().changed).toMatchObject([{ roomId: "a", edited: true }]);
+  });
+
+  it("stays owed to the removed room when that write fails, and gets there with the next", async () => {
+    const map = await openMap();
+    await remove("a");
+    file.full = true;
+    map.apply("a", add("late"));
+    await settle();
+    expect(map.view().error).toBe("disk full");
+    file.full = false;
+    expect(await outside("out")).toBe("gone");
+    map.retrySave();
+    await settle();
+    expect(idsIn(copies().removed[0]!.config)).toEqual(["a-sofa", "late"]);
+    expect(map.view().error).toBeNull();
+  });
+});
+
+describe("a removal", () => {
+  it("that is refused keeps an edit that was never saved, one from the last visit too", async () => {
+    const before = await openMap();
+    file.full = true;
+    before.apply("a", add("mine"));
+    await settle();
+    for (const close of closing) close();
+    closing = [];
+    await settle();
+    const map = await openMap();
+    expect(map.view().error).toBe("disk full");
+    file.full = false;
+    expect(await app.removeFromOutside({ roomId: "a", allow: () => false, until: Date.now() + 1000 })).toBe("refused");
+    map.retrySave();
+    await settle();
+    expect(idsOnDisk("a")).toEqual(["a-sofa", "mine"]);
+  });
+
+  it("is no edit of the neighbour that opens by it, with the map closed too", async () => {
+    const strip = { stripId: "s", startX: 1, startY: 0, endX: 3, endY: 0, ledCount: 60, portName: "COM3" };
+    file.state = { ...file.state, roomMap: { ...room("a-sofa"), usbStrips: [strip] } };
+    await outside("out", "b");
+    expect(await remove("a")).toBe("removed");
+    expect(onDisk().roomMap!.usbStrips).toHaveLength(1);
+    expect(copies().changed).toMatchObject([{ roomId: "b", edited: false }]);
+  });
+
+  it("by hand of the open room takes its copy along, and leaves nothing aside", async () => {
+    const map = await openMap();
+    await outside("out");
+    await outside("out", "b");
+    expect(await map.changeRoom((layouts, now, strips) => deleteOpenRoom(layouts, now, strips, () => "new"))).toBe("opened");
+    expect(copies().removed).toEqual([]);
+    expect((file.state.roomCopies as { changed: { roomId: string }[] }).changed.map((copy) => copy.roomId)).toEqual(["b"]);
   });
 });
 

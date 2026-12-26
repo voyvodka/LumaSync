@@ -3,7 +3,7 @@
 import type { TFunction } from "i18next";
 
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
-import { REMOVED_ROOMS_MAX, type StoredChangedRoom, type StoredRemovedRoom, type StoredRoomCopies } from "@/shared/contracts/roomCopies";
+import { REMOVED_ROOMS_MAX, type StoredChangedRoom, type StoredRemovedRoom, type StoredRoomCopies, type StoredRoomCopy } from "@/shared/contracts/roomCopies";
 import { ROOM_LAYOUTS_MAX, type StoredRoomLayout, type StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
@@ -13,64 +13,44 @@ import { keepRoomNumbers, numberedRooms } from "./roomNames";
 import { roomVersion } from "./roomVersion";
 import { normalizeRoomCopies, type StoredRooms } from "./storedRooms";
 
-/** A write of one room, as far as its copy goes. */
-export interface RoomStep {
-  roomId: string;
-  now: RoomMapConfig;
-  /** `back`: the copy was put back. Otherwise it was changed from outside: `was` is the room before that, and
-   *  `left` the version it was left at when that is not `now`'s. Absent for an edit by hand. */
-  outside?: "back" | { was: RoomMapConfig; at: number; left?: string };
-  /** The copy a step back in the editor made pointless, for as long as there can be one forward. */
-  undone?: StoredChangedRoom | null;
-  /** The editor has a step forward from here. */
-  redoable?: boolean;
+const isAs = (room: RoomMapConfig, copy: StoredRoomCopy) => roomVersion(room) === roomVersion(copy.config);
+
+/** The room's copy, or none once the room is as the copy again: there is nothing to take back. */
+export const copyOfNow = <T extends StoredRoomCopy>(copy: T | undefined, now: RoomMapConfig): T | undefined => (copy && isAs(now, copy) ? undefined : copy);
+
+/** The copy after a change from outside: of the room before the first one. `left` goes along only from where the
+ *  last one left it, or the user's edits in between would no longer count as edits. */
+export function copyAfterOutside(copy: StoredRoomCopy | undefined, was: RoomMapConfig, now: RoomMapConfig, at: number): StoredRoomCopy | undefined {
+  const known = copyOfNow(copy, was);
+  if (!known) return copyOfNow({ config: was, at, left: roomVersion(now) }, now);
+  return copyOfNow(known.left === roomVersion(was) ? { ...known, left: roomVersion(now) } : known, now);
 }
 
-/**
- * The copies after `step`. A room has one, of before the first change from outside, and has none once it is as
- * the copy again: a step back takes it out and a step forward brings it back, but an edit by hand from there
- * ends it, since what was done from outside is not in that room.
- */
-export function copiesAfter(copies: StoredRoomCopies, step: RoomStep): { copies: StoredRoomCopies; undone: StoredChangedRoom | null } {
-  const { roomId, now, outside } = step;
-  const found = copies.changed.find((copy) => copy.roomId === roomId);
-  let copy = found;
-  let undone = step.undone ?? null;
-  if (outside === "back") {
-    // As it came back, which is not quite as it was copied: the devices had their say.
-    undone = found ? { ...found, config: now } : undone && { ...undone, config: now };
-    copy = undefined;
-  } else if (outside) {
-    const left = outside.left ?? roomVersion(now);
-    copy = found ? { ...found, left } : { roomId, config: outside.was, at: outside.at, left };
-    undone = null;
-  } else if (!found && undone) {
-    const version = roomVersion(now);
-    if (version === roomVersion(undone.config)) return { copies, undone };
-    if (step.redoable || version === undone.left) copy = undone;
-    undone = null;
-  }
-  if (outside !== "back" && copy && roomVersion(now) === roomVersion(copy.config)) {
-    undone = copy;
-    copy = undefined;
-  }
-  if (copy === found) return { copies, undone };
+/** The same once the room was changed by no person: its lights read, or the room opened. */
+export const copyMovedAlong = <T extends StoredRoomCopy>(copy: T, was: RoomMapConfig, now: RoomMapConfig): T =>
+  was !== now && copy.left === roomVersion(was) ? { ...copy, left: roomVersion(now) } : copy;
+
+/** The copies with `copy` as the one of the room. */
+export function withCopy(copies: StoredRoomCopies, roomId: string, copy: StoredRoomCopy | undefined): StoredRoomCopies {
+  const found = copies.changed.find((one) => one.roomId === roomId);
+  if (copy === found) return copies;
   const others = copies.changed.filter((one) => one !== found);
-  return { copies: { ...copies, changed: copy ? [...others, copy] : others }, undone };
+  return { ...copies, changed: copy ? [...others, { ...copy, roomId }] : others };
 }
 
 /** Without the copy of a room that is not in the list: whoever deleted it there had decided. */
-export function copiesOfListed(copies: StoredRoomCopies, { rooms }: StoredRoomLayouts): StoredRoomCopies {
+function copiesOfListed(copies: StoredRoomCopies, { rooms }: StoredRoomLayouts): StoredRoomCopies {
   const changed = copies.changed.filter((copy) => rooms.some((room) => room.id === copy.roomId));
   return changed.length === copies.changed.length ? copies : { ...copies, changed };
 }
 
-/** The same once a room has opened, which settles its lights and strips and is no edit. */
-export function copiesAfterOpening(copies: StoredRoomCopies, roomId: string, was: RoomMapConfig | undefined, now: RoomMapConfig): StoredRoomCopies {
-  const copy = copies.changed.find((one) => one.roomId === roomId);
-  if (!copy || !was || copy.left !== roomVersion(was)) return copies;
-  const left = roomVersion(now);
-  return { ...copies, changed: copies.changed.map((one) => (one === copy ? { ...copy, left } : one)) };
+/** The copies once the list is another: every write of the list goes through here. A room that opened by it had
+ *  its lights and strips settled, which is no edit. */
+export function copiesAfterList(copies: StoredRoomCopies, before: StoredRoomLayouts, after: StoredRoomLayouts, open: RoomMapConfig): StoredRoomCopies {
+  const kept = copiesOfListed(copies, after);
+  const was = after.activeId === before.activeId ? undefined : before.rooms.find((room) => room.id === after.activeId)?.config;
+  const copy = kept.changed.find((one) => one.roomId === after.activeId);
+  return was && copy ? withCopy(kept, copy.roomId, copyMovedAlong(copy, was, open)) : kept;
 }
 
 /** The part of a write that holds the copies: nothing when they are as they were, and no key without any. */

@@ -33,7 +33,8 @@ function hash(text: string): string {
 
 /**
  * A short name for what a person can change in a room: another one, and somebody changed it. New numbers from
- * the bridge, another port or LED count leave it as it is. A light or strip that is new in the room does not,
+ * the bridge, another port or LED count leave it as it is; a light that gets its key makes it another one, and
+ * `mapStoredRooms` moves what was noted down along. A light or strip that is new in the room does not,
  * since where it stands may be anybody's word: whoever compares errs on the side of "changed".
  */
 export function roomVersion(room: RoomMapConfig): string {
@@ -44,9 +45,10 @@ export function roomVersion(room: RoomMapConfig): string {
       const value: unknown = room[key];
       const leftOut = NOT_THE_USERS[key];
       if (!Array.isArray(value)) return `${key}:${asText(value)}`;
-      const records = value.map((one) => asText(one, leftOut));
-      // The bridge's order is no more the user's than its numbers are.
-      return `${key}:${(key === "hueChannels" ? records.sort() : records).join()}`;
+      if (key !== "hueChannels") return `${key}:${value.map((one) => asText(one, leftOut)).join()}`;
+      // The bridge's order is no more the user's than its numbers are, but which lamp stands where is.
+      const lights = (value as RoomMapConfig["hueChannels"]).map((light) => `${light.lightKey ?? light.channelId}=${asText(light, leftOut)}`);
+      return `${key}:${lights.sort().join()}`;
     });
   return hash(parts.join("\n"));
 }
