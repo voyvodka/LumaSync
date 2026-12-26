@@ -27,9 +27,10 @@ Connect the supply's ground to the controller's ground, and the controller's dat
 | Raspberry Pi Pico | `2E8A:000A` |
 
 A board with another USB id is listed under **Not in the list?** as "Unknown USB device". Press **Try** and say that it is
-your strip: LumaSync opens it at every start from then on, until you forget the strip. Say so only of your strip's
+your strip: LumaSync opens it at every start from then on, until you forget the strip or give it
+another device; a board without a serial number is asked about again in another socket. Say so only of your strip's
 controller. Another device, a printer say, can stop what it is doing. If the board works, please
-[tell us its id](https://github.com/voyvodka/LumaSync/issues/new?template=hardware_request.md), so the next user is not asked.
+[tell us its id, which the form says how to find](https://github.com/voyvodka/LumaSync/issues/new?template=hardware_request.md), so the next user is not asked.
 
 ## Add it
 

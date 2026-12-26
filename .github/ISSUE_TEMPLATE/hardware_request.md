@@ -14,9 +14,9 @@ Brand, model and a link:
 
 - Name shown under Devices → Add a light → Not in the list?:
 - USB ID (`VID:PID`, for example `303A:4001`):
-- Did it work after **Try** on that page?
   <!-- Windows: Device Manager → the device → Properties → Details → Hardware Ids.
        macOS: System Information → USB. Linux: lsusb. -->
+- Did it work after **Try** on that page?
 - Firmware on it (Adalight, WLED, your own):
 - LED chip and number of LEDs:
 
