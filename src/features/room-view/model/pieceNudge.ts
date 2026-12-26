@@ -6,7 +6,7 @@ import { poleOutline } from "@/features/room-map/model/stripWrap";
 import { type WallItem, wallItemObjectId } from "@/features/room-map/model/wallItems";
 import { type FurniturePlacement, type HueChannelPlacement, resolveFurnitureTop, resolveScreenRotation, resolveStripDensity, type RoomMapConfig, type RoomStructure, stripPoints, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
-import { classifyFurniture, type FurnitureModel, modelTop } from "./furnitureModel";
+import { baseOf, classifyFurniture, type FurnitureModel, modelTop } from "./furnitureModel";
 import { ridersOf } from "./riders";
 import { tvMountHeight } from "./roomSpace";
 
@@ -99,7 +99,7 @@ function pieceResized(built: RoomMapConfig, next: RoomMapConfig, was: FurnitureP
   if (![scaleX, scaleY, scaleZ].every(isInReach)) return null;
   const [from, to] = [middle(was), middle(now)];
   if (!Number.isFinite(to.x) || !Number.isFinite(to.y)) return null;
-  return { objectId, dx: to.x - from.x, dy: to.y - from.y, reshape: { scaleX, scaleY, scaleZ, aboutY: 0, raise: 0 } };
+  return { objectId, dx: to.x - from.x, dy: to.y - from.y, reshape: { scaleX, scaleY, scaleZ, aboutY: baseOf(model), raise: 0 } };
 }
 
 /** A piece with things on it made taller or lower: they go up and down with its top. */

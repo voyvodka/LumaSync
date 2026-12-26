@@ -539,7 +539,7 @@ are `apply` (a user edit: one undo entry, one save), `readLights` (what the brid
 may carry a gesture key: consecutive applies under the same key within `GESTURE_COALESCE_MS`, or
 flagged as a key auto-repeat or a drag still held, fold into one undo step, and their save waits until the gesture goes
 quiet and no pointer is down (leaving the room map flushes it; a face switch need not, as the map outlives the face), so
-a drag that rests on its way is saved once, as it is let go. A number field dragged across says one step a frame. Arrow nudges, the Hue zone size slider and colour picker, the channel
+a drag that rests on its way is saved once, as it is let go. One let go where the page never saw it is noticed by the next move with no button down, or by the window losing the focus (`watchHand.ts`): waiting for a release that never came, a quit lost the edit. A number field dragged across says one step a frame. Arrow nudges, the Hue zone size slider and colour picker, the channel
 height slider, the image opacity slider, and the dock's number fields use it.
 A size or a place dragged across is worked out from what the drag began on, never from the last step, which the
 walls or the ceiling had already cut or moved: a room taken in and let out again kept its cut sofa. That start

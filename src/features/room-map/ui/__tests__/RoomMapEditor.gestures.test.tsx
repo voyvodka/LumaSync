@@ -1188,7 +1188,7 @@ describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () =
     const box = screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" }).closest("label")!;
     fireEvent.pointerDown(box, { button: 0, clientX: 400, pointerId: 2 });
     for (const clientX of stops) {
-      fireEvent.pointerMove(box, { clientX, pointerId: 2 });
+      fireEvent.pointerMove(box, { buttons: 1, clientX, pointerId: 2 });
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 700));
       });
@@ -1213,11 +1213,11 @@ describe("RoomMapEditor — a strip's LED count scrubbed in the inspector", () =
 
     const box = screen.getByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" }).closest("label")!;
     fireEvent.pointerDown(box, { button: 0, clientX: 400, pointerId: 2 });
-    fireEvent.pointerMove(box, { clientX: 40, pointerId: 2 });
+    fireEvent.pointerMove(box, { buttons: 1, clientX: 40, pointerId: 2 });
     // Longer than a gesture's quiet window, with the pointer still down.
     await wait(700);
     expect(roomMapSaves()).toHaveLength(0);
-    fireEvent.pointerMove(box, { clientX: 320, pointerId: 2 });
+    fireEvent.pointerMove(box, { buttons: 1, clientX: 320, pointerId: 2 });
     fireEvent.pointerUp(box, { pointerId: 2 });
     await wait(700);
     let saves = roomMapSaves();
@@ -1235,7 +1235,7 @@ async function scrubField(field: () => HTMLElement, ...stops: number[]) {
   const box = () => field().closest("label, [title]") as HTMLElement;
   fireEvent.pointerDown(box(), { button: 0, clientX: 1000, pointerId: 2 });
   for (const steps of stops) {
-    fireEvent.pointerMove(box(), { clientX: 1000 + steps * 4, pointerId: 2 });
+    fireEvent.pointerMove(box(), { buttons: 1, clientX: 1000 + steps * 4, pointerId: 2 });
     await pause(2 * GESTURE_COALESCE_MS);
   }
   fireEvent.pointerUp(box(), { pointerId: 2 });
@@ -1444,6 +1444,24 @@ describe("RoomMapEditor — a number dragged across, a pause included", () => {
     expect(await undo()).toBe(start);
   });
 
+  it.each([
+    ["a move with no button down", () => fireEvent.pointerMove(document.body, { buttons: 0, pointerId: 2 })],
+    ["the window losing the focus", () => fireEvent.blur(window)],
+  ])("is saved after a release the page never saw, by %s", async (_, letGo) => {
+    stored({ furniture: [SOFA] });
+    await renderEditor();
+    hand.pick("furniture-sofa");
+    fireEvent.click(screen.getByTestId("dock-more"));
+    const box = numberField("xLabel")().closest("label")!;
+    fireEvent.pointerDown(box, { button: 0, buttons: 1, clientX: 1000, pointerId: 2 });
+    fireEvent.pointerMove(box, { buttons: 1, clientX: 1016, pointerId: 2 });
+    await pause(2 * GESTURE_COALESCE_MS);
+    expect(roomMapSaves()).toHaveLength(0);
+    letGo();
+    await pause(1);
+    expect(roomMapSaves()).toHaveLength(1);
+  });
+
   // The step into the wall changed nothing and still used up the new press.
   it("is another undo step for a drag that begins against the wall the last one ended at", async () => {
     stored({ furniture: [SOFA] });
@@ -1486,7 +1504,7 @@ describe("RoomMapEditor — a height scrubbed on its number", () => {
     const scrub = async () => {
       fireEvent.pointerDown(box(), { button: 0, clientX: 100, pointerId: 2 });
       for (const clientX of [108, 116]) {
-        fireEvent.pointerMove(box(), { clientX, pointerId: 2 });
+        fireEvent.pointerMove(box(), { buttons: 1, clientX, pointerId: 2 });
         await pause();
       }
       fireEvent.pointerUp(box(), { clientX: 116, pointerId: 2 });

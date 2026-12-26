@@ -5,7 +5,7 @@ import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap
 import { furnitureEdited } from "@/features/room-map/model/deskEdit";
 import { screenEdited } from "@/features/room-map/model/carryLanding";
 
-import { classifyFurniture, modelTop } from "../furnitureModel";
+import { baseOf, classifyFurniture, modelTop } from "../furnitureModel";
 import { hungAnew, pieceNudge, pieceNudges } from "../pieceNudge";
 
 const sofa = { id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 };
@@ -210,6 +210,14 @@ describe("what stands on a piece", () => {
     expect(nudges[0]).toMatchObject({ objectId: "furniture-desk", reshape: { scaleY: expect.closeTo((tall + 0.2) / tall), raise: 0 } });
     expect(new Set(nudges.slice(1).map(({ objectId }) => objectId))).toEqual(new Set(["tv", "furniture-sp"]));
     for (const { reshape } of nudges.slice(1)) expect(reshape).toEqual({ scaleX: 1, scaleY: 1, aboutY: 0, raise: expect.closeTo(0.2) });
+  });
+
+  // Built from the desk's top, stretched from the floor it rose off it as its height was dragged.
+  it("is stretched from the top it stands on", () => {
+    const top = baseOf(classifyFurniture(room).get("sp"));
+    expect(top).toBeGreaterThan(0.5);
+    const [nudge] = pieceNudges(room, after(furnitureEdited(room, "sp", { topMeters: 0.5 })))!;
+    expect(nudge!.reshape).toMatchObject({ aboutY: top, raise: 0 });
   });
 
   it("is turned with the screen, whose backlight follows it and is drawn as part of it", () => {
