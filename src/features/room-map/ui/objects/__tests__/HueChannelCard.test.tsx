@@ -171,6 +171,39 @@ describe("HueChannelCard — who it is", () => {
   });
 });
 
+describe("HueChannelCard — on the real screen", () => {
+  const set = vi.fn<(channelId: number) => void>();
+  const showLamp = (over = {}) => show({ channelId: 4 }, { liveChannelIds: new Set([4]), hueBridgeStatus: "connected", onSetOnScreen: set, ...over });
+  const width = (px: Record<string, number>) => vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return px[this.textContent ?? ""] ?? px.row ?? 0;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("says beside its icon what it does where the row has room, and all of it to a screen reader", () => {
+    showLamp();
+    const button = screen.getByRole("button", { name: "hue:look.set: hue:look.setWhere" });
+    expect(button).toHaveAttribute("title", "hue:look.setWhere");
+    fireEvent.click(button);
+    expect(set).toHaveBeenCalledWith(4);
+  });
+
+  it("is its icon alone where the word would push a value out of the row", () => {
+    // The zone takes 136 px and a gap.
+    width({ row: 136 + 8 + 100 + 37, "hue:look.set": 100 });
+    showLamp();
+    expect(screen.getByRole("button", { name: "hue:look.setWhere" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /hueZoneLabel/ })).toBeInTheDocument();
+  });
+
+  it("is not there where nothing can be set on the screen, nor for a lamp the bridge no longer reports", () => {
+    const { unmount } = showLamp({ onSetOnScreen: null });
+    expect(screen.queryByTitle("hue:look.setWhere")).toBeNull();
+    unmount();
+    showLamp({ liveChannelIds: new Set<number>() });
+    expect(screen.queryByTitle("hue:look.setWhere")).toBeNull();
+  });
+});
+
 describe("HueChannelCard — blink", () => {
   const blink = (over: Partial<Blink> = {}): Blink => ({ busy: false, blocked: null, failure: null, onPress: vi.fn<() => void>(), ...over });
 

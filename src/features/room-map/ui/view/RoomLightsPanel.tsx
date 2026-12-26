@@ -336,7 +336,7 @@ function Picked({ only, count, total, controls, paints, back }: { only: ListedLi
             data-testid="list-blink"
           />
         )}
-        {onScreen && <IconButton label={t("hue:look.set")} icon={<IconOnScreen />} className={styles.blink} disabled={onScreen.blocked} onClick={onScreen.onPress} data-testid="list-on-screen" />}
+        {onScreen && <IconButton label={t("hue:look.setWhere")} icon={<IconOnScreen />} className={styles.blink} disabled={onScreen.blocked} onClick={onScreen.onPress} data-testid="list-on-screen" />}
         {only && turn && <Toggle checked={turn.on} label={turn.hint ? `${only.light.name}. ${turn.hint}` : only.light.name} disabled={turn.busy} onChange={turn.onChange} data-testid="list-switch" />}
       </div>
       {blink?.failure && (

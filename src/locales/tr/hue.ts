@@ -163,6 +163,8 @@ const hue: Catalogue<typeof enHue> = {
     drawing: "{{name}} rengini resmin aydınlık yerinden alır",
     byHand: "Elle ayarlandı",
     set: "Ekranda ayarla",
+    setWhere: "Rengini ekranın neresinden alacağını ayarla",
+    explain: "Lamba, rengini aydınlık yerden alır. Sürükleyerek taşı.",
     picture: "Renkli resim",
     reset: "Sıfırla",
     done: "Bitti",

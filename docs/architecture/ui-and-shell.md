@@ -1002,6 +1002,12 @@ follow their places in the room, and a row of dots along the edge said they hung
 discs with arrows, so that at the edge of the picture they do not read as a light either. A lamp of several parts has
 one middle and one width, and its parts keep their distances.
 
+Over the bar's row a line says what the bright part is and that it is dragged: the darkened picture alone was not
+understood. It leaves with the first move of an area, by hand or by key, and is there at every opening until then
+(`sessionStorage`: the window is kept hidden from one session to the next and only loaded anew). In the room the button's
+name says the whole of it ("Set which part of the screen its colour comes from"); in Edit its short word stands beside
+the icon where the row has room for that without a value leaving it (`LeadButton`).
+
 "Try" beside Delay is the same session with another thing in it: the screen turns black and white, and the bar has
 the slider itself, since the main window is hidden behind the flash on a single screen: the same setting
 (`set_on_screen_delay`), tried live and saved as it is let go. Beside it stands how long a flash takes to the lights, what is

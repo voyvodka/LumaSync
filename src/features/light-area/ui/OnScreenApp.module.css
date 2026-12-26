@@ -21,6 +21,7 @@
   .rule { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--lm-line-2); }
   .line { margin: 0; padding: 8px 14px 0; font-size: 12px; line-height: 1.35; color: var(--lm-ink-dim); }
   .bar[data-at="top"] .line { padding: 0 14px 8px; }
+  .line.explains { font-size: 14px; color: var(--lm-ink); }
   .line[data-tone="trouble"] { color: var(--lm-amber); }
 
   .lamps { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }

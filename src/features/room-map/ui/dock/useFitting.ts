@@ -37,8 +37,9 @@ export function fitFields(quick: readonly Field[], width: number, size: BarSize)
   return { shown: quick.filter((f) => kept.has(f.key)), rest: quick.filter((f) => !kept.has(f.key)) };
 }
 
-/** `fitFields` for the element the fields sit in, measured before each paint. */
-export function useFitting(quick: readonly Field[]): { ref: RefObject<HTMLDivElement | null>; size: BarSize; shown: Field[]; rest: Field[] } {
+/** `fitFields` for the element the fields sit in, measured before each paint. `kept` px of it are for something else, and
+ *  `free` is what the fields leave of it. */
+export function useFitting(quick: readonly Field[], kept = 0): { ref: RefObject<HTMLDivElement | null>; size: BarSize; shown: Field[]; rest: Field[]; free: number } {
   const ref = useRef<HTMLDivElement | null>(null);
   const [space, setSpace] = useState<{ width: number; size: BarSize }>(() => ({ width: 0, size: barSize() }));
   useLayoutEffect(() => {
@@ -55,5 +56,6 @@ export function useFitting(quick: readonly Field[]): { ref: RefObject<HTMLDivEle
   }, []);
   // Not laid out yet: every field but those always under "More".
   const width = space.width > 0 ? space.width : Number.POSITIVE_INFINITY;
-  return { ref, size: space.size, ...fitFields(quick, width, space.size) };
+  const fitted = fitFields(quick, width - kept, space.size);
+  return { ref, size: space.size, ...fitted, free: fitted.shown.reduce((left, field) => left - fieldWidth(field, space.size) - GAP, width) };
 }

@@ -107,7 +107,7 @@ export function ViewLightCard({ light, now, level, controls, controlsAreBeside, 
         </p>
       )}
       <div className={parts.tail}>
-        {onScreen && <IconButton className={parts.icon} label={t("hue:look.set")} icon={<IconOnScreen />} disabled={onScreen.blocked} onClick={onScreen.onPress} data-testid="view-card-on-screen" />}
+        {onScreen && <IconButton className={parts.icon} label={t("hue:look.setWhere")} icon={<IconOnScreen />} disabled={onScreen.blocked} onClick={onScreen.onPress} data-testid="view-card-on-screen" />}
         {first && <MainButton main={first} />}
         {onPlace && <MainButton main={{ label: t("roomMap:view.list.place"), testId: "view-card-place", onPress: onPlace }} />}
         {onEdit && <MainButton main={{ label: t("roomMap:view.edit"), testId: "view-card-edit", onPress: onEdit }} />}

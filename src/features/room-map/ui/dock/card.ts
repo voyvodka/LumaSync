@@ -116,6 +116,12 @@ export interface Verb {
   onPress: () => void;
 }
 
+/** A verb left of the main one, with its word beside the icon where the row has room for that and all its fields. */
+export interface LeadVerb extends Verb {
+  /** Short, beside the icon; `label` says the whole of it. */
+  word: string;
+}
+
 /** A row under "More": its icon, its word and, where it is on, a check. */
 export interface MenuVerb extends Omit<Verb, "icon" | "danger"> {
   icon: ReactNode;
@@ -168,6 +174,7 @@ export interface Card {
   stick?: StickField;
   /** Under "More", always. */
   more: readonly Field[];
+  lead?: LeadVerb;
   verbs: readonly Verb[];
   moreVerbs: readonly MenuVerb[];
 }

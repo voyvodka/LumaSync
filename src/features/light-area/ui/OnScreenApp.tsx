@@ -2,7 +2,7 @@
 // dark as each place counts little for the lamp being set; the bar has the other lamps.
 // docs/architecture/ui-and-shell.md, "Set on the screen".
 
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
@@ -93,6 +93,9 @@ const SAID: Partial<Record<string, TranslationKey>> = {
   [ON_SCREEN_STATUS.OPEN_FAILED]: "hue:look.pictureFailed",
 };
 
+/** An area was moved in this run of the app. The window is kept from one session to the next and only loaded anew. */
+const HAS_MOVED = "lumasync-area-moved";
+
 const keyOf = ({ channelIds }: Pick<OnScreenLamp, "channelIds">) => channelIds.join();
 
 function Area({ session }: { session: AreaSession }) {
@@ -111,6 +114,7 @@ function Area({ session }: { session: AreaSession }) {
   /** What each lamp was set to here, `null` for by itself. The room is read again after a save, this is ahead of it. */
   const [set, setSet] = useState<ReadonlyMap<string, HueLookAt | null>>(new Map());
   const [trouble, setTrouble] = useState<TranslationKey | null>(null);
+  const [hasMoved, setHasMoved] = useState(() => sessionStorage.getItem(HAS_MOVED) !== null);
 
   const forget = useCallback((key: string) => setSet((before) => new Map([...before].filter(([other]) => other !== key))), []);
   const [sender] = useState(() =>
@@ -129,17 +133,25 @@ function Area({ session }: { session: AreaSession }) {
     setPickedId(session.channelId);
   }, [session.channelId, saveNow]);
 
+  const parts = useMemo(() => (lamp && areas ? lamp.channelIds.flatMap((id) => areas.byChannel.get(id) ?? []) : []), [lamp, areas]);
+  const chosen = lamp && set.get(keyOf(lamp));
+  const step = useMemo(() => (chosen === undefined ? stepOf(parts) : chosen), [chosen, parts]);
+
   const change = useCallback(
     (lookAt: HueLookAt | null, isLetGo: boolean) => {
       if (!lamp) return;
       const { channelIds } = lamp;
+      if (lookAt && (lookAt.dx !== (step?.dx ?? 0) || lookAt.dy !== (step?.dy ?? 0))) {
+        sessionStorage.setItem(HAS_MOVED, "1");
+        setHasMoved(true);
+      }
       forgetSave();
       setTrouble(null);
       setIsHeld(!isLetGo);
       setSet((before) => new Map(before).set(keyOf(lamp), lookAt));
       sender.push({ channelIds, lookAt, keep: isLetGo });
     },
-    [lamp, sender, forgetSave],
+    [lamp, sender, forgetSave, step],
   );
   const nudge = useCallback(
     (lookAt: HueLookAt) => {
@@ -153,10 +165,6 @@ function Area({ session }: { session: AreaSession }) {
     saveNow();
     void sender.settled().then(() => closeOnScreen());
   }, [saveNow, sender]);
-
-  const parts = useMemo(() => (lamp && areas ? lamp.channelIds.flatMap((id) => areas.byChannel.get(id) ?? []) : []), [lamp, areas]);
-  const chosen = lamp && set.get(keyOf(lamp));
-  const step = useMemo(() => (chosen === undefined ? stepOf(parts) : chosen), [chosen, parts]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -212,7 +220,7 @@ function Area({ session }: { session: AreaSession }) {
           />
         ) : null}
       </Picture>
-      <Bar at={barY < LOW ? "bottom" : "top"} label={t("hue:look.title")} line={trouble ? t(trouble) : session.starting ? t("hue:look.starting") : null} isTrouble={trouble !== null}>
+      <Bar at={barY < LOW ? "bottom" : "top"} label={t("hue:look.title")} explains={hasMoved ? null : t("hue:look.explain")} line={trouble ? t(trouble) : session.starting ? t("hue:look.starting") : null} isTrouble={trouble !== null}>
         <Lamps lamps={session.lamps} picked={lamp} listen={listen} onPick={pick} />
         <span className={styles.rule} aria-hidden />
         <button type="button" className={styles.button} aria-pressed={session.picture} disabled={session.starting} onClick={showPicture} data-testid="on-screen-picture">
@@ -357,10 +365,16 @@ function Delay({ session }: { session: OpenSession }) {
   );
 }
 
-function Bar({ at, label, line, isTrouble = false, children }: { at: "top" | "bottom"; label: string; line: string | null; isTrouble?: boolean; children: ReactNode }) {
+function Bar({ at, label, explains = null, line, isTrouble = false, children }: { at: "top" | "bottom"; label: string; explains?: string | null; line: string | null; isTrouble?: boolean; children: ReactNode }) {
   const zoom = usePreference("uiZoom") / 100;
+  const explainsId = useId();
   return (
-    <div className={styles.bar} data-at={at} style={{ zoom } as CSSProperties} role="toolbar" aria-label={label} data-testid="on-screen-bar">
+    <div className={styles.bar} data-at={at} style={{ zoom } as CSSProperties} role="toolbar" aria-label={label} aria-describedby={explains ? explainsId : undefined} data-testid="on-screen-bar">
+      {explains ? (
+        <p id={explainsId} className={cx(styles.line, styles.explains)} data-testid="on-screen-explains">
+          {explains}
+        </p>
+      ) : null}
       {line ? (
         <p className={styles.line} data-tone={isTrouble ? "trouble" : undefined} role={isTrouble ? "alert" : "status"}>
           {line}

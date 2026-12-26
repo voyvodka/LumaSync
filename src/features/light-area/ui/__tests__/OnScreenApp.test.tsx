@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -98,6 +98,7 @@ async function open() {
 }
 
 beforeEach(() => {
+  sessionStorage.clear();
   session = AREA;
   set.mockReset().mockReturnValue("ON_SCREEN_UPDATED");
   opened.mockReset();
@@ -173,6 +174,28 @@ describe("a lamp set on the real screen", () => {
     act(() => left.focus());
     expect(opened).not.toHaveBeenCalled();
     expect(strip).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says what the bright part is until one was moved, at every opening, and not for one only made wider", async () => {
+    const said = () => screen.queryByTestId("on-screen-explains");
+    let pad = await open();
+    expect(screen.getByRole("toolbar")).toHaveAccessibleDescription("hue:look.explain");
+    const user = userEvent.setup();
+    await user.keyboard("+");
+    expect(said()).not.toBeNull();
+    cleanup();
+    pad = await open();
+    expect(said()).not.toBeNull();
+
+    fireEvent.pointerDown(pad, { button: 0, pointerId: 1, clientX: 510, clientY: 250 });
+    expect(said()).not.toBeNull();
+    fireEvent.pointerMove(pad, { pointerId: 1, clientX: 600, clientY: 250 });
+    expect(said()).toBeNull();
+    expect(screen.getByRole("toolbar")).not.toHaveAttribute("aria-describedby");
+    fireEvent.pointerUp(pad, { pointerId: 1 });
+    cleanup();
+    await open();
+    expect(said()).toBeNull();
   });
 
   it("goes back to where it looks by itself", async () => {

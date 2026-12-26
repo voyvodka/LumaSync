@@ -172,7 +172,7 @@ describe("RoomLightsPanel", () => {
     const onPress = vi.fn<() => void>();
     open(FEW, { controlsOf: (one) => controls({ onScreen: one.group === "hue" ? { blocked: false, onPress } : null }) });
     fireEvent.click(row("Shelf"));
-    fireEvent.click(screen.getByTestId("list-on-screen"));
+    fireEvent.click(screen.getByRole("button", { name: "hue:look.setWhere" }));
     expect(onPress).toHaveBeenCalledTimes(1);
     fireEvent.click(row(/Desk/));
     expect(screen.queryByTestId("list-on-screen")).toBeNull();
