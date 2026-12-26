@@ -839,7 +839,7 @@ The placement changes no light: output and capture never read `roomMap.usbStrips
 roster and the room map's drawing — so the room map stays off the first-run path. A strip linked to
 a port does not make the map "non-empty" (`room-map/model/roomTemplate.ts`), so a USB user's first
 visit still opens on the template picker, and applying a template keeps every port-linked strip —
-the first takes the template's strip placement — along with the Hue channels and zones. USB devices that fail the VID/PID allowlist are named behind "Not in the list?", with no action: they explain an empty list without inviting a click. A port with no USB id, the computer's own or a Bluetooth one, is not named.
+the first takes the template's strip placement — along with the Hue channels and zones. USB devices that fail the VID/PID allowlist are named behind "Not in the list?", each with "Try" and one question before anything is opened (`device-output.md`, "A board nobody knows is asked about"): off the list itself, since most of them are something else. A port with no USB id, the computer's own or a Bluetooth one, is not named.
 
 **A strip that was added and has no layout is told of until it has one.** Its press opens LED Setup; for whoever leaves
 that, `LED_SETUP_NEXT` (`useLedSetupPrompt`) points back to it, a second strip's as well though the first has its own.

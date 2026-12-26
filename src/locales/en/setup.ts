@@ -46,7 +46,11 @@ export default {
   },
   unknown: {
     title: "Unknown USB device",
-    refused: "this board isn't supported",
+    try: "Try",
+    tryNamed: "Try: {{name}}",
+    question: "Is this your strip?",
+    why: "If it is something else, a printer say, this can stop what it is doing. LumaSync opens it at every start from then on.",
+    yes: "It's my strip",
   },
   same: {
     question: "Is this “{{name}}”?",

@@ -195,7 +195,7 @@ fn every_command_on_one_says_what_it_comes_to() {
     let tried = block_on(retry_light(app(), id()));
     assert_eq!(tried.status.code, "LIGHT_SWITCHED_OFF");
     let found = format!("usb:{TEST_PORT}");
-    let moved = block_on(replace_light(app(), id(), found, None));
+    let moved = block_on(replace_light(app(), id(), found, None, None));
     assert_eq!(moved.status.code, "LIGHT_UNSUPPORTED");
     assert_eq!(rig.saved("lights"), Some(later_build()));
 
@@ -253,6 +253,6 @@ fn a_list_full_of_them_takes_no_other() {
         .collect();
     rig.seed(json!({ "lights": { "took": [], "rows": rows } }));
     let found = format!("usb:{}", super::run_tests::SECOND);
-    let answer = block_on(add_light(rig.handle(), found, None));
+    let answer = block_on(add_light(rig.handle(), found, None, None));
     assert_eq!(answer.status.code, "LIGHT_LIMIT_REACHED");
 }

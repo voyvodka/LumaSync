@@ -8,6 +8,7 @@
 use tauri::{AppHandle, Emitter, EventTarget, Manager, RunEvent, Runtime};
 
 mod commands {
+    pub mod allowed_boards;
     pub mod ambilight_capture;
     pub mod ambilight_scene;
     pub mod device_connection;

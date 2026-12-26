@@ -16,8 +16,9 @@ interface FoundRowItemProps {
   mark: ReactNode;
   name: string;
   place: string;
-  /** What the button does: `light` a device, `connect` a bridge, `give` a device to a light that is there. */
-  does: "light" | "connect" | "give";
+  /** What the button does: `light` a device, `connect` a bridge, `give` a device to a light that is there, `try` a
+   *  board nobody knows. */
+  does: "light" | "connect" | "give" | "try";
   /** The one row that is the next thing to do. */
   isNext: boolean;
   isBusy: boolean;
@@ -31,8 +32,8 @@ interface FoundRowItemProps {
   onPress: () => void;
 }
 
-const LABEL = { light: "setup:light", connect: "setup:connect", give: "device:strip.action.connect" } as const;
-const NAMED = { light: "setup:lightNamed", connect: "setup:connectNamed", give: "setup:connectNamed" } as const;
+const LABEL = { light: "setup:light", connect: "setup:connect", give: "device:strip.action.connect", try: "setup:unknown.try" } as const;
+const NAMED = { light: "setup:lightNamed", connect: "setup:connectNamed", give: "setup:connectNamed", try: "setup:unknown.tryNamed" } as const;
 
 /** One found light, or a Hue room: what it is, where it is, and its one button. */
 export function FoundRowItem({ rowKey, mark, name, place, does, isNext, isBusy, hasButton = true, isBlocked, problem, question, onPress }: FoundRowItemProps) {

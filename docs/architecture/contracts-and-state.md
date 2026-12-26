@@ -519,8 +519,9 @@ colour that fails is only logged: a strip lost under it reads `lit` until its po
 **A light is added from what was found.** The list carries `found` beside its rows: every USB adapter of the
 allowlist that is plugged in, or that an offered brand has, and what answered on the network, a typed address among it (`find_light_at`),
 until the search ends. `add_light` makes a found device a light of its own and `replace_light` gives it to one
-that is there; both take its `foundId` and nothing else about the device, so a window cannot name a port or
-an address that Rust did not list. No port is opened to find out what is on it, which is why a USB device
+that is there; both take its `foundId`, so a window cannot name a port or an address that Rust did not list. A USB board
+nobody knows is not in `found`: for that one they also take the board the user said yes to (`allowBoard`), which has to be
+the one on the port (`device-output.md`, "A board nobody knows is asked about"). No port is opened to find out what is on it, which is why a USB device
 comes with two `brands`: which of them it is shows when it is added.
 
 - *The device is opened first, then saved* (`lights/adding.rs`). What cannot be opened is `LIGHT_NOT_OPENED` with

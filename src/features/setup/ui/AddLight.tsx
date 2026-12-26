@@ -1,16 +1,19 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { deviceRailEntries } from "@/features/device/model/deviceRail";
+import { deviceRailEntries, shortPortName } from "@/features/device/model/deviceRail";
 import type { AddProblem } from "@/features/device/state/addLight";
 import type { LightAdding } from "@/features/device/state/useLightAdding";
 import { stripName } from "@/features/device/ui/deviceRailRows";
+import type { DevicePort } from "@/features/device/types";
 import { useSerialPorts } from "@/features/device/useSerialPorts";
 import { sameBridgeId } from "@/features/hue/model/bridgeIdentity";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
+import { portOf } from "@/features/lights/model/stripRows";
 import { sameRows, useFoundLights, useLightRows } from "@/features/lights/state/lightsStore";
+import type { UsbBoard } from "@/shared/contracts/device";
 import { HUE_CREDENTIAL_STATUS, HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
-import { FIND_LIGHT_STATUS, LIGHT_BRAND, type LightId, type LightRow } from "@/shared/contracts/lights";
+import { FIND_LIGHT_STATUS, LIGHT_BRAND, type FoundLight, type LightId, type LightRow } from "@/shared/contracts/lights";
 import { cx } from "@/shared/lib/cx";
 import { useStableCallback } from "@/shared/lib/useStableCallback";
 import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
@@ -33,7 +36,7 @@ import { useHueSetup } from "../state/useHueSetup";
 import { useNetworkSearch } from "../state/useNetworkSearch";
 import styles from "./AddLight.module.css";
 import { BridgeButton } from "./BridgeButton";
-import { BridgeDrawing, CableDrawing, RowMark, StripDrawing } from "./drawings";
+import { BridgeDrawing, CableDrawing, RowMark, StripDrawing, UsbMark } from "./drawings";
 import { FoundRowItem } from "./FoundRowItem";
 import { HueLit } from "./HueLit";
 import { HueRooms } from "./HueRooms";
@@ -70,6 +73,8 @@ const NO_LIGHTS: readonly LightRow[] = [];
 /** What the light has instead of the device it is asked about. */
 const LACKS = { usb: "setup:same.usb", wled: "setup:same.wled", noController: "setup:same.noController" } as const;
 const NOT_TOGETHER = { usbOrWled: "setup:goesOff.usbOrWled", oneWled: "setup:goesOff.oneWled" } as const;
+/** What any cable is to the lights that are on, before it has said what it runs. */
+const A_CABLE = { brands: [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT] };
 const NOBODY: readonly string[] = [FIND_LIGHT_STATUS.NO_ANSWER, FIND_LIGHT_STATUS.OTHER_DEVICE];
 
 /**
@@ -161,8 +166,19 @@ export function AddLight({
     else void (into === undefined ? adding.add(row.key) : adding.move(into, row.key));
   };
 
+  const no = { label: t("device:strip.firmware.cancel"), testId: "found-no", onAnswer: () => {} };
+  /** The lights that go off as `found` becomes a light, or is given to `light`. */
+  const goesOff = (found: Pick<FoundLight, "brands">, light: LightId | undefined, onAnswer: () => void): Question | null => {
+    const gone = givesWay(found, lights, light);
+    if (gone === null) return null;
+    const [first] = gone.ids;
+    return {
+      text: gone.ids.length === 1 && first !== undefined ? t("setup:goesOff.one", { name: nameOf(first) }) : t("setup:goesOff.several"),
+      why: t(NOT_TOGETHER[gone.why]),
+      answers: [no, { label: t("setup:goesOff.yes"), testId: "found-yes", onAnswer }],
+    };
+  };
   const questionOf = (row: FoundRow): Question | null => {
-    const no = { label: t("device:strip.firmware.cancel"), testId: "found-no", onAnswer: () => {} };
     if (row.kind === "bridge") {
       if (pairedBridgeId === null) return null;
       return {
@@ -171,24 +187,13 @@ export function AddLight({
         answers: [no, { label: t("setup:replaceBridge.yes"), testId: "found-yes", onAnswer: () => take(row) }],
       };
     }
-    /** The lights that go off as `row` becomes a light, or is given to `light`. */
-    const goesOff = (light: LightId | undefined, onAnswer: () => void): Question | null => {
-      const gone = givesWay(row.found, lights, light);
-      if (gone === null) return null;
-      const [first] = gone.ids;
-      return {
-        text: gone.ids.length === 1 && first !== undefined ? t("setup:goesOff.one", { name: nameOf(first) }) : t("setup:goesOff.several"),
-        why: t(NOT_TOGETHER[gone.why]),
-        answers: [no, { label: t("setup:goesOff.yes"), testId: "found-yes", onAnswer }],
-      };
-    };
     const missing = isAdding ? lights.find(({ id }) => id === row.found.maybeLightId) : undefined;
     if (missing !== undefined) {
       const { brand, id } = missing;
       const asNew = () => take(row);
       const asThis = () => void adding.move(id, row.key);
-      const isNew = { label: t("setup:same.no"), testId: "found-new", onAnswer: asNew, next: goesOff(undefined, asNew) };
-      const isSame = { label: t("setup:same.yes"), testId: "found-same", onAnswer: asThis, next: goesOff(id, asThis) };
+      const isNew = { label: t("setup:same.no"), testId: "found-new", onAnswer: asNew, next: goesOff(row.found, undefined, asNew) };
+      const isSame = { label: t("setup:same.yes"), testId: "found-same", onAnswer: asThis, next: goesOff(row.found, id, asThis) };
       const kind = brand === null ? "noController" : brand === LIGHT_BRAND.WLED ? "wled" : "usb";
       return {
         text: t("setup:same.question", { name: nameOf(id) }),
@@ -196,7 +201,7 @@ export function AddLight({
         answers: [no, isNew, isSame],
       };
     }
-    return goesOff(into, () => take(row));
+    return goesOff(row.found, into, () => take(row));
   };
 
   const next = rows.length === 1 && !isAdding ? rows[0]!.key : nextRow(rows, now, (key) => adding.problems[key] !== undefined);
@@ -218,6 +223,37 @@ export function AddLight({
         problem={problemOf(row.key)}
         question={questionOf(row)}
         onPress={() => take(row)}
+      />
+    );
+  };
+
+  // Only a USB device can be told from a port of the computer's own, and only one can be a strip's controller.
+  const unknown = ports.flatMap((port) => {
+    const board = port.isSupported ? null : boardOf(port);
+    return board === null ? [] : [{ key: `usb:${port.portName}`, port, board }];
+  });
+  const unknownItem = ({ key, port, board }: (typeof unknown)[number]) => {
+    // A strip that is on this port already, with another board: the yes is for that strip.
+    const on = into ?? lights.find((light) => portOf(light) === port.portName)?.id;
+    const open = () => void (on === undefined ? adding.add(key, board) : adding.move(on, key, board));
+    return (
+      <FoundRowItem
+        key={key}
+        rowKey={key}
+        mark={<UsbMark />}
+        name={t("setup:unknown.title")}
+        place={[port.product, shortPortName(port.portName)].filter(Boolean).join(" · ")}
+        does="try"
+        isNext={false}
+        isBusy={adding.busy === key}
+        isBlocked={adding.busy !== null}
+        problem={problemOf(key)}
+        question={{
+          text: t("setup:unknown.question"),
+          why: t("setup:unknown.why"),
+          answers: [no, { label: t("setup:unknown.yes"), testId: "found-yes", onAnswer: open, next: goesOff(A_CABLE, on, open) }],
+        }}
+        onPress={open}
       />
     );
   };
@@ -279,7 +315,11 @@ export function AddLight({
   };
 
   const isSearching = isActive && !search.waits && search.trouble === null;
-  const failed = rows.map((row) => ({ row, problem: problemOf(row.key) })).find(({ problem }) => problem !== null);
+  const named = [
+    ...rows.map((row) => ({ key: row.key, name: rowName(row, t) })),
+    ...unknown.map(({ key }) => ({ key, name: t("setup:unknown.title") })),
+  ];
+  const failed = named.map(({ key, name }) => ({ name, problem: problemOf(key) })).find(({ problem }) => problem !== null);
   let body: ReactNode;
   if (step.at === "bridge") {
     body = <BridgeButton hue={hue} bridge={step.bridge} onPaired={paired} onGone={() => setStep(LIST)} />;
@@ -301,13 +341,13 @@ export function AddLight({
   } else if (step.at === "notInList") {
     const came = rows.filter(({ key }) => !step.since.includes(key));
     body = (
-      <NotInList
-        onAsk={askAddress}
-        isBlocked={adding.busy !== null}
-        // Only a USB device can be told from a port of the computer's own.
-        unknown={ports.filter((port) => !port.isSupported && port.vid !== undefined && port.pid !== undefined && port.vid > 0)}
-      >
+      <NotInList onAsk={askAddress} isBlocked={adding.busy !== null}>
         {came.length > 0 ? <ul className={styles.rows}>{came.map(item)}</ul> : null}
+        {unknown.length > 0 ? (
+          <ul className={styles.rows} data-testid="unknown-usb">
+            {unknown.map(unknownItem)}
+          </ul>
+        ) : null}
       </NotInList>
     );
   } else {
@@ -378,7 +418,7 @@ export function AddLight({
         {body}
       </div>
       <p className="sr-only" role="status" data-testid="add-light-says">
-        {failed?.problem ? `${rowName(failed.row, t)}: ${t(failed.problem.word)}` : isSearching && search.isFirstRound ? t("setup:searching") : ""}
+        {failed?.problem ? `${failed.name}: ${t(failed.problem.word)}` : isSearching && search.isFirstRound ? t("setup:searching") : ""}
       </p>
       {onOpenRoom && step.at === "list" ? (
         <button type="button" className={cx(styles.link, styles.foot)} onClick={onOpenRoom} data-testid="no-lights-room">
@@ -387,6 +427,10 @@ export function AddLight({
       ) : null}
     </section>
   );
+}
+
+function boardOf({ vid, pid, serialNumber }: DevicePort): UsbBoard | null {
+  return vid === undefined || pid === undefined || vid === 0 ? null : { vid, pid, serialNumber: serialNumber ?? null };
 }
 
 /** The search goes on; the first round, which is waited for, moves. */

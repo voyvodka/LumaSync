@@ -780,7 +780,7 @@ async fn as_a_light_is_added(
     app: tauri::AppHandle<tauri::test::MockRuntime>,
     port: &str,
 ) -> SerialConnectionStatus {
-    let answer = open_for_a_new_light(&app, port).await;
+    let answer = open_for_a_new_light(&app, port, None).await;
     if answer.connected {
         let output = UsbOutputPlan::Serial(port.to_string());
         output_connected(&app, &output, ConnectedBy::User);

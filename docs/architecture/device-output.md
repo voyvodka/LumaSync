@@ -11,15 +11,49 @@ decisions around it.
 
 ## Decisions
 
-**USB serial is gated by a 9-entry VID/PID allowlist.** `SUPPORTED_USB_DEVICE_ALLOWLIST` in
+**USB serial is gated by a 12-entry VID/PID allowlist.** `SUPPORTED_USB_DEVICE_ALLOWLIST` in
 `commands/device_connection.rs`, which is `BOARDS` of the driver crate (`crates/lights/src/drivers/lumasync.rs`): CH340, FTDI FT232R, CP2102, Arduino Uno R3+, Arduino Uno (early),
-PL2303, CH341, CP2105, FT232H. Every port is enumerated and returned with `isSupported` so the user
-can see what was found; connecting to anything outside the list is refused with `PORT_UNSUPPORTED`.
+PL2303, CH341, CP2105, FT232H, the ESP32-S3 and C3's own USB, CH9102, Raspberry Pi Pico. Every port is enumerated and
+returned with `isSupported` so the user can see what was found; connecting to anything outside the list is refused with
+`PORT_UNSUPPORTED`, unless the user said that it is their strip (below). An id joins the list when its maker says what
+it is: `303A:1001` stands in Espressif's esptool, `1A86:55D4` in WCH's own Linux driver, `2E8A:000A` in Raspberry Pi's
+list of USB ids. No strip was driven by the last three yet.
 
 The allowlist exists because a serial port is not self-describing — opening an arbitrary one and
 writing LED frames at 115200 means writing to whatever the user has plugged in. Showing every port
 but refusing to open the unknown ones is the compromise between discoverability and not driving a
 stranger's device.
+
+**A board nobody knows is asked about.** Many controllers have an id no list holds, and "not supported" ended there.
+"Not in the list?" names each such USB board with one button, and one question: is this your strip? The yes opens it and
+is saved in the strip's own row, as `allowedBoard` beside its port (`commands/allowed_boards.rs`), and nowhere else. So
+it goes with the strip's device: a strip that is forgotten or given another device takes it back.
+
+- *It is for that very board.* `add_light` and `replace_light` carry the board the question was about (`allowBoard`),
+  and what is on the port as it is opened is held against it: with another one there by now, a known one included,
+  nothing is opened. By its USB id and serial number it is known in every socket.
+- *One without a number of its own* cannot be told from another of its make, a printer's twin say, so it is allowed at
+  its strip's port alone, and in the socket Rust listed it in (`location`) where the system names one: Linux gives a port
+  name to whichever board comes up first, so after a restart the twin can have the strip's. In another socket the user is
+  asked again. The same can happen where a restart numbers the USB buses anew. What counts as a number is
+  `Plug::own_serial`'s: Windows makes up a digit for a board without one, and some makers print "0001".
+- *It is for USB boards alone.* A Bluetooth port, a port of the computer's own and one of an unknown kind never ask for
+  a yes, whatever a settings file says: a Bluetooth port takes the open and every byte, and lights nothing.
+- *There is one rule.* `listed_ports` takes the saved yeses beside the allowlist, and the list, the connect, the health
+  check and the port watcher all read it. A yes counts only in a row that is read as a strip on a port, since no list
+  shows any other. An older build ignores the field and refuses the board as it always did.
+
+**DTR and RTS are raised for a chip with USB of its own.** Its firmware reads nothing while DTR is low, and Windows
+opens a port with both lines low. Behind a USB-to-serial chip a high DTR resets the board, so those are opened as they
+always were. The known boards say which kind they are (`Usb::dtr`); a board nobody knows is taken for the first. macOS
+and Linux raise both lines for every port by themselves, and nothing is changed there. `open_port` is the one place, for
+the connect and the writer alike. It opens first and looks for what is on the port after: a pulled strip is tried again
+and again, and a listing before each try held every other open up.
+
+**On hardware, look at the lines first.** No board of the three new ids was driven yet. RTS goes up right after DTR
+because an ESP32's own USB reads the pair: RTS alone is a reset, DTR alone asks for the boot loader. A
+board that stays silent on Windows and runs on macOS or Linux, or that restarts as its port opens, is a matter of these
+two lines and their order.
 
 **A port name reaches `open()` only through the listing, and output only through a connection.**
 `admit_port` (`device_connection.rs`) is the single gate for every connect and for
@@ -35,7 +69,7 @@ every attempted open, and script what the device answers.
 **Read the constant. Never hardcode the list elsewhere.** A second copy is a second thing to keep
 in sync, and the failure is silent: a device works in one code path and is rejected in another.
 The one mirror that exists, `SUPPORTED_CONTROLLER_IDS` in `device.ts`, is held to it entry by
-entry and in order by `verify:shell-contracts`, and `allowlist_has_nine_entries` pins the count —
+entry and in order by `verify:shell-contracts`, and `allowlist_has_twelve_entries` pins the count —
 so adding a chip touches `BOARDS`, the mirror and that test, and a half-done edit fails CI instead of a user.
 
 **The serial link runs at 115,200 baud, 8N1, unless a faster one is picked — and on a long strip that, not
@@ -523,8 +557,8 @@ lines a minute, which is the same as not reporting it — and re-armed on `stop(
 between sessions. A panel reporting `0` is reporting "unknown" and is not treated as a mismatch.
 
 **Opening a port needs a 2 s settle delay before the handshake.** `BOOTLOADER_SETTLE_DELAY_MS` in
-`commands/device_connection.rs`. Opening the port asserts DTR, which triggers the AVR auto-reset on
-Arduino-style boards; the bootloader owns the bus for ~1.5–2 s before jumping to the sketch, and a
+`commands/device_connection.rs`. Opening the port asserts DTR (on Windows for a chip with USB of its own alone, see above), which triggers the AVR
+auto-reset on Arduino-style boards; the bootloader owns the bus for ~1.5–2 s before jumping to the sketch, and a
 PING sent inside that window is a guaranteed `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`. The delay must run
 inside `spawn_blocking` — on the IPC dispatcher thread it froze the whole app for ~4 s during Run
 Health Check (observed on v1.5.0-rc). Cost is +2 s per connect and per health check, accepted: the

@@ -49,7 +49,11 @@ const setup: AddedCatalogue<typeof enSetup> = {
   },
   unknown: {
     title: "Unbekanntes USB-Gerät",
-    refused: "nicht unterstützt",
+    try: "Ausprobieren",
+    tryNamed: "Ausprobieren: {{name}}",
+    question: "Ist das der eigene LED-Streifen?",
+    why: "Bei einem anderen Gerät, etwa einem Drucker, kann das die Arbeit abbrechen. LumaSync öffnet es danach bei jedem Start.",
+    yes: "Ja, der Streifen",
   },
   same: {
     question: "Ist das „{{name}}“?",

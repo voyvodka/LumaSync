@@ -34,8 +34,8 @@ async function taken<T extends { snapshot: LightsSnapshot }>(command: Promise<T>
   return result;
 }
 
-export const addFoundLight = (foundId: string) => taken(addLight(foundId));
-export const replaceLightDevice = (id: LightId, foundId: string) => taken(replaceLight(id, foundId));
+export const addFoundLight = (...device: Parameters<typeof addLight>) => taken(addLight(...device));
+export const replaceLightDevice = (...given: Parameters<typeof replaceLight>) => taken(replaceLight(...given));
 export const askAddress = (brand: LightBrand, address: string) => taken(findLightAt(brand, address));
 export const searchLights = async () => void lightsStore.ingest(await startLightSearch());
 export const endLightSearch = async () => void lightsStore.ingest(await stopLightSearch());

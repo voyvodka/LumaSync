@@ -358,7 +358,7 @@ None of these drivers has been tried on a real light. The first three send the b
 | A ceiling on messages for some lights of a brand only | somebody has more than eight LIFX lights and they slow down |
 | Streaming to a LIFX bulb with firmware 1 all the same | an owner of one shows that it survives a stream |
 | A supply measured on the encoded bytes | the owner of a Nanoleaf dock finds it too dark. Now it is darker than it has to be, never brighter |
-| RTS beside DTR for a serial port | a Beelight strip or a Pico stays silent without it |
+| RTS beside DTR for a serial port of a brand (a strip of the app's own has it, `device-output.md`) | a Beelight strip or a Pico stays silent without it |
 | A smallest gap for a serial kit | an AWA strip shows harm from frames its firmware drops |
 | The outline of a cell | the room draws panels in their true shape |
 | One OpenRGB light for each header of a board | somebody drives two strips through OpenRGB. `Link::held` is there for it |

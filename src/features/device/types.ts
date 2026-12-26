@@ -5,4 +5,5 @@ export interface DevicePort {
   pid?: number;
   manufacturer?: string;
   product?: string;
+  serialNumber?: string;
 }

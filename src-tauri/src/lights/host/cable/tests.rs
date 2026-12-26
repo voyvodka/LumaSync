@@ -508,7 +508,7 @@ fn a_port_a_strip_is_connected_on_is_no_kits_though_no_row_was_saved() {
     let cables = port.cables(strips_of(&rig.handle()));
     let app = rig.handle();
     let connect = std::thread::spawn(move || {
-        tauri::async_runtime::block_on(open_for_a_new_light(&app, PORT))
+        tauri::async_runtime::block_on(open_for_a_new_light(&app, PORT, None))
     });
     ports.gate.wait_for_one();
     assert_eq!(
@@ -584,7 +584,8 @@ fn a_port_a_kit_has_is_no_strips() {
     let port = OnePort::new(PORT);
     let (kit, _) = open(&port.cables(strips_of(&rig.handle())), &KIT, PORT).unwrap();
 
-    let connects = || tauri::async_runtime::block_on(open_for_a_new_light(&rig.handle(), PORT));
+    let connects =
+        || tauri::async_runtime::block_on(open_for_a_new_light(&rig.handle(), PORT, None));
     let refused = connects();
     assert!(!refused.connected);
     assert_eq!(refused.status.code, "CONNECT_IO_ERROR");
