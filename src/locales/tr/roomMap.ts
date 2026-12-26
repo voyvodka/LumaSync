@@ -423,6 +423,8 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     deskStrandsLight: "{{shape}} · üstündeki ışık boşta kalır",
     deskLegsLabel: "Ayak",
     deskLegs: { frame: "Çelik çerçeve", wood: "Ahşap ayak", lift: "Yükseklik ayarlı", drawers: "Çekmeceli", wall: "Duvara asılı" },
+    computerStandsLabel: "Yeri",
+    computerStands: { under: "Masanın altında", on: "Masanın üstünde" },
     deskLegsShort: { frame: "Çelik", wood: "Ahşap", lift: "Ayarlı", drawers: "Çekmeceli", wall: "Duvarda" },
     deskTopTone: "Tabla",
     deskOffWall: "Duvara yaslı değil",

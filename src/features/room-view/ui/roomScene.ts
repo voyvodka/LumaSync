@@ -370,7 +370,9 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
         outline: deskOutline(item.width, item.height, deskPlan(item.width, item.height, resolveDeskStyle(item)?.shape)),
       }),
     });
-    if (top > 0) for (const { centre: at, hw, hd } of covered) surfaces.push({ x: at.x, z: at.z, angle, hw, hd, top });
+    // A light is not let down onto a computer or a speaker by chance, but one that is over it stands on it.
+    const stand = model.kind === "computer" || model.kind === "speaker" ? base + height : top;
+    if (stand > 0) for (const { centre: at, hw, hd } of covered) surfaces.push({ x: at.x, z: at.z, angle, hw, hd, top: stand });
   }
 
   // Hue lights as their fixtures; the bodies join the furniture's meshes, the lit parts the glow.

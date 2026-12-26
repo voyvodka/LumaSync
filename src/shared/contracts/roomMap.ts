@@ -608,6 +608,8 @@ export interface FurniturePlacement {
    *  `resolveScreenStyle`; a value this build does not know is kept as stored. */
   screenAspect?: ScreenAspect;
   screenStyle?: ScreenStyle;
+  /** A computer's alone: it stands on the desk or the table that it would fit under. Absent ⇒ under it. */
+  onTop?: boolean;
 }
 
 export interface DeskStyle {

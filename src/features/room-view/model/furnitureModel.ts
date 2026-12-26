@@ -434,7 +434,7 @@ function monitorModel(item: FurniturePlacement, base: number, on: string | null,
   };
 }
 
-/** A computer goes on the floor under a desk it fits beneath, else on what is there; a speaker and a monitor always on it. */
+/** A computer goes on the floor under a desk it fits beneath unless it was put on it (`onTop`), else on what is there; a speaker and a monitor always on it. */
 function standingModel(item: FurniturePlacement, variant: FurnitureVariant, config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>): FurnitureModel {
   const { x, y } = centreOf(item);
   const seat = pieceAt(config.furniture, models, x, y);
@@ -446,7 +446,7 @@ function standingModel(item: FurniturePlacement, variant: FurnitureVariant, conf
   if (variant === FURNITURE_VARIANTS.MONITOR) return monitorModel(item, base, on, seat && models.get(seat.item.id)?.kind === "desk" ? seat.item : null, config);
   const over = seat && models.get(seat.item.id)!;
   const hung = over?.kind === "desk" && over.look?.legs === DESK_LEGS.WALL;
-  const beneath = seat !== null && over !== null && OPEN_BELOW.has(over.kind) && computerHeight(item) <= seat.top - (hung ? HUNG_THICKNESS : DESK_TOP_THICK);
+  const beneath = item.onTop !== true && seat !== null && over !== null && OPEN_BELOW.has(over.kind) && computerHeight(item) <= seat.top - (hung ? HUNG_THICKNESS : DESK_TOP_THICK);
   return beneath ? { kind: "computer", base: 0, on: null, under: on } : { kind: "computer", base, on, under: null };
 }
 

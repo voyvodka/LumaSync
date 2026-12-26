@@ -420,6 +420,8 @@ export default {
     deskStrandsLight: "{{shape}} · leaves a light in the air",
     deskLegsLabel: "Legs",
     deskLegs: { frame: "Steel frame", wood: "Wooden legs", lift: "Adjustable height", drawers: "Drawers", wall: "On the wall" },
+    computerStandsLabel: "Stands",
+    computerStands: { under: "Under the desk", on: "On the desk" },
     deskLegsShort: { frame: "Steel", wood: "Wooden", lift: "Adjustable", drawers: "Drawers", wall: "Wall" },
     deskTopTone: "Top",
     deskOffWall: "Not against a wall",

@@ -130,6 +130,28 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             onChange: (next) => update(remodelFurniture(item, next === AUTO ? undefined : (next as FurnitureVariant), config)),
           },
         ];
+  // Told to be on the desk, or under it, and not where neither is a choice.
+  const fits = model?.kind === "computer" && classifyFurniture({ ...config, furniture: config.furniture.map((f) => (f.id === item.id ? { ...f, onTop: undefined } : f)) }).get(item.id);
+  const standFields: Field[] =
+    fits && fits.kind === "computer" && fits.under
+      ? [
+          {
+            key: "stands",
+            label: t("roomMap:inspector.computerStandsLabel"),
+            kind: "pick",
+            span: 3,
+            rank: 1,
+            value: item.onTop ? "on" : "under",
+            disabled: locked,
+            testId: "computer-stands",
+            options: [
+              { value: "under", label: t("roomMap:inspector.computerStands.under") },
+              { value: "on", label: t("roomMap:inspector.computerStands.on") },
+            ],
+            onChange: (next) => update({ onTop: next === "on" ? true : undefined }),
+          },
+        ]
+      : [];
   const topFields: Field[] =
     type === "rug" || !model
       ? []
@@ -174,6 +196,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
     // them; the height of one that lifts is what it was bought for, and its depth leaves the bar to that.
     quick: [
       ...(desk ? deskFields : modelFields),
+      ...standFields,
       ...(lifts ? topFields : []),
       {
         key: "tone",

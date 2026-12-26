@@ -423,6 +423,8 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     deskStrandsLight: "{{shape}} · ein Licht hinge in der Luft",
     deskLegsLabel: "Gestell",
     deskLegs: { frame: "Stahlgestell", wood: "Holzbeine", lift: "Höhenverstellbar", drawers: "Schubladen", wall: "An der Wand" },
+    computerStandsLabel: "Steht",
+    computerStands: { under: "Unter dem Tisch", on: "Auf dem Tisch" },
     deskLegsShort: { frame: "Stahl", wood: "Holz", lift: "Verstellbar", drawers: "Schubladen", wall: "Wand" },
     deskTopTone: "Platte",
     deskOffWall: "Nicht an einer Wand",

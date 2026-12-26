@@ -423,6 +423,8 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     deskStrandsLight: "{{shape}} · laisse une lumière en l’air",
     deskLegsLabel: "Pieds",
     deskLegs: { frame: "Cadre en acier", wood: "Pieds en bois", lift: "Hauteur réglable", drawers: "Tiroirs", wall: "Au mur" },
+    computerStandsLabel: "Emplacement",
+    computerStands: { under: "Sous le bureau", on: "Sur le bureau" },
     deskLegsShort: { frame: "Acier", wood: "Bois", lift: "Réglable", drawers: "Tiroirs", wall: "Mur" },
     deskTopTone: "Plateau",
     deskOffWall: "Pas contre un mur",
