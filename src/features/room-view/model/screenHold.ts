@@ -129,7 +129,7 @@ function heldAlone(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureM
   else if (plate && gap <= STAND_MAX) by = "plate";
   else if (monitor) by = style === SCREEN_STYLES.DISC ? "disc" : "column";
   else by = gap > 0.3 ? "column" : "feet";
-  return { kind, style, by, x, y, ...(turn !== 0 && { turn }), mount, width, height, desk: onDesk?.desk ?? null, part, unit, support, gap, toWall, tilt: resolveScreenTilt(tv) };
+  return { kind, style, by, x, y, ...(turn !== 0 && { turn }), mount, width, height, desk: onDesk?.desk ?? null, part, unit, support, gap, toWall, ...(resolveScreenTilt(tv) !== 0 && { tilt: resolveScreenTilt(tv) }) };
 }
 
 /** A point on a desk's part, brought in from its back and its front as far as a monitor stands: the spot stays one while

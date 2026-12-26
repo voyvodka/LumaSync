@@ -10,6 +10,7 @@ import { canFollow } from "../../model/followedScreen";
 import { furnitureObjectId } from "../../model/objectId";
 import { pieceNames } from "../../model/objectList";
 import { outsideOutline } from "../../model/roomFootprint";
+import { sharesStand } from "@/features/room-view/model/sharedStand";
 import { standPicked } from "../../model/standEdit";
 import type { CardRender } from "../dock/card";
 import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields } from "../dock/cardFields";
@@ -81,7 +82,12 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
         testId: "monitor-style",
         options: STYLES.map((value) => ({ value, label: t(`roomMap:inspector.screenStyle.${value}`) })),
         ...standPanel(t, STYLES, model.style),
-        onChange: (next) => actions.onUpdateStands(standPicked(config, item.id, next === STYLES[0] ? undefined : (next as ScreenStyle))),
+        onChange: (next) => {
+          const screenStyle = next === STYLES[0] ? undefined : (next as ScreenStyle);
+          // From the clamp to the foot the one it shares with goes too.
+          if (sharesStand(model.style) && sharesStand(screenStyle)) actions.onUpdateStands(standPicked(config, item.id, screenStyle));
+          else update({ screenStyle });
+        },
       },
       ...otherArm(t, source, item.id, model.style, locked),
       bend,

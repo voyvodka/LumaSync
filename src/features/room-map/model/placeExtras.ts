@@ -53,7 +53,7 @@ const seatAt = (config: RoomMapConfig, x: number, y: number): string | null => {
 function standing(config: RoomMapConfig, piece: NewPiece): { base: number; on: string | null; under: string | null } | null {
   const models = readWith(config, piece);
   const model = models.get(TRIAL)!;
-  if (!("base" in model) || model.kind === "box" || model.kind === "plant") return null;
+  if (!("base" in model) || model.kind === "box" || model.kind === "plant" || model.kind === "mirror") return null;
   const { hx, hy } = coveredHalf({ w: piece.width, h: piece.height, r: piece.rotation ?? 0 });
   const [cx, cy] = [piece.x + piece.width / 2, piece.y + piece.height / 2];
   const outline = resolveRoomFootprint(config);
@@ -167,6 +167,32 @@ export function placeSpeakers(config: RoomMapConfig): NewPiece[] {
     }
   }
   return [onFloor(config, "speaker")];
+}
+
+/** On a desk or a table before who sits there, beside its screen where that leaves room; else on the floor. */
+export function placeLaptop(config: RoomMapConfig): NewPiece {
+  const hold = screenHold(config);
+  const { width, depth } = EXTRA_SIZE.laptop;
+  const models = classifyFurniture(config);
+  const tops = config.furniture.filter((f) => models.get(f.id)?.kind === "desk" || models.get(f.id)?.kind === "diningTable" || models.get(f.id)?.kind === "coffeeTable");
+  tops.sort((a, b) => Number(b === hold?.desk) - Number(a === hold?.desk));
+  for (const top of tops) {
+    const turn = top.rotation ?? 0;
+    const a = (turn * Math.PI) / 180;
+    const { runD } = deskPlan(top.width, top.height, resolveDeskStyle(top)?.shape);
+    // On the run along the back of an L, not over its open corner.
+    const run = models.get(top.id)?.kind === "desk" ? runD : top.height;
+    const half = top.width / 2 - width / 2 - BESIDE;
+    const outs = Array.from({ length: Math.max(Math.floor(half / 0.05), 0) + 1 }, (_, i) => i * 0.05).flatMap((out) => (out === 0 ? [0] : [out, -out]));
+    for (const out of outs) {
+      const deep = run / 2 - top.height / 2;
+      const [x, y] = [top.x + top.width / 2 + out * Math.cos(a) - deep * Math.sin(a), top.y + top.height / 2 + out * Math.sin(a) + deep * Math.cos(a)];
+      if (hold?.desk === top && Math.hypot(x - hold.x, y - hold.y) < (hold.width + width) / 2 + BESIDE) continue;
+      const piece = { ...middled("laptop", x, y), rotation: (turn + 180) % 360 };
+      if (standing(config, piece)?.on === furnitureObjectId(top.id) && clearOfLamps(config, x, y, models.get(top.id) ? drawnTop(top, models.get(top.id)!) : 0)) return piece;
+    }
+  }
+  return extraAt("laptop", floorSpot(config, width, depth, config.furniture));
 }
 
 /** Under the end of the screen's desk that is free, the right one first as the sitter has it; else on the floor. */

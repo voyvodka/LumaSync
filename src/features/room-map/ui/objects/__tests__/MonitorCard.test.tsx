@@ -93,7 +93,8 @@ describe("MonitorCard", () => {
   it("stores another stand, the column as nothing, and says when an arm has no desk", () => {
     const { onUpdateFurniture } = show();
     openMore();
-    choose("roomMap:inspector.screenStyleLabel", "roomMap:inspector.screenStyle.disc");
+    fireEvent.click(screen.getByTestId("monitor-style"));
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:inspector.screenStyle.disc" }));
     expect(last(onUpdateFurniture)).toEqual(["m", { screenStyle: "disc" }]);
     cleanup();
     show({ ...MONITOR, screenStyle: "arm" }, { furniture: [{ ...MONITOR, screenStyle: "arm" }] });

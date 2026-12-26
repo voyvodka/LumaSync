@@ -492,6 +492,10 @@ export const FURNITURE_VARIANTS = {
   COMPUTER: "computer",
   SPEAKER: "speaker",
   MONITOR: "monitor",
+  LAPTOP: "laptop",
+  MIRROR: "mirror",
+  WALL_SHELF: "wallShelf",
+  RADIATOR: "radiator",
 } as const;
 
 export type FurnitureVariant = (typeof FURNITURE_VARIANTS)[keyof typeof FURNITURE_VARIANTS];
@@ -549,8 +553,8 @@ export const FURNITURE_CATALOGUE = {
   plant: { variants: [V.TOPIARY, V.LEAFY, V.PALM], tones: [FURNITURE_TONES.CREAM, FURNITURE_TONES.BRICK, FURNITURE_TONES.CHARCOAL, FURNITURE_TONES.WHITE] },
   rug: { variants: [V.RECTANGLE, V.ROUND], tones: FABRIC_TONES },
   kitchen: { variants: [V.COUNTER, V.ISLAND, V.FRIDGE], tones: WOOD_TONES },
-  // Kept as `other`: a build that knows neither draws its plain box, where a type it did not know broke the room.
-  other: { variants: [V.COMPUTER, V.SPEAKER, V.MONITOR], tones: WOOD_TONES },
+  // Kept as `other`: a build that does not know one draws its plain box, where a type it did not know broke the room.
+  other: { variants: [V.COMPUTER, V.SPEAKER, V.MONITOR, V.LAPTOP, V.MIRROR, V.WALL_SHELF, V.RADIATOR], tones: WOOD_TONES },
 } satisfies Record<FurnitureType, FurnitureKindSpec>;
 
 /** A desk's top from above. Left and right are the sitter's: `cornerLeft` runs on toward the room on their left. */
@@ -598,7 +602,7 @@ export interface FurniturePlacement {
   /** Absent ⇒ the model's own colour. Kept as stored when the type does not take it, as above. */
   tone?: FurnitureTone;
   /** The piece's own height in metres, from what it stands on: the floor, or for a computer, a speaker
-   *  and a monitor the top under them. Absent ⇒ the model's own. */
+   *  and a monitor the top under them. A wall shelf's is where its board is. Absent ⇒ the model's own. */
   topMeters?: number;
   /** A desk's own three; read through `resolveDeskStyle`. Absent, or a value this build does not know, which is
    *  kept as stored: a straight top, a steel frame, and legs in the colour of their kind. */
@@ -1266,7 +1270,7 @@ const WALL_COLOR_VALUES = new Set<string>(Object.values(WALL_COLORS));
 
 /** The room's surfaces as this build draws them: every field filled, anything unknown read as the
  *  default. Read-only — it never writes back what it does not know. */
-export function resolveRoomSurfaces(config: Pick<RoomMapConfig, "surfaces">): Required<RoomSurfaces> {
+export function resolveRoomSurfaces(config: Pick<RoomMapConfig, "surfaces">): Required<Pick<RoomSurfaces, "floor" | "walls">> {
   const stored: { floor?: unknown; walls?: unknown } = config.surfaces ?? {};
   return {
     floor: typeof stored.floor === "string" && FLOOR_FINISH_VALUES.has(stored.floor) ? (stored.floor as FloorFinish) : FLOOR_FINISHES.OAK,
@@ -1365,6 +1369,8 @@ export interface DoorStructure extends WallItemBase {
   /** As seen from inside the room. */
   hinge: "left" | "right";
   swing: "in" | "out";
+  /** Absent, or a tone doors do not come in ⇒ dark oak. */
+  tone?: FurnitureTone;
 }
 
 export interface NicheStructure extends WallItemBase {
@@ -1389,13 +1395,14 @@ export interface PictureStructure extends WallItemBase {
   tone?: FurnitureTone;
 }
 
-/** The ceiling's own fixtures a decor light can be: its own set, so a fixture added for Hue lights
+/** The fixtures a light of the house can be: its own set, so a fixture added for Hue lights
  *  does not widen it unseen. */
 export const DECOR_LIGHT_FIXTURES = {
   PENDANT: HUE_FIXTURES.PENDANT,
   CEILING: HUE_FIXTURES.CEILING,
   SPOT: HUE_FIXTURES.SPOT,
   BULB: HUE_FIXTURES.BULB,
+  FLOOR_LAMP: HUE_FIXTURES.FLOOR_LAMP,
 } as const satisfies Record<string, HueFixture>;
 export type DecorLightFixture = (typeof DECOR_LIGHT_FIXTURES)[keyof typeof DECOR_LIGHT_FIXTURES];
 

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { shortPortName } from "@/features/device/model/deviceRail";
 import { autoScreenKind, monitorOnDesk } from "@/features/room-view/model/furnitureModel";
 import { screenHold, screenStyleUnseen } from "@/features/room-view/model/screenHold";
-import { FOLLOWED } from "@/features/room-view/model/sharedStand";
+import { FOLLOWED, sharesStand } from "@/features/room-view/model/sharedStand";
 import {
   FURNITURE_VARIANTS,
   resolveFurnitureVariant,
@@ -175,7 +175,11 @@ export function TvCard({ tv, source, children }: { tv: TvAnchorPlacement; source
         options: styles.map((value) => ({ value, label: t(`roomMap:inspector.screenStyle.${value}`) })),
         // The kind's own is stored as nothing, so a room put back as it was reads as one never touched.
         ...((kind ?? autoKind) === SCREEN_KINDS.MONITOR ? standPanel(t, styles, style) : {}),
-        onChange: (next) => actions.onUpdateStands(standPicked(config, FOLLOWED, next === styles[0] ? undefined : (next as ScreenStyle))),
+        onChange: (next) => {
+          const screenStyle = next === styles[0] ? undefined : (next as ScreenStyle);
+          if (sharesStand(style) && sharesStand(screenStyle)) actions.onUpdateStands(standPicked(config, FOLLOWED, screenStyle));
+          else update({ screenStyle });
+        },
       },
       ...otherArm(t, source, FOLLOWED, style, locked),
       bend,

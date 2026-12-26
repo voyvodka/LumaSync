@@ -67,6 +67,10 @@ export const PIECE_KINDS: readonly PieceKind[] = [
   { kind: "plant_palm", name: "Palm", type: "plant", variant: "palm", back: false },
   { kind: "computer", name: "Computer", type: "other", variant: "computer", back: true },
   { kind: "speaker", name: "Speaker", type: "other", variant: "speaker", back: true },
+  { kind: "laptop", name: "Laptop", type: "other", variant: "laptop", back: true },
+  { kind: "mirror", name: "Mirror", type: "other", variant: "mirror", back: true },
+  { kind: "wall_shelf", name: "Wall shelf", type: "other", variant: "wallShelf", back: true },
+  { kind: "radiator", name: "Radiator", type: "other", variant: "radiator", back: true },
   { kind: "monitor", name: "Monitor", type: "other", variant: "monitor", back: true },
   { kind: "box", name: "Box", type: "other", back: false },
 ];
@@ -113,7 +117,7 @@ export function sizesOf({ type, variant, kind }: PieceKind): Sizes {
 export const coloursOf = ({ type, kind }: PieceKind): readonly string[] => (kind === "monitor" ? [] : FURNITURE_CATALOGUE[type].tones);
 
 export function standsOf({ variant }: PieceKind): ("floor" | "on" | "under")[] {
-  if (!standsOnTop(variant)) return ["floor"];
+  if (!standsOnTop(variant) || variant === "wallShelf") return ["floor"];
   return isExtra(variant) && variant === "computer" ? ["floor", "on", "under"] : ["floor", "on"];
 }
 

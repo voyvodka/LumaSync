@@ -241,6 +241,10 @@ export default {
       computer: "PC case",
       speaker: "Speaker",
       monitor: "Monitor",
+      laptop: "Laptop",
+      mirror: "Mirror",
+      wallShelf: "Wall shelf",
+      radiator: "Radiator",
     },
     piece: {
       straightSofa: "Straight sofa",

@@ -21,7 +21,8 @@ import { roomOnShow } from "../model/hueChannelScope";
 import { shiftInside } from "../model/insideWalls";
 import { SCREEN_FOOTPRINT } from "../model/libraryDrop";
 import { openRun } from "../model/newStripPlace";
-import { furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
+import { houseLampAdded } from "../model/decorLight";
+import { decorLightObjectId, furnitureObjectId, parseObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "../model/objectId";
 import type { PlacedMonitor, PlacedScreen } from "../model/placeAtWall";
 import { screenDropped, staysOnKey } from "../model/screenTurned";
 import { boxAround } from "../model/roomGroups";
@@ -71,6 +72,7 @@ export interface UseRoomMapObjectsReturn {
   /** The lights go by that monitor, and the one they followed is a piece in its place: one step, the followed one picked. What it changed. */
   handleFollowMonitor: (furnitureId: string) => Partial<RoomMapConfig> | null;
   /** Null where no wall has room for it. */
+  handleAddHouseLamp: () => void;
   handleAddWallItem: (item: NewWallItem | null) => void;
   handleAddUsb: () => void;
   isLocked: (id: string) => boolean;
@@ -202,6 +204,12 @@ export function useRoomMapObjects({
     [config, hueAreaId, hueBridgeConfigured, apply, select, onNoWall],
   );
 
+  const handleAddHouseLamp = useCallback(() => {
+    const id = crypto.randomUUID();
+    apply(houseLampAdded(config, id));
+    select(decorLightObjectId(id));
+  }, [config, apply, select]);
+
   const handleAddUsb = useCallback(() => {
     const stripId = `usb-${crypto.randomUUID()}`;
     const newStrip: UsbStripPlacement = { stripId, ...openRun(config, 1), ledCount: 60 };
@@ -318,6 +326,7 @@ export function useRoomMapObjects({
     handleAddPieces,
     handleAddMonitor,
     handleFollowMonitor,
+    handleAddHouseLamp,
     handleAddWallItem,
     handleAddUsb,
     isLocked,

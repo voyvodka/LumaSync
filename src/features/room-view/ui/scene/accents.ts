@@ -260,6 +260,73 @@ export function speaker(k: AccentKit, w: number, d: number, body: number): Part[
   ];
 }
 
+/** A laptop open at its hinge, which is at the back: +z. */
+export function laptop(k: AccentKit, w: number, d: number, body: number): Part[] {
+  const { PALETTE: P, block } = k;
+  const lid = [satin(block(w, 0.215, 0.007, 0, 0, 0, body, 0.003)), block(w - 0.014, 0.196, 0.002, 0, 0.012, -0.004, P.bezel, 0)];
+  // Open past upright, as it is to who sits before it.
+  for (const { geometry } of lid) geometry.rotateX(0.32).translate(0, 0.014, d / 2 - 0.075);
+  const deep = d - 0.075;
+  return [
+    satin(block(w, 0.014, deep, 0, 0.001, -d / 2 + deep / 2, body, 0.005)),
+    block(w * 0.86, 0.0015, deep * 0.44, 0, 0.0148, -d / 2 + deep * 0.68, P.keyboard, 0),
+    satin(block(w * 0.34, 0.001, deep * 0.27, 0, 0.0148, -d / 2 + deep * 0.22, P.metalSoft, 0)),
+    ...lid,
+  ];
+}
+
+/** A tall mirror in a thin frame, its back at +z. */
+export function mirror(k: AccentKit, w: number, d: number, frame: number): Part[] {
+  const { block } = k;
+  const h = 1.7;
+  const rail = 0.026;
+  const deep = d * 0.9;
+  const z = d / 2 - deep / 2;
+  return [
+    ...[-1, 1].map((side) => wood(block(rail, h, deep, side * (w / 2 - rail / 2), 0, z, frame, 0.005))),
+    ...[0, h - rail].map((y) => wood(block(w - 2 * rail, rail, deep, 0, y, z, frame, 0.005))),
+    // Brighter up one side, as the room is seen in one from where it is looked at.
+    satin(k.shaded(block(w - 2 * rail, h - 2 * rail, deep * 0.5, 0, rail, z, SILVERED, 0), (x, y) => 0.62 + 0.38 * Math.min(Math.max((y / h) * 0.7 + (x / w + 0.5) * 0.45, 0), 1))),
+  ];
+}
+
+const SILVERED = 0xc3d2dc;
+
+/** A board on its wall with a few books and a pot on it, its back at +z and its top at 0.026. */
+export function wallShelf(k: AccentKit, w: number, d: number, board: number): Part[] {
+  const { PALETTE: P, block, turned } = k;
+  const books = [P.bookBlue, P.paper, P.bookRed, P.pillowCamel, P.slate];
+  const step = Math.min(0.034, (w * 0.4) / books.length);
+  return [
+    wood(block(w, 0.026, d, 0, 0, 0, board, 0.004)),
+    ...[-1, 1].map((side) => steel(block(0.022, 0.05, d * 0.7, side * w * 0.34, -0.05, d * 0.15, P.metal, 0.003))),
+    ...books.map((colour, i) => block(step - 0.003, 0.15 + 0.04 * Math.sin(i * 2.1 + 1), Math.min(d * 0.7, 0.15), -w / 2 + 0.05 + step * (i + 0.5), 0.026, d * 0.08, colour, 0.002)),
+    turned([[0, 0], [0.032, 0], [0.044, 0.07], [0.039, 0.07], [0, 0.06]], w * 0.3, 0.026, 0, P.mug, 20),
+    ...[0, 1, 2, 3, 4].map((i): Part => ({ ...k.ball(0.026, w * 0.3 + 0.026 * Math.cos(i * 1.26), 0.118 + 0.014 * (i % 2), 0.026 * Math.sin(i * 1.26), LEAF, 8), finish: "leaf" })),
+  ];
+}
+
+const LEAF = 0x5d7d52;
+
+/** A panel radiator on its feet, its back at +z. */
+export function radiator(k: AccentKit, w: number, d: number, body: number): Part[] {
+  const { PALETTE: P, block } = k;
+  const h = 0.6;
+  const [foot, wide] = [0.09, w - 0.1];
+  const ribs = Math.max(Math.round(wide / 0.045), 3);
+  const front = -d / 2;
+  return [
+    ...[-1, 1].map((side) => block(0.03, foot + 0.02, d * 0.6, side * w * 0.36, 0, 0, P.metalSoft, 0.003)),
+    satin(block(wide, h - foot - 0.02, d - 0.014, 0, foot, 0.006, body, 0.006)),
+    // One pressed rib after another, which is what says radiator and not cupboard.
+    ...Array.from({ length: ribs }, (_, i) => satin(block((wide / ribs) * 0.55, h - foot - 0.07, 0.01, -wide / 2 + (wide / ribs) * (i + 0.5), foot + 0.025, front + 0.006, body, 0.004))),
+    satin(k.shaded(block(wide, 0.022, d, 0, h - 0.022, 0, body, 0.004), () => 0.9)),
+    // Its valve, at one end.
+    k.bar([wide / 2 - 0.02, foot + 0.04, 0], [w / 2 - 0.02, foot + 0.04, 0], 0.012, 0.012, P.metalSoft, 10),
+    block(0.034, 0.05, 0.034, w / 2 - 0.017, foot + 0.02, 0, P.paper, 0.008),
+  ];
+}
+
 /** Whiter than any wall, or the mount was lost on a white one. */
 const SHEET = 0xfffcf5;
 /** What is painted in each frame: its colour, how far up the sheet it starts and how much of that it fills. */

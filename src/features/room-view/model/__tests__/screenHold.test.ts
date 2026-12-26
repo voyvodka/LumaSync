@@ -23,7 +23,7 @@ describe("screenHold", () => {
       if (!own || !config.tvAnchor) continue;
       for (const style of SCREEN_STYLES_OF[own.kind].slice(1) as ScreenStyle[]) {
         const picked = screenHold({ ...config, tvAnchor: { ...config.tvAnchor, screenStyle: style } })!;
-        expect(picked.by === style || picked.style === "frame" || screenStyleUnseen(picked) !== null, `${template.id} ${style}`).toBe(true);
+        expect(picked.by === (style.startsWith("twoArms") ? "pole" : style) || picked.style === "frame" || screenStyleUnseen(picked) !== null, `${template.id} ${style}`).toBe(true);
         expect([picked.mount, picked.x, picked.y, picked.width, picked.height, picked.support]).toEqual([own.mount, own.x, own.y, own.width, own.height, own.support]);
       }
     }

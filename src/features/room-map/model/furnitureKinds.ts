@@ -64,16 +64,20 @@ const MODEL_SIZE: { readonly [T in FurnitureType]?: Partial<Record<FurnitureVari
   kitchen: { island: { width: 1.8, depth: 0.9 }, fridge: { width: 0.7, depth: 0.68 } },
 };
 
-/** The two of `other` that are something: each a card of its own in the library. */
-export const EXTRAS = [FURNITURE_VARIANTS.COMPUTER, FURNITURE_VARIANTS.SPEAKER] as const;
+/** What `other` has that is something: each a card of its own in the library. */
+export const EXTRAS = [FURNITURE_VARIANTS.COMPUTER, FURNITURE_VARIANTS.LAPTOP, FURNITURE_VARIANTS.SPEAKER, FURNITURE_VARIANTS.MIRROR, FURNITURE_VARIANTS.WALL_SHELF, FURNITURE_VARIANTS.RADIATOR] as const;
 export type Extra = (typeof EXTRAS)[number];
 
 export const EXTRA_SIZE = {
   computer: { width: 0.22, depth: 0.45 },
   speaker: { width: 0.17, depth: 0.2 },
+  laptop: { width: 0.33, depth: 0.3 },
+  mirror: { width: 0.6, depth: 0.05 },
+  wallShelf: { width: 0.8, depth: 0.22 },
+  radiator: { width: 1, depth: 0.1 },
 } satisfies Record<Extra, FootprintSize>;
 
-/** The third that stands on a desk. No card of its own beside the other two: the library's Monitor card adds it once
+/** The one that stands on a desk with no card of its own beside the others: the library's Monitor card adds it once
  *  the room has a screen. Its footprint is its panel's width over the depth of its foot. */
 export const MONITOR_SIZE: FootprintSize = { width: Math.round(widthForDiagonal(27, screenHeightPerWidth(SCREEN_ASPECTS.R16_9), "inch") * 1000) / 1000, depth: 0.2 };
 
@@ -81,8 +85,12 @@ export const MONITOR_SIZE: FootprintSize = { width: Math.round(widthForDiagonal(
  *  that wall; everything else is built the other way round. */
 export const backTurn = (type: FurnitureType) => (type === FURNITURE_TYPES.TABLE ? 0 : 180);
 
-/** What stands on another piece and is in no one's way on the floor round it. */
-export const standsOnTop = (variant: FurnitureVariant | undefined): variant is Extra | "monitor" => isExtra(variant) || variant === FURNITURE_VARIANTS.MONITOR;
+/** What has a front of its own, which is put toward the room. */
+export const facesRoom = (variant: FurnitureVariant | undefined): variant is Extra | "monitor" => isExtra(variant) || variant === FURNITURE_VARIANTS.MONITOR;
+
+const ON_THE_FLOOR = new Set<FurnitureVariant>([FURNITURE_VARIANTS.MIRROR, FURNITURE_VARIANTS.RADIATOR]);
+/** What stands on another piece, or hangs over it, and is in no one's way on the floor round it. */
+export const standsOnTop = (variant: FurnitureVariant | undefined): boolean => facesRoom(variant) && !ON_THE_FLOOR.has(variant);
 
 /** The size a model comes in; with none named, or one with no size of its own, its type's. */
 export const modelSize = (type: FurnitureType, variant?: FurnitureVariant): FootprintSize =>
@@ -133,7 +141,7 @@ export function remodelFurniture(item: FurniturePlacement, variant: FurnitureVar
     topMeters: undefined,
     ...notScreen(item),
     // A plain box has no front; these do, and unturned it faces the TV wall.
-    ...(standsOnTop(variant) && !standsOnTop(item.variant) && !item.rotation ? { rotation: 180 } : {}),
+    ...(facesRoom(variant) && !facesRoom(item.variant) && !item.rotation ? { rotation: 180 } : {}),
   };
 }
 

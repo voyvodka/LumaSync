@@ -119,7 +119,7 @@ describe("modelSize", () => {
 
   it.each(all)("has a real one for %s %s", (type, variant) => {
     const { width, depth } = modelSize(type, variant);
-    for (const side of [width, depth]) expect(side >= 0.15 && side <= 2.6).toBe(true);
+    for (const side of [width, depth]) expect(side >= (variant === "mirror" || variant === "radiator" ? 0.05 : 0.15) && side <= 2.6).toBe(true);
   });
 
   it("gives a type with no model picked its own", () => {

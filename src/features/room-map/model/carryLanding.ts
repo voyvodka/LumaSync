@@ -1,5 +1,6 @@
 import { ridersOf } from "@/features/room-view/model/riders";
-import { type FurniturePlacement, resolveRoomFootprint, resolveScreenRotation, type RoomCorner, type RoomMapConfig, resolveStripWrap, stripCentre, stripPoints, translateStrip, type TvAnchorPlacement, type UsbStripPlacement, withScreenRotation } from "@/shared/contracts/roomMap";
+import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
+import { type FurniturePlacement, MAX_FURNITURE_TOP_METRES, resolveRoomFootprint, resolveScreenRotation, type RoomCorner, type RoomMapConfig, resolveStripWrap, stripCentre, stripPoints, translateStrip, type TvAnchorPlacement, type UsbStripPlacement, withScreenRotation } from "@/shared/contracts/roomMap";
 import { clamp } from "@/shared/lib/math";
 
 import { tvEdited } from "./backlight";

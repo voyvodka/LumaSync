@@ -65,8 +65,8 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel, 
   const f = finishFor(item, model);
   const top = resolveFurnitureTop(item);
   const parts =
-    model.kind === "computer" || model.kind === "speaker"
-      ? (accents?.[model.kind](KIT, w, d, f.wood) ?? [block(w, modelTop(model), d, 0, 0, 0, f.wood, 0.01)])
+    model.kind === "computer" || model.kind === "speaker" || model.kind === "laptop" || model.kind === "mirror" || model.kind === "wallShelf" || model.kind === "radiator"
+      ? (accents?.[model.kind](KIT, w, model.kind === "computer" || model.kind === "speaker" ? d : Math.max(item.height, 0.03), f.wood) ?? [block(w, modelTop(model), d, 0, 0, 0, f.wood, 0.01)])
       : model.kind === "monitor"
       ? (accents?.monitor(KIT, monitorHold(model), screenBend("monitor", model.aspect, w, model.curve)) ?? [block(w, model.tall, 0.02, 0, model.mount - model.tall / 2, 0, PALETTE.bezel, 0.004)])
       : model.kind === "desk" && model.look
@@ -75,9 +75,9 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel, 
   tagFinishes(parts, f);
   // A stored height scales the model upright; the shelving kinds and a desk of a picked look take it as a
   // dimension instead, and a monitor as where its panel hangs.
-  const stood = (model.kind === "box" || model.kind === "plant") && model.on ? modelTop(model) : undefined;
+  const stood = (model.kind === "box" || model.kind === "plant" || model.kind === "mirror") && model.on ? modelTop(model) : undefined;
   const tall = top ?? stood;
-  if (tall !== undefined && !(model.kind === "desk" && model.look) && model.kind !== "monitor" && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
+  if (tall !== undefined && !(model.kind === "desk" && model.look) && model.kind !== "monitor" && model.kind !== "wallShelf" && model.kind !== "bookshelf" && model.kind !== "wardrobe" && model.kind !== "rug") {
     const scale = tall / (stood === undefined ? modelTop(model) : modelTop({ ...model, on: undefined } as FurnitureModel));
     for (const part of parts) part.geometry.scale(1, scale, 1);
   }
@@ -137,7 +137,7 @@ function tagFinishes(parts: Part[], f: Finish) {
   }
 }
 
-function build(w: number, d: number, model: Exclude<FurnitureModel, { kind: "computer" | "speaker" | "monitor" }>, f: Finish, rand: () => number, top: number | undefined, turned: boolean): Part[] {
+function build(w: number, d: number, model: Exclude<FurnitureModel, { kind: "computer" | "speaker" | "monitor" | "laptop" | "mirror" | "wallShelf" | "radiator" }>, f: Finish, rand: () => number, top: number | undefined, turned: boolean): Part[] {
   switch (model.kind) {
     case "upholstered":
       return model.corner !== null && cornerFits(w, d)

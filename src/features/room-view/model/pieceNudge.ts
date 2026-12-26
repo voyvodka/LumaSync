@@ -91,7 +91,7 @@ function pieceResized(built: RoomMapConfig, next: RoomMapConfig, was: FurnitureP
   if (changedBut(was, now, SIZED)) return null;
   const [model, after] = [built, next].map((room) => classifyFurniture(room).get(now.id));
   // A monitor's panel, on what it stands, is no box to stretch.
-  if (!model || model.kind === "monitor" || model.kind !== after?.kind) return null;
+  if (!model || model.kind === "monitor" || model.kind === "wallShelf" || model.kind !== after?.kind) return null;
   const objectId = furnitureObjectId(now.id);
   const scaleY = topOf(now, after) / topOf(was, model);
   if (scaleY !== 1 && ridersOf(built, new Set([objectId])).length > 0) return null;

@@ -40,11 +40,9 @@ import { facesAfter } from "@/features/room-map/model/screenTurned";
 import { isOverhead } from "@/features/room-map/model/hueHang";
 import { outsideOutline } from "@/features/room-map/model/roomFootprint";
 import {
-  FURNITURE_VARIANTS,
   type RoomMapConfig,
   resolveDeskStyle,
   resolveFurnitureTop,
-  resolveFurnitureVariant,
   resolveHueFacing,
   resolveHueFixture,
   resolveRoomFootprint,
@@ -162,6 +160,9 @@ export interface RoomSceneOptions {
   /** The saved strips, whose layouts give the one behind the screen its shape. */
   strips?: readonly SavedStrip[];
 }
+
+/** How thick a wall shelf's board is. */
+const SHELF_BOARD = 0.026;
 
 /** A piece's top as something stands on it, in the scene frame. */
 interface Surface {
@@ -353,7 +354,8 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       shadows.push(contactShadow(s.hw, s.hd, s.shade, place.clone().multiply(new Matrix4().makeTranslation(s.x, 0, s.z)), s.round, s.margin));
       shadowOwners.push(id);
     }
-    const top = placedSurfaceTop(model, resolveFurnitureTop(item));
+    // A lamp over a wall shelf stands on its board.
+    const top = model.kind === "wallShelf" ? SHELF_BOARD : placedSurfaceTop(model, resolveFurnitureTop(item));
     const height = Math.max(drawnTop(item, model), 0.02);
     const angle = ((item.rotation ?? 0) * Math.PI) / 180;
     const covered = coveredRects(item).map((r) => ({
@@ -367,7 +369,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       half: [item.width / 2, height / 2, item.height / 2],
       angle,
       ...(model.kind === "computer" && model.under ? { under: model.under } : {}),
-      ...(resolveFurnitureVariant(item) === FURNITURE_VARIANTS.MONITOR && { raised: true }),
+      ...((model.kind === "monitor" || model.kind === "wallShelf") && { raised: true, rises: true }),
       // An L's open corner is the floor's: the chair standing in it was behind the desk's own box.
       ...(covered.length > 1 && {
         legs: covered.map((r): PickLeg => ({ centre: r.centre, half: [r.hw, height / 2, r.hd], angle })),

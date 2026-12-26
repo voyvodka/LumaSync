@@ -439,6 +439,23 @@ function draw(pen: Pen, model: FurnitureModel, w: number, d: number, c: Furnitur
       pen.rect({ key: "body", fill: c.wood, line: edgeOf(c.wood) }, 0, 0, w, d, 0.012);
       pen.rect({ key: "front", fill: METAL_SOFT, line: null }, 0.02, 0.006, w - 0.04, 0.016, 0.004);
       return;
+    case "laptop":
+      pen.rect({ key: "body", fill: c.wood, line: edgeOf(c.wood) }, 0, 0, w, d * 0.72, 0.01);
+      pen.rect({ key: "keys", fill: METAL_SOFT, line: null }, w * 0.08, d * 0.3, w * 0.84, d * 0.34, 0.006);
+      pen.rect({ key: "lid", fill: shade(c.wood, 0.55), line: null }, 0, d * 0.72, w, d * 0.28, 0.008);
+      return;
+    case "mirror":
+      pen.rect({ key: "frame", fill: c.wood, line: edgeOf(c.wood) }, 0, 0, w, d, 0.006);
+      pen.rect({ key: "glass", fill: STEEL, line: null }, 0.03, 0, w - 0.06, d * 0.45, 0);
+      return;
+    case "wallShelf":
+      pen.rect({ key: "board", fill: c.wood, line: edgeOf(c.wood) }, 0, 0, w, d, 0.008);
+      pen.rect({ key: "books", fill: shade(c.wood, 0.6), line: null }, 0.05, d * 0.35, w * 0.35, d * 0.55, 0.004);
+      return;
+    case "radiator":
+      pen.rect({ key: "body", fill: c.wood, line: edgeOf(c.wood) }, 0, 0, w, d, 0.008);
+      for (let x = 0.1; x < w - 0.05; x += 0.1) pen.line(`rib-${x.toFixed(1)}`, shade(c.wood, 0.7), x, d * 0.2, x, d * 0.8);
+      return;
     case "monitor":
       // As the followed one is drawn, turned to where it faces, with its glass dark.
       pen.shapes.push(

@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 
 import {
+  DECOR_LIGHT_FIXTURES,
   type HueChannelPlacement,
   type DecorLightFixture,
   type LightStructure,
@@ -19,6 +20,7 @@ import {
   resolveHueChannelWorldZ,
   setHueChannelWorldZ,
 } from "./hueChannelPosition";
+import { floorSpot } from "./floorSpot";
 import { hangHeight } from "./hueHang";
 import { freedLight, segmentsOf } from "./hueLamps";
 import { lightInside } from "./innerStop";
@@ -30,6 +32,7 @@ const NAME_KEY = {
   ceiling: "roomMap:view.family.ceiling",
   spot: "roomMap:view.family.spot",
   bulb: "roomMap:view.family.bulb",
+  floorLamp: "roomMap:view.family.floorLamp",
 } as const satisfies Record<DecorLightFixture, string>;
 
 export function decorLightName(light: Pick<LightStructure, "label" | "fixture">, t: TFunction): string {
@@ -42,6 +45,17 @@ export function decorLightNames(config: Pick<RoomMapConfig, "structures">, t: TF
 }
 
 export const DECOR_LOWEST_M = 0.3;
+/** The shade of a floor lamp that was given no height. */
+const FLOOR_LAMP_M = 1.45;
+const FLOOR_LAMP_FOOT_M = 0.31;
+
+/** A floor lamp of the house's own on the free floor, with the light it is. */
+export function houseLampAdded(config: RoomMapConfig, id: string): StructuresPatch {
+  const around = [...config.furniture.filter((f) => f.type !== "rug"), ...(config.tvAnchor ? [config.tvAnchor] : [])];
+  const { x, y } = floorSpot(config, FLOOR_LAMP_FOOT_M, FLOOR_LAMP_FOOT_M, around);
+  const lamp: LightStructure = { id, kind: STRUCTURE_KINDS.LIGHT, x: x + FLOOR_LAMP_FOOT_M / 2, y: y + FLOOR_LAMP_FOOT_M / 2, fixture: DECOR_LIGHT_FIXTURES.FLOOR_LAMP };
+  return { structures: [...(Array.isArray(config.structures) ? config.structures : []), lamp] };
+}
 
 export function findDecorLight(config: Pick<RoomMapConfig, "structures">, structureId: string): LightStructure | null {
   const found = resolveRoomStructures(config).find((s) => s.id === structureId);
@@ -54,7 +68,7 @@ export function listDecorLights(config: Pick<RoomMapConfig, "structures">): Ligh
 
 export function decorLightHeight(light: Pick<LightStructure, "fixture" | "dropMeters">, ceiling: number): number {
   if (light.dropMeters !== undefined) return Math.max(ceiling - light.dropMeters, DECOR_LOWEST_M);
-  return hangHeight(light.fixture, ceiling) ?? ceiling;
+  return hangHeight(light.fixture, ceiling) ?? Math.min(FLOOR_LAMP_M, ceiling);
 }
 
 export function updateDecorLight(

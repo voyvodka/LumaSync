@@ -57,6 +57,7 @@ export interface DockAdd {
   onAddPieces: (pieces: readonly NewPiece[]) => void;
   onAddMonitor: (placed: PlacedMonitor | null) => void;
   onAddWallItem: (item: NewWallItem | null) => void;
+  onAddHouseLamp?: () => void;
   onAddTv: () => void;
   onAddScreen: (placed: PlacedScreen) => void;
   onSelectTv: () => void;
@@ -444,6 +445,7 @@ export function RoomDock(props: RoomDockProps) {
             onAddMonitor={(placed, event) => fromDock(event, () => add.onAddMonitor(placed), placed === null)}
             onFollowMonitor={(id, event) => fromDock(event, () => props.actions.onFollowMonitor(id))}
             onAddWallItem={(item, event) => fromDock(event, () => add.onAddWallItem(item), item === null)}
+            onAddHouseLamp={add.onAddHouseLamp && ((event) => fromDock(event, add.onAddHouseLamp!))}
             onAddFurniture={(type, event, variant) => fromDock(event, () => add.onAddFurniture(type, undefined, variant))}
             onAddTv={(event) => fromDock(event, add.onAddTv)}
             onAddScreen={(placed, event) => fromDock(event, () => add.onAddScreen(placed))}

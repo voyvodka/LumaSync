@@ -131,7 +131,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
           },
         ];
   const topFields: Field[] =
-    type === "rug" || !model
+    type === "rug" || !model || model.kind === "laptop" || model.kind === "wallShelf"
       ? []
       : [
           {
@@ -170,6 +170,20 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
         : { text: furnitureOwnName(item) ? typeName : `${formatNumber(item.width, 2)} × ${formatNumber(item.height, 2)} m` },
     note: onFrame?.note,
     main: lock.main,
+    stick:
+      model?.kind === "wallShelf"
+        ? {
+            key: "height",
+            label: t("roomMap:inspector.heightLabel"),
+            kind: "height",
+            value: model.base,
+            min: LEAST_TYPED_M,
+            max: Math.max(config.dimensions.heightMeters - modelTop(model), LEAST_TYPED_M),
+            fallback: { inUse: resolveFurnitureTop(item) === undefined, onRestore: (held) => update({ topMeters: undefined }, held) },
+            disabled: locked,
+            onChange: (height, { held }) => update({ topMeters: Math.round(height * 1000) / 1000 }, held),
+          }
+        : undefined,
     // A desk's shape, legs and size are changed more often than its model and its angle, which leave the bar to
     // them; the height of one that lifts is what it was bought for, and its depth leaves the bar to that.
     quick: [

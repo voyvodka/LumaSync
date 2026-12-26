@@ -1,7 +1,7 @@
 // Mount height is optional on purpose: absent ⇒ the worker resolves 40% of the
 // room height at runtime, so a room-height edit moves it. The field must never
 // write that default into storage, only an explicit value or `undefined`.
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setPreference } from "@/features/persistence/preferences";
@@ -346,9 +346,12 @@ describe("TvCard — its style", () => {
     expect(framed.onUpdate).toHaveBeenLastCalledWith({ screenStyle: undefined });
   });
 
-  it("offers a monitor its own three", () => {
+  it("offers a monitor its own five by their pictures", () => {
     show({ ...baseTv, screenKind: "monitor" });
-    expect(styles().map((option) => option.textContent)).toEqual(["column", "disc", "arm"].map((s) => `roomMap:inspector.screenStyle.${s}`));
+    openMore();
+    fireEvent.click(screen.getByTestId("tv-style"));
+    const offered = within(screen.getByTestId("model-grid")).getAllByRole("button");
+    expect(offered.map((option) => option.textContent)).toEqual(["column", "disc", "arm", "twoArms", "twoArmsFoot"].map((s) => `roomMap:inspector.screenStyle.${s}`));
   });
 
   const note = (tv: Partial<TvAnchorPlacement>, furniture: FurniturePlacement[] = []) => {
