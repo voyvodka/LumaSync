@@ -133,7 +133,12 @@ impl<D: Driver> Light<D> {
         let left_by = owed.as_ref().and_then(|owed| owed.identity.clone());
         if let Some(owed) = &owed {
             let age = Duration::from_secs(time.wall().saturating_sub(owed.at));
-            life = life.owing(End::PutBack, owed.before.is_some(), age, time.now());
+            let end = if owed.ends_dark {
+                End::Dark
+            } else {
+                End::PutBack
+            };
+            life = life.owing(end, owed.before.is_some(), age, time.now());
             if owed.darkened {
                 life = life.darkened();
             }
@@ -288,9 +293,23 @@ impl<D: Driver> Light<D> {
         if is_other || wish.pressed {
             self.life.wants(wish.want, wish.pressed, now);
             self.settles();
+            self.notes_the_end();
             (self.stranger, self.asked) = (false, None);
             // Its first script may take eight seconds.
             self.tells();
+        }
+    }
+
+    /// For the next run, before anything is tried: the app may end before the light hears it.
+    fn notes_the_end(&mut self) {
+        let ends_dark = self.life.ends_dark();
+        if let Some(owed) = self
+            .owed
+            .as_mut()
+            .filter(|owed| owed.ends_dark != ends_dark)
+        {
+            owed.ends_dark = ends_dark;
+            self.journal.owes(&self.id, owed);
         }
     }
 
@@ -621,6 +640,7 @@ impl<D: Driver> Light<D> {
             identity: self.identity.clone(),
             before: before.as_ref().map(|before| before.0.clone()),
             darkened: false,
+            ends_dark: self.life.ends_dark(),
             at: self.time.wall(),
         };
         self.journal.owes(&self.id, &owed);

@@ -318,10 +318,14 @@ A device that another brand names by its ids is found as that brand's and never 
 ### The journal
 
 `lights-before.json`, beside the settings, has an entry for each light that still shows something of ours: what
-it was, whether it is dark for a pause, and when the app last knew it to be its own. It is on disk before
+it was, whether it is dark for a pause, whether the last word was an Off, and when the app last knew it to be
+its own. It is on disk before
 `enter` changes anything. A lit light is noted again every ten minutes, because one that cannot say whose
 picture it shows is believed to be ours for an hour after a crash.
 
+- **An Off is noted before it is tried** (`Owed::ends_dark`). A lamp without power hears none, and the app may be gone by
+  the time it answers: the next run then ends it dark and does not put it back. A file of an earlier build has no
+  such field and reads as before.
 - **No backup file.** It would be one write older and could put an old picture on a light that was given back
   since. A file that makes no sense is set aside as `.unread` and counts as empty. One that is there and cannot
   be read now, because a scanner or a backup has it, is asked for again at each use and never written over before
