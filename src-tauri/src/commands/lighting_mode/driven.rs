@@ -78,12 +78,27 @@ pub(crate) enum Press {
 
 struct Row {
     light: DrivenLight,
-    want: Want,
+    /// Its last word. `None` for one that had none yet: what becomes of what an earlier run of the app left
+    /// on it is the first turn's to say, which may light it, and until then its thread does nothing.
+    want: Option<Want>,
     /// The run it was told last.
     source: u64,
     /// What it was told before a borrowed run lit it, where it goes back to that: a pause, or an Off it has
     /// not heard yet. What was saved of it is from before that Off, so put back it would come on.
     back_to: Option<Want>,
+    /// The request that chose it, until it was told so.
+    pressed: Option<u64>,
+}
+
+impl Row {
+    /// An Off it has still to follow. One that is out of its plug, or whose thread broke, rests too: it is
+    /// as dark as can be, and lit by us when it comes back.
+    fn owes_its_off(&self) -> bool {
+        self.want == Some(Want::Left(End::Dark)) && {
+            let report = self.light.light.report();
+            !report.at_rest || report.owes
+        }
+    }
 }
 
 #[derive(Default)]
@@ -92,7 +107,6 @@ struct Told {
     run: Option<Run>,
     /// Kept until the lights were told.
     said: Option<Said>,
-    presses: Vec<Press>,
     /// Counts what the lights are told, so that nothing older than the last word is followed.
     turn: u64,
     /// The app quits: the lights are the host's to put back, and a turn still under way lights none.
@@ -114,6 +128,10 @@ pub(crate) struct Word {
     pub on: bool,
     /// It was lit over an Off it had not heard.
     pub owed_an_off: bool,
+    /// It had no word before.
+    pub is_first: bool,
+    /// Its word was given to another thread.
+    pub is_said_again: bool,
 }
 
 #[derive(Default)]
@@ -135,30 +153,32 @@ impl Told {
 
     /// What a light that is not to be lit is told now. Only one that is lit or paused can be told how it
     /// ends: an Off it has not answered yet is no end that anything later may turn into another.
-    fn ends(&self, row: &Row, pausing: bool) -> Want {
-        if matches!(row.want, Want::Left(_)) {
+    fn ends(&self, row: &Row, pausing: bool) -> Option<Want> {
+        if matches!(row.want, Some(Want::Left(_))) {
             return row.want;
         }
-        if !row.light.on {
-            return row.light.off();
+        if !row.light.on || self.said == Some(Said::Off) {
+            return Some(row.light.off());
         }
-        let back = row.back_to.unwrap_or(Want::Left(End::PutBack));
+        if row.back_to == Some(Want::Left(End::Dark)) {
+            return row.back_to;
+        }
         let is_left_out = self.run.is_some();
-        match self.said {
-            Some(Said::Off) => row.light.off(),
-            _ if is_left_out => match back {
-                Want::Left(End::Dark) => back,
-                _ => Want::Paused,
-            },
-            Some(Said::Paused) if back != Want::Left(End::Dark) => Want::Paused,
-            // A pause is over with what paused the lights, also where nothing came back after it.
-            _ if !pausing && (row.want == Want::Paused || back == Want::Paused) => {
-                Want::Left(End::PutBack)
-            }
-            None if row.want == Want::Paused => Want::Paused,
-            Some(Said::Ended) if row.want == Want::Paused => Want::Left(End::PutBack),
-            _ => back,
-        }
+        // One with no word yet can be dark from an earlier run, and put back come on over a lock screen.
+        // To one that owes nothing a pause is no word at all.
+        let was_paused = row.want.is_none() || row.back_to == Some(Want::Paused);
+        let stays_dark = match self.said {
+            Some(Said::Paused) => true,
+            Some(Said::Ended) => pausing && was_paused,
+            // A pause is over with what paused the lights, also where nothing came back after it. A mode
+            // that ends in one leaves the lights to it.
+            _ => pausing,
+        };
+        Some(if is_left_out || stays_dark {
+            Want::Paused
+        } else {
+            Want::Left(End::PutBack)
+        })
     }
 
     fn settle(&mut self, pausing: bool) {
@@ -169,7 +189,7 @@ impl Told {
             let row = &self.rows[at];
             let Some(run) = self.shows(&row.light).cloned() else {
                 let want = self.ends(row, pausing);
-                if want != row.want {
+                if let Some(want) = want.filter(|_| want != row.want) {
                     self.tell(at, want, false, pausing);
                     self.rows[at].back_to = None;
                 }
@@ -177,32 +197,35 @@ impl Told {
             };
             let back_to = match row.want {
                 _ if !run.borrowed => None,
-                Want::Lit => row.back_to,
-                Want::Paused => Some(Want::Paused),
-                Want::Left(End::Dark) if !row.light.light.report().at_rest => Some(row.want),
-                Want::Left(_) => None,
+                Some(Want::Lit) => row.back_to,
+                Some(Want::Paused) => row.want,
+                _ if row.owes_its_off() => row.want,
+                _ => None,
             };
-            let is_pressed = self.presses.iter().any(|press| match press {
-                Press::All => true,
-                Press::One(id) => *id == row.light.id,
-            });
-            let is_told = row.want == Want::Lit && row.source == run.source;
+            let is_told = row.want == Some(Want::Lit) && row.source == run.source;
             let row = &mut self.rows[at];
+            let is_pressed = row.pressed.take().is_some();
             (row.back_to, row.source) = (back_to, run.source);
             if !is_told || is_pressed {
                 self.tell(at, Want::Lit, is_pressed, pausing);
             }
         }
         self.said = None;
-        if self.run.is_some() {
-            self.presses.clear();
+    }
+
+    /// Forgets the presses of the requests up to `until`.
+    fn forget_presses(&mut self, until: u64) {
+        for row in &mut self.rows {
+            row.pressed.take_if(|by| *by <= until);
         }
     }
 
     fn tell(&mut self, at: usize, want: Want, pressed: bool, _pausing: bool) {
         self.turn += 1;
         let row = &mut self.rows[at];
-        row.want = want;
+        #[cfg(test)]
+        let is_first = row.want.is_none();
+        row.want = Some(want);
         let wish = Wish {
             want,
             turn: self.turn,
@@ -219,6 +242,8 @@ impl Told {
             said: self.said,
             on: row.light.on,
             owed_an_off: row.back_to == Some(Want::Left(End::Dark)),
+            is_first,
+            is_said_again: false,
         });
     }
 }
@@ -247,7 +272,8 @@ impl Driven {
     }
 
     /// `light` is as the list has it from here on; the turn that follows a change of it settles the rest. A
-    /// new thread does nothing before its first word, so it is given the one its light had.
+    /// new thread does nothing before its first word, so it is given the one its light had. A light that is
+    /// new here has none, and its thread waits for the end of the next turn.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn put(&self, light: DrivenLight) {
         let mut told = self.lock();
@@ -259,24 +285,30 @@ impl Driven {
             .iter()
             .position(|row| row.light.id == light.id)
             .unwrap_or(told.rows.len());
-        let is_new = match told.rows.get_mut(at) {
+        let last = match told.rows.get_mut(at) {
             Some(row) => {
                 let before = std::mem::replace(&mut row.light, light);
-                !Arc::ptr_eq(&before.light, &row.light.light)
+                let is_new = !Arc::ptr_eq(&before.light, &row.light.light);
+                row.want.filter(|_| is_new)
             }
             None => {
                 told.rows.push(Row {
                     light,
-                    want: Want::Left(End::PutBack),
+                    want: None,
                     source: 0,
                     back_to: None,
+                    pressed: None,
                 });
-                true
+                None
             }
         };
-        if is_new {
-            let want = told.rows[at].want;
+        if let Some(want) = last {
             told.tell(at, want, false, true);
+            #[cfg(test)]
+            told.log
+                .iter_mut()
+                .last()
+                .map(|word| word.is_said_again = true);
         }
         self.count(&told);
     }
@@ -310,12 +342,13 @@ impl Driven {
         }
     }
 
-    /// Nothing runs any more, and why. An Off is taken back by nothing but the next run.
-    pub(crate) fn ends(&self, said: Said) {
+    /// Nothing runs any more, and why. An Off is taken back by nothing but the next run. `by`: the request
+    /// that wanted it. One that came after it, and waits for its turn, keeps its presses.
+    pub(crate) fn ends(&self, said: Said, by: u64) {
         let mut told = self.lock();
         told.run = None;
         if said == Said::Off {
-            told.presses.clear();
+            told.forget_presses(by);
         }
         if told.said != Some(Said::Off) {
             told.said = Some(said);
@@ -323,8 +356,16 @@ impl Driven {
         told.settle(true);
     }
 
-    pub(crate) fn press(&self, press: Press) {
-        self.lock().presses.push(press);
+    /// `by`: the request it came with.
+    pub(crate) fn press(&self, press: Press, by: u64) {
+        let mut told = self.lock();
+        let chosen = |row: &&mut Row| match &press {
+            Press::All => true,
+            Press::One(id) => *id == row.light.id,
+        };
+        for row in told.rows.iter_mut().filter(chosen) {
+            row.pressed = Some(by);
+        }
     }
 
     /// A turn at the lights is over. `overtaken`: another request waits, which runs a mode or says how the
@@ -337,8 +378,9 @@ impl Driven {
             return;
         }
         told.settle(pausing);
-        if nothing_runs && !overtaken {
-            told.presses.clear();
+        // Whoever it lit was told so. One that is off, or left out, is not chosen for later.
+        if !overtaken {
+            told.forget_presses(u64::MAX);
         }
     }
 
@@ -376,6 +418,13 @@ impl Driven {
         let told = self.lock();
         let mut rows = told.rows.iter().map(|row| &row.light);
         rows.find(|light| light.id == id).cloned()
+    }
+
+    /// The last word of the light, and the run it was told.
+    pub(crate) fn word_for_tests(&self, id: &str) -> (Option<Want>, u64) {
+        let told = self.lock();
+        let row = told.rows.iter().find(|row| row.light.id == id).unwrap();
+        (row.want, row.source)
     }
 
     /// Every thread has done what it was told.

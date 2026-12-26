@@ -74,8 +74,8 @@ async fn go_dark<R: Runtime>(app: &AppHandle<R>, ticket: u64) {
         _ => Ok(None),
     };
     // Also with nothing running: a start that failed can be waiting here, with its last picture on them.
-    if let Some(end) = end {
-        outputs.driven.ends(end);
+    if let Some((said, by)) = end {
+        outputs.driven.ends(said, by);
     }
     match ended {
         Ok(Some(wled)) => power_off_left_wled(app, wled.ip).await,

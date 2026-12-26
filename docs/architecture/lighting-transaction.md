@@ -1049,8 +1049,11 @@ answer every place below does what it did before there was a question.
   drawn for 60 LEDs round the screen. The scene that measures the delay does not count them: nothing measures it there.
 
 A request that is refused leaves what runs alone, but not a mode that ran on such lights and has none left on
-(`refuse`): nothing names them among its targets, so the check of deselected targets cannot see it, and the app would
-say that the mode is on and go on capturing for nobody.
+(`runs_on_nothing`): nothing names them among its targets, so the check of deselected targets cannot see it, and the app
+would say that the mode is on and go on capturing for nobody. The same is asked where a choice is answered before it is
+tried, for a strip without a layout, and by a settings refresh, which leaves the mode to a request that is still
+waiting: the last light may have been switched off for another one. Under a test or a scene the mode it interrupted is
+not judged; it is asked for again when they end.
 
 `driven_tests.rs` runs each of these with such a light and without one.
 
@@ -1062,14 +1065,20 @@ its last word and by what was said:
 
 | Its last word | Nothing said | The user's Off, or its own switch | A pause, or a test that leaves it out | An app's light over Off is over |
 |---|---|---|---|---|
-| `Lit` | put back | dark; put back where the user set `restore` | `Paused` | put back |
-| `Lit` by a test or a scene, over a pause | `Paused` again | as above | `Paused` | `Paused` again |
+| `Lit` | put back; `Paused` while a pause holds | dark; put back where the user set `restore` | `Paused` | put back |
+| `Lit` by a test or a scene, over a pause | `Paused` again, while the pause holds | as above | `Paused` | `Paused` again |
 | `Paused` | stays | as above | stays | put back |
 | left, dark or put back | **stays** | **stays** | **stays** | **stays** |
+| none yet | put back at the end of a turn; `Paused` while a pause holds | as above | `Paused` | put back; `Paused` while a pause holds |
 
 - *Only what is lit or paused can be told how it ends.* An Off that a lamp has not answered yet is never made "put
   back" by the turn behind it, a lock, an unplug or the quit. The lamp would come on in an empty room.
-- *An Off it has not heard outlives what is shown over it.* What was saved of a lamp is from before that Off, so a
+- *A light that is new here has no word, and its thread does nothing without one.* What an earlier run of the app left
+  on it, after a crash or a quit behind a lock, is the first turn's to say: that turn may light it, and put back before
+  it, a lamp would blink, or come on over a lock screen. `Paused` keeps what is still dark from the last lock dark, and is
+  no word to a light that owes nothing.
+- *An Off it has not heard outlives what is shown over it.* A light out of its plug rests, since it is as dark as can
+  be, and has not heard it either (`Report::owes`). What was saved of a lamp is from before that Off, so a
   test, a scene or an app's light that lit it since goes back to that Off and not to what was saved (`back_to`). A mode
   the user chooses is a newer wish and ends that.
 - *Who says what:* an Off the user owes says `Off`, one that saves nothing (a lock, a sleep, "lights off" for an app)
@@ -1091,7 +1100,8 @@ setting does. With the lights off nothing is applied, so an empty turn is taken 
 
 *A press takes a lamp back* that another app or a person has. A choice that names a mode is one for every light, and a
 choice that switches a light on for that one; "Start again" on the page of the bridge is about the bridge. It is kept
-until it was sent, and gone with an Off or with a choice that lit nothing.
+until it was sent, and gone with an Off or with a choice that lit nothing. Each has the number of its request: an Off
+whose run is still being stopped forgets no choice that came after it.
 
 *From the first moment of the quit nobody is told anything.* The host puts the lights back then, and a start still under
 way must not light one again.

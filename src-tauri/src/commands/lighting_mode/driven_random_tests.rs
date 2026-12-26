@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 use lights::driver::End;
 use lights::life::Want;
@@ -11,15 +12,17 @@ use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, spawn_blocking, JoinHandle};
 use tauri::Manager;
 
-use super::app_light_life_tests::{ambilight, apps, kind_only, solid, strip_comes, with_the_rule};
-use super::driven::{Driven, DrivenLight, Said, Shown, Word};
+use super::app_light_life_tests::{
+    ambilight, apps, boot, kind_only, solid, strip_comes, with_the_rule,
+};
+use super::driven::{Driven, DrivenLight, Said, Shown, Word, LIGHT_ROWS_CHANGED};
 use super::led_test_pattern::{start_led_test_pattern, stop_led_test_pattern};
 use super::outputs::{
-    apply_outputs_with, drop_local_output, latest_choice, refresh_running_with, restart_hue_with,
-    AppLighting, ApplyOutputsRequest, Gone, LightingOrigin,
+    apply_outputs_with, drop_local_output, latest_choice, note_settings_saved,
+    refresh_running_with, restart_hue_with, AppLighting, ApplyOutputsRequest, Gone, LightingOrigin,
 };
 use super::preview_scene::{start_scene_queued, stop_scenes_queued};
-use super::test_support::{Rig, RigSetup};
+use super::test_support::{calibration, Rig, RigSetup, PORT};
 use super::{blink_strip, LightingModeKind};
 use crate::app_light::saved::AppLight;
 use crate::app_light::watch::Lights;
@@ -75,6 +78,14 @@ enum Act {
     /// Every lamp goes off, and before a turn has followed that, the strip is chosen: for a mode, or for
     /// the one that runs.
     LampsForTheStrip(Option<LightingModeKind>),
+    /// Another thread has the light: it was changed, or has another address.
+    Replace(&'static str),
+    /// Forgotten and added again, which makes it a light nobody told anything.
+    AddAnew(&'static str),
+    /// Its row is written, and no choice is made of it.
+    RowChanged(&'static str, bool),
+    /// The strip is laid out, or not yet.
+    Layout(bool),
     Refresh,
     RestartHue,
     Blink,
@@ -95,12 +106,14 @@ enum Step {
     Refusals,
     /// A mode on the lamps alone, and the choice that takes them from it is refused: the strip is gone.
     LampsAway(LightingModeKind, bool),
+    /// The light is forgotten, and the lights settle without it before it is there again.
+    Forgotten(&'static str),
 }
 
 fn act(dice: &mut Dice) -> Act {
     use LightingModeKind::{Ambilight, Effect, Off, Solid};
     let reason = |dice: &mut Dice| dice.of(&[Reason::Locked, Reason::DisplayOff, Reason::Asleep]);
-    match dice.below(25) {
+    match dice.below(31) {
         0..=4 => {
             let targets = dice.once_in(2).then(|| dice.below(TARGETS.len()));
             Act::Choose(dice.of(&[Solid, Ambilight, Effect]), targets)
@@ -131,6 +144,11 @@ fn act(dice: &mut Dice) -> Act {
         20 => Act::PlugIn,
         21 => Act::Switch(dice.of(&LAMPS), dice.once_in(2)),
         22 => Act::Refresh,
+        24 | 25 => Act::Replace(dice.of(&LAMPS)),
+        26 => Act::AddAnew(dice.of(&LAMPS)),
+        27 => Act::RowChanged(dice.of(&LAMPS), dice.once_in(2)),
+        28 => Act::Layout(false),
+        29 => Act::Layout(true),
         23 => Act::LampsForTheStrip(dice.once_in(2).then_some(Ambilight)),
         _ => Act::RestartHue,
     }
@@ -149,7 +167,7 @@ fn about_hue(dice: &mut Dice) -> Act {
 }
 
 fn step(dice: &mut Dice) -> Step {
-    match dice.below(12) {
+    match dice.below(13) {
         0..=2 => {
             let many = 2 + dice.below(2);
             Step::Crossing {
@@ -170,6 +188,7 @@ fn step(dice: &mut Dice) -> Step {
             use LightingModeKind::{Ambilight, Effect, Solid};
             Step::LampsAway(dice.of(&[Solid, Ambilight, Effect]), dice.once_in(2))
         }
+        7 => Step::Forgotten(dice.of(&LAMPS)),
         _ => Step::One(act(dice)),
     }
 }
@@ -203,18 +222,24 @@ struct World {
 }
 
 impl World {
-    fn new() -> Self {
+    fn new(dice: &mut Dice) -> Self {
         let rig = Rig::new(RigSetup::default());
         with_the_rule(&rig);
         rig.save_strip_as(STRIP);
         rig.seed(json!({ "lastOutputTargets": ["usb"] }));
+        let launches = dice.once_in(2);
+        if launches {
+            let kind = dice.of(&["ambilight", "effect", "off"]);
+            let targets = dice.of(&TARGETS);
+            rig.seed(json!({ "lightingMode": { "kind": kind }, "lastOutputTargets": targets }));
+        }
         // Later than any of this goes on.
         let outputs = &rig.state().outputs;
         outputs.set_output_retry_wait(std::time::Duration::from_secs(600));
         for id in LAMPS {
             outputs.driven.put_for_tests(id, id != "shelf");
         }
-        let world = Self {
+        let mut world = Self {
             closing: Vec::new(),
             seen: 0,
             owed_an_off: BTreeSet::new(),
@@ -222,6 +247,13 @@ impl World {
             rig,
         };
         world.change("back", |light| light.restores = true);
+        if launches {
+            if dice.once_in(2) {
+                note_away(&world.rig.handle(), Reason::Locked, true);
+            }
+            boot(&world.rig);
+            world.rests(Vec::new());
+        }
         world
     }
 
@@ -314,6 +346,34 @@ impl World {
                 }
                 sends(asks(kind, Some(1)))
             }
+            Act::Replace(id) => {
+                self.change(id, |light| light.light = Arc::default());
+                None
+            }
+            Act::AddAnew(id) => {
+                let mut light = self.driven().light_for_tests(id).unwrap();
+                light.light = Arc::default();
+                self.driven().take_out(id);
+                self.driven().put(light);
+                note_settings_saved(&app, [LIGHT_ROWS_CHANGED]);
+                None
+            }
+            Act::RowChanged(id, on) => {
+                self.change(id, |light| light.on = on);
+                note_settings_saved(&app, [LIGHT_ROWS_CHANGED]);
+                None
+            }
+            Act::Layout(is_laid_out) => {
+                let mut strip = json!({
+                    "id": STRIP, "enabled": true, "hardware": {},
+                    "transport": { "kind": "serial", "portName": PORT },
+                });
+                if is_laid_out {
+                    strip["layout"] = calibration();
+                }
+                self.rig.seed(json!({ "ledStrips": [strip] }));
+                None
+            }
             Act::Refresh => Some(spawn(async move {
                 refresh_running_with(&app).await.unwrap();
             })),
@@ -331,6 +391,11 @@ impl World {
         for one in begun.into_iter().flatten() {
             block_on(one).unwrap();
         }
+        let state = self.rig.state();
+        wait_until("what was saved is read", || {
+            !state.outputs.has_settings_to_read()
+        });
+        drop(state);
         loop {
             self.rig.wait_for_rest();
             // One that closes an app waits for the end of a test, and has looked by now if there is one.
@@ -362,11 +427,9 @@ impl World {
         }
     }
 
-    fn wants(&self) -> BTreeMap<String, Want> {
-        let log = self.driven().log();
-        log.into_iter()
-            .map(|word| (word.id, word.wish.want))
-            .collect()
+    fn wants(&self) -> BTreeMap<String, Option<Want>> {
+        let word = |id| self.driven().word_for_tests(id).0;
+        LAMPS.map(|id| (id.to_string(), word(id))).into()
     }
 
     fn is_pausing(&self) -> bool {
@@ -391,17 +454,17 @@ impl World {
                 self.rests(vec![begun]);
                 let now = self.wants();
                 for id in LAMPS {
-                    let was_ours = !matches!(before[id], Want::Left(_));
+                    let was_ours = matches!(before[id], Some(Want::Lit | Want::Paused));
                     let restores = id == "back";
                     if *act == Act::Off && was_ours {
                         let end = if restores { End::PutBack } else { End::Dark };
-                        if now[id] != Want::Left(end) {
+                        if now[id] != Some(Want::Left(end)) {
                             return Err(format!("the user's Off left {id} {:?}", now[id]));
                         }
                     }
                     let leaves = matches!(act, Act::Away(_, true)) && !was_away;
                     let goes = leaves && nothing_borrowed;
-                    if goes && before[id] == Want::Lit && now[id] != Want::Paused {
+                    if goes && before[id] == Some(Want::Lit) && now[id] != Some(Want::Paused) {
                         return Err(format!("the lock left {id} {:?}", now[id]));
                     }
                 }
@@ -440,7 +503,7 @@ impl World {
                 if is_held && ends && owes_off {
                     // Not one of them waits for the bridge.
                     let mut looks = 0;
-                    while self.wants().values().any(|want| *want == Want::Lit) {
+                    while self.wants().values().any(|want| *want == Some(Want::Lit)) {
                         looks += 1;
                         if looks > 5_000 {
                             late = Some("a lamp stayed lit for as long as the bridge was silent");
@@ -469,6 +532,17 @@ impl World {
                     self.rests(vec![begun]);
                 }
             }
+            Step::Forgotten(id) => {
+                let mut light = self.driven().light_for_tests(id).unwrap();
+                light.light = Arc::default();
+                self.driven().take_out(id);
+                note_settings_saved(&self.rig.handle(), [LIGHT_ROWS_CHANGED]);
+                self.rests(Vec::new());
+                self.lights_something()?;
+                self.driven().put(light);
+                note_settings_saved(&self.rig.handle(), [LIGHT_ROWS_CHANGED]);
+                self.rests(Vec::new());
+            }
             Step::Refusals => {
                 let refused = [("CONFIG_NOT_READY_GATE_BLOCKED", None)];
                 self.rig.hue.rescript_starts(&refused);
@@ -484,10 +558,12 @@ impl World {
             Step::One(act) => vec![act],
             Step::Crossing { acts, .. } => acts.iter().collect(),
             Step::SilentBridge(first, second) => vec![first, second],
-            Step::Refusals | Step::LampsAway(..) => Vec::new(),
+            Step::Refusals | Step::LampsAway(..) | Step::Forgotten(_) => Vec::new(),
         };
         let is_chosen = matches!(step, Step::Refusals | Step::LampsAway(..))
-            || acts.iter().any(|act| matches!(act, Act::Choose(..)));
+            || acts
+                .iter()
+                .any(|act| matches!(act, Act::Choose(..) | Act::LampsForTheStrip(Some(_))));
         let may_end_a_pause = |act: &&Act| {
             matches!(
                 act,
@@ -499,15 +575,49 @@ impl World {
             && !is_chosen
             && self.closing.is_empty()
             && !acts.iter().any(may_end_a_pause);
+        if let Step::One(Act::Choose(..)) = step {
+            let log = self.driven().log();
+            let since = &log[self.seen..];
+            for (id, _) in self
+                .wants()
+                .iter()
+                .filter(|(_, want)| **want == Some(Want::Lit))
+            {
+                if !since.iter().any(|word| word.id == *id && word.wish.pressed) {
+                    return Err(format!("{id} was chosen, and not taken back"));
+                }
+            }
+        }
         self.keeps_the_rules(is_chosen, is_steady)
     }
 
-    /// Every thread does what it was told.
-    fn hears(&mut self) {
-        self.driven().hear_for_tests();
-        let wants = self.wants();
-        self.owed_an_off
-            .retain(|id| wants[id] != Want::Left(End::Dark));
+    /// Every thread does what it was told. One of a light that is out of its plug rests as well, and has
+    /// still to do it.
+    fn hears(&mut self, dice: &mut Dice) {
+        for id in LAMPS {
+            let is_unplugged = dice.once_in(3);
+            let light = self.driven().light_for_tests(id).unwrap().light;
+            light.says(|report| (report.at_rest, report.owes) = (true, is_unplugged));
+            if !is_unplugged && self.wants()[id] == Some(Want::Left(End::Dark)) {
+                self.owed_an_off.remove(id);
+            }
+        }
+    }
+
+    fn lights_something(&self) -> Result<(), String> {
+        let app = self.rig.handle();
+        let state = app.state::<super::LightingRuntimeState>();
+        let owner = state.lock_owner_recovered();
+        let names_none = owner
+            .active_mode
+            .targets
+            .as_ref()
+            .is_some_and(Vec::is_empty);
+        let is_the_users = owner.run().is_some() && !owner.preview.has_the_lights();
+        if is_the_users && names_none && !state.outputs.driven.any_on() {
+            return Err("a mode runs with no light on".to_string());
+        }
+        Ok(())
     }
 
     /// The user's Off came last, over a mode of theirs, and whatever stood before it was overtaken or ran:
@@ -515,7 +625,7 @@ impl World {
     fn ended_by_an_off(
         &self,
         acts: &[Act],
-        before: &BTreeMap<String, Want>,
+        before: &BTreeMap<String, Option<Want>>,
         over_a_mode: bool,
     ) -> Result<(), String> {
         let is_plain = |act: &Act| {
@@ -534,13 +644,16 @@ impl World {
             return Ok(());
         }
         let now = self.wants();
-        for id in LAMPS.into_iter().filter(|id| before[*id] == Want::Lit) {
+        for id in LAMPS
+            .into_iter()
+            .filter(|id| before[*id] == Some(Want::Lit))
+        {
             let end = if id == "back" {
                 End::PutBack
             } else {
                 End::Dark
             };
-            if now[id] != Want::Left(end) {
+            if now[id] != Some(Want::Left(end)) {
                 return Err(format!("an Off that came last left {id} {:?}", now[id]));
             }
         }
@@ -557,7 +670,14 @@ impl World {
             if at < self.seen {
                 continue;
             }
-            may_follow(was, word)?;
+            may_follow(was.filter(|_| !word.is_first), word)?;
+            if word.is_first {
+                self.owed_an_off.remove(&word.id);
+                self.held.remove(&word.id);
+            }
+            if word.wish.pressed && !is_chosen {
+                return Err(format!("nobody chose it: {word:?}"));
+            }
             if word.wish.want == Want::Paused {
                 self.held.insert(word.id.clone());
             } else if word.wish.want != Want::Lit && self.held.remove(&word.id) {
@@ -586,16 +706,11 @@ impl World {
 
         let app = self.rig.handle();
         let state = app.state::<super::LightingRuntimeState>();
-        let (source, runs, has_no_output) = {
+        self.lights_something()?;
+        let (source, runs) = {
             let owner = state.lock_owner_recovered();
-            let mode = &owner.active_mode;
-            let is_borrowed = owner.preview.has_the_lights();
-            let names_none = mode.targets.as_ref().is_some_and(Vec::is_empty);
-            (owner.source, owner.run(), !is_borrowed && names_none)
+            (owner.source, owner.run())
         };
-        if runs.is_some() && has_no_output && !state.outputs.driven.any_on() {
-            return Err("a mode runs with no light on".to_string());
-        }
         let run = state.outputs.driven.run();
         let same = |run: &super::driven::Run| (run.source, run.shown.clone());
         if run.as_ref().map(same) != runs.as_ref().map(same) {
@@ -606,18 +721,24 @@ impl World {
         let pausing = self.is_pausing();
         for id in LAMPS {
             let on = self.driven().light_for_tests(id).unwrap().on;
-            let wish = last[id].wish;
+            let word = self.driven().word_for_tests(id).0;
             let is_shown = run.as_ref().is_some_and(|run| match &run.shown {
                 Shown::All => true,
                 Shown::Only(ids) => ids.iter().any(|named| named == id),
             });
-            let is_lit = wish.want == Want::Lit;
+            let is_lit = word == Some(Want::Lit);
             if is_lit != (on && is_shown) {
-                return Err(format!(
-                    "{id} is {:?}: on {on}, shown {is_shown}",
-                    wish.want
-                ));
+                return Err(format!("{id} is {word:?}: on {on}, shown {is_shown}",));
             }
+            // What its thread was told is that word, also when it is another thread by now.
+            let light = self.driven().light_for_tests(id).unwrap().light;
+            let wish = light.wished();
+            if wish.map(|wish| wish.want) != word {
+                return Err(format!("{id} was told {wish:?}, and its word is {word:?}"));
+            }
+            let Some(wish) = wish else {
+                continue;
+            };
             if is_lit && wish.source != source {
                 return Err(format!("{id} waits for run {} of {source}", wish.source));
             }
@@ -657,17 +778,31 @@ impl World {
 /// The rules for one word after another.
 fn may_follow(was: Option<&Word>, word: &Word) -> Result<(), String> {
     let Some(was) = was else {
-        return Ok(());
+        let is_put_back = word.wish.want == Want::Left(End::PutBack) && word.on;
+        return if is_put_back && word.pausing && word.said != Some(Said::Off) {
+            Err(format!(
+                "put back in a pause, of which nobody told it: {word:?}"
+            ))
+        } else {
+            Ok(())
+        };
     };
     let (then, now) = (was.wish.want, word.wish.want);
     if word.wish.turn <= was.wish.turn {
         return Err(format!("{word:?} is no newer than {was:?}"));
     }
+    if word.is_said_again {
+        return if then == now {
+            Ok(())
+        } else {
+            Err(format!("a new thread was told something else: {word:?}"))
+        };
+    }
     let by = word.said;
     let allowed = match (then, now) {
         // What was left is only ever lit again.
         (Want::Left(_), now) => now == Want::Lit,
-        (Want::Paused, Want::Left(End::PutBack)) => {
+        (Want::Paused | Want::Lit, Want::Left(End::PutBack)) => {
             !word.pausing || by == Some(Said::Ended) || by == Some(Said::Off) || !word.on
         }
         (Want::Paused, Want::Paused) => false,
@@ -696,7 +831,7 @@ fn seeds() -> Range<u64> {
 fn whatever_happens_every_light_is_told_what_it_should_be() {
     for seed in seeds() {
         let mut dice = Dice::new(seed);
-        let mut world = World::new();
+        let mut world = World::new(&mut dice);
         let mut steps: Vec<Step> = Vec::new();
         for at in 0..STEPS {
             // A blink takes the time of its beats, so one run in ten has one.
@@ -716,7 +851,7 @@ fn whatever_happens_every_light_is_told_what_it_should_be() {
                 panic!("seed {seed}, step {at}: {broken}\n{steps:#?}\n{log:#?}");
             }
             if dice.once_in(2) {
-                world.hears();
+                world.hears(&mut dice);
             }
         }
         if let Err(broken) = world.quits(&mut dice) {

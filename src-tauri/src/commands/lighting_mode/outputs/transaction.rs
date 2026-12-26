@@ -753,8 +753,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             }
         }
         // Before the bridge is waited for, and whether or not the run could be stopped.
-        if let Some(end) = end {
-            self.state.outputs.driven.ends(end);
+        if let Some((said, by)) = end {
+            self.state.outputs.driven.ends(said, by);
         }
         // Read now, not from the request: the setting may have changed since
         // the mode started, and in another window.
@@ -850,8 +850,12 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         {
             let runs = blocking(self.app, read_users_mode).await?.kind;
             if intent.kind != runs {
-                self.settle_kind(runs);
-                self.keep_running_level();
+                if self.runs_on_nothing(running).await? {
+                    self.end_what_ran_on_nothing().await;
+                } else {
+                    self.settle_kind(runs);
+                    self.keep_running_level();
+                }
                 return Ok(Ending::CalibrationRequired);
             }
         }
@@ -1153,6 +1157,14 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
         let mut targets = running_targets(running);
         let hue_ran_before = targets.contains(&OutputTarget::Hue);
+        if targets.is_empty() && !self.lights_on() {
+            // Whoever switched the last light off may have asked for another one, in a turn still to come.
+            return if self.state.outputs.somebody_waits() {
+                Ok(Ending::Applied)
+            } else {
+                self.end_mode(running, hue_ran_before).await
+            };
+        }
         self.state.tuning.close(Some(running.kind)).await;
         if hue_ran_before {
             if let Some(request) = self.hue_area_moved() {
@@ -1328,6 +1340,28 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         }
     }
 
+    /// The lights `mode` ran on, which no target names, are all off by now. A test or a scene over it has the
+    /// lights to itself, and the mode it interrupted is asked for again when it ends.
+    async fn runs_on_nothing(&self, mode: &LightingModeConfig) -> Result<bool, String> {
+        Ok(mode.kind != LightingModeKind::Off
+            && running_targets(mode).is_empty()
+            && !self.lights_on()
+            && !blocking(self.app, preview_owns_lights).await?)
+    }
+
+    /// For a request that is refused before anything was tried.
+    async fn end_what_ran_on_nothing(&mut self) {
+        self.publish_phase(LightingPhase::Stopping);
+        if let Err(error) = self.stop_lighting().await {
+            warn!("[outputs] a mode with no light left did not stop: {error}");
+            self.outcome.stop_failed.push(OutputTarget::Usb);
+        }
+        self.settle_kind(LightingModeKind::Off);
+        self.outcome.mode_ended = true;
+        self.held_out = Some(None);
+        self.commit().await;
+    }
+
     /// The mode did not run. What was running still runs — unless it drives a
     /// target the user has just deselected, which must not stay lit, or ran on
     /// lights that no target names and that are all off by now. A torn
@@ -1348,9 +1382,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let deselected = running_targets(&running_after)
             .iter()
             .any(|target| !intent.targets.contains(target));
-        let on_nothing = running_after.kind != LightingModeKind::Off
-            && running_targets(&running_after).is_empty()
-            && !self.lights_on();
+        let on_nothing = self.runs_on_nothing(&running_after).await?;
         if self.ends_an_app_light
             || (deselected && !self.kind.is_boot())
             || on_nothing
@@ -1898,6 +1930,12 @@ pub(super) async fn adjust_outputs_with<R: Runtime>(
     apply_outputs_saving(app, request, SaveTargets::Changes, true, None).await
 }
 
+/// A light that is switched on is taken back from whoever has it.
+fn presses_of(choice: &LightChoice) -> Vec<Press> {
+    let on = choice.iter().filter(|(_, on)| **on);
+    on.map(|(id, _)| Press::One(id.clone())).collect()
+}
+
 fn named_lights<R: Runtime>(app: &AppHandle<R>, choice: &LightChoice) -> NamedLights {
     let strips = shell_state::persisted(app).map(|saved| saved.strips());
     NamedLights::of(choice, &strips.unwrap_or_default())
@@ -1917,11 +1955,7 @@ pub(crate) async fn follow_switched<R: Runtime>(
         origin: LightingOrigin::User,
         scene: None,
     };
-    let driven = &app.state::<LightingRuntimeState>().outputs.driven;
-    for (id, _) in choice.iter().filter(|(_, on)| **on) {
-        driven.press(Press::One(id.clone()));
-    }
-    let saved = Some((named_lights(app, choice), switched));
+    let saved = Some((named_lights(app, choice), switched, presses_of(choice)));
     apply_outputs_saving(app, request, SaveTargets::Changes, false, saved).await
 }
 
@@ -1946,7 +1980,7 @@ async fn apply_outputs_saving<R: Runtime>(
     request: ApplyOutputsRequest,
     save: SaveTargets,
     adjusts: bool,
-    saved: Option<(NamedLights, Switched)>,
+    saved: Option<(NamedLights, Switched, Vec<Press>)>,
 ) -> Result<ApplyOutputsResult, String> {
     let changes = request
         .mode
@@ -1966,9 +2000,13 @@ async fn apply_outputs_saving<R: Runtime>(
         let reason = "lights are switched by a choice, and not beside outputs".to_string();
         return Ok(invalid_request(app, reason));
     }
-    let switched_on = lights.iter().flatten().filter(|(_, on)| **on);
-    let mut presses: Vec<Press> = switched_on.map(|(id, _)| Press::One(id.clone())).collect();
-    let (saved_lights, saved) = saved.unzip();
+    let mut presses = lights.as_ref().map(presses_of).unwrap_or_default();
+    let (saved_lights, saved) = saved
+        .map(|(named, switched, its_presses)| {
+            presses.extend(its_presses);
+            (named, switched)
+        })
+        .unzip();
     let named = lights.as_ref().map(|lights| named_lights(app, lights));
     let named = named.or(saved_lights);
     let mut switched = match lights {
@@ -2032,7 +2070,7 @@ async fn apply_outputs_saving<R: Runtime>(
         presses.push(Press::All);
     }
     for press in presses {
-        state.outputs.driven.press(press);
+        state.outputs.driven.press(press, ticket);
     }
     let kind = match request.origin {
         LightingOrigin::Boot => TxKind::Boot,
