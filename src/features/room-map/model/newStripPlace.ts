@@ -12,6 +12,7 @@ import {
 } from "@/shared/contracts/roomMap";
 
 import { asItStands } from "@/features/room-view/model/screenFrame";
+import { areBoundAlike, isBound } from "@/features/strips/model/placementStrip";
 import { backlightCandidates } from "./backlight";
 import { keepStripInside, roomBoxOf } from "./pieceGeometry";
 import { outsideOutline } from "./roomFootprint";
@@ -73,7 +74,7 @@ export function newStripPlace(room: Room): StripRun {
     const { startX, startY, endX, endY } = keepStripInside({ stripId: "", ledCount: 0, ...run }, roomBoxOf({ dimensions: { widthMeters: width, depthMeters: depth } }));
     return { startX, startY, endX, endY };
   };
-  const bare = tv !== undefined && tv.backlightStripId !== null && backlightCandidates(room).every((s) => !s.portName) && !strips.some((s) => s.stripId === tv.backlightStripId);
+  const bare = tv !== undefined && tv.backlightStripId !== null && backlightCandidates(room).every((s) => !isBound(s)) && !strips.some((s) => s.stripId === tv.backlightStripId);
   if (bare) {
     const middle = tv.y + tv.height / 2;
     const [start, end] = [tv.x, tv.x + tv.width].map((x) => asItStands(tv)({ x, y: middle })) as [RoomCorner, RoomCorner];
@@ -120,10 +121,10 @@ export function liesAsConnected(strip: UsbStripPlacement, room: Pick<RoomMapConf
   return [...connectPlaces(room, connects), ...first, ...first.flatMap((place) => sizedSince(place, room))].some((place) => sameRun(place, strip));
 }
 
-/** Whether a strip in a blank room lies as another room holds it: on its port, at its height, bent as it
+/** Whether a strip in a blank room lies as another room holds it: of the same strip, at its height, bent as it
  *  is and in its place, moved only by the way into the first map's size and a size typed since. */
 export function liesAsHeld(strip: UsbStripPlacement, held: UsbStripPlacement, room: Pick<RoomMapConfig, "dimensions">): boolean {
-  if (!strip.portName || strip.portName !== held.portName || resolveStripMountHeight(strip) !== resolveStripMountHeight(held)) return false;
+  if (!areBoundAlike(strip, held) || resolveStripMountHeight(strip) !== resolveStripMountHeight(held)) return false;
   if (JSON.stringify(resolveStripWrap(strip)) !== JSON.stringify(resolveStripWrap(held))) return false;
   const mine = resolveStripCorners(strip);
   const [myRises, theirRises] = [resolveStripRises(strip) ?? [], resolveStripRises(held) ?? []];

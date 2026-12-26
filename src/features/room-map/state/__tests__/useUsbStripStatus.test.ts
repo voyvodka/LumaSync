@@ -25,10 +25,22 @@ describe("useUsbStripStatus", () => {
     expect(result.current.stripStatus({ ...strip, portName: "COM4" })).toMatchObject({ status: "disconnected", port: "COM4", id: null, off: false });
   });
 
+  it("reads a strip by the light it names, and by its port where that is gone", () => {
+    listed(stripRow("ready", { id: "desk", address: "COM9" }), stripRow("lit", { id: "wall", brand: "wled", address: "10.0.0.7" }));
+    const { result } = renderHook(() => useUsbStripStatus(undefined));
+    const of = (lightId: string, portName?: string) => result.current.stripStatus({ ...strip, lightId, portName });
+    expect(of("desk", "COM3")).toMatchObject({ status: "connected", port: "COM9", id: "desk" });
+    expect(of("wall")).toMatchObject({ status: "connected", port: null, id: "wall", lit: true });
+    expect(of("gone", "COM9")).toMatchObject({ id: "desk" });
+    expect(of("gone", "COM3")).toMatchObject({ status: "disconnected", port: "COM3", id: null });
+    expect(of("gone")).toMatchObject({ status: "unlinked", port: null, id: null });
+  });
+
   it("says nothing of a strip or the bridge before the lights are read, and knows a portless one all the same", () => {
     const { result } = renderHook(() => useUsbStripStatus(undefined));
     expect(result.current.stripStatus(strip).status).toBe("unlinked");
     expect(result.current.stripStatus({ ...strip, portName: "COM3" })).toMatchObject({ status: "unknown", word: null });
+    expect(result.current.stripStatus({ ...strip, lightId: "wall" })).toMatchObject({ status: "unknown", port: null });
     expect(result.current.hueNow).toMatchObject({ status: "unknown", word: null });
     expect(unlitStrips([{ ...strip, portName: "COM3" }], result.current.stripStatus).size).toBe(0);
   });

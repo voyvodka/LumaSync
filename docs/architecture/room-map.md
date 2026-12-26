@@ -330,7 +330,7 @@ room's panel.
   - *A put back reads the file before it looks whether anything is held,* and does nothing between that look and the
     change on screen. Read in between, a drag begun meanwhile was saved over it later.
   - *Into the open room a copy goes as a room opens* (`reconcileRoomSwitch`): the lights and strips are the devices' by
-    now, their places the copy's. A strip the room still has by its id keeps the port it has now.
+    now, their places the copy's. A strip the room still has by its own id is of the light, and on the port, it has now.
   - *It is a key of its own.* As entries of `roomLayouts` the copies would be cut at twelve rooms, and their extra fields
     dropped by a build that does not know them. The lights follow `roomMap` alone, and a save of the copies applies no
     mode again.
@@ -352,7 +352,7 @@ room's panel.
   - *Lights only the opened room knows stay, with place and zone.* The room being left may have been reset by
     an older build, or the bridge not read yet, and mapping the current lights alone wiped the kept room's for
     good. One whose number is another light's now is set aside by its key; without one it goes.
-  - *A strip only the opened room has keeps its port* while a saved strip (`stripsOf`) is on it. Its absence
+  - *A strip only the opened room has stays that strip* while it is saved (`stripsOf`). Its absence
     next door means it was deleted there, not unplugged here.
   - *A strip only the room being left has* comes in as a first connect does: it takes the one strip drawn
     there when no other could be meant, held where it was drawn as a connect holds it, unless it had a port
@@ -1001,7 +1001,7 @@ light blinks, as on the Devices page: two at once would not tell which is which.
 have been read it says that instead of calling the light unmatched. What a stream cannot reach, or a key the
 bridge refuses, is said after the press, whole: beside the name in View, over the dock in Edit.
 Identify sends an empty key, which the command resolves from the keychain, so the room never holds a
-credential; a strip, or the screen through its backlight strip, blinks as the saved light on its port, by its
+credential; a strip, or the screen through its backlight strip, blinks as the light it is, by its
 id. How each strip stands is that light's word (`useUsbStripStatus`), the one Lights has for it; of two saved
 on one port it is the first. A strip's card has that word for every state, and one that cannot be lit, switched off or for want of a port, an answer or its LEDs' setup, says it in Edit too (`awayWordOf`): after its height from above
 and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs, but for one
@@ -1444,6 +1444,24 @@ its programs, so each step compiled them again on the main thread (about 30 ms i
 WebKit); the old scene is now freed after the next draw. Generating the rounded boxes was half of
 `buildRoomScene`; `block` keeps a template instead. A height step on a Hue light in the
 Showroom fell from about 60 ms of main-thread work to about 16 ms.
+
+**A strip in the room names its light** (`UsbStripPlacement.lightId`, `strips/model/placementStrip.ts`). It was found by
+its port alone, so a light on the network could have no place of its own, and a cable in another socket had to be
+written into the room before the strip was found again.
+
+- *The id counts, and where it names no light that is there, the port does.* A room an older build wrote has the port
+  alone and is read as ever; no step rewrites it, and nothing at a launch does. `placementStrip` is the one reader. Until
+  the lights are read there is no strip, which is not the same as "of none".
+- *The port is written beside the id for every strip on a cable.* An older build knows nothing else, and one that
+  opens the file after a strip has changed its socket finds it. So `moveStripToPort` writes the new port into every room
+  and copy (`mapStoredRooms`), and not only into the open one.
+- *Bound or only drawn* is `isBound`, either of the two. A strip that is only drawn is adopted by the first light that
+  is added, goes with a template, and is what a copy of a strip is (`unbound`).
+- *Several places of one light are pieces of it*, whether they say so by the id or by the port, and none of them is
+  the whole strip.
+- *An id is not given twice.* A strip that is added takes none that a place in any room or copy still names
+  (`new_strip_id`), or it would lie where a forgotten one lay.
+- *Which light it is is no edit* (`roomVersion`), like the port and the count.
 
 ## Gotchas
 

@@ -644,8 +644,9 @@ describe("StripPage — opening", () => {
 });
 
 describe("StripPage — the room map", () => {
-  it("offers a connected strip the room map lacks, and places it on its own port", async () => {
-    world.stored = { roomMap: { usbStrips: [] } } as unknown as Partial<ShellState>;
+  // The second is another light's, which was on this port before.
+  it.each([[[]], [[{ stripId: "a", lightId: "another", portName: PORT }]]])("offers a connected strip the room map lacks, and places it on its own port (%j)", async (usbStrips) => {
+    world.stored = { roomMap: { usbStrips } } as unknown as Partial<ShellState>;
     await renderPage();
 
     fireEvent.click(screen.getByTestId("strip-more"));

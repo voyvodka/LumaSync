@@ -1,3 +1,4 @@
+import { unbound } from "@/features/strips/model/placementStrip";
 import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
 import { findHueChannel, FURNITURE_VARIANTS, replaceHueChannel, resolveFurnitureVariant, resolveRoomFootprint, resolveStripWrap, translateStrip } from "@/shared/contracts/roomMap";
 
@@ -204,8 +205,8 @@ export const ROOM_OBJECT_KINDS = {
     duplicate: (config, ref, offset) => {
       const src = config.usbStrips.find((s) => s.stripId === ref.stripId);
       if (!src) return null;
-      // A copy is a drawn strip: one port drives one tape, and the original keeps it.
-      const { portName: _port, ...drawn } = src;
+      // A copy is a drawn strip: the original keeps the light.
+      const drawn = unbound(src);
       const stripId = crypto.randomUUID();
       const light = backlightOf(config)?.strip;
       const dup = besideOriginal(

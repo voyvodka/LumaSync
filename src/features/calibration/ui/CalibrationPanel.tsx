@@ -46,7 +46,7 @@ export const CalibrationPanel = memo(function CalibrationPanel({ target, onBack 
       onSaved={(cfg, tape) => {
         // With no port to find it by, the room map falls back to its only strip — the primary's.
         if (!target.primary && target.port === null) return;
-        void syncStripCopy({ leds: saidLeds(cfg.totalLeds, tape), ledsPerMeter: tape.ledsPerMeter }, target.port).catch((error) => {
+        void syncStripCopy({ leds: saidLeds(cfg.totalLeds, tape), ledsPerMeter: tape.ledsPerMeter }, { port: target.port, id: target.strip?.id }).catch((error) => {
           console.error("[LumaSync] The strip's place in the room map could not follow the saved layout:", error);
         });
       }}

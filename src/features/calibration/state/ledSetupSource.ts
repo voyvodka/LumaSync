@@ -1,7 +1,8 @@
 import { lightsStore } from "@/features/lights/state/lightsStore";
-import { portOf } from "@/features/lights/model/stripRows";
+import { savedStripsOf } from "@/features/lights/model/stripRows";
 import { shellStore } from "@/features/persistence/shellStore";
 import { reportShellStateWrite } from "@/features/persistence/writeHealth";
+import { placementsOf } from "@/features/strips/model/placementStrip";
 import type { LedChipType } from "@/shared/contracts/device";
 import type { CaptureDisplayStatus, DisplayInfo, DisplaySnapshot } from "@/shared/contracts/display";
 import type { LightId, LightRow } from "@/shared/contracts/lights";
@@ -27,10 +28,9 @@ export interface EditedStripFacts {
   placedDensity: number | undefined;
 }
 
-/** What the strip's place in the room says of its density. Two places on one port are two pieces, and neither is the strip. */
-function placedDensity(room: RoomMapConfig | null, strip: LightRow | undefined): number | undefined {
-  const port = strip && portOf(strip);
-  const places = port ? (room?.usbStrips ?? []).filter(({ portName }) => portName === port) : [];
+/** What the strip's place in the room says of its density. Two places of one strip are two pieces, and neither is it. */
+function placedDensity({ room, lights }: LedSetupSource, strip: LightRow | undefined): number | undefined {
+  const places = strip ? placementsOf(strip, room?.usbStrips ?? [], savedStripsOf(lights)) : [];
   return places.length === 1 ? resolveStripDensity(places[0]!) : undefined;
 }
 
@@ -43,7 +43,7 @@ export function roomScreen({ room }: LedSetupSource): ScreenSize | null {
 /** Of strip `stripId`; with none, nothing is saved yet and nothing is known. */
 export function editedStripFacts(source: LedSetupSource, stripId?: LightId): EditedStripFacts {
   const strip = source.lights.find(({ id }) => id === stripId);
-  return { chipType: strip?.hardware.chipType ?? null, reportedLeds: strip?.deviceZones ?? null, placedDensity: placedDensity(source.room, strip) };
+  return { chipType: strip?.hardware.chipType ?? null, reportedLeds: strip?.deviceZones ?? null, placedDensity: placedDensity(source, strip) };
 }
 
 let last: LedSetupSource | null = null;

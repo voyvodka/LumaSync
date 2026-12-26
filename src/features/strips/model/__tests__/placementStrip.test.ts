@@ -13,8 +13,18 @@ const placed = (stripId: string, portName?: string): UsbStripPlacement => ({ str
 describe("placementStrip", () => {
   const strips = [saved("a", "COM3"), saved("b", "COM4")];
 
-  // The ids can be equal and name two different strips: a connect moves a strip to another port.
-  it("finds the strip a placement draws by its port, not its id", () => {
+  it("finds the strip a placement names, wherever that is by now", () => {
+    const wall = { id: "wall", transport: null };
+    expect(placementStrip({ ...placed("x", "COM4"), lightId: "a" }, strips)?.id).toBe("a");
+    expect(placementStrip({ ...placed("x"), lightId: "wall" }, [...strips, wall])?.id).toBe("wall");
+    // The one it names is gone, and its port has another by now.
+    expect(placementStrip({ ...placed("x", "COM4"), lightId: "gone" }, strips)?.id).toBe("b");
+    expect(placementStrip({ ...placed("x"), lightId: "gone" }, strips)).toBeUndefined();
+    expect(placementStrip({ ...placed("x", "COM4"), lightId: "a" }, [])).toBeUndefined();
+  });
+
+  // The placement's own id can be equal and name another strip: a connect moves a strip to another port.
+  it("finds one that names none by its port, not by the placement's id", () => {
     expect(placementStrip(placed("a", "COM4"), strips)?.id).toBe("b");
     expect(placementStrip(placed("a"), strips)).toBeUndefined();
     expect(placementStrip(placed("a", "COM9"), strips)).toBeUndefined();
@@ -28,6 +38,14 @@ describe("placementTape", () => {
     expect(placementTape(own, [own], [saved("a", "COM3")])).toMatchObject({ layout: { counts: LAYOUT.counts, startAnchor: "top-start", direction: "cw" }, leds: 12, spare: 0 });
     expect(placementTape(own, [own], [saved("a", "COM3", null)])).toBeUndefined();
     expect(placementTape(own, [own], [])).toBeUndefined();
+  });
+
+  it("takes a placement that names the strip and one on its port for two pieces of it", () => {
+    const named = { ...placed("b"), lightId: "a" };
+    expect(placementTape(named, [own, named], [saved("a", "COM3")])).toBeUndefined();
+    // On the same port in the file, and of another strip.
+    const other = { ...placed("b", "COM3"), lightId: "b" };
+    expect(placementTape(own, [own, other], [saved("a", "COM3"), saved("b", "COM4")])).toBeDefined();
   });
 
   it("says nothing of two placements on one port: which part is where is not known", () => {

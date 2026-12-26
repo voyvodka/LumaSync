@@ -90,10 +90,11 @@ describe("ROOM_OBJECT_KINDS", () => {
 });
 
 describe("duplicating a strip", () => {
-  it("leaves the port with the original", () => {
-    const linked: RoomMapConfig = { ...config, usbStrips: [{ ...config.usbStrips[0]!, portName: "/dev/cu.usbserial-1" }] };
+  it("leaves the light with the original", () => {
+    const linked: RoomMapConfig = { ...config, usbStrips: [{ ...config.usbStrips[0]!, lightId: "desk", portName: "/dev/cu.usbserial-1" }] };
     const copy = ROOM_OBJECT_KINDS.usb.duplicate!(linked, { kind: "usb", stripId: "s1" }, 0.3)!.patch.usbStrips![1]!;
     expect(copy).not.toHaveProperty("portName");
+    expect(copy).not.toHaveProperty("lightId");
     expect(copy.startX).toBeCloseTo(0.3);
   });
 });

@@ -64,6 +64,8 @@ describe("ledSetupSource", () => {
     };
     expect(editedStripFacts(source, "a")).toEqual({ chipType: "ws2812b-grb", reportedLeds: null, placedDensity: 60 });
     expect(editedStripFacts(source, "b")).toEqual({ chipType: "sk6812-rgbw", reportedLeds: 90, placedDensity: undefined });
+    const byId = { ...source, room: { ...source.room!, usbStrips: [{ ...placed("COM9", 30), lightId: "a" }, { ...placed("COM3", 60), lightId: "b" }] } };
+    expect([editedStripFacts(byId, "a").placedDensity, editedStripFacts(byId, "b").placedDensity]).toEqual([30, 60]);
     expect(editedStripFacts(source)).toEqual({ chipType: null, reportedLeds: null, placedDensity: undefined });
   });
 

@@ -7,6 +7,7 @@ import type { LedCalibrationConfig } from "@/features/calibration/model/contract
 import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
 import { backlightOf } from "@/features/room-map/model/backlight";
+import { roomVersion } from "@/features/room-map/model/roomVersion";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import {
@@ -215,6 +216,86 @@ describe("moveStripToPort", () => {
   });
 });
 
+/** The strips on file, each with its port. */
+const onPorts = (ports: Record<string, string>): LedStrip[] =>
+  Object.entries(ports).map(([id, portName]) => ({ id, enabled: true, transport: { kind: "serial", portName }, hardware: {} }) as LedStrip);
+
+describe("a place that names its strip", () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+  });
+  const places = () => stateRef.current.roomMap!.usbStrips;
+
+  it("is written with the id and the port, new or adopted", async () => {
+    const ledStrips = onPorts({ desk: PORT });
+    stateRef.current = { ledStrips, roomMap: roomMap([]) };
+    await ensureStripForPort(PORT);
+    expect(places()).toEqual([expect.objectContaining({ lightId: "desk", portName: PORT })]);
+    stateRef.current = { ledStrips, roomMap: roomMap([strip()]) };
+    await ensureStripForPort(PORT);
+    expect(places()).toEqual([expect.objectContaining({ stripId: "usb-a", lightId: "desk", portName: PORT })]);
+  });
+
+  it("gets the id where an older build wrote the port alone, and where the strip it named is gone", async () => {
+    for (const lightId of [undefined, "forgotten"]) {
+      const drawn = strip({ portName: PORT, lightId });
+      stateRef.current = { ledStrips: onPorts({ desk: PORT }), roomMap: roomMap([drawn, strip({ stripId: "piece", portName: PORT })]) };
+      await ensureStripForPort(PORT);
+      expect(places()).toEqual([{ ...drawn, lightId: "desk" }, strip({ stripId: "piece", lightId: "desk", portName: PORT })]);
+      saveMock.mockClear();
+      await ensureStripForPort(PORT);
+      expect(saveMock).not.toHaveBeenCalled();
+    }
+  });
+
+  // The strip that was on the port is on another by now, or on the network.
+  it("is not taken for the port it still has", async () => {
+    const other = strip({ lightId: "shelf", portName: PORT });
+    stateRef.current = { ledStrips: onPorts({ shelf: "COM9", desk: PORT }), roomMap: roomMap([other]) };
+    await ensureStripForPort(PORT, false);
+    expect(places()).toEqual([other, expect.objectContaining({ lightId: "desk", portName: PORT })]);
+  });
+
+  it("goes to the new port in every room and copy, by its id or by the port it had", async () => {
+    const named = strip({ lightId: "desk", portName: "COM3" });
+    const older = strip({ stripId: "usb-b", portName: "COM3" });
+    const others = strip({ stripId: "usb-c", lightId: "shelf", portName: "COM3" });
+    const kept = (config: RoomMapConfig) => ({ config, at: 1, left: roomVersion(config) });
+    stateRef.current = {
+      ledStrips: onPorts({ desk: PORT, shelf: "COM8" }),
+      roomMap: roomMap([named]),
+      roomLayouts: { activeId: "a", rooms: [{ id: "a" }, { id: "b", config: roomMap([older, others]) }] },
+      roomCopies: { changed: [{ roomId: "b", ...kept(roomMap([older])) }], removed: [] },
+    };
+    await moveStripToPort("COM3", PORT);
+    const moved = { lightId: "desk", portName: PORT };
+    expect(places()).toEqual([{ ...named, ...moved }]);
+    const { roomLayouts, roomCopies } = stateRef.current;
+    expect(roomLayouts!.rooms[1]!.config!.usbStrips).toEqual([{ ...older, ...moved }, others]);
+    expect(roomCopies!.changed[0]!.config.usbStrips).toEqual([{ ...older, ...moved }]);
+    expect(roomCopies!.changed[0]!.left).toBe(roomVersion(roomMap([older])));
+    expect(saveMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows a strip that had no port, as one from the network", async () => {
+    stateRef.current = { ledStrips: onPorts({ desk: PORT }), roomMap: roomMap([strip({ lightId: "desk" })]) };
+    await moveStripToPort(null, PORT, false);
+    expect(places()).toEqual([strip({ lightId: "desk", portName: PORT })]);
+  });
+
+  it("takes LED Setup's count whatever port it says, unless it is a piece", () => {
+    const saved = onPorts({ desk: PORT, shelf: "COM9" });
+    const map = roomMap([strip({ lightId: "desk", portName: "COM1" })]);
+    expect(withStripCopy(map, { leds: 90 }, { port: PORT }, saved).roomMap.usbStrips[0]!.ledCount).toBe(90);
+    expect(withStripCopy(map, { leds: 90 }, { port: "COM9" }, saved).changed).toBe(false);
+    const wled = [...saved, { id: "wall", enabled: true, transport: null, hardware: {} } as LedStrip];
+    const wall = roomMap([strip({ lightId: "wall" }), strip({ stripId: "b" })]);
+    expect(withStripCopy(wall, { leds: 90 }, { port: null, id: "wall" }, wled).roomMap.usbStrips[0]!.ledCount).toBe(90);
+    const pieces = roomMap([strip({ lightId: "desk" }), strip({ stripId: "b", portName: PORT })]);
+    expect(withStripCopy(pieces, { leds: 90 }, { port: PORT }, saved).changed).toBe(false);
+  });
+});
+
 describe("syncStripCopy", () => {
   beforeEach(() => {
     saveMock.mockClear();
@@ -225,7 +306,7 @@ describe("syncStripCopy", () => {
       roomMap: roomMap([strip({ stripId: "a", portName: "/dev/other" }), strip({ stripId: "b", portName: PORT })]),
     };
 
-    await syncStripCopy({ leds: 164 }, PORT);
+    await syncStripCopy({ leds: 164 }, { port: PORT });
 
     const strips = stateRef.current.roomMap!.usbStrips;
     expect(strips.find((s) => s.stripId === "b")!.ledCount).toBe(164);
@@ -234,21 +315,21 @@ describe("syncStripCopy", () => {
 
   it("updates the only strip when no port says which one it is", async () => {
     stateRef.current = { roomMap: roomMap([strip()]) };
-    await syncStripCopy({ leds: 90 }, null);
+    await syncStripCopy({ leds: 90 }, { port: null });
     expect(stateRef.current.roomMap!.usbStrips[0].ledCount).toBe(90);
   });
 
   it("writes nothing when the count already matches, or the strip is ambiguous", async () => {
     stateRef.current = { roomMap: roomMap([strip({ ledCount: 42 })]) };
-    await syncStripCopy({ leds: 42 }, null);
+    await syncStripCopy({ leds: 42 }, { port: null });
     stateRef.current = { roomMap: roomMap([strip({ stripId: "a" }), strip({ stripId: "b" })]) };
-    await syncStripCopy({ leds: 90 }, null);
+    await syncStripCopy({ leds: 90 }, { port: null });
     expect(saveMock).not.toHaveBeenCalled();
   });
 
   it("copies the density over one that was typed in the room, and never where none was", () => {
     const copy = { leds: 180, ledsPerMeter: 60 };
-    const placed = (over: Partial<UsbStripPlacement>) => withStripCopy(roomMap([strip({ portName: PORT, ...over })]), copy, PORT).roomMap.usbStrips[0];
+    const placed = (over: Partial<UsbStripPlacement>) => withStripCopy(roomMap([strip({ portName: PORT, ...over })]), copy, { port: PORT }).roomMap.usbStrips[0];
     expect(placed({ ledsPerMeter: 30 })).toMatchObject({ ledCount: 180, ledsPerMeter: 60 });
     expect(placed({ ledsPerMeter: null })).toMatchObject({ ledCount: 180, ledsPerMeter: 60 });
     // A strip nobody placed by hand is the light of the screen a connect left it before.
@@ -257,7 +338,7 @@ describe("syncStripCopy", () => {
 
   it("leaves two places on one port alone: each is a piece with a count of its own", () => {
     const map = roomMap([strip({ stripId: "a", portName: PORT }), strip({ stripId: "b", portName: PORT, ledCount: 12 })]);
-    expect(withStripCopy(map, { leds: 180, ledsPerMeter: 60 }, PORT)).toEqual({ roomMap: map, changed: false });
+    expect(withStripCopy(map, { leds: 180, ledsPerMeter: 60 }, { port: PORT })).toEqual({ roomMap: map, changed: false });
   });
 
   // A new count from LED Setup is only a count: refitting the strip there would write the geometry
@@ -265,7 +346,7 @@ describe("syncStripCopy", () => {
   it("writes the count alone, leaving a bent strip's run and density as they were", () => {
     const corners = [{ x: 2, y: 1 }];
     const bent = strip({ portName: PORT, corners, ledsPerMeter: 60 });
-    const next = withStripCopy(roomMap([bent]), { leds: 120 }, PORT);
+    const next = withStripCopy(roomMap([bent]), { leds: 120 }, { port: PORT });
     const written = next.roomMap.usbStrips[0]!;
     expect(written).toEqual({ ...bent, ledCount: 120 });
     expect(written.corners).toBe(corners);
@@ -276,7 +357,7 @@ describe("syncStripCopy", () => {
       ...roomMap([strip({ portName: PORT })]),
       hueChannels: [{ channelIndex: 0, x: 0.2, y: 0.1, z: 0 }],
     };
-    const next = withStripCopy(map, { leds: 120 }, PORT);
+    const next = withStripCopy(map, { leds: 120 }, { port: PORT });
     expect(next.changed).toBe(true);
     expect(next.roomMap.hueChannels).toBe(map.hueChannels);
   });

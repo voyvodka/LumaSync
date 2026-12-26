@@ -7,11 +7,13 @@ import { sameRows, useLightRows } from "@/features/lights/state/lightsStore";
 import { LIGHT_BRAND, LIGHT_STATE, type LightId, type LightRow } from "@/shared/contracts/lights";
 import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import { isBound } from "@/features/strips/model/placementStrip";
+
 import { usbStripObjectId } from "../model/objectId";
 
 /**
  * Whether the strip is there to be lit. `unknown` ⇒ the lights have not been read yet, and nothing is
- * said rather than guessed. `unlinked` ⇒ the strip names no port.
+ * said rather than guessed. `unlinked` ⇒ the strip is of no light, or of one that is gone.
  */
 export type UsbStripConnectionStatus = "connected" | "disconnected" | "unlinked" | "unknown";
 
@@ -52,7 +54,7 @@ export function unlitStrips(strips: readonly UsbStripPlacement[], stripStatus: U
 }
 
 export interface UsbStripStatus {
-  /** A drawn strip, by the port it is on; two saved on one port are the first of them. */
+  /** A drawn strip, by the light it names, else by its port; two saved on one port are the first of them. */
   stripStatus: (strip: UsbStripPlacement) => LightNow;
   /** The bridge, for the lights of its area as the editor draws them. */
   hueBridgeStatus: UsbStripConnectionStatus;
@@ -89,10 +91,13 @@ export function useUsbStripStatus(hueReachable: boolean | undefined): UsbStripSt
 
   const stripStatus = useCallback(
     (strip: UsbStripPlacement): LightNow => {
-      const { portName } = strip;
-      if (!portName) return { ...UNKNOWN, status: "unlinked", port: null, away: true };
+      const { lightId, portName = null } = strip;
+      if (!isBound(strip)) return { ...UNKNOWN, status: "unlinked", port: null, away: true };
       if (lights === null) return { ...UNKNOWN, status: "unknown", port: portName };
-      return nowOf(lights.find((row) => portOf(row) === portName), portName);
+      const row = lights.find(({ id }) => id === lightId) ?? lights.find((each) => portName !== null && portOf(each) === portName);
+      // Its light was forgotten, and no port says that it could come back.
+      if (!row && portName === null) return { ...UNKNOWN, status: "unlinked", port: null, away: true };
+      return nowOf(row, row ? portOf(row) : portName);
     },
     [lights],
   );

@@ -132,12 +132,12 @@ export function StripPage({
     saveHardware(light.id, patch).catch(() => setHardwareFailed(true));
   };
   const [dontAsk, setDontAsk] = useState(false);
-  // Whether the room map has a placement on this port; `null` until the store answers.
+  // Whether the room map has a placement of this strip; `null` until the store answers.
   const [placed, setPlaced] = useState<boolean | null>(null);
   useEffect(() => {
     let cancelled = false;
     const placedOn = (roomMap: RoomMapConfig | null | undefined) =>
-      roomMap?.usbStrips.some((placement) => placement.portName === port) ?? false;
+      roomMap?.usbStrips.some(({ lightId, portName }) => lightId ? lightId === light.id : portName === port) ?? false;
     shellStore
       .load()
       .then((stored) => {
@@ -155,7 +155,7 @@ export function StripPage({
       cancelled = true;
       stop();
     };
-  }, [port]);
+  }, [port, light.id]);
 
   // The row says what comes of the try. One that was let go of while it is on is connected by its switch.
   const retry = () => {

@@ -17,6 +17,7 @@ import {
   withScreenRotation,
 } from "@/shared/contracts/roomMap";
 import { asItStands, facingFoot, turnedAbout } from "@/features/room-view/model/screenFrame";
+import { isBound } from "@/features/strips/model/placementStrip";
 
 import { pieceStopped } from "./innerStop";
 import { keepPlacedInside, roomBoxOf, slidInside } from "./pieceGeometry";
@@ -68,7 +69,7 @@ function liesBehind(stored: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
  *  had its strip carried along with the screen since, and keeps its light. Any density, `null` too, is
  *  the user's word on it (`placedByHand`), and so is a lock, which no connect sets. */
 function leftByConnect(strip: UsbStripPlacement, tv: TvAnchorPlacement, room: BacklightSource): boolean {
-  if (!strip.portName || strip.locked || strip.ledsPerMeter !== undefined || !nearScreen(strip, tv)) return false;
+  if (!isBound(strip) || strip.locked || strip.ledsPerMeter !== undefined || !nearScreen(strip, tv)) return false;
   const { x, y } = stripCentre(strip);
   const wall = nearestWall(room, x, y);
   return !wall || wall.distance > NEAR_WALL_M;
@@ -88,7 +89,7 @@ export function backlightCandidates(room: BacklightSource): UsbStripPlacement[] 
       liesAlong(strip, tv),
   );
   const behind = plain.filter((strip) => liesBehind(strip, tv));
-  const linked = behind.filter((strip) => strip.portName);
+  const linked = behind.filter(isBound);
   if (linked.length > 0) return linked;
   const left = plain.filter((strip) => leftByConnect(strip, tv, room));
   return left.length > 0 ? left : behind;
@@ -177,7 +178,7 @@ export function handedTo(room: BacklightSource, next: TvAnchorPlacement, panel: 
     // With no word on it one on a port is a connect's, and the screen near it would draw it behind itself.
     if (strip !== own || !drawn) return leftByConnect(strip, tvAnchor, room) ? heldInPlace(strip, tvAnchor) : strip;
     const hung = { ...(Math.hypot(off.x, off.y) > 1e-6 ? translateStrip(strip, Math.abs(off.x) > 1e-6 ? off.x : 0, off.y) : strip), mountHeightMeters: Math.round(drawn.mount * 1000) / 1000 };
-    return strip.portName ? heldInPlace(hung, tvAnchor) : hung;
+    return isBound(strip) ? heldInPlace(hung, tvAnchor) : hung;
   });
   const after = { ...room, tvAnchor, usbStrips };
   if (backlightOf(after)) return { tvAnchor, usbStrips };
@@ -219,7 +220,7 @@ export function placedByHand(config: BacklightSource, from: BacklightSource): Us
       changed = true;
       return { ...strip, startX, startY, endX, endY, ...(marked && { ledsPerMeter: undefined }) };
     }
-    if (!strip.portName || !sameSize(from, config)) return strip;
+    if (!isBound(strip) || !sameSize(from, config)) return strip;
     const held = heldInPlace(strip, tv);
     changed ||= held !== strip;
     return held;

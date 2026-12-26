@@ -129,7 +129,7 @@ function stripOf(h: Hands, light: string): UsbStripPlacement {
   const own = () => h.things().flatMap((thing) => (thing.sort === "strip" && thing.light === light ? [thing] : []));
   if (own().length === 0) {
     if (saved.transport?.kind !== "serial") return refuse("does_not_fit");
-    h.apply(withStripForPort(h.room, saved.transport.portName, stripLedCount(saved.layout, saved.tape), () => h.newId(), h.facts.strips.length === 1).roomMap);
+    h.apply(withStripForPort(h.room, saved.transport.portName, stripLedCount(saved.layout, saved.tape), () => h.newId(), h.facts.strips.length === 1, h.facts.strips).roomMap);
   }
   const all = own();
   const free = all.find(({ item }) => !item.locked) ?? refuse("locked", { about: all[0]?.id ?? light });
