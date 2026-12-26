@@ -40,7 +40,7 @@ vi.mock("../hueOnboardingApi", () => ({
   getHueAreaChannels: (...args: Parameters<typeof getAreaChannelsMock>) => getAreaChannelsMock(...args),
   listHueEntertainmentAreas: vi.fn<typeof hueOnboardingApiModule.listHueEntertainmentAreas>().mockResolvedValue({
     status: { code: "HUE_AREA_LIST_OK", message: "ok", details: null },
-    areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", channelCount: 1, lightCount: 1, activeStreamer: false }],
+    areas: [{ id: "area-1", name: "Living Room", roomName: "Salon", kind: "screen", channelCount: 1, lightCount: 1, activeStreamer: false }],
   }),
   migrateHueCredentials: vi.fn<typeof hueOnboardingApiModule.migrateHueCredentials>().mockResolvedValue({
     status: { code: "HUE_CREDENTIAL_MIGRATION_FAILED", message: "no keychain", details: null },

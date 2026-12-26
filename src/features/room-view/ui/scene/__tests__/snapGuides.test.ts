@@ -1,6 +1,7 @@
 import { type Mesh, Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 
+import { EDIT_KIT } from "../editKit";
 import { buildSnapGuides } from "../snapGuides";
 
 const DOWN = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
@@ -8,7 +9,7 @@ const TILTED = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.6);
 
 describe("a guide's tag", () => {
   const at = (look: Quaternion, under: boolean) => {
-    const guides = buildSnapGuides({ widthMeters: 5, depthMeters: 4, heightMeters: 2.5 });
+    const guides = buildSnapGuides(EDIT_KIT, { widthMeters: 5, depthMeters: 4, heightMeters: 2.5 });
     guides.setPixelsPerMetre(100);
     guides.orient(look);
     guides.show([], 1, { text: "0.38 m short", x: 0.5, z: 0.25, under });

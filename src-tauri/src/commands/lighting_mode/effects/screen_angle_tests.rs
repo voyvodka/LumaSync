@@ -97,6 +97,7 @@ fn channel(id: u8, x: f32, y: f32, z: Option<f32>) -> HueAreaChannel {
         position_x: x,
         position_y: y,
         position_z: z,
+        fixture: None,
     }
 }
 

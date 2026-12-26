@@ -412,7 +412,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         self.not_started.get_or_insert_default();
         let ended = blocking(self.app, |app| end_lighting_blocking(app, false)).await?;
         if let Some(wled) = ended.wled {
-            power_off_left_wled(self.app, wled.ip).await;
+            wled.switch_off(self.app).await;
         }
         Ok(ended.result)
     }
@@ -767,7 +767,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let app = self.app;
         let wled_off = async move {
             if let Some(wled) = wled {
-                power_off_left_wled(app, wled.ip).await;
+                wled.switch_off(app).await;
             }
         };
         if stop_hue && self.superseded() {
@@ -2322,6 +2322,19 @@ pub(super) fn untouched<R: Runtime>(
     let state = app.state::<LightingRuntimeState>();
     ApplyOutputsResult {
         status,
+        request_id: state.outputs.lease_id(),
+        snapshot: state.snapshot.read(),
+        outcome: ApplyOutputsOutcome::default(),
+    }
+}
+
+/// A start for a press made a while ago finds nobody there: the lights stay dark, and the return has nothing
+/// of it to bring back.
+pub(super) fn not_while_away<R: Runtime>(app: &AppHandle<R>) -> ApplyOutputsResult {
+    let state = app.state::<LightingRuntimeState>();
+    info!("[outputs] nothing starts while the user is away");
+    ApplyOutputsResult {
+        status: refused_status("the user is away, and the lights are dark for it".to_string()),
         request_id: state.outputs.lease_id(),
         snapshot: state.snapshot.read(),
         outcome: ApplyOutputsOutcome::default(),

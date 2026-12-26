@@ -246,7 +246,9 @@ export interface CommandMap {
   copy_background_image: Command<{ srcPath: string }, string>;
 
   // --- lighting transaction -----------------------------------------------
-  apply_outputs: Command<{ request: ApplyOutputsRequest }, ApplyOutputsResult>;
+  /** `unlessAway`: refused while the user is away and the lights are dark for it (`OUTPUTS_REFUSED`).
+   *  For a start the window makes a while after the press. */
+  apply_outputs: Command<{ request: ApplyOutputsRequest; unlessAway?: boolean }, ApplyOutputsResult>;
   set_lights_from_outside: Command<{ request: OutsideRequest }, ApplyOutputsResult>;
   retune_lighting: Command<{ tuning: LightingTuning }, RetuneLightingResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;

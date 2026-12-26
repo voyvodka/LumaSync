@@ -96,26 +96,14 @@ export function rowPlace(row: FoundRow, rows: readonly FoundRow[], arrivals: Arr
   return row.kind === "bridge" ? row.bridge.ip : row.found.address;
 }
 
-/** The lights that go off as this one comes on, and why the two do not go together. */
-export interface GivesWay {
-  ids: readonly LightId[];
-  why: "usbOrWled" | "oneWled";
-}
-
 /**
- * What `found` would switch off, by the rule Rust keeps (docs/architecture/device-output.md, "One kind at a time"):
- * cables run together, or one WLED device alone. Asked before the press takes effect. `into` is the light that gets it,
- * and one that is off turns nothing off.
+ * The WLED device that `found` would switch off: Rust runs one at a time (docs/architecture/device-output.md, "One WLED
+ * device at a time"). Asked before the press takes effect. `into` is the light that gets it, and one that is off turns
+ * nothing off.
  */
-export function givesWay(found: FoundLight, lights: readonly LightRow[], into?: LightId): GivesWay | null {
-  const wled = found.brands.includes(LIGHT_BRAND.WLED);
-  if (!wled && !isUsbFound(found)) return null;
+export function givesWay(found: FoundLight, lights: readonly LightRow[], into?: LightId): LightId | null {
+  if (!found.brands.includes(LIGHT_BRAND.WLED)) return null;
   if (into !== undefined && lights.some(({ id, on }) => id === into && !on)) return null;
-  const isCable = ({ brand }: LightRow) => brand === LIGHT_BRAND.LUMASYNC || brand === LIGHT_BRAND.ADALIGHT;
-  const on = lights.filter((light) => light.on && light.id !== into);
-  const cables = wled ? on.filter(isCable) : [];
-  const devices = on.filter(({ brand }) => brand === LIGHT_BRAND.WLED);
-  const gone = [...cables, ...devices];
-  if (gone.length === 0) return null;
-  return { ids: gone.map(({ id }) => id), why: wled && cables.length === 0 ? "oneWled" : "usbOrWled" };
+  const device = lights.find(({ id, brand, on }) => on && brand === LIGHT_BRAND.WLED && id !== into);
+  return device?.id ?? null;
 }

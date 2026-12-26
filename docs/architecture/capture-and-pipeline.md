@@ -63,7 +63,11 @@ for the strip's samples instead of 27 and 33. Those are from before the guard we
 the two builds in turn on the same, busier machine put that at 3 to 9 % of the frame step (82 to 87 µs and
 112 to 121), and at half as much again for the grain (77 to 123 and 94 to 147). What stands alone is measured only where
 something may: the samples of a strip and a lamp went from 122 to 167 µs with two lines of subtitles, from 71
-to 80 with one ball low in the picture, and from 178 to 440 with balls all over it. Debug runs about 16× slower overall and up to 50× on the
+to 80 with one ball low in the picture, and from 178 to 440 with balls all over it. Lamps that judge
+their side and strips that read deeper in read the whole picture as well as its edges, and look for letters in
+two fifths of it instead of a quarter: the two builds in turn, the best of six runs, put the frame step at 70 and
+101 µs for 164 LEDs and two lamps, 102 and 141 for 300, and 231 and 321 with ten lights, some 40 % more. Of the
+sampling alone it is twice as much (31 and 65 µs), and 55 instead of 29 with subtitles in the picture. Debug runs about 16× slower overall and up to 50× on the
 encoders, so it only compares two builds of the same profile. A release build (test or
 `tauri build`) failing with `can't find crate for ctor_proc_macro` on macOS 27 is an old toolchain:
 rustc 1.94 strips proc-macro dylibs in a way macOS 27's dyld rejects ("mis-aligned LINKEDIT string

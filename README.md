@@ -51,7 +51,7 @@ online only for updates and to find a Hue Bridge.
 |---|---|
 | USB strip | A WS2812B or WS2811 strip on a controller with one of the chips below, running Adalight firmware, at 115200 baud or the faster speed its sketch was built for. SK6812 RGBW needs LumaSync v1 firmware, which you write yourself. [More](docs/guide/usb-strip.md) |
 | WLED | Any WLED device on your network. [More](docs/guide/wled.md) |
-| Philips Hue | A square Hue Bridge or a Bridge Pro, and an entertainment area made in the Hue app. [More](docs/guide/philips-hue.md) |
+| Philips Hue | A square Hue Bridge or a Bridge Pro, and colour lights that can be in an entertainment area. [More](docs/guide/philips-hue.md) |
 
 | USB chip | USB ID |
 |------|--------|

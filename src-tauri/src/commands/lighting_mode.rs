@@ -207,6 +207,9 @@ mod switch_life_tests;
 mod fan_out_tests;
 
 #[cfg(test)]
+mod cable_and_wled_tests;
+
+#[cfg(test)]
 #[path = "../bench/mod.rs"]
 mod bench;
 

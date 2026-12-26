@@ -13,18 +13,13 @@ export interface SwitchedLights {
   targets: HueRuntimeTarget[];
 }
 
-const isCable = ({ transport }: LedStrip) => transport?.kind === "serial";
 const isWled = ({ transport }: LedStrip) => transport?.kind === "wled";
 
-/** Cables or one WLED device run at a time, so the one that comes on switches the other kind off. */
-function oneKindAtATime(strips: readonly LedStrip[], choice: LightChoice, on: Set<LightId>): void {
-  const asked = strips.filter(({ id }) => on.has(id) && choice[id] === true);
-  const cables = asked.some(isCable);
-  const device = asked.find(isWled);
-  for (const strip of strips) {
-    const leaves = cables ? isWled(strip) : device !== undefined && strip !== device && (isCable(strip) || isWled(strip));
-    if (leaves) on.delete(strip.id);
-  }
+/** One WLED device runs at a time, so the one that comes on switches the other off. */
+function oneWledAtATime(strips: readonly LedStrip[], choice: LightChoice, on: Set<LightId>): void {
+  const device = strips.find((strip) => isWled(strip) && on.has(strip.id) && choice[strip.id] === true);
+  if (device === undefined) return;
+  for (const strip of strips) if (isWled(strip) && strip !== device) on.delete(strip.id);
 }
 
 export function switchLights(
@@ -38,7 +33,7 @@ export function switchLights(
       .filter((strip) => strip.transport !== null && (choice[strip.id] ?? (strip.enabled && chosen)))
       .map(({ id }) => id),
   );
-  oneKindAtATime(strips, choice, on);
+  oneWledAtATime(strips, choice, on);
   const hue = choice.hue ?? targets.includes("hue");
   return {
     strips: strips.map((strip) => (strip.transport === null ? strip : { ...strip, enabled: on.has(strip.id) })),

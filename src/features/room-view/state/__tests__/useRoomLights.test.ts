@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TWIN_FRAME } from "@/shared/contracts/preview";
 import type { RoomLightsLayout, RoomLightsSubscribeResult } from "@/shared/contracts/roomLights";
-import type { StripColours } from "../../model/roomLightsFrame";
+import type { RoomColours } from "../../model/roomLightsFrame";
 import type * as api from "../../roomLightsApi";
 import type * as events from "../../roomLightsEventsApi";
 
@@ -47,7 +47,7 @@ function frame(revision: number, ...leds: number[]): ArrayBuffer {
 /** The first byte of each strip in each picture handed on, `null` for "none follow". */
 function open(on = true) {
   const drawn: (Record<string, number> | null)[] = [];
-  const said = (colours: StripColours | null) => drawn.push(colours && Object.fromEntries([...colours].map(([id, leds]) => [id, leds[0]!])));
+  const said = (colours: RoomColours | null) => drawn.push(colours && Object.fromEntries([...colours.strips].map(([id, leds]) => [id, leds[0]!])));
   const hook = renderHook(({ on }) => useRoomLights(on), { initialProps: { on } });
   hook.result.current.listen(said);
   return { ...hook, drawn };
@@ -112,12 +112,35 @@ describe("useRoomLights", () => {
     expect(drawn).toHaveLength(1);
   });
 
+  // Hue switched off beside a light of another brand: no frame comes to say so.
+  it("lets go of the last picture with a layout that names nothing", async () => {
+    const { result, drawn } = open();
+    await waitFor(() => expect(result.current.driven).not.toBeNull());
+    act(() => rust.frame(frame(1, 7)));
+    act(() => rust.layout(layout(2)));
+    expect(drawn).toEqual([{ desk: 7 }, null]);
+    const late = vi.fn<(colours: RoomColours | null) => void>();
+    result.current.listen(late);
+    expect(late).not.toHaveBeenCalled();
+  });
+
+  // The stream of the lamps is away, and no strip runs beside them.
+  it("hands on a frame with colours for nothing as none", async () => {
+    const { result, drawn } = open();
+    await waitFor(() => expect(result.current.driven).not.toBeNull());
+    act(() => rust.frame(frame(1, 7)));
+    act(() => rust.layout({ ...layout(2), lamps: [4] }));
+    expect(drawn).toEqual([{ desk: 7 }]);
+    act(() => rust.frame(frame(2)));
+    expect(drawn).toEqual([{ desk: 7 }, null]);
+  });
+
   // The room builds a lighter view over a still picture, which sends no other frame.
   it("hands whoever listens later the last picture at once", async () => {
     const { result } = open();
     await waitFor(() => expect(result.current.driven).not.toBeNull());
     act(() => rust.frame(frame(1, 7)));
-    const late = vi.fn<(colours: StripColours | null) => void>();
+    const late = vi.fn<(colours: RoomColours | null) => void>();
     result.current.listen(late);
     expect(late).toHaveBeenCalledOnce();
   });

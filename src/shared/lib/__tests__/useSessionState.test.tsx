@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { __resetSessionStateForTests, useSessionState } from "../useSessionState";
+import { __resetSessionStateForTests, useSessionState, useSharedSessionState } from "../useSessionState";
 
 describe("useSessionState", () => {
   it("picks up where it left off on a remount", () => {
@@ -20,6 +20,13 @@ describe("useSessionState", () => {
     __resetSessionStateForTests();
 
     expect(renderHook(() => useSessionState("page", "general")).result.current[0]).toBe("general");
+  });
+
+  it("is one value for two that share it and are up at once", () => {
+    const first = renderHook(() => useSharedSessionState("page", "general"));
+    const second = renderHook(() => useSharedSessionState("page", "general"));
+    act(() => first.result.current[1]("about"));
+    expect(second.result.current[0]).toBe("about");
   });
 
   it("keeps each key apart", () => {

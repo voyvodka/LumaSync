@@ -9,9 +9,10 @@ import { useSerialPorts } from "@/features/device/useSerialPorts";
 import { sameBridgeId } from "@/features/hue/model/bridgeIdentity";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { sameRows, useFoundLights, useLightRows } from "@/features/lights/state/lightsStore";
-import { HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
+import { HUE_CREDENTIAL_STATUS, HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
 import { FIND_LIGHT_STATUS, LIGHT_BRAND, type LightId, type LightRow } from "@/shared/contracts/lights";
 import { cx } from "@/shared/lib/cx";
+import { useStableCallback } from "@/shared/lib/useStableCallback";
 import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
@@ -28,11 +29,14 @@ import {
   type Arrivals,
   type FoundRow,
 } from "../model/foundRows";
+import { useHueSetup } from "../state/useHueSetup";
 import { useNetworkSearch } from "../state/useNetworkSearch";
 import styles from "./AddLight.module.css";
 import { BridgeButton } from "./BridgeButton";
-import { BridgeDrawing, CableDrawing, StripDrawing } from "./drawings";
+import { BridgeDrawing, CableDrawing, RowMark, StripDrawing } from "./drawings";
 import { FoundRowItem } from "./FoundRowItem";
+import { HueLit } from "./HueLit";
+import { HueRooms } from "./HueRooms";
 import { NotInList } from "./NotInList";
 import type { Question } from "./RowQuestion";
 
@@ -47,8 +51,10 @@ interface AddLightProps {
   into?: LightId;
   /** Back to the light, which keeps the device it has. */
   onCancel?: () => void;
-  /** The bridge is paired: its page is next, for the area it lights. */
-  onBridgePaired: () => void;
+  /** The bridge is paired already and has its area: its page is next. */
+  onOpenHue: () => void;
+  /** A Hue room is lit, and what was guessed about it is settled. */
+  onHueDone: () => void;
   onOpenRoom?: () => void;
   /** A step is on that the page may not be taken from under. */
   onInHand?: (inHand: boolean) => void;
@@ -56,14 +62,13 @@ interface AddLightProps {
   children?: ReactNode;
 }
 
-type Step = { at: "list" } | { at: "notInList"; since: readonly string[] } | { at: "bridge"; bridge: HueBridgeSummary };
+type Step = { at: "list" | "rooms" | "lit" } | { at: "notInList"; since: readonly string[] } | { at: "bridge"; bridge: HueBridgeSummary };
 
 const LIST: Step = { at: "list" };
 const everyRow = (rows: readonly LightRow[] | null) => rows;
 const NO_LIGHTS: readonly LightRow[] = [];
 /** What the light has instead of the device it is asked about. */
 const LACKS = { usb: "setup:same.usb", wled: "setup:same.wled", noController: "setup:same.noController" } as const;
-const NOT_TOGETHER = { usbOrWled: "setup:goesOff.usbOrWled", oneWled: "setup:goesOff.oneWled" } as const;
 const NOBODY: readonly string[] = [FIND_LIGHT_STATUS.NO_ANSWER, FIND_LIGHT_STATUS.OTHER_DEVICE];
 
 /**
@@ -78,7 +83,8 @@ export function AddLight({
   adding,
   into,
   onCancel,
-  onBridgePaired,
+  onOpenHue,
+  onHueDone,
   onOpenRoom,
   onInHand,
   children,
@@ -91,9 +97,16 @@ export function AddLight({
   const [step, setStep] = useState<Step>(LIST);
   const isAdding = into === undefined;
 
-  const pairedBridgeId = hue.credentials === null ? null : hue.selectedBridgeId;
+  const heldBridgeId = hue.credentials === null ? null : hue.selectedBridgeId;
+  /** One that is paired and lights an area. Without an area it is asked about like any other light. */
+  const pairedBridgeId = hue.selectedAreaId === null ? null : heldBridgeId;
+  const hueSetup = useHueSetup({ hue, nameless: t("hue:areaEdit.nameless"), onLit: () => setStep({ at: "lit" }) });
+  const openRooms = (mayTake: boolean, areasKnown = false) => {
+    setStep({ at: "rooms" });
+    hueSetup.begin(mayTake, areasKnown);
+  };
   const search = useNetworkSearch({
-    active: isActive && step.at !== "bridge",
+    active: isActive && (step.at === "list" || step.at === "notInList"),
     hue: isAdding ? hue : null,
     knowsNetwork: lights.some(({ brand }) => brand === LIGHT_BRAND.WLED || brand === LIGHT_BRAND.HUE),
   });
@@ -105,7 +118,17 @@ export function AddLight({
   if (now !== arrivals) setArrivals(now);
   const rows = inOrder(there, now);
 
-  const inHand = step.at === "bridge" || adding.busy !== null;
+  // Another row of the rail: a bridge that answers now lights nothing on a page nobody sees.
+  const leaveRooms = useStableCallback(() => {
+    if (step.at !== "rooms" || hueSetup.editor.busy !== null) return;
+    hueSetup.leave();
+    setStep(LIST);
+  });
+  useEffect(() => {
+    if (!isActive) leaveRooms();
+  }, [isActive, leaveRooms]);
+
+  const inHand = step.at === "bridge" || step.at === "rooms" || step.at === "lit" || adding.busy !== null;
   useEffect(() => onInHand?.(inHand), [inHand, onInHand]);
 
   // The button that was pressed went with the step before, and focus with it.
@@ -132,7 +155,8 @@ export function AddLight({
   const isBridgeHeld = pairedBridgeId !== null && isHueRunning;
 
   const take = (row: FoundRow) => {
-    if (row.kind === "bridge") openBridge(row.bridge);
+    if (row.kind === "bridge" && holdsKeyOf(hue, row.bridge)) openRooms(true);
+    else if (row.kind === "bridge") openBridge(row.bridge);
     else void (into === undefined ? adding.add(row.key) : adding.move(into, row.key));
   };
 
@@ -146,14 +170,13 @@ export function AddLight({
         answers: [no, { label: t("setup:replaceBridge.yes"), testId: "found-yes", onAnswer: () => take(row) }],
       };
     }
-    /** The lights that go off as `row` becomes a light, or is given to `light`. */
+    /** The WLED device that goes off as `row` becomes a light, or is given to `light`. */
     const goesOff = (light: LightId | undefined, onAnswer: () => void): Question | null => {
       const gone = givesWay(row.found, lights, light);
       if (gone === null) return null;
-      const [first] = gone.ids;
       return {
-        text: gone.ids.length === 1 && first !== undefined ? t("setup:goesOff.one", { name: nameOf(first) }) : t("setup:goesOff.several"),
-        why: t(NOT_TOGETHER[gone.why]),
+        text: t("setup:goesOff.one", { name: nameOf(gone) }),
+        why: t("setup:goesOff.oneWled"),
         answers: [no, { label: t("setup:goesOff.yes"), testId: "found-yes", onAnswer }],
       };
     };
@@ -182,10 +205,11 @@ export function AddLight({
     return (
       <FoundRowItem
         key={row.key}
-        row={row}
+        rowKey={row.key}
+        mark={<RowMark row={row} />}
         name={rowName(row, t)}
         place={isHeld ? t("setup:replaceBridge.running") : rowPlace(row, rows, now, t)}
-        does={isBridge ? "connect" : isAdding ? "light" : "give"}
+        does={row.kind === "bridge" && !holdsKeyOf(hue, row.bridge) ? "connect" : isAdding ? "light" : "give"}
         isNext={row.key === next}
         isBusy={adding.busy === row.key}
         isBlocked={adding.busy !== null || isHeld}
@@ -209,8 +233,9 @@ export function AddLight({
     if (!NOBODY.includes(code)) return t(message);
     const bridge = isAdding ? await hue.submitManualIp(address) : null;
     if (bridge === null) return t("setup:address.nobody");
-    if (pairedBridgeId !== null && sameBridgeId(pairedBridgeId, bridge.id)) {
-      onBridgePaired();
+    if (heldBridgeId !== null && sameBridgeId(heldBridgeId, bridge.id)) {
+      if (pairedBridgeId === null) openRooms(true);
+      else onOpenHue();
       return null;
     }
     if (pairedBridgeId !== null) {
@@ -224,8 +249,13 @@ export function AddLight({
   };
 
   const paired = () => {
+    if (hue.selectedAreaId === null) {
+      openRooms(true, hue.areasRead);
+      return;
+    }
+    // The same bridge paired anew has its area.
     setStep(LIST);
-    if (isActive) onBridgePaired();
+    if (isActive) onOpenHue();
   };
   const goBack = () => {
     if (step.at === "bridge") {
@@ -237,7 +267,13 @@ export function AddLight({
       // The key that was held before the run comes back with it.
       hue.selectBridge(null);
     }
-    setStep(LIST);
+    if (step.at === "rooms") {
+      // A room that was pressed is on its way.
+      if (hueSetup.editor.busy !== null) return;
+      hueSetup.leave();
+    }
+    // From the rooms back to what is lit, while there is something.
+    setStep(step.at === "rooms" && hue.selectedAreaId !== null ? { at: "lit" } : LIST);
   };
 
   const isSearching = isActive && !search.waits && search.trouble === null;
@@ -245,6 +281,21 @@ export function AddLight({
   let body: ReactNode;
   if (step.at === "bridge") {
     body = <BridgeButton hue={hue} bridge={step.bridge} onPaired={paired} onGone={() => setStep(LIST)} />;
+  } else if (step.at === "rooms") {
+    body = <HueRooms setup={hueSetup} needsKey={hue.credentialState === HUE_CREDENTIAL_STATUS.NEEDS_REPAIR} onPair={() => hue.selectedBridge && openBridge(hue.selectedBridge)} />;
+  } else if (step.at === "lit") {
+    body = (
+      <HueLit
+        hue={hue}
+        setup={hueSetup}
+        isFirst={isStart}
+        onChange={() => openRooms(false)}
+        onDone={() => {
+          setStep(LIST);
+          onHueDone();
+        }}
+      />
+    );
   } else if (step.at === "notInList") {
     const came = rows.filter(({ key }) => !step.since.includes(key));
     body = (
@@ -288,7 +339,13 @@ export function AddLight({
       </>
     );
   }
-  const heading = step.at === "bridge" ? t("setup:bridge.title") : step.at === "notInList" ? t("setup:notInList.title") : title;
+  const heading = {
+    list: title,
+    notInList: t("setup:notInList.title"),
+    bridge: t("setup:bridge.title"),
+    rooms: t(hueSetup.choices.some(({ kind }) => kind === "area") ? "setup:rooms.whichOne" : "setup:rooms.which"),
+    lit: t("setup:bridge.title"),
+  }[step.at];
 
   return (
     <section
@@ -300,7 +357,7 @@ export function AddLight({
     >
       <div key={step.at} className={styles.step}>
         <div className={styles.head}>
-          {step.at === "list" ? null : (
+          {step.at === "list" || step.at === "lit" ? null : (
             <button type="button" className={styles.back} aria-label={t("setup:back")} onClick={goBack} data-testid="add-light-back">
               ‹
             </button>

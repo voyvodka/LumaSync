@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::pulse::PulseRequest;
 use super::sender::HueLightMetadata;
 use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
+use crate::models::room_map::HueFixture;
 
 // ---------------------------------------------------------------------------
 // HueStream binary protocol constants (v2.0, API version 1.0)
@@ -86,6 +87,8 @@ pub struct HueAreaChannel {
     /// Read only by room-aware sampling (`commands::room_affinity`), which runs
     /// while a TV anchor exists; region, topology and the legacy path ignore it.
     pub position_z: Option<f32>,
+    /// What the light is, by the bridge's word, and by the user's where a place of theirs says so.
+    pub fixture: Option<HueFixture>,
 }
 
 /// Serialisable summary of a single Hue entertainment channel for the UI.
@@ -866,6 +869,7 @@ mod tests {
                 position_x: 0.0,
                 position_y: 0.0,
                 position_z: None,
+                fixture: None,
             })
             .collect();
 
@@ -895,6 +899,7 @@ mod tests {
                 position_x: -0.8,
                 position_y: 0.0,
                 position_z: None,
+                fixture: None,
             },
             HueAreaChannel {
                 channel_id: 1,
@@ -905,6 +910,7 @@ mod tests {
                 position_x: 0.8,
                 position_y: 0.0,
                 position_z: None,
+                fixture: None,
             },
         ];
         let colors = vec![(255, 0, 0), (0, 255, 0)];
@@ -951,6 +957,7 @@ mod tests {
             position_x: 0.0,
             position_y: 0.0,
             position_z: None,
+            fixture: None,
         }];
         let colors = vec![(255, 255, 255)];
         let frame = build_huestream_frame(
@@ -1091,6 +1098,7 @@ mod tests {
             position_x: 0.0,
             position_y: 0.0,
             position_z: None,
+            fixture: None,
         }];
         let colors = vec![(0u8, 255u8, 255u8)];
         let area = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -1106,6 +1114,7 @@ mod tests {
             HueLightMetadata {
                 light_id: "light-cyan".to_string(),
                 gamut_type: HueGamutType::B,
+                fixture: None,
             },
         );
         let frame_clipped = build_huestream_frame(area, &channels, &colors, 1.0, &meta);
@@ -1172,6 +1181,7 @@ mod tests {
             position_x: 0.0,
             position_y: 0.0,
             position_z: None,
+            fixture: None,
         }];
         let colors = vec![(0u8, 0u8, 255u8)];
         let area = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -1182,6 +1192,7 @@ mod tests {
             HueLightMetadata {
                 light_id: "light-other".to_string(),
                 gamut_type: HueGamutType::Other,
+                fixture: None,
             },
         );
         let frame_other = build_huestream_frame(area, &channels, &colors, 1.0, &meta);
@@ -1267,6 +1278,7 @@ mod tests {
             position_x: 0.0,
             position_y: 0.0,
             position_z: None,
+            fixture: None,
         }];
         let colors = vec![(0u8, 220u8, 220u8)];
         let area = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -1279,6 +1291,7 @@ mod tests {
             HueLightMetadata {
                 light_id: "light-cyan".to_string(),
                 gamut_type: HueGamutType::B,
+                fixture: None,
             },
         );
         let frame_clipped = build_huestream_frame(area, &channels, &colors, 1.0, &meta);
@@ -1324,6 +1337,7 @@ mod tests {
             position_x: 0.0,
             position_y: 0.0,
             position_z: None,
+            fixture: None,
         }];
         let mut meta = HashMap::new();
         meta.insert(
@@ -1331,6 +1345,7 @@ mod tests {
             HueLightMetadata {
                 light_id: "light-edge".to_string(),
                 gamut_type: HueGamutType::B,
+                fixture: None,
             },
         );
         let area = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";

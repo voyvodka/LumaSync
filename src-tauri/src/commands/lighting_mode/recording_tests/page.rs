@@ -96,6 +96,14 @@ impl Page {
         std::fs::write(self.file(), self.lines.join("\n") + "\n").expect("the page is written");
     }
 
+    /// What one output of it is sent.
+    pub(super) fn of(mut self, output: &str) -> Self {
+        let is_its =
+            |line: &String| line.starts_with('#') || line.split(' ').nth(1) == Some(output);
+        self.lines.retain(is_its);
+        self
+    }
+
     /// Fails unless `other` is what the same outputs are sent on the same script by a loop that wakes more
     /// often: each as many packets, at its own beat, and at the same moment the same light.
     pub(super) fn is_kept_by(&self, other: &Self) {

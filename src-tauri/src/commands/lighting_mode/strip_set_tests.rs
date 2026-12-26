@@ -485,7 +485,7 @@ fn no_layout_is_read_for_a_stand_in_that_has_none() {
 }
 
 #[test]
-fn beside_the_mode_s_strip_only_saved_enabled_strips_of_its_kind_are_driven() {
+fn beside_the_mode_s_strip_every_saved_enabled_strip_is_driven_of_either_kind() {
     let wled = WledSinkConfig {
         ip: Ipv4Addr::new(192, 168, 1, 9),
         port: 21324,
@@ -532,15 +532,12 @@ fn beside_the_mode_s_strip_only_saved_enabled_strips_of_its_kind_are_driven() {
     );
     let fan = set.fan_out();
     assert_eq!(fan.payload, Some(0));
-    assert_eq!(fan.others, vec![1, 2, 3, 4], "laid out or not");
-    assert_eq!(
-        fan.left_out,
-        vec![left_out("panel", LeftOutReason::OtherTransport)]
-    );
+    // Laid out or not, the device beside a cable too.
+    assert_eq!(fan.others, vec![1, 2, 3, 4, 5]);
     assert_eq!(set.left_out, vec![left_out("off", LeftOutReason::Disabled)]);
     // The place among those driven.
     assert_eq!(fan.unsaved, vec![6]);
-    assert!(set.summary().contains("others:[1, 2, 3, 4]"));
+    assert!(set.summary().contains("others:[1, 2, 3, 4, 5]"));
 }
 
 #[test]
@@ -553,7 +550,7 @@ fn a_disabled_strip_is_left_out_before_its_layout_is_looked_at() {
         vec![serial("COM1"), serial("COM2")],
     );
     assert_eq!(set.left_out, vec![left_out("off", LeftOutReason::Disabled)]);
-    assert!(set.fan_out().left_out.is_empty());
+    assert!(set.fan_out().others.is_empty());
 }
 
 #[test]
@@ -565,7 +562,7 @@ fn the_mode_s_strip_keeps_today_s_rules_whatever_its_own_setup() {
     );
     let fan = set.fan_out();
     assert_eq!(fan.payload, Some(0));
-    assert!(fan.left_out.is_empty() && fan.others.is_empty());
+    assert!(fan.others.is_empty());
 }
 
 #[test]

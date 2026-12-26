@@ -93,7 +93,7 @@ describe("HuePage — Change area", () => {
     fireEvent.click(screen.getByRole("option", { name: /Desk/ }));
 
     await waitFor(() => expect(selectArea).toHaveBeenCalledWith("desk"));
-    expect(areaList()).toBeNull();
+    await waitFor(() => expect(areaList()).toBeNull());
     expect(changeButton()).toHaveFocus();
     // Run before the hook carries the new area, the check would read the old one.
     expect(revalidateArea).not.toHaveBeenCalled();

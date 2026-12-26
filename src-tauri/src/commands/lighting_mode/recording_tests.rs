@@ -43,14 +43,14 @@ fn write_the_recording() {
 }
 
 /// A WLED device: a socket on this computer that keeps what it is sent.
-struct Device {
+pub(super) struct Device {
     socket: UdpSocket,
     /// Sends the datagram that says that everything before it has been read.
     end: UdpSocket,
 }
 
 impl Device {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let bind = || UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("loopback socket");
         let socket = bind();
         socket
@@ -66,7 +66,7 @@ impl Device {
         self.socket.local_addr().expect("address")
     }
 
-    fn config(&self, protocol: WledProtocol, leds: u16) -> WledSinkConfig {
+    pub(super) fn config(&self, protocol: WledProtocol, leds: u16) -> WledSinkConfig {
         WledSinkConfig {
             ip: Ipv4Addr::LOCALHOST,
             port: self.address().port(),
@@ -76,7 +76,7 @@ impl Device {
     }
 
     /// Every datagram sent before this call, and the socket each came from.
-    fn received(&self) -> Vec<(SocketAddr, Vec<u8>)> {
+    pub(super) fn received(&self) -> Vec<(SocketAddr, Vec<u8>)> {
         let end = self.end.local_addr().expect("address");
         self.end.send_to(&[], self.address()).expect("the end");
         let mut datagrams = Vec::new();

@@ -138,12 +138,27 @@ export interface HueAreaState {
   channels: HueAreaChannelPlace[];
 }
 
+/** A Hue room a new area can be made of. */
+export interface HueAreaRoom {
+  /** `null` for the lights that are in no room. */
+  roomId: string | null;
+  name: string | null;
+  /** What an area of it is called: the room's name, with a number where another area has that. */
+  areaName: string | null;
+  /** The lights to take: ten at most, those beside the screen first. */
+  serviceIds: string[];
+  /** How many of its lights can be in an area. `0` ⇒ it has lights, and none of them can. */
+  lightCount: number;
+}
+
 /** `area` and `lights` are empty on every failure. */
 export interface HueAreaReadResult {
   status: CommandStatusOf<ReadHueAreaStatusCode>;
   /** `null` for a new one. */
   area: HueAreaState | null;
   lights: HueAreaLight[];
+  /** For a new one: the rooms it can be made of, the likeliest first. Its lights are the ones `suggested`. */
+  rooms: HueAreaRoom[];
   /** For a new one: the name of the Hue room its ticked lights are in, with a number where that is taken. */
   suggestedName: string | null;
   /** Every area there is. `CREATE` sends them back, to be told when another has appeared. */
@@ -288,8 +303,8 @@ export const DELETE_HUE_AREA_STATUS = {
   ASK_FIRST: "HUE_AREA_ASK_FIRST",
   CHANGED_ELSEWHERE: "HUE_AREA_CHANGED_ELSEWHERE",
   IN_USE: "HUE_AREA_IN_USE",
-  /** Hue would not leave the running mode, its stream did not end, or the bridge still reports one after
-   *  our stop. The area stands. */
+  /** Hue would not leave the running mode, was switched on again meanwhile, its stream did not end, or the
+   *  bridge still reports one after our stop. The area stands. */
   STILL_LIT: "HUE_AREA_STILL_LIT",
   /** It was gone already. If it was the chosen one, none is chosen now. */
   GONE: "HUE_AREA_GONE",

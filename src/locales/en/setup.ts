@@ -58,8 +58,6 @@ export default {
   },
   goesOff: {
     one: "Turn “{{name}}” off?",
-    several: "Turn your strips off?",
-    usbOrWled: "WLED and USB strips can't light together yet.",
     oneWled: "Only one WLED device can light for now.",
     yes: "Turn off",
   },
@@ -72,5 +70,27 @@ export default {
   bridge: {
     title: "Philips Hue",
     press: "Press the button on the Hue Bridge",
+  },
+  rooms: {
+    which: "Which room?",
+    whichOne: "Which one should light up?",
+    ready: "Ready on the Hue Bridge",
+    room: "Room",
+    some: "{{count}} of {{all}} lights",
+    none: "No light that can join",
+    current: "In use",
+    noRoom: "Lights in no room",
+  },
+  lit: {
+    screen: "Hue follows the screen",
+    on: "Hue is lit",
+    change: "Change",
+    done: "Done",
+    sides: {
+      front: "Front",
+      left: "Left",
+      right: "Right",
+      behind: "Behind",
+    },
   },
 };

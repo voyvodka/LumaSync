@@ -83,18 +83,17 @@ describe("what goes off for it", () => {
   const off = stripRow("off", { id: "shelf" });
   const panel = stripRow("lit", { id: "panel", brand: "wled", address: "10.0.0.9" });
 
-  it("is a WLED device for a cable, and cables or another device for a WLED device", () => {
-    expect(givesWay(foundUsb("COM4"), [cable, hueRow("lit")])).toBeNull();
-    expect(givesWay(foundUsb("COM4"), [panel, hueRow("lit")])).toEqual({ ids: ["panel"], why: "usbOrWled" });
-    expect(givesWay(foundWled("10.0.0.7"), [cable, off, hueRow("lit")])).toEqual({ ids: ["tv"], why: "usbOrWled" });
-    expect(givesWay(foundWled("10.0.0.7"), [panel])).toEqual({ ids: ["panel"], why: "oneWled" });
+  it("is another WLED device, for a WLED device alone", () => {
+    expect(givesWay(foundUsb("COM4"), [cable, panel, hueRow("lit")])).toBeNull();
+    expect(givesWay(foundWled("10.0.0.7"), [cable, off, hueRow("lit")])).toBeNull();
+    expect(givesWay(foundWled("10.0.0.7"), [cable, panel])).toBe("panel");
+    expect(givesWay(foundWled("10.0.0.7", { brands: ["wiz"] }), [cable, panel])).toBeNull();
   });
 
-  it("is never the light that gets the device, nor anything for a brand that runs beside them", () => {
+  it("is never the light that gets the device, and nothing where that one is off", () => {
     expect(givesWay(foundWled("10.0.0.7"), [panel], "panel")).toBeNull();
     // One that is off stays off with its new device.
-    expect(givesWay(foundWled("10.0.0.7"), [cable, off], "shelf")).toBeNull();
-    expect(givesWay(foundWled("10.0.0.7"), [cable, { ...off, on: true }], "shelf")).toEqual({ ids: ["tv"], why: "usbOrWled" });
-    expect(givesWay(foundWled("10.0.0.7", { brands: ["wiz"] }), [cable, panel])).toBeNull();
+    expect(givesWay(foundWled("10.0.0.7"), [panel, off], "shelf")).toBeNull();
+    expect(givesWay(foundWled("10.0.0.7"), [panel, { ...off, on: true }], "shelf")).toBe("panel");
   });
 });

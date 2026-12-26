@@ -721,7 +721,7 @@ read, by key:
 
 It is Hue's picture alone: strips do not read it, an effect keeps its own virtual screen (`picture-quality.md`), and a solid colour samples nothing. The LED preview draws the lamps by the same geometry (`hue_lamp_screen_points`); under a solid colour they still stand in a row. A test pattern reads the saved room as Ambilight does, with a TV as well: it used to read every room by depth. The assumed screen never goes on the wire (`geometry()` is only ever a placed TV).
 
-**Room-aware sampling goes by the screen, and distance never excludes a light.** When the room map has a TV, the mode payload carries a `roomGeometry` projection — room dimensions, the TV footprint, and the Hue placements again — and the ambilight worker samples each Hue channel by where it stands relative to the screen (`commands/room_affinity.rs`), placed or assumed. The Hue cube maps onto room metres as `x_m = (x+1)/2·W`, `y_m = (1−y)/2·D`, `z_m = (z+1)/2·H`. Horizontal sampling is the light's offset from the TV centre along the picture's right, in half-TV-widths, clamped, so a lamp well to the left of the screen samples its left edge rather than a point off the frame. Vertical comes from **height**, piecewise: floor → bottom row, TV mount height → centre, ceiling → top row. Depth does not stand in for vertical, which is wrong for a floor lamp beside the TV; an unknown height (`positionZ` absent) samples at mount height rather than letting depth decide. The mount height defaults to 40% of the room height (`DEFAULT_TV_MOUNT_HEIGHT_FRACTION`), resolved at runtime rather than written so it follows a room-height edit. Distance from the screen centre — 3-D, normalised by the farthest room corner — only sets the ambience blend (`screen_affinity`) and never the sample window's size, and no light is ever dropped. Affinity runs from `1` at the screen centre down to `ROOM_AFFINITY_FLOOR` (0.25) at the farthest corner, linearly in distance, rather than to `0`: the scene stage blends `b = 1 − aff·(1 − lean)`, so at `0` a far light took the frame-wide ambience alone and lost its side of the picture, and every lamp at the back of the room showed the same colour. The floor keeps at least a quarter of the light's own region wherever the frame is structured enough to keep regions at all (`lean < 1`). Geometry that fails validation (non-positive room, TV outside it, a mount above the ceiling, a non-finite placement) is logged as `[room-geometry] rejected — <reason>` and the worker reads by the bridge's `x` and depth, the old rule (`legacy_sample_table`), which has no floor; it is never a refused mode change and has no status code. `RoomAwareIndicator` still shows only where a TV is placed, and does not say that removing it turns anything off. Sampling stays relative to the TV rather than to a viewer: a viewer anchor was considered and dropped, and `RoomGeometry` can take an optional one later without breaking the shape.
+**Room-aware sampling goes by the screen, and distance never excludes a light.** When the room map has a TV, the mode payload carries a `roomGeometry` projection — room dimensions, the TV footprint, and the Hue placements again — and the ambilight worker samples each Hue channel by where it stands relative to the screen (`commands/room_affinity.rs`), placed or assumed. The Hue cube maps onto room metres as `x_m = (x+1)/2·W`, `y_m = (1−y)/2·D`, `z_m = (z+1)/2·H`. Horizontal sampling is the light's offset from the TV centre along the picture's right, in half-TV-widths, clamped, so a lamp well to the left of the screen samples its left edge rather than a point off the frame. Vertical comes from **height**, piecewise: floor → bottom row, TV mount height → centre, ceiling → top row. Depth does not stand in for vertical, which is wrong for a floor lamp beside the TV; an unknown height (`positionZ` absent) samples at mount height rather than letting depth decide. The mount height defaults to 40% of the room height (`DEFAULT_TV_MOUNT_HEIGHT_FRACTION`), resolved at runtime rather than written so it follows a room-height edit. Distance from the screen centre — 3-D, normalised by the farthest room corner — only sets the ambience blend (`screen_affinity`) and never how far a lamp looks (that is by what it is, `picture-quality.md`), and no light is ever dropped. Affinity runs from `1` at the screen centre down to `ROOM_AFFINITY_FLOOR` (0.25) at the farthest corner, linearly in distance, rather than to `0`: the scene stage blends `b = 1 − aff·(1 − lean)`, so at `0` a far light took the frame-wide ambience alone and lost its side of the picture, and every lamp at the back of the room showed the same colour. The floor keeps at least a quarter of the light's own region wherever the frame is structured enough to keep regions at all (`lean < 1`). Geometry that fails validation (non-positive room, TV outside it, a mount above the ceiling, a non-finite placement) is logged as `[room-geometry] rejected — <reason>` and the worker reads by the bridge's `x` and depth, the old rule (`legacy_sample_table`), which has no floor; it is never a refused mode change and has no status code. `RoomAwareIndicator` still shows only where a TV is placed, and does not say that removing it turns anything off. Sampling stays relative to the TV rather than to a viewer: a viewer anchor was considered and dropped, and `RoomGeometry` can take an optional one later without breaking the shape.
 
 **A drag reaches the running worker through a cell, not a restart.** `roomGeometry` is deliberately left out of the `apply_mode_change` fast-path equality list. The fast path writes it into `RoomGeometryLive` and bumps a generation counter, with a TV in the room or without one; the worker reads that counter once per frame and rebuilds its per-channel table only when it moved, overlaying `huePlacements` onto the stream's channels by `channel_id` with the same `apply_channel_placements` the stream start uses; an effect redraws its lights from the same cell. Without a TV the placements were once not sent, so a dragged light kept its old place until the stream started again. The placements travel twice because the stream's copy is fixed at stream start — restarting the Hue stream per drag commit is exactly the teardown this avoids. See `capture-and-pipeline.md` for the fast-path rule it is an exception to.
 
@@ -1007,7 +1007,7 @@ on one port it is the first. A strip's card has that word for every state, and o
 and in the flat picture, picked or not, under the pointer in 3D, and on its card; the screen under the pointer says it for the strip it lights by. The room of either face draws such a strip dark whatever runs, but for one
 linked to no port, which glows with the mode: a room can be planned before its strips are there;
 and the wall behind a screen without its strip's light (`unlitStrips`); while the lights are not read yet nothing is. The lamps' colours are placeholders;
-the strips have their own ("The room shows the strips' own colours", below).
+while a mode runs they have their own, as the strips do ("The room shows the strips' own colours", below).
 
 **A room that is not a rectangle is an outline over its dimensions, never a replacement for them.**
 `roomMap.footprint` holds 4, 6 or 8 corners of an orthogonal outline (an L, U or T) in plan metres,
@@ -1238,7 +1238,7 @@ the strips' colours among it.
 
 **The room shows the strips' own colours.** In View, while a mode runs, each strip that is linked to a
 light has the colours that light is sent, 15 times a second: its LEDs and its line, and for the strip
-behind the screen the wall and the glass. The page asks with `subscribe_room_lights` and gets raw frames
+behind the screen the wall and the glass. So has each Hue lamp, zone by zone ("The lamps have theirs", below). The page asks with `subscribe_room_lights` and gets raw frames
 on a channel (`src/shared/contracts/roomLights.ts`); `RoomFeed` (`commands/room_feed.rs`) sends them. How the
 worker finds the time is in [`output-timing.md`](output-timing.md), "The 3D room has a beat of its own and
 no wake".
@@ -1288,6 +1288,18 @@ empty panel; not under Ambilight, whose screen may well be one. The folds come w
 picture is (`ONE_COLOUR`) and with the mode's ease, never at a limit: at one, the drawn film flashed up halfway
 between Ambilight and a solid colour. A dim colour is lifted on the way in (`asSeen`), its
 hue kept: a light at 5 % is seen in a dark room, and here it read as off.
+
+*The lamps have theirs from the same frame.* After the strips' LEDs it has a colour for each entertainment channel of the
+layout, and `useLiveRoom` hands it to the zone of the room that has the channel, under the zone's own object id. A lamp's
+colour is a tint and a level (`lampHue`, `lampLevel` in `scene/glow.ts`), which the lit part, the wash, the pool, the cone and
+the real light all ask: what is sent has both in it, so its strongest part is the level and the rest the tint. A zone that
+is sent black is out, as with its light off, whatever the mode's level is; the one real light of a lamp has the mean of
+its zones. The zones fade in, go out and stay as the strips do. A lamp the frame has nothing for, or one never
+matched to a channel, is as the mode has it, and so are all of them while the stream has no colours yet and a frame
+says so by having none. A run on Hue alone has the same feed with no LED in it, at the same beat. It is on before the
+stream is (`set_layout` in `room_feed.rs`), since the worker's next frame is all that tells of a stream that comes up.
+A frame of it is 16 bytes and three for each zone, 76 for 20 of them, where a strip of 164 LEDs has 508. A run on
+neither has no frame: a light of another brand is in none.
 
 *A computer that draws it too slowly gets less.* One picture 15 times a second leaves the page's own frames
 on time however long each takes, so the watch above does not see it. The room asks the GPU for a fence after
@@ -1902,7 +1914,8 @@ Showroom fell from about 60 ms of main-thread work to about 16 ms.
   of the others (`NEAREST`). A build that knows none of them reads the stored name as no fixture picked, and draws what
   the bridge says the lamp is. All their lit parts are one mesh in the glow pass, each part in its own channel's colour
   (`lookGlow.ts`): the lit colour goes down as the light on the wall does, or a dimmed panel was a dark patch in it. What
-  lies on a wall lies on the nearest one within 60 cm, and how somebody laid theirs nobody says, so the arrangement is
+  lies on a wall goes out of sight with it, lit part, body and what is pressed, or panels a metre wide hung in the air before
+  the room; it lies on the nearest one within 60 cm, and how somebody laid theirs nobody says, so the arrangement is
   ours; a rope whose zones say how it runs is drawn there, as a strip.
 - **The card's model is picked from a grid of drawings, not a list of names** (`ui/objects/LampGrid.tsx`). Its field finds
   a look by its name or by a lamp sold with it (`model/lampModels.ts`: "glide" gives the light lines), and the first

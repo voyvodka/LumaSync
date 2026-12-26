@@ -17,9 +17,8 @@ use crate::commands::ambilight_capture::LatestFrame;
 use crate::commands::ambilight_scene::LightTopology;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegment};
 use crate::commands::lighting_mode::frame_pipeline::{strip_topology_for, Reads, StageConfig};
-use crate::commands::lighting_mode::sampling::{
-    sample_window_for, strip_for_worker, HUE_SAMPLE_WINDOW,
-};
+use crate::commands::lighting_mode::sampling::soft::{BULB, SEGMENT};
+use crate::commands::lighting_mode::sampling::{sample_window_for, strip_for_worker};
 use crate::commands::runtime_quality::SendBeat;
 use crate::lights::host::{Drawn, Facts, Hosted};
 
@@ -215,12 +214,12 @@ fn stage_of(area: &Area, facts: Option<&Facts>, synthetic: bool) -> StageConfig 
     let nothing = Reads::Points {
         points: Vec::new(),
         affinity: Vec::new(),
-        size: HUE_SAMPLE_WINDOW,
+        reach: Vec::new(),
     };
     let Some(facts) = facts else {
         return StageConfig {
             reads: nothing,
-            topology: LightTopology::Points(Vec::new()),
+            topology: LightTopology::Apart,
             send_interval: Duration::ZERO,
         };
     };
@@ -252,14 +251,19 @@ fn stage_of(area: &Area, facts: Option<&Facts>, synthetic: bool) -> StageConfig 
             top,
         } => {
             let points = points_of(&facts.shape, [*left, *bottom, *right, *top]);
-            // A lamp by itself takes a wide look; the zones of a wall share it.
+            // A lamp by itself judges its side; the zones of a wall share what lies behind it.
             let widest = (right - left).abs().max((top - bottom).abs()) / 2.0;
             let own = widest / (points.len() as f32).sqrt();
+            let reach = if points.len() == 1 {
+                BULB
+            } else {
+                own.clamp(SEGMENT / 5.0, SEGMENT)
+            };
             StageConfig {
                 topology: LightTopology::at(points.clone()),
                 reads: Reads::Points {
                     affinity: vec![1.0; points.len()],
-                    size: own.clamp(HUE_SAMPLE_WINDOW / 6.0, HUE_SAMPLE_WINDOW),
+                    reach: vec![reach; points.len()],
                     points,
                 },
                 send_interval,

@@ -259,6 +259,23 @@
         { "channelId": 2, "positionX": -0.6, "positionY": 0.6 },
         { "channelId": 3, "positionX": 0.1, "positionY": 0.2 }
       ]
+    },
+    {
+      "name": "what the user says a light is rides along, a word this build does not know does not",
+      "roomMap": {
+        "hueChannels": [
+          { "channelIndex": 0, "channelId": 0, "x": -0.5, "y": 1, "z": 0, "fixture": "ceiling" },
+          { "channelIndex": 1, "channelId": 1, "x": 0.5, "y": 1, "z": 0, "fixture": "chandelier" },
+          { "channelIndex": 2, "channelId": 2, "x": 0, "y": 1, "z": 0, "fixture": null }
+        ],
+        "zones": []
+      },
+      "areaId": "area-1",
+      "expected": [
+        { "channelId": 0, "positionX": -0.5, "positionY": 1, "fixture": "ceiling" },
+        { "channelId": 1, "positionX": 0.5, "positionY": 1 },
+        { "channelId": 2, "positionX": 0, "positionY": 1 }
+      ]
     }
   ],
   "roomGeometry": [

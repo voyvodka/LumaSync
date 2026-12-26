@@ -151,39 +151,70 @@ pub(crate) fn wled_probe_verdict(misses: u32, answered: bool) -> (u32, Option<bo
 pub fn spawn_wled_probe<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     use tauri::Manager;
     tauri::async_runtime::spawn(async move {
-        let mut misses = 0u32;
-        let mut probing: Option<(Ipv4Addr, u64)> = None;
+        let mut probes = Probes::default();
         loop {
             tokio::time::sleep(WLED_PROBE_EVERY).await;
             let registry = app.state::<LocalOutputRegistry>();
             let Some(target) = registry.wled_probe_target() else {
-                probing = None;
+                probes = Probes::default();
                 continue;
             };
-            // A new binding starts its own count.
-            if probing != Some(target) {
-                probing = Some(target);
-                misses = 0;
-            }
-            let (ip, generation) = target;
+            let (ip, _) = target;
             let answered = tokio::task::spawn_blocking(move || wled_answers(ip))
                 .await
                 .unwrap_or(false);
-            let (after, verdict) = wled_probe_verdict(misses, answered);
-            misses = after;
-            let Some(reachable) = verdict else {
-                continue;
-            };
-            if let Some(snapshot) = registry.wled_reachability(ip, generation, reachable) {
-                if reachable {
-                    log::info!("[wled-probe] {ip} answers again");
-                } else {
-                    log::warn!("[wled-probe] {ip} stopped answering");
-                }
-                local_outputs::announce(&app, snapshot);
-            }
+            probes.tell(&app, target, answered);
         }
     });
+}
+
+/// What the probes of the bound device came to.
+#[derive(Default)]
+struct Probes {
+    of: Option<(Ipv4Addr, u64)>,
+    misses: u32,
+    /// It was asked for again since it began to answer. A device whose sends go on failing all the same must not
+    /// start the lights beside it anew with every answer.
+    asked_again: bool,
+}
+
+impl Probes {
+    fn tell<R: tauri::Runtime>(
+        &mut self,
+        app: &tauri::AppHandle<R>,
+        target: (Ipv4Addr, u64),
+        answered: bool,
+    ) {
+        use tauri::Manager;
+        // A new binding starts its own count.
+        if self.of != Some(target) {
+            *self = Self {
+                of: Some(target),
+                ..Self::default()
+            };
+        }
+        let (after, verdict) = wled_probe_verdict(self.misses, answered);
+        self.misses = after;
+        let (ip, generation) = target;
+        let registry = app.state::<LocalOutputRegistry>();
+        let changed =
+            verdict.and_then(|reachable| registry.wled_reachability(ip, generation, reachable));
+        if let Some(snapshot) = changed {
+            if answered {
+                log::info!("[wled-probe] {ip} answers again");
+            } else {
+                log::warn!("[wled-probe] {ip} stopped answering");
+            }
+            local_outputs::announce(app, snapshot);
+        }
+        // A send fails where the network is not up yet, as right after a wake, and no other event says that it is.
+        if !answered {
+            self.asked_again = false;
+        } else if !self.asked_again && crate::lights::commands::wled_can_be_reached(app) {
+            log::info!("[wled-probe] {ip} did not start with the lights; one more try");
+            self.asked_again = true;
+        }
+    }
 }
 
 /// Whether the bound device answers HTTP at all.
@@ -1095,6 +1126,86 @@ mod disconnect_tests {
             .state::<LocalOutputRegistry>()
             .wled_config()
             .is_some());
+    }
+}
+
+#[cfg(test)]
+mod asked_again_tests {
+    use tauri::async_runtime::block_on;
+    use tauri::Manager;
+
+    use super::super::lighting_mode::outputs::{
+        apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
+    };
+    use super::super::lighting_mode::{
+        calibration_for_tests, colour, wait_until, Rig, RigSetup, TEST_PORT,
+    };
+    use super::super::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
+    use super::super::wled_sink::{WledProtocol, WledSinkConfig};
+    use super::Probes;
+
+    /// Everybody on the network: a send to them is refused on this computer, and nothing leaves it.
+    const NO_WAY: std::net::Ipv4Addr = std::net::Ipv4Addr::BROADCAST;
+
+    /// Woken before Wi-Fi had a route, the mode went on without the device until the user stepped in.
+    #[test]
+    fn a_device_that_did_not_start_beside_a_cable_is_asked_for_once_it_answers() {
+        let strip = |id: &str, transport| {
+            serde_json::json!({ "id": id, "enabled": true, "hardware": {},
+                "layout": calibration_for_tests(), "transport": transport })
+        };
+        let cable = strip(
+            "desk",
+            serde_json::json!({ "kind": "serial", "portName": TEST_PORT }),
+        );
+        let sink = serde_json::json!({ "ip": NO_WAY.to_string(), "port": 4048, "ledCount": 59 });
+        let device = strip("panel", serde_json::json!({ "kind": "wled", "sink": sink }));
+        let rig = Rig::new(RigSetup {
+            state: serde_json::json!({ "ledStrips": [cable, device], "lastOutputTargets": ["usb"] }),
+            ..RigSetup::default()
+        });
+        let registry = rig.app.state::<LocalOutputRegistry>();
+        let config = WledSinkConfig {
+            ip: NO_WAY,
+            port: 4048,
+            led_count: 59,
+            protocol: WledProtocol::Ddp,
+        };
+        registry.wled_bound(config);
+        let request = ApplyOutputsRequest {
+            mode: Some(colour(200, 0.8)),
+            targets: None,
+            lights: None,
+            origin: LightingOrigin::User,
+            scene: None,
+        };
+        block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
+        let failed = || {
+            let run = registry.facts().run;
+            run.failure_of(&UsbOutputPlan::Wled(config)).is_some()
+        };
+        assert!(failed() && rig.state().drives_serial(TEST_PORT));
+
+        let target = registry.wled_probe_target().unwrap();
+        let mut probes = Probes::default();
+        let runs = || {
+            let events = rig.log.events();
+            events.iter().filter(|one| one.starts_with("mode:")).count()
+        };
+        let mut answers = |answered, asks: usize| {
+            let before = runs();
+            probes.tell(&rig.handle(), target, answered);
+            wait_until("it was not asked for", || runs() >= before + asks);
+            rig.wait_for_rest();
+            assert_eq!(runs(), before + asks, "answered: {answered}");
+            assert!(failed() && rig.state().drives_serial(TEST_PORT));
+        };
+        answers(false, 0);
+        answers(true, 1);
+        // It still fails, for another reason than that nobody was there.
+        answers(true, 0);
+        answers(false, 0);
+        answers(true, 1);
     }
 }
 

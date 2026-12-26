@@ -3,7 +3,6 @@ import type { TFunction } from "i18next";
 import { LIGHT_VIEW, needsLeds } from "@/features/lights/model/lightState";
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
 import { isInTrouble, isWithoutArea, lightName, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
-import type { SwitchedOff } from "@/features/lights/model/switchedOff";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
@@ -102,7 +101,7 @@ export interface ShellNoticeInput {
   /** The strip that is switched off and whose port is there again; the user has not silenced it. */
   stripOff: LightId | null;
   /** Lights that went off with a press on another one, which they cannot run beside. */
-  switchedOff: SwitchedOff | null;
+  switchedOff: { id: LightId } | null;
   /** A switch could not be saved, so it stands where it stood. */
   switchNotSaved: boolean;
   /** A mode was chosen, in the tray say, with every light switched off. */
@@ -222,18 +221,6 @@ export function startFailureMessage(failure: CaptureFailureNotice, t: TFunction)
     return t("shell:notices.messages.startFailed.outputUnresponsive");
   }
   return t(START_FAILED_MESSAGE[failure.bucket]);
-}
-
-const SWITCHED_OFF_MESSAGE = {
-  usbOrWled: "shell:notices.messages.switchedOff.usbOrWled",
-  oneWled: "shell:notices.messages.switchedOff.oneWled",
-} as const satisfies Record<SwitchedOff["why"], TranslationKey>;
-
-/** What went off with the press on another light, by its name where it is one. */
-function switchedOffMessage({ ids, why }: SwitchedOff, lights: readonly Light[], t: TFunction): string {
-  const off = lights.filter(({ id }) => ids.includes(id));
-  if (off.length !== 1) return t("shell:notices.messages.switchedOff.strips");
-  return t(SWITCHED_OFF_MESSAGE[why], { name: lightName(off[0]!, t) });
 }
 
 function stalledMessage(stall: CaptureStall, t: TFunction): string {
@@ -689,13 +676,14 @@ export function buildShellNotices(
       testId: "strip-off-notice",
     });
   }
-  if (input.switchedOff) {
+  const switchedOff = input.lights.find(({ id }) => id === input.switchedOff?.id);
+  if (switchedOff) {
     notices.push({
       id: SHELL_NOTICE_IDS.SWITCHED_OFF,
       tier: NOTICE_TIER.INFO,
       severity: NOTICE_SEVERITY.INFO,
       kind: "event",
-      message: switchedOffMessage(input.switchedOff, input.lights, t),
+      message: t("shell:notices.messages.switchedOff.oneWled", { name: lightName(switchedOff, t) }),
       dismissible: true,
       source: input.switchedOff,
       testId: "switched-off-notice",

@@ -485,7 +485,7 @@ the other.
   of all: `usb` would otherwise bring back every one of them.
 - *`usb`* is among the outputs exactly while a strip is on. *`hue`* is its own output, and only a choice that names it
   moves it.
-- *One kind at a time* (`device-output.md`): the light that comes on switches the other kind off.
+- *One WLED device at a time* (`device-output.md`): the one that comes on switches another off.
 - *A light without a device* has no switch and stays as it is. An id no light has refuses the whole choice, and so does
   a light this build does not drive: a strip on a transport a newer build added, or a light of a brand that is not offered. No window sends
   one, since such a row has no switch, so a choice that does was made over an older list. To leave the light out

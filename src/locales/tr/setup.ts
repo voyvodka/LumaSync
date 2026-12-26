@@ -61,8 +61,6 @@ const setup: Catalogue<typeof enSetup> = {
   },
   goesOff: {
     one: "“{{name}}” sönsün mü?",
-    several: "Şeritlerin sönsün mü?",
-    usbOrWled: "WLED ile USB şerit şimdilik birlikte yanamıyor.",
     oneWled: "Şimdilik tek WLED cihazı yanabiliyor.",
     yes: "Sönsün",
   },
@@ -75,6 +73,28 @@ const setup: Catalogue<typeof enSetup> = {
   bridge: {
     title: "Philips Hue",
     press: "Hue Bridge'in düğmesine bas",
+  },
+  rooms: {
+    which: "Hangi oda?",
+    whichOne: "Hangisi yansın?",
+    ready: "Hue Bridge'de hazır",
+    room: "Oda",
+    some: "{{count}} / {{all}} ışık",
+    none: "Uygun ışık yok",
+    current: "Şimdiki",
+    noRoom: "Odasız ışıklar",
+  },
+  lit: {
+    screen: "Hue ekranı izliyor",
+    on: "Hue yanıyor",
+    change: "Değiştir",
+    done: "Tamam",
+    sides: {
+      front: "Önde",
+      left: "Solda",
+      right: "Sağda",
+      behind: "Arkada",
+    },
   },
 };
 

@@ -236,7 +236,7 @@ impl SolidUsbOutput {
     ) -> CorrectedWledSink {
         CorrectedWledSink::new(config.build(), correction.clone())
             .on_tape(self.wire.tape)
-            .uncounted((self.uncounted).then_some(self.led_count))
+            .uncounted(self.uncounted.then_some(self.led_count))
     }
 
     #[cfg(test)]
@@ -376,19 +376,20 @@ pub(super) fn open_all(
     opened
 }
 
-/// Every LED of every strip black, encoded the way each reads a frame. Black at full brightness rather than
-/// a zero brightness byte: a firmware may treat brightness 0 as "unchanged", never a black pixel as
-/// anything but off.
+/// At full brightness rather than with a zero brightness byte: a firmware may treat brightness 0 as
+/// "unchanged", never a black pixel as anything but off.
+const BLACK: SolidColorPayload = SolidColorPayload {
+    r: 0,
+    g: 0,
+    b: 0,
+    brightness: 1.0,
+    kelvin: None,
+};
+
+/// Every LED of every strip black, encoded the way each reads a frame.
 pub(super) fn blank_all(outputs: &[SolidUsbOutput]) -> Vec<Result<(), StripNotSent>> {
-    let black = SolidColorPayload {
-        r: 0,
-        g: 0,
-        b: 0,
-        brightness: 1.0,
-        kelvin: None,
-    };
     // Black stays black whatever the correction.
-    send_all(outputs, &black, &ColorCorrectionConfig::default())
+    send_all(outputs, &BLACK, &ColorCorrectionConfig::default())
 }
 
 /// The port was open and what was written to it failed.
@@ -469,6 +470,11 @@ impl SolidHold {
         payload: &SolidColorPayload,
     ) -> Result<Self, String> {
         Self::start_at(output, corrections, payload, SOLID_HOLD_INTERVAL)
+    }
+
+    /// Keeps black what `output` was just painted.
+    pub(super) fn dark(output: &SolidUsbOutput) -> Result<Self, String> {
+        Self::start(output, ColorCorrectionConfig::default(), &BLACK)
     }
 
     pub(super) fn start_at(

@@ -16,6 +16,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn<() => Promise<null>>().mockResolvedValue(null) }));
 vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}) }));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: async () => () => {} }));
+vi.mock("@/features/room-view/roomLightsApi", () => ({ subscribeRoomLights: () => Promise.resolve(null), unsubscribeRoomLights: () => Promise.resolve() }));
 vi.mock("../../state/useRoomMapHueArea", () => ({
   useRoomMapHueArea: () => ({ hueAreaId: "area", hueBridgeConfigured: true, hueBridgeIp: "192.0.2.1" }),
 }));

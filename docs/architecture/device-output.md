@@ -138,15 +138,14 @@ profile, chip and colour order (`stand_in`, stamped by `stamp_stand_in` ahead of
 goes before one that is not. A stand-in with no layout is marked (`unplaced`), and the saved one is not read for it: that is
 the primary's, and it would be written at the primary's length. `primary()` is that strip's output. Before, the earliest connected took the mode whatever was saved, and with two
 connected the first port in could be sent the other strip's layout. Every mode also drives the
-strips `fan_out` lets beside it: saved, and on a serial port like the mode's own, or it is left out as
-`OtherTransport`; a connected port no strip names is not driven beside it. Each runs
+strips saved beside it, on a cable or on a WLED device alike, laid out or not (`fan_out`); a connected port
+no strip names is not driven beside it. Each runs
 from its own saved layout, profile, chip and colour order, and the one top-level colour correction;
 a strip's own copy of the correction is not read yet. A test pattern that names no lights, a preview scene
-and a latency run stay on the mode's strip alone, and a WLED
-device beside another waits until it can be switched off when let go. The
+and a latency run stay on the mode's strip alone. The
 runtime owner keeps one record per strip (`StripRecords`, `strip_records.rs`) that says what became
 of it: running, refused (asked for beside the mode's strip and not started), ended (the last run lit
-it, for an Off to paint black), held (painted black, its session kept warm) or idle (only its session
+it, for an Off to paint black), held (painted black, its session kept warm, or a WLED device kept black) or idle (only its session
 is left). What a run drives is what started, not what was asked for: a strip beside the mode's that
 would not open or take its first frame is left out with a warning and the run goes on, while the
 mode's own strip failing still fails the run. A retune keeps the worker only when the next apply
@@ -237,10 +236,9 @@ resets the board. A leave the lighting refuses (it still writes there afterwards
 old place in the order. An unplug runs the same way; with nothing left the mode goes on without `usb` or ends
 (`lighting-transaction.md`, "`usb` that is only missing").
 What a leave means for the outputs is Rust's to decide: the window shows the reason the lighting snapshot carries.
-**One kind at a time.** Cables run beside each other. A WLED device runs beside none of them: the registry holds one
-device, and a run beside it was never made. So a light that is switched on by its id switches the other kind off
-(`one_kind_at_a_time` in `lights/switch.rs`, the one function that says so; it goes when the two can run together).
-In a choice that names both kinds the cables stay, and of two devices the first.
+**One WLED device at a time.** Cables and a WLED device run beside each other, but the registry holds one device, with
+one probe and one restore. So a device that is switched on by its id switches another one off
+(`one_wled_at_a_time` in `lights/switch.rs`, the one function that says so), and of two in one choice the first stays.
 
 `add_light` and `replace_light` go by this rule and let nothing else go.
 The window lets go of nothing by itself. It used to: after each connect every other local output was disconnected
@@ -414,7 +412,9 @@ list that adds a light is open (`useLightSearch` asks for it every 20 s, and Rus
 turns up later joins the list and there is nothing to press. The page says what to do when nothing is found,
 that no search is possible here, or that it did not run, and only then Search again. A strip whose device does not
 answer offers the address row on its own page, since a router can give it another one: after a try that failed,
-and while its probes stay unanswered, since a send over UDP never unbinds a device that moved.
+and while its probes stay unanswered, since a send over UDP never unbinds a device that moved. A device whose
+first send failed beside a cable, as after a wake before the network has a route, is asked for once more with the
+first probe it answers (`Probes::tell`).
 
 **Serial colour order is a host-side correction, relative to the firmware.** `LedColorOrder`
 (`led_output/wire.rs`, persisted as the strip's `hardware.colorOrder`) permutes the three colour bytes after every
@@ -552,7 +552,8 @@ run drove through the same Solid path (`blank_all`), each from the record the ru
 and its cached serial session is reused rather than reopened. A port let go of while lit, by a
 switch or an unplug, is blanked the same way from its record. Black pixels at full brightness rather than a zero
 brightness byte: a firmware may read brightness 0 as "unchanged", never a black pixel as anything
-but off. For WLED the black frame covers the realtime window and `power_off_wled`
+but off. For WLED the black frame covers the realtime window (its device is not made to wait for a cable, which
+can take most of the two seconds a sleep allows: `LeftWled`) and `power_off_wled`
 (`wled_discovery.rs`) then sends `POST /json/state {"on":false}`, so the device stays dark when
 realtime ends: WLED restores its own brightness on leaving realtime, and that is now 0. It still
 shows realtime frames while off (`realtimeLock` lights an off strip at its last brightness), so the
@@ -575,8 +576,9 @@ but the one whose write just failed: once, as the first write of a colour does, 
 minute (`REOPEN_AGAIN`). Left closed, an Adalight board went dark after its 15 seconds. A frame
 the board missed, the last of a drag say, is made up for by the next. 500 ms rather than 1 s so a lost datagram on Wi-Fi
 does not open a gap past a 2 s window. A retune publishes its colour and the correction to the hold
-under its lock before it writes, so a resend can never follow it with the old ones. The hold is created
-only after the first write succeeded; `stop_previous` drops
+under its lock before it writes, so a resend can never follow it with the old ones. A cable's hold is created
+only after its first write succeeded; a WLED device's before the send, since the send waits for cables that may take
+seconds to open, and it is dropped if the run fails. `stop_previous` drops
 it first, joining the thread before whatever the next mode writes (see Off above). It sits outside
 the worker, so the per-frame budget does not apply to it. JSON's `/json/state` colour was the
 alternative and was not taken: it bypasses the host-side correction, is per segment where realtime
@@ -603,7 +605,7 @@ is painted black and switched off, as after any leave.
 - **macOS exposes every USB adapter under two paths, and only one of them works.** `/dev/cu.*` is the call-out device and is correct; its `/dev/tty.*` sibling is a blocking terminal device that waits on DCD, and CH340/FTDI/CP2102/Arduino boards never assert it — so the `tty.*` port opens successfully and then stalls, producing "Connect and verify: Pass" followed by a handshake timeout. Real incident, 2026-04-26. All `/dev/tty.*` paths are filtered, including `usbmodem*`, because the `cu.*` sibling always exists. The filter used to cover only the listing: connect looked names up in the raw inventory, where the `tty.*` sibling carries the same allowlisted VID:PID, so a stale or directly invoked name still opened it. Connect and the health check now refuse an enumerated `tty.*` path with `PORT_UNSUPPORTED` and name the `cu.*` path in `details`, rather than silently opening the sibling — the caller asked for a path, and quietly substituting another would hide the stale value instead of surfacing it. The filter stays macOS-only; no other platform names a serial device `/dev/tty.<name>`.
 - **A test pattern must use the same output settings as everything else** — chip type, firmware profile, colour correction, and colour order. Bypassing them means the test lights nothing, or the wrong colours, on exactly the hardware it exists to verify. This shipped broken once.
   There is one test engine, `start_led_test_pattern`, and everything that lights a strip to look at it goes through it: LED Setup, Blink and the colour-order question on the strip's page. LED Setup once called a separate calibration command that read a cached "connected" flag and returned "started" without building a frame, while the page showed output as active. An "output active" indicator must come from a sink that actually sent.
-  **A test can name the lights it borrows** (`lights` in the payload). Without names it lights the strip the mode is for, which with two strips is not always the one whose page is open. The named strips run beside each other, each with its own saved layout, protocol and colour order (`StripSet::only`); a layout in the payload is the first strip's, wherever Hue is named. A test of Hue alone is sized by the saved layout. The others are painted black and keep their sessions (`hold_others`), under a test on a WLED device or on the screen alone too, so the mode comes back without a board starting anew. A strip that is off is not lit by its name: it is out of the set, and a test that names no other runs on the screen. A named strip with no layout anywhere is `LED_TEST_PATTERN_NO_CALIBRATION`: it never takes the first strip's, which has another length. A WLED device beside a named USB strip is not held dark: the mode stops sending to it, and it shows what it shows by itself.
+  **A test can name the lights it borrows** (`lights` in the payload). Without names it lights the strip the mode is for, which with two strips is not always the one whose page is open. The named strips run beside each other, each with its own saved layout, protocol and colour order (`StripSet::only`); a layout in the payload is the first strip's, wherever Hue is named. A test of Hue alone is sized by the saved layout. The others are painted black and keep their sessions (`hold_others`), under a test on a WLED device or on the screen alone too, so the mode comes back without a board starting anew. A strip that is off is not lit by its name: it is out of the set, and a test that names no other runs on the screen. A named strip with no layout anywhere is `LED_TEST_PATTERN_NO_CALIBRATION`: it never takes the first strip's, which has another length. A WLED device beside a named strip is kept black by a thread of its own (`keep_others_dark`, `SolidHold::dark`): nothing more sent, it would leave realtime mode within seconds and show its own light in the middle of the test.
   **Blink is a short test** (`blink_light`, `lighting_mode/blink.rs`): three beats of white on one named strip, over whatever runs. A strip without a layout gets sixty LEDs along one edge, a WLED device its own count, since a blink is the first thing a new strip does. A strip that is off or not connected, or a WLED device that has stopped answering, is `LIGHT_NOT_REACHED` before anything is stopped, and a start that fails brings back the mode it stopped. The beats are written into the running test's pattern, so the worker starts once. A choice, an unplug or a lock ends the test as it ends any other, and another test that starts over the blink keeps its run number, so the blink paints and stops only while the pattern is still the one it wrote last. A picture of the preview is `LIGHT_BUSY` from its press on, asked before the blink queues behind the bridge it may wait for, and so is a blink that a picture or a test cut short. The window asks for it by the strip's id, from its page and from the room map alike. A strip that is switched off holds no port, so there is nothing to blink it through.
   **One exception: `channelProbe` pins the identity colour order.** It lights a single wire slot pure red, green or blue so the user can report which colour that slot shows, and the answer is only meaningful when nothing reorders the slots — under a saved order the probe would confirm the saved order instead of measuring the firmware. Only the order is overridden (set on the test config, and hydration is caller-wins); chip type, profile and correction still apply. A slot above 2 is refused with `LED_TEST_PATTERN_INVALID_PARAMS`.
 - **Every serial encoder corrects pixels through one `EncoderPlan`** (`led_output/correction.rs`), built from the colour correction when a `SerialSink` is constructed and once per Solid write — never per frame, because a gamma other than 2.2 costs about 3,000 `powf`s to tabulate. When the correction moves the worker builds one plan and every running sink takes it over (`SerialSink::follow`, `CorrectedWledSink::follow`), each keeping its own colour order. The order is patched in place (`SerialSink::set_color_order`), which touches nothing else in the plan. Before the plan existed each encoder derived its own corrections, and the default one (LumaSync v1 + WS2812B) quietly hardcoded gamma 2.2, so the gamma sliders did nothing on the most common setup. A new per-pixel stage belongs in the plan, not in one encoder.
@@ -613,7 +615,7 @@ is painted black and switched off, as after any leave.
 - **Adalight carries no brightness, so the host scales the pixels.** Third-party Adalight firmware has no brightness input, so the encoder dims the corrected light by brightness before the bytes are rounded, the same way `CorrectedWledSink` does. Only LumaSync v1 frames carry a brightness byte. The slider used to do nothing under Adalight.
 - **An absent `firmwareProfile` is LumaSync v1**, in Rust (`unwrap_or_default()`) and on the strip's page. A strip saved before new strips were started on Adalight has none and may be lit by exactly that, so nothing fills it in later ("A new strip's firmware", above). A profile that disagrees with what the controller answers is shown as a mismatch, never switched.
 - **The frame budget sizes pixels by what the encoder actually writes, not by the chip type.** `WirePixelLayout::for_output` decides both the encoder dispatch and the serial budget. SK6812 under Adalight is sent as 3-byte pixels, because Adalight has no RGBW frame, and sizing it at 4 bytes held it a quarter below the frame rate the link can carry.
-- **A strip on a cable and one on WLED can both be saved, and only one kind is on.** Rust drives several strips at once, but never a WLED device beside one (`OtherTransport` above). If both were on in the file, the launch would connect both — the WLED device first, the strip after its 2 s settle (`BOOTLOADER_SETTLE_DELAY_MS`) — and the user would see a "connected" strip receiving nothing while the device lit. So what comes on switches the other kind off, and that one stays, reads "Off", and is not connected until the user switches it on.
+- **A strip on a cable and one on WLED can be on together, and either can be the mode's own.** The first saved one that is on is, whatever its kind. The launch connects both, the WLED device first and the strip after its 2 s settle (`BOOTLOADER_SETTLE_DELAY_MS`), and whichever comes second joins the run (`TxKind::StripJoin`). Every end of a mode asks `ended_strips` for the device wherever it stood in the run: black alone lets it go back to its own light. `every_end_of_a_mode_leaves_each_light_as_it_should` in `cable_and_wled_tests.rs` has a row for each end.
 - **A WLED device is asked before it is bound, because binding cannot fail for an absent one.** `WledUdpSink::start()` binds a local `0.0.0.0:0` socket and never contacts the bridge, so a blind bind reports a device that is powered off as there. `try_wled` (the launch, a retry, a switch) and `open_wled` (adding) ask `/json/info` first and go on only once the device has answered. No frame is sent to find out: that is not something to do to someone's lights at every launch.
 - **The room map is currently Hue-only.** `src/shared/contracts/roomMap.ts` models positions and room dimensions, and `commands/hue/hue_config.rs` resolves its zones and Hue lights for the stream — but no serial or WLED sink reads any of it. Placement does not yet affect what a USB strip is sent.
 - **The window opens no port, and holds no word of its own on which one is open.** `useSerialPorts` lists what is plugged in and runs the health check; it is mounted by `App.tsx` and `DevicesPage.tsx`, and each mount lists once and then follows the port watcher. Which strip is connected is the light's row, and for the strip's page the registry too. Each mount used to have a connection controller of its own, with one "connected port" that a second strip had no place in. `lightAdded` carries one thing: that the user added a light or gave one another device (the LED Setup line, and what went off beside it). A launch or a replug says nothing there.

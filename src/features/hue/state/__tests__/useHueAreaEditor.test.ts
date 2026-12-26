@@ -76,14 +76,14 @@ const read = (patch: Partial<HueAreaReadResult> = {}): HueAreaReadResult => ({
   status: { code: "HUE_AREA_READ", message: "", details: null },
   area: areaState(),
   lights: [light("play"), light("lamp", { inArea: false })],
-  suggestedName: null,
+  rooms: [], suggestedName: null,
   areaIds: ["tv"],
   ...patch,
 });
-const offer = read({ area: null, lights: [light("play", { inArea: false, suggested: true })], suggestedName: "Living room", areaIds: [] });
+const offer = read({ area: null, lights: [light("play", { inArea: false, suggested: true })], rooms: [], suggestedName: "Living room", areaIds: [] });
 const silent = read({ status: { code: "HUE_AREA_NOT_REACHED", message: "", details: null }, area: null, lights: [], areaIds: [] });
 
-const summary = (id: string, name = id): HueEntertainmentAreaSummary => ({ id, name, roomName: null, channelCount: 1, lightCount: 1, activeStreamer: false });
+const summary = (id: string, name = id): HueEntertainmentAreaSummary => ({ id, name, roomName: null, kind: "screen", channelCount: 1, lightCount: 1, activeStreamer: false });
 const undoOf = (of: HueAreaUndo["of"], areaId: string, id = 1): HueAreaUndo => ({ id, of, areaId, areaName: areaId.toUpperCase() });
 function result<TCode extends string>(code: TCode, patch: Partial<HueAreaChangeResult<TCode>> = {}): HueAreaChangeResult<TCode> {
   return { status: { code, message: "", details: null }, area: null, areas: null, notSaved: [], undo: null, replacedAreaId: null, ...patch };
@@ -192,6 +192,7 @@ describe("a bridge without an area", () => {
     await waitFor(() => expect(view.current.open?.read).not.toBeNull());
     createMock.mockResolvedValue(result("HUE_AREA_OUTCOME_UNKNOWN"));
     listMock.mockResolvedValue(list);
+    readMock.mockResolvedValue(read({ area: areaState({ id: "made", name: "Living room" }), lights: [light("play")] }));
 
     await act(async () => view.current.create());
 

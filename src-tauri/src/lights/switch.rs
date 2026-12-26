@@ -81,7 +81,7 @@ pub(crate) fn switch_lights(
             _ => strip.on,
         })
         .collect();
-    one_kind_at_a_time(&before.strips, choice, &mut on);
+    one_wled_at_a_time(&before.strips, choice, &mut on);
 
     // Every one of them, or a strip that was off with the outputs alone would come on with the first.
     if !before.strips.is_empty() {
@@ -103,24 +103,18 @@ pub(crate) fn switch_lights(
     }))
 }
 
-/// A run drives cables or one WLED device, and the registry holds one device
-/// (docs/architecture/device-output.md, "One kind at a time"). So a light that comes on switches the other
-/// kind off; where a choice names both kinds the cables stay, and of two devices the first. Nothing is taken
-/// out of the list for it. This function goes when a WLED device runs beside cables.
-fn one_kind_at_a_time(strips: &[Strip], choice: &LightChoice, on: &mut [bool]) {
-    let is_cable = |at: usize| matches!(strips[at].device, Device::Serial(_));
+/// The registry holds one WLED device (docs/architecture/device-output.md, "One WLED device at a time"), so one
+/// that comes on switches another off, and of two in one choice the first stays. Nothing is taken out of the
+/// list for it.
+fn one_wled_at_a_time(strips: &[Strip], choice: &LightChoice, on: &mut [bool]) {
     let is_wled = |at: usize| matches!(strips[at].device, Device::Wled { .. });
-    let asked: Vec<usize> = (0..strips.len())
-        .filter(|&at| on[at] && choice.get(&strips[at].id) == Some(&true))
-        .collect();
-    let cables = asked.iter().any(|&at| is_cable(at));
-    let device = asked.iter().copied().find(|&at| is_wled(at));
+    let asked = |at: &usize| on[*at] && choice.get(&strips[*at].id) == Some(&true);
+    let mut devices = (0..strips.len()).filter(|&at| is_wled(at));
+    let Some(device) = devices.find(asked) else {
+        return;
+    };
     for (at, on) in on.iter_mut().enumerate() {
-        if cables {
-            *on &= !is_wled(at);
-        } else if device.is_some() && device != Some(at) {
-            *on &= !is_cable(at) && !is_wled(at);
-        }
+        *on &= !is_wled(at) || at == device;
     }
 }
 

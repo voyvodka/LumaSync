@@ -619,7 +619,8 @@ mod leave {
             black.iter().skip(5).take(3).all(|byte| *byte == 0),
             "{black:?}"
         );
-        assert_eq!(rig.log.forgotten(), vec![PORT.to_string()]);
+        // By the run as it moves, and by the leave.
+        assert_eq!(rig.log.forgotten(), [PORT, PORT]);
     }
 
     // Black alone lasts only until the device goes back to its own effect.
@@ -749,7 +750,8 @@ mod leave {
             .read()
             .active_targets
             .contains(&OutputTarget::Usb));
-        assert_eq!(rig.log.forgotten(), vec![PORT.to_string()]);
+        // By the run as it moves, and by the leave.
+        assert_eq!(rig.log.forgotten(), [PORT, PORT]);
     }
 
     #[test]

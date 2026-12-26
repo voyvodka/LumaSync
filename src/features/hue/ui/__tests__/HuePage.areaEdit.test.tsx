@@ -58,7 +58,7 @@ const offer: HueAreaReadResult = {
   status: { code: "HUE_AREA_READ", message: "", details: null },
   area: null,
   lights: [light("Play", { placeFrom: "name", spot: "frontLeft" }), light("Lamp"), light("Bed", { roomId: "bed", roomName: "Bedroom", suggested: false })],
-  suggestedName: "Living room",
+  rooms: [], suggestedName: "Living room",
   areaIds: [],
 };
 const edited: HueAreaReadResult = {
@@ -138,7 +138,7 @@ describe("a paired bridge without an area", () => {
   });
 
   it("says so where no light can join one", async () => {
-    readMock.mockResolvedValue({ ...offer, lights: [], suggestedName: null });
+    readMock.mockResolvedValue({ ...offer, lights: [], rooms: [], suggestedName: null });
     renderPage(hueState(none));
     expect(await screen.findByText("hue:areaEdit.noLights")).toBeInTheDocument();
     expect(button("hue:areaEdit.create")).toBeDisabled();

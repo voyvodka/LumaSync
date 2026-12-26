@@ -31,6 +31,10 @@ const WIFI = mark(
   </>,
 );
 
+export function BulbMark() {
+  return BULB;
+}
+
 export function RowMark({ row }: { row: FoundRow }) {
   if (row.kind === "bridge") return BULB;
   const by = row.found.brands.map((brand) => lightBrands[brand].by);

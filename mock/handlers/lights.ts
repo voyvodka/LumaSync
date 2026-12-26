@@ -85,7 +85,7 @@ const MOST_LIGHTS = 32;
 /** The first round of a search. */
 const FIRST_ROUND_MS = 1500;
 
-/** Switched on through the lighting, so that one kind runs at a time and a running mode takes it in. */
+/** Switched on through the lighting, so that one WLED device runs at a time and a running mode takes it in. */
 function switchOn(id: string): void {
   const request = { origin: LIGHTING_ORIGIN.USER, lights: { [id]: true } };
   lightingRuntimeHandlers[LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS]({ request });
@@ -132,7 +132,7 @@ function add(foundId: string, brand?: UsbLightBrand) {
   if ("status" in found) return found;
   if (lightRows().length >= MOST_LIGHTS) return deviceAnswer(ADD_LIGHT_STATUS.LIMIT_REACHED, "There are too many lights.");
   const lightId = newStripId();
-  // Off until it is switched on, which is what switches the other kind off.
+  // Off until it is switched on, which is what switches another WLED device off.
   const strip = movedOnto({ id: lightId, enabled: false, transport: null, hardware: {} }, found, brand);
   patchShellStateAsRust({ ledStrips: [...strips(), strip] });
   switchOn(lightId);

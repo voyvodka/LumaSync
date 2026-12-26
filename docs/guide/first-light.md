@@ -10,7 +10,7 @@ Interface language**.
 |---|---|
 | USB strip | Plug the controller in and press **Light it** beside it. [Details](usb-strip.md) |
 | WLED | Press **Light it** beside the device. [Details](wled.md) |
-| Philips Hue | Press **Connect**, then the button on the bridge. [Details](philips-hue.md) |
+| Philips Hue | Press **Connect**, then the button on the bridge, then **Light it** beside your room. [Details](philips-hue.md) |
 
 It is not there? Press **Not in the list?** and type its address. On macOS, press **Search** first.
 
@@ -27,7 +27,8 @@ Hue skips this step. For a strip LED setup opens by itself; until it is done the
 
 ## 3. Turn it on
 
-With Hue, press **Ambilight** on the Lights page. On macOS, allow screen recording when the system asks.
+The light comes on by itself. **Off** and the other modes are on the Lights page. On macOS, allow screen recording when the
+system asks.
 
 With more than one screen, choose the one to follow under **Followed screen**, at the foot of Outputs on the Lights page.
 

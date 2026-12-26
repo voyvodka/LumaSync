@@ -1,4 +1,4 @@
-import type { LiveStripColours } from "./roomScene";
+import type { LiveLightColours } from "./roomScene";
 
 /** The first colours come in over the drawn ones, and go when none follow, in this long. */
 const FADE_MS = 200;
@@ -9,12 +9,12 @@ interface LiveFadeBy {
   /** At once, without the way there. */
   jumps: () => boolean;
   /** Draws the colours, `share` of them and as lit as `gain`; true when that changed the picture. */
-  draw: (colours: LiveStripColours | null, share: number, gain: number) => boolean;
+  draw: (colours: LiveLightColours | null, share: number, gain: number) => boolean;
 }
 
 export interface LiveFade {
   /** The strips' colours now, or `null` once none follow. */
-  colours(next: LiveStripColours | null): void;
+  colours(next: LiveLightColours | null): void;
   /** The mode the room is on its way to lights the strips, or not. */
   lit(on: boolean): void;
   /** How far an Off has taken the strips out, 0 to 1. */
@@ -27,7 +27,7 @@ export interface LiveFade {
 /** What becomes of the strips' own colours as they come and go. An Off takes them out with the strips'
  *  light: faded to the mode's colour first, a green strip went violet on its way to dark. */
 export function createLiveFade({ play, jumps, draw }: LiveFadeBy): LiveFade {
-  let shown: LiveStripColours | null = null;
+  let shown: LiveLightColours | null = null;
   let follows = false;
   let isLit = true;
   let [share, gain] = [0, 1];

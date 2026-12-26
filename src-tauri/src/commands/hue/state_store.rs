@@ -34,6 +34,7 @@ use super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueRgb, HueSolidCo
 use super::light_restore::{HueLightRestore, RestorePace};
 use super::sender::{is_shutdown_signaled, DeactivateToken, ShutdownSignal};
 use crate::commands::ambilight_capture::{LatestFrame, WorkerWake};
+use crate::models::room_map::{known_fixture, HueFixture};
 
 // ---------------------------------------------------------------------------
 // Retry policy tunables (consumed by retry.rs)
@@ -155,6 +156,11 @@ pub struct HueChannelPlacementOverride {
     /// before keys were kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub light_key: Option<String>,
+    /// What the user says the light is, which sets how much of the picture it takes. Absent: the
+    /// bridge's word stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "known_fixture")]
+    pub fixture: Option<HueFixture>,
     #[serde(skip)]
     pub standing: PlaceStanding,
 }
@@ -854,6 +860,7 @@ pub(crate) mod test_helpers {
                 position_x: 0.0,
                 position_y: 0.0,
                 position_z: None,
+                fixture: None,
             }],
             color_sender: HueColorSender::with_mailbox(1).0,
             uses_dtls: false,
@@ -1055,6 +1062,7 @@ mod tests {
             id: id.to_string(),
             name: id.to_string(),
             room_name: None,
+            kind: "screen".to_string(),
             channel_count: 2,
             light_count: 2,
             active_streamer: true,

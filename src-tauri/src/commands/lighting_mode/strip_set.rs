@@ -111,18 +111,15 @@ pub(crate) enum LeftOutReason {
     DuplicateTransport,
     /// Connected and switched off: neither the mode's strip nor one beside it.
     Disabled,
-    /// Another kind of output than the mode's strip: one run drives serial or WLED, not both.
-    OtherTransport,
 }
 
-/// What one run drives beside the strip the mode is for, and what it leaves out and why.
+/// What one run drives beside the strip the mode is for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct FanOut {
     /// Index into `driven` of the strip the mode's own layout, test pattern and scene are for.
     pub payload: Option<usize>,
     /// Indices of the other strips driven beside it, in connect order.
     pub others: Vec<usize>,
-    pub left_out: Vec<LeftOutStrip>,
     /// Connected ports no saved strip names, other than the payload's: not driven, and with no
     /// strip id to record them by.
     pub unsaved: Vec<usize>,
@@ -214,14 +211,12 @@ impl StripSet {
         setup.filter(|_| self.named || strip.strip_id != self.primary_saved)
     }
 
-    /// Who is driven beside the payload strip. The payload keeps every rule it has today — its
-    /// layout comes from the mode — and each other strip must be saved and the same kind of output as
-    /// the payload's.
+    /// Who is driven beside the payload strip: every other saved strip, on a cable or over the network
+    /// alike, laid out or not. One without a layout takes one colour.
     pub fn fan_out(&self) -> FanOut {
         let Some(payload) = self.payload_index() else {
             return FanOut::default();
         };
-        let payload_is_serial = matches!(self.driven[payload].output, UsbOutputPlan::Serial(_));
         let mut fan = FanOut {
             payload: Some(payload),
             ..FanOut::default()
@@ -230,17 +225,10 @@ impl StripSet {
             if index == payload {
                 continue;
             }
-            let Some(id) = strip.strip_id.as_ref().filter(|_| strip.saved.is_some()) else {
-                fan.unsaved.push(index);
-                continue;
-            };
-            if matches!(strip.output, UsbOutputPlan::Serial(_)) == payload_is_serial {
+            if strip.saved.is_some() {
                 fan.others.push(index);
             } else {
-                fan.left_out.push(LeftOutStrip {
-                    strip_id: id.clone(),
-                    reason: LeftOutReason::OtherTransport,
-                });
+                fan.unsaved.push(index);
             }
         }
         fan
@@ -269,19 +257,13 @@ impl StripSet {
             .collect();
         // What the fan-out would drive, logged ahead of it so a report shows the plan it will take.
         let fan = self.fan_out();
-        let fan_left: Vec<String> = fan
-            .left_out
-            .iter()
-            .map(|strip| format!("{}:{:?}", strip.strip_id, strip.reason))
-            .collect();
         format!(
-            "driven=[{}] left_out=[{}] fan_out=payload:{:?} others:{:?} unsaved:{:?} beside=[{}]",
+            "driven=[{}] left_out=[{}] fan_out=payload:{:?} others:{:?} unsaved:{:?}",
             driven.join(", "),
             left_out.join(", "),
             fan.payload,
             fan.others,
-            fan.unsaved,
-            fan_left.join(", ")
+            fan.unsaved
         )
     }
 }

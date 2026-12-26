@@ -125,10 +125,14 @@ fn nobody_wants_hue<R: Runtime>(app: &AppHandle<R>) -> GiveUp {
         if state.is_closing() || intent.owes_off() {
             return true;
         }
-        let in_the_mode =
-            intent.kind != LightingModeKind::Off && intent.targets.contains(&OutputTarget::Hue);
-        !in_the_mode && !is_lent(&app)
+        !mode_is_on_hue(&app) && !is_lent(&app)
     })
+}
+
+/// The mode that should run has Hue in it, though the turn that starts it may still be to come.
+pub(crate) fn mode_is_on_hue<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let intent = app.state::<LightingRuntimeState>().outputs.intent();
+    intent.kind != LightingModeKind::Off && intent.targets.contains(&OutputTarget::Hue)
 }
 
 /// To a test, or to a picture that is still on the screen.

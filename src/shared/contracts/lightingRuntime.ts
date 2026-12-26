@@ -158,9 +158,8 @@ export interface ApplyOutputsRequest {
   targets?: HueRuntimeTarget[] | null;
   /** The lights this choice switches, by `LightRow.id`; the ones it does not name keep their switch. Saved
    *  before anything else happens, all of it or nothing, and never together with `targets`. A light that
-   *  goes off is dark and its port free; one that comes on is connected. Cables and a WLED device do not
-   *  run together yet, so the one that comes on switches the other kind off. Only a choice may send it:
-   *  `user`, `tray`, `popup`. */
+   *  goes off is dark and its port free; one that comes on is connected. One WLED device runs at a time, so
+   *  one that comes on switches another off. Only a choice may send it: `user`, `tray`, `popup`. */
   lights?: Record<LightId, boolean> | null;
   origin: LightingOrigin;
   /** `mode` is a scene. Absent, a payload of the mode's own kind chooses the user's brightness. */

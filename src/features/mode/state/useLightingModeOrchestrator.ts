@@ -145,6 +145,8 @@ export interface LightingModeOrchestrator {
   lastOutcome: LightingOutcome | null | undefined;
   /** `scene` says the mode is a scene's look, whose brightness is not the user's. */
   handleLightingModeChange: (mode: LightingModeConfig, scene?: ScenePlay) => Promise<void>;
+  /** The kind alone, for a press made a while ago: nothing starts for a user who has left since. */
+  startUnlessAway: (kind: LightingModeConfig["kind"]) => Promise<void>;
   /** Lights switched on and off by their ids. `null` when the request itself failed. */
   chooseLights: (lights: Readonly<Record<LightId, boolean>>) => Promise<ApplyOutputsResult | null>;
   /** The launch restore, once per boot. */
@@ -393,10 +395,10 @@ export function useLightingModeOrchestrator({
   const send = useCallback(
     async (
       request: ApplyOutputsRequest,
-      options: { probeNotice?: CaptureFailureNotice | null; boot?: boolean } = {},
+      options: { probeNotice?: CaptureFailureNotice | null; boot?: boolean; unlessAway?: boolean } = {},
     ): Promise<ApplyOutputsResult | null> => {
       try {
-        const result = await applyOutputs(request);
+        const result = await (options.unlessAway ? applyOutputs(request, undefined, true) : applyOutputs(request));
         readReply(result, options);
         return result;
       } catch (error) {
@@ -408,7 +410,7 @@ export function useLightingModeOrchestrator({
   );
 
   const handleLightingModeChange = useCallback(
-    async (next: LightingModeConfig, scene?: ScenePlay) => {
+    async (next: LightingModeConfig, scene?: ScenePlay, unlessAway = false) => {
       const currentKind = requestedKindRef.current ?? lightingModeRef.current.kind;
       // A nudge within the running kind never waits for a transition, and a
       // drag commits many of them: they go through the coalescer as retunes.
@@ -450,7 +452,7 @@ export function useLightingModeOrchestrator({
         }
         await send(
           { mode: choiceOf(next), origin: LIGHTING_ORIGIN.USER, ...(scene ? { scene } : {}) },
-          { probeNotice },
+          { probeNotice, unlessAway },
         );
       } finally {
         if (choiceSeqRef.current === seq) requestedKindRef.current = null;
@@ -458,6 +460,11 @@ export function useLightingModeOrchestrator({
       }
     },
     [retunes, send, setStartFailedNotice],
+  );
+
+  const startUnlessAway = useCallback(
+    (kind: LightingModeConfig["kind"]) => handleLightingModeChange({ kind }, undefined, true),
+    [handleLightingModeChange],
   );
 
   const chooseLights = useCallback(
@@ -500,6 +507,7 @@ export function useLightingModeOrchestrator({
     bootHueRetryNotice,
     lastOutcome: snapshot === null ? undefined : snapshot.lastOutcome,
     handleLightingModeChange,
+    startUnlessAway,
     chooseLights,
     restoreAtBoot,
   };

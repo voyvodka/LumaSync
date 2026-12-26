@@ -416,7 +416,7 @@ export default {
     modelAuto: "Auto · {{model}}",
     modelInfo: "Auto reads the model from the piece's size and what stands around it. Pick one to keep it.",
     hueModelAutoUnknown: "Auto",
-    hueModelInfo: "Auto draws the light as the bridge names it. Pick one when the bridge only knows the bulb inside your lamp.",
+    hueModelInfo: "Auto draws the light as the bridge names it; the model also sets how much of the screen it follows. Pick one when the bridge only knows the bulb inside your lamp.",
     lampSearch: "Search by name or model",
     lampSearchNone: "No lamp by that name. Pick the one that looks most like yours.",
     hueSeatOn: "Stand on {{name}}",
@@ -554,7 +554,7 @@ export default {
   roomAware: {
     label: "Room-aware",
     ariaLabel: "Room-aware: how it works",
-    body: "Each Hue light takes its colour from the part of the screen nearest to where it stands. Its height picks how high on the screen, from the bottom edge near the floor to the top edge near the ceiling, and its distance from the TV sets how much it follows that spot rather than the overall ambience.",
+    body: "Each Hue light takes its colour from its side of the screen, most from the part nearest to where it stands. Its height picks how high on the screen, from the bottom edge near the floor to the top edge near the ceiling, and its distance from the TV sets how much it follows that spot rather than the overall ambience.",
     why: "The screen stands where the map has the TV. Without one, it counts as in the middle of the front wall.",
     pausedLabel: "Room-aware · paused",
     pausedAriaLabel: "Room-aware is paused: why",

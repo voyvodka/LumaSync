@@ -422,6 +422,7 @@ mod tests {
             position_x: x,
             position_y: y,
             position_z: Some(0.0),
+            fixture: None,
         }
     }
 

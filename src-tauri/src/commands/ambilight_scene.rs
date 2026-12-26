@@ -145,6 +145,8 @@ pub enum LightTopology {
     /// Lights in physical order along a strip. `closed` when the last light is
     /// physically next to the first (a full perimeter).
     Chain { closed: bool },
+    /// Lights that are not related at all.
+    Apart,
     /// A few free-standing lights at 2-D positions in one shared unit (Hue space).
     Points(Vec<(f32, f32)>),
     /// Many lights at places, only those near each other related: all pairs of 600 are 180,000.
@@ -500,6 +502,7 @@ impl SceneAnalyzer {
         // Per-frame separation scale: what "unusually different" means here.
         self.adjacent.clear();
         match topology {
+            LightTopology::Apart => {}
             LightTopology::Chain { closed } => {
                 self.adjacent
                     .extend(oklab.windows(2).map(|w| difference_sq(w[0], w[1]).sqrt()));
@@ -554,6 +557,7 @@ impl SceneAnalyzer {
             related[j].add(lights[i], wide * alike, narrow * alike);
         };
         match topology {
+            LightTopology::Apart => {}
             LightTopology::Chain { closed } => {
                 let wraps = *closed && n > CHAIN_RADIUS * 2;
                 for k in 1..=CHAIN_RADIUS.min(n - 1) {

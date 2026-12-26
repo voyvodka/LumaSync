@@ -329,8 +329,8 @@ status bar is gone from every page.
   pressed, and the switches stand beside it. Switched on again a strip takes two seconds to open;
   until then it is `"checking"`, or the only light would read "No lights connected yet · Add a light" beside its own
   "Connecting…".
-- **What goes off with a press on another light is said in one line** (`switchedOffBeside`, `SWITCHED_OFF`): a USB strip
-  and a WLED device do not run together, and a row that went off by itself read as a fault. The line starts with the
+- **What goes off with a press on another light is said in one line** (`switchedOffBeside`, `SWITCHED_OFF`): of two
+  WLED devices one runs, and a row that went off by itself read as a fault. The line starts with the
   light's name, since compact shows only its beginning. `useLightSwitches` reads the list during the press, so the
   line does not wait for a strip that is still opening.
 - **The followed screen is at its foot**, since it is a fact about where the light goes and not a setting of
@@ -716,7 +716,7 @@ setup, turn on), with one page for strips and another for the bridge; the first 
 - *A USB row is a "USB device" until it has lit.* A CH340 is on printers too, and opening a port can reset such a board.
   So one that was there before is never the amber row; one plugged in while the page looks on is, and else the first
   on the network. Rows keep their place, and one that turns up later stands last (`model/foundRows.ts`).
-- *A press that takes something away asks first*, beside the button: a WLED device and a USB strip do not run together,
+- *A press that takes something away asks first*, beside the button: of two WLED devices one runs,
   one device may be the one that is missing, a second bridge replaces the paired one. Of two answers only
   the one that turns a light off asks about that, next and by its name. After the answer no notice repeats it.
 - *What failed keeps its row*: the light's own word, the reason behind ⓘ, "Try again".
@@ -724,7 +724,9 @@ setup, turn on), with one page for strips and another for the bridge; the first 
   Philips' server out. "Not in the list?" is a press, and asks it. On macOS the search waits for a press as well, since
   the system asks about the local network. What is not in the list is asked for by its address, WLED first and then Hue.
 - *"Light it" on a strip without a layout opens LED Setup*, and the lights come on once that is saved
-  (`useLitAfterLayout`), unless a mode runs, which the strip joins by itself.
+  (`useLitOnceReady`), unless a mode runs, which the strip joins by itself. The first card there says so.
+- *A Hue Bridge leads to its rooms* on the same page, and to what was guessed about the one that is lit
+  ([`hue.md`](hue.md), "A room lights at once").
 
 **The room map is not on the first-run path.** It is the advanced surface for people who want
 per-edge placement tuned to their room, and the defaults work without it. First run must reach
@@ -1150,7 +1152,7 @@ agree.
 - **`RoomMapEditor` is among the largest single pieces of UI in the codebase**, at the head of a large `features/room-map/` tree, for a surface most users never open. Worth knowing before adding to it. The section itself is `RoomMapSurface`, which owns the map and shows the editor as its Edit face; it lives in its own feature module, the same way `CalibrationPage` does: `SettingsLayout` is a router, not an owner.
 - **No strip locks a mode, and a finished Hue setup switches Hue on.** One without a layout once did (`canEnableLedMode`), for Hue and every other strip too, and beside Hue the user had to let go of it. It is lit in one colour instead (`device-output.md`). Completing Hue setup (the start config going from missing to present after launch) switches Hue on, mirroring the strip below (`useFinishedHueOn`). A pairing that lands while the start config is already present counts too: a bridge whose key was lost (a keychain entry gone, a debug build reading its own file) keeps its bridge and area, so re-pairing it never crossed that edge and Hue stayed out of the outputs. Pairing is the user asking for Hue, so it also switches on a Hue they had turned off, and starts it if a mode is running: one that is switched on and was left out gets one more try (`retry_light`), which joins it. That goes by the saved switch and by whether Hue streams, never by `Light.on`, which stays true while the row still asks for the pairing that was just made. An area that only comes back in the same session was no press: Hue is tried again and its switch stays as it was. Off and the output rows are never locked; only a transition disables them.
 - **A light the user adds is switched on with it, by Rust.** `add_light` does it in its own write, by the rule every switch follows, so the window sends no second choice. A strip that is given another device keeps its switch, unless it had no device and so no switch. One that comes back by itself leaves the switches as they were: on the registry's edge, a launch or a replug turned USB back on, and saved it, for a user who had turned it off.
-- **Bootstrap must not strip `usb` from the output targets when nothing is connected yet.** The launch restore races the strip, which waits out the ~2 s bootloader settle before it can report anything; roughly a quarter of starts used to drop the user's persisted USB target that way. The target is kept — `modeGuard` already renders the disabled state from `isConnected`, so nothing is hidden from the user — and Rust resumes the restore when the strip connects (`lighting-transaction.md`, "The launch's wait for a strip").
+- **Bootstrap must not strip `usb` from the output targets when nothing is connected yet.** The launch restore races the strip, which waits out the ~2 s bootloader settle before it can report anything; roughly a quarter of starts used to drop the user's persisted USB target that way. The target is kept, the light's own row says that it is not connected, and Rust resumes the restore when the strip connects (`lighting-transaction.md`, "The launch's wait for a strip").
 - **A saved port refused at launch drops `usb` for the session, and nothing is saved.** Which refusals count, and when, is Rust's (`lighting-transaction.md`, "A saved port refused at launch leaves this session only"). The window raises the notice from `usbHeldOutReason: "portRefused"`, from the first snapshot too since Rust can have met the port before a window was there, and picks the text by whether `hue` is in the same snapshot's selection: "switched to Hue only" is said only when it is.
 - **Switching a light off in a running mode re-applies the mode on what stays; it never calls `stop_lighting` for one light.** `stop_lighting` is not a USB stop — it turns the whole backend mode Off, so removing USB from `[usb, hue]` that way took the worker feeding Hue with it while the stream stayed open, holding the bridge's one streamer slot and keep-aliving its last frame. The transaction re-applies the mode on the targets that stay (`lighting-transaction.md`, phase 2), which stops the old worker and starts one that never plans the removed output, so an unplugged port is never opened. The switch is saved; an unplug saves nothing: a cable falling out is not the user giving up the strip.
 - **The window only says what an unplug did; it changes nothing.** Rust sees the port go, takes `usb` out of the session or ends the mode, and puts it back on the replug (`lighting-transaction.md`, "`usb` that is only missing"). The notice comes from `usbHeldOutReason`, one text for "the other lights carry on" and one for "lighting is off". The first snapshot is a baseline for these two: an unplug from before this window is not news.

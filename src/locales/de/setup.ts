@@ -61,8 +61,6 @@ const setup: AddedCatalogue<typeof enSetup> = {
   },
   goesOff: {
     one: "„{{name}}“ ausschalten?",
-    several: "Die Streifen ausschalten?",
-    usbOrWled: "WLED und USB-Streifen leuchten noch nicht zusammen.",
     oneWled: "Vorerst leuchtet nur ein WLED-Gerät.",
     yes: "Ausschalten",
   },
@@ -75,6 +73,28 @@ const setup: AddedCatalogue<typeof enSetup> = {
   bridge: {
     title: "Philips Hue",
     press: "Taste auf der Hue Bridge drücken",
+  },
+  rooms: {
+    which: "Welcher Raum?",
+    whichOne: "Was soll leuchten?",
+    ready: "Auf der Hue Bridge bereit",
+    room: "Raum",
+    some: "{{count}} von {{all}} Lampen",
+    none: "Keine passende Lampe",
+    current: "Aktuell",
+    noRoom: "Lampen ohne Raum",
+  },
+  lit: {
+    screen: "Hue folgt dem Bildschirm",
+    on: "Hue leuchtet",
+    change: "Ändern",
+    done: "Fertig",
+    sides: {
+      front: "Vorn",
+      left: "Links",
+      right: "Rechts",
+      behind: "Hinten",
+    },
   },
 };
 

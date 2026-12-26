@@ -4,7 +4,7 @@
 
 import type { LightingSmoothingPreset } from "./lighting";
 import type { CommandStatusOf } from "./status";
-import type { CHANNEL_WRITEBACK_STATUS } from "./roomMap";
+import type { CHANNEL_WRITEBACK_STATUS, HueFixture } from "./roomMap";
 
 /** On every command carrying a `username`, `""` means "resolve from the OS
  * keychain" (same idiom as `clientKey`) and a non-empty value is the legacy
@@ -293,6 +293,9 @@ export interface HueChannelPlacementOverride {
   /** Whose place it is, matched before `channelId`: the bridge numbers its channels anew when a light
    * leaves the area or joins it. Absent ⇒ saved before keys were kept. */
   lightKey?: string;
+  /** What the user says the light is, which sets how much of the picture it takes. Absent ⇒ what the
+   * bridge says it is. A build that does not know the field, or the word, reads none. */
+  fixture?: HueFixture;
 }
 
 export interface HueAreaChannelInfo {
@@ -586,6 +589,8 @@ export interface HueEntertainmentAreaSummary {
   id: string;
   name: string;
   roomName?: string | null;
+  /** The bridge's `configuration_type`, an open set: `screen`, `music` and so on. */
+  kind: string;
   /** Non-`Option` in Rust — always on the wire. */
   channelCount: number;
   /** How many lights it holds. A light with several colours has a channel for each of its segments, so
