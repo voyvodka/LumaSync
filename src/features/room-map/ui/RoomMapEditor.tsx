@@ -946,9 +946,10 @@ export function RoomMapEditor({
       apply((_cfg, base) => tvEdited(base, patch), fieldGesture("tv", patch, held));
     },
     onFollowMonitor: (id) => {
-      if (!handleFollowMonitor(id)) return;
+      const patch = handleFollowMonitor(id);
+      if (!patch) return;
       // The room does not know which display its screen is, so the line says where that is chosen.
-      const lit = backlightOf(docConfig)?.strip;
+      const lit = (backlightOf({ ...docConfig, ...patch }) ?? backlightOf(docConfig))?.strip;
       const strip = (lit && placementStrip(lit, doc.savedStrips)?.id) ?? null;
       say({ text: t("roomMap:notice.followsMonitor"), action: onOpenLedSetup && { label: t("roomMap:inspector.usbLedSetup"), onPress: () => onOpenLedSetup(strip) } });
     },

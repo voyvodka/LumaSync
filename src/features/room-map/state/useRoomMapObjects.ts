@@ -67,8 +67,8 @@ export interface UseRoomMapObjectsReturn {
   handleAddPieces: (pieces: readonly NewPiece[]) => void;
   /** A monitor beside the followed screen, with the desk it brings; null where there is no place for it. */
   handleAddMonitor: (placed: PlacedMonitor | null) => void;
-  /** The lights go by that monitor, and the one they followed is a piece in its place: one step, the followed one picked. */
-  handleFollowMonitor: (furnitureId: string) => boolean;
+  /** The lights go by that monitor, and the one they followed is a piece in its place: one step, the followed one picked. What it changed. */
+  handleFollowMonitor: (furnitureId: string) => Partial<RoomMapConfig> | null;
   /** Null where no wall has room for it. */
   handleAddWallItem: (item: NewWallItem | null) => void;
   handleAddUsb: () => void;
@@ -172,10 +172,10 @@ export function useRoomMapObjects({
   const handleFollowMonitor = useCallback(
     (furnitureId: string) => {
       const patch = followMonitor(config, furnitureId);
-      if (!patch) return false;
+      if (!patch) return null;
       apply(patch);
       select(TV_ANCHOR_OBJECT_ID);
-      return true;
+      return patch;
     },
     [config, apply, select],
   );

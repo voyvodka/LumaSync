@@ -6,23 +6,17 @@ import {
   type FurniturePlacement,
   FURNITURE_VARIANTS,
   resolveFurnitureVariant,
-  resolveStripMountHeight,
   type RoomMapConfig,
   SCREEN_KINDS,
-  translateStrip,
   type TvAnchorPlacement,
-  type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
 
-import { backlightOf, heldInPlace, liesBehind, tvEdited } from "./backlight";
+import { anotherScreen, handedTo, tvEdited } from "./backlight";
 import { MONITOR_SIZE } from "./furnitureKinds";
 import { SCREEN_FOOTPRINT } from "./libraryDrop";
-import { keepStripInside, roomBoxOf } from "./pieceGeometry";
 
 /** The tallest a piece is stored, from what it stands on: a monitor hung higher over a bare floor comes down to it. */
 const MOST_TOP = 3;
-/** How far over and under its panel a strip with a height of its own is still the one behind a monitor. */
-const BEHIND_REACH = 0.15;
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 const middleOf = (f: { x: number; y: number; width: number; height: number }) => ({ x: f.x + f.width / 2, y: f.y + f.height / 2 });
@@ -40,8 +34,9 @@ function standingAs(models: ReadonlyMap<string, FurnitureModel>, item: Furniture
   return item && model?.kind === "monitor" ? { item, model } : null;
 }
 
-/** That monitor as the screen the lights follow, in `role`, what the anchor keeps: its strip, and what a later build
- *  wrote there. Middle to middle, since the two are not as deep and Rust reads the anchor's own edge. The height stays
+const hungAs = ({ item, model }: Standing) => ({ y: middleOf(item).y, mount: model.base + model.mount, height: model.tall });
+
+/** That monitor as the screen the lights follow, in `role`, what a later build wrote on the anchor. Middle to middle, since the two are not as deep and Rust reads the anchor's own edge. The height stays
  *  unsaid only where both it and the screen before it stand on a desk: unsaid, it is 40% of the room off one. */
 function asScreen(config: RoomMapConfig, role: Partial<TvAnchorPlacement>, { item, model }: Standing, wasOnDesk: boolean): TvAnchorPlacement {
   const { x, y } = middleOf(item);
@@ -87,55 +82,33 @@ function asPiece(after: RoomMapConfig, item: FurniturePlacement, tv: TvAnchorPla
   return now ? { ...piece, topMeters: Math.min(mm(Math.max(hold.mount + hold.height / 2 - now.model.base, now.model.tall)), MOST_TOP) } : piece;
 }
 
-/** The strips behind `to`, where the followed screen's own is about to go, put behind the place that one leaves: two
- *  behind one screen, neither is its light. One that runs behind both stays, and so does one far over it or under it. */
-function strungOver(config: RoomMapConfig, own: UsbStripPlacement | undefined, to: { tv: TvAnchorPlacement; model: MonitorModel }, from: { tv: TvAnchorPlacement; hold: ScreenHold }): UsbStripPlacement[] {
-  const { tv, model } = to;
-  const [low, high] = [model.base + model.mount - model.tall / 2 - BEHIND_REACH, model.base + model.mount + model.tall / 2 + BEHIND_REACH];
-  const room = roomBoxOf(config);
-  return config.usbStrips.map((strip) => {
-    const height = resolveStripMountHeight(strip);
-    if (strip.stripId === own?.stripId || !liesBehind(strip, tv) || liesBehind(strip, from.tv) || (height !== undefined && (height < low || height > high))) return strip;
-    const middle = middleOf(tv);
-    return keepStripInside(translateStrip(strip, from.hold.x - middle.x, from.hold.y - middle.y), room);
-  });
-}
-
 /**
- * The room with the lights following the monitor `furnitureId`; the one they followed is the piece in its place. A strip
- * that lights the followed screen stays with that role, named, guessed or none, and one behind the other monitor stays
- * behind whichever is not followed, so there and back is the first room. With no screen before, the piece becomes it.
+ * The room with the lights following the monitor `furnitureId`; the one they followed is the piece in its place, and
+ * every strip hangs where it hung (`handedTo`). With no screen before, the piece becomes it.
  */
 export function followMonitor(config: RoomMapConfig, furnitureId: string): Partial<RoomMapConfig> | null {
   const next = standingAs(classifyFurniture(config), config.furniture.find((f) => f.id === furnitureId));
   if (!next || !canFollow(config)) return null;
   const { tvAnchor: tv } = config;
   const hold = screenHold(config);
-  if (!tv || !hold) return { tvAnchor: asScreen(config, {}, next, true), furniture: config.furniture.filter((f) => f !== next.item) };
-  const tvAnchor = asScreen(config, tv, next, hold.desk !== null);
-  const piece = asPiece({ ...config, tvAnchor }, next.item, tv, hold, hold.desk !== null && next.model.part !== null);
-  return {
-    tvAnchor,
-    furniture: config.furniture.map((f) => (f === next.item ? piece : f)),
-    usbStrips: strungOver(config, backlightOf(config)?.strip, { tv: tvAnchor, model: next.model }, { tv, hold }),
-  };
+  if (!tv || !hold) return { ...handedTo(config, asScreen(config, {}, next, true), hungAs(next), null), furniture: config.furniture.filter((f) => f !== next.item) };
+  const handed = handedTo(config, asScreen(config, tv, next, hold.desk !== null), hungAs(next), hold);
+  const piece = asPiece({ ...config, ...handed }, next.item, tv, hold, hold.desk !== null && next.model.part !== null);
+  return { ...handed, furniture: config.furniture.map((f) => (f === next.item ? piece : f)) };
 }
 
+/** The monitor to follow in a room with no screen: the nearest the TV wall, where a first one is put. */
+export const monitorToFollow = (config: RoomMapConfig): string | undefined =>
+  config.furniture.filter((f) => resolveFurnitureVariant(f) === FURNITURE_VARIANTS.MONITOR).sort((a, b) => middleOf(a).y - middleOf(b).y)[0]?.id;
+
 /** Whether the monitor that is left took over in `patch`, for the line that says so. */
-export function tookOver(config: RoomMapConfig, patch: Partial<RoomMapConfig>): boolean {
-  const { tvAnchor: now, furniture } = patch;
-  if (!config.tvAnchor || !now || !furniture) return false;
-  // One that stays may be rewritten too, as its strip goes.
-  const { backlightStripId: _was, ...before } = config.tvAnchor;
-  const { backlightStripId: _is, ...after } = now;
-  return JSON.stringify(before) !== JSON.stringify(after) && config.furniture.some((f) => resolveFurnitureVariant(f) === FURNITURE_VARIANTS.MONITOR && !furniture.includes(f));
-}
+export const tookOver = (config: RoomMapConfig, patch: Partial<RoomMapConfig>): boolean => anotherScreen(config, { ...config, ...patch });
 
 /**
  * `patch`, a removal from `config`, with the nearest monitor that is left taking over from the followed screen where that
  * went: left alone, the lights went by a screen made up on the front wall while a monitor stood on the desk. Asked of the
- * whole removal, since a monitor picked along with the screen goes too and a locked one stays. A TV's strip is no
- * monitor's: it stays on its wall (`seatBacklight`), and the monitor names none unless none was the user's word.
+ * whole removal, since a monitor picked along with the screen goes too and a locked one stays. The strips stay as they
+ * do in `followMonitor`.
  */
 export function takenOver(config: RoomMapConfig, patch: Partial<RoomMapConfig>): Partial<RoomMapConfig> {
   const { tvAnchor: tv } = config;
@@ -146,13 +119,6 @@ export function takenOver(config: RoomMapConfig, patch: Partial<RoomMapConfig>):
   const away = ({ item }: Standing) => Math.hypot(middleOf(item).x - hold.x, middleOf(item).y - hold.y);
   const next = left.furniture.flatMap((f) => standingAs(models, f) ?? []).sort((a, b) => away(a) - away(b))[0];
   if (!next) return patch;
-  const own = backlightOf(config)?.strip;
-  const furniture = left.furniture.filter((f) => f !== next.item);
-  if (hold.kind === SCREEN_KINDS.TV) {
-    const role = { ...tv, backlightStripId: tv.backlightStripId === null ? null : undefined };
-    return { ...patch, furniture, tvAnchor: asScreen(left, role, next, false), usbStrips: left.usbStrips.map((s) => (s.stripId === own?.stripId ? heldInPlace(s, undefined) : s)) };
-  }
-  const tvAnchor = asScreen(left, tv, next, hold.desk !== null);
-  const stays = own && left.usbStrips.some((s) => s.stripId === own.stripId);
-  return { ...patch, furniture, tvAnchor, usbStrips: stays ? strungOver(left, own, { tv: tvAnchor, model: next.model }, { tv, hold }) : left.usbStrips };
+  const handed = handedTo({ ...left, tvAnchor: tv }, asScreen(left, tv, next, hold.kind === SCREEN_KINDS.MONITOR && hold.desk !== null), hungAs(next), hold);
+  return { ...patch, ...handed, furniture: left.furniture.filter((f) => f !== next.item) };
 }

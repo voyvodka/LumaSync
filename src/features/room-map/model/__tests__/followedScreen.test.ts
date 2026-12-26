@@ -8,7 +8,13 @@ import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig, stripCen
 import { initialRoomMapState, roomMapReducer, type RoomMapState } from "../../state/roomMapReducer";
 import { backlightOf } from "../backlight";
 import { canFollow, followMonitor, takenOver } from "../followedScreen";
+import { landCarried } from "../carryLanding";
+import { furnitureEdited } from "../deskEdit";
+import { moveGroup } from "../groupMove";
 import { removeGroup } from "../groupRemove";
+import { ROOM_OBJECT_KINDS } from "../roomObjectKinds";
+import { drawnStripPath } from "../stripPath";
+import { sizedContents } from "../sizedRoom";
 
 const dims = { widthMeters: 6, depthMeters: 5, heightMeters: 2.5 };
 const desk: FurniturePlacement = { id: "d", type: "table", variant: "desk", x: 1.6, y: 0, width: 2.2, height: 0.7 };
@@ -16,6 +22,9 @@ const first = (over: Partial<TvAnchorPlacement> = {}): TvAnchorPlacement => ({ x
 const second = (over: Partial<FurniturePlacement> = {}): FurniturePlacement => ({ id: "m", type: "other", variant: "monitor", x: 2.62, y: 0.14, width: 0.5, height: 0.2, rotation: 200, ...over });
 const strip = (stripId: string, middle: number, over: Partial<UsbStripPlacement> = {}): UsbStripPlacement => ({ stripId, startX: middle - 0.25, startY: 0.1, endX: middle + 0.25, endY: 0.1, ledCount: 30, ...over });
 const room = (over: Partial<RoomMapConfig> = {}): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, dimensions: dims, tvAnchor: first(), furniture: [desk, second()], ...over });
+
+const ref = { kind: "furniture" as const, furnitureId: "m" };
+const L = [[0, 0], [6, 0], [6, 3], [3, 3], [3, 5], [0, 5]].map(([x, y]) => ({ x: x!, y: y! }));
 
 /** The room as the app holds it once it is opened, and after a change: every write settles the strips. */
 const opened = (config: RoomMapConfig): RoomMapState => roomMapReducer(initialRoomMapState(), { type: "hydrate", roomId: "r", config });
@@ -87,6 +96,24 @@ describe("following the other monitor", () => {
     expect(followed(opened(low)).config.tvAnchor!.mountHeightMeters).toBeLessThanOrEqual(1.9);
   });
 
+  // Its foot is 20 cm deep and its panel 5: held in by the foot, the next step threw it 7.5 cm off its wall.
+  it.each([
+    ["stepped along", (s: RoomMapState) => ROOM_OBJECT_KINDS.furniture.nudge!(s.config, ref, { x: 1, y: 0, coarse: false })],
+    ["stepped in a group", (s: RoomMapState) => moveGroup(s.config, new Set(["furniture-m"]), null, 0.1, 0)],
+    ["put down beside", (s: RoomMapState) => landCarried(s.config, "furniture-m", 5, 0.025, 0, { hueAreaId: null })],
+    ["typed a place", (s: RoomMapState) => ROOM_OBJECT_KINDS.furniture.moveTo(s.config, ref, 4.5, s.config.furniture[1]!.y)],
+    ["sized", (s: RoomMapState) => furnitureEdited(s.config, "m", { width: 0.7 })],
+    ["in a wider room", (s: RoomMapState) => ({ ...sizedContents(s.config, { dimensions: { ...dims, widthMeters: 7 } }), dimensions: { ...dims, widthMeters: 7 } })],
+    ["in an L-shaped room, sized", (s: RoomMapState) => furnitureEdited({ ...s.config, footprint: L }, "m", { width: 0.7 })],
+  ] as const)("leaves one that hung on the wall on it: %s", (_name, edit) => {
+    const once = followed(opened(room({ tvAnchor: first({ x: 4.6, y: 0, mountHeightMeters: 1.4 }) })));
+    expect(once.config.furniture[1]).toMatchObject({ y: -0.075, height: 0.2 });
+    const after = changed(once, edit(once) as Partial<RoomMapConfig>).config.furniture[1]!;
+    expect(after.y + after.height / 2).toBeCloseTo(0.025, 1);
+    expect(Math.abs(after.y + 0.075)).toBeLessThanOrEqual(0.0051);
+    expect(after.height).toBe(0.2);
+  });
+
   it("keeps a shape and a stand a later build gave either", () => {
     const later = { screenAspect: "1:1", screenStyle: "rail" } as unknown as Pick<TvAnchorPlacement, "screenAspect" | "screenStyle">;
     const once = followed(opened(room({ furniture: [desk, second(later)] })));
@@ -110,63 +137,114 @@ describe("following the other monitor", () => {
   });
 });
 
-describe("the strips as the lights follow the other monitor", () => {
-  it("leaves the light of the followed screen with it, named or guessed", () => {
-    for (const backlightStripId of ["a", undefined]) {
-      const before = opened(room({ tvAnchor: first({ backlightStripId }), usbStrips: [strip("a", 2.3)] }));
-      expect(backlightOf(before.config)?.strip.stripId).toBe("a");
-      const after = followed(before).config;
-      expect(backlightOf(after)).toMatchObject({ strip: { stripId: "a" }, named: backlightStripId !== undefined });
-      expect(at(after, "a").x).toBeCloseTo(2.87, 2);
-      expect(at(followed(followed(before)).config, "a").x).toBeCloseTo(2.3, 2);
+describe("the strips once the lights go by another monitor", () => {
+  const without = (state: RoomMapState) => changed(state, removeGroup(state.config, ["tv"], { hueAreaId: null }));
+  /** The same desk at the TV wall and in the middle of the room, where a strip on a port lies as a connect left it. */
+  const deskAt = (y: number, over: Partial<UsbStripPlacement>, backlightStripId: string | null | undefined, ids: string): RoomMapConfig => {
+    const strips = [strip("a", 2.3, over), strip("b", 2.87, over), strip("far", 5.2, over)];
+    return room({
+      tvAnchor: first({ y: y + 0.115, backlightStripId }),
+      furniture: [{ ...desk, y }, second({ y: y + 0.14 })],
+      usbStrips: strips.filter(({ stripId }) => ids.includes(stripId)).map((s) => ({ ...s, startY: y + 0.14, endY: y + 0.14 })),
+    });
+  };
+  const places = ({ usbStrips }: RoomMapConfig) => usbStrips.map(({ stripId, startX, startY, endX, endY }) => [stripId, startX, startY, endX, endY]);
+  const kinds: [string, Partial<UsbStripPlacement>][] = [
+    ["drawn", {}],
+    ["on a port", { portName: "COM3" }],
+    ["on a port with a density", { portName: "COM3", ledsPerMeter: 60 }],
+    ["on a port, placed by hand", { portName: "COM3", ledsPerMeter: null }],
+    ["locked", { locked: true, portName: "COM3" }],
+  ];
+  const bindings: [string, string | null | undefined][] = [["named", "a"], ["guessed", undefined], ["none", null]];
+  const every = kinds.flatMap(([kind, over]) => bindings.flatMap(([word, binding]) => [0, 1.9].map((y) => [kind, word, y, over, binding] as const)));
+
+  // Following monitor 2 took the strip that hangs behind it to monitor 1, and brought monitor 1's here.
+  it.each(every)("hang where they hang, %s, %s, on a desk %s m into the room: after one, after two and after the first is gone", (_kind, _word, y, over, binding) => {
+    for (const ids of ["a", "b", "a b", "a b far"]) {
+      // Alone and loose in the room it is a connect's, and the first monitor's from the moment the room is opened.
+      if (ids === "b" && y > 0 && over.portName && over.ledsPerMeter === undefined && !over.locked) continue;
+      const before = opened(deskAt(y, over, binding === "a" && !ids.includes("a") ? undefined : binding, ids));
+      const light = (id: string) => (binding !== null && ids.includes(id) ? id : undefined);
+      expect(backlightOf(before.config)?.strip.stripId, ids).toBe(light("a"));
+      const once = followed(before);
+      const gone = without(before);
+      for (const { config } of [once, gone]) {
+        expect(places(config), ids).toEqual(places(before.config));
+        expect(config.tvAnchor!.backlightStripId, ids).toBe(binding === null ? null : undefined);
+        expect(backlightOf(config)?.strip.stripId, ids).toBe(light("b"));
+      }
+      const twice = followed(once).config;
+      expect(places(twice), ids).toEqual(places(before.config));
+      expect(backlightOf(twice)?.strip.stripId, ids).toBe(light("a"));
     }
   });
 
-  it("lights neither where the user said none", () => {
-    const before = opened(room({ tvAnchor: first({ backlightStripId: null }), usbStrips: [strip("a", 2.3)] }));
-    const after = followed(before).config;
-    expect(after.tvAnchor!.backlightStripId).toBeNull();
-    expect(backlightOf(after)).toBeNull();
-    expect(at(after, "a").x).toBeCloseTo(2.3);
+  it.each(kinds)("go with the followed monitor from then on, and with no other: %s", (_kind, over) => {
+    const once = followed(opened(deskAt(1.9, over, "a", "a b")));
+    const tv = once.config.tvAnchor!;
+    const carried = changed(once, { tvAnchor: { ...tv, x: tv.x + 0.1 } }).config;
+    expect([at(carried, "a").x, at(carried, "b").x]).toEqual([expect.closeTo(2.3), expect.closeTo(2.97)]);
   });
 
-  // The way back took it for the followed screen's light and carried it to the first monitor.
-  it("gives a strip behind the second monitor back to it after there and back", () => {
-    for (const over of [{}, { ledsPerMeter: 60 }, { mountHeightMeters: 0.9 }, { portName: "COM3", ledsPerMeter: null }]) {
-      const before = opened(room({ usbStrips: [strip("b", 2.87, over)] }));
-      const back = followed(followed(before));
-      expect(at(back.config, "b").x).toBeCloseTo(2.87, 2);
-      expect(backlightOf(back.config)).toBeNull();
-    }
+  // A strip is drawn behind the screen it lights, which is drawn at the back of its desk wherever on it it is stored.
+  it("leaves the light that is let go of where it was drawn", () => {
+    const config = deskAt(1.9, {}, "a", "a");
+    const before = opened({ ...config, tvAnchor: { ...config.tvAnchor!, y: 2.3 } });
+    expect(at(before.config, "a").y).toBeCloseTo(2.325);
+    const once = followed(before);
+    expect(at(once.config, "a")).toEqual({ x: expect.closeTo(2.3), y: expect.closeTo(screenHold(before.config)!.y) });
+    expect(backlightOf(followed(once).config)?.strip.stripId).toBe("a");
   });
 
-  // Both lay behind one monitor, and neither was its light.
-  it("leaves each monitor a strip of its own where each had one", () => {
-    const before = opened(room({ usbStrips: [strip("a", 2.3), strip("b", 2.87)] }));
-    const once = followed(before).config;
-    expect([at(once, "a").x, at(once, "b").x]).toEqual([expect.closeTo(2.87, 2), expect.closeTo(2.3, 2)]);
-    expect(backlightOf(once)?.strip.stripId).toBe("a");
-    const back = followed(followed(before)).config;
-    expect([at(back, "a").x, at(back, "b").x]).toEqual([expect.closeTo(2.3, 2), expect.closeTo(2.87, 2)]);
+  // As the screen's light it was drawn at the screen's height; with none of its own it fell to the skirting.
+  it.each(["a", undefined])("leaves it as high as it was drawn, and finds it again there: %s", (backlightStripId) => {
+    const heights = ({ config }: RoomMapState) => config.usbStrips.map((s) => (backlightOf(config)?.strip === s ? screenHold(config)!.mount : drawnStripPath(config, s)[0]!.z));
+    const before = opened(room({ tvAnchor: first({ backlightStripId, mountHeightMeters: 1.3 }), furniture: [desk, second({ topMeters: 0.5 })], usbStrips: [strip("a", 2.3), strip("b", 2.87, { mountHeightMeters: 1.1 })] }));
+    expect(heights(before)).toEqual([expect.closeTo(1.3), expect.closeTo(1.1)]);
+    const once = followed(before);
+    expect(backlightOf(once.config)?.strip.stripId).toBe("b");
+    expect(heights(once)).toEqual([expect.closeTo(1.3), expect.closeTo(1.1, 1)]);
+    const twice = followed(once);
+    expect(backlightOf(twice.config)?.strip.stripId).toBe("a");
+    expect(heights(twice)).toEqual([expect.closeTo(1.3), expect.closeTo(1.1, 1)]);
+    expect(heights(without(before))).toEqual([expect.closeTo(1.3), expect.closeTo(1.1, 1)]);
   });
 
-  it("moves no strip that runs behind both, nor one far over the monitor", () => {
-    const usbStrips = [strip("a", 2.3), { ...strip("wall", 2.6), startX: 1, endX: 4.2, ledsPerMeter: 60 }, strip("shelf", 2.87, { mountHeightMeters: 2 })];
-    const after = followed(opened(room({ tvAnchor: first({ backlightStripId: "a" }), usbStrips }))).config;
-    expect([at(after, "wall").x, at(after, "shelf").x]).toEqual([expect.closeTo(2.6), expect.closeTo(2.87)]);
+  it("takes none that hangs far over or under the monitor for its light", () => {
+    const before = opened(room({ usbStrips: [strip("shelf", 2.87, { mountHeightMeters: 2 }), strip("edge", 2.87, { mountHeightMeters: 0.6 })] }));
+    const once = followed(before);
+    expect(backlightOf(once.config)).toBeNull();
+    expect(once.config.usbStrips).toEqual(before.config.usbStrips);
+  });
+
+  it("reads one that runs behind both as the light of each", () => {
+    const wall = { ...strip("wall", 2.6), startX: 1, endX: 4.2, ledsPerMeter: 60 };
+    const before = opened(room({ usbStrips: [wall] }));
+    const once = followed(before);
+    expect(places(once.config)).toEqual(places(before.config));
+    expect(backlightOf(once.config)?.strip.stripId).toBe("wall");
+  });
+
+  it("stay as they are where a room with no screen gets its monitor followed", () => {
+    const before = opened({ ...deskAt(1.9, { portName: "COM3" }, undefined, "a b"), tvAnchor: undefined });
+    const { config } = followed(before);
+    expect(places(config)).toEqual(places(before.config));
+    expect(backlightOf(config)?.strip.stripId).toBe("b");
   });
 });
 
 describe("the followed screen taken away", () => {
   const without = (state: RoomMapState, ids: string[]) => changed(state, removeGroup(state.config, ids, { hueAreaId: null }));
 
-  it("has the nearest monitor left take over in the same step, with its light", () => {
+  it("has the nearest monitor left take over in the same step, and leaves the first one's strip where it hangs", () => {
     const furniture = [desk, second({ id: "far", x: 5 }), second({ locked: true, label: "Chat" })];
     const before = opened(room({ tvAnchor: first({ backlightStripId: "a" }), furniture, usbStrips: [strip("a", 2.3)] }));
     const after = without(before, ["tv"]);
     expect(after.config.furniture.map((f) => f.id)).toEqual(["d", "far"]);
-    expect(after.config.tvAnchor).toMatchObject({ width: 0.5, label: "Chat", locked: true, backlightStripId: "a" });
-    expect(at(after.config, "a").x).toBeCloseTo(2.87, 2);
+    expect(after.config.tvAnchor).toMatchObject({ width: 0.5, label: "Chat", locked: true, backlightStripId: undefined });
+    expect(at(after.config, "a").x).toBeCloseTo(2.3, 2);
+    expect(backlightOf(after.config)).toBeNull();
     const undone = roomMapReducer(after, { type: "undo" });
     expect(undone.config.tvAnchor).toEqual(before.config.tvAnchor);
     expect(undone.config.furniture).toEqual(before.config.furniture);
@@ -208,15 +286,5 @@ describe("the followed screen taken away", () => {
     const tv: TvAnchorPlacement = { x: 4, y: 0.05, width: 1.4, height: 0.08, mountHeightMeters: 1.3, screenKind: "tv" };
     const before = opened(room({ tvAnchor: tv, usbStrips: [{ ...strip("w", 4.7), startX: 4.1, endX: 5.3 }, strip("b", 2.87)] }));
     expect(backlightOf(without(before, ["tv"]).config)?.strip.stripId).toBe("b");
-  });
-
-  it("leaves a monitor its own strip where it had one, the other's going where that monitor stood", () => {
-    const before = opened(room({ usbStrips: [strip("a", 2.3), strip("b", 2.87)] }));
-    const { config } = without(before, ["tv"]);
-    expect(backlightOf(config)?.strip.stripId).toBe("a");
-    expect(at(config, "b").x).toBeCloseTo(2.3, 2);
-    const alone = without(opened(room({ usbStrips: [strip("b", 2.87)] })), ["tv"]).config;
-    expect(backlightOf(alone)?.strip.stripId).toBe("b");
-    expect(at(alone, "b").x).toBeCloseTo(2.87, 2);
   });
 });

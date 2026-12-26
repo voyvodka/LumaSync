@@ -1,15 +1,10 @@
-import { screenKindOf } from "@/features/room-view/model/furnitureModel";
 import {
-  DEFAULT_ROOM_MAP,
-  FURNITURE_VARIANTS,
   type RoomMapConfig,
   resolveBacklightBinding,
-  resolveFurnitureVariant,
   resolveStripCorners,
   resolveStripMountHeight,
   resolveStripRises,
   resolveStripWrap,
-  SCREEN_KINDS,
   stripCentre,
   stripRunLength,
   translateStrip,
@@ -30,7 +25,7 @@ const BEFORE_M = 0.1;
 const MAX_TURN = Math.tan((10 * Math.PI) / 180);
 const SAME_MIDDLE_M = 0.01;
 
-type BacklightSource = Pick<RoomMapConfig, "tvAnchor" | "usbStrips" | "dimensions" | "footprint"> & Partial<Pick<RoomMapConfig, "furniture">>;
+type BacklightSource = Pick<RoomMapConfig, "tvAnchor" | "usbStrips" | "dimensions" | "footprint">;
 
 const middleOf = (tv: TvAnchorPlacement) => ({ x: tv.x + tv.width / 2, y: tv.y + tv.height / 2 });
 
@@ -40,7 +35,7 @@ export function nearScreen(strip: UsbStripPlacement, tv: TvAnchorPlacement): boo
   return Math.hypot(x - screen.x, y - screen.y) <= BACKLIGHT_REACH_M;
 }
 
-export function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
+function liesBehind(strip: UsbStripPlacement, tv: TvAnchorPlacement): boolean {
   if (resolveStripWrap(strip)) return false;
   const { y } = stripCentre(strip);
   if (y < tv.y - BEHIND_M || y > tv.y + tv.height + BEFORE_M) return false;
@@ -128,11 +123,43 @@ function screenMoved(from: BacklightSource, to: BacklightSource): boolean {
   return !sameSize(from, to);
 }
 
-/** Whether the screen is another one: a TV that was taken away, and a monitor that stood as a piece and follows on. The
- *  TV did not go there, so nothing goes along. */
-function monitorForTv(from: BacklightSource, to: BacklightSource): boolean {
-  if (!from.furniture || !to.furniture || to.tvAnchor?.screenKind !== SCREEN_KINDS.MONITOR || screenKindOf({ ...DEFAULT_ROOM_MAP, ...from, furniture: from.furniture }) !== SCREEN_KINDS.TV) return false;
-  return from.furniture.some((f) => resolveFurnitureVariant(f) === FURNITURE_VARIANTS.MONITOR && !to.furniture!.some(({ id }) => id === f.id));
+/** A panel's middle as it is drawn, and its own height. */
+type Hung = { y: number; mount: number; height: number };
+/** How far over and under its panel a strip with a height of its own is still the one behind a screen. */
+const BEHIND_REACH = 0.15;
+
+/** The anchors that took the role over from another screen (`handedTo`), until their next edit writes a new one. */
+const tookRole = new WeakSet<TvAnchorPlacement>();
+
+/** Whether the screen in `to` is another one than in `from`, not that one moved: nothing goes along to it. */
+export const anotherScreen = (from: BacklightSource, to: BacklightSource): boolean => to.tvAnchor !== undefined && to.tvAnchor !== from.tvAnchor && tookRole.has(to.tvAnchor);
+
+/**
+ * `next` as the screen the lights follow in place of `room`'s, and the strips where they hang: a strip is stuck to
+ * the back of one screen and goes to no other. What the screen named is let go of, since a named strip is put behind it,
+ * and its light is the one that hangs there; "none" stays none. The screen's light is drawn behind the screen's middle
+ * and has no height, any other strip where it is stored: the one let go of is written where it was `drawn`, and one
+ * found behind `panel` by its height gives that up.
+ */
+export function handedTo(room: BacklightSource, next: TvAnchorPlacement, panel: Hung, drawn: Hung | null): Pick<RoomMapConfig, "tvAnchor" | "usbStrips"> {
+  const none = resolveBacklightBinding(room.tvAnchor?.backlightStripId) === null;
+  const tvAnchor = { ...next, backlightStripId: none ? null : undefined };
+  tookRole.add(tvAnchor);
+  if (none) return { tvAnchor, usbStrips: room.usbStrips };
+  const own = backlightOf(room)?.strip;
+  const off = room.tvAnchor && drawn ? drawn.y - middleOf(room.tvAnchor).y : 0;
+  const usbStrips = room.usbStrips.map((strip) => {
+    // With no word on it one on a port is a connect's, and the screen near it would draw it behind itself.
+    if (strip !== own || !drawn) return leftByConnect(strip, tvAnchor, room) ? heldInPlace(strip, tvAnchor) : strip;
+    const hung = { ...(Math.abs(off) > 1e-6 ? translateStrip(strip, 0, off) : strip), mountHeightMeters: Math.round(drawn.mount * 1000) / 1000 };
+    return strip.portName ? heldInPlace(hung, tvAnchor) : hung;
+  });
+  const after = { ...room, tvAnchor, usbStrips };
+  if (backlightOf(after)) return { tvAnchor, usbStrips };
+  const reach = panel.height / 2 + BEHIND_REACH;
+  const asHigh = usbStrips.filter((strip) => Math.abs((resolveStripMountHeight(strip) ?? Number.POSITIVE_INFINITY) - panel.mount) <= reach);
+  const lit = asHigh.map((strip) => ({ strip, plain: { ...strip, mountHeightMeters: undefined } })).filter(({ plain }) => liesBehind(plain, tvAnchor) && backlightCandidates({ ...after, usbStrips: [plain] }).length > 0);
+  return { tvAnchor, usbStrips: lit.length === 1 ? usbStrips.map((strip) => (strip === lit[0]!.strip ? lit[0]!.plain : strip)) : usbStrips };
 }
 
 /** Whether the strip lies where it lay, to well under a pixel: a key's steps out and back add up to a hair off. */
@@ -155,6 +182,7 @@ export function heldInPlace(strip: UsbStripPlacement, tv: TvAnchorPlacement | un
  */
 export function placedByHand(config: BacklightSource, from: BacklightSource): UsbStripPlacement[] | null {
   const { tvAnchor: tv } = config;
+  if (anotherScreen(from, config)) return null;
   let changed = false;
   const usbStrips = config.usbStrips.map((strip) => {
     const was = from.usbStrips.find((s) => s.stripId === strip.stripId);
@@ -193,7 +221,7 @@ export function seatBacklight(
   if (!tv || bound === null) return null;
   let strip = config.usbStrips.find((s) => s.stripId === bound);
   if (!strip) {
-    const guessed = from ? (screenMoved(from, config) && !monitorForTv(from, config) ? backlightOf(from) : null) : backlightOf(config);
+    const guessed = from ? (screenMoved(from, config) && !anotherScreen(from, config) ? backlightOf(from) : null) : backlightOf(config);
     if (!guessed || guessed.named || (!from && liesBehind(guessed.strip, tv))) return null;
     strip = config.usbStrips.find((s) => s.stripId === guessed.strip.stripId);
   }
