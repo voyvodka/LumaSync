@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{
     frame_led_count_for, normalize_mode_config, wled_frame_advisory, LightingModeCommandResult,
-    LightingModeConfig, LightingModeKind, DEFAULT_EFFECT, DEFAULT_SOLID,
+    LightingModeConfig, LightingModeKind, WledLiveFrameAdvisory, DEFAULT_EFFECT, DEFAULT_SOLID,
 };
 use super::config_check;
 use super::effect_source::worker_ambilight;
@@ -70,18 +70,16 @@ fn push_trace(trace: &mut Option<&mut Vec<&'static str>>, step: &'static str) {
 }
 
 /// The strips a run drives beside the mode's own, whatever its kind, from the set the apply planned with:
-/// those on a serial port only, and never for a preview scene, a latency run or a test pattern
-/// that names no strips (`borrowed`), which are the mode's strip's alone. A WLED device beside another
-/// is left for when it can be switched off.
+/// never for a preview scene, a latency run or a test pattern that names no strips (`borrowed`), which are
+/// the mode's strip's alone.
 fn planned_extras(
     strips: &StripSet,
     next: &LightingModeConfig,
     plan: Option<&UsbOutputPlan>,
     borrowed: bool,
 ) -> Vec<ActiveStrip> {
-    let fans_out = next.kind != LightingModeKind::Off
-        && (!borrowed || strips.named)
-        && matches!(plan, Some(UsbOutputPlan::Serial(_)));
+    let fans_out =
+        next.kind != LightingModeKind::Off && (!borrowed || strips.named) && plan.is_some();
     if !fans_out {
         return Vec::new();
     }
@@ -92,9 +90,6 @@ fn planned_extras(
         .filter_map(|&index| {
             let strip = &strips.driven[index];
             let setup = strip.saved.as_ref()?;
-            if !matches!(strip.output, UsbOutputPlan::Serial(_)) {
-                return None;
-            }
             let layout = setup.layout.clone()?;
             Some(ActiveStrip {
                 plan: strip.output.clone(),
@@ -107,16 +102,28 @@ fn planned_extras(
         .collect()
 }
 
-/// The ports of the strips that started.
-fn ports_of_the_run(mode_strip: &ActiveStrip, beside: &[Beside]) -> Vec<String> {
+/// The outputs of the strips that started.
+fn outputs_of_the_run(mode_strip: Option<&ActiveStrip>, beside: &[Beside]) -> Vec<UsbOutputPlan> {
     let started = beside.iter().filter(|beside| beside.refusal.is_none());
-    std::iter::once(mode_strip)
-        .chain(started.map(|beside| &beside.strip))
-        .filter_map(|strip| match &strip.plan {
-            UsbOutputPlan::Serial(port) => Some(port.clone()),
-            UsbOutputPlan::Wled(_) => None,
-        })
-        .collect()
+    let strips = mode_strip
+        .into_iter()
+        .chain(started.map(|beside| &beside.strip));
+    strips.map(|strip| strip.plan.clone()).collect()
+}
+
+/// Paints the strips that are not `keep` black for as long as a run that names its own has the lights. A strip
+/// on a cable stays as it was painted; a WLED device has to be told again and again, or its own light comes up.
+fn keep_others_dark(owner: &mut LightingRuntimeOwner, keep: &[UsbOutputPlan]) {
+    for device in owner.strips.hold_others(&owner.output_bridge, keep) {
+        let output = SolidUsbOutput::for_strip(&owner.output_bridge, &device);
+        match SolidHold::dark(&output) {
+            Ok(hold) => owner.solid_holds.push(hold),
+            Err(reason) => warn!(
+                "[apply_mode_change] {:?} is not kept black — {reason}",
+                device.plan
+            ),
+        }
+    }
 }
 
 /// A strip that hung at its start is no part of the run, so nothing else would close its port, and the next
@@ -369,8 +376,28 @@ pub(super) fn apply_mode_change_traced(
         _ => None,
     };
     let mut result = apply_mode_change_inner(owner, request, trace);
-    result.wled_advisory = wled_frame_advisory(&result.mode, wled_sink.as_ref());
+    result.wled_advisory = match wled_sink {
+        Some(sink) => wled_frame_advisory(&result.mode, Some(&sink)),
+        None => advisory_beside(owner, &result.mode),
+    };
     result
+}
+
+/// The same for a device that runs beside the mode's strip, by the layout that one has of its own.
+fn advisory_beside(
+    owner: &LightingRuntimeOwner,
+    mode: &LightingModeConfig,
+) -> Option<WledLiveFrameAdvisory> {
+    owner.strips.running_beside().find_map(|strip| {
+        let UsbOutputPlan::Wled(sink) = &strip.plan else {
+            return None;
+        };
+        let of_its_own = LightingModeConfig {
+            led_calibration: strip.layout.clone(),
+            ..mode.clone()
+        };
+        wled_frame_advisory(&of_its_own, Some(sink))
+    })
 }
 
 fn apply_mode_change_inner(
@@ -706,10 +733,8 @@ fn apply_mode_change_inner(
                 let mode_strip = run.remove(0).strip;
                 // A strip the run before drove and this one does not is blanked and let go here, rather
                 // than left on its last frame.
-                if matches!(plan, UsbOutputPlan::Serial(_)) {
-                    let ports = ports_of_the_run(&mode_strip, &run);
-                    owner.strips.release_others(&owner.output_bridge, &ports);
-                }
+                let kept = outputs_of_the_run(Some(&mode_strip), &run);
+                owner.strips.release_others(&owner.output_bridge, &kept);
                 owner.strips.started(Some(mode_strip), run);
             }
 
@@ -945,22 +970,15 @@ fn apply_mode_change_inner(
                     for (place, reason) in worker.flat_map(|worker| &worker.left_out) {
                         given[place - 1].refusal = Some(reason.clone());
                     }
-                    let on_a_port = mode_strip
-                        .as_ref()
-                        .filter(|strip| matches!(strip.plan, UsbOutputPlan::Serial(_)));
-                    if let Some(mode_strip) = on_a_port {
-                        let ports = ports_of_the_run(mode_strip, &beside);
-                        let alone_by_kind = owner.preview.active_test_pattern.is_some()
-                            || owner.preview.scene_worker
-                            || owner.preview.latency_worker;
-                        if alone_by_kind {
-                            owner.strips.hold_others(&owner.output_bridge, &ports);
-                        } else {
-                            owner.strips.release_others(&owner.output_bridge, &ports);
-                        }
-                    } else if named_test {
-                        // On a WLED device or on the screen alone: the strips are not its lights.
-                        owner.strips.hold_others(&owner.output_bridge, &[]);
+                    let kept = outputs_of_the_run(mode_strip.as_ref(), &beside);
+                    let alone_by_kind = owner.preview.active_test_pattern.is_some()
+                        || owner.preview.scene_worker
+                        || owner.preview.latency_worker;
+                    // A test that names its lights and has no strip among them: none is one of its lights.
+                    if named_test || (alone_by_kind && mode_strip.is_some()) {
+                        keep_others_dark(owner, &kept);
+                    } else if mode_strip.is_some() {
+                        owner.strips.release_others(&owner.output_bridge, &kept);
                     }
                     owner.strips.started(mode_strip, beside);
                     make_result(owner.active_mode.clone(), worker_started(worker_kind))

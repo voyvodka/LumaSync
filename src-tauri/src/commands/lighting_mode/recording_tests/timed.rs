@@ -318,13 +318,17 @@ impl Lights {
     }
 
     fn wled(protocol: WledProtocol, leds: u16) -> Self {
+        Self::default().beside_wled(protocol, around(leds))
+    }
+
+    fn beside_wled(self, protocol: WledProtocol, layout: LedCalibrationConfig) -> Self {
         let device = Device::new();
-        let plan = UsbOutputPlan::Wled(device.config(protocol, leds));
+        let plan = UsbOutputPlan::Wled(device.config(protocol, layout.total_leds));
         Self {
             device: Some(Arc::new(device)),
-            ..Self::default()
+            ..self
         }
-        .strip(plan, around(leds), StripWire::default())
+        .strip(plan, layout, StripWire::default())
     }
 
     fn with_hue(self) -> Self {
@@ -787,6 +791,25 @@ fn two_strips_page(lights: &Lights) -> Page {
     perform(Page::new("two-strips"), lights, (a_screen(), Shows::Screen))
 }
 
+/// A strip on a cable around the screen, and a device above it: the mode's own is the cable's, then the
+/// device's.
+fn cable_and_wled_page() -> Page {
+    let above = || layout(48, 0, 0, 0);
+    let around = || around(60);
+    let wire = StripWire::of(LUMASYNC, RGB);
+    let cable_first = Lights::default()
+        .usb("usb", around(), wire)
+        .beside_wled(WledProtocol::Ddp, above());
+    let device_first = Lights::default()
+        .beside_wled(WledProtocol::Ddp, above())
+        .usb("usb", around(), wire);
+    [cable_first, device_first]
+        .iter()
+        .fold(Page::new("cable-and-wled"), |page, lights| {
+            perform(page, lights, (a_screen(), Shows::Screen))
+        })
+}
+
 /// Every effect but the one that follows the time of day, and the scene that measures the delay.
 fn effects_page() -> Page {
     let lights = Lights::default()
@@ -829,6 +852,7 @@ pub(super) fn pages() -> impl Iterator<Item = Page> {
         .chain(usb_pages())
         .chain(hue_pages())
         .chain(std::iter::once_with(|| two_strips_page(&two_strips())))
+        .chain(std::iter::once_with(cable_and_wled_page))
         .chain(std::iter::once_with(effects_page))
 }
 
@@ -850,6 +874,21 @@ fn hue_is_handed_what_was_recorded() {
 #[test]
 fn two_strips_are_each_sent_what_was_recorded() {
     hold_to_the_recording([two_strips_page(&two_strips())]);
+}
+
+#[test]
+fn a_cable_and_a_wled_device_are_each_sent_what_was_recorded() {
+    hold_to_the_recording([cable_and_wled_page()]);
+}
+
+/// The device takes its datagrams faster than the cable its packets, and either would be sent on its own
+/// beat alone.
+#[test]
+fn a_wled_device_beside_a_cable_moves_nothing_of_what_the_cable_is_sent() {
+    let alone = || Lights::default().usb("usb", around(60), StripWire::of(LUMASYNC, RGB));
+    let page = |lights: Lights| perform(Page::new("beside"), &lights, (a_screen(), Shows::Screen));
+    let beside = page(alone().beside_wled(WledProtocol::Ddp, layout(48, 0, 0, 0)));
+    page(alone()).is_kept_by(&beside.of("usb"));
 }
 
 #[test]

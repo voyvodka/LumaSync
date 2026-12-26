@@ -16,6 +16,7 @@ use tauri::async_runtime::block_on;
 use tauri::Manager;
 
 use super::super::config::DEFAULT_EFFECT;
+use super::super::gone_output_tests::wait_until;
 use super::super::led_test_pattern::{
     start_led_test_pattern, stop_led_test_pattern, StartLedTestPatternPayload,
 };
@@ -175,22 +176,37 @@ fn mode(kind: LightingModeKind) -> LightingModeConfig {
     }
 }
 
+/// The strip on the page's device.
+fn panel(top: u16) -> Value {
+    json!({ "transport": { "kind": "wled" }, "layout": strip("panel", "", top, json!({}))["layout"],
+        "id": "panel", "enabled": true, "hardware": {} })
+}
+
 impl Room {
     fn new(page: Page, lights: &Lights) -> Self {
+        let device = lights.wled.map(|protocol| (Device::new(), protocol));
+        let mut strips = lights.strips.clone();
+        let is_on_the_device = |strip: &Value| strip["transport"]["kind"] == "wled";
+        let ports = strips.iter().filter(|one| !is_on_the_device(one)).count();
+        for strip in strips.iter_mut().filter(|one| is_on_the_device(one)) {
+            let (device, protocol) = device.as_ref().expect("the page has a device");
+            let port = device.config(*protocol, LEDS).port;
+            strip["transport"]["sink"] =
+                json!({ "ip": "127.0.0.1", "port": port, "ledCount": LEDS, "protocol": "ddp" });
+        }
         let rig = Rig::new(RigSetup {
-            serial_connected: !lights.strips.is_empty(),
-            state: match lights.strips.as_slice() {
+            serial_connected: ports > 0,
+            state: match strips.as_slice() {
                 [] => json!({}),
                 strips => json!({ "ledStrips": strips }),
             },
             ..RigSetup::default()
         });
         let registry = rig.app.state::<LocalOutputRegistry>();
-        if lights.strips.len() > 1 {
+        if ports > 1 {
             registry.set_serial_for_tests(SECOND_PORT, true, 0);
         }
-        let device = lights.wled.map(|protocol| {
-            let device = Device::new();
+        let device = device.map(|(device, protocol)| {
             registry.wled_bound(device.config(protocol, LEDS));
             device
         });
@@ -335,6 +351,12 @@ impl Room {
             };
             let started = block_on(start_led_test_pattern(room.rig.handle(), payload)).unwrap();
             assert_eq!(started.status.code, "LED_TEST_PATTERN_STARTED");
+            // A device beside the test's strip is kept black: that it is told so again is written down once.
+            let state = room.rig.state();
+            wait_until("a device is not kept black", || {
+                let owner = state.lock_owner_recovered();
+                owner.solid_holds.iter().all(|hold| hold.repeats() > 0)
+            });
         });
         self.does("and the test ends", |room| {
             let ended = block_on(stop_led_test_pattern(room.rig.handle())).unwrap();
@@ -491,6 +513,18 @@ fn two_strips_page() -> impl Iterator<Item = Page> {
     pages_of(vec![("commands-two-strips", Lights::usb(strips))])
 }
 
+fn cable_and_wled_pages() -> impl Iterator<Item = Page> {
+    let cable = || strip("strip-1", PORT, 30, json!({}));
+    let of = |strips| Lights {
+        strips,
+        ..Lights::wled(WledProtocol::Ddp)
+    };
+    pages_of(vec![
+        ("commands-cable-and-wled", of(vec![cable(), panel(20)])),
+        ("commands-wled-and-cable", of(vec![panel(20), cable()])),
+    ])
+}
+
 fn hue_pages() -> impl Iterator<Item = Page> {
     let alone = Lights {
         targets: &["hue"],
@@ -510,6 +544,7 @@ pub(super) fn pages() -> impl Iterator<Item = Page> {
     usb_pages()
         .chain(wled_pages())
         .chain(two_strips_page())
+        .chain(cable_and_wled_pages())
         .chain(hue_pages())
 }
 
@@ -526,6 +561,11 @@ fn commands_put_on_a_wled_device_what_was_recorded() {
 #[test]
 fn commands_put_on_two_strips_what_was_recorded() {
     hold_to_the_recording(two_strips_page());
+}
+
+#[test]
+fn commands_put_on_a_cable_and_a_wled_device_what_was_recorded() {
+    hold_to_the_recording(cable_and_wled_pages());
 }
 
 #[test]

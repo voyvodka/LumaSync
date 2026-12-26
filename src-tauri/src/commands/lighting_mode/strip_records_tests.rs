@@ -92,8 +92,9 @@ fn plans(strips: impl IntoIterator<Item = ActiveStrip>) -> Vec<UsbOutputPlan> {
     strips.into_iter().map(|strip| strip.plan).collect()
 }
 
-fn ports(names: &[&str]) -> Vec<String> {
-    names.iter().map(|name| name.to_string()).collect()
+fn ports(names: &[&str]) -> Vec<UsbOutputPlan> {
+    let port = |name: &&str| UsbOutputPlan::Serial(name.to_string());
+    names.iter().map(port).collect()
 }
 
 #[test]

@@ -103,8 +103,6 @@ pub(crate) enum LeftOutReason {
     NoLayout,
     /// Its layout reads but cannot drive LEDs: one or none, or one `validate` refuses.
     InvalidLayout,
-    /// Another kind of output than the mode's strip: one run drives serial or WLED, not both.
-    OtherTransport,
 }
 
 /// What one run drives beside the strip the mode is for, and what it leaves out and why.
@@ -205,15 +203,13 @@ impl StripSet {
         setup.filter(|_| self.named || strip.strip_id != self.primary_saved)
     }
 
-    /// Who is driven beside the payload strip. The payload keeps every rule it has today — its
-    /// layout comes from the mode — and each other strip must be saved,
-    /// laid out with more than one LED and the same kind of output as the payload's, checked in
-    /// that order.
+    /// Who is driven beside the payload strip, on a cable or over the network alike. The payload keeps
+    /// every rule it has today — its layout comes from the mode — and each other strip must be saved
+    /// and laid out with more than one LED, checked in that order.
     pub fn fan_out(&self) -> FanOut {
         let Some(payload) = self.payload_index() else {
             return FanOut::default();
         };
-        let payload_is_serial = matches!(self.driven[payload].output, UsbOutputPlan::Serial(_));
         let mut fan = FanOut {
             payload: Some(payload),
             ..FanOut::default()
@@ -230,8 +226,6 @@ impl StripSet {
                 Some(LeftOutReason::NoLayout)
             } else if setup.usable_layout().is_none() {
                 Some(LeftOutReason::InvalidLayout)
-            } else if matches!(strip.output, UsbOutputPlan::Serial(_)) != payload_is_serial {
-                Some(LeftOutReason::OtherTransport)
             } else {
                 None
             };

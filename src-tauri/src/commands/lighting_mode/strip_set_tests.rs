@@ -461,7 +461,7 @@ fn a_stand_in_without_a_layout_is_still_written_in_its_own_format() {
 }
 
 #[test]
-fn beside_the_mode_s_strip_only_saved_enabled_laid_out_strips_of_its_kind_are_driven() {
+fn beside_the_mode_s_strip_only_saved_enabled_laid_out_strips_are_driven_of_either_kind() {
     let wled = WledSinkConfig {
         ip: Ipv4Addr::new(192, 168, 1, 9),
         port: 21324,
@@ -508,20 +508,20 @@ fn beside_the_mode_s_strip_only_saved_enabled_laid_out_strips_of_its_kind_are_dr
     );
     let fan = set.fan_out();
     assert_eq!(fan.payload, Some(0));
-    assert_eq!(fan.others, vec![1]);
+    // The device beside a cable, by its place among those that are driven.
+    assert_eq!(fan.others, vec![1, 5]);
     assert_eq!(
         fan.left_out,
         vec![
             left_out("bare", LeftOutReason::NoLayout),
             left_out("one", LeftOutReason::InvalidLayout),
             left_out("broken", LeftOutReason::InvalidLayout),
-            left_out("panel", LeftOutReason::OtherTransport),
         ]
     );
     assert_eq!(set.left_out, vec![left_out("off", LeftOutReason::Disabled)]);
     // The place among those driven.
     assert_eq!(fan.unsaved, vec![6]);
-    assert!(set.summary().contains("others:[1]"));
+    assert!(set.summary().contains("others:[1, 5]"));
 }
 
 #[test]
