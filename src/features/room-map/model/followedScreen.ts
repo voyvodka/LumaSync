@@ -34,7 +34,7 @@ function standingAs(models: ReadonlyMap<string, FurnitureModel>, item: Furniture
   return item && model?.kind === "monitor" ? { item, model } : null;
 }
 
-const hungAs = ({ item, model }: Standing) => ({ y: middleOf(item).y, mount: model.base + model.mount, height: model.tall });
+const hungAs = ({ item, model }: Standing) => ({ ...middleOf(item), mount: model.base + model.mount, height: model.tall });
 
 /** That monitor as the screen the lights follow, in `role`, what a later build wrote on the anchor. Middle to middle, since the two are not as deep and Rust reads the anchor's own edge. The height stays
  *  unsaid only where both it and the screen before it stand on a desk: unsaid, it is 40% of the room off one. */
