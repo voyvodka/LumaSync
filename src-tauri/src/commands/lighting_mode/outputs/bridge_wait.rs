@@ -61,12 +61,23 @@ async fn give_the_lights_back<R: Runtime>(app: &AppHandle<R>, press: u64) {
 
 async fn go_dark<R: Runtime>(app: &AppHandle<R>, ticket: u64) {
     save_shown_off(app);
-    match blocking(app, read_running).await {
-        Ok(running) if running.kind != LightingModeKind::Off => {}
-        _ => return,
+    let outputs = &app.state::<LightingRuntimeState>().outputs;
+    let end = outputs.end_of(&outputs.intent());
+    let runs = blocking(app, read_running).await;
+    let ended = match runs {
+        Ok(running) if running.kind != LightingModeKind::Off => {
+            info!(
+                "[outputs] #{ticket} waits on the bridge; the Off behind it darkens the strip now"
+            );
+            end_run(app, true).await
+        }
+        _ => Ok(None),
+    };
+    // Also with nothing running: a start that failed can be waiting here, with its last picture on them.
+    if let Some(end) = end {
+        outputs.driven.ends(end);
     }
-    info!("[outputs] #{ticket} waits on the bridge; the Off behind it darkens the strip now");
-    match end_run(app, true).await {
+    match ended {
         Ok(Some(wled)) => power_off_left_wled(app, wled.ip).await,
         Ok(None) => {}
         Err(error) => warn!("[outputs] the strip was not darkened early: {error}"),

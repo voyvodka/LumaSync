@@ -25,6 +25,13 @@ impl OutputsState {
     pub(crate) fn has_settings_to_read(&self) -> bool {
         self.settings_beyond_strips.load(Ordering::SeqCst)
             || self.other_strips_changed.load(Ordering::SeqCst)
+            || self.light_rows_changed.load(Ordering::SeqCst)
+    }
+}
+
+impl super::LightingIntent {
+    pub(crate) fn owes_off_for_tests(&self) -> bool {
+        self.owes_off()
     }
 }
 

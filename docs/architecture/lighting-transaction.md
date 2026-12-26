@@ -1050,6 +1050,51 @@ answer every place below does what it did before there was a question.
 
 `driven_tests.rs` runs each of these with such a light and without one.
 
+**What a light with a thread of its own is told** (`driven.rs`) is settled from two things: what runs, and what was
+said when it stopped. A list of the places that end a mode would have to be right at every one of them, and the one
+that is forgotten lights a bedroom at night. A light that is on and that the run shows is told `Lit`, with the number
+of the run (`LightingRuntimeOwner::source`: another with each start, the same through a retune). Any other is told by
+its last word and by what was said:
+
+| Its last word | Nothing said | The user's Off, or its own switch | A pause, or a test that leaves it out | An app's light over Off is over |
+|---|---|---|---|---|
+| `Lit` | put back | dark; put back where the user set `restore` | `Paused` | put back |
+| `Lit` by a test or a scene, over a pause | `Paused` again | as above | `Paused` | `Paused` again |
+| `Paused` | stays | as above | stays | put back |
+| left, dark or put back | **stays** | **stays** | **stays** | **stays** |
+
+- *Only what is lit or paused can be told how it ends.* An Off that a lamp has not answered yet is never made "put
+  back" by the turn behind it, a lock, an unplug or the quit. The lamp would come on in an empty room.
+- *An Off it has not heard outlives what is shown over it.* What was saved of a lamp is from before that Off, so a
+  test, a scene or an app's light that lit it since goes back to that Off and not to what was saved (`back_to`). A mode
+  the user chooses is a newer wish and ends that.
+- *Who says what:* an Off the user owes says `Off`, one that saves nothing (a lock, a sleep, "lights off" for an app)
+  says `Paused`, and where an app's light ran over lights that were off either one says `Ended` (`end_of`). A
+  start that failed, a refusal, a last output that went say nothing.
+- *What was said stays until the lights were told.* An `Off` is taken back by the next run alone.
+- *A pause ends with what paused the lights.* A lamp that is still paused once the user is back and no app has the
+  lights off is put back at the end of the turn, whatever became of the mode that was to come back.
+
+They are told at three points. When something is lit, inside `note_applied_mode`, through which every apply goes:
+before the turn waits for a bridge, or a lamp would hold the old picture for as long as a dead one is asked. When an
+Off has stopped the run, before the bridge is waited for, also inside a turn the Off only waits behind (`go_dark`). And
+when a turn is over: `take_turn` hands out a guard whose drop settles whatever is left, after an error too. A turn that
+was overtaken, with nothing running and nothing said, leaves the lights alone there: the request behind it runs a mode
+or says how they end, and put back in between a lamp would come on and go out again.
+
+A change of the lights' rows is saved under a name of its own (`LIGHT_ROWS_CHANGED`) and applies the running mode as any
+setting does. With the lights off nothing is applied, so an empty turn is taken for its end.
+
+*A press takes a lamp back* that another app or a person has. A choice that names a mode is one for every light, and a
+choice that switches a light on for that one; "Start again" on the page of the bridge is about the bridge. It is kept
+until it was sent, and gone with an Off or with a choice that lit nothing.
+
+*From the first moment of the quit nobody is told anything.* The host puts the lights back then, and a start still under
+way must not light one again.
+
+`driven_said_tests.rs` holds the table, `driven_turn_tests.rs` the turns, and `driven_random_tests.rs` does whatever can
+be done in any order and asks after each step whether the rules still hold; `LUMASYNC_DRIVEN_SEEDS` runs more of it.
+
 **A light along the sides of the screen** is placed by the sides it lies along, each perhaps turned round
 (`Area::Sides`, `worker/hosted/sides.rs`). The run goes clockwise as seen from the front and begins behind the widest
 gap, so one along the left and the top starts at the foot of the left. The zones are shared by the length of the

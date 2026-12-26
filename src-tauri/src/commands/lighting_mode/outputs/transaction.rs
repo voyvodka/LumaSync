@@ -722,6 +722,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // docs/architecture/lighting-transaction.md ("Off turns the lights off").
         let user_off = intent.owes_off();
         let hands_back = self.state.outputs.hands_back();
+        let end = self.state.outputs.end_of(intent);
         let releasing = self.kind.release_trigger();
         let stop_hue = releasing.is_some()
             || if user_off && intent.persist_mode {
@@ -750,6 +751,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     self.outcome.stop_failed.push(OutputTarget::Usb);
                 }
             }
+        }
+        // Before the bridge is waited for, and whether or not the run could be stopped.
+        if let Some(end) = end {
+            self.state.outputs.driven.ends(end);
         }
         // Read now, not from the request: the setting may have changed since
         // the mode started, and in another window.
@@ -1902,6 +1907,10 @@ pub(crate) async fn follow_switched<R: Runtime>(
         origin: LightingOrigin::User,
         scene: None,
     };
+    let driven = &app.state::<LightingRuntimeState>().outputs.driven;
+    for (id, _) in choice.iter().filter(|(_, on)| **on) {
+        driven.press(Press::One(id.clone()));
+    }
     let saved = Some((NamedLights::of(choice), switched));
     apply_outputs_saving(app, request, SaveTargets::Changes, false, saved).await
 }
@@ -1947,6 +1956,8 @@ async fn apply_outputs_saving<R: Runtime>(
         let reason = "lights are switched by a choice, and not beside outputs".to_string();
         return Ok(invalid_request(app, reason));
     }
+    let switched_on = lights.iter().flatten().filter(|(_, on)| **on);
+    let mut presses: Vec<Press> = switched_on.map(|(id, _)| Press::One(id.clone())).collect();
     let (saved_lights, saved) = saved.unzip();
     let named = lights.as_ref().map(NamedLights::of).or(saved_lights);
     let mut switched = match lights {
@@ -2004,6 +2015,13 @@ async fn apply_outputs_saving<R: Runtime>(
     if adjusts && taken.is_some() {
         // An app's light started just now, and is over all the same.
         crate::app_light::hand_choice(app);
+    }
+    let lights_a_mode = |mode: &LightingModeConfig| mode.kind != LightingModeKind::Off;
+    if request.origin.is_choice() && request.mode.as_ref().is_some_and(lights_a_mode) {
+        presses.push(Press::All);
+    }
+    for press in presses {
+        state.outputs.driven.press(press);
     }
     let kind = match request.origin {
         LightingOrigin::Boot => TxKind::Boot,
