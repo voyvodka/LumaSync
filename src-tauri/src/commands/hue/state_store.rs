@@ -244,7 +244,7 @@ pub(crate) struct HueRuntimeOwner {
     ///
     /// This is the monitor's *only* double-trigger guard. It must NOT be
     /// conflated with `state == Reconnecting`: the status poll
-    /// (`get_hue_stream_status`) also marks the runtime `Reconnecting` via
+    /// (`refresh_hue_stream_status`) also marks the runtime `Reconnecting` via
     /// `register_transient_fault` to surface `TRANSIENT_RETRY_SCHEDULED` to
     /// the UI, but does so WITHOUT launching a restart. If the monitor keyed
     /// its guard off `Reconnecting`, a status poll winning the race would

@@ -46,7 +46,7 @@ const DYNAMIC_PREFIX_DOMAINS = {
     // An absent wire field interpolates as "undefined"; so for the next two.
     extra: ["undefined"],
     // Carried on the writeback status, never on HueRuntimeStatus.code.
-    exempt: ["HUE_CHANNEL_POSITIONS_UPDATED", "HUE_CHANNEL_POSITIONS_FAILED"],
+    exempt: ["HUE_CHANNEL_POSITIONS_UPDATED"],
   },
   "hue:runtime.states": { sources: ["hue.ts HUE_RUNTIME_STATES"], extra: ["undefined"] },
   // HueChannelWritebackStatusCode minus its success member.

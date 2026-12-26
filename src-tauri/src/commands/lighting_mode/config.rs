@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::snapshot::OutputTarget;
-use crate::commands::hue_intensity::{HueIntensityPreset, LightingSmoothingPreset};
+use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
     kelvin_to_rgb_multipliers, ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
@@ -488,7 +488,7 @@ pub struct AmbilightPayload {
     /// compatibility with pre-v1.4 payloads that still carry this field.
     /// Will be removed in v1.5.
     #[serde(default)]
-    pub hue_intensity_preset: Option<HueIntensityPreset>,
+    pub hue_intensity_preset: Option<LightingSmoothingPreset>,
     /// Holds every light back, for a screen that shows the picture late, in whole milliseconds.
     /// Absent in a request, the one stored stays (`inherit_delay`): 0 turns it off.
     #[serde(

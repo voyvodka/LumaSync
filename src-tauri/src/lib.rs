@@ -101,7 +101,7 @@ use commands::hue::areas::commands::{
     undo_hue_area_change,
 };
 use commands::hue::areas::HueAreaChanges;
-use commands::hue::commands::{get_hue_area_channels, get_hue_stream_status, simulate_hue_fault};
+use commands::hue::commands::{get_hue_area_channels, simulate_hue_fault};
 use commands::hue::forget::forget_hue_bridge;
 use commands::hue::health::{get_hue_health, retry_hue_health, watch_hue_health};
 use commands::hue::lights::{get_hue_light_names, identify_hue_lights};
@@ -745,7 +745,6 @@ pub fn run() {
             migrate_hue_credentials,
             list_hue_entertainment_areas,
             check_hue_stream_readiness,
-            get_hue_stream_status,
             get_hue_area_channels,
             get_runtime_telemetry,
             get_runtime_telemetry_history,
