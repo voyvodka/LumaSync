@@ -29,28 +29,28 @@ wled 187 f33fcaea 605
 COM-TEST 115200 183 e75704a3 3330
 wled 187 264ea70d 1977
 # the screen is followed
-COM-TEST 115200 183 41b59e51 28568
-wled 187 644af6cd 18424
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
 # a test over the followed screen
 COM-TEST 115200 183 afe6f259 62157
 wled 187 f33fcaea 605
 wled 187 f33fcaea 605
 # and the test ends
-COM-TEST 115200 183 41b59e51 28568
-wled 187 644af6cd 18424
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
 # the screen locks while it is followed
 COM-TEST 115200 183 12275683 1341
 wled 187 f33fcaea 605
 wled:off:127.0.0.1
 # and is unlocked again
-COM-TEST 115200 183 41b59e51 28568
-wled 187 644af6cd 18424
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
 # an effect
 COM-TEST 115200 183 12275683 1341
 wled 187 f33fcaea 605
 # the screen again
-COM-TEST 115200 183 41b59e51 28568
-wled 187 644af6cd 18424
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
 # a solid colour after it
 COM-TEST 115200 183 64f2383b 28745
 wled 187 39eb5d01 18833
@@ -70,8 +70,8 @@ wled 187 f33fcaea 605
 hue:stop:mode_control
 wled:off:127.0.0.1
 # the screen from the dark
-COM-TEST 115200 183 41b59e51 28568
-wled 187 644af6cd 18424
+COM-TEST 115200 183 a4bfc919 28200
+wled 187 28d4afbd 18362
 # off from the screen
 COM-TEST 115200 183 12275683 1341
 wled 187 f33fcaea 605
@@ -89,6 +89,6 @@ COM-TEST 115200 183 dba337dd 43321
 wled 187 2063b4ce 28437
 # the app quits
 # another day begins
-COM-TEST 115200 183 4f417445 35825
-wled 187 d96be8ac 23526
+COM-TEST 115200 183 f584401f 35456
+wled 187 ba968468 23403
 # the app quits
