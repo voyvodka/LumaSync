@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { FloorPlan } from "../../aboveView";
 import { FLOOR_NAME } from "../environment";
+import { EDIT_KIT } from "../editKit";
 import { createFloorPlans } from "../floorPlans";
 
 const dims = { widthMeters: 6, depthMeters: 4, heightMeters: 2.6 };
@@ -19,7 +20,7 @@ const room = () => {
 describe("floor plans under the room", () => {
   it("lie on the floor at the room's metres, in the list's order and under what stands there", () => {
     const { scene, laid } = room();
-    const plans = createFloorPlans();
+    const plans = createFloorPlans(EDIT_KIT);
     plans.lay(scene, dims);
     expect(plans.show([plan("a"), plan("b", { x: 0, y: 0, width: 6 })], false)).toBe(true);
     const [a, b] = laid();
@@ -33,7 +34,7 @@ describe("floor plans under the room", () => {
 
   it("follow the hand, and go back to where the map has them", () => {
     const { scene, laid } = room();
-    const plans = createFloorPlans();
+    const plans = createFloorPlans(EDIT_KIT);
     plans.lay(scene, dims);
     plans.show([plan("a")], false);
     plans.hold("a", { x: 0, y: 1, width: 4, depth: 2 });
@@ -44,7 +45,7 @@ describe("floor plans under the room", () => {
 
   it("fade everything on them but the floor while one is picked, the room built since as well", () => {
     const first = room();
-    const plans = createFloorPlans();
+    const plans = createFloorPlans(EDIT_KIT);
     plans.lay(first.scene, dims);
     const [a] = [plan("a")];
     plans.show([a], true);
@@ -62,7 +63,7 @@ describe("floor plans under the room", () => {
 
   it("give their pictures back once taken away", () => {
     const { scene, laid } = room();
-    const plans = createFloorPlans();
+    const plans = createFloorPlans(EDIT_KIT);
     plans.lay(scene, dims);
     const a = plan("a");
     plans.show([a], false);

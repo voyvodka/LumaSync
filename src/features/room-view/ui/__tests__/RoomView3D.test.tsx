@@ -20,8 +20,12 @@ import type { LedStrip } from "@/shared/contracts/strips";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
 import { __resetLivePaceForTests } from "../../state/livePace";
-import RoomView3D, { __closeParkedRoomViewForTests, type CameraCommand, type LiveStrips, type MovePiece, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
+import { editTools } from "../editTools";
+import View, { __closeParkedRoomViewForTests, type CameraCommand, type LiveStrips, type MovePiece, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
 import type { LiveStripColours } from "../roomScene";
+
+/** As the editor has it. */
+const RoomView3D = (props: Parameters<typeof View>[0]) => <View tools={editTools} {...props} />;
 
 const gl = vi.hoisted(() => ({
   throwOnCreate: false,
@@ -668,6 +672,18 @@ describe("RoomView3D", () => {
       await rest();
       expect(builds.count).toBe(0);
     });
+  });
+
+  // Edit's tools are in the editor's chunk: View has none, and draws a room that changed under it anew.
+  it("follows a room it is not given the tools to edit", async () => {
+    const strip = { stripId: "s", startX: 1, startY: 3, endX: 3, endY: 3, ledCount: 60, mountHeightMeters: 0.5 };
+    const moved: RoomMapConfig = { ...DEFAULT_ROOM_MAP, usbStrips: [{ ...strip, startY: 2, endY: 2 }] };
+    const { rerender, unmount } = render(<View config={{ ...DEFAULT_ROOM_MAP, usbStrips: [strip] }} label="Room" onFail={() => {}} />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    rerender(<View config={moved} label="Room" onFail={() => {}} />);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(builds.last).toBe(moved);
+    unmount();
   });
 
   describe("the models few rooms have", () => {
