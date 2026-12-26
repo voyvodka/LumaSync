@@ -47,6 +47,8 @@ export const SCENARIO_IDS = [
   "light-off",
   "all-off",
   "usb-or-wled",
+  "later-lights",
+  "later-lights-alone",
   "room-strips",
   "twelve-lights",
   "three-strips",
@@ -324,6 +326,16 @@ function withHue(w: MockWorld): MockWorld {
   };
 }
 
+/** `lights` is Rust's key, which `ShellState` does not name. */
+function withLaterLights(w: MockWorld): MockWorld {
+  const rows = [
+    { id: "7c1f", brand: "govee", address: "192.168.1.60", on: true, known: { zones: 12 } },
+    { id: "9d2a", brand: "govee", address: "192.168.1.61", name: "Shelf", on: true },
+    { id: "b3e0", brand: "hologram", address: "192.168.1.62", on: true },
+  ];
+  return { ...w, shellState: { ...w.shellState, ...{ lights: { took: [], rows } } } };
+}
+
 const LIT: MockLightStanding = { state: "lit", reason: null, detail: null };
 const blockedFor = (reason: MockLightStanding["reason"], detail: string | null = null): MockLightStanding => ({
   state: "blocked",
@@ -550,6 +562,18 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       const w = strips([usbStrip("desk", "COM10", "Desk"), { ...wledStrip("panel", "192.168.1.42", "Panel"), enabled: false }]);
       return { ...w, wled: { ...furnished().wled, connectedHost: null }, scenario: "usb-or-wled" };
     },
+  },
+  "later-lights": {
+    id: "later-lights",
+    label: "Lights: a later build's brands",
+    summary: "A USB strip that is lit, two Govee and a brand nobody here knows, all saved by a later build.",
+    build: () => ({ ...withLaterLights(strips([usbStrip("desk", "COM10", "Desk")])), scenario: "later-lights" }),
+  },
+  "later-lights-alone": {
+    id: "later-lights-alone",
+    label: "Lights: only a later build's brands",
+    summary: "No light this build could light. The way on is to add one.",
+    build: () => ({ ...withLaterLights(base()), scenario: "later-lights-alone" }),
   },
   "room-strips": {
     id: "room-strips",

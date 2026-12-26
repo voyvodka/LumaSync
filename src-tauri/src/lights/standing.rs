@@ -1,6 +1,7 @@
 //! How a light is, from what is saved of it and what is known now. The first rule that fits counts;
 //! docs/architecture/contracts-and-state.md, "The list of lights", has them as a table.
 
+use super::brand_rows::{BrandRow, SavedBrand};
 use super::saved::{address, Device, Hue, Strip};
 use super::wire::{LightReason, LightState};
 use crate::commands::hue::health::HueBridgeVerdict;
@@ -44,6 +45,17 @@ impl Standing {
             detail: Some(detail.into()),
             ..self
         }
+    }
+}
+
+/// Of a light in the list of brand lights. This build drives none of them.
+pub(super) fn of_brand_row(row: &BrandRow) -> Standing {
+    match &row.brand {
+        SavedBrand::Known(_) => Standing::blocked(LightReason::NotOffered),
+        SavedBrand::Unknown(name) => Standing {
+            detail: name.clone(),
+            ..Standing::blocked(LightReason::NewerVersion)
+        },
     }
 }
 

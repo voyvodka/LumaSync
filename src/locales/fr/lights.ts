@@ -229,6 +229,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     strip: "Ruban",
     wled: "WLED",
     hue: "Hue",
+    other: "Lumière",
   },
   // How a light is, in a word that fits beside a switch at 320 px. A closed set: `LIGHT_VIEW`.
   state: {
@@ -248,6 +249,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     noAreaChosen: "Aucun espace choisi",
     usedElsewhere: "Utilisé ailleurs",
     needsUpdate: "Mise à jour requise",
+    notSupported: "Non pris en charge",
     stopped: "Arrêté",
     streamStopped: "Flux arrêté",
     notSetUp: "Non configuré",
@@ -262,6 +264,7 @@ const lights: AddedCatalogue<typeof enLights> = {
     replug: "Débranchez le câble USB, attendez quelques secondes et rebranchez-le.",
     noDevice: "Sa disposition est conservée jusqu’à ce que vous en ajoutiez un.",
     newerVersion: "Ajouté par un LumaSync plus récent. Mettez à jour pour l’utiliser.",
+    notOffered: "Cette version de LumaSync ne peut pas le piloter. Une plus récente le pourra peut-être.",
     fault: "LumaSync n’a pas pu le piloter. Réessayez.",
   },
   dock: {

@@ -74,6 +74,7 @@ export function foundLights(): FoundLight[] {
       foundId: idOf(found),
       brands: serial ? [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT] : [LIGHT_BRAND.WLED],
       deviceName: serial ? found.port.product : found.device.name,
+      model: null,
       address: serial ? found.port.name : found.device.host,
       deviceZones: serial ? null : found.device.ledCount,
       lightId,

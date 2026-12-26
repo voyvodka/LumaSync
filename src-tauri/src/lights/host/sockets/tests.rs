@@ -1,7 +1,7 @@
 //! The sockets, over addresses of this computer.
 
 use lights::driver::{Driver, Setup};
-use lights::drivers::{govee::Govee, twinkly::Twinkly};
+use lights::drivers::{govee::Govee, nanoleaf::Nanoleaf, twinkly::Twinkly};
 
 use super::*;
 use crate::lights::host::cable::Cables;
@@ -9,6 +9,7 @@ use crate::lights::host::finder::Finder;
 use crate::lights::host::journal::Journal;
 use crate::lights::host::net::Net;
 use crate::lights::host::way::Ways;
+use crate::network::mdns::MadeUpDaemon;
 use crate::test_wait::wait_until;
 
 static CARD: Card = Card {
@@ -144,7 +145,7 @@ fn a_brands_port_is_free_once_neither_a_search_nor_a_light_uses_it() {
 
     let journal = Arc::new(Journal::in_memory());
     let net = Net::new(Cables::new(Arc::new(|_| false)), journal, sockets.clone());
-    let light = net.open(card, &Place::Here, &Setup::default(), &slot);
+    let light = net.open(card, &Place::Here, None, &Setup::default(), &slot);
     let searching = searches();
     drop(searching);
     assert!(!is_free(answers_on), "its light is still heard");
@@ -191,4 +192,60 @@ fn a_finder_hears_a_light_through_the_sockets_it_is_given() {
     assert_eq!(found.met.name.as_deref(), Some("Desk"));
     assert_eq!(found.place, place);
     answers.join().unwrap();
+}
+
+const NANOLEAF: &str = "_nanoleafapi._tcp.local.";
+
+#[test]
+fn a_brand_is_found_by_its_mdns_record_and_no_browser_is_left_after_the_search() {
+    let daemon = MadeUpDaemon::default();
+    let ids = [("id", "AA:BB"), ("md", "NL42")];
+    daemon.device(NANOLEAF, "Shapes", [192, 168, 1, 40], &ids);
+    let sockets = Sockets {
+        names: Some(daemon.registry()),
+        ..Sockets::default()
+    };
+    let heard = Arc::<Mutex<Vec<_>>>::default();
+    let keeps = Arc::clone(&heard);
+    let tells = move |sighting| keeps.lock().unwrap().push(sighting);
+    let mut searching = Finder::new(&sockets).asks(&["nanoleaf"], Asked::Everybody, tells);
+    wait_until("it is found", || !heard.lock().unwrap().is_empty());
+    let found = heard.lock().unwrap()[0].clone();
+    assert_eq!(found.place, Place::Net([192, 168, 1, 40].into()));
+    assert_eq!(found.met.identity.as_deref(), Some("aa:bb"));
+    assert_eq!(found.met.model.as_deref(), Some("NL42"));
+    // Another round goes through the browser that is there.
+    searching.again();
+    wait_until("it is told again", || heard.lock().unwrap().len() == 2);
+    assert_eq!(daemon.told(), [format!("browse {NANOLEAF}")]);
+    drop(searching);
+    let ended = format!("stop {NANOLEAF}");
+    wait_until("its browser ends", || daemon.told().last() == Some(&ended));
+    assert_eq!(daemon.told().len(), 2);
+}
+
+#[test]
+fn a_name_is_not_asked_of_one_address() {
+    let daemon = MadeUpDaemon::default();
+    let sockets = Sockets {
+        names: Some(daemon.registry()),
+        ..Sockets::default()
+    };
+    let near = Place::Net(Ipv4Addr::new(192, 168, 1, 7));
+    let asked = sockets.search(&Nanoleaf::CARD, &Asked::Only(near), &Arc::default());
+    assert_eq!(asked.err(), Some(Trouble::Unsupported));
+    assert!(daemon.told().is_empty());
+}
+
+#[test]
+fn a_program_on_this_computer_is_found_by_its_port_when_it_runs() {
+    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let finder = Finder::new(&Sockets::on_this_computer(Some(port)));
+    let found = finder.at(&["openrgb"], &Place::Here).expect("it listens");
+    assert_eq!((found.brand, found.place), ("openrgb", Place::Here));
+    let elsewhere = Place::Net(Ipv4Addr::new(192, 168, 1, 7));
+    assert_eq!(finder.at(&["openrgb"], &elsewhere), None, "only here");
+    drop(listener);
+    assert_eq!(finder.at(&["openrgb"], &Place::Here), None);
 }

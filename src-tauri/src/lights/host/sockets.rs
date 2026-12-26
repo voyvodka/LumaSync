@@ -12,8 +12,10 @@ use std::time::Duration;
 
 use lights::driver::{Card, Outcome, Seek, To, Trouble, Wire};
 
+use super::names;
 use super::slot::Slot;
 use super::way::{Asked, Place, Seeks};
+use crate::network::mdns::MdnsRegistry;
 
 /// After an error that says nothing about a single datagram.
 const PAUSE_AFTER_ERROR: Duration = Duration::from_millis(200);
@@ -36,6 +38,9 @@ pub(crate) struct Sockets {
     /// And at a port the system had free, whatever the card says.
     #[cfg(test)]
     pub(super) every_port: Option<u16>,
+    /// In place of the daemon that asks the network.
+    #[cfg(test)]
+    pub(super) names: Option<&'static MdnsRegistry>,
 }
 
 struct Kept {
@@ -118,6 +123,15 @@ impl Sockets {
         Ok(udp)
     }
 
+    /// The one Hue and WLED browse through: a process has one mDNS daemon.
+    fn names(&self) -> Outcome<&'static MdnsRegistry> {
+        #[cfg(test)]
+        if self.loopback || self.names.is_some() {
+            return self.names.ok_or(Trouble::Unsupported);
+        }
+        Ok(MdnsRegistry::global())
+    }
+
     /// Where one question goes.
     fn receivers(&self, groups: &[To], to: &Asked) -> Outcome<Vec<Ipv4Addr>> {
         let address = |to: &To| match to {
@@ -135,16 +149,22 @@ impl Sockets {
 
 impl Seeks for Sockets {
     fn search(&self, card: &'static Card, to: &Asked, slot: &Arc<Slot>) -> Outcome<Box<dyn Send>> {
-        let (
-            Seek::Ask {
-                to: groups,
-                port,
-                bytes,
-            },
-            Wire::Udp { answers_on, .. },
-        ) = (card.seek, card.wire)
-        else {
-            return Err(Trouble::Unsupported);
+        let (groups, port, bytes, answers_on) = match (card.seek, card.wire) {
+            (Seek::Ask { to, port, bytes }, Wire::Udp { answers_on, .. }) => {
+                (to, port, bytes, answers_on)
+            }
+            // A name is asked of everybody or of nobody.
+            (Seek::Mdns(service), _) if *to == Asked::Everybody => {
+                return names::browses(self.names()?, service, slot);
+            }
+            (Seek::Here, Wire::Tcp { port, .. })
+                if matches!(to, Asked::Everybody | Asked::Only(Place::Here)) =>
+            {
+                #[cfg(test)]
+                let port = self.every_port.unwrap_or(port);
+                return names::tries_here(port, slot);
+            }
+            _ => return Err(Trouble::Unsupported),
         };
         let receivers = self.receivers(groups, to)?;
         #[cfg(test)]

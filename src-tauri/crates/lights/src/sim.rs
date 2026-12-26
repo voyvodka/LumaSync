@@ -56,6 +56,10 @@ pub trait Fake {
     fn loses_in_a_pause(&self, _was: u8) -> bool {
         false
     }
+    /// How often somebody signed in to it, for one whose login ends the session of who was there before.
+    fn logins(&self) -> u32 {
+        0
+    }
     /// From now on it refuses every order. `false`: this kind cannot refuse.
     fn refuse(&mut self) -> bool {
         false

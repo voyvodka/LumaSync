@@ -166,6 +166,11 @@ The key names Rust reads are spelled once, in that module.
   write landed since the caller's `get_shell_state`; otherwise it answers `applied: false` and
   writes nothing.
 
+**Two keys are Rust's alone: `lights` and `lightsUnread`** ("Brand lights have a key of their own"). A patch that
+names one is refused whole with `SHELL_STATE_KEY_REFUSED`, and a replace puts both back as they are stored before it
+looks for what changed. `ShellState` names neither, so no window writes them by intent. But a window that saves back
+the whole object it read would otherwise undo whatever Rust wrote into them since.
+
 **Migration write-back uses `replace_shell_state`, not a patch.** `loadShellState` still migrates in
 TypeScript. When the stored `schemaVersion` is behind, it replaces the object, guarded by the
 revision it read. On a conflict it reads again and re-migrates the fresh state, up to three
@@ -280,7 +285,7 @@ inputs as `shellPreferences.test.ts`, so both sides read a stored value alike.
 **The local output is stored as strips (schema 8).** A strip is one run of LEDs behind one
 controller, with its transport, hardware (firmware profile, chip, colour order), layout and colour
 correction (`contracts/strips.ts`), stored as `ledStrips`. Every reader goes through the primary
-strip (the first enabled one, else the first) or the saved transport of each kind (`stripSelectors.ts`); Rust
+strip (the first enabled one, else the first, of those whose transport this build knows) or the saved transport of each kind (`stripSelectors.ts`); Rust
 through the `PersistedShellState` accessors.
 
 - **Reading.** Stored strips are read leniently on both sides — `readStoredStrips` and
@@ -326,9 +331,42 @@ through the `PersistedShellState` accessors.
   `ledStrips:hardware` for the speed and the white tone, which never had a key of their own, so
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
 
+**Brand lights have a key of their own.** A light of any brand but the strips', WLED's and Hue's is a row of
+`lights.rows`, which Rust alone writes (`lights/brand_rows.rs`). The app drives none of them yet: this build only
+makes a file safe that a later one wrote.
+
+- *A list Rust alone writes has no step.* No key of today changes its meaning, and builds that do not know `lights`
+  carry it: 1.5.4 and the 1.5.5 candidates save the whole object back, later ones write key by key, and the migration
+  passes on what it does not name. An older build lights the strips and Hue as it finds them. So there is no schema
+  step and no copy, which an older build could not read anyway.
+- *What this build does not know in the list stays.* A rename and a forget touch their row alone. A row without an
+  `id` of its own (none, blank, `hue`, a strip's, or that of a row before it) is kept and not listed, since no command
+  could name it.
+- *A brand this build does not know* is `newerVersion`; one it knows and does not offer is `notOffered`. A strip, a
+  WLED device or Hue in this list was moved there by a later build, and is `newerVersion` too. Each crosses with
+  `on: false` whatever is stored, so it counts in no `lightsOn`; it has no switch, and a choice that names it is
+  refused ("Switching a light"). It can be renamed and forgotten.
+- *A light that is forgotten* may have a key in the keychain. This build has no use for it and does not delete it: the
+  key's name (`keyRef`) goes into `lights.oldKeys`, for the build that put it there.
+- *`lights` that is no object, or `rows` that is no array,* reads as no brand lights. The first write adds it to
+  the list under `lightsUnread` and begins a new one, so a second accident does not cost what the first left.
+- *`took`* is written with every list. It is empty until the strips move into it, and says then that they have.
+
+`lightBrands.json` has every brand by the name it has in the driver crate, and Hue: how it is called, what it looks
+like, how it is reached and what it asks for. Both languages read it. Rust tests hold its names to the crate's, and
+what it asks for to what each driver reads of its setup.
+Whether the app offers a brand stands in the crate alone and crosses as `offered` beside the list. `brandRows` in
+`lights.json` holds the reading and the two writes for Rust and for the dev mock.
+
+**In the window such a light is no strip.** `kindOf` calls it `brand`, so it has no layout, no place in the room and is
+never the strip that a setting without a name applies to (`stripRows`). It is named after its brand until the user
+names it. It counts neither as a light that is switched off, which would leave "switch one on" with nothing to press,
+nor as one the app could light: with no other light the way on is to add one. The preview's line knows the strip and Hue
+alone (`commands/preview/lights.rs`), so it says nothing of a brand light, also not of one that is lit.
+
 **The list of lights.** `get_lights` (`src-tauri/src/lights/`, contract `lights.ts`) answers every light
 the app has as one row with an id, whatever drives it and whatever key it is saved under: the strips and
-WLED devices of `ledStrips`, and Hue as `"hue"`. Each row says how the light is, in one of a few states
+WLED devices of `ledStrips`, the brand lights of `lights`, and Hue as `"hue"`. Each row says how the light is, in one of a few states
 and, where it is not lit, one reason free of brands. The windows had each worked that out for themselves,
 from the registry, the lighting snapshot, the Hue health and the file, and a second strip would have meant
 one more rule in each.
@@ -337,9 +375,10 @@ one more rule in each.
   build reads the same file as before. Its switch (`on`) is a strip's `enabled` and the saved outputs
   together (`strips_chosen`). In a file with no `ledStrips` a list of outputs that names nothing the file
   could light counts as "strip on", since builds up to schema 6 wrote `[]` and `["hue"]` by themselves
-  after a refused port; from `ledStrips` on it is the user's word. `enabled` is the strip's own half of it. The
-  window goes by that for the strip a setting with no strip named applies to (`primaryStripRow`), since every
-  strip is `on: false` while the outputs leave them out.
+  after a refused port; from `ledStrips` on it is the user's word. A person with a brand light alone who turns every
+  output off has such a file too: it holds no strip to be on, and one that is added is switched on by that. `enabled`
+  is the strip's own half of it. The window goes by that for the strip a setting with no strip named applies to
+  (`primaryStripRow`), since every strip is `on: false` while the outputs leave them out.
 - **It never waits for a light.** The runtime lock is held for as long as a mode takes to start, so what a
   run came to is copied to the registry when it is known (`LastRun`, `device-output.md`).
 - **`lights://changed` carries the whole list to the main window**, at most four times a second. Whatever a
@@ -351,7 +390,7 @@ The first line that fits counts:
 
 | What is known | State and reason |
 |---|---|
-| no device; a transport a newer build saved | `blocked`: `noDevice`; `newerVersion` |
+| no device; a transport or a brand a newer build saved; a brand this build does not offer | `blocked`: `noDevice`; `newerVersion`; `notOffered` |
 | switched off, or not among the outputs, and nothing writes to it | `off` |
 | a connect is running; no port was listed yet; a listed port that nobody has tried | `opening` |
 | off the port listing, or `PORT_NOT_FOUND` | `unplugged` |
@@ -388,8 +427,10 @@ the other.
 - *`usb`* is among the outputs exactly while a strip is on. *`hue`* is its own output, and only a choice that names it
   moves it.
 - *One kind at a time* (`device-output.md`): the light that comes on switches the other kind off.
-- *A light without a device,* or with one of a newer build, has no switch and stays as it is. An id no light has
-  refuses the whole choice.
+- *A light without a device* has no switch and stays as it is. An id no light has refuses the whole choice, and so does
+  a light this build does not drive: a strip on a transport a newer build added, or a brand light. No window sends
+  one, since such a row has no switch, so a choice that does was made over an older list. To leave the light out
+  without a word would answer that it was done.
 - *A choice by outputs* (`choose_outputs`) saves its `targets` as they are and leaves the switches alone, so `usb`
   brings back the strips that were on with it. With none left on it is the first strip that has a device.
 
@@ -415,7 +456,7 @@ push that tells the window of the health has the list looked at. Solid has no wo
 colour that fails is only logged: a strip lost under it reads `lit` until its port is seen to go.
 
 **A light is added from what was found.** The list carries `found` beside its rows: every USB adapter of the
-allowlist that is plugged in, and what answered on the network, a typed address among it (`find_light_at`),
+allowlist that is plugged in, or that an offered brand has, and what answered on the network, a typed address among it (`find_light_at`),
 until the search ends. `add_light` makes a found device a light of its own and `replace_light` gives it to one
 that is there; both take its `foundId` and nothing else about the device, so a window cannot name a port or
 an address that Rust did not list. No port is opened to find out what is on it, which is why a USB device
@@ -441,7 +482,27 @@ comes with two `brands`: which of them it is shows when it is added.
   is hidden or loads its page anew: mDNS and a question to each device every few seconds are for somebody who looks.
   The page that asks stays mounted in the tray, so it asks only while the window is on screen, and at once when it
   is again (`useLightSearch`).
-  A typed address is asked only inside the local network, by the rule a Hue Bridge goes by.
+  A typed address is asked only inside the local network, by the rule a Hue Bridge goes by, and never where it is the
+  first or the last address of a network this computer stands in (`network::own`): everybody there would be asked.
+- *Other brands are asked in the same search* (`ask_the_others`, over `Finder`, `light-host.md`): each offered brand that
+  answers a question gets it at once, a second later in case the first was lost, and then every five seconds. The end
+  of the search drops the `Searching`, and the sockets with it. **While no such brand is offered nothing is made and
+  nothing is sent.** Everything that asks goes by `offers`, and a test runs the search and a typed address over the
+  brands the crate offers and holds that no other is asked. A light answers every round, so an answer is news only
+  where it says something else, and one that comes for a search that is over is dropped by its turn.
+- *Sixty-four rows* of the other brands are kept, the first that came: anybody on the network can answer for lights
+  without end. What the user typed joins all the same. WLED devices are not counted, as they never were.
+- *A typed address* is asked alone, never a group. With no brand named WLED and every other brand that is asked are
+  asked beside each other, and the first in the crate's order has it. One that never answers (DDP, sACN) has to be
+  named: it is taken as typed, without a packet, and `LIGHT_NEEDS_SETTING` says what the user still has to say. What was
+  said is kept with the row for the add, also when the light answers again.
+- *Whether it is a light already* (`Saved::light_on`) goes over both lists. What a device calls itself, or its USB serial
+  number, counts before its address, which another one can have by now. So a light that is known by its name is not what
+  answers for another brand at its old address. On a cable the host's `found_again` says once which of all the ports is
+  that row's ([`light-host.md`](light-host.md), "Who owns a port"). A brand light
+  this build does not offer is left out: what is at its address may be a light of its own here.
+- *A port has every brand its ids can mean,* the two framings of a strip first. No light can be made of another brand
+  yet, so adding one is `LIGHT_NOT_OPENED`.
 - *An older file* whose saved outputs name nothing it could light has its strip on (`strips_chosen`). The first
   write of a list would turn that into a choice against it, so `edit_rows` writes the outputs down with it.
 - *On the window's side* `device/state/addLight.ts` turns each answer into the light to open or one line to say.

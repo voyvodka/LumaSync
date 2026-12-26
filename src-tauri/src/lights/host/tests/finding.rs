@@ -35,8 +35,8 @@ fn a_search_asks_for_the_brands_it_was_given_and_for_no_other() {
     let finder = Finder::over(&air);
     assert!(!air.is_heard());
     let (heard, tells) = keeps();
-    // Neither a brand of a later build nor one that is found another way is asked for.
-    let brands = ["twinkly", "of a later build", "nanoleaf", "ddp"];
+    // Neither a brand of a later build nor one that never answers is asked for.
+    let brands = ["twinkly", "of a later build", "skydimo", "ddp"];
     let mut searching: Searching = finder.asks(&brands, Asked::Everybody, tells);
     assert_eq!(air.asked(), [("twinkly", Asked::Everybody)]);
     wait_until("it is heard", || heard.lock().unwrap().len() == 1);
@@ -81,10 +81,17 @@ fn a_name_of_64_kilobytes_is_heard_as_forty_characters() {
 
 /// Who is found at `at(9)`, how long that took, and whom it asked.
 fn looks_at(air: &Arc<Air>, brands: &'static [&'static str]) -> (Option<Sighting>, bool) {
-    let clock = Clock::new();
+    looks_with(Clock::new(), Arc::clone(air) as Arc<dyn Seeks>, brands)
+}
+
+fn looks_with(
+    clock: Arc<Clock>,
+    seeks: Arc<dyn Seeks>,
+    brands: &'static [&'static str],
+) -> (Option<Sighting>, bool) {
     let finder = Finder {
         time: Arc::clone(&clock) as Arc<dyn HostTime>,
-        seeks: Arc::clone(air) as Arc<dyn Seeks>,
+        seeks,
     };
     let found = Arc::<Mutex<Option<Sighting>>>::default();
     let tells = Arc::clone(&found);
@@ -117,6 +124,19 @@ fn an_address_is_asked_and_never_a_group_also_when_nobody_is_there() {
 }
 
 #[test]
+fn a_brand_that_is_known_by_its_name_is_not_asked_for_at_one_address() {
+    let air = Arc::<Air>::default();
+    let record = b"name=Shapes\nid=AA:BB\nmd=NL42";
+    air.light("nanoleaf", at(9), record);
+    assert_eq!(looks_at(&air, &["nanoleaf"]).0, None);
+    assert!(air.asked().is_empty());
+    let (heard, tells) = keeps();
+    let _searching = Finder::over(&air).asks(&["nanoleaf"], Asked::Everybody, tells);
+    wait_until("it is heard", || heard.lock().unwrap().len() == 1);
+    assert_eq!(heard.lock().unwrap()[0].place, at(9));
+}
+
+#[test]
 fn of_two_brands_at_one_address_the_first_of_the_list_has_it() {
     let air = Arc::<Air>::default();
     air.light("twinkly", at(9), &string("Desk"));
@@ -126,6 +146,35 @@ fn of_two_brands_at_one_address_the_first_of_the_list_has_it() {
     air.light("yeelight", at(9), LAMP);
     let (found, _) = looks_at(&air, &["yeelight", "twinkly"]);
     assert_eq!(found.unwrap().brand, "yeelight");
+}
+
+#[test]
+fn an_answer_further_down_the_list_waits_for_a_better_one() {
+    struct Late(Arc<Clock>);
+    impl Seeks for Late {
+        fn search(
+            &self,
+            card: &'static Card,
+            _: &Asked,
+            slot: &Arc<Slot>,
+        ) -> Outcome<Box<dyn Send>> {
+            let slot = Arc::clone(slot);
+            match card.brand {
+                "twinkly" => slot.see((at(9).ip(), string("Desk"))),
+                _ => (self.0).at(SIGHT / 2, move || slot.see((at(9).ip(), LAMP.to_vec()))),
+            }
+            Ok(Box::new(()))
+        }
+
+        fn reaches(&self, _: &Place) -> bool {
+            true
+        }
+    }
+    let clock = Clock::new();
+    let late = Arc::new(Late(Arc::clone(&clock)));
+    let (found, waited) = looks_with(clock, late, &["yeelight", "twinkly"]);
+    assert_eq!(found.unwrap().brand, "yeelight");
+    assert!(!waited);
 }
 
 /// The socket is everybody's: what another question brought is heard here too.

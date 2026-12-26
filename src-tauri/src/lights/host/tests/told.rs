@@ -111,7 +111,8 @@ fn a_stranger_is_told_from_a_light_that_is_silent() {
         brand: "toy".to_string(),
         place: at(7),
         identity: Some("a".to_string()),
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup: Setup::default(),
     };
     let light = home.host.start::<Toy>(spec).unwrap();
@@ -276,7 +277,8 @@ fn whoever_is_told_may_ask_for_the_report_and_the_facts() {
         brand: "toy".to_string(),
         place: at(7),
         identity: None,
-        secret: None,
+        plug: None,
+        key: Key::none(),
         setup: Setup::default(),
     };
     let hosted = light.get_or_init(|| host.start::<Toy>(spec).unwrap());

@@ -123,6 +123,7 @@ impl SerialPortIo for Ports {
                     serial_number: None,
                     manufacturer: None,
                     product: None,
+                    location: None,
                 }),
             })
             .collect())

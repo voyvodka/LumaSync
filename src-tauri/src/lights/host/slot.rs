@@ -12,6 +12,7 @@ use lights::life::Want;
 use lights::rounding::Rounding;
 use serde_json::Value;
 
+use super::asked::Looked;
 use super::way::Place;
 
 /// Messages kept for a thread that is busy; the oldest go first. A light that never stops talking must
@@ -93,6 +94,9 @@ pub(super) type Answer = Outcome<(u16, Option<Value>)>;
 /// Bytes that came from an address: an answer to a search.
 pub(super) type Sight = (Option<Ipv4Addr>, Vec<u8>);
 
+/// Told how the light is, once.
+pub(super) type TellsLook = Box<dyn FnOnce(Outcome<Looked>) + Send>;
+
 #[derive(Default)]
 struct State {
     rings: u64,
@@ -110,6 +114,10 @@ struct State {
     fault: Option<Trouble>,
     question: u64,
     answer: Option<Answer>,
+    /// Who wants to know how the light is.
+    looks: Vec<TellsLook>,
+    /// The thread is gone, and nobody answers here any more.
+    is_over: bool,
 }
 
 #[derive(Default)]
@@ -201,6 +209,21 @@ impl Slot {
         });
     }
 
+    /// How the light is, from its own thread, which has its port. [`Trouble::Cancelled`]: it was wanted
+    /// differently in between, or its thread ends.
+    pub(super) fn ask_look(&self, tells: TellsLook) {
+        let refused = self.change(|state| {
+            if state.is_over || state.closing.is_some() {
+                return Some(tells);
+            }
+            state.looks.push(tells);
+            None
+        });
+        if let Some(tells) = refused {
+            tells(Err(Trouble::Cancelled));
+        }
+    }
+
     /// A lit light goes back to what it was, one that is dark for a pause stays dark for the next run
     /// to put back. `forgotten`: there is no next run.
     pub(super) fn close(&self, until: Duration, forgotten: bool) {
@@ -244,6 +267,24 @@ impl Slot {
 
     pub(super) fn closing(&self) -> Option<Duration> {
         self.lock().closing
+    }
+
+    pub(super) fn is_asked(&self) -> bool {
+        !self.lock().looks.is_empty()
+    }
+
+    pub(super) fn take_looks(&self) -> Vec<TellsLook> {
+        std::mem::take(&mut self.lock().looks)
+    }
+
+    /// The last thing the thread does here.
+    pub(super) fn ends(&self) {
+        let left = self.change(|state| {
+            state.is_over = true;
+            std::mem::take(&mut state.looks)
+        });
+        left.into_iter()
+            .for_each(|tells| tells(Err(Trouble::Cancelled)));
     }
 
     pub(super) fn take_found(&self) -> Option<Found> {
@@ -306,6 +347,11 @@ impl Slot {
         let mut state = self.lock();
         state.heard.clear();
         state.sights.clear();
+    }
+
+    /// A search begins beside a stream: only what was seen before it is gone.
+    pub(super) fn forget_sights(&self) {
+        self.lock().sights.clear();
     }
 
     /// Another connection: what the last one left is not this one's.

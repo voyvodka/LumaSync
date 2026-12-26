@@ -92,7 +92,8 @@ import type {
   LightDeviceResult,
   LightId,
   LightsSnapshot,
-  NetworkLightBrand,
+  LightBrand,
+  LightSettings,
   ReplaceLightStatusCode,
   RetryLightStatusCode,
   UpdateLightStatusCode,
@@ -252,7 +253,7 @@ export interface CommandMap {
   get_lights: NoArgs<LightsSnapshot>;
   start_light_search: NoArgs<LightsSnapshot>;
   stop_light_search: NoArgs<LightsSnapshot>;
-  find_light_at: Command<{ brand: NetworkLightBrand; address: string }, FindLightResult>;
+  find_light_at: Command<{ address: string; brand?: LightBrand; settings?: LightSettings }, FindLightResult>;
   /** `brand`: the user's word for a USB device. Without it, what the controller answers, else Adalight. */
   add_light: Command<{ foundId: string; brand?: UsbLightBrand }, LightDeviceResult<AddLightStatusCode>>;
   /** `brand` as in `add_light`; a controller that says nothing keeps the one the light has or had. */

@@ -10,6 +10,9 @@ over Thread or Bluetooth have no stream and are not found.
 such button: "Connect to API" is pressed in the Nanoleaf app, on Essentials after "Enable API" has been
 switched on. `pair` tells button from app by the model in the mDNS record.
 
+**Its answers name it by another number than the id it is found by.** So the app takes the id from the mDNS record at
+its address and looks for the light by that when its key is refused: `light-host.md`, "The search".
+
 ## The stream
 
 - A frame is a count, then id, red, green, blue, zero and a fade per light, high byte first. 183 lights

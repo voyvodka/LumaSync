@@ -1,5 +1,5 @@
 //! What a light can be made of: the USB adapters that are plugged in, and what answered on the network
-//! while somebody looked. No port is opened for it. docs/architecture/contracts-and-state.md, "A light is
+//! while somebody looked. No port is opened for it, and nobody is asked for a brand that is not offered. docs/architecture/contracts-and-state.md, "A light is
 //! added from what was found".
 
 use std::collections::BTreeMap;
@@ -7,27 +7,47 @@ use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ::lights::driver::Met;
 use log::{info, warn};
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::brand_rows::{BrandRow, Seen};
+use super::host::{Asked as To, Finder, Place, Searching, Sighting};
 use super::list::{locked, note_changed, LightsState};
 use super::saved::{address, Device, Saved, Strip};
-use super::wire::{FoundLight, LightBrand, LightSearchState};
+use super::wire::{FoundLight, LightBrand, LightSearchState, LightSettings};
 use crate::commands::hue::transport::is_valid_bridge_addr;
-use crate::commands::local_outputs::LocalFacts;
+use crate::commands::local_outputs::{ListedPort, LocalFacts};
 use crate::commands::local_reconnect::wled_asker;
 use crate::commands::wled_discovery::{browse_wled_devices, WledDeviceInfo, WledRound};
 use crate::network::mdns::MdnsBrowserError;
+use crate::network::own::Network;
 
 /// A window that shows what is found asks again every twenty seconds.
 const LASTS: Duration = Duration::from_secs(30);
 const BETWEEN_ROUNDS: Duration = Duration::from_secs(5);
+/// A lost question is asked again soon.
+const SECOND_ROUND: Duration = Duration::from_secs(1);
+/// Rows of the other brands, the first that came: whoever is on the network can answer for as many lights as it
+/// likes. WLED devices are not counted, or a home full of them would lose some.
+const MOST_FOUND: usize = 64;
+
+/// A light of another brand that answered, or that was typed because it answers nobody.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Other {
+    met: Met,
+    /// What the user said with its address, for the add that follows.
+    said: LightSettings,
+}
 
 /// What the network answered, and until when anybody wants to know.
 #[derive(Default)]
 pub(super) struct Search {
     state: LightSearchState,
     devices: BTreeMap<Ipv4Addr, WledDeviceInfo>,
+    others: BTreeMap<(Ipv4Addr, LightBrand), Other>,
+    /// The other brands are asked and heard for as long as this is here.
+    asking: Option<Searching>,
     until: Option<Instant>,
     /// Moves with every beginning and end, so a round that comes back late says nothing.
     turn: u64,
@@ -40,17 +60,35 @@ pub(super) struct Search {
 pub(super) enum Candidate {
     Port(String),
     Wled(WledDeviceInfo),
+    /// Of a brand no light can be made of yet.
+    Other {
+        // The first brand that is offered reads it.
+        #[cfg_attr(not(test), allow(dead_code))]
+        said: LightSettings,
+    },
 }
 
-impl Candidate {
-    pub(super) fn device(&self) -> Device {
-        match self {
-            Self::Port(port) => Device::Serial(port.clone()),
-            Self::Wled(device) => Device::Wled {
-                ip: device.ip.clone(),
-                zones: Some(u32::from(device.led_count)),
-            },
-        }
+fn seen_on(port: &str) -> Seen {
+    Seen {
+        brand: None,
+        address: port.to_string(),
+        identity: None,
+    }
+}
+
+fn seen_as_wled(device: &WledDeviceInfo) -> Seen {
+    Seen {
+        brand: Some(LightBrand::WLED),
+        address: device.ip.clone(),
+        identity: device.mac.as_ref().map(|mac| mac.to_lowercase()),
+    }
+}
+
+fn seen_as(brand: LightBrand, ip: Ipv4Addr, met: &Met) -> Seen {
+    Seen {
+        brand: Some(brand),
+        address: ip.to_string(),
+        identity: met.identity.clone(),
     }
 }
 
@@ -58,8 +96,22 @@ fn id_of_port(port: &str) -> String {
     format!("usb:{port}")
 }
 
+fn id_of(brand: LightBrand, ip: Ipv4Addr) -> String {
+    format!("{}:{ip}", brand.name())
+}
+
 fn id_of_wled(ip: Ipv4Addr) -> String {
-    format!("wled:{ip}")
+    id_of(LightBrand::WLED, ip)
+}
+
+/// What a port can be. The allowlist's adapters carry any strip; one beyond it only what its ids name.
+fn brands_on(port: &ListedPort, offered: &[LightBrand]) -> Vec<LightBrand> {
+    const OF_A_STRIP: [LightBrand; 2] = [LightBrand::LUMASYNC, LightBrand::ADALIGHT];
+    let strips = OF_A_STRIP.iter().filter(|_| port.supported);
+    let named = offered
+        .iter()
+        .filter(|brand| !OF_A_STRIP.contains(brand) && brand.can_be_on(port));
+    strips.chain(named).copied().collect()
 }
 
 impl Search {
@@ -77,6 +129,7 @@ impl Search {
             return None;
         }
         self.state = LightSearchState::Searching;
+        self.asking = None;
         self.turn += 1;
         Some(self.turn)
     }
@@ -122,54 +175,142 @@ impl Search {
         Some(ip)
     }
 
+    /// True when it is news. What the user said of it stays where nothing else is said.
+    fn joins(&mut self, key: (Ipv4Addr, LightBrand), mut other: Other) -> bool {
+        let known = self.others.get(&key);
+        if let Some(Other { said, .. }) = known {
+            other.said.zones = other.said.zones.or(said.zones);
+            other.said.universe = other.said.universe.or(said.universe);
+        }
+        let is_news = known != Some(&other);
+        self.others.insert(key, other);
+        is_news
+    }
+
+    /// The other brands are asked from now on, unless `turn` is over by now.
+    fn asks(&mut self, turn: u64, asking: Searching) -> bool {
+        let is_on = turn == self.turn;
+        if is_on {
+            self.asking = Some(asking);
+        }
+        is_on
+    }
+
+    /// The next round. False when there is none.
+    fn asks_again(&mut self, turn: u64) -> bool {
+        match self.asking.as_mut().filter(|_| turn == self.turn) {
+            Some(asking) => {
+                asking.again();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// An answer to the search of `turn`. True when it is news: every light answers every round.
+    fn sighted(&mut self, turn: u64, sighting: Sighting) -> bool {
+        let Some((key, other)) = read(sighting).filter(|_| turn == self.turn) else {
+            return false;
+        };
+        let has_a_place = self.others.contains_key(&key) || self.others.len() < MOST_FOUND;
+        has_a_place && self.joins(key, other)
+    }
+
     /// Nobody asked for so long that nobody looks any more.
     fn is_over(&self, now: Instant) -> bool {
         self.until.is_none_or(|until| now >= until)
     }
 
     /// USB devices first, each kind in the order of its addresses.
-    pub(super) fn found(&self, saved: &Saved, local: &LocalFacts) -> Vec<FoundLight> {
-        let light_on = |device: &Device| {
-            let mut strips = saved.strips.iter();
-            let strip = strips.find(|strip| strip.device.is_same(device));
-            strip.map(|strip| strip.id.clone())
-        };
+    pub(super) fn found(
+        &self,
+        saved: &Saved,
+        local: &LocalFacts,
+        offered: &[LightBrand],
+    ) -> Vec<FoundLight> {
+        let light_on = |seen: &Seen| saved.light_on(seen, local, offered);
         let ports = local.ports.iter().flatten();
-        let cables = ports.filter(|(_, listed)| listed.supported);
-        let cables = cables.map(|(port, listed)| FoundLight {
+        let cables = ports.map(|(port, listed)| FoundLight {
             found_id: id_of_port(port),
-            brands: vec![LightBrand::LumaSync, LightBrand::Adalight],
+            brands: brands_on(listed, offered),
             device_name: listed.product.clone(),
+            model: None,
             address: port.clone(),
             device_zones: None,
-            light_id: light_on(&Device::Serial(port.clone())),
+            light_id: light_on(&seen_on(port)),
             maybe_light_id: None,
         });
+        let cables = cables.filter(|found| !found.brands.is_empty());
         let devices = self.devices.iter().map(|(ip, device)| FoundLight {
             found_id: id_of_wled(*ip),
-            brands: vec![LightBrand::Wled],
+            brands: vec![LightBrand::WLED],
             device_name: device.name.clone(),
+            model: None,
             address: ip.to_string(),
             device_zones: (device.led_count > 0).then_some(u32::from(device.led_count)),
-            light_id: light_on(&Device::Wled {
-                ip: ip.to_string(),
-                zones: None,
-            }),
+            light_id: light_on(&seen_as_wled(device)),
             maybe_light_id: None,
         });
-        let missing_cable = only_one(saved, |strip| lacks_its_port(strip, local));
-        let missing_device = only_one(saved, |strip| self.lacks_its_device(strip, local));
-        let mut found: Vec<FoundLight> = cables.chain(devices).collect();
+        let others = self.others.iter().map(|((ip, brand), other)| FoundLight {
+            found_id: id_of(*brand, *ip),
+            brands: vec![*brand],
+            device_name: other.met.name.clone(),
+            model: other.met.model.clone(),
+            address: ip.to_string(),
+            device_zones: other.said.zones.map(u32::from),
+            light_id: light_on(&seen_as(*brand, *ip, &other.met)),
+            maybe_light_id: None,
+        });
+        let mut found: Vec<FoundLight> = cables.chain(devices).chain(others).collect();
         for one in found.iter_mut().filter(|one| one.light_id.is_none()) {
-            let is_wled = one.brands.contains(&LightBrand::Wled);
-            let missing = if is_wled {
-                &missing_device
-            } else {
-                &missing_cable
-            };
-            one.maybe_light_id.clone_from(missing);
+            one.maybe_light_id = self.perhaps(one, saved, local, offered);
         }
         found
+    }
+
+    /// The one light such a device could be: of these brands, and without its own. With two of them the
+    /// question would be a guess.
+    fn perhaps(
+        &self,
+        found: &FoundLight,
+        saved: &Saved,
+        local: &LocalFacts,
+        offered: &[LightBrand],
+    ) -> Option<String> {
+        let brands = &found.brands;
+        let port = local
+            .ports
+            .as_ref()
+            .and_then(|ports| ports.get(&found.address));
+        let usb = port.and_then(|port| port.usb.as_ref());
+        let is_a_strip = |strip: &&Strip| {
+            let on_a_cable = brands.contains(&LightBrand::LUMASYNC) && lacks_its_port(strip, local);
+            let is_wled = brands.contains(&LightBrand::WLED);
+            on_a_cable || (is_wled && self.lacks_its_device(strip, local))
+        };
+        let is_a_row = |row: &&BrandRow| {
+            let is_of_these = brands.iter().any(|brand| row.is_of(*brand));
+            is_of_these && row.could_be_on(usb) && self.lacks_its_light(row, local)
+        };
+        let strips = saved.strips.iter().filter(is_a_strip);
+        let rows = saved.offered_rows(offered).filter(is_a_row);
+        let ids = strips.map(|strip| &strip.id).chain(rows.map(|row| &row.id));
+        let mut missing = ids.cloned();
+        let one = missing.next()?;
+        missing.next().is_none().then_some(one)
+    }
+
+    fn lacks_its_light(&self, row: &BrandRow, local: &LocalFacts) -> bool {
+        let Some(place) = row.address.as_deref() else {
+            return true;
+        };
+        match address(place) {
+            Some(ip) => {
+                let is_here = |(at, brand): &(Ipv4Addr, LightBrand)| *at == ip && row.is_of(*brand);
+                self.state == LightSearchState::Listening && !self.others.keys().any(is_here)
+            }
+            None => local.ports.is_some() && row.port(local).is_none(),
+        }
     }
 
     /// Only where something says so: a device that is off is asked by nobody.
@@ -193,34 +334,163 @@ impl Search {
         gave_up || self.state == LightSearchState::Listening
     }
 
-    fn candidate(&self, found_id: &str, local: &LocalFacts) -> Option<Candidate> {
+    fn candidate(
+        &self,
+        found_id: &str,
+        local: &LocalFacts,
+        offered: &[LightBrand],
+    ) -> Option<(Candidate, Seen)> {
         let mut ports = local.ports.iter().flatten();
-        let port = ports.find(|(port, listed)| listed.supported && id_of_port(port) == found_id);
-        if let Some((port, _)) = port {
-            return Some(Candidate::Port(port.clone()));
+        let is_it = |(port, listed): &(&String, &ListedPort)| {
+            id_of_port(port) == found_id && !brands_on(listed, offered).is_empty()
+        };
+        if let Some((port, listed)) = ports.find(is_it) {
+            let candidate = match listed.supported {
+                true => Candidate::Port(port.clone()),
+                false => Candidate::Other {
+                    said: LightSettings::default(),
+                },
+            };
+            return Some((candidate, seen_on(port)));
         }
         let mut devices = self.devices.iter();
-        let device = devices.find(|(ip, _)| id_of_wled(**ip) == found_id);
-        device.map(|(_, device)| Candidate::Wled(device.clone()))
+        if let Some((_, device)) = devices.find(|(ip, _)| id_of_wled(**ip) == found_id) {
+            return Some((Candidate::Wled(device.clone()), seen_as_wled(device)));
+        }
+        let mut others = self.others.iter();
+        let ((ip, brand), other) =
+            others.find(|((ip, brand), _)| id_of(*brand, *ip) == found_id)?;
+        let said = other.said;
+        Some((Candidate::Other { said }, seen_as(*brand, *ip, &other.met)))
     }
 }
 
 fn lacks_its_port(strip: &Strip, local: &LocalFacts) -> bool {
     match &strip.device {
         Device::None => true,
-        Device::Serial(port) => local
-            .ports
-            .as_ref()
-            .is_some_and(|ports| !ports.contains_key(port)),
+        Device::Serial(port) => is_unplugged(port, local),
         Device::Wled { .. } | Device::Unknown(_) => false,
     }
 }
 
-/// With two of them the question would be a guess.
-fn only_one(saved: &Saved, lacks: impl Fn(&Strip) -> bool) -> Option<String> {
-    let mut missing = saved.strips.iter().filter(|strip| lacks(strip));
-    let one = missing.next()?;
-    missing.next().is_none().then(|| one.id.clone())
+fn is_unplugged(port: &str, local: &LocalFacts) -> bool {
+    let ports = local.ports.as_ref();
+    ports.is_some_and(|ports| !ports.contains_key(port))
+}
+
+fn read(sighting: Sighting) -> Option<((Ipv4Addr, LightBrand), Other)> {
+    let Place::Net(ip) = sighting.place else {
+        return None;
+    };
+    let brand = LightBrand::named(sighting.brand)?;
+    let other = Other {
+        met: sighting.met,
+        said: LightSettings::default(),
+    };
+    Some(((ip, brand), other))
+}
+
+/// Managed only by tests: the brands that are offered, and a network of made-up lights.
+#[cfg(test)]
+pub(crate) struct BrandsHandle {
+    pub(crate) offered: Vec<&'static str>,
+    pub(crate) air: Arc<super::host::Air>,
+    /// This computer's.
+    pub(crate) networks: Vec<Network>,
+}
+
+/// The brands a light can be added of. Everything here asks this, and no brand beside it.
+pub(super) fn offers<R: Runtime>(app: &AppHandle<R>) -> Vec<LightBrand> {
+    #[cfg(test)]
+    if let Some(handle) = app.try_state::<BrandsHandle>() {
+        let named = handle
+            .offered
+            .iter()
+            .filter_map(|name| LightBrand::named(name));
+        return named.collect();
+    }
+    #[cfg(not(test))]
+    let _ = app;
+    LightBrand::offered()
+}
+
+fn finder<R: Runtime>(app: &AppHandle<R>) -> Finder {
+    #[cfg(test)]
+    if let Some(handle) = app.try_state::<BrandsHandle>() {
+        return Finder::over(&handle.air);
+    }
+    if cfg!(test) {
+        panic!("a test would look for lights on the network — manage a BrandsHandle");
+    }
+    Finder::new(&app.state::<LightsState>().sockets)
+}
+
+/// The networks this computer stands in.
+async fn networks<R: Runtime>(app: &AppHandle<R>) -> Vec<Network> {
+    #[cfg(test)]
+    if let Some(handle) = app.try_state::<BrandsHandle>() {
+        return handle.networks.clone();
+    }
+    if cfg!(test) {
+        // A test says the same on every computer.
+        return Vec::new();
+    }
+    #[cfg(not(test))]
+    let _ = app;
+    let own = tauri::async_runtime::spawn_blocking(Network::own).await;
+    own.unwrap_or_default()
+}
+
+/// The names of those that answer a question.
+fn asked(brands: &[LightBrand]) -> Vec<&'static str> {
+    let asked = brands.iter().filter(|brand| brand.is_asked());
+    asked.map(|brand| brand.name()).collect()
+}
+
+/// Asks for lights of the other brands for as long as `turn` lasts. While none of them is offered, nothing
+/// is sent and no socket is there.
+fn ask_the_others<R: Runtime>(app: &AppHandle<R>, turn: u64) {
+    let brands = asked(&offers(app));
+    if brands.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let (of, state) = (app.clone(), app.state::<LightsState>());
+        // It can wait for a port that is just being let go of.
+        let begun = tauri::async_runtime::spawn_blocking(move || {
+            // The page can have been left before this thread had its turn.
+            if locked(&of.state::<LightsState>().search).turn != turn {
+                return None;
+            }
+            let tells = of.clone();
+            let asking = finder(&of).asks(&brands, To::Everybody, move |sighting| {
+                let state = tells.state::<LightsState>();
+                let is_news = locked(&state.search).sighted(turn, sighting);
+                if is_news {
+                    note_changed(&tells);
+                }
+            });
+            Some(asking)
+        });
+        match begun.await {
+            Ok(Some(asking)) => {
+                if !locked(&state.search).asks(turn, asking) {
+                    return;
+                }
+            }
+            Ok(None) => return,
+            Err(error) => return warn!("[lights] the search for other brands died: {error}"),
+        }
+        let mut pause = SECOND_ROUND;
+        loop {
+            tokio::time::sleep(pause).await;
+            if !locked(&state.search).asks_again(turn) {
+                return;
+            }
+            pause = BETWEEN_ROUNDS;
+        }
+    });
 }
 
 type Browse = dyn Fn() -> WledRound + Send + Sync;
@@ -246,6 +516,7 @@ pub(super) fn start<R: Runtime>(app: &AppHandle<R>) {
     end_when_over(app);
     let Some(turn) = turn else { return };
     note_changed(app);
+    ask_the_others(app, turn);
     let browse = browser(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -319,33 +590,125 @@ fn end_when_over<R: Runtime>(app: &AppHandle<R>) {
 pub(super) enum Asked {
     Found(String),
     Invalid,
-    NoAnswer(String),
+    /// With the code of whoever was asked, where there is one.
+    NoAnswer(Option<String>),
     NoWled(String),
+    /// The setting that is missing.
+    Needs(&'static str),
 }
 
-/// Asks the WLED device at `typed`, and nobody outside the local network: a name or a public address would
-/// have the app fetch from it.
-pub(super) async fn ask<R: Runtime>(app: &AppHandle<R>, typed: &str) -> Asked {
-    let ip = typed.trim().to_string();
-    if !is_valid_bridge_addr(&ip) {
+/// Nobody was asked: the brand is not offered, or no address finds one of it.
+const NOT_ASKED: &str = "no light of this brand is asked for at an address";
+
+/// Asks who is at `typed`, and nobody outside the local network: a name or a public address would have the
+/// app fetch from it. `named`: only that brand is asked, and one that never answers is taken as typed.
+pub(super) async fn ask<R: Runtime>(
+    app: &AppHandle<R>,
+    typed: &str,
+    named: Option<&str>,
+    settings: LightSettings,
+) -> Asked {
+    let typed = typed.trim().to_string();
+    let ip = address(&typed).filter(|_| is_valid_bridge_addr(&typed));
+    let Some(ip) = ip else {
+        return Asked::Invalid;
+    };
+    if networks(app).await.iter().any(|own| own.is_no_device(ip)) {
         return Asked::Invalid;
     }
-    let device = match ask_device(app, ip).await {
-        Ok(device) => device,
-        Err(code) if code == "WLED_PROTOCOL_MISMATCH" => return Asked::NoWled(code),
-        Err(code) => return Asked::NoAnswer(code),
+    let settings = LightSettings {
+        zones: settings.zones.filter(|zones| *zones > 0),
+        ..settings
     };
-    let Some(state) = app.try_state::<LightsState>() else {
-        return Asked::NoAnswer(String::new());
+    let mut brands = offers(app);
+    if let Some(named) = named {
+        brands.retain(|brand| brand.name() == named);
+        if let Some(brand) = brands.first().filter(|brand| brand.is_mute()) {
+            return take_as_typed(app, *brand, ip, settings);
+        }
+    }
+    let asks_wled = brands.contains(&LightBrand::WLED);
+    let others = asked(&brands);
+    if !asks_wled && others.is_empty() {
+        return Asked::NoAnswer(Some(NOT_ASKED.to_string()));
+    }
+    // Beside each other, and WLED is before the others in the crate's order.
+    let wled = async {
+        match asks_wled {
+            true => ask_device(app, typed).await.map_err(Some),
+            false => Err(None),
+        }
     };
-    let ip = {
+    let (wled, other) = tokio::join!(wled, look_at(app, others, ip));
+    match (wled, other) {
+        (Ok(device), _) => {
+            let id = joins(app, |search| search.answered(device));
+            id.map_or(Asked::Invalid, |ip| Asked::Found(id_of_wled(ip)))
+        }
+        (Err(_), Some((key, other))) => {
+            let said = settings;
+            joins(app, |search| search.joins(key, Other { said, ..other }));
+            Asked::Found(id_of(key.1, key.0))
+        }
+        (Err(Some(code)), None) if code == "WLED_PROTOCOL_MISMATCH" => Asked::NoWled(code),
+        (Err(code), None) => Asked::NoAnswer(code),
+    }
+}
+
+/// Without a packet: it would answer none.
+fn take_as_typed<R: Runtime>(
+    app: &AppHandle<R>,
+    brand: LightBrand,
+    ip: Ipv4Addr,
+    settings: LightSettings,
+) -> Asked {
+    if !(ip.is_private() || ip.is_link_local()) {
+        return Asked::Invalid;
+    }
+    for (setting, said) in [("zones", settings.zones), ("universe", settings.universe)] {
+        if brand.asks_for(setting) && said.is_none() {
+            return Asked::Needs(setting);
+        }
+    }
+    let other = Other {
+        said: settings,
+        ..Other::default()
+    };
+    joins(app, |search| search.joins((ip, brand), other));
+    Asked::Found(id_of(brand, ip))
+}
+
+/// What is at a typed address stays for as long as the answer to a search does.
+fn joins<R: Runtime, T>(app: &AppHandle<R>, join: impl FnOnce(&mut Search) -> T) -> T {
+    let state = app.state::<LightsState>();
+    let joined = {
         let mut search = locked(&state.search);
         search.until = Some(Instant::now() + LASTS);
-        search.answered(device)
+        join(&mut search)
     };
     end_when_over(app);
     note_changed(app);
-    ip.map_or(Asked::Invalid, |ip| Asked::Found(id_of_wled(ip)))
+    joined
+}
+
+async fn look_at<R: Runtime>(
+    app: &AppHandle<R>,
+    brands: Vec<&'static str>,
+    ip: Ipv4Addr,
+) -> Option<((Ipv4Addr, LightBrand), Other)> {
+    if brands.is_empty() {
+        return None;
+    }
+    let app = app.clone();
+    let looked =
+        tauri::async_runtime::spawn_blocking(move || finder(&app).at(&brands, &Place::Net(ip)));
+    match looked.await {
+        Ok(sighting) => read(sighting?),
+        Err(error) => {
+            warn!("[lights] looking at {ip} died: {error}");
+            None
+        }
+    }
 }
 
 /// What the device says of itself, or the code it was not heard with.
@@ -375,9 +738,10 @@ pub(super) fn candidate<R: Runtime>(
     app: &AppHandle<R>,
     local: &LocalFacts,
     found_id: &str,
-) -> Option<Candidate> {
+) -> Option<(Candidate, Seen)> {
     let state = app.try_state::<LightsState>()?;
-    let candidate = locked(&state.search).candidate(found_id, local);
+    let offered = offers(app);
+    let candidate = locked(&state.search).candidate(found_id, local, &offered);
     candidate
 }
 

@@ -1,8 +1,13 @@
 import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
 
-/** The strips and WLED devices among the lights. */
+import { kindOf } from "./lights";
+
+/** The strips and WLED devices among the lights: those that have a layout and a place in the room. */
 export function stripRows(lights: readonly LightRow[]): LightRow[] {
-  return lights.filter(({ brand }) => brand !== LIGHT_BRAND.HUE);
+  return lights.filter((row) => {
+    const kind = kindOf(row);
+    return kind === "usb" || kind === "wled";
+  });
 }
 
 /** The strip a setting that names none applies to, as `primary_strip` picks it in Rust: the first one that is

@@ -19,7 +19,7 @@ use super::cable::Cables;
 use super::journal::Journal;
 use super::slot::{Answer, Slot};
 use super::sockets::{Ear, Ears, Sockets, Udp};
-use super::way::{Asked, Parts, Place, Secret, Seeks, Turns, Way, Ways};
+use super::way::{Asked, Parts, Place, Plug, Secret, Seeks, Turns, Way, Ways};
 use crate::commands::wled_discovery::wled_http_client;
 
 const CONNECT: Duration = Duration::from_secs(2);
@@ -188,6 +188,7 @@ impl Ways for Net {
         &self,
         card: &'static Card,
         place: &Place,
+        plug: Option<&Plug>,
         setup: &Setup,
         slot: &Arc<Slot>,
     ) -> Outcome<Box<dyn Way>> {
@@ -229,7 +230,7 @@ impl Ways for Net {
                     return Err(Trouble::Unsupported);
                 };
                 let baud = setup.baud.unwrap_or(baud);
-                self.cables.open(card, port, baud, slot)
+                self.cables.open(card, port, plug, baud, slot)
             }
             // The app has no way to one yet.
             Wire::Hid { .. } => Err(Trouble::Unsupported),

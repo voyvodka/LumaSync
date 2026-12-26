@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { LIGHT_BRAND, LIGHT_REASON, LIGHT_SEARCH_STATE, LIGHT_STATE, type FoundLight, type LightRow } from "../lights";
+import { LIGHT_BRAND, LIGHT_REASON, LIGHT_SEARCH_STATE, LIGHT_STATE, type FoundLight, type LightBrandInfo, type LightRow } from "../lights";
+import lightBrands from "../lightBrands.json";
 import fixture from "./fixtures/lights.json";
 
 const rows = fixture.wire.flatMap((entry) => entry.snapshot.lights as unknown as LightRow[]);
@@ -28,18 +29,40 @@ const FOUND_KEYS: Record<keyof FoundLight, true> = {
   foundId: true,
   brands: true,
   deviceName: true,
+  model: true,
   address: true,
   deviceZones: true,
   lightId: true,
   maybeLightId: true,
 };
 
+/** Each value there can be is spelled once here, so one that is new in the type fails until it is. */
+const FORMS: Record<LightBrandInfo["form"], true> = { strip: true, bars: true, bulb: true, panels: true, box: true, keyboard: true, board: true };
+const BY: Record<LightBrandInfo["by"], true> = { network: true, usb: true, computer: true };
+const WAYS: Record<LightBrandInfo["way"], true> = { found: true, setting: true, button: true, cable: true, address: true };
+const ASKS: Record<LightBrandInfo["asks"][number], true> = { zones: true, universe: true, variant: true, blend: true };
+const HARDWARE: Record<LightBrandInfo["hardware"][number], true> = { chipType: true, colorOrder: true, serialBaud: true, whiteTone: true };
+
+/** That the names are those of the driver crate is `lights/brands.rs`'s to say. */
+describe("lightBrands.json", () => {
+  it.each(Object.entries(lightBrands))("says of %s what the contract has", (_brand, entry) => {
+    const { label, form, by, way, asks, hardware, byAddress, signsOut, ...rest } = entry;
+    expect(rest).toEqual({});
+    expect(label.trim()).not.toBe("");
+    expect([form, by, way].map((value, at) => value in [FORMS, BY, WAYS][at]!)).toEqual([true, true, true]);
+    expect((asks as string[]).filter((name) => !(name in ASKS))).toEqual([]);
+    expect((hardware as string[]).filter((name) => !(name in HARDWARE))).toEqual([]);
+    expect([typeof byAddress, typeof signsOut]).toEqual(["boolean", "boolean"]);
+  });
+});
+
 /** Rust makes these rows from the same file (`src-tauri/src/lights/tests.rs`). */
 describe("the shared list of lights", () => {
   it("holds every state and every reason", () => {
     expect(new Set(rows.map((row) => row.state))).toEqual(new Set(Object.values(LIGHT_STATE)));
     expect(new Set(rows.flatMap((row) => row.reason ?? []))).toEqual(new Set(Object.values(LIGHT_REASON)));
-    expect(new Set(rows.flatMap((row) => row.brand ?? []))).toEqual(new Set(Object.values(LIGHT_BRAND)));
+    const brands = new Set(rows.flatMap((row) => row.brand ?? []));
+    expect(brands).toEqual(new Set([...Object.values(LIGHT_BRAND), "govee"]));
   });
 
   it("sends every field of a row, null where there is nothing to say", () => {

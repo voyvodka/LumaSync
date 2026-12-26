@@ -144,6 +144,7 @@ const device: Catalogue<typeof enDevice> = {
     codeLabel: "Kod",
     forgetConfirm: "{{name}} unutulsun mu? Düzeni ve ayarları da gider; LumaSync açılışta ona bir daha bağlanmaz.",
     forgetFailed: "Şerit unutulmadı. Hiçbir şey değişmedi.",
+    forgetLightFailed: "Işık unutulmadı. Hiçbir şey değişmedi.",
     hardwareFailed: "Değişiklik kaydedilmedi; şerit önceki ayarında kalıyor.",
   },
   healthCheck: {

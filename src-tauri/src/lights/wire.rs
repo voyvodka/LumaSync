@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use super::brands::LightBrand;
 use crate::commands::device_connection::SerialFirmwareInfo;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_output::{LedChipType, LedColorOrder, LedWhiteTone};
@@ -10,16 +11,6 @@ use crate::commands::status::CommandStatus;
 
 /// The one light that is no strip. A saved strip with this id is not listed.
 pub const HUE_LIGHT_ID: &str = "hue";
-
-/// `LIGHT_BRAND`. All but Hue are brands of the driver crate, by the names they have there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LightBrand {
-    LumaSync,
-    Adalight,
-    Wled,
-    Hue,
-}
 
 /// The brands of a USB strip, as a window names one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -29,11 +20,12 @@ pub enum UsbLightBrand {
     Adalight,
 }
 
-/// The brands a typed address can be asked for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum NetworkLightBrand {
-    Wled,
+/// `LightSettings`, as far as a light has to have them before it is there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightSettings {
+    pub zones: Option<u16>,
+    pub universe: Option<u16>,
 }
 
 /// `LIGHT_STATE`.
@@ -66,6 +58,7 @@ pub enum LightReason {
     Held,
     OtherApp,
     NewerVersion,
+    NotOffered,
     Fault,
 }
 
@@ -112,6 +105,8 @@ pub struct FoundLight {
     pub found_id: String,
     pub brands: Vec<LightBrand>,
     pub device_name: Option<String>,
+    /// As the device says it.
+    pub model: Option<String>,
     pub address: String,
     pub device_zones: Option<u32>,
     pub light_id: Option<String>,
@@ -137,6 +132,7 @@ pub struct LightsSnapshot {
     pub lights: Vec<LightRow>,
     pub found: Vec<FoundLight>,
     pub search: LightSearchState,
+    pub offered: Vec<LightBrand>,
 }
 
 /// What every command of one light answers. None of them rejects.

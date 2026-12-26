@@ -146,7 +146,9 @@ out of the bytes, which adds up exactly.
   Beside the stream one is open at a time: while it is, the next one is left out. It is given up after
   8 s.
 - `seek` sends the card's question to the light itself, twice and 400 ms apart, and only then to the group once
-  (`SEEKS`). It hands over the answer that came from this light. The simulator asks by the same list.
+  (`SEEKS`). A brand found by mDNS has no question to one address, so there it is the group alone. It hands over the answer that came from this light. The simulator asks by the same list.
+- `NeedsPairing` comes from the app for a path with `{token}` only when there is no key. While the keychain cannot be
+  read the light is not opened at all.
 - `{token}` in a path is replaced by the saved secret, and logs carry the path as written. A `Request`
   prints without its login; the answers to a login or to `pair` are not logged.
 - Two writes are `Card::apart` from each other: over all lights of one cable or TCP connection, and on
@@ -233,6 +235,8 @@ only the files of that brand:**
    returns it as `Before`, no more than `leave` puts back, and `leave` works from that alone: after a
    crash there is no session. `leave` says `Ok` only when the light has answered: then nothing is owed.
    One that remembers something of ours without power and cannot say what it was sets `KEEPS_OURS`.
+   A `look` that has to sign in and so ends somebody else's session sets `SIGNS_IN`: the light is then not looked at
+   only to see how it is.
    Where several lights share a device, `Link::held` says which of them we hold: only the last one puts back
    what they share.
    `Look::dark` says whether it is off, or as dark as `End::Dark` leaves it: what is saved hangs on it after a
@@ -269,6 +273,7 @@ give facts only.
 - its own answer is recognised and noise never is
 - a light that answers when it is asked alone is opened without a question to everybody, and one that hears only
   the group is found all the same
+- a light that is only asked how it is shows, remembers and is signed in to as before, and a login says so
 - `look` changes nothing; what is asked is what is shown; the user's light comes back from what was on
   disk, whether it showed a colour, a scene or nothing; `streaming` is not wrong before, during or after
 - a light that kept what the last session left in it is lit by the next one

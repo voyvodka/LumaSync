@@ -1,14 +1,20 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { TranslationKey } from "@/features/i18n/catalogue";
 import { forgetOneLight } from "@/features/lights/state/lightCommands";
 import { FORGET_LIGHT_STATUS, type LightId } from "@/shared/contracts/lights";
 import type { MenuItem } from "@/shared/ui/Menu/Menu";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
-/** Forget, behind a strip page's "…": asked first, and told under the row when the light would not go. */
-export function useStripForget(id: LightId, name: string): { item: MenuItem; note: ReactNode } {
+/** Forget, behind a strip page's "…": asked first, and told under the row, as `failure`, when the light would not
+ *  go. */
+export function useStripForget(
+  id: LightId,
+  name: string,
+  failure: TranslationKey = "device:strip.forgetFailed",
+): { item: MenuItem; note: ReactNode } {
   const { t } = useTranslation();
   const [failed, setFailed] = useState(false);
   const forget = async () => {
@@ -38,7 +44,7 @@ export function useStripForget(id: LightId, name: string): { item: MenuItem; not
       <Reveal open={failed}>
         {failed ? (
           <RowNote tone="error" testId="strip-forget-failed">
-            {t("device:strip.forgetFailed")}
+            {t(failure)}
           </RowNote>
         ) : null}
       </Reveal>

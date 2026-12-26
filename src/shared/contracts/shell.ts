@@ -675,10 +675,13 @@ export const SHELL_STORE_KEY = "shell-state";
 // Shell-state commands — Rust owns the file
 // ---------------------------------------------------------------------------
 
-/** Rejection prefix of `patch_shell_state` / `replace_shell_state` when the file
- * could not be written; memory is left as it was. */
+/** Rejection prefixes of `patch_shell_state` / `replace_shell_state`; memory is left as it was. */
 export const SHELL_STATE_ERROR_CODES = {
+  /** The file could not be written. */
   WRITE_FAILED: "SHELL_STATE_WRITE_FAILED",
+  /** A patch named a key that is Rust's alone: `lights`, `lightsUnread`. `ShellState` has neither, and a replace
+   *  leaves both as they are stored. */
+  KEY_REFUSED: "SHELL_STATE_KEY_REFUSED",
 } as const;
 
 /** Emitted to every window after each accepted write, in write order. */

@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 use super::list::rows_of;
 use super::saved;
 use super::standing::{left_out_of_a_run, port_trouble, Answered, HueFacts};
-use super::wire::{LightReason, LightState};
+use super::wire::{LightReason, LightRow, LightState};
 use crate::commands::device_connection::{
     command_status, SerialConnectionStatus, SerialFirmwareInfo, SerialPortDescriptor,
     UsbPortMetadata,
@@ -21,7 +21,7 @@ use crate::commands::local_outputs::{LocalFacts, LocalOutputRegistry, NotStarted
 use crate::commands::runtime_telemetry::{FailingOutput, SendTrouble};
 use crate::commands::status::CommandStatus;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
-use crate::models::led_strips::strips_chosen;
+use crate::models::led_strips::{primary_strip, strips_chosen};
 
 const FIXTURE: &str = include_str!("../../../src/shared/contracts/__tests__/fixtures/lights.json");
 
@@ -61,6 +61,7 @@ pub(super) fn listed(name: &str, supported: bool, product: Option<&str>) -> Seri
             manufacturer: None,
             product: product.map(str::to_string),
             serial_number: None,
+            location: None,
         }),
     }
 }
@@ -239,7 +240,7 @@ const STATES: [LightState; 8] = [
     LightState::Blocked,
 ];
 
-const REASONS: [LightReason; 13] = [
+const REASONS: [LightReason; 14] = [
     LightReason::NoAnswer,
     LightReason::PortInUse,
     LightReason::PortRefused,
@@ -252,6 +253,7 @@ const REASONS: [LightReason; 13] = [
     LightReason::Held,
     LightReason::OtherApp,
     LightReason::NewerVersion,
+    LightReason::NotOffered,
     LightReason::Fault,
 ];
 
@@ -270,6 +272,24 @@ fn every_case_of_the_fixture_gives_exactly_its_rows() {
         };
         let rows = rows_of(&saved, &local_facts(given), &sends, Some(&hue));
         assert_eq!(json!(rows), case["snapshot"]["lights"], "{}", case["name"]);
+    }
+}
+
+/// The window picks it from the rows (`primaryStripRow`).
+#[test]
+fn the_strip_a_setting_without_a_name_applies_to_is_as_in_the_fixture() {
+    for case in fixture()["primary"].as_array().unwrap() {
+        let state = case["saved"].as_object().unwrap();
+        let sends = SendTrouble::default();
+        let rows = rows_of(&saved::read(state), &LocalFacts::default(), &sends, None);
+        let row = |row: &LightRow| {
+            let reason = row.reason.filter(|_| row.state == LightState::Blocked);
+            json!({ "id": row.id, "brand": row.brand, "reason": reason, "enabled": row.enabled })
+        };
+        let rows: Vec<Value> = rows.iter().map(row).collect();
+        assert_eq!(json!(rows), case["rows"], "{}", case["name"]);
+        let primary = primary_strip(state).map(|strip| strip.id);
+        assert_eq!(json!(primary), case["primary"], "{}", case["name"]);
     }
 }
 
@@ -390,6 +410,11 @@ fn whether_the_strips_are_chosen_depends_on_what_the_file_could_light() {
         ),
         // Before it, only one that names a Hue that could run.
         (json!({ "lastOutputTargets": [] }), true),
+        // A brand light beside it does not make it the user's word: the strip is on in the file it came from.
+        (
+            json!({ "lastOutputTargets": [], "lastSuccessfulPort": "COM3", "lights": { "rows": [{ "id": "bars", "brand": "govee" }] } }),
+            true,
+        ),
         (json!({ "lastOutputTargets": [], "ledStrips": null }), true),
         (json!({ "lastOutputTargets": ["hue"] }), true),
         (
@@ -402,18 +427,5 @@ fn whether_the_strips_are_chosen_depends_on_what_the_file_could_light() {
         ),
     ] {
         assert_eq!(strips_chosen(&state_of(state.clone())), chosen, "{state}");
-    }
-}
-
-/// All but Hue are brands the driver crate has under the same name, and offers.
-#[test]
-fn every_brand_but_hue_is_one_of_the_driver_crate() {
-    use super::wire::LightBrand;
-    for brand in [LightBrand::LumaSync, LightBrand::Adalight, LightBrand::Wled] {
-        let name = json!(brand);
-        let known = ::lights::drivers::BRANDS
-            .iter()
-            .find(|known| json!(known.card.brand) == name);
-        assert!(known.is_some_and(|known| known.enabled), "{name}");
     }
 }

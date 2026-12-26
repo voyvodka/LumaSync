@@ -4,7 +4,7 @@ import { LIGHT_REASON, type LightRow } from "@/shared/contracts/lights";
 import fixture from "@/shared/contracts/__tests__/fixtures/lights.json";
 import en from "@/locales/en/lights";
 import tr from "@/locales/tr/lights";
-import { hueRow, stripRow } from "@/test/lights";
+import { brandRow, hueRow, stripRow } from "@/test/lights";
 
 import { LIGHT_VIEW, lightViewOf, lightWhyOf } from "../lightState";
 
@@ -24,6 +24,7 @@ describe("lightViewOf", () => {
     ["nobody set its LEDs up", stripRow("noLeds"), "noLeds"],
     ["it has a layout and no controller", stripRow("noController", { brand: null }), "noController"],
     ["a newer build added it", stripRow("needsUpdate", { brand: null }), "needsUpdate"],
+    ["this build does not offer its brand", brandRow(), "notSupported"],
     // A cable can go silent too: the word names no network.
     ["what is sent to it does not arrive", stripRow("unreachable", { reason: null }), "unreachable"],
     ["it did not start", stripRow("stopped"), "stopped"],

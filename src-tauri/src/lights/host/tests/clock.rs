@@ -1,13 +1,14 @@
 //! Time for the lights' real threads: it stands still while any of them works and goes on to whatever
 //! is due next once all of them wait. So a run is the same on every machine.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use super::super::slot::Slot;
 use super::super::time::HostTime;
-use crate::test_wait::FAR_OFF;
+use crate::test_wait::{Gate, FAR_OFF};
 
 type Event = Box<dyn FnOnce() + Send>;
 
@@ -24,12 +25,35 @@ struct State {
     number: u64,
     events: BTreeMap<(Duration, u64), Event>,
     late_up_to: Duration,
+    /// How often a thread that waits was woken.
+    woken: u64,
 }
 
 #[derive(Default)]
 pub(super) struct Clock {
     state: Mutex<State>,
     moved: Condvar,
+    /// Rung for the test alone, once all wait at the limit. Told each other, two threads that rest there woke one
+    /// another without an end: on Windows, which favours who was just woken, the rest of the run stood still.
+    rested: Condvar,
+    me: Weak<Clock>,
+}
+
+/// One thread less for the clock, once this one is gone.
+struct Leaves(Weak<Clock>);
+
+impl Drop for Leaves {
+    fn drop(&mut self) {
+        if let Some(clock) = self.0.upgrade() {
+            clock.lock().threads -= 1;
+            clock.stirs();
+        }
+    }
+}
+
+thread_local! {
+    /// Dropped behind everything else a thread does, when whoever waits for its end sees it ended.
+    static LEAVES: RefCell<Vec<Leaves>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The same for the same moment, whoever waits for it.
@@ -99,9 +123,10 @@ impl Clock {
                     state = self.go_on(state);
                     continue;
                 }
-                self.moved.notify_all();
+                self.rested.notify_all();
             }
             state = self.moved.wait(state).unwrap();
+            state.woken += 1;
         }
         state.waiting.remove(&me);
     }
@@ -126,12 +151,12 @@ impl Clock {
             if state.now >= limit && Self::all_wait(&state) {
                 return;
             }
-            let (moved, waited) = self.moved.wait_timeout(state, FAR_OFF).unwrap();
+            let (rested, waited) = self.rested.wait_timeout(state, FAR_OFF).unwrap();
             assert!(
                 !waited.timed_out(),
                 "a thread waits for something that never comes"
             );
-            state = moved;
+            state = rested;
         }
     }
 
@@ -157,20 +182,60 @@ impl HostTime for Clock {
         1_000_000 + self.now().as_secs()
     }
 
+    /// A thread that ends works until it is gone. Counted out sooner, the time of the next one, which waits
+    /// for that, ran on without it: seconds went by before a busy machine let it end.
     fn counts(&self, begins: bool) {
-        let mut state = self.lock();
         if begins {
-            state.threads += 1;
+            self.lock().threads += 1;
+            self.stirs();
         } else {
-            state.threads -= 1;
+            LEAVES.with_borrow_mut(|leaves| leaves.push(Leaves(self.me.clone())));
         }
-        state.change += 1;
-        self.moved.notify_all();
     }
 }
 
 impl Clock {
     pub(super) fn new() -> Arc<Self> {
-        Arc::default()
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            ..Self::default()
+        })
     }
+
+    fn stirs(&self) {
+        self.lock().change += 1;
+        self.moved.notify_all();
+        self.rested.notify_all();
+    }
+}
+
+#[test]
+fn time_waits_for_a_thread_that_is_on_its_way_out() {
+    let (clock, gate) = (Clock::new(), Gate::default());
+    clock.counts(true);
+    let (time, stands) = (Arc::clone(&clock), gate.clone());
+    let thread = std::thread::spawn(move || {
+        time.counts(false);
+        stands.pass();
+    });
+    gate.wait_for_one();
+    assert_eq!(clock.threads(), 1, "it is not gone yet");
+    gate.open();
+    clock.run_for(Duration::from_secs(1));
+    assert!(thread.is_finished());
+    assert_eq!(clock.threads(), 0);
+}
+
+#[test]
+fn threads_that_rest_let_each_other_sleep() {
+    let clock = Clock::new();
+    for _ in 0..3 {
+        clock.counts(true);
+        let time = Arc::clone(&clock);
+        std::thread::spawn(move || time.waits(None, || false));
+    }
+    clock.run_for(Duration::from_secs(1));
+    let woken = clock.lock().woken;
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(clock.lock().woken, woken);
 }

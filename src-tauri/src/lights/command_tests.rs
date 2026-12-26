@@ -565,6 +565,7 @@ impl SerialPortIo for Machine {
             serial_number: None,
             manufacturer: None,
             product: None,
+            location: None,
         };
         Ok([TEST_PORT, SECOND]
             .map(|port| SerialPortInfo {

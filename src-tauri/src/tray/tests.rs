@@ -207,14 +207,14 @@ fn list(revision: u64, lights: &[LightRow]) -> LightsSnapshot {
 }
 
 fn strip(state: LightState) -> LightRow {
-    light("strip", LightBrand::LumaSync, state)
+    light("strip", LightBrand::LUMASYNC, state)
 }
 
 #[test]
 fn one_light_that_gets_light_fills_the_icon_and_a_late_list_does_not_empty_it() {
     let mut desk = Desk::new(facts());
     let now = Instant::now();
-    let hue = light("hue", LightBrand::Hue, LightState::Silent);
+    let hue = light("hue", LightBrand::HUE, LightState::Silent);
     let mut lit = |revision, state| {
         let lights = list(revision, &[strip(state), hue.clone()]);
         desk.change(now, |desk| desk.follow_lights(now, &lights));
