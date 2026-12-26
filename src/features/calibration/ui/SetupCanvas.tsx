@@ -90,7 +90,7 @@ export const SetupCanvas = memo(function SetupCanvas({
   onPickEnd,
   onHoverEdge,
 }: SetupCanvasProps) {
-  const { frame: f, pts, rings, first, track, flow, head, tail, firstCorner } = layout;
+  const { frame: f, pts, rings, first, track, flow, head, tail, firstCorner, spare } = layout;
   const startKey = first ? `${first.edge}:${first.k}` : "";
 
   // A display switch changes the frame: the monitor morphs to the new shape, and the track and the
@@ -193,6 +193,17 @@ export const SetupCanvas = memo(function SetupCanvas({
             <path key={i} d={d} className={styles.track} />
           ))}
         </g>
+      )}
+
+      {/* One path whose dashes are its LEDs: thousands can be over. */}
+      {!empty && !morphing && spare && (
+        <path
+          d={spare.path}
+          data-spare={spare.leds}
+          className={styles.spare}
+          strokeWidth={(spare.pitch * 0.6).toFixed(2)}
+          strokeDasharray={`0.01 ${(spare.pitch - 0.01).toFixed(4)}`}
+        />
       )}
 
       {!empty && !morphing && flow && (

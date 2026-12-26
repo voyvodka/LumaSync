@@ -73,7 +73,7 @@ import { astray, cutAlong, liesAt, stripThrough } from "./scene/lampZones";
 import { OVERLAY } from "./scene/bloom";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
-import { type SavedStrip, placementLayout } from "@/features/strips/model/placementStrip";
+import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
 import type * as Accents from "./scene/accents";
 import { buildScreen } from "./scene/screen";
 import { buildSelectionMark, type SelectionMark } from "./scene/selection";
@@ -451,7 +451,8 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const live = createLiveColours(config.usbStrips.map((strip) => usbStripObjectId(strip.stripId)));
   const backlight = backlightOf(config)?.strip;
   const behind = backlight && usbStripObjectId(backlight.stripId);
-  const screen = buildScreen(config, models, options.accents, (strip) => placementLayout(strip, config.usbStrips, options.strips ?? []), live.row(behind ?? ""));
+  const tapeOf = (strip: UsbStripPlacement) => placementTape(strip, config.usbStrips, options.strips ?? []);
+  const screen = buildScreen(config, models, options.accents, tapeOf, live.row(behind ?? ""));
   scene.userData.textures = [live.texture, ...(screen ? [screen.soft] : [])] satisfies Texture[];
   if (screen) {
     sort(screen.parts, TV_ANCHOR_OBJECT_ID);
@@ -484,7 +485,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       continue;
     }
     yield;
-    const drawn = drawStrip(strip, config, models, undefined, options.lambert);
+    const drawn = drawStrip(strip, config, models, undefined, options.lambert, tapeOf(strip)?.spare);
     if (!drawn) continue;
     stripMaterials.push(readsLive(drawn.lit, live.row(id)));
     tapes.push(...drawn.tapes);
@@ -963,7 +964,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
         scene.add(at.group);
       }
       freeObjects(at.group, stripMaterials);
-      const drawn = drawStrip(strip, config, models, at.lit, options.lambert);
+      const drawn = drawStrip(strip, config, models, at.lit, options.lambert, tapeOf(strip)?.spare);
       at.strip = strip;
       at.tapes = drawn?.tapes ?? [];
       measureHeld();

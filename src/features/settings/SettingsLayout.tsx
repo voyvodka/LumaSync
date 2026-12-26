@@ -4,6 +4,8 @@ import { SECTION_IDS, SECTION_ORDER, type SectionId, type UIMode } from "@/share
 import { preloadableComponent } from "@/shared/lib/preloadableComponent";
 import { shallowEqual } from "@/shared/lib/store";
 import { isHueOn } from "@/features/lights/model/lights";
+import { primaryStripRow } from "@/features/lights/model/stripRows";
+import { lightsStore } from "@/features/lights/state/lightsStore";
 import { useLights, useLightsReader, useOpenLight } from "@/features/lights/state/lights";
 import { LightsPage } from "@/features/lights/ui/LightsPage";
 import { buildDiagnostics } from "./ui/diagnostics";
@@ -172,6 +174,7 @@ const SystemPanel = memo(function SystemPanel() {
       lights: readLights(),
       localSink: lighting.localSink,
       calibration: lighting.calibration,
+      tape: primaryStripRow(lightsStore.store.get().snapshot?.lights ?? [])?.tape,
       hue: readHue(),
       uiZoom: getPreference("uiZoom"),
       motion: getPreference("motion"),

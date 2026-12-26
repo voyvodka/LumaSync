@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 
+import { readTape, saidLeds } from "@/features/strips/model/stripTape";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { DeviceCategory } from "@/features/device/model/deviceCategories";
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
@@ -37,7 +38,7 @@ export interface Light {
   page: DeviceCategory;
   /** What it is connected as, in the device's own words: an address, or the USB product the OS reported. */
   device: string | null;
-  /** How many LEDs its layout has, where it has one. */
+  /** How many LEDs are said to be on it, where it has a layout. */
   leds: number | null;
 }
 
@@ -89,7 +90,7 @@ function viewOf(row: LightFacts, missingArea: MissingHueArea | null): LightView 
 }
 
 /** The parts of a row a `Light` is made of. */
-export type LightFacts = Pick<LightRow, "id" | "brand" | "name" | "deviceName" | "address" | "on" | "state" | "reason" | "layout">;
+export type LightFacts = Pick<LightRow, "id" | "brand" | "name" | "deviceName" | "address" | "on" | "state" | "reason" | "layout" | "tape">;
 
 /**
  * The rows as the pages read them. `missing` are the outputs the session lost through no choice of the
@@ -134,7 +135,7 @@ function lightOf(
     unfinished: kind === "hue" && !row.on ? hueLacks : null,
     page: kind === "hue" ? "hue" : "strips",
     device: kind === "usb" ? row.deviceName : kind === "hue" ? null : row.address,
-    leds: row.layout?.totalLeds ?? null,
+    leds: row.layout ? saidLeds(row.layout.totalLeds, readTape(row.tape)) : null,
   };
 }
 

@@ -9,7 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SECTION_IDS, type SectionId } from "@/shared/contracts/shell";
 import type { LightingModeConfig } from "@/shared/contracts/mode";
 import type { Light } from "@/features/lights/model/lights";
-import { hueLight } from "@/test/lights";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import { hueLight, lightsNow, stripRow } from "@/test/lights";
 import { DEFAULT_LIGHTS, renderWithShellStores } from "@/test/shellProviders";
 
 const renders: Record<string, number> = {};
@@ -239,6 +240,18 @@ describe("SettingsLayout render boundaries", () => {
     const text = diagnostics.read?.() ?? "";
     expect(text).toContain("Mode: solid · lights: usb lit, hue lit");
     expect(text).toContain("Hue: reachable, idle");
+  });
+
+  it("says in the diagnostics how long the strip is that its layout is of", async () => {
+    const counts = { top: 34, right: 18, bottom: 34, left: 18 };
+    const layout = { counts, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "vivid", startAnchor: "top-start", direction: "cw", totalLeds: 104 } as const;
+    const beside = stripRow("lit", { id: "beside", layout, tape: { leds: 300 } });
+    const first = stripRow("lit", { layout, tape: { leds: 180, ledsPerMeter: 60 } });
+    lightsStore.ingest(lightsNow(first, beside));
+    const shell = await renderFull(SECTION_IDS.SYSTEM);
+    shell.setLighting({ calibration: layout });
+
+    expect(diagnostics.read?.()).toContain("LED layout: 104 LEDs (top 34, right 18, bottom 34, left 18) · strip: 180 LEDs, 60 per metre");
   });
 
   // It reads the lights from Rust's list, Hue's among them.

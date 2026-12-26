@@ -855,9 +855,9 @@ on the strip that had just gone and ended there, Hue with it.
   naming only `ledCalibration` is skipped when the running mode already carries that layout or does
   not drive the strip (`calibration_is_current`).
 - The strips are one key, `ledStrips`, so a save of it is named by what it changed on the primary
-  strip — the layout as `ledCalibration`, the hardware as the three keys above, its speed and white
-  tone as `ledStrips:hardware` — and a layout-only
-  save keeps this fast path. A change to any other strip's switch, layout or hardware is named
+  strip — the layout as `ledCalibration`, the hardware as the three keys above, its speed, white
+  tone and tape as `ledStrips:hardware` — and a layout-only
+  save keeps this fast path. A change to any other strip's switch, layout, hardware or tape is named
   `OTHER_STRIPS_CHANGED`, and re-applies only when the running mode would drive a different set of
   strips or one of them differently (`drives_strips_of`), so a strip that is not connected can be
   edited without a restart. A transport change names nothing, as a saved port never did, and neither does a name or colour-correction change there.
@@ -949,6 +949,11 @@ output the registry no longer holds, and end it the way its own stop does
 moment it was back, so every reconnect met the app's own handle, and Disconnect and Forget were refused
 for as long as the test lit the strip. Its end can wait for a turn a slow bridge holds, so an unplugged
 port is not opened at all until it connects (`device-output.md`).
+
+A test of a layout that is not saved yet can bring the strip's tape with it (`tape` in the request), so that its
+frames go to the end of the strip the draft speaks of; without one the saved tape counts. It goes to the apply
+as `ApplyRequest::test_tape` and not in the mode's `saved_hardware`, which is stamped from the file twice on the
+way. A running test keeps its worker only on the same tape.
 
 A test that names its lights (`device-output.md`, "A test can name the lights it borrows") writes to other
 strips than the mode did, and to several of them. Whoever compares the running strips with the ones the

@@ -4,15 +4,17 @@ import { heldInPlace } from "@/features/room-map/model/backlight";
 import { stripForCalibration } from "@/features/room-map/model/calibrationStrip";
 import { newStripPlace } from "@/features/room-map/model/newStripPlace";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { readTape, saidLeds } from "@/features/strips/model/stripTape";
+import type { LedStrip, StripTape } from "@/shared/contracts/strips";
 import { stripsOf, type StripSource } from "@/features/strips/model/stripSelectors";
 
 /** LED count for a strip added before LED Setup has run. */
 export const FALLBACK_STRIP_LED_COUNT = 60;
 const MAX_STRIP_LED_COUNT = 1000;
 
-/** The saved layout's total when there is one: it is the strip the user described. */
-export function stripLedCount(calibration: LedCalibrationConfig | undefined): number {
-  return ledCountFromTotal(calibration?.totalLeds);
+/** What LED Setup says of the strip when it was there: it is the strip the user described. */
+export function stripLedCount(calibration: LedCalibrationConfig | undefined, tape?: StripTape): number {
+  return ledCountFromTotal(calibration && saidLeds(calibration.totalLeds, readTape(tape)));
 }
 
 function ledCountFromTotal(total: number | undefined): number {
@@ -70,10 +72,11 @@ export async function ensureStripForPort(portName: string, alone = true): Promis
   let roster: UsbStripPlacement[] = [];
   await shellStore.update((current) => {
     const roomMap = current.roomMap ?? DEFAULT_ROOM_MAP;
+    const saved = stripOn(current, portName);
     const next = withStripForPort(
       roomMap,
       portName,
-      stripLedCount(layoutOn(current, portName)),
+      stripLedCount(saved?.layout, saved?.tape),
       () => newStripId,
       alone,
     );
@@ -84,8 +87,8 @@ export async function ensureStripForPort(portName: string, alone = true): Promis
   return roster;
 }
 
-function layoutOn(state: StripSource, portName: string): LedCalibrationConfig | undefined {
-  return stripsOf(state).find(({ transport }) => transport?.kind === "serial" && transport.portName === portName)?.layout;
+function stripOn(state: StripSource, portName: string): LedStrip | undefined {
+  return stripsOf(state).find(({ transport }) => transport?.kind === "serial" && transport.portName === portName);
 }
 
 /**
@@ -108,34 +111,34 @@ export async function moveStripToPort(from: string | null, to: string, alone = t
   if (!moved) await ensureStripForPort(to, alone);
 }
 
-/** The room map with that strip's LED count set to `totalLeds`, or the same map. */
-export function withStripLedCount(
-  roomMap: RoomMapConfig,
-  totalLeds: number,
-  connectedPort: string | null,
-): { roomMap: RoomMapConfig; changed: boolean } {
-  const target = stripForCalibration(roomMap.usbStrips, connectedPort);
-  const ledCount = ledCountFromTotal(totalLeds);
-  if (!target || target.ledCount === ledCount) return { roomMap, changed: false };
-  return {
-    roomMap: {
-      ...roomMap,
-      usbStrips: roomMap.usbStrips.map((strip) => (strip === target ? { ...strip, ledCount } : strip)),
-    },
-    changed: true,
-  };
+/** What LED Setup says of a strip, for its place in the room. */
+export interface StripCopy {
+  /** On the whole of it, lit or not. */
+  leds: number;
+  ledsPerMeter?: number;
 }
 
 /**
- * Keeps the roster strip's LED count in step with a newly saved LED Setup
- * total. The count is stamped once at connect; without this the room map's
- * strip — and anything derived from it — kept the count from that day on.
+ * The room map with that strip's copy on its place, or the same map. A build that reads the strip itself has no use
+ * for it (`withStripTapes`); an older one draws from it. A place whose density nobody typed keeps none: one there
+ * says that a hand has placed the strip. Two places on one port are two pieces, each with a count of its own.
  */
-export async function syncStripLedCount(totalLeds: number, connectedPort: string | null): Promise<void> {
+export function withStripCopy(roomMap: RoomMapConfig, { leds, ledsPerMeter }: StripCopy, connectedPort: string | null): { roomMap: RoomMapConfig; changed: boolean } {
+  const target = stripForCalibration(roomMap.usbStrips, connectedPort);
+  const shared = target?.portName !== undefined && roomMap.usbStrips.some((strip) => strip !== target && strip.portName === target.portName);
+  if (!target || shared) return { roomMap, changed: false };
+  const density = target.portName && ledsPerMeter !== undefined && target.ledsPerMeter !== undefined ? ledsPerMeter : target.ledsPerMeter;
+  const ledCount = ledCountFromTotal(leds);
+  if (target.ledCount === ledCount && target.ledsPerMeter === density) return { roomMap, changed: false };
+  const copied = { ...target, ledCount, ...(density !== target.ledsPerMeter && { ledsPerMeter: density }) };
+  return { roomMap: { ...roomMap, usbStrips: roomMap.usbStrips.map((strip) => (strip === target ? copied : strip)) }, changed: true };
+}
+
+/** Keeps the copy in step with what LED Setup saved. */
+export async function syncStripCopy(copy: StripCopy, connectedPort: string | null): Promise<void> {
   await shellStore.update((current) => {
     if (!current.roomMap) return null;
-    const next = withStripLedCount(current.roomMap, totalLeds, connectedPort);
-    if (!next.changed) return null;
-    return { roomMap: next.roomMap };
+    const next = withStripCopy(current.roomMap, copy, connectedPort);
+    return next.changed ? { roomMap: next.roomMap } : null;
   });
 }

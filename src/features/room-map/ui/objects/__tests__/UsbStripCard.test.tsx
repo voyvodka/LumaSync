@@ -2,9 +2,11 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
-import type { FurniturePlacement, RoomMapConfig, TvAnchorPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, type RoomMapConfig, stripRunLength, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { LedStrip } from "@/shared/contracts/strips";
 
+import { refitRetapedStrip } from "../../../model/stripFit";
+import { withStripTapes } from "../../../model/stripTapes";
 import { stickStripToWall } from "../../../model/stripWall";
 import type { UsbStripConnectionStatus } from "../../../state/useUsbStripStatus";
 import { cardActions, field, lightNow, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
@@ -50,6 +52,15 @@ describe("UsbStripCard — behind the screen", () => {
     expect(screen.getByText("roomMap:inspector.usbBehind.monitor · COM3")).toBeInTheDocument();
   });
 
+  it("says the strip's own LEDs, length and what is left over, whatever its place's copy says, and draws that", () => {
+    behind({ ledCount: 9, ledsPerMeter: 30 }, { screenKind: "monitor" }, saved({ tape: { leds: 180, ledsPerMeter: 60 } }));
+    expect(screen.getByTestId("dock-card-name").textContent).toBe('roomMap:inspector.usbLedsLength {"count":180,"metres":"3.0"}');
+    expect(screen.getByText('roomMap:inspector.usbBehind.monitor · roomMap:inspector.usbSpare {"count":76} · COM3')).toBeInTheDocument();
+    expect(screen.getByTestId("strip-thumb").querySelectorAll("[data-spare]")).toHaveLength(3);
+    openMore();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+  });
+
   it("asks for LED Setup first while the strip has no layout, and draws no shape for it", () => {
     const { actions } = behind({}, {}, saved({ layout: undefined }));
     expect(screen.queryByTestId("strip-thumb")).toBeNull();
@@ -77,6 +88,64 @@ describe("UsbStripCard — behind the screen", () => {
     behind({}, { locked: true });
     openMore();
     expect(screen.queryByText("roomMap:inspector.usbNotBehind")).toBeNull();
+  });
+});
+
+describe("UsbStripCard — a strip that is a saved one, away from the screen", () => {
+  const layout: LedCalibrationConfig = { counts: { top: 34, right: 18, bottom: 34, left: 18 }, bottomMissing: 0, cornerOwnership: "horizontal", visualPreset: "subtle", startAnchor: "top-start", direction: "cw", totalLeds: 104 };
+  const saved: LedStrip = { id: "own", enabled: true, transport: { kind: "serial", portName: "COM3" }, hardware: {}, layout, tape: { ledsPerMeter: 60 } };
+  const placed = { ...strip, portName: "COM3", ledCount: 9 };
+  const card = (over: Partial<UsbStripPlacement>, savedStrips: LedStrip[], others: UsbStripPlacement[] = []) => {
+    const one = { ...placed, ...over };
+    return renderCard({ kind: "usb", strip: one }, { config: { ...ROOM, usbStrips: [one, ...others] }, savedStrips, stripStatus: () => lightNow("connected", "COM3") });
+  };
+  const fields = () => [screen.queryByRole("spinbutton", { name: "roomMap:inspector.usbLedCountLabel" }), screen.queryByRole("spinbutton", { name: "roomMap:inspector.usbDensityLabel" })].filter(Boolean).length;
+
+  it("says its LEDs and length as text, with LED Setup beside them", () => {
+    const { actions } = card({}, [saved]);
+    expect(screen.getByTestId("dock-card-name").textContent).toContain('roomMap:inspector.usbLedsLength {"count":104,"metres":"1.73"}');
+    expect(fields()).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /usbLedSetup/ }));
+    expect(actions.onOpenLedSetup).toHaveBeenCalledWith("own");
+  });
+
+  it("keeps both fields for one that is drawn, one whose port no saved strip has, and two on one port", () => {
+    for (const [over, strips, others] of [
+      [{ portName: undefined }, [saved], []],
+      [{ portName: "COM9" }, [saved], []],
+      [{}, [saved], [{ ...placed, stripId: "other" }]],
+    ] as [Partial<UsbStripPlacement>, LedStrip[], UsbStripPlacement[]][]) {
+      const view = card(over, strips, others);
+      expect(fields()).toBe(2);
+      expect(field("roomMap:inspector.usbLedCountLabel").value).toBe("9");
+      expect(screen.queryByRole("button", { name: /usbLedSetup/ })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  // Its LEDs and its density are laid over what the room has of it. Written with its place they became the room's,
+  // and the strip was fitted anew for a density nobody typed.
+  it("is laid on its wall and fitted by its place alone", () => {
+    const away = { ...placed, startY: 0.2, endY: 0.2 };
+    const seen = withStripTapes({ ...ROOM, usbStrips: [away] }, [saved]).usbStrips[0]!;
+    expect(seen).toMatchObject({ ledCount: 104, ledsPerMeter: 60 });
+    const place = ["startX", "startY", "endX", "endY", "mountHeightMeters", "corners"].sort();
+    const written = (press: () => void) => {
+      const { actions, unmount } = card(seen, [saved]);
+      press();
+      const patch = actions.onUpdateUsbStrip.mock.lastCall![1];
+      unmount();
+      expect(Object.keys(patch).sort()).toEqual(place);
+      const after = { ...away, ...patch };
+      expect(refitRetapedStrip(away, after, ROOM)).toBe(after);
+      return stripRunLength(after);
+    };
+    expect(written(() => fireEvent.click(main("roomMap:inspector.usbStickToWall")!))).toBeCloseTo(2);
+    const fit = () => {
+      openMore();
+      fireEvent.click(screen.getByText(/usbFitLength/));
+    };
+    expect(written(fit)).toBeCloseTo(104 / 60, 2);
   });
 });
 
@@ -385,7 +454,7 @@ describe("UsbStripCard — a height for each point", () => {
 
   it("says its length, and how much of the drawn run the tape misses or has over", () => {
     const fits = show(door);
-    expect(screen.getByTestId("dock-card-name").textContent).toContain('roomMap:inspector.usbLedsLength {"count":156,"metres":"5.20"}');
+    expect(screen.getByTestId("dock-card-name").textContent).toContain('roomMap:inspector.usbLedsLength {"count":156,"metres":"5.2"}');
     expect(screen.queryByText(/usbTape/)).toBeNull();
     fits.unmount();
     const short = show({ ...door, ledCount: 150 });

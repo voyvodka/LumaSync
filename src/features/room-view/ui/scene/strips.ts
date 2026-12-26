@@ -14,7 +14,7 @@ import type { Pickable, PickLeg } from "../../model/picking";
 import { roomToScene } from "../../model/roomSpace";
 import { SKIRTING_HEIGHT, SKIRTING_PROUD } from "./environment";
 import { drawCoil } from "./helixTape";
-import { type LedTape, ledTape, TAPE_DEPTH, TAPE_WIDTH } from "./ledTape";
+import { type LedTape, ledTape, partlyLit, TAPE_DEPTH, TAPE_WIDTH } from "./ledTape";
 import { sillBoards, type WallFrame, wallFrames } from "./structures";
 
 export const STRIP_GLOW = 0xffc46b;
@@ -180,18 +180,21 @@ function dashes(length: number, lying: boolean): LedTape {
 
 export const stripPaint = () => new MeshBasicMaterial({ color: STRIP_GLOW, toneMapped: false });
 
-/** The strip as its tape, or null with less than 5 cm of run to draw. `lit` paints it where it is drawn anew in place of one. */
+/** The strip as its tape, or null with less than 5 cm of run to draw. `lit` paints it where it is drawn anew in place of
+ *  one, all but the last `spare` of its LEDs. */
 export function drawStrip(
   strip: UsbStripPlacement,
   config: RoomMapConfig,
   models: ReadonlyMap<string, FurnitureModel> = classifyFurniture(config),
   lit = stripPaint(),
   lambert = false,
+  spare = 0,
 ): DrawnStrip | null {
+  const lighted = strip.ledCount - spare;
   const dims = config.dimensions;
   const coil = stripCoil(config, strip);
   if (coil) {
-    const { tape, pole, pick, pivot } = drawCoil(coil, strip.ledCount, dims, lit, lambert);
+    const { tape, pole, pick, pivot } = drawCoil(coil, strip.ledCount, lighted, dims, lit, lambert);
     return { lit, objects: [tape.group, ...pole], tapes: [tape], pick, pivot, onWalls: [] };
   }
   const path = drawnStripPath(config, strip);
@@ -233,14 +236,18 @@ export function drawStrip(
   const picked: PickLeg[] = [];
   const onWalls: DrawnStrip["onWalls"] = [];
   let before = 0;
-  /** The next `leds` of the strip, as the part of it they are. */
-  const next = (leds: number) => {
-    const from = before / strip.ledCount;
+  /** The next `leds` of the strip on `length` metres along local x, `back` against it. */
+  const next = (length: number, leds: number, lying: boolean, back = false) => {
+    const tape = partlyLit(leds, lighted, before, (from, count, run, paint = lit) => {
+      const part = ledTape((length * count) / leds, count, lying, paint, undefined, back && run ? [run[1], run[0]] : run);
+      part.group.position.x = (back ? -1 : 1) * length * ((from + count / 2) / leds - 0.5);
+      return part;
+    });
     before += leds;
-    return [from, before / strip.ledCount] as const;
+    return tape;
   };
   lay.taped.forEach(({ leg, leds }, i) => {
-    if (leds >= 1) put(ledTape(leg.length, leds, lies(leg), lit, undefined, next(leds)), leg, i);
+    if (leds >= 1) put(next(leg.length, leds, lies(leg)), leg, i);
   });
   lay.bare.forEach((leg, i) => put(dashes(leg.length, lies(leg)), leg, legs.length - lay.bare.length + i));
   legs.forEach((leg, i) => {
@@ -253,7 +260,7 @@ export function drawStrip(
   });
   if (picked.length === 0) return null;
 
-  // Folded to and fro beside its end, away from the rest of the strip: every LED of it is lit.
+  // Folded to and fro beside its end, away from the rest of the strip, and lit as far as the strip is.
   if (lay.spare && lay.spare.leds > 0) {
     const last = legs.length - 1;
     const leg = legs[last]!;
@@ -296,9 +303,8 @@ export function drawStrip(
     const side = lost(away) > lost(toward) + 1e-6 ? toward : away;
     for (let r = 0; r < rows; r++) {
       const leds = Math.min(perRow, lay.spare.leds - r * perRow);
-      const [from, to] = next(leds);
       // To and fro: the first row comes back from the strip's end.
-      const tape = ledTape(leds * pitch, leds, lying, lit, undefined, r % 2 === 0 ? [to, from] : [from, to]);
+      const tape = next(leds * pitch, leds, lying, r % 2 === 0);
       tape.group.position.set((-leds * pitch) / 2, lying ? 0 : side * (r + 1) * FOLD_STEP, lying ? side * (r + 1) * FOLD_STEP : 0);
       fold.add(tape.group);
       tapes.push(tape);

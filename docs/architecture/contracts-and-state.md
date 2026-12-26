@@ -341,11 +341,20 @@ through the `PersistedShellState` accessors.
   `saved_hardware`, stamped by `stamp_stand_in`: it is never on the wire, never saved with the mode,
   and part of `worker_identity` only for a mode that drives `usb`. A speed or tone this build does not
   know stays in the file and reads as the default.
+- **A strip's `tape` says what the strip itself is**: `leds` on the whole of it, `ledsPerMeter`, and `laps: 2`
+  where the leftover is to go round again (kept and compared; one lap is all that is lit yet). `layout` goes on
+  saying which LEDs get light. It lies beside the layout and not in it, since an older build checks a layout's
+  counts against its total and a strip that fails there gets no light. What is left over is worked out from the
+  two and never stored. No schema step: absent is the old meaning, and a build that does not know the field
+  carries it along. A part that is no whole number in its range is ignored alone and stays in the file
+  (`StripTape::from_stored`); `update_light` refuses it. What the light is made from is its `light_part`: the
+  LEDs, the laps, and the density with a second lap alone, which it makes shorter. That part goes with the mode
+  in `saved_hardware`, as the speed does, so typing a density relights nothing.
 - **A `ledStrips` save is named by what it changed.** The settings refresh reads key names, and one
   key for every strip field would restart the mode on each LED Setup step. `window_wrote` compares
   the primary strip before and after the write and passes `ledCalibration`, `firmwareProfile`,
   `selectedChipType` or `ledColorOrder` for the fields that moved (`primary_strip_changes`), and
-  `ledStrips:hardware` for the speed and the white tone, which never had a key of their own, so
+  `ledStrips:hardware` for the speed, the white tone and the tape, which never had a key of their own, so
   the calibration fast path holds (`lighting-transaction.md`, "Settings refresh").
 
 **Brand lights have a key of their own.** A light of any brand but the strips', WLED's and Hue's is a row of

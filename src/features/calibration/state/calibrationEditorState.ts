@@ -11,10 +11,16 @@ import {
   normalizeStartAnchor,
   sumSegmentCounts,
 } from "../model/contracts";
+import { tapeBeside } from "../model/stripLength";
+import type { StripTape } from "@/shared/contracts/strips";
 
 export interface CalibrationEditorState {
   baseline: LedCalibrationConfig;
   current: LedCalibrationConfig;
+  /** What the strip itself is, as saved and as edited: its own length, where some of it is left over, and its
+   *  density. Saved, put back and called unsaved together with the layout. */
+  baselineTape: StripTape;
+  tape: StripTape;
   isDirty: boolean;
   confirmDiscard: boolean;
 }
@@ -86,24 +92,43 @@ export function isSameCalibrationLayout(a: LedCalibrationConfig, b: LedCalibrati
   return modelFingerprint(a) === modelFingerprint(b);
 }
 
+const tapeKey = ({ leds, ledsPerMeter, laps }: StripTape) => [leds ?? null, ledsPerMeter ?? null, laps ?? null].join("|");
+
+/** What of a tape the light is made from (`StripTape::light_part` in Rust): its density alone relights nothing. */
+export const tapeLightKey = (tape: StripTape): string => tapeKey(tape.laps === undefined ? { ...tape, ledsPerMeter: undefined } : tape);
+
+interface Tapes {
+  baselineTape: StripTape;
+  tape: StripTape;
+}
+
 function buildState(
   baseline: LedCalibrationConfig,
   current: LedCalibrationConfig,
+  tapes: Tapes,
   extra?: Partial<Pick<CalibrationEditorState, "confirmDiscard">>,
 ): CalibrationEditorState {
   const normalizedBaseline = normalizeConfig(baseline);
   const normalizedCurrent = normalizeConfig(current);
+  const baselineTape = tapeBeside(tapes.baselineTape, normalizedBaseline.totalLeds);
+  const tape = tapeBeside(tapes.tape, normalizedCurrent.totalLeds);
 
   return {
     baseline: normalizedBaseline,
     current: normalizedCurrent,
-    isDirty: modelFingerprint(normalizedBaseline) !== modelFingerprint(normalizedCurrent),
+    baselineTape,
+    tape,
+    isDirty: modelFingerprint(normalizedBaseline) !== modelFingerprint(normalizedCurrent) || tapeKey(baselineTape) !== tapeKey(tape),
     confirmDiscard: extra?.confirmDiscard ?? false,
   };
 }
 
-export function createCalibrationEditorState(initial: LedCalibrationConfig): CalibrationEditorState {
-  return buildState(initial, initial);
+export function createCalibrationEditorState(initial: LedCalibrationConfig, tape: StripTape = {}): CalibrationEditorState {
+  return buildState(initial, initial, { baselineTape: tape, tape });
+}
+
+export function updateEditorTape(state: CalibrationEditorState, tape: StripTape): CalibrationEditorState {
+  return buildState(state.baseline, state.current, { ...state, tape });
 }
 
 export function updateEditorConfig(
@@ -132,7 +157,7 @@ export function updateEditorConfig(
     totalLeds: state.current.totalLeds,
   };
 
-  return buildState(state.baseline, next);
+  return buildState(state.baseline, next, state);
 }
 
 /**
@@ -147,18 +172,19 @@ export function autofillEditorConfig(
 ): CalibrationEditorState {
   const next = updateEditorConfig(state, patch);
   if (state.isDirty) return next;
-  return buildState(next.current, next.current);
+  return buildState(next.current, next.current, state);
 }
 
 export function loadEditorConfig(
   state: CalibrationEditorState,
   model: CalibrationDraftModel,
+  tape: StripTape = state.tape,
 ): CalibrationEditorState {
-  return buildState(state.baseline, normalizeDraft(model));
+  return buildState(state.baseline, normalizeDraft(model), { ...state, tape });
 }
 
 export function saveEditorCalibration(state: CalibrationEditorState): CalibrationEditorState {
-  return buildState(state.current, state.current);
+  return buildState(state.current, state.current, { baselineTape: state.tape, tape: state.tape });
 }
 
 /**
@@ -168,8 +194,9 @@ export function saveEditorCalibration(state: CalibrationEditorState): Calibratio
 export function rebaseOnSaved(
   state: CalibrationEditorState,
   saved: LedCalibrationConfig,
+  savedTape: StripTape = state.baselineTape,
 ): CalibrationEditorState {
-  const next = buildState(saved, state.current);
+  const next = buildState(saved, state.current, { baselineTape: savedTape, tape: state.tape });
   return next.isDirty ? { ...next, confirmDiscard: state.confirmDiscard } : next;
 }
 
@@ -182,7 +209,7 @@ export function keepEditing(state: CalibrationEditorState): CalibrationEditorSta
 
 export function discardEditorChanges(state: CalibrationEditorState): CalibrationEditorState {
   return {
-    ...buildState(state.baseline, state.baseline),
+    ...buildState(state.baseline, state.baseline, { baselineTape: state.baselineTape, tape: state.baselineTape }),
     confirmDiscard: false,
   };
 }

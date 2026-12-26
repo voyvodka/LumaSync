@@ -14,6 +14,7 @@ import type { LedChipType, LedColorOrder, LedWhiteTone, SerialBaud, SerialFirmwa
 import type { HueOffBehavior } from "./hue";
 import type lightBrands from "./lightBrands.json";
 import type { CommandStatusOf } from "./status";
+import type { StripTape } from "./strips";
 
 export const LIGHTS_COMMANDS = {
   /** The list with each light's state. Never waits for a light or a mode change, never rejects. */
@@ -189,8 +190,11 @@ export interface LightRow {
    *  named is a `fault` of its own: the mode that lit it broke, and Try again starts it anew. */
   detail: "LIGHTING_WORKER_STOPPED" | (string & {}) | null;
   layout: LedCalibrationConfig | null;
+  /** What is known of the strip itself. `null`: nothing. */
+  tape: StripTape | null;
   hardware: LightHardware;
-  /** How many LEDs the device says it has, now or when it was last there. WLED alone says so. */
+  /** How many LEDs the device says it has, now or when it was last there. WLED alone says so. Compared with
+   *  the larger of the layout's total and `tape.leds`. */
   deviceZones: number | null;
   /** What an Off does to it. Hue alone; `null` for a light that has nothing to go back to. */
   afterOff: HueOffBehavior | null;
@@ -247,7 +251,7 @@ type Clearable<T> = { [K in keyof T]?: T[K] | null };
 
 /**
  * What {@link LIGHTS_COMMANDS.UPDATE_LIGHT} changes. Absent leaves a field, `null` clears it.
- * `hardware` is merged field by field, `layout` is replaced whole. A strip takes all but `afterOff`;
+ * `hardware` and `tape` are merged field by field, `layout` is replaced whole. A strip takes all but `afterOff`;
  * the Hue area takes that alone, and a brand this build does not drive the name alone.
  */
 export interface LightChange {
@@ -257,6 +261,7 @@ export interface LightChange {
   /** Between the two framings of a USB strip, and nothing else. */
   brand?: UsbLightBrand;
   hardware?: Clearable<LightHardware>;
+  tape?: Clearable<StripTape>;
   afterOff?: HueOffBehavior | null;
 }
 

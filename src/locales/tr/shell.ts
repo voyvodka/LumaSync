@@ -62,7 +62,7 @@ const shell: Catalogue<typeof enShell> = {
       pictureBlack: "Ekran siyah okunuyor — korumalı video ışıkları yönlendiremez",
       outputFailing: "Işık {{output}} şeridine ulaşmıyor — gönderim başarısız oluyor",
       workerStopped: "Işıklar güncellenmeyi bıraktı",
-      wledLengthMismatch: "WLED cihazında {{panel}} LED var ama düzende {{frame}} — şeridin bir kısmı ışığı takip etmeyecek",
+      wledLengthMismatch: "WLED cihazında {{panel}} LED var ama LED kurulumunda {{frame}} — şeridin bir kısmı ışığı takip etmeyecek",
       startFailed: {
         display: "Aydınlatma başlamadı — izlenecek ekran bağlı değil",
         transient: "Aydınlatma başlamadı — ekran yakalama hazır değildi",

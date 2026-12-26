@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -19,6 +20,91 @@ mod many;
 pub use many::{Late, NotSent, PortPacket};
 
 const OUTPUT_TIMEOUT_MS: u64 = 500;
+
+/// How many LEDs a packet is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PacketLeds {
+    /// To the end of the strip, as it is now.
+    pub strip: usize,
+    /// In the packet. It goes on in black past that end while light may be left there.
+    pub sent: usize,
+}
+
+/// How many frames to the old end a strip that got shorter is sent: the link says nothing of one that was lost on it.
+const FRAMES_TO_THE_OLD_END: u8 = 3;
+
+/// The frames that went to the old end, and the strip they were for.
+#[derive(Debug, Default)]
+struct Covered {
+    strip: usize,
+    frames: u8,
+}
+
+#[derive(Debug, Default)]
+struct Reach {
+    leds: AtomicUsize,
+    covered: Mutex<Covered>,
+}
+
+/// How far along a port's strip light may still be left, in LEDs. It outlives the port's writer: a strip
+/// keeps what it was sent. A strip that got shorter is sent black up to here until `FRAMES_TO_THE_OLD_END`
+/// such packets are written. docs/architecture/device-output.md, "Every frame has the length of the strip".
+#[derive(Clone, Debug, Default)]
+pub struct PortReach(Arc<Reach>);
+
+impl PortReach {
+    /// What a packet for a strip of `strip` LEDs has to cover now. One atomic read, for every frame.
+    pub fn packet_for(&self, strip: usize) -> PacketLeds {
+        PacketLeds {
+            strip,
+            sent: strip.max(self.0.leds.load(Ordering::Acquire)),
+        }
+    }
+
+    fn covered(&self) -> std::sync::MutexGuard<'_, Covered> {
+        let covered = self.0.covered.lock();
+        covered.unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A writer has it, and may write any part of it from here on. Under the writer's lock, as `written` is.
+    pub(super) fn given(&self, leds: PacketLeds) {
+        let mut covered = self.covered();
+        if leds.strip >= self.0.leds.load(Ordering::Acquire) {
+            self.0.leds.store(leds.strip, Ordering::Release);
+            *covered = Covered::default();
+        }
+    }
+
+    /// It is out, with one for `waiting` LEDs behind it.
+    pub(super) fn written(&self, leds: PacketLeds, waiting: usize) {
+        let mut covered = self.covered();
+        let reach = self.0.leds.load(Ordering::Acquire);
+        if leds.strip >= reach || leds.sent < reach {
+            return;
+        }
+        if leds.strip < covered.strip {
+            covered.frames = 0;
+        }
+        covered.strip = leds.strip;
+        covered.frames += 1;
+        if covered.frames >= FRAMES_TO_THE_OLD_END {
+            self.0
+                .leds
+                .store(leds.strip.max(waiting), Ordering::Release);
+            *covered = Covered::default();
+        }
+    }
+
+    /// The port did not take it. One that went on past its strip may have failed for that alone, and every one
+    /// after it would again: a strip that is lit counts for more than light that may be left behind its end.
+    pub(super) fn failed(&self, leds: PacketLeds) {
+        if leds.sent > leds.strip {
+            let mut covered = self.covered();
+            self.0.leds.store(leds.strip, Ordering::Release);
+            *covered = Covered::default();
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Error type
@@ -58,6 +144,19 @@ pub trait LedPacketSender: Send + Sync {
     /// the bytes are on the wire; a write that fails is reported by the next
     /// call for the same port.
     fn send(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError>;
+    /// `send`, with how many LEDs the packet is for, for a sender that keeps their `reach`.
+    fn send_frame(
+        &self,
+        port_name: &str,
+        packet: &[u8],
+        _leds: PacketLeds,
+    ) -> Result<(), LedOutputError> {
+        self.send(port_name, packet)
+    }
+    /// How far light may still be left on the strip of `port_name`, for whoever encodes its frames.
+    fn reach(&self, _port_name: &str) -> PortReach {
+        PortReach::default()
+    }
     /// Like `send`, but returns once this packet has left the host, so a
     /// one-shot write (Solid) reports its own outcome.
     fn send_and_wait(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
@@ -85,7 +184,12 @@ pub trait LedPacketSender: Send + Sync {
         port_names.iter().map(open).collect()
     }
     /// `send` for a frame the strip has had already: over a port that is open, and `false` where none is.
-    fn repeat(&self, _port_name: &str, _packet: &[u8]) -> Result<bool, LedOutputError> {
+    fn repeat(
+        &self,
+        _port_name: &str,
+        _packet: &[u8],
+        _leds: PacketLeds,
+    ) -> Result<bool, LedOutputError> {
         Ok(false)
     }
     /// The speed `port_name` is written at from its next open on. Said before a run's first packet,
@@ -200,6 +304,7 @@ impl Deadline {
 /// latest-wins slot: a send overwrites whatever the writer has not taken yet.
 struct WriterSlot {
     packet: Vec<u8>,
+    leds: PacketLeds,
     pending: bool,
     queued: u64,
     written: u64,
@@ -225,6 +330,7 @@ impl WriterSlot {
     fn new(ready_at: Instant) -> Self {
         Self {
             packet: Vec::new(),
+            leds: PacketLeds::default(),
             pending: false,
             queued: 0,
             written: 0,
@@ -250,6 +356,7 @@ struct WriterShared {
     /// while the bootloader owns the bus are lost. The writer waits it out, not
     /// the caller, so opening one port never holds up a send to another.
     ready_at: Instant,
+    reach: PortReach,
 }
 
 impl WriterShared {
@@ -306,12 +413,14 @@ impl WriterSession {
         hold: PortHold,
         link: Link,
         settle: Duration,
+        reach: PortReach,
     ) -> Result<Self, LedOutputError> {
         let ready_at = Instant::now() + settle;
         let shared = Arc::new(WriterShared {
             slot: Mutex::new(WriterSlot::new(ready_at)),
             changed: Condvar::new(),
             ready_at,
+            reach,
         });
         let for_thread = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
@@ -333,7 +442,7 @@ impl WriterSession {
     /// Replace the pending packet, or report the failure that ended the writer.
     /// Copies into a buffer the writer hands back, so it does not allocate once
     /// both buffers have grown to the frame size.
-    fn queue(&self, packet: &[u8], drain: bool) -> Result<u64, LedOutputError> {
+    fn queue(&self, packet: &[u8], leds: PacketLeds, drain: bool) -> Result<u64, LedOutputError> {
         let mut slot = self.shared.lock();
         if let Some(failure) = &slot.failure {
             return Err(failure.clone());
@@ -346,6 +455,8 @@ impl WriterSession {
         }
         slot.packet.clear();
         slot.packet.extend_from_slice(packet);
+        slot.leds = leds;
+        self.shared.reach.given(leds);
         slot.pending = true;
         slot.last_byte_at =
             Some(Instant::now().max(slot.wire_free_at) + wire_duration(packet.len(), self.baud));
@@ -357,6 +468,12 @@ impl WriterSession {
         drop(slot);
         self.shared.changed.notify_all();
         Ok(seq)
+    }
+
+    /// Its writer takes nothing any more.
+    fn is_dead(&self) -> bool {
+        let slot = self.shared.lock();
+        slot.failure.is_some() || slot.exited
     }
 
     #[cfg(test)]
@@ -430,7 +547,7 @@ fn run_writer(mut port: Box<dyn Write + Send>, hold: PortHold, shared: &WriterSh
     let Link { baud, pacing } = link;
     let mut packet = Vec::new();
     loop {
-        let (seq, drain) = {
+        let (seq, leds, drain) = {
             let mut slot = shared.lock();
             loop {
                 if slot.closing {
@@ -467,7 +584,7 @@ fn run_writer(mut port: Box<dyn Write + Send>, hold: PortHold, shared: &WriterSh
             }
             std::mem::swap(&mut packet, &mut slot.packet);
             slot.pending = false;
-            (slot.queued, slot.queued <= slot.drain_through)
+            (slot.queued, slot.leds, slot.queued <= slot.drain_through)
         };
 
         let started = Instant::now();
@@ -495,10 +612,13 @@ fn run_writer(mut port: Box<dyn Write + Send>, hold: PortHold, shared: &WriterSh
         // report a failed write as done.
         if let Err(error) = result {
             slot.failure = Some(error);
+            shared.reach.failed(leds);
             drop(slot);
             break;
         }
         slot.late = false;
+        let waiting = if slot.pending { slot.leds.strip } else { 0 };
+        shared.reach.written(leds, waiting);
         drop(slot);
         shared.changed.notify_all();
     }
@@ -529,11 +649,18 @@ struct Sessions {
     lost: HashSet<String>,
     /// The speed each port is opened at; the default where none was said.
     speeds: HashMap<String, u32>,
+    /// Kept when a port is closed.
+    reach: HashMap<String, PortReach>,
 }
 
 impl Sessions {
     fn speed_of(&self, port_name: &str) -> u32 {
         *self.speeds.get(port_name).unwrap_or(&DEFAULT_SERIAL_BAUD)
+    }
+
+    fn reach_of(&mut self, port_name: &str) -> PortReach {
+        let of_the_port = self.reach.entry(port_name.to_string());
+        of_the_port.or_default().clone()
     }
 
     /// Takes the session out for the caller to drop once it has let go of the lock, and has an open
@@ -699,6 +826,7 @@ impl PortWriters {
                 baud: sessions.speed_of(port_name),
                 pacing: self.pacing,
             };
+            let reach = sessions.reach_of(port_name);
             drop(sessions);
             let session = PortHold::for_a_strip(port_name)
                 .ok_or_else(|| {
@@ -706,7 +834,9 @@ impl PortWriters {
                     LedOutputError::new("LED_OUTPUT_PORT_OPEN_FAILED", why)
                 })
                 .and_then(|hold| Ok((hold, (self.port_factory)(port_name, link.baud)?)))
-                .and_then(|(hold, opened)| WriterSession::spawn(opened, hold, link, self.settle));
+                .and_then(|(hold, opened)| {
+                    WriterSession::spawn(opened, hold, link, self.settle, reach)
+                });
             #[cfg(test)]
             let session = session.map(|mut session| {
                 session.told = self.until(&[port_name], Instant::now()).told;
@@ -740,9 +870,15 @@ impl PortWriters {
     /// call with its coded error; the settle after it is the writer's. A writer
     /// that has failed is removed here, so the error reaches the caller once
     /// and the next send reopens the port.
-    fn queue(&self, port_name: &str, packet: &[u8], drain: bool) -> Result<Queued, LedOutputError> {
+    fn queue(
+        &self,
+        port_name: &str,
+        packet: &[u8],
+        leds: PacketLeds,
+        drain: bool,
+    ) -> Result<Queued, LedOutputError> {
         let sessions = self.ensure_open(port_name)?;
-        Self::queue_on(sessions, port_name, packet, drain)?.ok_or_else(|| {
+        Self::queue_on(sessions, port_name, packet, leds, drain)?.ok_or_else(|| {
             LedOutputError::new(
                 "LED_OUTPUT_PORT_UNAVAILABLE",
                 Some("Port session could not be created for output write.".to_string()),
@@ -755,13 +891,14 @@ impl PortWriters {
         mut sessions: std::sync::MutexGuard<'_, Sessions>,
         port_name: &str,
         packet: &[u8],
+        leds: PacketLeds,
         drain: bool,
     ) -> Result<Option<Queued>, LedOutputError> {
         let Some(session) = sessions.live.get(port_name) else {
             return Ok(None);
         };
 
-        match session.queue(packet, drain) {
+        match session.queue(packet, leds, drain) {
             Ok(seq) => Ok(Some(Queued {
                 shared: Arc::clone(&session.shared),
                 seq,
@@ -820,17 +957,40 @@ fn still_opening() -> LedOutputError {
 
 impl LedPacketSender for SerialLedPacketSender {
     fn send(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
-        self.0.queue(port_name, packet, false).map(|_| ())
+        self.send_frame(port_name, packet, PacketLeds::default())
     }
 
-    fn repeat(&self, port_name: &str, packet: &[u8]) -> Result<bool, LedOutputError> {
-        PortWriters::queue_on(self.0.lock_sessions()?, port_name, packet, false)
+    fn send_frame(
+        &self,
+        port_name: &str,
+        packet: &[u8],
+        leds: PacketLeds,
+    ) -> Result<(), LedOutputError> {
+        self.0.queue(port_name, packet, leds, false).map(|_| ())
+    }
+
+    fn reach(&self, port_name: &str) -> PortReach {
+        let sessions = self.0.lock_sessions();
+        sessions.map_or_else(
+            |_| PortReach::default(),
+            |mut sessions| sessions.reach_of(port_name),
+        )
+    }
+
+    fn repeat(
+        &self,
+        port_name: &str,
+        packet: &[u8],
+        leds: PacketLeds,
+    ) -> Result<bool, LedOutputError> {
+        PortWriters::queue_on(self.0.lock_sessions()?, port_name, packet, leds, false)
             .map(|queued| queued.is_some())
     }
 
     fn send_and_wait(&self, port_name: &str, packet: &[u8]) -> Result<(), LedOutputError> {
         let (port, packet) = (port_name.to_string(), packet.to_vec());
-        let mut sent = self.send_all_and_wait(&[PortPacket { port, packet }]);
+        let leds = PacketLeds::default();
+        let mut sent = self.send_all_and_wait(&[PortPacket { port, packet, leds }]);
         sent.pop()
             .unwrap_or(Ok(()))
             .map_err(|failure| failure.error)
@@ -1006,8 +1166,18 @@ impl LedOutputBridge {
     }
 
     /// `LedPacketSender::repeat`.
-    pub fn repeat_packet(&self, port_name: &str, packet: &[u8]) -> Result<bool, LedOutputError> {
-        self.sender.repeat(port_name, packet)
+    pub fn repeat_packet(
+        &self,
+        port_name: &str,
+        packet: &[u8],
+        leds: PacketLeds,
+    ) -> Result<bool, LedOutputError> {
+        self.sender.repeat(port_name, packet, leds)
+    }
+
+    /// `LedPacketSender::reach`.
+    pub fn reach(&self, port_name: &str) -> PortReach {
+        self.sender.reach(port_name)
     }
 
     /// `LedPacketSender::set_speed`.
@@ -1042,7 +1212,7 @@ impl LedOutputBridge {
             )
         })?;
 
-        self.send_packet_to_port(&port_name, packet)
+        self.send_packet_to_port(&port_name, packet, PacketLeds::default())
     }
 
     /// Write `packet` to `port_name`, opening or reusing a cached session on
@@ -1051,8 +1221,9 @@ impl LedOutputBridge {
         &self,
         port_name: &str,
         packet: &[u8],
+        leds: PacketLeds,
     ) -> Result<(), LedOutputError> {
-        self.sender.send(port_name, packet)
+        self.sender.send_frame(port_name, packet, leds)
     }
 
     /// One-shot writes, one for each port: returns once each packet has left the host, with an answer

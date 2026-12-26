@@ -60,7 +60,7 @@ export default {
       pictureBlack: "The screen reads as black — protected video can't drive the lights",
       outputFailing: "The light isn't reaching the {{output}} strip — sending keeps failing",
       workerStopped: "The lights stopped updating",
-      wledLengthMismatch: "The WLED device has {{panel}} LEDs but the layout has {{frame}} — part of the strip won't follow",
+      wledLengthMismatch: "The WLED device has {{panel}} LEDs but LED setup has {{frame}} — part of the strip won't follow",
       startFailed: {
         display: "Lighting didn't start — the screen it follows isn't connected",
         transient: "Lighting didn't start — screen capture wasn't ready",

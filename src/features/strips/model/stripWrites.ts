@@ -1,7 +1,7 @@
 import type { ColorCorrectionConfig } from "@/shared/contracts/device";
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import type { ShellState } from "@/shared/contracts/shell";
-import { FIRST_STRIP_ID, type LedStrip } from "@/shared/contracts/strips";
+import { FIRST_STRIP_ID, type LedStrip, type StripTape } from "@/shared/contracts/strips";
 
 import { placementsOf, stripIdOf } from "./legacyStrips";
 import { stripsOf } from "./stripSelectors";
@@ -32,12 +32,15 @@ function firstStrip(state: ShellState): LedStrip {
   };
 }
 
-/** A layout with no strip named: the first one's, which makes the strip when there is none. */
-export function withStripLayout(state: ShellState, layout: LedCalibrationConfig): StripsPatch {
+/** A layout with no strip named, and what is said of the strip itself: the first one's, which makes the strip when there is none. */
+export function withStripLayout(state: ShellState, layout: LedCalibrationConfig, tape: StripTape = {}): StripsPatch {
   const strips = [...stripsOf(state)];
   if (strips.length === 0) strips.push(firstStrip(state));
   const index = targetIndex(strips);
-  strips[index] = { ...strips[index]!, layout };
+  const strip = strips[index]!;
+  // Its laps, and what a later build keeps in it, are not this page's to drop.
+  const said = strip.tape !== undefined || Object.keys(tape).length > 0;
+  strips[index] = { ...strip, layout, ...(said && { tape: { ...strip.tape, leds: tape.leds, ledsPerMeter: tape.ledsPerMeter } }) };
   return { ledStrips: strips };
 }
 

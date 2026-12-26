@@ -4,15 +4,23 @@ import { useTranslation } from "react-i18next";
 import type { LedChipType } from "@/shared/contracts/device";
 import type { LedDirection } from "../../model/contracts";
 import type { DisplayAspect, LayoutDraft } from "../../model/ledLayout";
+import { sumSegmentCounts } from "../../model/contracts";
+import { maxTotal, minTotal } from "../../model/ledLayout";
 import type { StartPoint, StripShape } from "../../model/startPoint";
+import { MAX_TAPE_LEDS, saidLeds } from "@/features/strips/model/stripTape";
+import type { StripTape } from "@/shared/contracts/strips";
 import { AsyncToggle } from "./AsyncToggle";
 import { CommitCapsule } from "./CommitCapsule";
+import { LengthControl } from "./LengthControl";
 import { StartControl } from "./StartControl";
 import { TotalControl } from "./TotalControl";
 import styles from "./SetupDock.module.css";
 
 interface SetupDockProps {
   draft: LayoutDraft;
+  /** What the strip itself is, beside the layout. */
+  tape: StripTape;
+  ledsPerMeter: number | undefined;
   start: StartPoint;
   display: DisplayAspect;
   knownTotal: number | null;
@@ -28,7 +36,9 @@ interface SetupDockProps {
   canSave: boolean;
   saving: boolean;
   savedFlash: boolean;
-  onDistribute: (total: number) => void;
+  /** The strip's number of LEDs, and the density it was typed at where that is new. */
+  onLeds: (leds: number, ledsPerMeter?: number) => void;
+  onDensity: (ledsPerMeter: number) => void;
   /** A valid total being typed, for the canvas to preview; null when there is none. */
   onPreview: (total: number | null) => void;
   onSetStart: (start: StartPoint) => void;
@@ -45,19 +55,26 @@ interface SetupDockProps {
  */
 export function SetupDock(props: SetupDockProps) {
   const { t } = useTranslation();
-  const { draft, start, testing } = props;
+  const { draft, start, testing, tape, ledsPerMeter } = props;
+  const leds = saidLeds(sumSegmentCounts(draft.counts), tape);
+  const min = minTotal(draft);
+  // With some of it set aside the edges need not hold all of the strip.
+  const max = tape.leds === undefined ? maxTotal(draft, props.display) : MAX_TAPE_LEDS;
   const shape: StripShape = useMemo(() => ({ counts: draft.counts, gap: draft.gap }), [draft.counts, draft.gap]);
 
   return (
     <div className={styles.dock} role="toolbar" aria-label={t("calibration:setup.dockLabel")}>
       <TotalControl
-        draft={draft}
-        display={props.display}
+        leds={leds}
+        min={min}
+        max={max}
+        ledsPerMeter={ledsPerMeter}
         knownTotal={props.knownTotal}
         chipType={props.chipType}
-        onDistribute={props.onDistribute}
+        onLeds={props.onLeds}
         onPreview={props.onPreview}
       />
+      <LengthControl leds={leds} ledsPerMeter={ledsPerMeter} min={min} max={max} onLeds={props.onLeds} onDensity={props.onDensity} />
       <span className={styles.separator} aria-hidden />
       <StartControl
         shape={shape}

@@ -844,8 +844,10 @@ second strip is told of though the first has its own, and the line opens that st
 counts (`lightAdded`). Keyed on a strip being connected, it had nudged a user with no layout on every launch. It
 gives way to the onboarding step and the calibration notice, which say the same.
 
-**LED Setup asks for the strip's total before the per-edge counts.** With no saved layout the panel
-opens on "How many LEDs does your strip have?" with the rows hidden. The first fill used to come
+**LED Setup asks how long the strip is before the per-edge counts.** With no saved layout the panel
+opens on "How many LEDs does your strip have?" with the rows hidden (`FirstRunCard`, a piece of its own). LEDs or
+metres, one is enough: metres need how many LEDs a metre has, LEDs do not, and with a density the two fields follow
+each other (`calibration/model/tapeEntry.ts`). The first fill used to come
 from the display's pixel width (60/22/60/22 for anything 3440 px and up), so a 3600-px laptop panel
 got 164 LEDs whatever strip was on it: pixels say nothing about how long a strip is. The count is a
 fact about the hardware, so the user supplies it — or a bound WLED panel does, since it reports its
@@ -872,6 +874,24 @@ drawn only when the strip has a gap for it, so the bottom number never sits on i
 "+ Stand gap" in words, shown while the pointer is over the stage: a drawing of a stand said nothing at 14 px. A linked pair edits as one; its chain splits it. Only a changed total typed into the dock shares the LEDs out again, over the edges that are lit;
 the same number confirmed again leaves counts set edge by edge alone. Links are not saved; they are derived from equal counts
 whenever the saved layout moves under the page. A save keeps the page open.
+
+**A strip can be longer than its layout, and only the user says so.** The dock's number is the strip's LEDs
+(`saidLeds`): the layout's total, or `tape.leds` where some of the strip is left over. Beside it its density and its
+length in metres open the same three fields as the first card; without a density no metres are said anywhere,
+where 60 a metre used to be assumed. With a density and a screen of the display's shape in the room, a line over the
+dock says about how many LEDs fit round it, from three LEDs and a twentieth of the strip too many on
+(`spareOffer`, `calibration/model/stripLength.ts`; the tape runs 16 mm in from the edge). It names the screen's size,
+so a room still on a template's screen is noticed.
+
+- *Until "Set the rest aside" is pressed the total is the edges' sum* and no `tape.leds` is saved, so whoever ignores
+  the line edits and lights as before.
+- *After it the number is the strip's own.* Another number changes what is left over, and the edges only where the strip
+  gets shorter than they are. An edge raised takes from the leftover and past it the strip grows; an edge lowered gives
+  back to it, which is how a tape that runs further in is put right.
+- *It ends with "Spread over the edges"*, or as the edges take its last LED: `tape.leds` goes and the total is the edges'
+  sum again (`tapeBeside`, on every change of the draft).
+- *The draft is layout and tape together*: unsaved, saved, put back. A test runs on the draft's tape and starts again for
+  a change of what the light is made from, not for a density.
 
 **LED #1 can be any LED.** Users find it by running the test and clicking the LED that lit first,
 so `LedCalibrationConfig.startLocalIndex` (optional) names an index along `startAnchor`'s edge. It

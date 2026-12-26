@@ -303,7 +303,7 @@ export function StripPage({
         </Reveal>
 
         <Reveal open>
-          <StripLayoutRow layout={light.layout} primary={!actionPrimary} display={capturedDisplay} onOpen={onNavigateToLedSetup} />
+          <StripLayoutRow layout={light.layout} tape={light.tape} primary={!actionPrimary} display={capturedDisplay} onOpen={onNavigateToLedSetup} />
         </Reveal>
 
         <Reveal open>

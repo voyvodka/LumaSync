@@ -13,7 +13,7 @@ function drawnStrips({ snapshot, unread }: Held<LightsSnapshot>): readonly Saved
   if (snapshot === null) return unread ? NONE : null;
   return stripRows(snapshot.lights).map((row) => {
     const portName = portOf(row);
-    return { id: row.id, transport: portName === null ? null : { kind: "serial", portName }, ...(row.layout ? { layout: row.layout } : {}) };
+    return { id: row.id, transport: portName === null ? null : { kind: "serial", portName }, ...(row.layout ? { layout: row.layout } : {}), ...(row.tape ? { tape: row.tape } : {}) };
   });
 }
 

@@ -1,0 +1,62 @@
+@layer components {
+  .fields { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+
+  .field {
+    display: flex;
+    flex: 1 1 0;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    padding: 6px 10px;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 9px;
+    background: var(--lm-bg);
+    cursor: text;
+    transition: border-color var(--lm-dur-quick);
+  }
+  .field:focus-within { border-color: var(--lm-amber); }
+  .field:has(input:focus-visible) { box-shadow: var(--lm-focus-ring); }
+  .field[data-invalid] { border-color: color-mix(in srgb, var(--lm-red) 70%, transparent); }
+  .field input {
+    width: 100%;
+    min-width: 0;
+    background: transparent;
+    font: 600 15px/1.3 var(--lm-sans);
+    font-variant-numeric: tabular-nums;
+    color: var(--lm-ink);
+    outline: none;
+  }
+  .field input::placeholder,
+  .other::placeholder { color: var(--lm-ink-faint); }
+  .field span { flex-shrink: 0; font-size: 11.5px; color: var(--lm-ink-faint); }
+  .large .field input { font-size: 22px; line-height: 1.2; }
+
+  .caption { flex-shrink: 0; font-size: 11.5px; color: var(--lm-ink-dim); }
+  .chips { display: flex; flex: 1 1 auto; gap: 4px; }
+  .chip,
+  .other {
+    flex: 1 1 0;
+    min-width: 34px;
+    height: 32px;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: var(--lm-ink-dim);
+    transition: background var(--lm-dur-quick), color var(--lm-dur-quick), border-color var(--lm-dur-quick);
+  }
+  .chip:hover { background: color-mix(in srgb, var(--lm-ink) 6%, transparent); color: var(--lm-ink); }
+  .chip[aria-checked="true"],
+  .other[data-on] { border-color: color-mix(in srgb, var(--lm-ink) 30%, transparent); background: color-mix(in srgb, var(--lm-ink) 9%, transparent); color: var(--lm-ink); }
+  .chip:focus-visible,
+  .other:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  .other { flex: 0 0 38px; width: 38px; background: transparent; }
+
+  :global(:root[data-reduced-motion]) :is(.field, .chip, .other) { transition: none; }
+
+  @media (forced-colors: active) {
+    .chip[aria-checked="true"] { border-color: Highlight; }
+  }
+}

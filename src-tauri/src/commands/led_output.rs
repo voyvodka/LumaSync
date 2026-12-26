@@ -39,7 +39,7 @@ pub use wire::{
 pub(crate) use correction::gamma_lut_builds_on_this_thread;
 #[cfg(test)]
 pub(crate) use serial::LedPacketSender;
-pub(crate) use serial::{Late, LedOutputError, NotSent, PortPacket};
+pub(crate) use serial::{Late, LedOutputError, NotSent, PacketLeds, PortPacket, PortReach};
 #[cfg(test)]
 pub(crate) use wire::{wire_duration, LED_FRAME_HEADER_BYTES};
 

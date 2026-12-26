@@ -26,6 +26,7 @@ use super::led_output::correction::oklab::Oklab;
 use super::led_output::output_stage::{OutputStage, Rounding};
 use super::led_output::{ColorCorrectionConfig, EncoderPlan};
 use super::led_sink::LedSink;
+use crate::models::strip_tape::{StripRun, StripTape};
 
 const DDP_FLAGS_VERSION_1: u8 = 0x40;
 const DDP_FLAG_PUSH: u8 = 0x01;
@@ -38,6 +39,7 @@ const DDP_HEADER_LEN: usize = 10;
 /// MTU. Above it the datagram IP-fragments, which wired LAN usually survives
 /// and Wi-Fi -- what most WLED boards are on -- does not.
 const DDP_MAX_PAYLOAD_BYTES: usize = 1440;
+const DDP_LEDS_PER_PACKET: usize = DDP_MAX_PAYLOAD_BYTES / 3;
 
 const REALTIME_PROTO_DRGB: u8 = 2;
 const REALTIME_PROTO_DNRGB: u8 = 4;
@@ -75,11 +77,29 @@ pub enum WledProtocol {
     Drgb,
 }
 
+impl WledProtocol {
+    /// How many LEDs the datagrams a frame of `leds` needs can hold.
+    fn room_for(self, leds: usize) -> usize {
+        let (first, each) = match self {
+            Self::Ddp => (DDP_LEDS_PER_PACKET, DDP_LEDS_PER_PACKET),
+            Self::Drgb => (DRGB_MAX_LEDS, DNRGB_MAX_LEDS_PER_PACKET),
+        };
+        if leds <= first {
+            first
+        } else {
+            leds.div_ceil(each) * each
+        }
+    }
+}
+
+/// How many frames at the start of a run go to the end of a device that is longer than its layout by whole
+/// datagrams: one that is lost is not sent again.
+const FRAMES_TO_THE_END: u8 = 3;
+
 pub struct WledUdpSink {
     ip: std::net::Ipv4Addr,
     port: u16,
-    /// What the panel said it has, from discovery. Compared once per session
-    /// against the frame the calibration actually produces — see `send_frame`.
+    /// What the panel said it has, from discovery: `report_length_mismatch`.
     led_count: u16,
     protocol: WledProtocol,
     socket: Option<UdpSocket>,
@@ -109,29 +129,58 @@ impl WledUdpSink {
         }
     }
 
-    /// The frame is sized by the LED calibration and the panel by its own
-    /// configuration, and nothing has ever made the two agree. DDP writes what
-    /// it is given and the panel ignores anything past its end, so the symptom
-    /// of a too-long frame is that the tail of the strip never lights, with no
-    /// error anywhere. A short frame leaves the remainder holding its last
-    /// value. Both are silent, which is why this is worth a line.
-    fn report_length_mismatch(&mut self, frame_len: usize) {
+    /// The LEDs the user has said are there against the panel's own count, which nothing makes agree. Not
+    /// the length of the frame, which can go on past them in black. The panel ignores what is past
+    /// its end, so the tail of a layout that is too long never lights, and what a layout that is too short
+    /// leaves over stays dark. Both without an error anywhere, which is why this is worth a line.
+    fn report_length_mismatch(&mut self, said: usize) {
         if self.length_checked {
             return;
         }
         self.length_checked = true;
-        if usize::from(self.led_count) == frame_len || self.led_count == 0 {
+        if usize::from(self.led_count) == said || self.led_count == 0 {
             return;
         }
         log::warn!(
-            "WLED_LENGTH_MISMATCH: {} reports {} LEDs but the calibration produces {} per frame. \
-             DDP drops the overflow, so the extra {} never light; a short frame leaves the rest \
-             holding their last colour. Re-run LED Setup, or correct the panel's length in WLED.",
+            "WLED_LENGTH_MISMATCH: {} reports {} LEDs but LED Setup has {}. The panel ignores what is \
+             past its end, and LEDs no layout uses stay dark, so {} never light. Re-run LED Setup, or \
+             correct the panel's length in WLED.",
             self.ip,
             self.led_count,
-            frame_len,
-            frame_len.abs_diff(usize::from(self.led_count)),
+            said,
+            said.abs_diff(usize::from(self.led_count)),
         );
+    }
+
+    /// `colors`, of which the first `lit` are the layout's and the rest is black.
+    fn send_strip(&mut self, colors: &[[u8; 3]], lit: usize) -> Result<(), String> {
+        let Self {
+            socket,
+            endpoint,
+            sequence,
+            packet,
+            protocol,
+            ..
+        } = self;
+        let (socket, endpoint) = match (socket.as_ref(), *endpoint) {
+            (Some(s), Some(e)) => (s, e),
+            _ => return Err("WLED_SINK_NOT_STARTED: send_frame called before start()".to_string()),
+        };
+        // Each datagram goes as soon as it is written. Stop at the first failed
+        // chunk: pushing the rest adds partial state and still reports an error,
+        // and the next frame lands in 50 ms.
+        let send = |index: usize, total: usize, datagram: &[u8]| {
+            socket.send_to(datagram, endpoint).map(|_| ()).map_err(|e| {
+                format!(
+                    "WLED_SEND_FAILED: UDP send_to {endpoint} failed on chunk {}/{total} -- {e}",
+                    index + 1
+                )
+            })
+        };
+        match protocol {
+            WledProtocol::Ddp => for_each_ddp_packet(colors, lit, sequence, packet, send),
+            WledProtocol::Drgb => for_each_realtime_packet(colors, packet, send),
+        }
     }
 }
 
@@ -166,34 +215,7 @@ impl LedSink for WledUdpSink {
     }
 
     fn send_frame(&mut self, colors: &[[u8; 3]]) -> Result<(), String> {
-        self.report_length_mismatch(colors.len());
-        let Self {
-            socket,
-            endpoint,
-            sequence,
-            packet,
-            protocol,
-            ..
-        } = self;
-        let (socket, endpoint) = match (socket.as_ref(), *endpoint) {
-            (Some(s), Some(e)) => (s, e),
-            _ => return Err("WLED_SINK_NOT_STARTED: send_frame called before start()".to_string()),
-        };
-        // Each datagram goes as soon as it is written. Stop at the first failed
-        // chunk: pushing the rest adds partial state and still reports an error,
-        // and the next frame lands in 50 ms.
-        let send = |index: usize, total: usize, datagram: &[u8]| {
-            socket.send_to(datagram, endpoint).map(|_| ()).map_err(|e| {
-                format!(
-                    "WLED_SEND_FAILED: UDP send_to {endpoint} failed on chunk {}/{total} -- {e}",
-                    index + 1
-                )
-            })
-        };
-        match protocol {
-            WledProtocol::Ddp => for_each_ddp_packet(colors, sequence, packet, send),
-            WledProtocol::Drgb => for_each_realtime_packet(colors, packet, send),
-        }
+        self.send_strip(colors, colors.len())
     }
 
     fn stop(&mut self) -> Result<(), String> {
@@ -258,6 +280,12 @@ pub struct CorrectedWledSink {
     brightness: f32,
     /// The frame as it is sent, rewritten in place each frame.
     pixels: Vec<[u8; 3]>,
+    tape: StripTape,
+    /// Of the last frame.
+    lit: usize,
+    /// Frames that still go to the device's end, whatever that costs.
+    to_the_end: u8,
+    dark: bool,
 }
 
 impl CorrectedWledSink {
@@ -270,7 +298,48 @@ impl CorrectedWledSink {
             stage: OutputStage::new(EncoderPlan::new(&corrections), Rounding::Shared, false),
             brightness: 1.0,
             pixels: Vec::new(),
+            tape: StripTape::default(),
+            lit: 0,
+            to_the_end: FRAMES_TO_THE_END,
+            dark: false,
         }
+    }
+
+    pub(crate) fn on_tape(mut self, tape: StripTape) -> Self {
+        self.tape = tape;
+        self
+    }
+
+    /// What it sends next goes on from a frame for as many LEDs, after which the rest of the device is dark.
+    pub(crate) fn goes_on(&mut self, lit: usize) {
+        self.lit = lit;
+        self.to_the_end = 0;
+        self.dark = true;
+    }
+
+    /// Sends what is in `pixels`, black from there on. To the end of the strip the user has, and on to the
+    /// device's own while its datagrams have room: more of them go only with the first frames of a run and as
+    /// it goes dark. docs/architecture/device-output.md, "What a WLED device keeps".
+    fn send_pixels(&mut self) -> Result<(), String> {
+        let lit = self.pixels.len();
+        let run = StripRun::of(lit, self.tape, usize::from(self.inner.led_count));
+        self.inner.report_length_mismatch(run.said);
+        if lit != self.lit {
+            self.lit = lit;
+            self.to_the_end = FRAMES_TO_THE_END;
+        }
+        let dark = self.pixels.iter().all(|pixel| *pixel == [0; 3]);
+        let goes_dark = dark && !self.dark;
+        let length = if self.to_the_end > 0 || goes_dark {
+            run.length
+        } else {
+            run.length.min(self.inner.protocol.room_for(run.said))
+        };
+        self.pixels.resize(length, [0; 3]);
+        self.inner.send_strip(&self.pixels, lit)?;
+        self.to_the_end = self.to_the_end.saturating_sub(1);
+        self.dark = dark;
+        Ok(())
     }
 
     /// How `send_light` settles what a byte cannot say. `Shared` unless told otherwise.
@@ -304,12 +373,13 @@ impl CorrectedWledSink {
         let bytes = self.stage.render(colours, saturation, self.brightness);
         self.pixels
             .extend(bytes.iter().map(|&[r, g, b, _]| [r, g, b]));
-        self.inner.send_frame(&self.pixels)
+        self.send_pixels()
     }
 }
 
 impl LedSink for CorrectedWledSink {
     fn start(&mut self) -> Result<(), String> {
+        self.to_the_end = FRAMES_TO_THE_END;
         self.inner.start()
     }
 
@@ -318,7 +388,7 @@ impl LedSink for CorrectedWledSink {
         let bytes = self.stage.render_drawn(colors, self.brightness);
         self.pixels
             .extend(bytes.iter().map(|&[r, g, b, _]| [r, g, b]));
-        self.inner.send_frame(&self.pixels)
+        self.send_pixels()
     }
 
     fn stop(&mut self) -> Result<(), String> {
@@ -354,21 +424,26 @@ fn push_rgb(packet: &mut Vec<u8>, colors: &[[u8; 3]]) {
 /// The push flag rides the LAST chunk only. Setting it on every chunk -- what
 /// the single-packet encoder did by using a constant 0x41 -- makes WLED latch
 /// each fragment as a complete frame and display partial updates.
+///
+/// The first `lit` colours are the layout's. Chunks with none of them go first, so that the one with the push
+/// flag always carries light: a frame whose black tail is lost is shown all the same.
 pub(crate) fn for_each_ddp_packet<E>(
     colors: &[[u8; 3]],
+    lit: usize,
     sequence: &AtomicU8,
     packet: &mut Vec<u8>,
     mut emit: impl FnMut(usize, usize, &[u8]) -> Result<(), E>,
 ) -> Result<(), E> {
-    let leds_per_chunk = DDP_MAX_PAYLOAD_BYTES / 3;
+    let leds_per_chunk = DDP_LEDS_PER_PACKET;
     // An empty frame is still one (empty) datagram.
     let total = colors.len().div_ceil(leds_per_chunk).max(1);
-    for index in 0..total {
+    let with_light = lit.div_ceil(leds_per_chunk).clamp(1, total);
+    for (sent, index) in (with_light..total).chain(0..with_light).enumerate() {
         let start = (index * leds_per_chunk).min(colors.len());
         let chunk = &colors[start..(start + leds_per_chunk).min(colors.len())];
         let payload_len = chunk.len() * 3;
         let byte_offset = (index * leds_per_chunk * 3) as u32;
-        let flags = if index == total - 1 {
+        let flags = if sent == total - 1 {
             DDP_FLAGS_VERSION_1 | DDP_FLAG_PUSH
         } else {
             DDP_FLAGS_VERSION_1
@@ -381,7 +456,7 @@ pub(crate) fn for_each_ddp_packet<E>(
         // encoder cast blindly can no longer wrap past 21 845 LEDs.
         packet.extend_from_slice(&(payload_len as u16).to_be_bytes());
         push_rgb(packet, chunk);
-        emit(index, total, packet)?;
+        emit(sent, total, packet)?;
     }
     Ok(())
 }
@@ -391,10 +466,16 @@ pub(crate) fn for_each_ddp_packet<E>(
 pub fn encode_ddp_packets(colors: &[[u8; 3]], sequence: &AtomicU8) -> Vec<Vec<u8>> {
     let mut packets = Vec::new();
     let mut packet = Vec::new();
-    let _ = for_each_ddp_packet(colors, sequence, &mut packet, |_, _, datagram| {
-        packets.push(datagram.to_vec());
-        Ok::<(), ()>(())
-    });
+    let _ = for_each_ddp_packet(
+        colors,
+        colors.len(),
+        sequence,
+        &mut packet,
+        |_, _, datagram| {
+            packets.push(datagram.to_vec());
+            Ok::<(), ()>(())
+        },
+    );
     packets
 }
 
@@ -725,6 +806,7 @@ mod tests {
             0.3,
             &codes,
             &EncoderPlan::new(&correction),
+            codes.len(),
         );
         assert_eq!(received(), drawn[6..]);
 
@@ -739,6 +821,117 @@ mod tests {
             .flat_map(|&[r, g, b, _]| [r, g, b])
             .collect();
         assert_eq!(received(), expected);
+    }
+
+    /// What each frame of a run is sent as to a device of `device` LEDs, in the order its datagrams went out:
+    /// where each begins, its LEDs and whether it is the one that shows the frame.
+    fn datagrams(
+        protocol: WledProtocol,
+        device: u16,
+        lit: usize,
+        tape: Option<u16>,
+        frames: &[u8],
+    ) -> Vec<Vec<(usize, usize, bool)>> {
+        use super::{ColorCorrectionConfig, CorrectedWledSink, StripTape, UdpSocket};
+
+        let socket = UdpSocket::bind("127.0.0.1:0").expect("bind");
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .expect("timeout");
+        let port = socket.local_addr().expect("address").port();
+        let target = WledUdpSink::new(Ipv4Addr::LOCALHOST, port, device, protocol);
+        let tape = StripTape {
+            leds: tape,
+            ..StripTape::default()
+        };
+        let mut sink =
+            CorrectedWledSink::new(target, ColorCorrectionConfig::default()).on_tape(tape);
+        sink.start().expect("start");
+        let end = UdpSocket::bind("127.0.0.1:0").expect("bind");
+        let mut buffer = [0u8; 2048];
+        let read = |frame: u8| {
+            sink.send_frame(&vec![[frame; 3]; lit]).expect("send");
+            end.send_to(&[], ("127.0.0.1", port)).expect("the mark");
+            let mut sent = Vec::new();
+            loop {
+                let length = socket.recv(&mut buffer).expect("a datagram");
+                let big = |at: usize| usize::from(buffer[at]) << 8 | usize::from(buffer[at + 1]);
+                sent.push(match (protocol, buffer[0]) {
+                    _ if length == 0 => return sent,
+                    (WledProtocol::Ddp, flags) => (
+                        (big(4) << 16 | big(6)) / 3,
+                        (length - 10) / 3,
+                        flags == 0x41,
+                    ),
+                    (WledProtocol::Drgb, 2) => (0, (length - 2) / 3, true),
+                    (WledProtocol::Drgb, _) => (big(2), (length - 4) / 3, true),
+                });
+            }
+        };
+        frames.iter().copied().map(read).collect()
+    }
+
+    /// A longer device costs a frame no datagram of its own, and is dark past the layout from the first one.
+    #[test]
+    fn a_device_is_dark_to_its_end_while_that_costs_no_datagram() {
+        for (protocol, device, filled) in [
+            (WledProtocol::Ddp, 180, 180),
+            (WledProtocol::Ddp, 480, 480),
+            (WledProtocol::Drgb, 490, 490),
+        ] {
+            let sent = datagrams(protocol, device, 104, None, &[200; 5]);
+            let whole = vec![(0, filled, true)];
+            assert_eq!(sent, vec![whole; 5], "{protocol:?} {device}");
+        }
+    }
+
+    #[test]
+    fn past_that_only_the_first_frames_of_a_run_and_the_one_that_goes_dark_reach_the_end() {
+        let frames = [200, 200, 200, 200, 200, 0, 0, 200];
+        let whole = [true, true, true, false, false, true, false, false];
+        for (protocol, device, long, short) in [
+            (
+                WledProtocol::Ddp,
+                481,
+                vec![(480, 1, false), (0, 480, true)],
+                480,
+            ),
+            (
+                WledProtocol::Ddp,
+                1000,
+                vec![(480, 480, false), (960, 40, false), (0, 480, true)],
+                480,
+            ),
+            (
+                WledProtocol::Drgb,
+                491,
+                vec![(0, 489, true), (489, 2, true)],
+                490,
+            ),
+        ] {
+            let sent = datagrams(protocol, device, 104, None, &frames);
+            let short = vec![(0, short, true)];
+            let expected: Vec<_> = whole
+                .iter()
+                .map(|whole| if *whole { long.clone() } else { short.clone() })
+                .collect();
+            assert_eq!(sent, expected, "{protocol:?} {device}");
+        }
+        // 8,192 LEDs behind a layout of 104.
+        let sent = datagrams(WledProtocol::Ddp, 8192, 104, None, &frames);
+        let counts: Vec<_> = sent.iter().map(Vec::len).collect();
+        assert_eq!(counts, [18, 18, 18, 1, 1, 18, 1, 1]);
+    }
+
+    /// What shows the frame carries light, however much black goes with it.
+    #[test]
+    fn a_strip_the_user_measured_is_sent_whole_and_shown_by_a_datagram_with_light() {
+        let sent = datagrams(WledProtocol::Ddp, 1500, 500, Some(1000), &[200; 5]);
+        let rest = |leds| vec![(960, leds, false), (0, 480, false), (480, 480, true)];
+        assert_eq!(sent[3], rest(480));
+        assert_eq!(sent[4], rest(480));
+        assert_eq!(sent[0].len(), 4);
+        assert_eq!(sent[0].last(), Some(&(480, 480, true)));
     }
 
     #[test]

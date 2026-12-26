@@ -125,7 +125,7 @@ fn strip_page(
             encoder.stage.set_rounding(rounding);
             for colours in pictures() {
                 page.light(encoder.stage.plan(), &colours);
-                page.sent(encoder.light(&colours, 1.0, level));
+                page.sent(encoder.light(&colours, 1.0, level, 0));
             }
         }
     }
@@ -138,7 +138,7 @@ fn strip_page(
         );
         let lit = lit(leds, 0);
         page.on(&lit);
-        page.sent(encoder(None, order).drawn(&codes(&lit), 1.0));
+        page.sent(encoder(None, order).drawn(&codes(&lit), 1.0, 0));
     }
     for &baud in bauds {
         for leds in [1u16, 60, 164, 1000] {
@@ -163,7 +163,7 @@ fn wled_page() -> String {
                 Ok(())
             };
             if is_ddp {
-                for_each_ddp_packet(colours, &sequence, &mut packet, &mut keep)
+                for_each_ddp_packet(colours, colours.len(), &sequence, &mut packet, &mut keep)
             } else {
                 for_each_realtime_packet(colours, &mut packet, &mut keep)
             }

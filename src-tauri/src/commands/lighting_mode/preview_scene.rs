@@ -204,6 +204,7 @@ fn light_scene<R: Runtime>(
                 restart_dead_worker: true,
                 started_by: StartedBy::Press,
                 test_pattern: None,
+                test_tape: None,
                 preview_scene: true,
                 latency_sink: measuring.then(|| latency_sink(app)),
                 telemetry: telemetry_state.shared_snapshot(),
@@ -373,6 +374,7 @@ fn restore_interrupted<R: Runtime>(
             hue_runtime_state.inner(),
             telemetry_state.inner(),
             preview_session.inner(),
+            None,
             None,
         )
     };

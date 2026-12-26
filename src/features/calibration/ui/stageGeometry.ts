@@ -1,3 +1,4 @@
+import { foldBeside, foldRoom } from "@/features/strips/model/stripFold";
 import type { LedSegmentKey } from "../model/contracts";
 import type { DisplayAspect } from "../model/ledLayout";
 import {
@@ -65,6 +66,18 @@ export interface StageLayout {
   /** The corner LED #1 sits on, if any: its own ring then stands in for the corner's and flips the way. */
   firstCorner: Corner | null;
   chips: ChipAnchor[];
+  /** The strip's end past the layout, folded on the screen beside the last LED. */
+  spare: SpareFold | null;
+}
+
+export interface SpareFold {
+  leds: number;
+  /** Its rows, to and fro, each from its first LED to its last. */
+  path: string;
+  /** From one LED to the next, along a row. */
+  pitch: number;
+  /** Where its number goes: beside it, towards the middle. */
+  label: { x: number; y: number; side: "left" | "right" };
 }
 
 /** How far from the screen, in view units, the pointer counts as near it: past the LEDs, LED #1's
@@ -234,7 +247,41 @@ function flowOf(runs: [number, number][][]): { flow: string | null; head: StageL
   return { flow: null, head: null };
 }
 
-export function computeStage(shape: StripShape, start: StartPoint, f: Frame): StageLayout {
+/** Further in than the track, which runs past the last LED. */
+const FOLD_INSET = FLOW_INSET + 14;
+const FOLD_PITCH = 6;
+const FOLD_LABEL_GAP = 10;
+
+function foldOf(last: Point, leds: number, f: Frame): SpareFold {
+  const screen = { width: f.w, height: f.h };
+  const room = foldRoom(screen, FOLD_INSET);
+  // About twice as high as wide, as the tape itself is drawn in the room.
+  const perRow = Math.max(1, Math.round(Math.sqrt(leds / 2)));
+  const rows = Math.ceil(leds / perRow);
+  const pitch = Math.min(FOLD_PITCH, room.width / perRow, room.height / rows);
+  const size = { width: (perRow - 1) * pitch, height: (rows - 1) * pitch };
+  const [cx, cy] = [f.x + f.w / 2, f.y + f.h / 2];
+  const middle = foldBeside({ x: last.x - cx, y: last.y - cy }, last.edge === "top" || last.edge === "bottom", screen, size, FOLD_INSET);
+  const [left, top] = [cx + middle.x - size.width / 2, cy + middle.y - size.height / 2];
+  const right = middle.x >= 0;
+  const up = last.y > cy;
+  let path = "";
+  for (let i = 0; i < rows; i += 1) {
+    const count = Math.min(perRow, leds - i * perRow);
+    const y = up ? top + size.height - i * pitch : top + i * pitch;
+    // The first row goes from the strip's end towards the middle, the next one back.
+    const inward = i % 2 === 0;
+    const from = inward === right ? left + size.width : left;
+    const to = from + (inward === right ? -1 : 1) * (count - 1) * pitch;
+    // A piece of its own each, so its dashes start on its first LED.
+    path += `M${from.toFixed(2)} ${y.toFixed(2)}H${to.toFixed(2)}`;
+  }
+  const beside = right ? left - FOLD_LABEL_GAP : left + size.width + FOLD_LABEL_GAP;
+  return { leds, path, pitch, label: { x: beside, y: cy + middle.y, side: right ? "left" : "right" } };
+}
+
+/** `spare`: how many LEDs of the strip are past the layout's last. */
+export function computeStage(shape: StripShape, start: StartPoint, f: Frame, spare = 0): StageLayout {
   const pts = placeLeds(shape, f);
   const byKey = new Map(pts.map((p) => [key(p), p]));
   const order = stripOrder(shape, start)
@@ -322,5 +369,6 @@ export function computeStage(shape: StripShape, start: StartPoint, f: Frame): St
     chips.push({ kind: "addStand", x: f.x + f.w / 2, y: f.y + f.h + 58 });
   }
 
-  return { frame: f, pts, rings, first, track, flow, head, tail, firstCorner, chips };
+  const last = order[order.length - 1];
+  return { frame: f, pts, rings, first, track, flow, head, tail, firstCorner, chips, spare: last && spare > 0 ? foldOf(last, spare, f) : null };
 }

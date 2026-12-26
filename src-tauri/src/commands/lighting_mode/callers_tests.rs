@@ -712,6 +712,7 @@ fn start_test(rig: &Rig) {
             speed: TestPatternSpeed::default(),
             display_aspect: 16.0 / 9.0,
         }),
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -897,6 +898,7 @@ fn the_twin_draws_the_layout_the_running_mode_uses_not_the_saved_one() {
             speed: TestPatternSpeed::default(),
             display_aspect: 16.0 / 9.0,
         }),
+        None,
     )
     .unwrap();
 

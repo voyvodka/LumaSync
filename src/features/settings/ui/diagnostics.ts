@@ -1,7 +1,9 @@
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
 import type { Light } from "@/features/lights/model/lights";
 import { isNotDriven } from "@/features/lights/model/lightState";
+import { readTape, saidLeds } from "@/features/strips/model/stripTape";
 import type { LightingModeKind } from "@/shared/contracts/mode";
+import type { StripTape } from "@/shared/contracts/strips";
 import type { LocalSink } from "@/features/device/localSink";
 import type { OsName } from "./helpLinks";
 
@@ -14,6 +16,8 @@ export interface DiagnosticsInput {
   lights: readonly Pick<Light, "kind" | "brand" | "on" | "state" | "reason">[];
   localSink: LocalSink | null;
   calibration: LedCalibrationConfig | undefined;
+  /** Of the same strip, as saved. */
+  tape?: StripTape | null;
   hue: { configured: boolean; reachable: boolean; streaming: boolean; reconnecting: boolean };
   uiZoom: number;
   motion: string;
@@ -34,9 +38,14 @@ export function buildDiagnostics(input: DiagnosticsInput): string {
       ? `USB strip on ${sink.id}${sink.product ? ` (${sink.product})` : ""}`
       : "WLED panel";
   const counts = layout?.counts;
+  const tape = readTape(input.tape);
+  const own = [
+    `${saidLeds(layout?.totalLeds ?? 0, tape)} LEDs`,
+    ...(tape.ledsPerMeter ? [`${tape.ledsPerMeter} per metre`] : []),
+  ].join(", ");
   const leds = !layout
     ? "not set up"
-    : `${layout.totalLeds} LEDs${counts ? ` (top ${counts.top}, right ${counts.right}, bottom ${counts.bottom}, left ${counts.left})` : ""}`;
+    : `${layout.totalLeds} LEDs${counts ? ` (top ${counts.top}, right ${counts.right}, bottom ${counts.bottom}, left ${counts.left})` : ""}${tape.leds || tape.ledsPerMeter ? ` · strip: ${own}` : ""}`;
   const hueState = !hue.configured
     ? "not set up"
     : [hue.reachable ? "reachable" : "unreachable", hue.reconnecting ? "reconnecting" : hue.streaming ? "streaming" : "idle"].join(", ");
