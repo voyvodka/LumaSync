@@ -1,5 +1,6 @@
 // The things of a room by the ids they are called by, which say nothing of ports, addresses or the bridge's own ids.
 import { lightsOnShow } from "@/features/room-map/model/hueChannelScope";
+import { inLamps, segmentOf } from "@/features/room-map/model/hueLamps";
 import type { HueAreaRead } from "@/features/room-map/model/hueLightNumbers";
 import { shortHash } from "@/features/room-map/model/roomVersion";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
@@ -21,10 +22,18 @@ import type { LedStrip } from "@/shared/contracts/strips";
 
 import { ID_MAX } from "./limits";
 
+/** What a record of a room is found by. */
+export type LampChannel = Pick<HueChannelPlacement, "channelIndex" | "channelId" | "lightKey" | "entertainmentAreaId">;
+
 /** A Hue lamp there is: as the bridge has it, or else as the open room knows it. */
 export interface LampFact {
   light: string;
-  channel: Pick<HueChannelPlacement, "channelIndex" | "channelId" | "lightKey" | "entertainmentAreaId">;
+  /** Its first zone of colour, by which it goes where it has no name. */
+  channel: LampChannel;
+  /** All of them, first to last along it: one for a plain lamp. */
+  zones: readonly LampChannel[];
+  /** Where the bridge has each of them, in its own cube; null while only the room says that there is such a lamp. */
+  places: readonly { x: number; y: number; z: number | null }[] | null;
   name: string | null;
   /** What the bridge says it is; null while it has not said. */
   family: LampFamily | null;
@@ -51,14 +60,32 @@ const houseId = (stored: string) => named("l", stored);
 const stripId = (stored: string) => named("s", stored);
 export const SCREEN_ID = "screen";
 
-/** A lamp by its key, which is the bridge's own: said as a hash of it. */
-export const lampId = ({ entertainmentAreaId, lightKey, channelId, channelIndex }: LampFact["channel"]): string =>
-  `lamp-${shortHash(`${entertainmentAreaId ?? ""}|${lightKey || `#${channelId ?? `i${channelIndex}`}`}`)}`;
+/** A lamp by its key, which is the bridge's own: said as a hash of it. One of several zones goes by the first's, whichever
+ *  of them is asked for. */
+export function lampId(channel: LampChannel): string {
+  const { entertainmentAreaId, lightKey, channelId, channelIndex } = channel;
+  const segment = segmentOf(channel);
+  return `lamp-${shortHash(segment ? `${segment.lamp}:0` : `${entertainmentAreaId ?? ""}|${lightKey || `#${channelId ?? `i${channelIndex}`}`}`)}`;
+}
 
-/** The lamp a room's record is of. */
-const lampFactOf = (channel: HueChannelPlacement, { lamps }: LightFacts): LampFact | undefined =>
-  (channel.lightKey ? lamps.find((lamp) => lamp.channel.lightKey === channel.lightKey) : undefined) ??
-  (channel.channelId == null ? undefined : lamps.find((lamp) => lamp.channel.channelId === channel.channelId && (!lamp.channel.lightKey || !channel.lightKey)));
+/** The lamps that `channels` are of, each where its first one comes, with `about` saying what it is. */
+export function lampsOf<C extends LampChannel>(channels: readonly C[], about: (own: readonly C[]) => Pick<LampFact, "name" | "family" | "places">): LampFact[] {
+  const lamps = new Map<unknown, C[]>();
+  for (const channel of channels) {
+    const own = segmentOf(channel)?.lamp ?? channel;
+    lamps.set(own, [...(lamps.get(own) ?? []), channel]);
+  }
+  return [...lamps.values()].map((own) => {
+    const all = [...own].sort((a, b) => (segmentOf(a)?.at ?? 0) - (segmentOf(b)?.at ?? 0));
+    const zones = all.map(({ channelIndex, channelId, lightKey, entertainmentAreaId }): LampChannel => ({ channelIndex, channelId, entertainmentAreaId, ...(lightKey !== undefined && { lightKey }) }));
+    return { light: lampId(zones[0]!), channel: zones[0]!, zones, ...about(all) };
+  });
+}
+
+/** The lamp a light of the room is. */
+const lampFactOf = (light: HueChannelPlacement, { lamps }: LightFacts): LampFact | undefined =>
+  (light.lightKey ? lamps.find(({ zones }) => zones.some((zone) => zone.lightKey === light.lightKey)) : undefined) ??
+  (light.channelId == null ? undefined : lamps.find(({ zones }) => zones.some((zone) => zone.channelId === light.channelId && (!zone.lightKey || !light.lightKey))));
 
 export type Thing =
   | { sort: "piece"; id: string; item: FurniturePlacement }
@@ -73,8 +100,8 @@ export type ThingOf<S extends Thing["sort"]> = Extract<Thing, { sort: S }>;
 
 const readable = (item: FurniturePlacement) => typeof item.id === "string" && [item.x, item.y, item.width, item.height].every(Number.isFinite);
 
-/** Everything that can be called, in the order it is stored, each id once. A strip that is only drawn is of no light and
- *  is left out, and so are the floor plans and the Hue zones. */
+/** Everything that can be called, in the order it is stored, each id once, and a lamp of several zones as one. A strip
+ *  that is only drawn is of no light and is left out, and so are the floor plans and the Hue zones. */
 export function thingsIn(config: RoomMapConfig, facts: LightFacts): Thing[] {
   const structures = resolveRoomStructures(config).map((item): Thing => {
     if (isWallStructure(item)) return { sort: "opening", id: structureId(item.id), item };
@@ -85,7 +112,7 @@ export function thingsIn(config: RoomMapConfig, facts: LightFacts): Thing[] {
     ...structures,
     ...config.furniture.filter(readable).map((item): Thing => ({ sort: "piece", id: pieceId(item.id), item })),
     ...(config.tvAnchor ? [{ sort: "screen" as const, id: SCREEN_ID, item: config.tvAnchor }] : []),
-    ...lightsOnShow(config.hueChannels, facts.areaId, facts.bridgeConfigured).map((item): Thing => {
+    ...lightsOnShow(inLamps(config).hueChannels, facts.areaId, facts.bridgeConfigured).map((item): Thing => {
       const fact = lampFactOf(item, facts);
       return { sort: "lamp", id: fact?.light ?? lampId(item), item, fact };
     }),

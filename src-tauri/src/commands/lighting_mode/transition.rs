@@ -10,7 +10,8 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{
     frame_led_count_for, normalize_mode_config, wled_frame_advisory, LightingModeCommandResult,
-    LightingModeConfig, LightingModeKind, WledLiveFrameAdvisory, DEFAULT_EFFECT, DEFAULT_SOLID,
+    LightingModeConfig, LightingModeKind, SavedHardware, WledLiveFrameAdvisory, DEFAULT_EFFECT,
+    DEFAULT_SOLID,
 };
 use super::config_check;
 use super::effect_source::worker_ambilight;
@@ -45,6 +46,7 @@ use crate::commands::shell_state;
 use crate::commands::status::CommandStatus;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternLive};
 use crate::commands::wled_sink::WledSinkConfig;
+use crate::models::strip_tape::StripTape;
 
 pub(super) fn command_status(code: &str, message: &str, details: Option<String>) -> CommandStatus {
     CommandStatus {
@@ -191,9 +193,15 @@ pub(super) fn worker_identity(mode: &LightingModeConfig) -> impl PartialEq + '_ 
     } = mode;
     // Only a mode that drives the strip reads its hardware: a strip plugged in beside a mode on Hue
     // alone must not restart it. The speed is the one sent at, not the one saved.
-    let hardware = mode
-        .drives_usb()
-        .then(|| (mode.serial_baud(), saved_hardware.white_tone));
+    let hardware = mode.drives_usb().then(|| {
+        let SavedHardware {
+            // The speed that is sent at is.
+            serial_baud: _,
+            white_tone,
+            tape,
+        } = *saved_hardware;
+        (mode.serial_baud(), white_tone, tape)
+    });
     (
         kind,
         targets,
@@ -302,6 +310,9 @@ pub(super) struct ApplyRequest {
     pub(super) started_by: StartedBy,
     /// `Some` runs the synthetic source in place of capture, and past the device and Hue gates.
     pub(super) test_pattern: Option<TestPatternConfig>,
+    /// The tape an unsaved draft says the test's own strip is, in place of the saved one. Not in the mode's
+    /// `saved_hardware`, which every hydration stamps from the file.
+    pub(super) test_tape: Option<StripTape>,
     pub(super) preview_scene: bool,
     /// Where the latency scene's measurement goes.
     pub(super) latency_sink: Option<LatencySink>,
@@ -324,6 +335,7 @@ impl ApplyRequest {
             restart_dead_worker: false,
             started_by: StartedBy::Press,
             test_pattern: None,
+            test_tape: None,
             preview_scene: false,
             latency_sink: None,
             telemetry: SharedRuntimeTelemetry::default(),
@@ -383,7 +395,8 @@ pub(super) fn apply_mode_change_traced(
     result
 }
 
-/// The same for a device that runs beside the mode's strip, by the layout that one has of its own.
+/// The same for a device that runs beside the mode's strip, by the layout and the length that one has of its
+/// own.
 fn advisory_beside(
     owner: &LightingRuntimeOwner,
     mode: &LightingModeConfig,
@@ -394,6 +407,10 @@ fn advisory_beside(
         };
         let of_its_own = LightingModeConfig {
             led_calibration: strip.layout.clone(),
+            saved_hardware: SavedHardware {
+                tape: strip.wire.tape,
+                ..mode.saved_hardware
+            },
             ..mode.clone()
         };
         wled_frame_advisory(&of_its_own, Some(sink))
@@ -414,6 +431,7 @@ fn apply_mode_change_inner(
         restart_dead_worker,
         started_by,
         test_pattern,
+        test_tape,
         preview_scene,
         latency_sink,
         telemetry,
@@ -421,6 +439,9 @@ fn apply_mode_change_inner(
         preview_gate,
     } = request;
     let mut normalized_next = normalize_mode_config(mode);
+    if let Some(tape) = test_tape {
+        normalized_next.saved_hardware.tape = tape.light_part();
+    }
     normalized_next.with_lights |= lights_on && normalized_next.kind != LightingModeKind::Off;
     let correction = normalized_next.color_correction.clone().unwrap_or_default();
 
@@ -1094,6 +1115,7 @@ pub(crate) fn apply_config_blocking<R: Runtime>(
             restart_dead_worker,
             started_by,
             test_pattern: None,
+            test_tape: None,
             preview_scene: false,
             latency_sink: None,
             telemetry: telemetry_state.shared_snapshot(),

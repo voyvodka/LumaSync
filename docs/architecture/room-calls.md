@@ -13,8 +13,12 @@ to call it loads it with `import()`, so that neither the start of the app nor th
 - **A room is described as it is drawn,** from the models the 3D view reads (`classifyFurniture`, `screenHold`,
   `drawnStripPath`, `pictureDrawn`). A piece that names no model is the one it looks like, and a height nobody set is the
   model's own.
+- **A Hue lamp of several zones is one lamp,** as the room shows it (`inLamps`), though the file has a record for each:
+  one id, the middle of its zones, and as its `turn` the way it lies from the first zone to the last, counted as a beam's.
+  One that shines to one side has where it shines as its turn, like any other.
 - **`seen` is `roomVersion`.** A change carries the one it was worked out from, and is refused as `changed` for another.
-- **Ids say nothing of the machine.** A lamp's is a hash of the bridge's key for it, a strip's light is the saved strip.
+- **Ids say nothing of the machine.** A lamp's is a hash of the bridge's key for it, by its first zone whichever of them
+  is asked for; a strip's light is the saved strip.
   Ports, addresses, the area and floor plans are left out, and so is a strip that is only drawn: it is of no light.
 - **One table has the words** (`kinds.ts`): sizes, tones and what stands on what are the library's own, and a test fails
   when the library gains a model with no word.
@@ -34,6 +38,15 @@ to call it loads it with `import()`, so that neither the start of the app nor th
   number is another lamp's: putting a lamp there took that one's place away. A reading call lays the numbers over what it
   read and writes nothing; before a change they are asked for anew and go into every room first, as when the editor opens
   (`takeLightsFromOutside`). That is nobody's edit.
+- **A lamp of several zones is set whole,** through the functions the hand and the card use, and written back to every
+  record (`withSegments`). It is turned first and then put with its middle at the place; the walls, the edge of its cube
+  and an inner wall bring all of it in by one step (`lightInside`), and where the room has no place for it so, the change
+  is refused. Said again as it was read, nothing of it is written. One that a room has never had gets a record for each
+  zone, as they stand to one another in the bridge, or along the lamp's body where the bridge has them on one spot or is
+  away (`alongBody`). Zones that were carried apart by hand go as they stand: no call brings them together.
+- **A new screen faces who sees it,** as one from the library does: over a desk who sits there, and out of the wall where
+  what it stands on has its front to one. A place or an angle that is asked for goes before that, and one that was there
+  already keeps the way it faces, as when it is carried.
 - **All or nothing.** A refusal is thrown and names the change it was in, or the thing.
 - **The editor's rules, and its corrections.** What does not fit is refused where the editor would refuse it. Where the
   editor puts it right, so does the call, and the answer has where it came to be: a piece past a wall stands at the wall,

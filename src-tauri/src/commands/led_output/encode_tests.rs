@@ -169,9 +169,16 @@ fn wire_pixel_layout_follows_the_encoder_dispatch() {
                 1.0,
                 &[[1, 2, 3]; 2],
                 &EncoderPlan::default(),
+                0,
             );
-            let one =
-                encode_packet_for_output(profile, chip, 1.0, &[[1, 2, 3]], &EncoderPlan::default());
+            let one = encode_packet_for_output(
+                profile,
+                chip,
+                1.0,
+                &[[1, 2, 3]],
+                &EncoderPlan::default(),
+                0,
+            );
             assert_eq!(
                 two.len() - one.len(),
                 bpp,
@@ -297,4 +304,49 @@ fn color_order_serde_and_u8_round_trip() {
     }
     assert_eq!(LedColorOrder::from_u8(6), LedColorOrder::Rgb);
     assert_eq!(LedColorOrder::from_u8(u8::MAX), LedColorOrder::Rgb);
+}
+
+/// Every framing: the picture is the same bytes as in a short packet, and the rest is black.
+#[test]
+fn a_packet_goes_on_in_black_past_the_picture() {
+    let picture = [[255_u8, 0, 128], [64, 200, 10], [90, 90, 90]];
+    for (profile, chip, header) in [
+        (FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb, 5),
+        (FirmwareProfile::LumaSyncV1, LedChipType::Sk6812Rgbw, 5),
+        (FirmwareProfile::Adalight, LedChipType::Ws2812bGrb, 6),
+    ] {
+        let packet = |length| {
+            encode_packet_for_output(
+                profile,
+                chip,
+                0.5,
+                &picture,
+                &EncoderPlan::default(),
+                length,
+            )
+        };
+        let short = packet(0);
+        assert_eq!(packet(3), short, "{profile:?} {chip:?}");
+        assert_eq!(packet(2), short, "a picture is never cut");
+
+        let long = packet(300);
+        let bytes = WirePixelLayout::for_output(profile, chip).bytes_per_pixel();
+        let (lit, end) = (header + 3 * bytes, header + 300 * bytes);
+        assert_eq!(long[header..lit], short[header..lit]);
+        assert!(long[lit..end].iter().all(|byte| *byte == 0));
+        let (count, checksum) = match profile {
+            FirmwareProfile::LumaSyncV1 => (
+                300_u16.to_le_bytes(),
+                long[..end].iter().fold(0, |x, byte| x ^ byte),
+            ),
+            FirmwareProfile::Adalight => (299_u16.to_be_bytes(), long[3] ^ long[4] ^ 0x55),
+        };
+        assert_eq!(long[3..5], count);
+        match profile {
+            FirmwareProfile::LumaSyncV1 => assert_eq!(long[end..], [checksum]),
+            FirmwareProfile::Adalight => {
+                assert_eq!((long[5], long.len()), (checksum, end));
+            }
+        }
+    }
 }

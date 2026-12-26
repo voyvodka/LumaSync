@@ -24,7 +24,7 @@ import { roomToScene } from "../../model/roomSpace";
 import { BLOOM_LAYER, glowPass } from "./bloom";
 import { contactShadow } from "./environment";
 import { finishMaterial } from "./finishes";
-import { CHIP, CHIP_DETAIL_PX, GLOW_WIDTH, type LedTape, LINE_MIN_PX, TAPE_COLOUR, TAPE_DEPTH, TAPE_WIDTH } from "./ledTape";
+import { CHIP, CHIP_DETAIL_PX, GLOW_WIDTH, type LedTape, LINE_MIN_PX, partlyLit, TAPE_COLOUR, TAPE_DEPTH, type TapeRun, TAPE_WIDTH } from "./ledTape";
 
 /** The pole goes on this far over the end of the tape. */
 const POLE_OVER = 0.06;
@@ -40,8 +40,9 @@ interface Place {
   out: Vector3;
 }
 
-/** The tape's places by turns from its start. The outline is walked at an even pace, so the climb is even too. */
-function helix({ pole, turns, climb, start }: StripCoil, taped: number, dims: RoomDimensions): { placeAt: (turn: number) => Place; stops: number[] } {
+/** The tape's places by turns from its start, and where it bends between turn `first` and turn `last`. The outline is
+ *  walked at an even pace, so the climb is even too. */
+function helix({ pole, turns, climb, start }: StripCoil, taped: number, dims: RoomDimensions, first: number, last: number): { placeAt: (turn: number) => Place; stops: number[] } {
   const ring = outlinePoints(pole, OFF_FACE);
   const middle = roomToScene(0, 0, 0, dims);
   const across = Math.sqrt(Math.max(0, taped * taped - climb * climb));
@@ -66,9 +67,9 @@ function helix({ pole, turns, climb, start }: StripCoil, taped: number, dims: Ro
       out,
     };
   };
-  const stops = [0];
-  for (let n = 0; n < turns; n++) for (const { share } of ring) if (n + share > 1e-6 && n + share < turns - 1e-6) stops.push(n + share);
-  return { placeAt, stops: [...stops, turns] };
+  const stops = [first];
+  for (let n = Math.floor(first); n < last; n++) for (const { share } of ring) if (n + share > first + 1e-6 && n + share < last - 1e-6) stops.push(n + share);
+  return { placeAt, stops: [...stops, last] };
 }
 
 const CORNERS = [[1, 0], [1, 1], [-1, 1], [-1, 0]] as const;
@@ -109,14 +110,16 @@ function layBand(positions: BufferAttribute, places: readonly Place[], deep: num
   positions.needsUpdate = true;
 }
 
-/** The wound tape: one lit line from afar, its LEDs apart up close, as `ledTape` draws a straight one. `part`:
- *  how much of the strip it is, where the rest of it goes round no more. */
-export function helixTape(coil: StripCoil, ledCount: number, dims: RoomDimensions, lit: Material, part = 1): LedTape {
-  const { placeAt, stops } = helix(coil, coil.taped, dims);
+/** The wound tape: one lit line from afar, its LEDs apart up close, as `ledTape` draws a straight one. `run`: which part
+ *  of the strip it is; `of`: from where to where along the coil it goes, 0 to 1. */
+export function helixTape(coil: StripCoil, ledCount: number, dims: RoomDimensions, lit: Material, run: TapeRun = [0, 1], of: TapeRun = [0, 1]): LedTape {
+  const [first, last] = [of[0] * coil.turns, of[1] * coil.turns];
+  const runAt = (share: number) => run[0] + (run[1] - run[0]) * share;
+  const { placeAt, stops } = helix(coil, coil.taped, dims, first, last);
   const places = stops.map(placeAt);
   const line = new Mesh(band(places, TAPE_DEPTH, [1, GLOW_WIDTH]), lit);
   line.layers.enable(BLOOM_LAYER);
-  const runs = stops.flatMap((turn) => CORNERS.map(() => (part * turn) / coil.turns));
+  const runs = stops.flatMap((turn) => CORNERS.map(() => runAt((turn - first) / (last - first))));
   line.geometry.setAttribute("lmRun", new Float32BufferAttribute([...runs, ...runs], 1));
   // Two bands in one, as wide as the room sees it and as the glow pass does: each draws its own.
   const each = line.geometry.index!.count / 2;
@@ -137,16 +140,16 @@ export function helixTape(coil: StripCoil, ledCount: number, dims: RoomDimension
 
   const tape = new Mesh(band(places, TAPE_DEPTH * 0.6, [1]), new MeshBasicMaterial({ color: TAPE_COLOUR }));
   const count = Math.max(1, Math.round(ledCount));
-  const pitch = coil.taped / count;
+  const pitch = (coil.taped * (of[1] - of[0])) / count;
   const chips = new InstancedMesh(new BoxGeometry(Math.min(CHIP, pitch * 0.7), CHIP, TAPE_DEPTH), lit, count);
   chips.layers.enable(BLOOM_LAYER);
   const at = new Matrix4();
   for (let i = 0; i < count; i++) {
-    const place = placeAt((coil.turns * (i + 0.5)) / count);
+    const place = placeAt(first + ((last - first) * (i + 0.5)) / count);
     at.makeBasis(place.way, place.up, place.out.clone().negate()).setPosition(place.at.addScaledVector(place.out, TAPE_DEPTH / 2));
     chips.setMatrixAt(i, at);
   }
-  chips.geometry.setAttribute("lmRun", new InstancedBufferAttribute(Float32Array.from({ length: count }, (_, i) => (part * (i + 0.5)) / count), 1));
+  chips.geometry.setAttribute("lmRun", new InstancedBufferAttribute(Float32Array.from({ length: count }, (_, i) => runAt((i + 0.5) / count)), 1));
   chips.instanceMatrix.needsUpdate = true;
 
   const group = new Group();
@@ -194,14 +197,15 @@ export interface DrawnCoil {
   pivot: { x: number; z: number };
 }
 
-export function drawCoil(coil: StripCoil, ledCount: number, dims: RoomDimensions, lit: Material, lambert: boolean): DrawnCoil {
+/** `lighted`: how many of its LEDs get light, from its start. */
+export function drawCoil(coil: StripCoil, ledCount: number, lighted: number, dims: RoomDimensions, lit: Material, lambert: boolean): DrawnCoil {
   const { pole, taped, over } = coil;
   const leds = over > 0 ? Math.round((ledCount * taped) / (taped + over)) : ledCount;
   const { y, half } = coilBox(coil);
   const centre = roomToScene(pole.x, pole.y, y, dims);
   const own: PoleOutline = { ...pole, x: 0, y: 0, rotation: 0 };
   return {
-    tape: helixTape(coil, leds, dims, lit, leds / ledCount),
+    tape: partlyLit(leds, lighted, 0, (at, count, run, paint = lit) => helixTape(coil, count, dims, paint, run, [at / leds, (at + count) / leds])),
     pole: pole.column === null ? poleOf(coil, dims, lambert) : [],
     pick: {
       centre,

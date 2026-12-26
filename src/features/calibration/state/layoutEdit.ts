@@ -8,7 +8,8 @@ import {
   type StartPoint,
   type StripShape,
 } from "../model/startPoint";
-import { updateEditorConfig, type CalibrationEditorState } from "./calibrationEditorState";
+import type { StripTape } from "@/shared/contracts/strips";
+import { updateEditorConfig, updateEditorTape, type CalibrationEditorState } from "./calibrationEditorState";
 
 /** How the page shows the counts; never saved, derived again from the counts on open. */
 export type LayoutUi = Pick<LayoutDraft, "links" | "memo">;
@@ -73,9 +74,11 @@ export function commitLayout(
   ui: LayoutUi,
   draft: LayoutDraft,
   rule: StartRule,
+  tape: StripTape = state.tape,
 ): { state: CalibrationEditorState; ui: LayoutUi } {
   const { patch, ui: nextUi } = layoutPatch(state.current, ui, draft, rule);
-  return { state: updateEditorConfig(state, patch), ui: nextUi };
+  // The layout first: a length that ends with it is dropped by what the edges have now.
+  return { state: updateEditorTape(updateEditorConfig(state, patch), tape), ui: nextUi };
 }
 
 function sameUi(a: LayoutUi, b: LayoutUi): boolean {

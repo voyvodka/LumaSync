@@ -22,6 +22,7 @@ import type { DisplayId } from "./display";
 import type { HueRuntimeTarget } from "./hue";
 import type { LightId } from "./lights";
 import type { CommandStatusOf } from "./status";
+import type { StripTape } from "./strips";
 
 // ---------------------------------------------------------------------------
 // Commands (Tauri invoke targets) — Rust #[tauri::command] names must match
@@ -119,6 +120,9 @@ export interface StartLedTestPatternPayload {
    * persisted one. LED Setup passes its *unsaved* editor layout so a test
    * verifies the counts being edited. */
   ledCalibration?: LedCalibrationConfig;
+  /** The tape of that same strip as the draft has it: the frames go to its end. Absent ⇒ the saved one;
+   * `{}` for a draft that says nothing of it. */
+  tape?: StripTape;
 }
 
 /**

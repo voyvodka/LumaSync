@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use super::super::wire::wire_duration;
 use super::{
-    still_opening, Deadline, LedOutputError, PortWriters, Queued, WriterSession, CONFIRM_SLACK,
+    still_opening, Deadline, LedOutputError, PacketLeds, PortWriters, Queued, WriterSession,
+    CONFIRM_SLACK,
 };
 
 /// A packet and the port it is for.
@@ -15,6 +16,7 @@ use super::{
 pub struct PortPacket {
     pub port: String,
     pub packet: Vec<u8>,
+    pub leds: PacketLeds,
 }
 
 /// Why a port did not take its packet.
@@ -153,18 +155,26 @@ impl PortWriters {
             .collect()
     }
 
-    /// Opens those that are not open beside each other, with one wait for all, and writes nothing.
+    /// Opens those that are not open beside each other, with one wait for all, and writes nothing. One whose
+    /// writer has failed since is not open: it is closed first, or its error would be the first frame's.
     pub(super) fn open_all(self: &Arc<Self>, ports: &[&str]) -> Vec<Result<(), NotSent>> {
-        let deadline = Instant::now() + self.settle + CONFIRM_SLACK;
         let mut answers = vec![Ok(()); ports.len()];
+        let mut dead = Vec::new();
         let closed: Vec<(usize, &str)> = match self.lock_sessions() {
-            Ok(sessions) => {
+            Ok(mut sessions) => {
+                let mut is_closed = |port: &str| {
+                    if sessions.live.get(port).is_some_and(WriterSession::is_dead) {
+                        dead.extend(sessions.live.remove(port));
+                    }
+                    !sessions.live.contains_key(port)
+                };
                 let all = ports.iter().copied().enumerate();
-                all.filter(|(_, port)| !sessions.live.contains_key(*port))
-                    .collect()
+                all.filter(|(_, port)| is_closed(port)).collect()
             }
             Err(error) => return vec![Err(NotSent::failed(error)); ports.len()],
         };
+        super::close_all(dead);
+        let deadline = Instant::now() + self.settle + CONFIRM_SLACK;
         let (mut opening, hanging) = self.begin_opening(closed.into_iter());
         for (at, refused) in hanging {
             answers[at] = Err(refused);
@@ -225,7 +235,7 @@ impl PortWriters {
             return Given::NotOpen;
         };
         let was_late = session.shared.lock().late;
-        match session.queue(&send.packet, true) {
+        match session.queue(&send.packet, send.leds, true) {
             // It has the newest picture, for when it wakes up.
             Ok(_) if was_late => Given::Refused(NotSent::late("LED_OUTPUT_WRITE_FAILED", true)),
             Ok(seq) => Given::Queued(Queued {

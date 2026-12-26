@@ -220,3 +220,22 @@ describe("what is no thing of its own any more", () => {
     expect(okOf(await change(LIVING, [{ do: "clear" }]))).not.toHaveProperty("gone");
   });
 });
+
+describe("a new screen on a piece by a side wall", () => {
+  // Its front to the wall, or out of it: nobody sees a screen from between the two.
+  it.each([
+    ["monitor", "desk", [1.4, 0.6, 0.74], 90],
+    ["monitor", "desk", [1.4, 0.6, 0.74], 270],
+    ["tv", "tv_unit", [1.4, 0.4, 0.5], 90],
+    ["tv", "tv_unit", [1.4, 0.4, 0.5], 270],
+  ])("faces out of it, on it or at a place over it: %s, %s", async (kind, host, size, turn) => {
+    const empty = [{ do: "take_out", id: "screen" }, { do: "clear" }];
+    const piece = { do: "put", kind: host, as: "host", at: [0.3, 2.6], size, turn };
+    const screenOf = async (screen: object) => okOf(await change(LIVING, [...empty, piece, { do: "screen", kind, ...screen }], { trial: true })).room.screens[0]!;
+    expect((await screenOf({ on: "host" })).turn).toBe(270);
+    expect((await screenOf({ at: [0.3, 2.6] })).turn).toBe(270);
+    expect((await screenOf({ at: [0.3, 2.6], on: "host" })).turn).toBe(270);
+    // What is asked for is asked for.
+    if (kind === "monitor") expect((await screenOf({ on: "host", turn: 0 })).turn).toBe(0);
+  });
+});

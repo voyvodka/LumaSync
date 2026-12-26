@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import { BLOOM_LAYER } from "../bloom";
 import { TAPE_DEPTH, TAPE_WIDTH } from "../ledTape";
 import { type DrawnStrip, drawStrip, stripsTop } from "../strips";
 
@@ -49,6 +50,41 @@ describe("drawStrip — whose colour each LED has", () => {
     expect(lit).toHaveLength(180);
     lit.forEach(({ run }, i) => expect(run).toBeCloseTo((i + 0.5) / 180, 4));
     for (let i = 1; i < lit.length; i++) expect(lit[i]!.at.distanceTo(lit[i - 1]!.at)).toBeLessThan(0.04);
+  });
+});
+
+describe("drawStrip — what LED Setup leaves over", () => {
+  const over = (strip: UsbStripPlacement, spare: number) => {
+    const drawn = drawStrip(strip, ROOM, undefined, undefined, false, spare)!;
+    const { chips, leds, dashes, bare, scene } = inScene(drawn);
+    const glowing: unknown[] = [];
+    scene.traverse((o) => o.layers.isEnabled(BLOOM_LAYER) && glowing.push((o as Mesh).material));
+    return { lit: runs(chips).flat(), leds: leds.flat(), dark: bare.flat(), darkOnes: dashes, glowing: glowing.filter((material) => material !== drawn.lit) };
+  };
+
+  it("is there and gets no light, on the runs, in the fold and in the middle of either", () => {
+    const folded: UsbStripPlacement = { ...shelf, ledCount: 171 };
+    for (const [strip, spare] of [[door, 30], [door, 100], [folded, 30], [folded, 12], [folded, 60]] as const) {
+      const all = inScene(drawStrip(strip, ROOM)!).leds.flat();
+      const { lit, leds, dark, glowing } = over(strip, spare);
+      expect([leds.length, dark.length]).toEqual([strip.ledCount - spare, spare]);
+      // Every LED is where it was: the leftover is the strip's end, not a piece of its own.
+      const key = (p: Vector3) => p.toArray().map((v) => v.toFixed(3)).join();
+      expect([...leds, ...dark].map(key).sort()).toEqual(all.map(key).sort());
+      // The colours that come are those of the LEDs that are lit.
+      [...lit].sort((a, b) => a - b).forEach((run, i) => expect(run).toBeCloseTo((i + 0.5) / lit.length, 4));
+      expect(glowing).toEqual([]);
+    }
+  });
+
+  it("is the upper end of one round a pole", () => {
+    const wound: UsbStripPlacement = { stripId: "s", startX: 2, startY: 1.5, endX: 2.3, endY: 1.5, ledCount: 120, ledsPerMeter: 60, mountHeightMeters: 0.4, wrap: { diameterMeters: 0.1, turns: 5 } };
+    const all = inScene(drawStrip(wound, ROOM)!).leds.flat();
+    const { lit, leds, dark, glowing } = over(wound, 40);
+    expect([leds.length, dark.length]).toEqual([80, 40]);
+    [...leds, ...dark].forEach((led, i) => expect(led.distanceTo(all[i]!)).toBeLessThan(1e-3));
+    expect(lit[79]).toBeCloseTo(79.5 / 80, 4);
+    expect(glowing).toEqual([]);
   });
 });
 

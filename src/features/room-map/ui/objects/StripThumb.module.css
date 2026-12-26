@@ -2,9 +2,11 @@
   .thumb { display: block; }
   .screen { fill: color-mix(in srgb, var(--lm-ink) 5%, transparent); stroke: var(--lm-ink-faint); stroke-width: 1; }
   .run { stroke: var(--lm-zone-6); stroke-width: 2; stroke-dasharray: 1.6 1; }
+  .spare { stroke: var(--lm-ink-dim); stroke-width: 1.2; }
 
   @media (forced-colors: active) {
     .screen { stroke: CanvasText; }
     .run { stroke: Highlight; }
+    .spare { stroke: CanvasText; }
   }
 }

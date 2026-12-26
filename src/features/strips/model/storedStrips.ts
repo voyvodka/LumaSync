@@ -34,7 +34,7 @@ export function readStoredStrips(value: unknown): LedStrip[] {
   const strips: LedStrip[] = [];
   for (const row of value) {
     if (!isRow(row) || typeof row.id !== "string") continue;
-    const { layout, colorCorrection, name, ...rest } = row;
+    const { layout, tape, colorCorrection, name, ...rest } = row;
     const strip = {
       ...rest,
       id: row.id,
@@ -44,6 +44,7 @@ export function readStoredStrips(value: unknown): LedStrip[] {
       transport: transportOf(row.transport),
       hardware: hardwareOf(row.hardware),
       ...(layout != null ? { layout } : {}),
+      ...(tape != null ? { tape } : {}),
       ...(colorCorrection != null ? { colorCorrection } : {}),
     };
     strips.push(strip as LedStrip);

@@ -481,7 +481,9 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     usbLedSetup: "LED-Einrichtung",
     usbNotBehind: "Nicht hinter dem Bildschirm",
     usbPutBehind: "Hinter den Bildschirm legen",
-    usbDensityBehindHint: "Mit LEDs pro Meter wird jede Seite in der echten Länge des Bandes gezeichnet. Bleibt das Feld leer, verteilen sich die LEDs gleichmäßig.",
+    usbSpare_one: "{{count}} übrig",
+    usbSpare_other: "{{count}} übrig",
+    usbSparePlace: "Wo die übrigen LEDs gezeichnet sind, ist nur angenommen",
     usbStickToWall: "An die Wand",
     usbAround: {
       door: "Um die Tür",

@@ -537,6 +537,7 @@ fn a_strip_moved_to_another_port_keeps_everything_and_leaves_the_old_one_dark_an
     desk["name"] = json!("Desk");
     desk["later"] = json!({ "kept": true });
     desk["hardware"] = json!({ "colorOrder": "grb", "dimmer": 3 });
+    desk["tape"] = json!({ "leds": 180 });
     let (rig, machine) = room(json!([desk.clone(), strip("shelf", B)]), &[A, B]);
     choose(&rig, LightingModeKind::Solid);
     plug(&rig, &machine, &[A, B, C]);

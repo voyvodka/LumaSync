@@ -277,6 +277,7 @@ export const ROOM_OBJECT_KINDS = {
       hueChannels: updateScopedHueChannel(config.hueChannels, ctx?.hueAreaId ?? null, ref.channelIndex, (ch) => {
         if (lampAngle(ch, config) === null) return ch;
         const turned = turnedLamp(ch, degrees, config);
+        if (turned === ch) return ch;
         const by = shiftAllInside(segmentSpots(turned, config).map(pointBox), resolveRoomFootprint(config));
         if (!by) return ch;
         const { widthMeters, depthMeters } = config.dimensions;

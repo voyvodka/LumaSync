@@ -24,6 +24,8 @@ interface SetupStageProps {
   start: StartPoint;
   display: DisplayAspect;
   empty: boolean;
+  /** LEDs of the strip past the layout's last. */
+  spare?: number;
   /** The split a total being typed would make; shown instead of the counts, not editable. */
   preview?: LayoutDraft | null;
   onCount: (key: CountKey, value: number) => void;
@@ -65,7 +67,7 @@ const HALO_GRADIENT = `linear-gradient(135deg, ${SCREEN_STOPS.map(([at, color]) 
 
 /** The canvas at the size the space allows, with its numbers laid over it in the same coordinates. */
 export function SetupStage(props: SetupStageProps) {
-  const { draft: saved, start: savedStart, display, empty, preview, onCount, onEdgeToggle, onStandToggle, onChain, children } = props;
+  const { draft: saved, start: savedStart, display, empty, spare = 0, preview, onCount, onEdgeToggle, onStandToggle, onChain, children } = props;
   const draft = preview ?? saved;
   const { t } = useTranslation();
   const fitRef = useRef<HTMLDivElement | null>(null);
@@ -96,7 +98,7 @@ export function SetupStage(props: SetupStageProps) {
     [preview, shape, savedStart, saved.counts, saved.gap],
   );
   const frame = useMemo(() => frameFor(display), [display]);
-  const layout = useMemo(() => computeStage(shape, start, frame), [shape, start, frame]);
+  const layout = useMemo(() => computeStage(shape, start, frame, spare), [shape, start, frame, spare]);
 
   // Hover and focus light an edge through an attribute on the stage, read by CSS: a state here
   // would re-render every LED on each pointer move between edges.
@@ -135,7 +137,7 @@ export function SetupStage(props: SetupStageProps) {
   );
 
   const lit = EDGES.filter((e) => draft.counts[e] > 0);
-  const at = (a: ChipAnchor) => ({ left: `${(a.x / VIEW_W) * 100}%`, top: `${(a.y / VIEW_H) * 100}%` });
+  const at = (a: { x: number; y: number }) => ({ left: `${(a.x / VIEW_W) * 100}%`, top: `${(a.y / VIEW_H) * 100}%` });
 
   const chip = (a: ChipAnchor) => {
     switch (a.kind) {
@@ -272,6 +274,11 @@ export function SetupStage(props: SetupStageProps) {
           onHoverEdge={onHoverEdge}
         />
         {!empty && layout.chips.map(chip)}
+        {!empty && layout.spare && (
+          <span className={styles.spare} data-side={layout.spare.label.side} style={at(layout.spare.label)} aria-hidden>
+            {t("calibration:setup.spare", { count: layout.spare.leds })}
+          </span>
+        )}
         {children}
       </div>
     </div>

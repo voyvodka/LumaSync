@@ -76,6 +76,7 @@ mod smoke_overlay;
 mod models {
     pub mod led_strips;
     pub mod room_map;
+    pub mod strip_tape;
 }
 
 // Shared LAN-discovery primitives (mDNS responder registry).

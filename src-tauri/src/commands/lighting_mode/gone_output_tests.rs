@@ -77,6 +77,7 @@ pub(super) fn send_test(rig: &Rig, display_aspect: f32) -> LedTestPatternResult 
             speed: TestPatternSpeed::default(),
             display_aspect,
         }),
+        None,
     )
     .unwrap();
     start_answer(rig.state().inner(), &result.status, false)
@@ -438,6 +439,7 @@ fn press_test(rig: &Rig) -> LedTestPatternResult {
         targets: Some(vec!["usb".to_string()]),
         lights: None,
         led_calibration: None,
+        tape: None,
     };
     block_on(start_led_test_pattern(rig.handle(), payload)).unwrap()
 }

@@ -1,7 +1,9 @@
 import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as rosterModule from "@/features/device/model/usbStripRoster";
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
+import type { StripTape } from "@/shared/contracts/strips";
 import { stripRow } from "@/test/lights";
 import { renderWithShellStores } from "@/test/shellProviders";
 
@@ -12,10 +14,12 @@ vi.mock("../CalibrationPage", () => ({
     return <p data-testid="calibration-page" />;
   },
 }));
-const syncStripLedCount = vi.hoisted(() => vi.fn<(total: number, port: string | null) => Promise<void>>(async () => {}));
-vi.mock("@/features/device/model/usbStripRoster", () => ({ syncStripLedCount }));
+const syncStripCopy = vi.hoisted(() => vi.fn<typeof rosterModule.syncStripCopy>(async () => {}));
+vi.mock("@/features/device/model/usbStripRoster", () => ({ syncStripCopy }));
 
 import { CalibrationPanel } from "../CalibrationPanel";
+
+type Save = (config: LedCalibrationConfig, tape: StripTape) => void;
 
 const layout = (side: number) =>
   ({
@@ -42,33 +46,41 @@ async function renderPanel(target: Parameters<typeof CalibrationPanel>[0]["targe
 describe("CalibrationPanel", () => {
   beforeEach(() => {
     pageProps.current = null;
-    syncStripLedCount.mockClear();
+    syncStripCopy.mockClear();
   });
 
   it("lays out the strip it is open on: its own layout in, its count to the room map, and the way back", async () => {
     const { props, onBack } = await renderPanel({ strip: strip("a", SAVED), name: "Desk", primary: true, port: "/dev/a" });
 
     expect(props()).toMatchObject({ stripId: "a", initialConfig: SAVED, back: { label: "Desk" } });
-    (props().onSaved as (cfg: LedCalibrationConfig) => void)(OTHER);
-    expect(syncStripLedCount).toHaveBeenCalledWith(40, "/dev/a");
+    (props().onSaved as Save)(OTHER, {});
+    expect(syncStripCopy).toHaveBeenCalledWith({ leds: 40, ledsPerMeter: undefined }, "/dev/a");
     (props().back as { onBack: () => void }).onBack();
     expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it("hands the page the strip's own length, and the room the whole strip and not its layout", async () => {
+    const tape = { leds: 180, ledsPerMeter: 60 };
+    const { props } = await renderPanel({ strip: { ...strip("a", SAVED), tape }, name: "Desk", primary: true, port: "/dev/a" });
+    expect(props().initialTape).toBe(tape);
+    (props().onSaved as Save)(OTHER, tape);
+    expect(syncStripCopy).toHaveBeenCalledWith({ leds: 180, ledsPerMeter: 60 }, "/dev/a");
   });
 
   it("does the same for one that is not the first", async () => {
     const { props } = await renderPanel({ strip: strip("b", OTHER), name: "Shelf", primary: false, port: "/dev/b" });
 
     expect(props()).toMatchObject({ stripId: "b", initialConfig: { totalLeds: 40 } });
-    (props().onSaved as (cfg: LedCalibrationConfig) => void)(OTHER);
-    expect(syncStripLedCount).toHaveBeenCalledWith(40, "/dev/b");
+    (props().onSaved as Save)(OTHER, {});
+    expect(syncStripCopy).toHaveBeenCalledWith({ leds: 40, ledsPerMeter: undefined }, "/dev/b");
   });
 
   // The room map finds a strip by its port, else takes its only one — the primary's. A WLED strip
   // laid out from its own page has no port, and must not rewrite the USB strip's count.
   it("a strip with no port that is not the primary leaves the room map alone", async () => {
     const { props } = await renderPanel({ strip: stripRow("lit", { brand: "wled" }), name: "WLED", primary: false, port: null });
-    (props().onSaved as (cfg: LedCalibrationConfig) => void)(OTHER);
-    expect(syncStripLedCount).not.toHaveBeenCalled();
+    (props().onSaved as Save)(OTHER, {});
+    expect(syncStripCopy).not.toHaveBeenCalled();
   });
 
   // No strip saved yet: the first layout makes one.

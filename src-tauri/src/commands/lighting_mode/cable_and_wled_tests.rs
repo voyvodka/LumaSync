@@ -379,22 +379,29 @@ fn a_cable_that_leaves_the_run_is_dark_and_closed() {
     }
 }
 
+/// Unless its own page says how long its strip is, and that is what the device says too.
 #[test]
 fn a_device_longer_than_its_layout_is_told_of_wherever_it_stands() {
     for lights in BOTH {
         let world = World::new(lights);
         let longer = world.device.config(WledProtocol::Ddp, 60);
-        world
-            .rig
-            .app
-            .state::<LocalOutputRegistry>()
-            .wled_bound(longer);
-        let request = request(Some(solid(200, 0.8)), None, LightingOrigin::User, None);
-        let answer = block_on(apply_outputs_with(&world.rig.handle(), request)).unwrap();
-        let told = answer.outcome.wled_advisory.expect("it is told of");
-        assert_eq!(
-            (told.frame_led_count, told.sink_led_count),
-            (DEVICE_LEDS, 60)
-        );
+        let registry = world.rig.app.state::<LocalOutputRegistry>();
+        registry.wled_bound(longer);
+        let told = || {
+            let request = request(Some(solid(200, 0.8)), None, LightingOrigin::User, None);
+            let answer = block_on(apply_outputs_with(&world.rig.handle(), request)).unwrap();
+            let told = answer.outcome.wled_advisory;
+            told.map(|told| (told.frame_led_count, told.sink_led_count))
+        };
+        assert_eq!(told(), Some((DEVICE_LEDS, 60)), "{lights:?}");
+
+        let mut strips = world.rig.saved("ledStrips").unwrap();
+        for strip in strips.as_array_mut().unwrap() {
+            if strip["id"] == "panel" {
+                strip["tape"] = json!({ "leds": 60 });
+            }
+        }
+        world.rig.seed(json!({ "ledStrips": strips }));
+        assert_eq!(told(), None, "{lights:?}");
     }
 }

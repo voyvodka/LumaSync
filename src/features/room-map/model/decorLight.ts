@@ -5,7 +5,6 @@ import {
   type DecorLightFixture,
   type LightStructure,
   replaceHueChannel,
-  resolveRoomFootprint,
   type RoomMapConfig,
   type RoomStructure,
   STRUCTURE_KINDS,
@@ -21,10 +20,9 @@ import {
   setHueChannelWorldZ,
 } from "./hueChannelPosition";
 import { hangHeight } from "./hueHang";
-import { freedLight, segmentsOf, segmentSpots } from "./hueLamps";
-import { shiftAllInside } from "./insideWalls";
+import { freedLight, segmentsOf } from "./hueLamps";
+import { lightInside } from "./innerStop";
 import { numberedNames } from "./numberedNames";
-import { pointBox } from "./roomGroups";
 import { editStructure, type StructuresPatch } from "./storedStructures";
 
 const NAME_KEY = {
@@ -113,10 +111,8 @@ export function driveDecorWithHue(
   const place = (from: HueChannelPlacement, { x, y } = at) =>
     setHueChannelWorldZ({ ...moveHueChannelToWorld(from, config.zones, x, y), fixture: light.fixture }, config.zones, z);
   // Its middle where the house lamp hung, and the whole of a long one inside the room, whose inner walls it could cross.
-  const spots = segmentSpots(place(freedLight(channel, config)), config);
-  const by = shiftAllInside(spots.map(pointBox), resolveRoomFootprint(config));
-  const mean = (axis: "x" | "y") => spots.reduce((sum, spot) => sum + spot[axis], 0) / spots.length;
-  const spot = !by || (by.x === 0 && by.y === 0) ? at : planMetresToHue(mean("x") + by.x, mean("y") + by.y, widthMeters, depthMeters);
+  const inside = lightInside(place(freedLight(channel, config)), config);
+  const spot = inside ? resolveHueChannelWorld(inside, config.zones) : at;
   const [held, free] = [place(channel, spot), place(freedLight(channel, config), spot)];
   const [there, wanted] = [held, free].map((one) => segmentsOf(one, config).map((own) => ({ ...resolveHueChannelWorld(own, config.zones), z: resolveHueChannelWorldZ(own, config.zones) })));
   // A zone holds its lights inside it; a lamp outside it takes the light out rather than stopping it at the edge.

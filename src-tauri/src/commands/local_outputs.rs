@@ -17,6 +17,7 @@ use super::device_connection::{
 use super::status::CommandStatus;
 use super::wled_sink::WledSinkConfig;
 use crate::lights::host::Plug;
+use crate::models::strip_tape::{StripRun, StripTape};
 
 /// `SerialOutputStatus` in `src/shared/contracts/device.ts`.
 #[derive(Clone, Debug, Serialize)]
@@ -99,6 +100,15 @@ impl UsbOutputPlan {
             (Self::Wled(one), Self::Wled(other)) => one.ip == other.ip,
             _ => self == other,
         }
+    }
+
+    /// How far the frames of a strip on it go, of which its layout lights `lit`.
+    pub fn run_of(&self, lit: usize, tape: StripTape) -> StripRun {
+        let device = match self {
+            Self::Serial(_) => 0,
+            Self::Wled(config) => usize::from(config.led_count),
+        };
+        StripRun::of(lit, tape, device)
     }
 }
 

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use super::super::{LedOutputError, LedPacketSender, SerialLedPacketSender};
+use super::super::{LedOutputError, LedPacketSender, PacketLeds, SerialLedPacketSender};
 use super::{Late, NotSent, PortPacket, CONFIRM_SLACK};
 use crate::commands::port_gate::PortHold;
 use crate::test_wait::{wait_until, Gate};
@@ -122,6 +122,7 @@ fn to(ports: &[&str], byte: u8) -> Vec<PortPacket> {
     let one = |port: &&str| PortPacket {
         port: port.to_string(),
         packet: vec![byte],
+        leds: PacketLeds::default(),
     };
     ports.iter().map(one).collect()
 }
@@ -226,7 +227,9 @@ fn a_port_held_in_its_open_holds_back_no_other_and_never_shows_an_old_picture() 
 
     gate.open();
     wait_until("the open was thrown away", || {
-        sender.repeat(B, &[4]).is_ok_and(|sent| sent)
+        sender
+            .repeat(B, &[4], PacketLeds::default())
+            .is_ok_and(|sent| sent)
     });
     wait_until("nothing is written to it", || !ports.on(B).is_empty());
     assert_eq!(ports.on(B)[0], [4]);
@@ -248,6 +251,26 @@ fn ports_are_opened_together_and_one_that_hangs_is_waited_for_once() {
     assert!(ports.wrote.lock().unwrap().is_empty());
     assert_eq!([A, B, C].map(|port| ports.opens_of(port)), [1; 3]);
     gate.open();
+}
+
+/// What failed in the run before is known only to its writer. Taken for open, it would refuse the first frame
+/// of a run that was just told it may begin.
+#[test]
+fn a_port_whose_writer_failed_before_is_opened_anew() {
+    let dead = Script {
+        dead_once: true,
+        ..Script::default()
+    };
+    let (ports, sender) = sender_over([(A, dead)]);
+    sender.send(A, &[1]).expect("queued");
+    wait_until("its writer goes on", || {
+        ports.closed.lock().unwrap().contains(&A.to_string())
+    });
+
+    assert_eq!(how(&sender.open_all(&[A, B])), [None, None]);
+    assert_eq!((ports.opens_of(A), ports.opens_of(B)), (2, 1));
+    assert_eq!(how(&sender.send_all_and_wait(&to(&[A, B], 2))), [None; 2]);
+    assert_eq!(ports.on(A), [[2]]);
 }
 
 #[test]

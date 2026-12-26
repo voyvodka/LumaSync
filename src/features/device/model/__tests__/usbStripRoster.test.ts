@@ -14,9 +14,9 @@ import {
   FALLBACK_STRIP_LED_COUNT,
   moveStripToPort,
   stripLedCount,
-  syncStripLedCount,
+  syncStripCopy,
   withStripForPort,
-  withStripLedCount,
+  withStripCopy,
 } from "../usbStripRoster";
 
 const { stateRef, saveMock } = vi.hoisted(() => ({
@@ -144,6 +144,7 @@ describe("stripLedCount", () => {
     expect(stripLedCount(undefined)).toBe(FALLBACK_STRIP_LED_COUNT);
     expect(stripLedCount({ totalLeds: 0 } as LedCalibrationConfig)).toBe(FALLBACK_STRIP_LED_COUNT);
     expect(stripLedCount({ totalLeds: 5000 } as LedCalibrationConfig)).toBe(1000);
+    expect(stripLedCount(LAYOUT, { leds: 180 })).toBe(180);
   });
 });
 
@@ -214,7 +215,7 @@ describe("moveStripToPort", () => {
   });
 });
 
-describe("syncStripLedCount", () => {
+describe("syncStripCopy", () => {
   beforeEach(() => {
     saveMock.mockClear();
   });
@@ -224,7 +225,7 @@ describe("syncStripLedCount", () => {
       roomMap: roomMap([strip({ stripId: "a", portName: "/dev/other" }), strip({ stripId: "b", portName: PORT })]),
     };
 
-    await syncStripLedCount(164, PORT);
+    await syncStripCopy({ leds: 164 }, PORT);
 
     const strips = stateRef.current.roomMap!.usbStrips;
     expect(strips.find((s) => s.stripId === "b")!.ledCount).toBe(164);
@@ -233,16 +234,30 @@ describe("syncStripLedCount", () => {
 
   it("updates the only strip when no port says which one it is", async () => {
     stateRef.current = { roomMap: roomMap([strip()]) };
-    await syncStripLedCount(90, null);
+    await syncStripCopy({ leds: 90 }, null);
     expect(stateRef.current.roomMap!.usbStrips[0].ledCount).toBe(90);
   });
 
   it("writes nothing when the count already matches, or the strip is ambiguous", async () => {
     stateRef.current = { roomMap: roomMap([strip({ ledCount: 42 })]) };
-    await syncStripLedCount(42, null);
+    await syncStripCopy({ leds: 42 }, null);
     stateRef.current = { roomMap: roomMap([strip({ stripId: "a" }), strip({ stripId: "b" })]) };
-    await syncStripLedCount(90, null);
+    await syncStripCopy({ leds: 90 }, null);
     expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("copies the density over one that was typed in the room, and never where none was", () => {
+    const copy = { leds: 180, ledsPerMeter: 60 };
+    const placed = (over: Partial<UsbStripPlacement>) => withStripCopy(roomMap([strip({ portName: PORT, ...over })]), copy, PORT).roomMap.usbStrips[0];
+    expect(placed({ ledsPerMeter: 30 })).toMatchObject({ ledCount: 180, ledsPerMeter: 60 });
+    expect(placed({ ledsPerMeter: null })).toMatchObject({ ledCount: 180, ledsPerMeter: 60 });
+    // A strip nobody placed by hand is the light of the screen a connect left it before.
+    expect(placed({})).toEqual(strip({ portName: PORT, ledCount: 180 }));
+  });
+
+  it("leaves two places on one port alone: each is a piece with a count of its own", () => {
+    const map = roomMap([strip({ stripId: "a", portName: PORT }), strip({ stripId: "b", portName: PORT, ledCount: 12 })]);
+    expect(withStripCopy(map, { leds: 180, ledsPerMeter: 60 }, PORT)).toEqual({ roomMap: map, changed: false });
   });
 
   // A new count from LED Setup is only a count: refitting the strip there would write the geometry
@@ -250,7 +265,7 @@ describe("syncStripLedCount", () => {
   it("writes the count alone, leaving a bent strip's run and density as they were", () => {
     const corners = [{ x: 2, y: 1 }];
     const bent = strip({ portName: PORT, corners, ledsPerMeter: 60 });
-    const next = withStripLedCount(roomMap([bent]), 120, PORT);
+    const next = withStripCopy(roomMap([bent]), { leds: 120 }, PORT);
     const written = next.roomMap.usbStrips[0]!;
     expect(written).toEqual({ ...bent, ledCount: 120 });
     expect(written.corners).toBe(corners);
@@ -261,7 +276,7 @@ describe("syncStripLedCount", () => {
       ...roomMap([strip({ portName: PORT })]),
       hueChannels: [{ channelIndex: 0, x: 0.2, y: 0.1, z: 0 }],
     };
-    const next = withStripLedCount(map, 120, PORT);
+    const next = withStripCopy(map, { leds: 120 }, PORT);
     expect(next.changed).toBe(true);
     expect(next.roomMap.hueChannels).toBe(map.hueChannels);
   });

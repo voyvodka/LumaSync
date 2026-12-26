@@ -40,6 +40,7 @@ export function brandRows(shellState: Partial<ShellState>, taken: readonly strin
         reason: known ? LIGHT_REASON.NOT_OFFERED : LIGHT_REASON.NEWER_VERSION,
         detail: known ? null : brand,
         layout: null,
+        tape: null,
         hardware: {},
         deviceZones: null,
         afterOff: null,

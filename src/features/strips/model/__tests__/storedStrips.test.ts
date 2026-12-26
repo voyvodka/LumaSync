@@ -8,7 +8,7 @@ const cases = fixture.cases as unknown as { name: string; stored: unknown; strip
 
 /** The fields both sides read; what Rust compares against the fixture. */
 function known(strip: LedStrip) {
-  const { id, name, enabled, transport, hardware, layout, colorCorrection } = strip;
+  const { id, name, enabled, transport, hardware, layout, tape, colorCorrection } = strip;
   const hw = hardware as Record<string, unknown>;
   return {
     id,
@@ -24,6 +24,7 @@ function known(strip: LedStrip) {
       (["firmwareProfile", "chipType", "colorOrder", "serialBaud", "whiteTone"] as const).filter((key) => hw[key] !== undefined).map((key) => [key, hw[key]]),
     ),
     ...(layout !== undefined ? { layout } : {}),
+    ...(tape !== undefined ? { tape } : {}),
     ...(colorCorrection !== undefined ? { colorCorrection } : {}),
   };
 }
