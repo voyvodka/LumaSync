@@ -302,6 +302,28 @@ pub(super) fn send_all(
     sent
 }
 
+/// Opens the ports of a run that are not open, beside each other and with one wait for all. For a worker,
+/// whose first frame is written under the runtime lock: a driver that hangs there would keep every other
+/// mode, and an Off, out. An answer for each strip, in the order given.
+pub(super) fn open_all(
+    bridge: &LedOutputBridge,
+    strips: &[ActiveStrip],
+) -> Vec<Result<(), StripNotSent>> {
+    let (mut places, mut ports) = (Vec::new(), Vec::new());
+    for (at, strip) in strips.iter().enumerate() {
+        if let UsbOutputPlan::Serial(port) = &strip.plan {
+            bridge.set_speed(port, strip.wire.baud);
+            places.push(at);
+            ports.push(port.as_str());
+        }
+    }
+    let mut opened = vec![Ok(()); strips.len()];
+    for (at, answer) in places.into_iter().zip(bridge.open_all(&ports)) {
+        opened[at] = answer.map_err(StripNotSent::from);
+    }
+    opened
+}
+
 /// Every LED of every strip black, encoded the way each reads a frame. Black at full brightness rather than
 /// a zero brightness byte: a firmware may treat brightness 0 as "unchanged", never a black pixel as
 /// anything but off.

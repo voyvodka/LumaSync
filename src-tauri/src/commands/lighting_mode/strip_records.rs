@@ -173,6 +173,22 @@ impl StripRecords {
         }));
     }
 
+    /// Its port was opened for a run that has not written it: only the session is there, until the run starts
+    /// or the next one lets go of it.
+    pub(super) fn opened(&mut self, strip: &ActiveStrip) {
+        let known = self.0.iter().any(|record| record.strip.plan == strip.plan);
+        let record = StripRecord {
+            strip: strip.clone(),
+            mode_strip: false,
+            state: StripState::Idle,
+            unplugged: false,
+            refusal: None,
+        };
+        if !known && record.serial_port().is_some() {
+            self.0.push(record);
+        }
+    }
+
     /// The strips the last run wrote, for the Off that paints them black; taken, so a second Off
     /// paints nothing.
     pub(super) fn take_ended(&mut self) -> Vec<ActiveStrip> {

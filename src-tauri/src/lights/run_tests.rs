@@ -103,6 +103,13 @@ pub(super) fn two_strips() -> (Rig, Arc<Ports>) {
 }
 
 pub(super) fn choose(rig: &Rig, kind: LightingModeKind) -> String {
+    block_on(chosen(&rig.handle(), kind))
+}
+
+async fn chosen(
+    app: &tauri::AppHandle<tauri::test::MockRuntime>,
+    kind: LightingModeKind,
+) -> String {
     let request = ApplyOutputsRequest {
         mode: Some(LightingModeConfig {
             kind,
@@ -113,8 +120,8 @@ pub(super) fn choose(rig: &Rig, kind: LightingModeKind) -> String {
         origin: LightingOrigin::User,
         scene: None,
     };
-    let result = block_on(apply_outputs_with(&rig.handle(), request)).expect("it resolves");
-    result.status.code
+    let result = apply_outputs_with(app, request).await;
+    result.expect("it resolves").status.code
 }
 
 /// `id: state` or `id: state reason detail` of every light but Hue.
@@ -275,6 +282,135 @@ fn a_strip_that_hangs_is_left_out_of_a_solid_and_lit_by_a_press_on_try_again() {
     drop(shut);
     choose(&rig, LightingModeKind::Off);
     assert!(!wrote.lit(TEST_PORT));
+}
+
+/// The production writer over `held`, whose first open hangs for as long as the lock is held, and the
+/// opens so far.
+fn held_in_its_open(
+    rig: &Rig,
+    held: &'static str,
+    gate: &Arc<Mutex<()>>,
+) -> (Arc<Ports>, Arc<Mutex<Vec<String>>>) {
+    let (wrote, opens) = (
+        Arc::<Ports>::default(),
+        Arc::<Mutex<Vec<String>>>::default(),
+    );
+    let (to, passes, opened) = (Arc::clone(&wrote), Arc::clone(gate), Arc::clone(&opens));
+    let bridge = LedOutputBridge::with_serial_writer_for_tests(move |port| {
+        let before = {
+            let mut opened = opened.lock().unwrap();
+            opened.push(port.to_string());
+            opened.iter().filter(|one| *one == port).count()
+        };
+        if port == held && before == 1 {
+            drop(passes.lock());
+        }
+        Ok(Box::new(GatedPort {
+            gate: None,
+            wrote: Arc::clone(&to),
+            name: port.to_string(),
+        }))
+    });
+    rig.state().replace_output_bridge_for_tests(bridge);
+    (wrote, opens)
+}
+
+/// `choose` on a thread of its own, so one that never comes back fails the test instead of holding it.
+fn choose_beside(rig: &Rig, kind: LightingModeKind) -> String {
+    let (handle, (send, code)) = (rig.handle(), std::sync::mpsc::channel());
+    std::thread::spawn(move || send.send(block_on(chosen(&handle, kind))));
+    code.recv_timeout(Duration::from_secs(20))
+        .unwrap_or_else(|_| panic!("{kind:?} never came back"))
+}
+
+const NOT_OPENED: &str = "blocked fault LED_OUTPUT_PORT_OPEN_FAILED";
+
+#[test]
+fn a_strip_that_hangs_in_its_open_is_left_out_of_an_effect_and_an_ambilight_and_an_off_returns() {
+    for kind in [LightingModeKind::Effect, LightingModeKind::Ambilight] {
+        let (rig, _) = two_strips();
+        let gate = Arc::new(Mutex::new(()));
+        let shut = gate.lock().unwrap();
+        let (wrote, _) = held_in_its_open(&rig, SECOND, &gate);
+
+        assert_eq!(choose_beside(&rig, kind), "OUTPUTS_APPLIED");
+        assert_eq!(
+            says(&rig),
+            ["desk: lit".into(), format!("shelf: {NOT_OPENED}")]
+        );
+        wait_until("the strip that is there stays dark", || {
+            !wrote.taken(TEST_PORT).is_empty()
+        });
+        choose_beside(&rig, LightingModeKind::Off);
+        assert!(wrote.taken(SECOND).is_empty());
+        drop(shut);
+    }
+}
+
+#[test]
+fn the_modes_own_strip_that_hangs_in_its_open_gives_way_to_another() {
+    let (rig, _) = two_strips();
+    let gate = Arc::new(Mutex::new(()));
+    let shut = gate.lock().unwrap();
+    let (wrote, opens) = held_in_its_open(&rig, TEST_PORT, &gate);
+
+    assert_eq!(
+        choose_beside(&rig, LightingModeKind::Effect),
+        "OUTPUTS_APPLIED"
+    );
+    assert_eq!(
+        says(&rig),
+        [format!("desk: {NOT_OPENED}"), "shelf: lit".into()]
+    );
+    assert!(!wrote.taken(SECOND).is_empty());
+    let shelf = |port: &&String| *port == SECOND;
+    assert_eq!(
+        opens.lock().unwrap().iter().filter(shelf).count(),
+        1,
+        "its board was reset once more"
+    );
+    choose_beside(&rig, LightingModeKind::Off);
+    drop(shut);
+}
+
+fn without_a_layout(id: &str, port: &str) -> Value {
+    let mut bare = strip(id, port);
+    bare["layout"] = Value::Null;
+    bare["hardware"] = json!({ "firmwareProfile": "adalight" });
+    bare
+}
+
+/// It had the packets of the first strip's firmware, at the first strip's length.
+#[test]
+fn a_strip_without_a_layout_does_not_take_the_mode_of_one_that_is_away() {
+    let (rig, ports) = rig_with(json!([
+        strip("desk", TEST_PORT),
+        without_a_layout("shelf", SECOND)
+    ]));
+    rig.app
+        .state::<LocalOutputRegistry>()
+        .serial_lost(TEST_PORT, u128::MAX);
+    for kind in [LightingModeKind::Solid, LightingModeKind::Ambilight] {
+        choose(&rig, kind);
+        assert!(ports.wrote.lock().unwrap().is_empty(), "{kind:?}");
+        assert_eq!(says(&rig)[1], "shelf: blocked setZoneCount");
+    }
+}
+
+/// No other strip can carry the mode, which is no reason to say that none is connected.
+#[test]
+fn a_mode_whose_strip_fails_beside_one_without_a_layout_ends_as_a_failed_start() {
+    let (rig, ports) = rig_with(json!([
+        strip("desk", TEST_PORT),
+        without_a_layout("shelf", SECOND)
+    ]));
+    ports.dead.lock().unwrap().insert(TEST_PORT.to_string());
+    assert_eq!(
+        choose(&rig, LightingModeKind::Solid),
+        "OUTPUTS_START_FAILED"
+    );
+    assert_eq!(says(&rig)[0], format!("desk: {REFUSED}"));
+    assert!(ports.wrote.lock().unwrap().is_empty());
 }
 
 /// For the tray, and for a window that does not have the list.

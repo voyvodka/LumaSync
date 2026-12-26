@@ -77,6 +77,12 @@ pub trait LedPacketSender: Send + Sync {
     fn open(&self, _port_name: &str) -> Result<(), LedOutputError> {
         Ok(())
     }
+    /// `open` of several at once: a port that is slow, or hangs, holds back no other, and is not waited for
+    /// for ever. An answer for each, in the order given.
+    fn open_all(&self, port_names: &[&str]) -> Vec<Result<(), NotSent>> {
+        let open = |port: &&str| self.open(port).map_err(NotSent::failed);
+        port_names.iter().map(open).collect()
+    }
     /// `send` for a frame the strip has had already: over a port that is open, and `false` where none is.
     fn repeat(&self, _port_name: &str, _packet: &[u8]) -> Result<bool, LedOutputError> {
         Ok(false)
@@ -733,6 +739,10 @@ impl LedPacketSender for SerialLedPacketSender {
         self.0.ensure_open(port_name).map(|_| ())
     }
 
+    fn open_all(&self, port_names: &[&str]) -> Vec<Result<(), NotSent>> {
+        self.0.open_all(port_names)
+    }
+
     fn set_speed(&self, port_name: &str, baud: u32) {
         let removed = self.0.lock_sessions().ok().and_then(|mut sessions| {
             if sessions.speed_of(port_name) == baud {
@@ -934,6 +944,11 @@ impl LedOutputBridge {
     /// `LedPacketSender::open`.
     pub fn open(&self, port_name: &str) -> Result<(), LedOutputError> {
         self.sender.open(port_name)
+    }
+
+    /// `LedPacketSender::open_all`.
+    pub fn open_all(&self, port_names: &[&str]) -> Vec<Result<(), NotSent>> {
+        self.sender.open_all(port_names)
     }
 }
 

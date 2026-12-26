@@ -42,6 +42,8 @@ struct Script {
 struct Ports {
     scripts: HashMap<&'static str, Script>,
     opens: Mutex<Vec<String>>,
+    /// Writes that have begun, held ones included.
+    begun: Mutex<usize>,
     wrote: Mutex<Vec<(String, Vec<u8>)>>,
     closed: Mutex<Vec<String>>,
 }
@@ -70,6 +72,7 @@ impl Write for Port {
         if self.dead {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
+        *self.ports.begun.lock().unwrap() += 1;
         let script = self.ports.scripts.get(self.name.as_str());
         if let Some(gate) = script.and_then(|script| script.write.as_ref()) {
             gate.pass();
@@ -218,6 +221,23 @@ fn a_port_held_in_its_open_holds_back_no_other_and_never_shows_an_old_picture() 
     assert_eq!(ports.on(B)[0], [4]);
 }
 
+/// A worker writes from the thread that starts it, so its ports are opened before it.
+#[test]
+fn ports_are_opened_together_and_one_that_hangs_is_waited_for_once() {
+    let gate = Arc::<Gate>::default();
+    let held = Script {
+        open: Some(Arc::clone(&gate)),
+        ..Script::default()
+    };
+    let (ports, sender) = sender_over([(B, held)]);
+    let answers = sender.open_all(&[A, B, C]);
+    assert_eq!(how(&answers), [None, Some(Late::Now), None]);
+    assert_eq!(how(&sender.open_all(&[B, A])), [Some(Late::Still), None]);
+    assert!(ports.wrote.lock().unwrap().is_empty());
+    assert_eq!([A, B, C].map(|port| ports.opens_of(port)), [1; 3]);
+    gate.open();
+}
+
 #[test]
 fn a_port_that_fails_at_once_is_told_from_one_that_is_late() {
     let dead = Script {
@@ -255,6 +275,10 @@ fn ports_are_let_go_of_together() {
     sender.send(A, &[1]).unwrap();
     sender.send(B, &[1]).unwrap();
     sender.send(C, &[1]).unwrap();
+    // A writer told to close before it takes its packet writes none, and hangs in nothing.
+    wait_until("a packet was never taken", || {
+        *ports.begun.lock().unwrap() == 3
+    });
     let closing = Arc::clone(&sender);
     let closing = std::thread::spawn(move || closing.disconnect_sessions(&[A, B, C]));
     wait_until("the last waits for the ones that hang", || {

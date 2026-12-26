@@ -1,7 +1,7 @@
 //! One packet for each of several ports, at once. docs/architecture/device-output.md, "One send to
 //! several strips".
 
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -63,6 +63,25 @@ enum Given {
 /// The open of the port at this place among the sends is over.
 type Opened = (usize, Result<(), LedOutputError>);
 
+/// Ports that are being opened beside each other, each by its place among the sends.
+struct Opening {
+    left: Vec<usize>,
+    opened: Receiver<Opened>,
+}
+
+impl Opening {
+    /// The next open that is over; `None` once none is left, or at `deadline`.
+    fn next(&mut self, deadline: Instant) -> Option<(usize, Result<(), NotSent>)> {
+        if self.left.is_empty() {
+            return None;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        let (at, result) = self.opened.recv_timeout(left).ok()?;
+        self.left.retain(|one| *one != at);
+        Some((at, result.map_err(NotSent::failed)))
+    }
+}
+
 impl PortWriters {
     /// Every port that is open has its packet first, which waits for nobody. The others are opened beside
     /// each other, and each has its packet from here once it is there, so one that hangs in its open never
@@ -80,33 +99,26 @@ impl PortWriters {
             Given::NotOpen | Given::Refused(_) => until,
         };
 
-        let (over, opened) = channel();
-        let mut opening: Vec<usize> = Vec::new();
-        for (at, send) in sends.iter().enumerate() {
-            deadline = settled(&given[at], deadline);
-            if matches!(given[at], Given::NotOpen) {
-                match self.open_beside(at, &send.port, over.clone()) {
-                    Ok(()) => opening.push(at),
-                    Err(refused) => given[at] = Given::Refused(refused),
-                }
-            }
+        deadline = given
+            .iter()
+            .fold(deadline, |until, one| settled(one, until));
+        let closed = sends.iter().map(|send| send.port.as_str()).enumerate();
+        let closed = closed.filter(|(at, _)| matches!(given[*at], Given::NotOpen));
+        let (mut opening, hanging) = self.begin_opening(closed);
+        for (at, refused) in hanging {
+            given[at] = Given::Refused(refused);
         }
-        if !opening.is_empty() {
+        if !opening.left.is_empty() {
             deadline = deadline.max(begun + self.settle + longest);
         }
-        while !opening.is_empty() {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok((at, result)) = opened.recv_timeout(left) else {
-                break;
-            };
-            opening.retain(|one| *one != at);
+        while let Some((at, result)) = opening.next(deadline) {
             given[at] = match result {
                 Ok(()) => self.give(&sends[at]),
-                Err(error) => Given::Refused(NotSent::failed(error)),
+                Err(refused) => Given::Refused(refused),
             };
             deadline = settled(&given[at], deadline);
         }
-        for at in opening {
+        for at in opening.left {
             given[at] = Given::Refused(self.give_up_opening(&sends[at].port));
         }
 
@@ -122,6 +134,47 @@ impl PortWriters {
                 Given::Refused(refused) => Err(refused),
             })
             .collect()
+    }
+
+    /// Opens those that are not open beside each other, with one wait for all, and writes nothing.
+    pub(super) fn open_all(self: &Arc<Self>, ports: &[&str]) -> Vec<Result<(), NotSent>> {
+        let deadline = Instant::now() + self.settle + CONFIRM_SLACK;
+        let mut answers = vec![Ok(()); ports.len()];
+        let closed: Vec<(usize, &str)> = match self.lock_sessions() {
+            Ok(sessions) => {
+                let all = ports.iter().copied().enumerate();
+                all.filter(|(_, port)| !sessions.live.contains_key(*port))
+                    .collect()
+            }
+            Err(error) => return vec![Err(NotSent::failed(error)); ports.len()],
+        };
+        let (mut opening, hanging) = self.begin_opening(closed.into_iter());
+        for (at, refused) in hanging {
+            answers[at] = Err(refused);
+        }
+        while let Some((at, answer)) = opening.next(deadline) {
+            answers[at] = answer;
+        }
+        for at in opening.left {
+            answers[at] = Err(self.give_up_opening(ports[at]));
+        }
+        answers
+    }
+
+    /// Those that hang from before, or cannot be tried, are answered at once.
+    fn begin_opening<'a>(
+        self: &Arc<Self>,
+        ports: impl Iterator<Item = (usize, &'a str)>,
+    ) -> (Opening, Vec<(usize, NotSent)>) {
+        let (over, opened) = channel();
+        let (mut left, mut hanging) = (Vec::new(), Vec::new());
+        for (at, port) in ports {
+            match self.open_beside(at, port, over.clone()) {
+                Ok(()) => left.push(at),
+                Err(refused) => hanging.push((at, refused)),
+            }
+        }
+        (Opening { left, opened }, hanging)
     }
 
     /// The writers that failed before are taken out and closed once every other port has its packet.

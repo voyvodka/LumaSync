@@ -26,7 +26,8 @@ use super::snapshot;
 use super::strip_records::Beside;
 use super::strip_set::{strips_from, StripSet, StripSpec};
 use super::usb_output::{
-    blank_all, send_all, ActiveStrip, SolidHold, SolidUsbOutput, StripNotSent, UsbOutputPlan,
+    blank_all, open_all, send_all, ActiveStrip, SolidHold, SolidUsbOutput, StripNotSent,
+    UsbOutputPlan,
 };
 use super::worker::{start_ambilight_worker, WorkerPacing};
 use super::SOLID_OUTPUT_ATTEMPTS;
@@ -847,8 +848,37 @@ fn apply_mode_change_inner(
             let preview_ctx = build_preview_emit_context(preview_gate);
             let room_geometry_live = RoomGeometryLive::new(normalized_next.room_geometry.clone());
 
+            // The mode's own strip first. The capture is on its way to its first frame meanwhile.
+            let mode_strip = usb_plan_for_worker
+                .clone()
+                .map(|plan| ActiveStrip::of_mode(plan, &normalized_next));
+            let run: Vec<ActiveStrip> = mode_strip.iter().cloned().chain(next_extras).collect();
+            let opened = open_all(&owner.output_bridge, &run);
+            close_late_ports(&owner.output_bridge, &run, &opened);
+            let mut beside: Vec<Beside> = Vec::with_capacity(run.len());
+            for (strip, opened) in run.into_iter().zip(opened) {
+                let refusal = opened.err().map(|failure| failure.reason);
+                match &refusal {
+                    Some(reason) => warn!(
+                        "[apply_mode_change] {:?} did not open: {reason}",
+                        strip.plan
+                    ),
+                    None => owner.strips.opened(&strip),
+                }
+                beside.push(Beside { strip, refusal });
+            }
+            if mode_strip.is_some() {
+                if let Some(reason) = beside.remove(0).refusal {
+                    owner.active_mode = LightingModeConfig::default();
+                    return make_result(
+                        owner.active_mode.clone(),
+                        worker_start_failed(worker_kind, Some(reason)),
+                    );
+                }
+            }
+
             // The mode's strip first — the one the "usb" channel drives, or a layout sampled for
-            // the preview with no output — then every strip driven beside it.
+            // the preview with no output — then every strip beside it that opened.
             let mut strips = vec![StripSpec {
                 plan: usb_plan_for_worker.clone(),
                 layout: normalized_next.led_calibration.clone(),
@@ -856,11 +886,8 @@ fn apply_mode_change_inner(
                 correction: correction.clone(),
                 color_order: None,
             }];
-            strips.extend(
-                next_extras
-                    .iter()
-                    .map(|strip| strip.spec(correction.clone())),
-            );
+            let there = beside.iter().filter(|beside| beside.refusal.is_none());
+            strips.extend(there.map(|beside| beside.strip.spec(correction.clone())));
             match start_ambilight_worker(
                 owner.output_bridge.clone(),
                 strips,
@@ -901,23 +928,16 @@ fn apply_mode_change_inner(
                     owner.preview.pattern_live = pattern_live;
                     owner.preview.scene_worker = preview_scene;
                     owner.preview.latency_worker = latency_sink.is_some();
-                    // What runs is what started: a strip beside the mode's that would not open is
+                    // What runs is what started: a strip beside the mode's that would not is
                     // recorded as asked for, and its port is not held.
-                    let left_out = owner.worker.as_ref().map(|worker| &worker.left_out);
-                    let beside: Vec<Beside> = next_extras
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, strip)| {
-                            let refused = left_out
-                                .and_then(|out| out.iter().find(|(place, _)| *place == index + 1));
-                            Beside {
-                                strip,
-                                refusal: refused.map(|(_, reason)| reason.clone()),
-                            }
-                        })
+                    let mut given: Vec<&mut Beside> = beside
+                        .iter_mut()
+                        .filter(|beside| beside.refusal.is_none())
                         .collect();
-                    let mode_strip = usb_plan_for_worker
-                        .map(|plan| ActiveStrip::of_mode(plan, &owner.active_mode));
+                    let worker = owner.worker.iter();
+                    for (place, reason) in worker.flat_map(|worker| &worker.left_out) {
+                        given[place - 1].refusal = Some(reason.clone());
+                    }
                     let on_a_port = mode_strip
                         .as_ref()
                         .filter(|strip| matches!(strip.plan, UsbOutputPlan::Serial(_)));

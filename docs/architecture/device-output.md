@@ -72,7 +72,7 @@ the end of the drain (`WriterPacing::after_drain`). At 115,200 frames always wen
 firmware profile, the chip, the speed and the white tone from the saved strip, or from the mode, to the
 encoder, the send budget and the port, so none of them can be asked with another strip's. Its speed is
 the effective one (`contracts-and-state.md`, "A strip's saved speed"). `LedOutputBridge::set_speed` tells
-the port before the first frame of every run and before a Solid write. The serial writer keeps a speed for
+the port before the first frame of every run, as its ports are opened, and before a Solid write. The serial writer keeps a speed for
 each port (`Sessions::speeds`); another one than before closes the port first, since an open one goes on
 at the speed it was opened at, and the next packet opens it again. That resets the board, about 2 s of
 dark.
@@ -129,8 +129,10 @@ switch said. One that matches no connected output is left out as
 one of them (`payload_index`): the saved primary — the first enabled saved strip, the one every
 setting with no strip named applies to — when it is connected, else the earliest connected of those that are on, so a
 setup whose primary is unplugged still lights the strip that is there — with that strip's own layout,
-profile, chip and colour order (`stand_in`, stamped by `stamp_stand_in` ahead of every hydration),
-or the primary's when it has no layout that can drive LEDs. `primary()` is that strip's output. Before, the earliest connected took the mode whatever was saved, and with two
+profile, chip and colour order (`stand_in`, stamped by `stamp_stand_in` ahead of every hydration). A saved strip
+that is still to be laid out does not take the mode of a primary that is: it would be written at the primary's
+length, and its row says to set up its LEDs. With no other strip there, none is driven. Where the primary has no
+layout either, it runs as the one LED such a strip always did, in its own format. `primary()` is that strip's output. Before, the earliest connected took the mode whatever was saved, and with two
 connected the first port in could be sent the other strip's layout. Every mode also drives the
 strips `fan_out` lets beside it: saved, laid out with more than one LED, on a serial port
 like the mode's own — checked in that order and named when one is left out (`NoLayout`,
@@ -173,6 +175,10 @@ took three settles under the runtime lock, and one that hung held the rest.
   (`StripRecords::take_back`). A strip beside it that fails is refused with its code, and its row reads
   `blocked`, `fault`; `retry_light`, its next connect or the next choice tries it again. The port of one that was
   late at a start is closed, or the next try would find it held.
+- A worker's ports are opened the same way before it starts (`open_all`), since it writes its first frame from the
+  thread that holds the runtime lock: a driver that hung there kept the next mode, and an Off, waiting for as long
+  as it liked. A strip beside the mode's that is late is refused, as in a solid colour. The mode's own being late
+  fails the start, which then goes to another strip; the ports that did open are kept for it (`StripRecords::opened`).
 - A release queues every black frame, waits for them together, then closes all ports with one wait for their
   writers.
 - Each strip has a hold of its own (`SolidHold`). A hold that opens a port anew does it outside the lock a
