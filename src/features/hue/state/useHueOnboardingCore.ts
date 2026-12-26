@@ -26,6 +26,7 @@ import {
   resolveManualIpError,
   sameBridgeId,
 } from "../model/bridgeIdentity";
+import { isHuePaired } from "../model/hueStartConfig";
 import {
   HUE_ONBOARDING_TRANSPORT_CODES as CODE,
   HUE_PAIRING_PENDING_LINK_BUTTON,
@@ -1000,10 +1001,7 @@ export function useHueOnboardingCore(): UseHueOnboardingCoreResult {
       const savedBridge = storedState.lastHueBridge ?? null;
       // An empty app key is the keychain signal, not "unpaired" — keying off it
       // would skip boot validation entirely. See docs/architecture/hue.md.
-      const isPaired =
-        !!storedState.hueAppKey ||
-        storedState.credentialStorageBackend === HUE_CREDENTIAL_BACKENDS.KEYCHAIN;
-      const savedCredentials = isPaired
+      const savedCredentials = isHuePaired(storedState)
         ? {
             username: storedState.hueAppKey ?? "",
             clientKey: storedState.hueClientKey ?? "",
