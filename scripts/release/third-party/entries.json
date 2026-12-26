@@ -167,6 +167,11 @@
       "because": "a Perl module that runs while OpenSSL is built"
     },
     {
+      "name": "hidapi",
+      "path": "etc/hidapi/LICENSE-gpl3.txt",
+      "because": "one of the three licences of its C library, whichever one likes: used under the BSD one"
+    },
+    {
       "name": "unescaper",
       "path": "LICENSE-GPL3",
       "because": "MIT OR GPL-3.0-only: used under the MIT licence"

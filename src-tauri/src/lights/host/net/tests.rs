@@ -2,7 +2,7 @@
 
 use std::net::{TcpListener, UdpSocket};
 
-use lights::driver::{ms, Seek, To};
+use lights::driver::{Seek, To};
 use serde_json::json;
 
 use super::*;
@@ -268,19 +268,13 @@ fn lights_of_a_program_that_does_not_answer_share_one_try_and_hear_an_off_meanwh
         let opened = net.open(&TCP, &Place::Here, None, &Setup::default(), slot);
         opened.err()
     };
-    let waiting = || {
-        let lines = lock(&net.lines);
-        let line_at = lines.values().next().map(Arc::clone);
-        drop(lines);
-        let making = line_at.and_then(|at| lock(&at).making.clone());
-        making.map_or(0, |making| lock(&making.0).waiting.len())
-    };
+    let at = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
     std::thread::scope(|scope| {
         let lights = slots.each_ref().map(|slot| {
             slot.wish(wish(Want::Lit, 1));
             scope.spawn(|| opens(slot))
         });
-        wait_until("all of them wait", || waiting() == 3);
+        wait_until("all of them wait", || net.lines.waiting(at) == 3);
         slots[1].wish(wish(Want::Left(End::Dark), 2));
         let [one, off, other] = lights;
         assert_eq!(off.join().unwrap(), Some(Trouble::Cancelled));
@@ -291,18 +285,4 @@ fn lights_of_a_program_that_does_not_answer_share_one_try_and_hear_an_off_meanwh
         }
     });
     assert_eq!(gate.came(), 1, "each made a try of its own");
-}
-
-#[test]
-fn a_hid_device_has_no_way_yet() {
-    static HID: Card = Card {
-        brand: "hid",
-        seek: Seek::ByHand,
-        wire: Wire::Hid { feature: false },
-        answers: true,
-        apart: ms(0),
-    };
-    let slot = Arc::default();
-    let opened = net(9).open(&HID, &Place::Here, None, &Setup::default(), &slot);
-    assert_eq!(opened.err(), Some(Trouble::Unsupported));
 }

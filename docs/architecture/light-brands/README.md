@@ -67,6 +67,8 @@ off ── wanted ──► opening ── first picture ──► lit ── no
 | After a crash the saved `Before` stands when the light says it is in our stream, and for an hour when it cannot say; else it is dropped and what the light shows now is the user's | A light that had no power, or was set since, is not ours any more |
 | A light without a `Before` is owed its end however long ago the crash was, unless it says that it is in no stream | Nobody can have set it since, and an Art-Net node or Tasmota holds the last picture for good |
 | **A pause is not an Off.** For a locked screen, a sleep or a display that is off the app says `Want::Paused`: the light goes dark, and what was saved of it still counts. Afterwards it stands as long as the light is dark (`Look::dark`); one that somebody has lit since is theirs | Read again it would say "off", and after the first lock of the day every light would be switched off at the end |
+| **The first word to a light that an earlier life left something on is about that.** A pause is one: the light stays dark, or goes dark, and what was saved of it stands. Any later pause is only for a light that is lit | A row that changes while the screen is locked gives its light a new life. Without this it would be put back, and shine in a locked room |
+| An Off that was never heard (`Life::ends_dark`) is still one in the next life, whatever its first word, unless that is to light it | The app says of every light nobody wants that it is as it was. Our own picture would then be followed by the light of before, after an Off |
 | A light that ends in a pause is lit in black before it is put back | `leave` switches no light on, because whoever switched it off meant that. In a pause we did |
 | For Off the app sends black first, as long as the last picture | A layout that changed while the strip was lit leaves no end alight |
 
@@ -159,8 +161,8 @@ out of the bytes, which adds up exactly.
   port nobody listens to, as on a light that has just left its stream. The next question finds that out.
 - `Look::checked` runs on whatever `look` returned: at most 4096 zones, at places that exist.
 - `Setup::before` is what is saved and not yet put back. **It stays on disk for as long as `Life::owes`,** and
-  with it whether `Life::is_darkened`: a run that ended in a pause begins the next one with
-  `Life::owing(…).darkened()`.
+  with it whether `Life::is_darkened` and `Life::ends_dark`: a run that ended in a pause begins the next one with
+  `Life::owing(…).darkened()`, and one whose last word was an Off with `Life::owing(End::Dark, …)`.
 - What is owed is on disk for every light, also for one without a `Before`: from `enter` until `Life::owes`
   says no.
 - Lock, sleep and display off are `Want::Paused`, an Off and "as it was" are `Want::Left`. The way back from a

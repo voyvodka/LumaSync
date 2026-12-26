@@ -99,7 +99,7 @@ import { woundAt } from "../model/stripWrap";
 import { gridStepMetres } from "../model/gridStep";
 import { carryGroup } from "../model/groupMove";
 import { removeGroup } from "../model/groupRemove";
-import { reshaped, type RoomSideResize } from "../model/roomResize";
+import { reshaped, type RoomSideResize, withLightsInside } from "../model/roomResize";
 import { fieldGesture } from "../state/fieldGesture";
 import { useAboveFeed } from "../state/useAboveFrame";
 import { useAboveGround } from "../state/useAboveGround";
@@ -824,7 +824,7 @@ export function RoomMapEditor({
     },
     [landWall],
   );
-  const handleReshape = useCallback((corners: RoomCorner[]) => applyShape((cfg) => reshaped(cfg, corners)), [applyShape]);
+  const handleReshape = useCallback((corners: RoomCorner[]) => applyShape((cfg) => withLightsInside(cfg, reshaped(cfg, corners))), [applyShape]);
   const floorPlans = useFloorPlans(config.imageLayers, above);
   const pickedLayer = selectedRef?.kind === "image" ? config.imageLayers.find((l) => l.id === selectedRef.layerId) : undefined;
   const pickedPlan = above && pickedLayer ? floorPlans.find((plan) => plan.id === pickedLayer.id) : undefined;
@@ -875,7 +875,7 @@ export function RoomMapEditor({
   }, [docConfig]);
   const handleShapeChange = useCallback(
     (shape: FootprintShape, held?: boolean) =>
-      applyShape((_cfg, base) => reshaped(base, buildFootprint(shape, base.dimensions)), held === undefined ? undefined : { gesture: "room-shape", continued: held }),
+      applyShape((_cfg, base) => withLightsInside(base, reshaped(base, buildFootprint(shape, base.dimensions))), held === undefined ? undefined : { gesture: "room-shape", continued: held }),
     [applyShape],
   );
 
