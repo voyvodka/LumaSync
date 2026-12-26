@@ -124,6 +124,25 @@ describe("CornerControls", () => {
     expect(keys).not.toHaveTextContent("roomMap:shortcuts.pan");
   });
 
+  // The row is held at its right end: anything before what both faces have may differ, nothing after it.
+  it("ends in the camera, the daylight and the room-aware pill in either face, and from above too", () => {
+    const view = { onZoomIn: vi.fn<() => void>(), onZoomOut: vi.fn<() => void>(), onReset: vi.fn<() => void>() };
+    /** What the row holds from the camera on, each by the first thing in it. */
+    const shown = () => {
+      const row = [...document.querySelector("[data-room-corner]")!.children];
+      return row.slice(-3).map((each) => (each.querySelector('[data-testid="view-reset-camera"]') ? "camera" : each.textContent));
+    };
+    const { rerender } = render(<CornerControls roomAware={{ state: "active" }} view={view} lights daylight />);
+    const both = ["camera", "roomMap:settings.daylightReadout", "roomMap:roomAware.label"];
+    expect(shown()).toEqual(both);
+    const stage = { value: EDIT_STAGES.ROOM, flat: false, onChange: vi.fn<(stage: EditStage, pressed: boolean) => void>() };
+    rerender(<CornerControls roomAware={{ state: "active" }} view={view} stage={stage} history={past()} daylight />);
+    expect(shown()).toEqual(both);
+    rerender(<CornerControls roomAware={{ state: "active" }} view={view} stage={{ ...stage, value: EDIT_STAGES.ABOVE }} history={past()} daylight="full" />);
+    expect(shown()).toEqual(both);
+    expect(screen.queryByTestId("room-daylight")).toBeNull();
+  });
+
   it("offers the flat picture beside them where it is one of the ways", () => {
     const onChange = vi.fn<(stage: EditStage, pressed: boolean) => void>();
     render(<CornerControls roomAware={null} stage={{ value: EDIT_STAGES.ROOM, flat: true, onChange }} />);
