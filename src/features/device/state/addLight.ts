@@ -36,8 +36,8 @@ export interface AddProblem {
 }
 
 /** What the user has to say or do first: a number of zones, a universe, which of several brands it is, its button, a
- *  setting in its maker's app. */
-export type AddNeed = "zones" | "universe" | "brand" | "pairing" | "permission";
+ *  setting in its maker's app, or a word to Windows' firewall. */
+export type AddNeed = "zones" | "universe" | "brand" | "pairing" | "permission" | "firewall";
 
 /** What became of it: the light to open, a line, what it needs first, or `asked` when the question under what was
  *  found is next. */
@@ -82,6 +82,7 @@ function refused(result: LightDeviceResult<AddLightStatusCode | ReplaceLightStat
   }
   if (status.code === ADD_LIGHT_STATUS.NOT_OPENED && reason === LIGHT_REASON.NEEDS_PAIRING) return { kind: "needs", what: "pairing", foundId };
   if (status.code === ADD_LIGHT_STATUS.NOT_OPENED && reason === LIGHT_REASON.ALLOW_LOCAL_CONTROL) return { kind: "needs", what: "permission", foundId };
+  if (status.code === ADD_LIGHT_STATUS.NOT_OPENED && reason === LIGHT_REASON.ALLOW_IN_FIREWALL) return { kind: "needs", what: "firewall", foundId };
   if (status.code !== ADD_LIGHT_STATUS.NOT_OPENED) return problemOf(status.code);
   const standing = { brand: null, on: true, state: LIGHT_STATE.BLOCKED, reason };
   // With what to do about it: nobody meets this but on Linux.

@@ -7,7 +7,7 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use lights::driver::{Before, Card, Held, Outcome, Request, Setup, Trouble, UsbDevice};
+use lights::driver::{Before, Card, Held, Outcome, Request, Setup, Trouble, UsbDevice, UserStep};
 
 use super::slot::Slot;
 
@@ -174,6 +174,22 @@ pub(super) trait Ways: Seeks {
     /// Windows lights this device itself, by its Dynamic Lighting. That is read and never changed.
     fn system_lights(&self, _: &Place) -> bool {
         false
+    }
+
+    /// The firewall of this computer says that nothing sent to this UDP port gets to this app.
+    fn shuts_out(&self, _port: u16) -> bool {
+        false
+    }
+}
+
+/// A light that is found, and whose answers the firewall is known to keep: only the user can let them in.
+pub(super) const SHUT_OUT: Trouble = Trouble::NeedsUser(UserStep::AllowInFirewall);
+
+/// `trouble` of a light of `card`, by what is known of the way it came.
+pub(super) fn by_the_firewall(trouble: Trouble, card: &Card, ways: &dyn Ways) -> Trouble {
+    match (trouble, card.wire.answers_on()) {
+        (Trouble::Unheard, Some(port)) if ways.shuts_out(port) => SHUT_OUT,
+        _ => trouble,
     }
 }
 

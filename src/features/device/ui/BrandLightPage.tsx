@@ -4,8 +4,8 @@ import { useTranslation } from "react-i18next";
 import { HueOffBehaviorRow } from "@/features/hue/ui/HueOffBehaviorRow";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { isThere, lightWhyOf } from "@/features/lights/model/lightState";
-import { changeLight, retryOneLight } from "@/features/lights/state/lightCommands";
-import { permitWishOf } from "@/features/setup/model/brandCatalogue";
+import { changeLight, retryOneLight, showFirewallSettings } from "@/features/lights/state/lightCommands";
+import { FIREWALL_WISH, permitWishOf } from "@/features/setup/model/brandCatalogue";
 import { PairLight } from "@/features/setup/ui/PairLight";
 import { PermitLight } from "@/features/setup/ui/PermitLight";
 import { DEFAULT_LED_COLOR_ORDER, LED_CHIP_TYPE, FIRMWARE_PROFILE } from "@/shared/contracts/device";
@@ -65,7 +65,8 @@ export function BrandLightPage({ isActive, light, name, adding, onSwitch, onShow
   const back = () => setAside(null);
 
   // It let us in: the row says so before the page does.
-  const isLocked = light.reason === LIGHT_REASON.ALLOW_LOCAL_CONTROL;
+  const isShutOut = light.reason === LIGHT_REASON.ALLOW_IN_FIREWALL;
+  const isLocked = isShutOut || light.reason === LIGHT_REASON.ALLOW_LOCAL_CONTROL;
   if (aside === "permit" && !isLocked) setAside(null);
 
   if (aside !== null) {
@@ -80,7 +81,7 @@ export function BrandLightPage({ isActive, light, name, adding, onSwitch, onShow
         {/* Waited for only while it is looked at. */}
         {aside === "pair" && isActive ? <PairLight of={{ id: light.id }} onPaired={back} /> : null}
         {aside === "permit" ? (
-          <PermitLight wish={permitWishOf(light.brand)} isBusy={light.state === LIGHT_STATE.OPENING} onTry={() => void retry(light.id)} />
+          <PermitLight wish={isShutOut ? FIREWALL_WISH : permitWishOf(light.brand)} onOpen={isShutOut ? showFirewallSettings : undefined} isBusy={light.state === LIGHT_STATE.OPENING} onTry={() => void retry(light.id)} />
         ) : null}
         {aside === "report" ? <ReportLight light={light.id} brand={infoOf(light.brand).label} /> : null}
       </section>

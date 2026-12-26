@@ -754,7 +754,10 @@ and what an Off does to it where it has something to go back to. What only its b
 - *One word and one thing to do.* A trouble has its button in place of "Blink": try again, take it back from another app,
   connect it anew, or see what its maker's app has to allow. The last two are the steps of the page that adds a light.
 - *"Needs permission"* is said wherever something else has to let us in: the maker's app, or this computer with its firewall,
-  its keychain or a port's rights. The line under the word says which. The tray's menu, which has one line and no such
+  its keychain or a port's rights. The line under the word says which. Of the firewall the page says it only where Windows
+  does (`allowInFirewall`), and the step has "Open settings" for it, which opens Windows' own list of the apps it lets
+  through. Any other light whose answers do not arrive is just that: a hint that is wrong sends people into settings
+  that are right. The tray's menu, which has one line and no such
   page, keeps to "not connected" and "could not open".
 - *A report is the user's to send.* The page shows the text that Rust made, and copies it or opens it in a new issue.
 - *A forgotten light is spoken of by its name for the half minute in which it is put back.* Nothing says how that ended, so

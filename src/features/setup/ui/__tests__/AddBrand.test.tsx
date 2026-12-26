@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   findLightAt: vi.fn<typeof lightsApi.findLightAt>(),
   forgetLight: vi.fn<typeof lightsApi.forgetLight>(),
   getLightBrands: vi.fn<typeof lightsApi.getLightBrands>(),
+  openFirewallSettings: vi.fn<typeof lightsApi.openFirewallSettings>(),
   pairLight: vi.fn<typeof lightsApi.pairLight>(),
   startLightSearch: vi.fn<typeof lightsApi.startLightSearch>(),
   stopLightSearch: vi.fn<typeof lightsApi.stopLightSearch>(),
@@ -167,6 +168,23 @@ it("shows what to allow where a light lets nobody in, and lights it on the next 
   api.addLight.mockResolvedValueOnce({ ...says("LIGHT_NOT_OPENED"), lightId: null, reason: "allowLocalControl" });
   await pressRow("wiz:1");
   expect(screen.getByTestId("step")).toHaveTextContent("setup:wish.inWiz");
+  await wait(1_000);
+  await click("permit-try");
+  expect(onDone).toHaveBeenCalledExactlyOnceWith("new", false);
+});
+
+it("leads to Windows' own page where the firewall keeps a light out, and lights it on the next try", async () => {
+  await open(GOVEE);
+  api.addLight.mockResolvedValueOnce({ ...says("LIGHT_NOT_OPENED"), lightId: null, reason: "allowInFirewall" });
+  await pressRow("govee:1");
+  expect(screen.getByTestId("step")).toHaveTextContent("setup:wish.firewall");
+  api.openFirewallSettings.mockResolvedValueOnce(says("FIREWALL_SETTINGS_FAILED"));
+  await click("permit-open");
+  expect(screen.getByTestId("step")).toHaveTextContent("setup:wish.findFirewall");
+  api.openFirewallSettings.mockResolvedValueOnce(says("FIREWALL_SETTINGS_OPENED"));
+  await click("permit-open");
+  expect(api.openFirewallSettings).toHaveBeenLastCalledWith();
+  expect(screen.getByTestId("step")).toHaveTextContent("setup:wish.inFirewall");
   await wait(1_000);
   await click("permit-try");
   expect(onDone).toHaveBeenCalledExactlyOnceWith("new", false);

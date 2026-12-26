@@ -3,6 +3,7 @@ import {
   LIGHTS_COMMANDS,
   type AddLightStatusCode,
   type BlinkLightStatusCode,
+  type FirewallSettingsStatusCode,
   type FindLightResult,
   type ForgetLightStatusCode,
   type LightChange,
@@ -83,6 +84,10 @@ export async function blinkLight(id: LightId): Promise<LightCommandResult<BlinkL
 
 export async function blinkFound(foundId: string): Promise<LightCommandResult<BlinkLightStatusCode>> {
   return invokeCommand(LIGHTS_COMMANDS.BLINK_FOUND, { foundId });
+}
+
+export async function openFirewallSettings(): Promise<LightCommandResult<FirewallSettingsStatusCode>> {
+  return invokeCommand(LIGHTS_COMMANDS.OPEN_FIREWALL_SETTINGS);
 }
 
 export async function retryLight(id: LightId): Promise<LightCommandResult<RetryLightStatusCode>> {

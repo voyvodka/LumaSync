@@ -18,11 +18,11 @@ use super::journal::{Journal, Owed};
 use super::script::{Script, NAME};
 use super::slot::{Drawn, Found, Slot, Wish};
 use super::time::HostTime;
-use super::way::{Asked, Key, Not, Place, Plug, Secret, Way, Ways};
+use super::way::{by_the_firewall, Asked, Key, Not, Place, Plug, Secret, Way, Ways, SHUT_OUT};
 use super::{limits, Event, Facts, Hosted, LightSpec, Report, Standing};
 use crate::commands::thread_priority;
 
-/// The switch of Windows that no device tells of is looked at this often.
+/// What of Windows keeps a light, and tells nobody when it no longer does, is looked at this often.
 const SWITCH: Duration = Duration::from_secs(2);
 const SWITCHED_ON: Trouble = Trouble::NeedsUser(UserStep::SwitchOffDynamicLighting);
 /// What the last black picture and its repeats may take.
@@ -83,6 +83,8 @@ pub(super) struct Light<D: Driver> {
     sought_at: Option<Duration>,
     /// Somebody else answered for it, the last time it was opened.
     stranger: bool,
+    /// The firewall kept its answers, that time.
+    is_shut_out: bool,
     /// What it said of itself last.
     last: Option<Looked>,
     /// How it was when somebody only asked, since it was last wanted differently.
@@ -177,6 +179,7 @@ impl<D: Driver> Light<D> {
             misses: 0,
             sought_at: None,
             stranger: false,
+            is_shut_out: false,
             last: None,
             asked: None,
             is_tried: false,
@@ -227,9 +230,19 @@ impl<D: Driver> Light<D> {
             Some(Found::Again) => self.life.found(now),
             None => {}
         }
+        // Neither of the two tells when it is put right.
         let is_switched_on = self.life.state() == State::Blocked(SWITCHED_ON);
         if is_switched_on && !self.ways.system_lights(&self.place) {
             self.life.found(now);
+        }
+        let mut waits_to_be_let_in = self.is_shut_out && self.life.state() == State::Opening;
+        if waits_to_be_let_in {
+            let port = D::CARD.wire.answers_on();
+            waits_to_be_let_in = port.is_some_and(|port| self.ways.shuts_out(port));
+            if !waits_to_be_let_in {
+                self.is_shut_out = false;
+                self.life.found(now);
+            }
         }
         if slot.take_picture(&mut self.picture) {
             (self.has_picture, self.is_posted) = (true, false);
@@ -262,7 +275,7 @@ impl<D: Driver> Light<D> {
                 }
                 // A wish may have changed what it is without a step to take.
                 self.tells();
-                let looks = is_switched_on.then(|| now + SWITCH);
+                let looks = (is_switched_on || waits_to_be_let_in).then(|| now + SWITCH);
                 let until = [until, closing, looks].into_iter().flatten().min();
                 self.time.wait(&slot, rings, until);
                 Ok(())
@@ -270,6 +283,13 @@ impl<D: Driver> Light<D> {
         };
         if let Err(trouble) = done {
             log::debug!("[lights] {}: {trouble:?}", self.id);
+            // Tried again as one that is only not heard: what Windows says may be less than the whole of it.
+            self.is_shut_out = trouble == SHUT_OUT;
+            let trouble = if self.is_shut_out {
+                Trouble::Unheard
+            } else {
+                trouble
+            };
             self.life.failed(trouble, self.time.now());
         }
         self.settles();
@@ -355,6 +375,7 @@ impl<D: Driver> Light<D> {
             state,
             trouble: match self.asked {
                 Some(asked) => asked.err(),
+                None if self.is_shut_out => Some(SHUT_OUT),
                 None => self.life.trouble(),
             },
             facts: self.facts.as_ref().filter(|_| is_open),
@@ -386,6 +407,7 @@ impl<D: Driver> Light<D> {
 
     fn opens(&mut self) -> Outcome<()> {
         let was_stranger = std::mem::take(&mut self.stranger);
+        self.is_shut_out = false;
         let mut looked = self.looks();
         match looked {
             // At this address may be another one of its kind, which does not know our key.
@@ -438,7 +460,7 @@ impl<D: Driver> Light<D> {
         let was_open = self.way.is_some();
         self.connects()?;
         let setup = self.setup.clone();
-        match self.script(|link| read(link, &setup)) {
+        let read = match self.script(|link| read(link, &setup)) {
             // Nobody listens to a cable that was kept open, so it may have been out and in again.
             Err(Trouble::Gone) if was_open && D::CARD.wire.is_cable() => {
                 self.lets_go();
@@ -446,7 +468,8 @@ impl<D: Driver> Light<D> {
                 self.script(|link| read(link, &setup))
             }
             read => read,
-        }
+        };
+        read.map_err(|trouble| by_the_firewall(trouble, &D::CARD, &*self.ways))
     }
 
     /// Before anything else, and each time until there is one: a keychain opens long after the app has

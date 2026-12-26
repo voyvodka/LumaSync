@@ -113,6 +113,7 @@ pub enum LightReason {
     PowerCycle,
     SetUniverse,
     SwitchOffDynamicLighting,
+    AllowInFirewall,
     OtherDevice,
     Unsupported,
     KeychainLocked,

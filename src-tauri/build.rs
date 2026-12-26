@@ -24,6 +24,7 @@ const APP_COMMANDS: &[&str] = &[
     "request_notification_permission",
     "open_log_dir",
     "get_screen_capture_permission",
+    "open_firewall_settings",
     "open_screen_capture_settings",
     "get_displays",
     "choose_capture_display",

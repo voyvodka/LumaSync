@@ -14,6 +14,7 @@ vi.mock("react-i18next", () => ({
 const api = vi.hoisted(() => ({
   blinkLight: vi.fn<typeof lightsApi.blinkLight>(),
   forgetLight: vi.fn<typeof lightsApi.forgetLight>(),
+  openFirewallSettings: vi.fn<typeof lightsApi.openFirewallSettings>(),
   pairLight: vi.fn<typeof lightsApi.pairLight>(),
   reportLight: vi.fn<typeof lightsApi.reportLight>(),
   retryLight: vi.fn<typeof lightsApi.retryLight>(),
@@ -145,6 +146,16 @@ describe("what only its brand has", () => {
     expect(work.addAt).toHaveBeenCalledExactlyOnceWith("10.0.0.10", "bars", { brand: "sacn", settings: { zones: 60, universe: 1 } });
     expect(screen.getByTestId("strip-color-order")).toBeInTheDocument();
   });
+});
+
+it("leads to Windows' page while the firewall keeps it out, and is itself again once it is let in", async () => {
+  const view = open(row("unreachable", { state: "blocked", reason: "allowInFirewall" }));
+  await click("light-action");
+  api.openFirewallSettings.mockImplementation(async () => says("FIREWALL_SETTINGS_OPENED"));
+  await click("permit-open");
+  expect(api.openFirewallSettings).toHaveBeenCalledOnce();
+  view.rerender(page(row("lit")));
+  expect(screen.getByTestId("brand-light-page")).toBeInTheDocument();
 });
 
 it("finds the order of its colours by trying, and shows the one it has until then", async () => {

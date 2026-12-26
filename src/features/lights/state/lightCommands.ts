@@ -1,4 +1,5 @@
 import {
+  FIREWALL_SETTINGS_STATUS,
   FORGET_LIGHT_STATUS,
   type ForgetLightStatusCode,
   type LightChange,
@@ -13,6 +14,7 @@ import {
   blinkLight,
   findLightAt,
   forgetLight,
+  openFirewallSettings,
   pairLight,
   replaceLight,
   reportLight,
@@ -38,6 +40,15 @@ export const changeLight = (id: LightId, change: LightChange) => answered(update
 export const blinkOneLight = (id: LightId) => answered(blinkLight(id));
 /** One that was found and is no light yet. */
 export const blinkFoundLight = (foundId: string) => answered(blinkFound(foundId));
+/** Whether the page of Windows is there now. */
+export async function showFirewallSettings(): Promise<boolean> {
+  try {
+    return (await answered(openFirewallSettings())) === FIREWALL_SETTINGS_STATUS.OPENED;
+  } catch (error) {
+    console.error("[LumaSync] opening the firewall's settings failed:", error);
+    return false;
+  }
+}
 export const retryOneLight = (id: LightId) => answered(retryLight(id));
 /** `name`: what the user knew it by, for the word on one that is still being put back. */
 export async function forgetOneLight(id: LightId, name: string): Promise<ForgetLightStatusCode> {

@@ -62,6 +62,8 @@ pub enum UserStep {
     /// Its wireless mesh carries no stream.
     MoveToWifi,
     SwitchOffDynamicLighting,
+    /// Said by the host in place of [`Trouble::Unheard`] where it knows, and never by a driver.
+    AllowInFirewall,
 }
 
 /// Who a light is.
@@ -239,6 +241,14 @@ impl Wire {
         Self::Udp {
             port,
             answers_on: None,
+        }
+    }
+
+    /// The one port of ours its answers come to, where it has one.
+    pub const fn answers_on(&self) -> Option<u16> {
+        match self {
+            Self::Udp { answers_on, .. } => *answers_on,
+            _ => None,
         }
     }
 

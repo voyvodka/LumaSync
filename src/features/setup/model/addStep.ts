@@ -32,8 +32,8 @@ export type Step =
   /** What a brand wants before it shows up. */
   | { at: "brand"; tile: BrandTile; since: readonly string[] }
   | { at: "pair"; foundId: string; name: string; said?: Said }
-  /** Its maker's app has to let us in first. */
-  | { at: "permit"; foundId: string; name: string; brand: LightBrand; said?: Said }
+  /** Its maker's app has to let us in first, or Windows' firewall. */
+  | { at: "permit"; foundId: string; name: string; brand: LightBrand; isFirewall: boolean; said?: Said }
   /** The lights of one device that has several, by their `foundId`. */
   | { at: "parts"; parts: readonly string[] }
   | DetailsStep

@@ -11,6 +11,7 @@ import { sameBridgeId } from "@/features/hue/model/bridgeIdentity";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { needsPlace } from "@/features/lights/model/lightState";
 import { isStripRow, portOf } from "@/features/lights/model/stripRows";
+import { showFirewallSettings } from "@/features/lights/state/lightCommands";
 import { sameRows, useFoundLights, useLightRows } from "@/features/lights/state/lightsStore";
 import type { UsbBoard } from "@/shared/contracts/device";
 import { HUE_CREDENTIAL_STATUS, HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
@@ -23,7 +24,7 @@ import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
 import { HELD, LIST, NOBODY, SEARCHES, type Said, type Step } from "../model/addStep";
-import { infoOf, isOfTile, permitWishOf, takesAddress, tileName, tilesFor } from "../model/brandCatalogue";
+import { FIREWALL_WISH, infoOf, isOfTile, permitWishOf, takesAddress, tileName, tilesFor } from "../model/brandCatalogue";
 import { holdsKeyOf } from "../model/bridgePairing";
 import {
   arrivalKeys,
@@ -445,8 +446,15 @@ export function AddLight({
     const { foundId, said } = step;
     body = <PairLight of={{ foundId }} onPaired={() => void steps.lightIt(foundId, said).then((outcome) => outcome?.kind === "problem" && setStep(LIST))} />;
   } else if (step.at === "permit") {
-    const { foundId, brand, said } = step;
-    body = <PermitLight wish={permitWishOf(brand)} isBusy={adding.busy !== null} onTry={() => void steps.lightIt(foundId, said).then((outcome) => outcome?.kind === "problem" && setStep(LIST))} />;
+    const { foundId, brand, isFirewall, said } = step;
+    body = (
+      <PermitLight
+        wish={isFirewall ? FIREWALL_WISH : permitWishOf(brand)}
+        onOpen={isFirewall ? showFirewallSettings : undefined}
+        isBusy={adding.busy !== null}
+        onTry={() => void steps.lightIt(foundId, said).then((outcome) => outcome?.kind === "problem" && setStep(LIST))}
+      />
+    );
   } else if (step.at === "details") {
     const details = step;
     body = (

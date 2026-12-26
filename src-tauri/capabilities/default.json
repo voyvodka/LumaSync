@@ -107,6 +107,7 @@
     "allow-open-log-dir",
     "allow-start-window-drag",
     "allow-get-screen-capture-permission",
+    "allow-open-firewall-settings",
     "allow-open-screen-capture-settings",
     "allow-get-displays",
     "allow-choose-capture-display",

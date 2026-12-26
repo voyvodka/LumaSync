@@ -7,6 +7,7 @@ import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/con
 import {
   ADD_LIGHT_STATUS,
   BLINK_LIGHT_STATUS,
+  FIREWALL_SETTINGS_STATUS,
   FIND_LIGHT_STATUS,
   FORGET_LIGHT_STATUS,
   LIGHT_BRAND,
@@ -321,6 +322,8 @@ export const lightsHandlers = {
     await new Promise((done) => setTimeout(done, 1_500));
     return answer(BLINK_LIGHT_STATUS.BLINKED, "The light blinked.");
   },
+
+  [LIGHTS_COMMANDS.OPEN_FIREWALL_SETTINGS]: () => answer(FIREWALL_SETTINGS_STATUS.OPENED, "The settings are open."),
 
   [LIGHTS_COMMANDS.RETRY_LIGHT]: ({ id }) => {
     const light = row(id);

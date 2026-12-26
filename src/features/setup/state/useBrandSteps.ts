@@ -41,7 +41,7 @@ export function useBrandSteps({ into, adding, setStep, asksFirst, askForBridges,
     const brand = said?.brand ?? device.brands[0]!;
     const name = rowName({ kind: "light", key: foundId, found: device }, t);
     if (what === "pairing") setStep({ at: "pair", foundId, name, said });
-    else if (what === "permission") setStep({ at: "permit", foundId, name, brand, said });
+    else if (what === "permission" || what === "firewall") setStep({ at: "permit", foundId, name, brand, isFirewall: what === "firewall", said });
     else if (what === "brand") setStep({ at: "brands", of: { foundId, tiles: device.brands.filter((each) => !OWN_CABLE.includes(each)) } });
     else setStep({ at: "details", brand, foundId, lacks: what, typed: NOTHING_TYPED, isDark: false });
   };

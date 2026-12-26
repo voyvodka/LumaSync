@@ -21,6 +21,7 @@ const ACTIONS: Partial<Record<NonNullable<LightRow["reason"]>, BrandAction>> = {
   [LIGHT_REASON.NEEDS_PAIRING]: "pair",
   [LIGHT_REASON.PRESS_BUTTON]: "pair",
   [LIGHT_REASON.ALLOW_LOCAL_CONTROL]: "permit",
+  [LIGHT_REASON.ALLOW_IN_FIREWALL]: "permit",
   [LIGHT_REASON.UNSUPPORTED]: null,
 };
 

@@ -61,6 +61,8 @@ export const LIGHTS_COMMANDS = {
   /** The text a user can send us of a light of another brand: what they see, what the light is and says, and its last
    *  steps. Nothing in it tells one home or device from another, and the app sends it nowhere. */
   REPORT_LIGHT: "report_light",
+  /** The page of Windows on which an app is let through its firewall, for `allowInFirewall`. */
+  OPEN_FIREWALL_SETTINGS: "open_firewall_settings",
 } as const;
 
 export const LIGHTS_EVENTS = {
@@ -191,6 +193,8 @@ export const LIGHT_REASON = {
   /** A search finds it, and its answers to questions never arrive: another program has them, or a firewall that
    *  nobody can ask. */
   UNHEARD: "unheard",
+  /** The same, and Windows says that its firewall lets nothing in for LumaSync. It is tried again once it does. */
+  ALLOW_IN_FIREWALL: "allowInFirewall",
   PRESS_BUTTON: "pressButton",
   ALLOW_LOCAL_CONTROL: "allowLocalControl",
   UPDATE_FIRMWARE: "updateFirmware",
@@ -478,6 +482,13 @@ export const BLINK_LIGHT_STATUS = {
   UNSUPPORTED: "LIGHT_UNSUPPORTED",
 } as const;
 
+export const FIREWALL_SETTINGS_STATUS = {
+  OPENED: "FIREWALL_SETTINGS_OPENED",
+  /** Not on Windows. */
+  UNSUPPORTED: "FIREWALL_SETTINGS_UNSUPPORTED",
+  FAILED: "FIREWALL_SETTINGS_FAILED",
+} as const;
+
 export const RETRY_LIGHT_STATUS = {
   RETRYING: "LIGHT_RETRYING",
   /** Switched off, without a device, or let go of for another WLED device: there is nothing to try. */
@@ -519,6 +530,7 @@ export type AddLightStatusCode = Code<typeof ADD_LIGHT_STATUS>;
 export type ReplaceLightStatusCode = Code<typeof REPLACE_LIGHT_STATUS>;
 export type UpdateLightStatusCode = Code<typeof UPDATE_LIGHT_STATUS>;
 export type BlinkLightStatusCode = Code<typeof BLINK_LIGHT_STATUS>;
+export type FirewallSettingsStatusCode = Code<typeof FIREWALL_SETTINGS_STATUS>;
 export type RetryLightStatusCode = Code<typeof RETRY_LIGHT_STATUS>;
 export type ForgetLightStatusCode = Code<typeof FORGET_LIGHT_STATUS>;
 export type PairLightStatusCode = Code<typeof PAIR_LIGHT_STATUS>;

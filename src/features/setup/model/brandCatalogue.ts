@@ -80,6 +80,9 @@ export function permitWishOf(brand: LightBrand): Pick<BrandWish, "picture" | "sa
   return { picture: "setting", says: "setup:wish.permit", why: brand === "wiz" ? "setup:wish.inWiz" : "setup:wish.inApp" };
 }
 
+/** The one page of this computer that has to let a light in. */
+export const FIREWALL_WISH: Pick<BrandWish, "picture" | "says" | "why"> = { picture: "computer", says: "setup:wish.firewall", why: "setup:wish.inFirewall" };
+
 /** It never says that it is there, so the user says where it is. */
 export const isTyped = (tile: BrandTile): tile is LightBrand => tile !== "usb" && infoOf(tile).way === "address";
 export const takesAddress = (tile: BrandTile): boolean => tile !== "usb" && infoOf(tile).byAddress;

@@ -9,6 +9,7 @@ mod brand_rows;
 mod brands;
 mod change;
 pub(crate) mod commands;
+pub(crate) mod firewall;
 mod found_blink;
 // The search and the roster use it. A look, a pairing and a report of a light come with the commands for them.
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]
@@ -41,6 +42,7 @@ pub use adding::{add_light, find_light_at, replace_light, start_light_search, st
 pub use commands::{
     blink_found, blink_light, forget_light, get_light_brands, retry_light, update_light,
 };
+pub use firewall::open_firewall_settings;
 pub use list::{
     count_lights, get_lights, note_changed, note_hue_health, note_lighting, note_saved,
     LightCounts, LightsState,

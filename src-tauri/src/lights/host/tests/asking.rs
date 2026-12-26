@@ -7,7 +7,7 @@ use std::time::Instant;
 use lights::driver::{Driver, Outcome, Trouble, UserStep};
 
 use super::super::asked::with;
-use super::fakes::{Paired, SignsOut};
+use super::fakes::{Apart, Paired, SignsOut};
 use super::*;
 use crate::test_wait::{wait_until, FAR_OFF};
 
@@ -52,6 +52,30 @@ fn a_probe_says_when_another_device_is_there() {
     let looked = errand.waits().unwrap();
     assert!(looked.stranger);
     assert_eq!(looked.met.unwrap().identity.as_deref(), Some("b"));
+}
+
+/// Only the firewall can say that it is the firewall: whoever else keeps the answers looks the same.
+#[test]
+fn a_light_that_is_kept_out_by_the_firewall_says_so_and_comes_once_it_is_let_in() {
+    const LET_IN: Trouble = Trouble::NeedsUser(UserStep::AllowInFirewall);
+    for (is_the_firewall, says) in [(true, LET_IN), (false, Trouble::Unheard)] {
+        let home = Home::new();
+        home.net.lamp(at(7), Lamp::new("a", 9));
+        *home.net.kept.lock().unwrap() = Some(is_the_firewall);
+        assert_eq!(probed::<Apart>(&home, at(7)), Err(says));
+
+        let light = home.add::<Apart>("lamp", at(7), Setup::default());
+        home.wishes(&["lamp"], Want::Lit);
+        light.slot.put(1, &mut picture(200, 2));
+        // Long enough that its next try is far off.
+        home.clock.run_for(secs(600));
+        assert_eq!(light.report().trouble, Some(says));
+        *home.net.kept.lock().unwrap() = None;
+        home.clock
+            .run_for(secs(if is_the_firewall { 4 } else { 120 }));
+        assert_eq!(light.report().state, State::Lit, "nobody pressed anything");
+        assert_eq!(light.report().trouble, None);
+    }
 }
 
 #[test]
