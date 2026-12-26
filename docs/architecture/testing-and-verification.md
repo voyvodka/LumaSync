@@ -11,7 +11,6 @@ own conventions; this file is about what they leave open and where to look inste
 | Vitest | every PR, Linux runner only | stored state, contract shapes, which LED or lamp gets which colour, and one walk of each main page |
 | `cargo test` | every PR, three OSes | Rust units, coded-status contracts |
 | `ipc_tests/` (inside `cargo test`) | every PR, three OSes | a command's real handler behind `MockRuntime`: argument names, grants, ordering |
-| The recording (`lighting_mode/recording_tests/`, inside `cargo test`) | every PR, three OSes | what every output is sent has not changed, byte for byte — see below |
 | `verify:shell-contracts` | every PR | every status code crossing IPC is *declared* — a drift guard, not a coverage score |
 | `verify:design-tokens` | every PR | every bare `var(--lm-*)` names a token that exists — see below |
 | `launch-smoke` / `overlay-smoke` | CI | the debug binary starts; on Windows, the overlay paints and passes clicks through |
@@ -48,100 +47,19 @@ like and how it moves is looked at in the dev mock.
 - A table is held by its first row, its last and one in the middle. Fixtures shared with Rust run whole.
 - No random runs.
 - A test outside this that falls is deleted, not repaired.
-- The full suites are CI's; on a computer run the tests the change can affect.
+- The suites are CI's. On a computer one test file is run while working on what it guards.
 
 ## How a Rust test waits
 
-**For the thing itself, never for a time.** A test may stand still at any line for as long as the
-machine likes, and three machines with two or three slow cores run this suite on every pull request.
-`src-tauri/src/test_wait.rs` holds what is needed:
+**For the thing itself, never for a time.** A test may stand still at any line for as long as the machine likes.
+`src-tauri/src/test_wait.rs` holds what is needed: `wait_until` (`eventually` in async code) looks until something is
+true and gives up after a number of looks, not a time; a `Gate` holds a fake up until the test opens it; `FAR_OFF` is
+for a bound that must not be what ends a wait. `Rig::wait_for_rest` waits until no work is left that goes on after its
+caller has the answer. Where the code takes a clock, the test moves it.
 
-- **`wait_until`, and `eventually` in async code,** look until something is true. What ends a wait that
-  never comes true is a number of looks, not a time: a machine that stands still looks no more often.
-- **A `Gate`** holds a fake up until the test opens it. "Off does not wait for the bridge" is then an
-  order: Off answers while the bridge still stands at the gate.
-- **`FAR_OFF`** is for a bound that must not be what ends a wait: a `recv_timeout`, a device's timeout
-  the test is not about. It ends only a test whose code has come to wait it out.
-- **Work that goes on after its caller has the answer** goes through `later`, which tests count, with the
-  save of a drag that still moves. `Rig::wait_for_rest` waits until none is left, `Rig::wait_for_the_settings`
-  until what runs was given what a window saved, `Rig::let_it_look` until something that finds the lights
-  taken has looked and waits, `Rig::wait_in_the_queue` until so many stand in line for
-  the turn, `Rig::let_the_worker_run` until the capture was read so many times. "Nothing more happens" is
-  asserted after that.
-- **Where the code takes a clock, the test moves it:** `SteppedTime` for the capture worker, tokio's
-  paused one for the launch's waits, `ManualTime` for the capture's recovery, `AppLights::hurry` for the
-  seconds an app is in front or gone, `RestorePace` and `Listening` for windows that are values. For a port that
-  hangs the test says when its caller has waited long enough (`on_time_for_tests`), and every other port is
-  waited for; one test (`a_port_that_hangs_is_given_up_on_by_the_clock`) waits for the real time.
-- **A bridge that does not answer** hangs up at once (`Meets::Silence`): to the caller that is the same as
-  its time running out. One test (`Meets::Stalls`) waits for the real time.
-
-**A lower bound counts from before the first event.** A busy machine notes an event late, and one noted
-late looks closer to the next than it was. The n-th request is therefore held to its slot from a moment
-before the first, not to the one ahead of it.
-
-**What a test must not do:** sleep and then assert; hold how long something took to an upper bound;
-count what arrives within a time; measure between two arrivals; leave a worker, a thread or a static as
-the next test should not find it. `Rig` fails the test that leaves a worker running. One that falls on a
-slow machine is not given a longer sleep, a wider limit, a second try or `#[ignore]`. If the time is the
-subject, the code gets it as a value.
-
-**A guard that waits is proved both ways:** it holds on one core shared with a program that takes it in
-bursts, and it fails once the line it guards is taken out. An assertion that nothing came passes for
-nothing where the test does not know that it could have come.
-
-Tests run one at a time, so one that only computes shares its cases out over the cores
-(`side_by_side`). The crate is not optimised for tests: with `opt-level = 1` the picture tests took a
-quarter of the time, and a fresh build of the tests, which every CI run makes, 172 seconds instead of 75.
-`aws-lc-sys` alone is optimised, in the dev profile: every request to a fake bridge begins with a TLS
-handshake, and the tables of the Hue areas make thousands. That costs a build without a cache 25 seconds.
-
-## The recording of what the lights are sent
-
-**A change that says it changes nothing for the lights has to leave every line of the recording as it
-is.** `lighting_mode/recording_tests/recorded/` holds one file per set of outputs, with a line for each
-packet, and `cargo test` plays the same scripts again and compares, once more with the 3D room looked at. A changed line is a fault, or it is
-the change: then it is recorded again, and the pull request says why each of its lines is right.
-
-```bash
-cd src-tauri
-cargo test --lib recording_tests                      # compare
-cargo test --lib write_the_recording -- --ignored     # record again, then read the git diff
-```
-
-- **`timed`** runs the worker's own loop over a screen that stands still, moves at 20, 30 and 60
-  pictures a second, cuts, goes dark and gets black bars, while brightness, correction, saturation,
-  colour order and delay change; then an effect and a drawn test. WLED in both protocols with 60 and 600
-  LEDs, both serial framings, two speeds, three and four bytes an LED, a warm white LED, Hue alone and
-  beside a strip, two strips on different edges, and every effect but the one that follows the time of
-  day. A line says when, in milliseconds, to whom, how many bytes, and two numbers for what is in them.
-- **`commands`** goes through the app's commands: a solid colour, a retune, Off, a lock, a test and its
-  end, changes of mode, a strip that is let go of, the quit. Its lines have an order and no time, with
-  the switch-off of a WLED device and the start and stop of the Hue stream among them.
-
-**Nothing in it waits for the machine.** `timed` has a clock that only the script moves. Time stands
-still while the loop works, and how late a wake is follows from when it was due, not from how many wakes
-came before: a clock read or a wait more moves no line. In `commands` a real worker runs, and how many of
-its packets fall between two commands is chance, as is how often a held colour goes out again. Those are
-told from what the commands send by the thread or the socket they come from and left out, and a test fails
-when one of them follows a command's last packet, a black frame above all.
-
-**On another system it is held to the light, not to the last bit.** `powf`, `cbrt` and their like come
-from the system and round their last bit in their own way, and one byte in some hundred thousand then falls
-on the other side of a step. So each file begins with a fingerprint of those functions. Where it is the
-same, every byte has to be. Where it is not, time, receiver, length and the number of packets still have
-to be equal, and the second number of a line, a sum that weighs each byte by its place, may be off by
-four bytes that moved one step. Red and green swapped, an LED too few or a light a shade darker is found
-either way. A change to the arithmetic is therefore proved on a computer that has the fingerprint, which
-the recording says in its first line.
-
-**A light with a thread of its own beside the outputs** adds wakes, and the late ones fall elsewhere. The same
-script is then held to `Page::is_kept_by`: each output as many packets, no closer, and at the same moment the
-same light.
-
-**What it does not see:** when the serial writer puts a packet on the wire and how often a held solid
-colour is repeated, because both wait on the machine's clock; the light that follows the time of day; and
-what a device does with what it is sent.
+A test does not sleep and then assert, does not hold how long something took to a limit, and leaves no worker, thread
+or static as the next one should not find it. One that falls on a slow machine gets no longer sleep, second try or
+`#[ignore]`: it waits for the wrong thing, or it is not worth having.
 
 ## The bench
 

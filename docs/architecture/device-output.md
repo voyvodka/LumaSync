@@ -637,7 +637,7 @@ with another start corner in LED Setup, for the strip did not move. An LED belon
   pixels take all of it (`encode_lights`).
 - A strip without a layout has no ends that anybody told, so only a stretch from end to end counts. Its limit in current
   stays, and the share is taken after it, as the brightness is.
-- With nothing painted the calls are those from before, byte for byte; the recordings hold that.
+- With nothing painted the calls are those from before, byte for byte.
 
 **Forgetting a WLED device is an unplug that also forgets.** There was no way to let go of a WLED
 device at all, and once the discovery list was gone the page showed only the launch's restore note.
