@@ -586,10 +586,12 @@ export function createRoomMap(): RoomMap {
       }
       return readCopy(before.config, map.config);
     }
-    const from = action.type === "undo" ? before.past[before.past.length - 1]! : action.type === "redo" ? before.future[before.future.length - 1]! : before.config;
+    // A gesture that ends where it began gives its step up: that is the room it began with again.
+    const isGivenUp = action.type === "apply" && map.past.length < before.past.length;
+    const from = action.type === "undo" || isGivenUp ? before.past[before.past.length - 1]! : action.type === "redo" ? before.future[before.future.length - 1]! : before.config;
     const copy = copyAt.get(from);
     // From a room that is as its copy, an edit by hand goes on without: nothing from outside is in it.
-    const isOwn = action.type === "apply" && map.past !== before.past;
+    const isOwn = action.type === "apply" && !isGivenUp && map.past !== before.past;
     setCopy(map.config, isOwn ? copyOfNow(copy, from) : copy);
   };
   const dispatch = (action: RoomMapAction) => {

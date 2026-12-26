@@ -582,3 +582,21 @@ describe("the copies", () => {
     expect(Object.keys(file.state).sort()).toEqual(["lastSection", "ledStrips", "roomCopies", "roomLayouts", "roomMap"]);
   });
 });
+
+describe("a gesture that ends where it began", () => {
+  // One arrow step back stood on the copy itself, and the step forth read as an edit from there.
+  it("keeps the way back, also through the place the room had before the change from outside", async () => {
+    const map = await openMap();
+    const at = (x: number) => (now: RoomMapConfig) => ({ furniture: now.furniture.map((one) => ({ ...one, x })) });
+    await app.writeFromOutside({ roomId: "a", edit: at(1.1), until: Date.now() + 60_000 });
+    map.apply("a", at(1), { gesture: "nudge" });
+    map.apply("a", at(1.1), { gesture: "nudge" });
+    map.retrySave();
+    await settle();
+    expect(map.view().map.config.furniture[0]!.x).toBe(1.1);
+    expect(copies().changed).toMatchObject([{ roomId: "a", edited: false }]);
+    await restart();
+    expect(await app.putRoomBack({ roomId: "a", unlessEdited: true })).toBe("back");
+    expect(onDisk().roomMap!.furniture[0]!.x).toBe(1);
+  });
+});
