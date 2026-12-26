@@ -4,17 +4,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use lights::driver::{Card, Held, Link, Outcome, Request, Trouble, REPLY, SCRIPT};
+use lights::driver::{
+    Card, Held, Link, Outcome, Reach, Request, Trouble, REPLY, SCRIPT, SEEKS, SIGHT,
+};
 use lights::life::Want;
 use serde_json::Value;
 
 use super::slot::Slot;
 use super::time::HostTime;
-use super::way::{Not, Place, Secret, Turns, Way, Ways};
-
-/// How often a light is asked to answer a search again, and how long each time.
-const SIGHTS: usize = 3;
-const SIGHT: Duration = Duration::from_millis(400);
+use super::way::{Asked, Not, Place, Secret, Turns, Way, Ways};
 
 pub(super) struct Script<'a> {
     pub(super) card: &'static Card,
@@ -161,9 +159,13 @@ impl Link for Script<'_> {
     }
 
     fn seek(&mut self) -> Outcome<Vec<u8>> {
-        for _ in 0..SIGHTS {
+        for reach in SEEKS {
             let until = self.call(SIGHT)?;
-            let _searching = self.ways.search(self.card, Some(self.place), self.slot)?;
+            let to = match reach {
+                Reach::Alone => Asked::Only(self.place.clone()),
+                Reach::Everybody => Asked::Everybody,
+            };
+            let _searching = self.ways.search(self.card, &to, self.slot)?;
             let mine = || {
                 while let Some((from, sight)) = self.slot.take_sight() {
                     if from.is_some() && from == self.place.ip() {

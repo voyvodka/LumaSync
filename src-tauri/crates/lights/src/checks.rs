@@ -14,6 +14,7 @@ use crate::sim::{self, close, open, open_at_pace, picture, Fake, Host, World};
 /// A brand calls this with its own fake and writes none of the checks itself.
 pub fn conform<D: Driver, F: Fake>(fresh: impl Fn() -> F, setup: &Setup) {
     is_recognised::<D, F>(&fresh);
+    asks_everybody_only_for_a_light_that_is_silent::<D, F>(&fresh, setup);
     is_read_shown_and_put_back::<D, F>(&fresh, setup);
     goes_dark_and_back_over_a_bad_network::<D, F>(&fresh, setup);
     ends_in_the_middle_of_a_film::<D, F>(&fresh, setup);
@@ -86,6 +87,19 @@ fn is_recognised<D: Driver, F: Fake>(fresh: &impl Fn() -> F) {
         luck.bend(&mut bent);
         let _ = D::met(&bent);
     }
+}
+
+fn asks_everybody_only_for_a_light_that_is_silent<D: Driver, F: Fake>(
+    fresh: &impl Fn() -> F,
+    setup: &Setup,
+) {
+    let mut world = World::new(fresh());
+    let answers = world.script(|link| D::look(link, setup)).expect("look");
+    assert_eq!(world.asked_everybody, 0, "it answers when asked alone");
+    let mut world = World::new(fresh());
+    world.hears_groups_only = true;
+    let found = world.script(|link| D::look(link, setup)).expect("look");
+    assert_eq!(found.met, answers.met, "found through everybody");
 }
 
 fn is_a_name(met: &Met) {

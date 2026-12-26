@@ -14,7 +14,7 @@ use lights::light::Rgb8;
 
 use super::super::slot::Wish;
 use super::super::time::RealTime;
-use super::super::{Cables, Host, Hosted, Journal, LightSpec, Net, Place, JOURNAL_FILE};
+use super::super::{Cables, Host, Hosted, Journal, LightSpec, Net, Place, Sockets, JOURNAL_FILE};
 use super::fakes::{picture, Lamp, Toy};
 use crate::test_wait::wait_until;
 
@@ -77,9 +77,10 @@ impl Driver for Lamps {
 fn lights_the_lamp(folder: PathBuf, want: Want) -> (Host, Arc<Hosted>) {
     let journal = Arc::new(Journal::at(folder.join(JOURNAL_FILE)));
     let cables = Cables::new(Arc::new(|_| false));
-    let mut net = Net::on_this_computer(cables, Arc::clone(&journal));
-    net.every_port = PORT.get().copied();
-    let host = Host::over(Arc::new(RealTime::new()), Arc::new(net), journal);
+    let sockets = Sockets::on_this_computer(PORT.get().copied());
+    let net = Net::new(cables, Arc::clone(&journal), sockets);
+    let (time, changed) = (Arc::new(RealTime::new()), Arc::new(|| ()));
+    let host = Host::over(time, Arc::new(net), journal, changed);
     let light = host
         .start::<Lamps>(LightSpec {
             id: "lamp".to_string(),
