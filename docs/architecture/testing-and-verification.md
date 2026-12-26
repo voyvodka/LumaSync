@@ -44,6 +44,11 @@ of its own.
 **Nothing else has one:** no texts, styles, markup, single components, hooks, helpers, nor the mock. What a page looks
 like and how it moves is looked at in the dev mock.
 
+**What the lights are sent is held byte for byte.** `lighting_mode/recording_tests` runs the worker's own loop over a
+short script on a clock of its own and compares every packet to a USB strip, a WLED device and Hue with the files in
+`recorded/`. A change that is meant to alter them writes the files again (`cargo test --lib write_the_recording --
+--ignored`), and their diff is the change.
+
 - A table is held by its first row, its last and one in the middle. Fixtures shared with Rust run whole.
 - No random runs.
 - A test outside this that falls is deleted, not repaired.

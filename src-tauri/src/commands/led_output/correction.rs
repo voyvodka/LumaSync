@@ -157,6 +157,11 @@ thread_local! {
     static GAMMA_LUT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
+pub(crate) fn gamma_lut_builds_on_this_thread() -> usize {
+    GAMMA_LUT_BUILDS.with(|n| n.get())
+}
+
 // ---------------------------------------------------------------------------
 // Kelvin white-balance
 // ---------------------------------------------------------------------------

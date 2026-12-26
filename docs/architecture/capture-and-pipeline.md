@@ -83,8 +83,8 @@ one seam, `WorkerTime`. A new wait or clock read in the loop goes through it.
 
 **A steady frame allocates nothing**, per new frame or per output step between frames, on the worker or the
 writer thread, and tabulates no gamma curve. The sampled strip, the smoothers, the output stage's bytes and the
-packet are buffers that are filled again; what light a code is comes from tables made once for the process. No
-test holds this any more, so a change on the path is checked with the bench.
+packet are buffers that are filled again; what light a code is comes from tables made once for the process.
+`steady_frame_allocations_and_lut_builds_stay_within_budget` counts it, on both threads.
 
 The worker's check of the Hue output slot (`hue.md`, "The worker follows the live
 stream") is one relaxed atomic load per frame; it locks and clones only on the frame after a Hue

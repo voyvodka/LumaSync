@@ -72,6 +72,15 @@ impl Drop for Closes {
 }
 
 impl Sockets {
+    #[cfg(test)]
+    pub(super) fn on_this_computer(every_port: Option<u16>) -> Self {
+        Self {
+            loopback: true,
+            every_port,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn address(&self, place: &Place) -> Outcome<Ipv4Addr> {
         match place {
             Place::Here => Ok(Ipv4Addr::LOCALHOST),

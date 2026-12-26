@@ -883,6 +883,17 @@ impl Rig {
         self.capture.refuse(reason);
     }
 
+    /// Captures opened from here on push their frames; each starts with `first`.
+    pub(super) fn push_frames(
+        &self,
+        first: impl Fn() -> CapturedFrame + Send + Sync + 'static,
+    ) -> Arc<ScriptedCapture> {
+        let capture = ScriptedCapture::pushing(first);
+        self.state().lock_owner_recovered().frame_source_factory =
+            frame_sources_over(capture.clone());
+        capture
+    }
+
     /// Every worker start from here on reads what `open` hands out, whatever it is for, in place of
     /// the whole capture path.
     pub(super) fn capture_from(

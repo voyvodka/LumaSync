@@ -8,6 +8,8 @@ use super::*;
 mod asking;
 mod clock;
 mod fakes;
+mod killed;
+mod moving;
 
 use fakes::{at, picture, Home, Lamp, Toy};
 
