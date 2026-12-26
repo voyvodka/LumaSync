@@ -57,13 +57,16 @@ describe("lightBrands.json", () => {
   });
 });
 
+const OWN: readonly unknown[] = Object.values(LIGHT_BRAND);
+const isOwn = ({ brand }: LightRow) => OWN.includes(brand);
+
 /** Rust makes these rows from the same file (`src-tauri/src/lights/tests.rs`). */
 describe("the shared list of lights", () => {
   it("holds every state and every reason", () => {
     expect(new Set(rows.map((row) => row.state))).toEqual(new Set(Object.values(LIGHT_STATE)));
     expect(new Set(rows.flatMap((row) => row.reason ?? []))).toEqual(new Set(Object.values(LIGHT_REASON)));
     const brands = new Set(rows.flatMap((row) => row.brand ?? []));
-    expect(brands).toEqual(new Set([...Object.values(LIGHT_BRAND), "govee"]));
+    expect(brands).toEqual(new Set([...Object.values(LIGHT_BRAND), "govee", "nanoleaf", "sacn", "skydimo", "wiz"]));
   });
 
   it("sends every field of a row, null where there is nothing to say", () => {
@@ -78,9 +81,9 @@ describe("the shared list of lights", () => {
   it("gives a reason to every light that waits for the user", () => {
     for (const row of rows) {
       if (row.state === LIGHT_STATE.BLOCKED || row.state === LIGHT_STATE.TAKEN) expect(row.reason).not.toBeNull();
-      if (row.state === LIGHT_STATE.LIT || row.state === LIGHT_STATE.READY || row.state === LIGHT_STATE.OFF) {
-        expect(row.reason).toBeNull();
-      }
+      if (row.state === LIGHT_STATE.LIT || row.state === LIGHT_STATE.OFF) expect(row.reason).toBeNull();
+      // Its last try, while nothing runs. No strip, WLED device or Hue says it.
+      if (row.state === LIGHT_STATE.READY && isOwn(row)) expect(row.reason).toBeNull();
     }
   });
 });

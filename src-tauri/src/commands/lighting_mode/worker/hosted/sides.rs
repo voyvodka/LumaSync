@@ -109,6 +109,23 @@ pub(super) fn cut(
     (sequence, shape, topology)
 }
 
+/// The same LEDs as a layout. Which way a side runs is not in it: a picture drawn for it has the same light at
+/// the same place of the screen.
+pub(super) fn laid_out(sides: &[PlaceSide], zones: u16) -> LedCalibrationConfig {
+    let (_, StripShape { counts, .. }, _) = cut(sides, zones);
+    LedCalibrationConfig {
+        template_id: None,
+        counts,
+        bottom_missing: 0,
+        corner_ownership: "horizontal".to_string(),
+        visual_preset: "subtle".to_string(),
+        start_anchor: "top-start".to_string(),
+        direction: "cw".to_string(),
+        total_leds: zones,
+        start_local_index: None,
+    }
+}
+
 /// `layout` over as many zones as the light has. The light says how many those are, and a picture of
 /// another length is never sent, so it would wait in the dark without a word. The first corner and the way
 /// round stay the user's.

@@ -109,8 +109,8 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
     Some(AwayTurn { ticket, kind })
 }
 
-/// A turn with nothing in it, whose end tells the lights that no target names what holds now: a light that
-/// was changed while nothing runs, or paused with nothing to come back to.
+/// A turn whose end tells the lights that no target names what holds now: a light that was changed while
+/// nothing runs, or paused with nothing to come back to. A test or a scene is drawn for them anew in it.
 fn settle_the_lights<R: Runtime>(app: &AppHandle<R>) {
     if app
         .state::<LightingRuntimeState>()
@@ -122,8 +122,18 @@ fn settle_the_lights<R: Runtime>(app: &AppHandle<R>) {
     }
     let of = app.clone();
     later(app, async move {
-        drop(of.state::<LightingRuntimeState>().take_turn().await);
+        let state = of.state::<LightingRuntimeState>();
+        let turn = state.take_turn().await;
+        if let Err(error) = blocking(&of, super::super::preview_scene::draw_borrowed_anew).await {
+            warn!("[outputs] a changed light is not in the test or the scene that runs: {error}");
+        }
+        drop(turn);
     });
+}
+
+/// Once the turns that are under way at the lights are over, and the lights were told what holds now.
+pub(crate) async fn once_the_lights_are_told<R: Runtime>(app: &AppHandle<R>) {
+    drop(app.state::<LightingRuntimeState>().take_turn().await);
 }
 
 /// `prepare_away` and its turn in one, for a caller with nothing to order.
@@ -238,9 +248,11 @@ pub fn note_settings_saved<'k, R: Runtime>(
         }
         match refresh_running_with(&app).await {
             Ok(Some(result)) => info!("[outputs] settings refresh: {}", result.status.code),
-            Ok(None) if lights => settle_the_lights(&app),
             Ok(None) => {}
             Err(error) => warn!("[outputs] settings refresh failed: {error}"),
+        }
+        if lights {
+            settle_the_lights(&app);
         }
     });
 }
@@ -259,7 +271,7 @@ pub(super) fn calibration_is_current<R: Runtime>(app: &AppHandle<R>) -> bool {
 pub(crate) struct StripsCheckProbe(pub(crate) Box<dyn Fn() + Send + Sync>);
 
 /// The running mode drives the strips the saved setup asks for, each as it is
-/// saved. A strip that is not connected, or that the mode would leave out, is
+/// saved, and draws for the lights there are. A strip that is not connected, or that the mode would leave out, is
 /// saved without restarting anything.
 pub(super) fn strips_are_current<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     #[cfg(test)]
@@ -271,8 +283,9 @@ pub(super) fn strips_are_current<R: Runtime>(app: &AppHandle<R>) -> Result<bool,
         shell_state::persisted(app).as_ref(),
     )?;
     let state = app.state::<LightingRuntimeState>();
+    let lights = state.outputs.driven.all();
     let owner = state.lock_owner_recovered();
-    Ok(drives_strips_of(&owner, &strips))
+    Ok(owner.draws_for(&lights) && drives_strips_of(&owner, &strips))
 }
 
 /// The request a tray mode sends. The payload is left out on purpose: the

@@ -21,6 +21,7 @@ fn runs(driven: &Driven, light: &Hosted, source: u64) {
         source,
         shown: Shown::All,
         borrowed: false,
+        still: None,
     }));
     light.slot.put(source, &mut picture(100, 2));
 }

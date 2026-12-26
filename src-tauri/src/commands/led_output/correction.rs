@@ -253,7 +253,7 @@ fn fade_dark<const N: usize>(light: Lanes<N>, dark: f32) -> Lanes<N> {
 /// What a white LED makes at full, its brightest channel at 1: the light of the temperature strips of
 /// that name are sold at, 3000 K and 8000 K, as nobody has measured one yet. Neutral is what red, green
 /// and blue make together, which is what every white LED was taken for.
-fn white_led_light(tone: LedWhiteTone) -> Option<[f32; 3]> {
+pub(crate) fn white_led_light(tone: LedWhiteTone) -> Option<[f32; 3]> {
     match tone {
         LedWhiteTone::Neutral => None,
         LedWhiteTone::Warm => Some([1.0, 0.477, 0.154]),

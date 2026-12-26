@@ -43,6 +43,30 @@ pub(crate) enum Area {
     },
 }
 
+impl Area {
+    /// The LEDs of a light here that says `zones`, for a picture that is drawn LED by LED. `None`: it lies
+    /// along no side, or has not said.
+    pub(crate) fn layout(&self, zones: Option<usize>) -> Option<LedCalibrationConfig> {
+        let zones = zones.and_then(|zones| u16::try_from(zones).ok());
+        match self {
+            Self::Strip(layout) => {
+                Some(zones.map_or_else(|| layout.clone(), |zones| fitted(layout, zones)))
+            }
+            Self::Sides(sides) => zones.map(|zones| sides::laid_out(sides, zones)),
+            Self::Screen { .. } => None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Area {
+    /// Along `sides`, each of them turned or none.
+    pub(crate) fn along(sides: &[LedSegment], turned: bool) -> Self {
+        let place = |&side: &LedSegment| PlaceSide { side, turned };
+        Self::Sides(sides.iter().map(place).collect())
+    }
+}
+
 /// A side of the screen a light lies along, clockwise as seen from the front.
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

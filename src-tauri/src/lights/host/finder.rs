@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use lights::driver::{Card, Driver, Met, Seek, SIGHT};
+use lights::driver::{Card, Driver, Met, Outcome, Seek, Trouble, SIGHT};
 use lights::drivers::{self, Visit, BRANDS};
 
 use super::hid::{HidDevices, Plugged};
@@ -45,15 +45,11 @@ impl Finder {
         }
     }
 
-    /// The HID devices of these brands, as the system lists them. None is opened. Blocks for up to a second
-    /// for a brand of which one hangs, and then leaves that brand out.
-    pub(crate) fn plugged(&self, brands: &[&str]) -> Vec<Plugged> {
-        let asked = BRANDS
-            .iter()
-            .filter(|brand| brands.contains(&brand.card.brand));
-        asked
-            .flat_map(|brand| self.hids.plugged(&brand.card))
-            .collect()
+    /// The HID devices of this brand, as the system lists them. None is opened. Blocks for up to a second
+    /// where one hangs, and is an `Err` then: nobody can tell what is there.
+    pub(crate) fn plugged(&self, brand: &str) -> Outcome<Vec<Plugged>> {
+        let brand = BRANDS.iter().find(|one| one.card.brand == brand);
+        self.hids.plugged(&brand.ok_or(Trouble::Unsupported)?.card)
     }
 
     /// Asks once for lights of these brands, and tells every answer while what is returned lives, on
@@ -262,6 +258,11 @@ pub(crate) struct Air {
     asked: Mutex<Vec<(&'static str, Asked)>>,
     listening: Arc<()>,
     plugged: Mutex<Vec<Listed>>,
+    /// The system cannot list them.
+    fails: std::sync::atomic::AtomicBool,
+    /// Held while one of them hangs in the list.
+    hangs: Mutex<()>,
+    asks_for_plugs: std::sync::atomic::AtomicUsize,
 }
 
 /// Time for a question to that network: whoever waits for an answer waits until every thread that listens has
@@ -346,6 +347,23 @@ impl Air {
         });
     }
 
+    pub(crate) fn fails(&self, fails: bool) {
+        self.fails.store(fails, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Whoever asks for the list waits until this is dropped. How many wait is counted from here on.
+    pub(crate) fn holds(&self) -> impl Drop + '_ {
+        let held = self.hangs.lock().unwrap();
+        let none = std::sync::atomic::Ordering::SeqCst;
+        self.asks_for_plugs.store(0, none);
+        held
+    }
+
+    pub(crate) fn asks_for_plugs(&self) -> usize {
+        self.asks_for_plugs
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     pub(crate) fn unplugs(&self, path: &str) {
         self.plugged.lock().unwrap().retain(|on| on.path != path);
     }
@@ -399,6 +417,12 @@ impl Seeks for Air {
 #[cfg(test)]
 impl Hids for Air {
     fn listed(&self, _: &'static [Hid]) -> Result<Vec<Listed>, String> {
+        let now = std::sync::atomic::Ordering::SeqCst;
+        self.asks_for_plugs.fetch_add(1, now);
+        drop(self.hangs.lock().unwrap());
+        if self.fails.load(now) {
+            return Err("made up".to_string());
+        }
         Ok(self.plugged.lock().unwrap().clone())
     }
 

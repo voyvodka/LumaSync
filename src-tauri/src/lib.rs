@@ -592,6 +592,8 @@ pub fn run() {
             app.manage(LocalReconnect::default());
             commands::local_reconnect::restore_wled(app.handle());
             commands::device_connection::spawn_serial_watch(app.handle().clone());
+            // After the lighting runtime, and before the page: a mode that comes back lights them.
+            lights::install(app.handle());
             // After the `manage` calls: it reads the local output registry.
             commands::wled_discovery::spawn_wled_probe(app.handle().clone());
             // After the lighting runtime and `AwayWatch`: a lock heard at once turns the lights off.

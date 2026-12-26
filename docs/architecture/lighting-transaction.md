@@ -734,6 +734,14 @@ has answered, before bringing a stream up. The quit never takes `transitions`, s
 blocked on a Hue start cannot hold it up; when that start returns, the transaction sees the flag
 and ends `OUTPUTS_SHUTTING_DOWN` without starting a worker.
 
+The lights with a thread of their own are let go of beside steps 1 and 2, from the first moment and on a thread of its
+own (`CleanupSteps::quit_lights`): `Driven` is closed, then the host puts back what is lit and leaves dark what is dark
+for a lock, as a restart behind it would light the room. Behind step 2 it is waited for until 3.3 s after the start. So
+one that hangs keeps no strip and no bridge waiting, and what is not done by then is in the host's journal for the next
+launch, whose first turn lights it or puts it back. Not every one: a lamp that cannot say whose picture it shows is
+believed to be ours for an hour at most, and stays as it is after that; and one that was taken out of the list right
+before the quit is on no list the next launch reads. Both show their last picture until somebody changes it.
+
 **The one Hue retry without the user**, ported from the frontend's boot retry: a launch restore the bridge
 refused with `CONFIG_NOT_READY_GATE_BLOCKED` probes readiness every 3 s for up to 25 s (a Tokio
 task with a cancel token). Busy is decided by readiness, not by the start code. Once the area is
@@ -1136,8 +1144,33 @@ choice that switches a light on for that one; "Start again" on the page of the b
 until it was sent, and gone with an Off or with a choice that lit nothing. Each has the number of its request: an Off
 whose run is still being stopped forgets no choice that came after it.
 
+**What such a light is shown.** Ambilight, an effect, a test and a scene have a worker, and it is started for **every**
+one of these lights, on or off: one that is off is not open and reads nothing. So a switch opens no second capture and
+restarts nothing, and only a light that is added, placed anew or has another thread does (`draws_for`). Its pictures
+carry the number of the run, and a light takes them once it was told that number. Solid has no worker. `Driven` keeps
+the whole choice (`Still`), asks it for each light and gives the colour with the word that lights it, so one that comes
+later has it at once; a retune changes it in place (`Driven::fill`). The start's own colour is not taken again
+for the same run: a refused choice says once more what runs, and a drag may have changed it. A test that names such a
+light alone is drawn for as many LEDs as that light has along the screen; with another light or Hue beside it, it is
+drawn round the screen, or what is not at that side would be black. A light that is added or placed anew under a test
+or a scene has that started again (`draw_borrowed_anew`), as whoever places one looks at the test to see where it is.
+
+*A blink of such a light is beside the run* (`Driven::blink`). It takes no turn, stops nothing and restarts nothing: the
+light follows a source of its own for three beats and is then given its own word again, or what the run shows now. A
+run that starts anew under it, for a setting, waits for its end; any other word ends it at once, an Off first of all.
+A lock, a sleep or an Off ends it over a light that is dark already too, whose word does not change (`wants_dark`).
+After it the worker is asked for the picture on hand once more (`is_shown_anew`): one whose screen stands still has given
+the light all there is.
+An Off the light had not heard is still that Off afterwards. One it had heard is "put back", since the dark it was in is
+what the blink read as it began. Under a test, a scene or a lock none starts.
+
+*Before the computer sleeps* a lamp has to be dark, as it keeps its last picture through the whole sleep. The turn only
+tells it, so `away.rs` waits with what is left of its 2 s for every such light that is wanted dark (`is_dark_by`). A
+sleep behind a lock crosses no edge and puts out nothing, and waits for them all the same, behind the turn of the lock.
+
 *From the first moment of the quit nobody is told anything.* The host puts the lights back then, and a start still under
-way must not light one again.
+way must not light one again. One that a blink, a test or an app lit over an Off or a pause is given that word first: the host
+puts back what is lit, and that is from before the Off.
 
 `driven_said_tests.rs` holds the table, `driven_turn_tests.rs` the turns, and `driven_random_tests.rs` does whatever can
 be done in any order and asks after each step whether the rules still hold; `LUMASYNC_DRIVEN_SEEDS` runs more of it.

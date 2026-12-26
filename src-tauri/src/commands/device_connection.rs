@@ -289,6 +289,18 @@ fn listed_ports(ports: Vec<SerialPortInfo>, allowed: &AllowedBoards) -> Vec<Seri
         .collect()
 }
 
+impl SerialPortDescriptor {
+    pub(crate) fn plug(&self) -> Option<Plug> {
+        let usb = self.usb.as_ref()?;
+        Some(Plug {
+            vid: usb.vid,
+            pid: usb.pid,
+            serial: usb.serial_number.clone(),
+            location: usb.location.clone(),
+        })
+    }
+}
+
 /// A yes counts for a USB board alone: no other kind of port asks `allowed`.
 fn describe_port(port: SerialPortInfo, allowed: &AllowedBoards) -> SerialPortDescriptor {
     let name = port.port_name;
@@ -1617,6 +1629,7 @@ pub(crate) fn serial_watch_tick<R: tauri::Runtime>(
     {
         crate::lights::note_changed(app);
     }
+    crate::lights::ports_listed(app, &listing.ports);
     if watch.present.is_none() {
         local_reconnect::ports_listed(app, &listing.ports);
     }

@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::commands::off_the_workers;
 use super::host::Plug;
 use super::list::{snapshot, strips_now};
-use super::saved::{self, Device, Saved};
+use super::saved::{self, Device, Saved, MOST_LIGHTS};
 use super::search::{self, ask_device, Asked, Candidate};
 use super::standing::port_trouble;
 use super::switch::{edit_rows, switch_lights, LightChoice, Switched};
@@ -32,9 +32,6 @@ use crate::commands::wled_sink::WledProtocol;
 use crate::models::led_strips::{
     add_strip, allow_board, edit_strip, new_strip_id, LedStrip, StripHardware, StripTransport,
 };
-
-/// The most lights there can be, Hue and every brand light in the list among them.
-const MOST_LIGHTS: usize = 32;
 
 // One constructor for each command: the contract check reads its codes there.
 
@@ -549,7 +546,7 @@ fn add_in(
 fn switch_on(state: &mut Map<String, Value>, id: &str) -> Switched {
     let choice = LightChoice::from([(id.to_string(), true)]);
     // Only an id that is in no row is refused.
-    switch_lights(state, &choice).unwrap_or_default()
+    switch_lights(state, &choice, &[]).unwrap_or_default()
 }
 
 async fn replace_with<R: Runtime>(

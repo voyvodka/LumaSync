@@ -21,6 +21,7 @@ pub(crate) mod sink;
 pub(crate) mod strip_wire;
 pub(crate) mod wire;
 
+pub(crate) use correction::white_led_light;
 pub use correction::{
     apply_color_correction_rgb, kelvin_to_rgb_multipliers, scale_brightness, ColorCorrectionConfig,
     EncoderPlan,

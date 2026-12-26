@@ -41,6 +41,7 @@ fn listed(state: &Map<String, Value>) -> Vec<String> {
         &LocalFacts::default(),
         &SendTrouble::default(),
         None,
+        &Default::default(),
     );
     let text = |value: Value| value.as_str().unwrap_or("null").to_string();
     rows.iter()
