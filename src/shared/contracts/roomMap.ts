@@ -116,7 +116,26 @@ export interface HueChannelPlacement {
   /** The fixture the room draws in place of the one the bridge's archetype names — a plain bulb in
    *  a lamp the bridge cannot know about. Absent ⇒ from the bridge. Read through `resolveHueFixture`. */
   fixture?: HueFixture | null;
+  /** Where on the picture the user has the light look. Absent or `null` ⇒ where its place in the room says.
+   *  Any step that can be read is by hand, one of nothing too, and the light then shows that part alone:
+   *  write `null` for none. Read through `resolveHueLookAt`; the stream reads `HueLookAt::read`. */
+  lookAt?: HueLookAt | null;
 }
+
+/** A step from the light's own point on the picture, not from the light, so a light moved in the room takes
+ *  it along. Every part of one lamp has the same. */
+export interface HueLookAt {
+  /** Shares of the picture's width and height, to the right and down, -1..1. The point is held to the
+   *  picture when it is read. */
+  dx: number;
+  dy: number;
+  /** How far round the point, as a share of the picture's width, {@link HUE_LOOK_REACH}. Absent ⇒ as far as
+   *  a light of its kind looks. */
+  reach?: number;
+}
+
+/** The narrowest and the widest a light can be set to look. */
+export const HUE_LOOK_REACH = { MIN: 0.1, MAX: 1 } as const;
 
 /** The fixtures the 3D room draws a Hue light as. */
 export const HUE_FIXTURES = {
@@ -153,6 +172,21 @@ export function resolveHueFixture(channel: HueChannelPlacement): HueFixture | un
   const fixture: unknown = channel.fixture;
   return typeof fixture === "string" && HUE_FIXTURE_VALUES.has(fixture) ? (fixture as HueFixture) : undefined;
 }
+
+/** What is no step is none, and one too far is held, by the rule of `HueLookAt::read` in Rust: both are held to
+ *  `channel_placements.json`. */
+export function resolveHueLookAt(channel: Pick<HueChannelPlacement, "lookAt">): HueLookAt | undefined {
+  const { dx, dy, reach } = (typeof channel.lookAt === "object" && channel.lookAt ? channel.lookAt : {}) as Partial<Record<keyof HueLookAt, unknown>>;
+  if (!isFiniteNumber(dx) || !isFiniteNumber(dy)) return undefined;
+  const within = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+  return {
+    dx: within(dx, -1, 1),
+    dy: within(dy, -1, 1),
+    ...(isFiniteNumber(reach) && { reach: within(reach, HUE_LOOK_REACH.MIN, HUE_LOOK_REACH.MAX) }),
+  };
+}
+
+const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 /** The stored facing in [0, 360) when it is a number, else none (turned to its nearest wall). */
 export function resolveHueFacing(channel: HueChannelPlacement): number | undefined {

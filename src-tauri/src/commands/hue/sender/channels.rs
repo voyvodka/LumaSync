@@ -12,7 +12,7 @@ use super::super::frame::{channel_position_to_screen_region, HueAreaChannel};
 use super::super::light_restore::{parse_light_state, HueLightSnapshot};
 use super::super::state_store::{HueChannelPlacementOverride, PlaceStanding};
 use super::super::transport::{async_client_for_key, clip_url, read_body, send_clip};
-use crate::models::room_map::HueFixture;
+use crate::models::room_map::{HueFixture, HueLookAt};
 
 // ---------------------------------------------------------------------------
 // Channel resolution from the bridge
@@ -270,6 +270,15 @@ pub(crate) fn apply_channel_placements(
         channel.screen_region =
             channel_position_to_screen_region(channel.position_x, channel.position_y);
     }
+}
+
+/// Where the user has each channel look, by the place that is the channel's.
+pub(crate) fn looks_of(
+    channels: &[HueAreaChannel],
+    placements: &[HueChannelPlacementOverride],
+) -> Vec<Option<HueLookAt>> {
+    let places = placed_by(channels, placements).into_iter();
+    places.map(|place| place?.look_at).collect()
 }
 
 /// Each channel's own place, by the rule `renumber` in `hueLightNumbers.ts`

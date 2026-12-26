@@ -337,6 +337,7 @@ fn placement(
         channel_id,
         light_key: None,
         fixture: None,
+        look_at: None,
         standing: Default::default(),
         position_x: x,
         position_y: y,

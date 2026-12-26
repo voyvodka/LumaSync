@@ -11,7 +11,8 @@ use super::state_store::{
 };
 use crate::commands::shell_state::PersistedShellState;
 use crate::models::room_map::{
-    HueFixture, RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement, ZoneRelativePosition,
+    HueFixture, HueLookAt, RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement,
+    ZoneRelativePosition,
 };
 
 /// `credentialStorageBackend` value that alone proves a pairing: the keys left
@@ -72,9 +73,15 @@ pub struct PlacementRecord {
     pub fixture: Option<Value>,
     #[serde(default)]
     pub facing: Option<Value>,
+    #[serde(default)]
+    pub look_at: Option<Value>,
 }
 
 impl PlacementRecord {
+    fn look(&self) -> Option<HueLookAt> {
+        self.look_at.as_ref().and_then(HueLookAt::read)
+    }
+
     /// `given` in `asTheBridgeHasIt` (`hueLightNumbers.ts`).
     fn standing(&self) -> PlaceStanding {
         let text = |value: &Option<Value>| {
@@ -87,6 +94,7 @@ impl PlacementRecord {
             || text(&self.fixture)
             || self.locked == Some(Value::Bool(true))
             || self.facing.is_some()
+            || self.look().is_some()
             || non_empty(self.zone_id.as_deref()).is_some()
             || self.z_origin.as_deref() == Some("user");
         if given {
@@ -205,6 +213,7 @@ pub fn to_channel_placements(
                     .fixture
                     .as_ref()
                     .and_then(|fixture| HueFixture::deserialize(fixture).ok()),
+                look_at: channel.look(),
                 standing,
             })
         })
@@ -412,6 +421,13 @@ mod tests {
                 want.get("fixture").cloned(),
                 "{what}.fixture"
             );
+            match (got.look_at, want.get("lookAt")) {
+                (None, None) => {}
+                (Some(look), Some(want)) => {
+                    assert_json_close(&serde_json::json!(look), want, &format!("{what}.lookAt"))
+                }
+                (got, want) => panic!("{what}.lookAt: got {got:?}, expected {want:?}"),
+            }
         }
     }
 

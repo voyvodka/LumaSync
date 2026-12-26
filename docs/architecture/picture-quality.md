@@ -144,6 +144,14 @@ sky over a dark foreground. Chosen by the maintainer from pictures of four ways:
   sharp edge, and left, right, top and bottom still differ. An LED of a strip with few of them looks as far
   along as the next one, so no part of a side is out of sight. What is painted for the LEDs has its edge alone.
 
+- *A light can be told where to look* (`HueChannelPlacement.lookAt`, `light_area.rs`): a step from its own
+  point on the picture, not from the light, and a width in place of its kind's. So a lamp carried across the
+  room takes its part of the picture along, and the point is held to the picture when it is read, never in what
+  is stored. Without a step it reads as before, to the last bit.
+- *Set by hand, that part is the lamp's whole light* (`affinity_of`). One across the room takes three quarters
+  and more of its light from the whole picture, so a drag would hardly move it, and what is drawn would not be
+  what it shows. Any step that can be read counts as by hand, one of nothing too; `null` is none.
+
 The price, chosen with it: a small light, a tenth of the old box, moves the lamp beside it by about half as
 much, and a white panel along the bottom no longer fills the lamp below it.
 

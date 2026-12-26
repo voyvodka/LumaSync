@@ -94,6 +94,7 @@ fn placements_are_matched_by_bridge_id_not_by_list_position() {
         channel_id: 5,
         light_key: None,
         fixture: None,
+        look_at: None,
         standing: Default::default(),
         position_x: -0.9,
         position_y: 0.0,
@@ -120,6 +121,7 @@ fn place_of(light: Option<&str>, id: u8, x: f32) -> HueChannelPlacementOverride 
         channel_id: id,
         light_key: light.map(|light| format!("{light}:0")),
         fixture: None,
+        look_at: None,
         standing: Default::default(),
         position_x: x,
         position_y: 0.0,
@@ -336,6 +338,7 @@ fn the_region_is_re_derived_from_the_placed_position() {
             channel_id: 0,
             light_key: None,
             fixture: None,
+            look_at: None,
             standing: Default::default(),
             position_x: -0.9,
             position_y: 0.0,
@@ -355,6 +358,7 @@ fn an_unknown_channel_id_is_skipped_rather_than_failing_the_start() {
             channel_id: 9,
             light_key: None,
             fixture: None,
+            look_at: None,
             standing: Default::default(),
             position_x: 1.0,
             position_y: 1.0,
@@ -374,6 +378,7 @@ fn a_position_outside_the_cube_is_clamped() {
             channel_id: 0,
             light_key: None,
             fixture: None,
+            look_at: None,
             standing: Default::default(),
             position_x: 4.0,
             position_y: -7.5,
@@ -396,6 +401,7 @@ fn a_placed_height_changes_nothing_but_the_height() {
                 channel_id: 0,
                 light_key: None,
                 fixture: None,
+                look_at: None,
                 standing: Default::default(),
                 position_x: 0.7,
                 position_y: -0.5,
@@ -585,6 +591,7 @@ async fn a_channel_is_what_the_bridge_or_the_user_says_its_lamps_are() {
     let mut placed = channels.to_vec();
     let place = HueChannelPlacementOverride {
         fixture: Some(HueFixture::Bulb),
+        look_at: None,
         ..place_of(None, 3, 0.2)
     };
     apply_channel_placements(&mut placed, &[place, place_of(None, 1, 0.1)]);

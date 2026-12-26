@@ -276,6 +276,35 @@
         { "channelId": 1, "positionX": 0.5, "positionY": 1 },
         { "channelId": 2, "positionX": 0, "positionY": 1 }
       ]
+    },
+    {
+      "name": "where the user has a light look rides along held to its limits, what cannot be read does not",
+      "roomMap": {
+        "hueChannels": [
+          { "channelIndex": 0, "channelId": 0, "x": -0.5, "y": 1, "z": 0, "lookAt": { "dx": 0.25, "dy": -0.5, "reach": 0.5 } },
+          { "channelIndex": 1, "channelId": 1, "x": -0.4, "y": 1, "z": 0, "lookAt": { "dx": 0, "dy": 0 } },
+          { "channelIndex": 2, "channelId": 2, "x": -0.3, "y": 1, "z": 0, "lookAt": { "dx": 3, "dy": -3, "reach": 9 } },
+          { "channelIndex": 3, "channelId": 3, "x": -0.2, "y": 1, "z": 0, "lookAt": { "dx": 0.25, "dy": 0.5, "reach": 0 } },
+          { "channelIndex": 4, "channelId": 4, "x": -0.1, "y": 1, "z": 0, "lookAt": { "dx": 0.25, "dy": 0.5, "reach": "wide" } },
+          { "channelIndex": 5, "channelId": 5, "x": 0, "y": 1, "z": 0, "lookAt": { "dx": 0.25 } },
+          { "channelIndex": 6, "channelId": 6, "x": 0.1, "y": 1, "z": 0, "lookAt": { "dx": "0.25", "dy": 0.5 } },
+          { "channelIndex": 7, "channelId": 7, "x": 0.2, "y": 1, "z": 0, "lookAt": "left" },
+          { "channelIndex": 8, "channelId": 8, "x": 0.3, "y": 1, "z": 0, "lookAt": null }
+        ],
+        "zones": []
+      },
+      "areaId": "area-1",
+      "expected": [
+        { "channelId": 0, "positionX": -0.5, "positionY": 1, "lookAt": { "dx": 0.25, "dy": -0.5, "reach": 0.5 } },
+        { "channelId": 1, "positionX": -0.4, "positionY": 1, "lookAt": { "dx": 0, "dy": 0 } },
+        { "channelId": 2, "positionX": -0.3, "positionY": 1, "lookAt": { "dx": 1, "dy": -1, "reach": 1 } },
+        { "channelId": 3, "positionX": -0.2, "positionY": 1, "lookAt": { "dx": 0.25, "dy": 0.5, "reach": 0.1 } },
+        { "channelId": 4, "positionX": -0.1, "positionY": 1, "lookAt": { "dx": 0.25, "dy": 0.5 } },
+        { "channelId": 5, "positionX": 0, "positionY": 1 },
+        { "channelId": 6, "positionX": 0.1, "positionY": 1 },
+        { "channelId": 7, "positionX": 0.2, "positionY": 1 },
+        { "channelId": 8, "positionX": 0.3, "positionY": 1 }
+      ]
     }
   ],
   "roomGeometry": [

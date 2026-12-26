@@ -197,20 +197,9 @@ pub fn hue_lamp_screen_points(
     room: Option<&RoomSampling>,
 ) -> Option<Vec<(f32, f32)>> {
     let geometry = room?.sampled_by();
-    let mut placed = channels.to_vec();
-    crate::commands::hue::sender::apply_channel_placements(&mut placed, &geometry.hue_placements);
-    let samples = crate::commands::room_affinity::room_aware_hue_samples(geometry, &placed)?;
-    Some(
-        samples
-            .iter()
-            .map(|s| {
-                (
-                    ((s.sample_x + 1.0) / 2.0).clamp(0.0, 1.0),
-                    ((1.0 - s.sample_y) / 2.0).clamp(0.0, 1.0),
-                )
-            })
-            .collect(),
-    )
+    let areas = super::light_area::light_areas(channels, geometry)?;
+    let on_picture = |(x, y): (f32, f32)| ((x + 1.0) / 2.0, (1.0 - y) / 2.0);
+    Some(areas.iter().map(|area| on_picture(area.point)).collect())
 }
 
 impl LightingRuntimeState {

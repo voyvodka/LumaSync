@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
+use super::light_area::light_areas;
 use crate::commands::ambilight_capture::borders::{read_bars, scan_step, BarRead};
 use crate::commands::ambilight_capture::{
     BlackBorderInsets, CapturedFrame, BLACK_BORDER_THRESHOLD,
@@ -16,10 +17,11 @@ use crate::commands::led_calibration::{
     StripShape,
 };
 use crate::commands::led_output::correction::light_of_bytes;
-use crate::commands::room_affinity::{room_aware_hue_samples, room_geometry_rejection};
+use crate::commands::room_affinity::room_geometry_rejection;
 use crate::models::room_map::RoomSampling;
 use edges::Edges;
-use soft::{reaches, Grid};
+pub(super) use soft::reaches;
+use soft::Grid;
 use text::TextGuard;
 
 mod edges;
@@ -407,12 +409,10 @@ pub(super) fn hue_sample_table(
         }
     };
     let geometry = room.sampled_by();
-    let mut placed = channels.to_vec();
-    crate::commands::hue::sender::apply_channel_placements(&mut placed, &geometry.hue_placements);
-    if let Some(samples) = room_aware_hue_samples(geometry, &placed) {
+    if let Some(areas) = light_areas(channels, geometry) {
         info!(
             "[room-geometry] applied — channels={} placements={} screen={}",
-            placed.len(),
+            areas.len(),
             geometry.hue_placements.len(),
             if room.geometry().is_some() {
                 "placed"
@@ -421,9 +421,9 @@ pub(super) fn hue_sample_table(
             }
         );
         return HueSampleTable {
-            reach: reaches(&placed),
-            affinity: samples.iter().map(|s| s.affinity).collect(),
-            sample_points: samples.iter().map(|s| (s.sample_x, s.sample_y)).collect(),
+            reach: areas.iter().map(|area| area.reach).collect(),
+            affinity: areas.iter().map(|area| area.affinity).collect(),
+            sample_points: areas.iter().map(|area| area.point).collect(),
         };
     }
     warn!(

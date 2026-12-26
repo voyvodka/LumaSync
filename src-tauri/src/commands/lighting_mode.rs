@@ -29,6 +29,7 @@ pub mod hue_driver;
 mod hydrate;
 pub mod latency;
 pub mod led_test_pattern;
+pub(crate) mod light_area;
 mod live;
 pub(crate) mod output_profile;
 pub mod outputs;
