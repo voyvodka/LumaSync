@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
-use tauri::Manager;
+use tauri::{Listener, Manager};
 
 use super::hue_driver::HueAreaVerdict;
 use super::outputs::{
@@ -20,13 +20,16 @@ use super::snapshot::{
     UsbHeldOutReason,
 };
 use super::test_support::{Rig, RigSetup};
-use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload};
+use super::{
+    AmbilightPayload, LightingModeConfig, LightingModeKind, LightingRuntimeState, SolidColorPayload,
+};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
 use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
 };
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
+use crate::events::LIGHTING_RUNTIME_CHANGED_EVENT;
 use crate::test_wait::wait_until;
 
 type Answer = JoinHandle<Result<ApplyOutputsResult, String>>;
@@ -914,6 +917,42 @@ fn a_second_unplug_before_the_bridge_answers_still_leaves_hue_to_join() {
     wait_until("the mode goes on with Hue", || {
         state.snapshot.read().active_targets == [Hue]
     });
+}
+
+/// A saved setting is applied and the strip fails while a bridge that is forgotten waits for its turn. The mode
+/// ended and was still wanted, so the next lock and unlock lit it by itself.
+#[test]
+fn a_mode_that_a_refresh_ends_ahead_of_a_forgotten_bridge_stays_over() {
+    let rig = running(solid(90), &[Usb]);
+    let state = rig.state();
+    rig.fail_usb_writes(usize::MAX);
+    let handle = rig.handle();
+    let (tell, told) = std::sync::mpsc::channel();
+    let tell = std::sync::Mutex::new(Some(tell));
+    rig.app.listen(LIGHTING_RUNTIME_CHANGED_EVENT, move |_| {
+        let state = handle.state::<LightingRuntimeState>();
+        if state.snapshot.read().phase != LightingPhase::Applying {
+            return;
+        }
+        let Some(tell) = tell.lock().unwrap().take() else {
+            return;
+        };
+        let app = handle.clone();
+        let trigger = HueRuntimeTriggerSource::DeviceSurface;
+        tell.send(spawn(async move { release_hue_with(&app, trigger).await }))
+            .unwrap();
+        wait_until("the bridge is on its way out", || {
+            state.waiting_for_the_turn() > 0
+        });
+    });
+
+    block_on(refresh_running_with(&rig.handle())).unwrap();
+    let forgets = told.try_recv().expect("it came during the refresh");
+    block_on(forgets).unwrap().unwrap();
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+    assert_eq!(state.outputs.intent().kind, LightingModeKind::Off);
+    assert!(prepare_away(&rig.handle(), AwayEdge::Leave).is_none());
+    assert!(prepare_away(&rig.handle(), AwayEdge::Return).is_none());
 }
 
 /// Off stays Off for a lock too: a wait the user's own Off took back brings nothing back.

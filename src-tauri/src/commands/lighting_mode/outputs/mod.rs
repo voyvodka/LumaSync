@@ -1337,10 +1337,13 @@ impl OutputsState {
     }
 
     /// What should run follows what the turn that holds `ticket` came to, unless a newer request has
-    /// said since: an Off that arrived during a slow end was overwritten by the mode still running.
-    fn settle_mode(&self, ticket: u64, change: impl FnOnce(&mut LightingIntent)) {
+    /// said since: an Off that arrived during a slow end was overwritten by the mode still running. Where the
+    /// turn `shares` its ticket, the request that said so may still be to run, and answers for it itself. One
+    /// that waits and said nothing of the mode, a Hue release say, leaves it to this turn.
+    fn settle_mode(&self, ticket: u64, shares: bool, change: impl FnOnce(&mut LightingIntent)) {
         let mut intent = locked(&self.intent);
-        if intent.mode_ticket <= ticket {
+        let is_to_run = shares && intent.mode_ticket > self.last_turn.load(Ordering::SeqCst);
+        if intent.mode_ticket <= ticket && !is_to_run {
             change(&mut intent);
         }
     }
