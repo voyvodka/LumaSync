@@ -16,11 +16,13 @@ use super::{OutputStep, WorkerLoop, WorkerPacing};
 use crate::commands::ambilight_capture::LatestFrame;
 use crate::commands::ambilight_scene::LightTopology;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegment};
+use crate::commands::led_laps::{laps_of, Lap};
 use crate::commands::lighting_mode::frame_pipeline::{strip_topology_for, Reads, StageConfig};
 use crate::commands::lighting_mode::sampling::soft::{BULB, SEGMENT};
-use crate::commands::lighting_mode::sampling::{sample_window_for, strip_for_worker};
+use crate::commands::lighting_mode::sampling::{sample_window_for, PAINTED_WINDOW};
 use crate::commands::runtime_quality::SendBeat;
 use crate::lights::host::{Drawn, Facts, Hosted};
+use crate::models::strip_tape::StripTape;
 
 mod sides;
 
@@ -208,34 +210,37 @@ fn stage_of(area: &Area, facts: Option<&Facts>, synthetic: bool) -> StageConfig 
         points: Vec::new(),
         affinity: Vec::new(),
         reach: Vec::new(),
+        painted: PAINTED_WINDOW,
     };
     let Some(facts) = facts else {
         return StageConfig {
             reads: nothing,
             topology: LightTopology::Apart,
             send_interval: Duration::ZERO,
+            in_room: None,
         };
     };
     let send_interval = facts.pace.gap;
     let zones = u16::try_from(facts.shape.zones()).unwrap_or(u16::MAX);
-    let along_the_edges = |sequence, shape, topology| StageConfig {
+    let along_the_edges = |laps, topology| StageConfig {
         reads: Reads::Strip {
-            sequence,
-            shape,
+            laps,
             window: sample_window_for(synthetic, true, true),
         },
         topology,
         send_interval,
+        in_room: None,
     };
     match area {
         Area::Strip(layout) => {
             let layout = fitted(layout, zones);
-            let (sequence, shape, _) = strip_for_worker(Some(&layout), true);
-            along_the_edges(sequence, shape, strip_topology_for(Some(&layout)))
+            let laps = laps_of(&layout, StripTape::default());
+            let topology = strip_topology_for(&laps);
+            along_the_edges(laps, topology)
         }
         Area::Sides(sides) => {
             let (sequence, shape, topology) = cut(sides, zones);
-            along_the_edges(sequence, shape, topology)
+            along_the_edges(vec![Lap::of(sequence, shape)], topology)
         }
         Area::Screen {
             left,
@@ -258,8 +263,10 @@ fn stage_of(area: &Area, facts: Option<&Facts>, synthetic: bool) -> StageConfig 
                     affinity: vec![1.0; points.len()],
                     reach: vec![reach; points.len()],
                     points,
+                    painted: PAINTED_WINDOW,
                 },
                 send_interval,
+                in_room: None,
             }
         }
     }

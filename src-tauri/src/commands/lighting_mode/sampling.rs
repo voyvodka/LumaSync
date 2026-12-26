@@ -14,12 +14,14 @@ use crate::commands::ambilight_capture::{
 };
 use crate::commands::ambilight_scene::hue_default_screen_affinity;
 use crate::commands::led_calibration::{
-    build_led_sequence, LedCalibrationConfig, LedSegment, LedSegmentCounts, LedSequenceItem,
-    StripShape,
+    sample_frame_within_insets, LedCalibrationConfig, LedSegment, LedSegmentCounts,
+    LedSequenceItem, StripShape,
 };
+use crate::commands::led_laps::{lit_leds, Laid, Lap};
 use crate::commands::led_output::correction::light_of_bytes;
 use crate::commands::room_affinity::room_geometry_rejection;
 use crate::models::room_map::RoomSampling;
+use crate::models::strip_tape::StripTape;
 use edges::Edges;
 pub(super) use soft::reaches;
 use soft::Grid;
@@ -257,16 +259,35 @@ impl FrameSampler {
     /// What a lamp sees that looks `reach` of the picture's width far round a place on it, `read` before.
     /// The light that runs through a painted test has to pass a lamp and not dawn on it: `frame` is read
     /// in a box for that.
-    pub(super) fn lamp(&self, frame: &CapturedFrame, place: (f32, f32), reach: f32) -> [f32; 3] {
+    pub(super) fn lamp(
+        &self,
+        frame: &CapturedFrame,
+        place: (f32, f32),
+        reach: f32,
+        window: f32,
+    ) -> [f32; 3] {
         match &self.painted {
-            Some(content) => painted_box(frame, content, place),
+            Some(content) => painted_box(frame, content, place, window),
             None => self.grid.lamp(place, reach),
         }
+    }
+
+    pub(super) fn lamps(
+        &self,
+        frame: &CapturedFrame,
+        points: &[(f32, f32)],
+        reach: &[f32],
+        window: f32,
+        out: &mut Vec<[f32; 3]>,
+    ) {
+        out.clear();
+        let lamps = points.iter().zip(reach);
+        out.extend(lamps.map(|(&place, &reach)| self.lamp(frame, place, reach, window)));
     }
 }
 
 /// How much of a painted picture a lamp takes, each way.
-const PAINTED_WINDOW: f32 = 0.30;
+pub(super) const PAINTED_WINDOW: f32 = 0.30;
 /// Reads along the longer edge of one for that: every fourth pixel of 640.
 const PAINTED_READS: usize = 160;
 
@@ -274,6 +295,7 @@ fn painted_box(
     frame: &CapturedFrame,
     content: &ContentBounds,
     (pos_x, pos_y): (f32, f32),
+    window_frac: f32,
 ) -> [f32; 3] {
     let (w, h) = (frame.width as usize, frame.height as usize);
     if w == 0 || h == 0 || frame.pixels_rgb.len() < w * h {
@@ -283,7 +305,7 @@ fn painted_box(
     let window = |range: &Range<usize>, at: f32| {
         let (start, end) = (range.start as f32, range.end as f32);
         let middle = start + at * range.len() as f32;
-        let half = (range.len() as f32 * PAINTED_WINDOW / 2.0).max(1.0);
+        let half = (range.len() as f32 * window_frac / 2.0).max(1.0);
         (middle - half).max(start) as usize..(middle + half).min(end) as usize
     };
     let rows = window(&content.0, (1.0 - pos_y.clamp(-1.0, 1.0)) / 2.0);
@@ -323,16 +345,41 @@ pub const SYNTHETIC_SAMPLE_WINDOW: f32 = 0.0125;
 /// (inside any black bars) instead of the corner a one-LED segment maps to.
 pub const WHOLE_FRAME_SAMPLE_WINDOW: f32 = 2.0;
 
-/// The strip the worker samples: the layout on record; without one, a single LED (backward-compat
-/// with v1.3 firmware) — but only when a strip output reads it. With neither a layout nor a strip
+/// The light of every LED of a strip, lap after lap, into `out`. `sampler` has read the frame.
+pub(super) fn read_strip(
+    sampler: &mut FrameSampler,
+    frame: &CapturedFrame,
+    laps: &[Lap],
+    window: SampleWindow,
+    insets: &BlackBorderInsets,
+    out: &mut Vec<[f32; 3]>,
+) {
+    out.clear();
+    for Lap {
+        sequence, shape, ..
+    } in laps
+    {
+        match window {
+            SampleWindow::Edge => sampler.strip(sequence, shape, out),
+            SampleWindow::Box(share) => {
+                sample_frame_within_insets(frame, sequence, shape, share, insets, out);
+            }
+        }
+    }
+}
+
+/// The strip the worker samples, and how many LEDs it lights: the layout on record; without one, a single
+/// LED (backward-compat with v1.3 firmware) — but only when a strip output reads it. With neither a layout nor a strip
 /// output (Hue alone) there is no strip: a fallback LED there was sampled every frame for nothing,
 /// and stood in an effect's bounds as a light that does not exist.
 pub(super) fn strip_for_worker(
     led_calibration: Option<&LedCalibrationConfig>,
+    tape: StripTape,
     strip_output: bool,
-) -> (Vec<LedSequenceItem>, StripShape, u16) {
+) -> (Laid, u16) {
     if let Some(cal) = led_calibration {
-        return (build_led_sequence(cal), StripShape::of(cal), cal.total_leds);
+        let lit = u16::try_from(lit_leds(cal, tape)).unwrap_or(u16::MAX);
+        return (Laid::of(cal, tape), lit);
     }
     let leds = u16::from(strip_output);
     let fallback = LedCalibrationConfig {
@@ -351,11 +398,7 @@ pub(super) fn strip_for_worker(
         direction: "cw".to_string(),
         total_leds: leds,
     };
-    (
-        build_led_sequence(&fallback),
-        StripShape::of(&fallback),
-        leds,
-    )
+    (Laid::of(&fallback, StripTape::default()), leds)
 }
 
 /// What each LED of the strip samples. A synthetic test paints exact per-LED blocks; a strip with no
@@ -496,7 +539,7 @@ mod tests {
         let lamp = |from: u32, painted: bool| {
             let (frame, mut sampler) = (block(from), FrameSampler::default());
             sampler.read(&frame, &(0..360, 0..640), painted, true, |_| false);
-            sampler.lamp(&frame, (0.0, 0.0), soft::BULB)[1]
+            sampler.lamp(&frame, (0.0, 0.0), soft::BULB, PAINTED_WINDOW)[1]
         };
         assert_eq!(lamp(120, true), 0.0);
         assert_eq!(lamp(424, true), 0.0);

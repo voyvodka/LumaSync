@@ -11,8 +11,8 @@ use super::state_store::{
 };
 use crate::commands::shell_state::PersistedShellState;
 use crate::models::room_map::{
-    HueFixture, HueLookAt, RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement,
-    ZoneRelativePosition,
+    HueFixture, HueLookAt, RoomDimensions, RoomGeometry, RoomRun, RoomSampling, ScreenLight,
+    StripPlacementRecord, TvAnchorPlacement, ZoneRelativePosition,
 };
 
 /// `credentialStorageBackend` value that alone proves a pairing: the keys left
@@ -39,6 +39,8 @@ pub struct RoomPlacementView {
     pub zones: Vec<ZoneFrame>,
     pub tv_anchor: Option<TvAnchorPlacement>,
     pub dimensions: Option<RoomDimensions>,
+    pub strips: Vec<StripPlacementRecord>,
+    pub screen_light: ScreenLight,
 }
 
 /// One `HueChannelPlacement`, reduced to what the projection reads.
@@ -271,6 +273,7 @@ pub fn to_room_geometry(
         .and_then(|area| to_channel_placements(Some(view), area))
         .unwrap_or_default();
     Some(RoomGeometry {
+        runs: RoomRun::away_from(anchor, &view.screen_light, &dimensions, &view.strips),
         dimensions,
         tv: TvAnchorPlacement {
             x: anchor.x,

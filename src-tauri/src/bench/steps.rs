@@ -351,6 +351,7 @@ fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>, room_seen: bool) -> Steps
     let worker = start_ambilight_worker(
         LedOutputBridge::from_sender(Arc::new(Discards)),
         vec![StripSpec {
+            id: None,
             plan: Some(plan),
             layout: Some(layout(leds)),
             wire,

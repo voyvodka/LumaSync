@@ -51,8 +51,11 @@ export interface StripTape {
   leds?: number;
   /** 1 to 300. */
   ledsPerMeter?: number;
-  /** What the layout leaves over is to go round again. Read and kept; one lap is all that is lit yet. */
+  /** What the layout leaves over goes round the screen again, just inside the first time. Absent: it stays dark. */
   laps?: 2;
+  /** The whole strip lies to and fro across the back of the screen instead, in so many rows, all of it lit; `laps`
+   *  then says nothing. The layout is kept for its first LED and way, and for a build that does not know this. 2 to 40. */
+  rows?: number;
 }
 
 export interface LedStrip {

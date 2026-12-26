@@ -93,6 +93,7 @@ export default {
       along: "The light, end to end",
       stretch: "The chosen part",
       zone: "zone {{number}}",
+      row: "row {{number}}",
       ledsOf: "LED {{from}}–{{to}}",
       zonesOf: "zone {{from}}–{{to}}",
       sides: {

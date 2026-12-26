@@ -96,6 +96,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
       along: "Işık, baştan sona",
       stretch: "Seçili parça",
       zone: "{{number}}. bölge",
+      row: "{{number}}. sıra",
       ledsOf: "LED {{from}}–{{to}}",
       zonesOf: "bölge {{from}}–{{to}}",
       sides: {

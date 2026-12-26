@@ -341,14 +341,15 @@ through the `PersistedShellState` accessors.
   `saved_hardware`, stamped by `stamp_stand_in`: it is never on the wire, never saved with the mode,
   and part of `worker_identity` only for a mode that drives `usb`. A speed or tone this build does not
   know stays in the file and reads as the default.
-- **A strip's `tape` says what the strip itself is**: `leds` on the whole of it, `ledsPerMeter`, and `laps: 2`
-  where the leftover is to go round again (kept and compared; one lap is all that is lit yet). `layout` goes on
-  saying which LEDs get light. It lies beside the layout and not in it, since an older build checks a layout's
+- **A strip's `tape` says what the strip itself is**: `leds` on the whole of it, `ledsPerMeter`, and how it lies
+  where that is not once round: `laps: 2` where the leftover goes round again, `rows` where all of it lies to and
+  fro (`device-output.md`, "How a strip is laid"). `layout` goes on saying which LEDs light the first time round;
+  under `rows` it is kept for its first LED and its way, and for a build that does not know the field. It lies beside the layout and not in it, since an older build checks a layout's
   counts against its total and a strip that fails there gets no light. What is left over is worked out from the
   two and never stored. No schema step: absent is the old meaning, and a build that does not know the field
   carries it along. A part that is no whole number in its range is ignored alone and stays in the file
   (`StripTape::from_stored`); `update_light` refuses it. What the light is made from is its `light_part`: the
-  LEDs, the laps, and the density with a second lap alone, which it makes shorter. That part goes with the mode
+  LEDs, the laps or rows, and the density with a second lap alone, which it makes shorter. That part goes with the mode
   in `saved_hardware`, as the speed does, so typing a density relights nothing.
 - **A `ledStrips` save is named by what it changed.** The settings refresh reads key names, and one
   key for every strip field would restart the mode on each LED Setup step. `window_wrote` compares

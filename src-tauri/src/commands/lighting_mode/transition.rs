@@ -36,6 +36,7 @@ use crate::commands::ambilight_capture::supervised::StartedBy;
 use crate::commands::displays::aim_capture;
 use crate::commands::hue::frame::HueSolidColor;
 use crate::commands::hue::state_store::{HueOutputLive, HueSolidHold, HUE_OUTPUT_CONTEXT_MISSING};
+use crate::commands::led_laps::lit_leds;
 use crate::commands::led_output::{apply_color_correction_rgb, Late, LedOutputBridge};
 use crate::commands::local_outputs::{LocalOutputRegistry, NotStarted};
 use crate::commands::on_screen::{EndedBy, OnScreenState};
@@ -96,12 +97,13 @@ fn planned_extras(
             if borrowed && layout.is_none() {
                 return None;
             }
-            let uncounted = || uncounted_leds(&strip.output);
-            let leds = layout.as_ref().map_or_else(uncounted, |l| l.total_leds);
+            let uncounted = || usize::from(uncounted_leds(&strip.output));
+            let lit = |layout| lit_leds(layout, setup.hardware.tape);
+            let leds = layout.as_ref().map_or_else(uncounted, lit);
             Some(ActiveStrip {
                 id: strip.strip_id.clone(),
                 plan: strip.output.clone(),
-                led_count: usize::from(leds),
+                led_count: leds,
                 layout,
                 wire: setup.wire(),
                 color_order: setup.color_order,
@@ -892,6 +894,7 @@ fn apply_mode_change_inner(
                     started_by,
                     watch: Arc::clone(&owner.capture_watch),
                     led_calibration: normalized_next.led_calibration.clone(),
+                    tape: normalized_next.wire().tape,
                     test_pattern: test_pattern.clone(),
                     pattern_phase: Some(Arc::clone(&owner.preview.pattern_phase)),
                     pattern_live: pattern_live.clone(),
@@ -980,6 +983,7 @@ fn apply_mode_change_inner(
             // The mode's strip first — the one the "usb" channel drives, or a layout sampled for
             // a test with no output — then every strip beside it that opened.
             let mut strips = vec![StripSpec {
+                id: normalized_next.strip_id.clone(),
                 plan: usb_plan_for_worker.clone(),
                 layout: normalized_next.led_calibration.clone(),
                 wire: normalized_next.wire(),

@@ -44,6 +44,7 @@ pub(crate) mod scene_look;
 mod schedule;
 pub(crate) mod smoothing;
 pub mod snapshot;
+mod strip_in_room;
 mod strip_records;
 mod strip_set;
 pub mod transition;

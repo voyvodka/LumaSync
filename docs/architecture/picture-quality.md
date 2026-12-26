@@ -144,6 +144,18 @@ sky over a dark foreground. Chosen by the maintainer from pictures of four ways:
   sharp edge, and left, right, top and bottom still differ. An LED of a strip with few of them looks as far
   along as the next one, so no part of a side is out of sight. What is painted for the LEDs has its edge alone.
 
+- **A strip away from the screen reads as the lamps there do** (`strip_in_room.rs`). On the ceiling, on another wall or
+  round a pole each LED has a place in the room, from its strip's run on the room map, and takes the part of the picture
+  nearest to that (`room_aware_samples_at`, the lamps' own rule), 0.25 of its width round there: LEDs beside each other
+  are the colours of one light. The farther off, the more of the whole picture's light is mixed in, as with a lamp. The
+  first LED is where the run starts, and a bent run with a density has its LEDs that far apart, as it is drawn.
+  - *Only where the map says it.* The screen has to be placed, and the strip to be drawn as one run with a light of its
+    own: which piece of one drawn as several has which LEDs nobody has said.
+  - *A strip that is or may be the one behind the screen goes on by its layout* (`is_by_the_screen`): the one the screen
+    names, and any level one without a height of its own within a metre of it. The page guesses between those
+    (`backlightOf`), and a wrong guess here would take the edges from a strip that is on them.
+  - It moves with the map: a strip dragged in the room reads anew in the running mode.
+
 - *A light can be told where to look* (`HueChannelPlacement.lookAt`, `light_area.rs`): a step from its own
   point on the picture, not from the light, and a width in place of its kind's. So a lamp carried across the
   room takes its part of the picture along, and the point is held to the picture when it is read, never in what

@@ -287,23 +287,24 @@ export interface UsbStripPlacement {
   /** The port of that strip, for a strip on a cable. Always written beside `lightId`: an older build finds the strip
    *  by it alone. */
   portName?: string;
-  /** The strip's height above the floor in metres; absent ⇒ at the skirting. Drawing-only: Rust
-   *  reads a strip's id and port alone. Read through `resolveStripMountHeight`. */
+  /** The strip's height above the floor in metres; absent ⇒ at the skirting. Rust
+   *  reads where a strip runs, corners and heights with it, for the light of one that is away from the screen
+   *  (`RoomRun`). Read through `resolveStripMountHeight`. */
   mountHeightMeters?: number | null;
   /** The tape's LEDs per metre; set, a straight strip's drawn length follows `ledCount` (`fitStripLength`).
-   *  Drawing-only, read through `resolveStripDensity`. `null` is none set, by the user's word: the
+   *  Read through `resolveStripDensity`. `null` is none set, by the user's word: the
    *  strip was put where it lies (`placedByHand`). */
   ledsPerMeter?: number | null;
   /** Where the strip turns between its start and end, in room metres, at most `MAX_STRIP_CORNERS`:
-   *  bent round a corner or a desk edge, or folded into a small space. Drawing-only, read through
+   *  bent round a corner or a desk edge, or folded into a small space. Read through
    *  `resolveStripCorners`; a strip moves through `translateStrip`, which carries them. */
   corners?: RoomCorner[] | null;
-  /** Each later point's height over the start's, in metres: every corner, then the end. Drawing-only,
-   *  read through `resolveStripRises`. Beside `corners` and not in them, since a build that knows
+  /** Each later point's height over the start's, in metres: every corner, then the end.
+   *  Read through `resolveStripRises`. Beside `corners` and not in them, since a build that knows
    *  corners alone writes each back as `{x, y}`. */
   rises?: number[] | null;
   /** Wound round a pole whose middle is the start point. The end is written equal to it, so a build that
-   *  does not know this finds no run to stretch. Drawing-only, read through `resolveStripWrap`. */
+   *  does not know this finds no run to stretch. Read through `resolveStripWrap`. */
   wrap?: StripWrap | null;
 }
 

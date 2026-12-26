@@ -92,10 +92,10 @@ export function isSameCalibrationLayout(a: LedCalibrationConfig, b: LedCalibrati
   return modelFingerprint(a) === modelFingerprint(b);
 }
 
-const tapeKey = ({ leds, ledsPerMeter, laps }: StripTape) => [leds ?? null, ledsPerMeter ?? null, laps ?? null].join("|");
+const tapeKey = ({ leds, ledsPerMeter, laps, rows }: StripTape) => [leds ?? null, ledsPerMeter ?? null, laps ?? null, rows ?? null].join("|");
 
 /** What of a tape the light is made from (`StripTape::light_part` in Rust): its density alone relights nothing. */
-export const tapeLightKey = (tape: StripTape): string => tapeKey(tape.laps === undefined ? { ...tape, ledsPerMeter: undefined } : tape);
+export const tapeLightKey = (tape: StripTape): string => tapeKey(tape.laps === undefined || tape.rows !== undefined ? { ...tape, ledsPerMeter: undefined } : tape);
 
 interface Tapes {
   baselineTape: StripTape;

@@ -1,6 +1,11 @@
 import { foldBeside, foldRoom } from "@/features/strips/model/stripFold";
-import type { LedSegmentKey } from "../model/contracts";
+import { type SecondLap, secondLap, type Zigzag, zigzagOf, zigzagPlace } from "@/features/strips/model/stripLaps";
+import { spareLeds } from "@/features/strips/model/stripTape";
+import type { StripTape } from "@/shared/contracts/strips";
+import type { LedCalibrationConfig, LedSegmentKey } from "../model/contracts";
+import { buildLedSequence } from "../model/indexMapping";
 import type { DisplayAspect } from "../model/ledLayout";
+import { anchorForLed } from "../model/startAnchor";
 import {
   adjacent,
   cornerLed,
@@ -66,7 +71,9 @@ export interface StageLayout {
   /** The corner LED #1 sits on, if any: its own ring then stands in for the corner's and flips the way. */
   firstCorner: Corner | null;
   chips: ChipAnchor[];
-  /** The strip's end past the layout, folded on the screen beside the last LED. */
+  /** The strip's second time round, on the screen beside the first: a line of LEDs for each of its runs. */
+  lap: { path: string; pitch: number }[];
+  /** The strip's end past the last LED that is lit, folded on the screen beside that. */
   spare: SpareFold | null;
 }
 
@@ -98,7 +105,7 @@ export function frameFor(display: DisplayAspect): Frame {
 }
 
 /** Every LED at its place around the frame; the bottom leaves the stand gap in LED pitches. */
-function placeLeds(shape: StripShape, f: Frame): Point[] {
+function placeLeds(shape: StripShape, f: Frame, offset = OFFSET): Point[] {
   const { counts, gap } = shape;
   const bottomPitch = f.w / (counts.bottom + gap || 1);
   const rightRun = gapRightCount(counts.bottom);
@@ -107,14 +114,14 @@ function placeLeds(shape: StripShape, f: Frame): Point[] {
     const at = (x: number, y: number): Point => ({ ...p, x, y, color: sampleColor(f, x, y) });
     switch (p.edge) {
       case "top":
-        return at(f.x + f.w * t, f.y - OFFSET);
+        return at(f.x + f.w * t, f.y - offset);
       case "right":
-        return at(f.x + f.w + OFFSET, f.y + f.h * t);
+        return at(f.x + f.w + offset, f.y + f.h * t);
       case "left":
-        return at(f.x - OFFSET, f.y + f.h * (1 - t));
+        return at(f.x - offset, f.y + f.h * (1 - t));
       case "bottom": {
         const skip = gap > 0 && p.k >= rightRun ? gap : 0;
-        return at(f.x + f.w - bottomPitch * (p.k + skip + 0.5), f.y + f.h + OFFSET);
+        return at(f.x + f.w - bottomPitch * (p.k + skip + 0.5), f.y + f.h + offset);
       }
     }
   });
@@ -130,6 +137,9 @@ export const SCREEN_STOPS: readonly (readonly [number, string])[] = [
 
 const rgbOf = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 const STOP_RGB = SCREEN_STOPS.map(([at, hex]) => [at, rgbOf(hex)] as const);
+
+/** What LEDs along the picture's diagonal show: the second lap's lines are painted with it. */
+export const lapStops = (): [number, string][] => Array.from({ length: 11 }, (_, i) => [i / 10, sampleColor({ x: 0, y: 0, w: 1, h: 1 }, i / 10, i / 10)]);
 
 /**
  * The colour the picture has nearest an LED, lifted to a light's brightness: an LED shows the hue
@@ -154,6 +164,30 @@ const key = (p: LedRef) => `${p.edge}:${p.k}`;
 const OUT: Record<LedSegmentKey, [number, number]> = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
 
 const FLOW_INSET = 18;
+/** Between the picture's edge and the track. */
+const LAP_INSET = 8;
+/** Between the picture's edge and the box a zigzag fills. */
+const LINE_INSET = 6;
+
+/** The second lap as it lies: `leds` of its own LEDs, in their order. */
+function lapOnScreen({ layout, leds }: SecondLap, f: Frame): { lines: StageLayout["lap"]; last: Point | undefined } {
+  const inner: Frame = { x: f.x + LAP_INSET, y: f.y + LAP_INSET, w: f.w - 2 * LAP_INSET, h: f.h - 2 * LAP_INSET };
+  const byKey = new Map(placeLeds({ counts: layout.counts, gap: layout.bottomMissing }, inner, 0).map((p) => [key(p), p]));
+  const order = buildLedSequence(layout).slice(0, leds).map(({ segment, localIndex }) => byKey.get(key({ edge: segment, k: localIndex }))!);
+  const lines: StageLayout["lap"] = [];
+  const gapAt = layout.bottomMissing > 0 ? gapRightCount(layout.counts.bottom) : -1;
+  for (let i = 0, from = 0; i < order.length; i += 1) {
+    const [p, next] = [order[i]!, order[i + 1]];
+    if (next && next.edge === p.edge && Math.abs(next.k - p.k) === 1 && !(p.edge === "bottom" && Math.max(p.k, next.k) === gapAt)) continue;
+    const first = order[from]!;
+    const pitch = i > from ? Math.hypot(p.x - first.x, p.y - first.y) / (i - from) : FOLD_PITCH;
+    // A dash of no length at the end of a line is not drawn, so it goes on past its last LED.
+    lines.push({ path: `M${first.x.toFixed(2)} ${first.y.toFixed(2)}L${(p.x + (p.x - first.x) * 1e-3).toFixed(2)} ${(p.y + (p.y - first.y) * 1e-3 + (i > from ? 0 : 0.02)).toFixed(2)}`, pitch });
+    from = i + 1;
+  }
+  return { lines, last: order[order.length - 1] };
+}
+
 /** The share of the strip the flow runs along before its head. */
 const FLOW_SHARE = 0.42;
 
@@ -280,8 +314,47 @@ function foldOf(last: Point, leds: number, f: Frame): SpareFold {
   return { leds, path, pitch, label: { x: beside, y: cy + middle.y, side: right ? "left" : "right" } };
 }
 
-/** `spare`: how many LEDs of the strip are past the layout's last. */
-export function computeStage(shape: StripShape, start: StartPoint, f: Frame, spare = 0): StageLayout {
+function layoutOf({ counts, gap }: StripShape, start: StartPoint): LedCalibrationConfig {
+  return {
+    counts,
+    bottomMissing: gap,
+    cornerOwnership: "horizontal",
+    visualPreset: "vivid",
+    ...anchorForLed(counts, gap, start.led),
+    direction: start.direction,
+    totalLeds: counts.top + counts.right + counts.bottom + counts.left,
+  };
+}
+
+/** A strip that lies to and fro: its lines on the screen, and the corners it can begin at. */
+function acrossTheScreen(shape: StripShape, start: StartPoint, f: Frame, zigzag: Zigzag): StageLayout {
+  const inner: Frame = { x: f.x + LINE_INSET, y: f.y + LINE_INSET, w: f.w - 2 * LINE_INSET, h: f.h - 2 * LINE_INSET };
+  const at = (led: number): [number, number] => {
+    const { x, y } = zigzagPlace(zigzag, led);
+    return [inner.x + inner.w * x, inner.y + inner.h * y];
+  };
+  const pitch = (zigzag.isAcross ? inner.w : inner.h) / zigzag.perLine;
+  const runs = Array.from({ length: zigzag.lines }, (_, line): [[number, number], [number, number]] => [at(line * zigzag.perLine), at(Math.min((line + 1) * zigzag.perLine, zigzag.leds) - 1)]);
+  const lap = runs.map(([[x0, y0], [x1, y1]]) => {
+    const past = 0.02 / Math.max(Math.hypot(x1 - x0, y1 - y0), 0.02);
+    return { path: `M${x0.toFixed(2)} ${y0.toFixed(2)}L${(x1 + (x1 - x0 || 1) * past).toFixed(2)} ${(y1 + (y1 - y0) * past).toFixed(2)}`, pitch };
+  });
+  const [x, y] = at(0);
+  const own: Corner = zigzag.fromBottom ? (zigzag.fromRight ? "br" : "bl") : zigzag.fromRight ? "tr" : "tl";
+  const corners: Record<Corner, [number, number]> = { tl: [f.x - 10, f.y - 10], tr: [f.x + f.w + 10, f.y - 10], br: [f.x + f.w + 10, f.y + f.h + 10], bl: [f.x - 10, f.y + f.h + 10] };
+  const rings = (Object.keys(corners) as Corner[])
+    .filter((c) => c !== own && (cornerLed(shape, c, "cw") || cornerLed(shape, c, "ccw")))
+    .map((id): Ring => ({ kind: "corner", id, cx: corners[id][0], cy: corners[id][1] }));
+  const first: Point = { ...start.led, pi: 0, L: zigzag.leds, x, y, color: sampleColor(f, x, y) };
+  const { flow, head } = flowOf([runs.flat()]);
+  return { frame: f, pts: [], rings, first, track: [polyline(runs.flat())], flow, head, tail: { x, y }, firstCorner: null, chips: [], lap, spare: null };
+}
+
+/** `tape`: what is said of the strip itself, whose LEDs past the layout's last go round again or are left over. */
+export function computeStage(shape: StripShape, start: StartPoint, f: Frame, tape: StripTape = {}): StageLayout {
+  const layout = layoutOf(shape, start);
+  const zigzag = layout.totalLeds > 0 ? zigzagOf(layout, tape) : null;
+  if (zigzag) return acrossTheScreen(shape, start, f, zigzag);
   const pts = placeLeds(shape, f);
   const byKey = new Map(pts.map((p) => [key(p), p]));
   const order = stripOrder(shape, start)
@@ -369,6 +442,9 @@ export function computeStage(shape: StripShape, start: StartPoint, f: Frame, spa
     chips.push({ kind: "addStand", x: f.x + f.w / 2, y: f.y + f.h + 58 });
   }
 
-  const last = order[order.length - 1];
-  return { frame: f, pts, rings, first, track, flow, head, tail, firstCorner, chips, spare: last && spare > 0 ? foldOf(last, spare, f) : null };
+  const second = order.length > 0 ? secondLap(layout, tape) : null;
+  const lap = second && lapOnScreen(second, f);
+  const spare = spareLeds(order.length, tape) - (second?.leds ?? 0);
+  const last = lap?.last ?? order[order.length - 1];
+  return { frame: f, pts, rings, first, track, flow, head, tail, firstCorner, chips, lap: lap?.lines ?? [], spare: last && spare > 0 ? foldOf(last, spare, f) : null };
 }

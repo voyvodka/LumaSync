@@ -29,6 +29,17 @@
     transition: background var(--lm-dur-quick), color var(--lm-dur-quick);
   }
   .act { background: var(--lm-panel-2); }
+  .step {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    font-size: 16px;
+    color: var(--lm-ink-dim);
+    transition: background var(--lm-dur-quick), color var(--lm-dur-quick);
+  }
+  .step:hover:not(:disabled) { background: var(--lm-panel-2); color: var(--lm-ink); }
+  .step:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  .step:disabled { opacity: 0.35; }
   .quiet { padding: 0 8px; border-color: transparent; color: var(--lm-ink-dim); }
   .act:hover,
   .quiet:hover { background: color-mix(in srgb, var(--lm-ink) 9%, var(--lm-panel-2)); color: var(--lm-ink); }
@@ -38,5 +49,5 @@
   @keyframes line-in { from { opacity: 0; } }
 
   :global(:root[data-reduced-motion]) .line { animation: none; }
-  :global(:root[data-reduced-motion]) :is(.act, .quiet) { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.act, .quiet, .step) { transition: none; }
 }

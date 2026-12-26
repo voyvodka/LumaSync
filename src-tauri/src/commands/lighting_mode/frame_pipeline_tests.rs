@@ -13,7 +13,7 @@ use super::frame_pipeline::{
 use super::live::{AmbilightLiveSettings, RoomGeometryLive};
 use super::pacing::StripPace;
 use super::sampling::{
-    hue_sample_table, BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow,
+    hue_sample_table, BlackBorderCache, FrameSampler, HueSampleTable, SampleWindow, PAINTED_WINDOW,
 };
 use super::smoothing::{decay, smoothstep, Pace, SMOOTHING_REFERENCE_INTERVAL};
 use super::strip_set::StripSpec;
@@ -33,6 +33,7 @@ use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_calibration::{
     build_led_sequence, LedCalibrationConfig, LedSegmentCounts, LedSequenceItem, StripShape,
 };
+use crate::commands::led_laps::laps_of;
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{
     ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType, LedColorOrder,
@@ -40,6 +41,7 @@ use crate::commands::led_output::{
 };
 use crate::commands::runtime_telemetry::SharedRuntimeTelemetry;
 use crate::models::room_map::{RoomDimensions, RoomGeometry, RoomSampling, TvAnchorPlacement};
+use crate::models::strip_tape::StripTape;
 use crate::test_wait::wait_until;
 
 // ---------------------------------------------------------------------------
@@ -174,6 +176,7 @@ fn room_geometry(placements: Vec<HueChannelPlacementOverride>) -> RoomSampling {
             mount_height_meters: None,
         },
         hue_placements: placements,
+        runs: Vec::new(),
     })
 }
 
@@ -380,7 +383,7 @@ fn lamps_within(
     sampler.read(frame, &content, false, true, |_| false);
     let lamps = table.sample_points.iter().zip(&table.reach);
     lamps
-        .map(|(&point, &reach)| sampler.lamp(frame, point, reach))
+        .map(|(&point, &reach)| sampler.lamp(frame, point, reach, PAINTED_WINDOW))
         .collect()
 }
 
@@ -702,6 +705,7 @@ fn assert_worker_matches_reference(
     let runtime = start_ambilight_worker(
         LedOutputBridge::from_sender(sent.clone()),
         vec![StripSpec {
+            id: None,
             plan: Some(UsbOutputPlan::Serial(PORT.to_string())),
             layout: Some(calibration),
             wire: StripWire::of(profile, chip_type),
@@ -912,12 +916,12 @@ impl PipelineRun {
         let pipeline = AmbilightFramePipeline::new(FramePipelineConfig {
             stages: vec![StageConfig {
                 reads: Reads::Strip {
-                    sequence: led_sequence.clone(),
-                    shape: StripShape::of(led_calibration),
+                    laps: laps_of(led_calibration, StripTape::default()),
                     window: SampleWindow::Edge,
                 },
-                topology: strip_topology_for(Some(led_calibration)),
+                topology: strip_topology_for(&laps_of(led_calibration, StripTape::default())),
                 send_interval: sends_every(led_calibration, wire),
+                in_room: None,
             }],
             scene_enabled: true,
             hue_channels: Some(hue_channels()),
@@ -1137,6 +1141,7 @@ fn a_worker_that_panics_is_counted_out_and_its_stop_returns() {
     let runtime = start_ambilight_worker(
         LedOutputBridge::from_sender(Arc::new(RecordingSender::default())),
         vec![StripSpec {
+            id: None,
             plan: Some(UsbOutputPlan::Serial(PORT.to_string())),
             layout: Some(strip_164()),
             wire: StripWire::of(FirmwareProfile::LumaSyncV1, LedChipType::Ws2812bGrb),

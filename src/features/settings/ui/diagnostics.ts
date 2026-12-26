@@ -45,6 +45,7 @@ export function buildDiagnostics(input: DiagnosticsInput): string {
   const own = [
     `${saidLeds(layout?.totalLeds ?? 0, tape)} LEDs`,
     ...(tape.ledsPerMeter ? [`${tape.ledsPerMeter} per metre`] : []),
+    ...(tape.rows ? [`to and fro in ${tape.rows} rows`] : tape.laps ? ["twice round"] : []),
   ].join(", ");
   const leds = !layout
     ? "not set up"

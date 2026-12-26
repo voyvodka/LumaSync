@@ -7,7 +7,7 @@ export interface LedSequenceItem {
   localIndex: number;
 }
 
-const SEGMENT_ORDER: LedSegmentKey[] = ["top", "right", "bottom", "left"];
+export const SEGMENT_ORDER: readonly LedSegmentKey[] = ["top", "right", "bottom", "left"];
 
 type AnchorLocalIndexMode = "start" | "end" | "gapRight" | "gapLeft";
 

@@ -96,6 +96,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
       along: "La lumière, d’un bout à l’autre",
       stretch: "La partie choisie",
       zone: "zone {{number}}",
+      row: "rangée {{number}}",
       ledsOf: "LED {{from}}–{{to}}",
       zonesOf: "zone {{from}}–{{to}}",
       sides: {

@@ -223,8 +223,8 @@ impl LightingRuntimeState {
             let running = owner.strips.running();
             running
                 .map(|strip| {
-                    let (leds, ..) = strip_for_worker(strip.layout.as_ref(), true);
-                    (strip.plan.clone(), leds.len())
+                    let (_, lit) = strip_for_worker(strip.layout.as_ref(), strip.wire.tape, true);
+                    (strip.plan.clone(), usize::from(lit))
                 })
                 .collect()
         };

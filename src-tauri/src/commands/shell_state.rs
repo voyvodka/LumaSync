@@ -26,7 +26,9 @@ use super::led_output::{
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
 use crate::app_light::saved::AppRules;
 use crate::models::led_strips::{self, tape_of, LedStrip, SavedStrip, StripTransport};
-use crate::models::room_map::{RoomDimensions, TvAnchorPlacement};
+use crate::models::room_map::{
+    RoomDimensions, ScreenLight, StripPlacementRecord, TvAnchorPlacement,
+};
 use crate::models::strip_tape::StripTape;
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
@@ -462,6 +464,16 @@ impl PersistedShellState {
             dimensions: room
                 .get("dimensions")
                 .and_then(|dims| read_value::<RoomDimensions>(dims, "roomMap.dimensions")),
+            strips: records("usbStrips")
+                .into_iter()
+                .filter_map(|strip| {
+                    read_value::<StripPlacementRecord>(strip, "roomMap.usbStrips[]")
+                })
+                .collect(),
+            screen_light: room
+                .get("tvAnchor")
+                .map(ScreenLight::read)
+                .unwrap_or_default(),
         })
     }
 }

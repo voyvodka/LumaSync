@@ -8,6 +8,7 @@ use super::painting::Painted;
 use super::snapshot::OutputTarget;
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::led_calibration::LedCalibrationConfig;
+use crate::commands::led_laps::lit_leds;
 use crate::commands::led_output::{
     kelvin_to_rgb_multipliers, ColorCorrectionConfig, FirmwareProfile, LedChipType, LedColorOrder,
     LedWhiteTone, StripWire,
@@ -697,7 +698,7 @@ pub struct WledLiveFrameAdvisory {
 pub(super) fn frame_led_count_for(mode: &LightingModeConfig) -> u16 {
     mode.led_calibration
         .as_ref()
-        .map(|cal| cal.total_leds)
+        .map(|cal| u16::try_from(lit_leds(cal, mode.wire().tape)).unwrap_or(u16::MAX))
         .unwrap_or(1)
 }
 

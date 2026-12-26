@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { LeaveGuard } from "@/features/shell/navigationStore";
-import { spareLeds } from "@/features/strips/model/stripTape";
+import { lapLeds, litLeds, zigzagOf } from "@/features/strips/model/stripLaps";
+import { saidLeds } from "@/features/strips/model/stripTape";
 import type { StripTape } from "@/shared/contracts/strips";
 import { sumSegmentCounts, type LedCalibrationConfig } from "../model/contracts";
 import type { CalibrationNotice } from "../model/calibrationNotices";
 import { maxTotal, minTotal } from "../model/ledLayout";
-import { spareOffer, withStripLeds } from "../model/stripLength";
+import { laidOf, spareOffer, withStripLeds } from "../model/stripLength";
 import type { CalibrationValidationCode } from "../model/validation";
 import { draftOf, startOf } from "../state/layoutEdit";
 import { useCalibrationSession } from "../state/useCalibrationSession";
@@ -130,7 +131,6 @@ export function CalibrationPage({
     [previewTotal, draft, tape, display],
   );
   const drawn = previewed ?? { draft, tape };
-  const spare = spareLeds(sumSegmentCounts(drawn.draft.counts), drawn.tape);
   const lit = sumSegmentCounts(draft.counts);
   const offer = useMemo(() => spareOffer(draft, tape, ledsPerMeter, screen, display), [draft, tape, ledsPerMeter, screen, display]);
 
@@ -194,7 +194,7 @@ export function CalibrationPage({
         display={display}
         empty={firstRun}
         preview={previewed?.draft ?? null}
-        spare={spare}
+        tape={drawn.tape}
         onCount={session.handleCountChange}
         onEdgeToggle={session.handleEdgeToggle}
         onStandToggle={session.handleStandToggle}
@@ -217,7 +217,7 @@ export function CalibrationPage({
       </SetupStage>
 
       {!firstRun && (
-        <SpareLine offer={offer} screen={screen} lit={lit} spare={spareLeds(lit, tape)} onSetAside={session.handleSpareApart} onSpread={session.handleSpareBack} />
+        <SpareLine offer={offer} screen={screen} lit={lit} spare={saidLeds(lit, tape) - litLeds(config, tape)} second={lapLeds(config, tape)} zigzag={zigzagOf(config, tape)} onSetAside={session.handleSpareApart} onSpread={session.handleSpareBack} onRows={session.handleRows} />
       )}
       {!firstRun && (
         <SetupDock
@@ -240,6 +240,9 @@ export function CalibrationPage({
           onLeds={session.handleStripLeds}
           onDensity={session.handleDensity}
           onPreview={setPreviewTotal}
+          laid={laidOf(tape)}
+          zigzag={zigzagOf(config, tape)}
+          onLaid={session.handleLaid}
           onSetStart={session.handleSetStart}
           onNudge={session.handleNudge}
           onDirection={session.handleDirectionChange}

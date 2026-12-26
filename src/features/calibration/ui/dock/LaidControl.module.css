@@ -1,0 +1,25 @@
+@layer components {
+  .name {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    width: 124px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    color: var(--lm-ink);
+    transition: background var(--lm-dur-quick);
+  }
+  .name:hover,
+  .name[aria-expanded="true"] { background: var(--lm-panel-2); }
+  .name:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .glyph { flex-shrink: 0; width: 20px; height: 15px; }
+  .screen { fill: none; stroke: var(--lm-ink-faint); stroke-width: 1; }
+  .tape { fill: none; stroke: var(--lm-ink-dim); stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
+
+  :global(:root[data-reduced-motion]) .name { transition: none; }
+}

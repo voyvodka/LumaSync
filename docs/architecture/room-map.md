@@ -1905,7 +1905,9 @@ written into the room before the strip was found again.
   languages read. With no density the LEDs are spread over each edge; with one a run has its
   own length, centred. What is left over past the layout (`tape.leds`) is folded to and fro beside the last LED,
   grey, off the screen's middle where its case is (`stripFold.ts`, which LED Setup's canvas uses too): how it
-  really lies nobody has said, so it cannot be picked or moved. `placementTape` finds the layout by the placement's port. A strip without a saved
+  really lies nobody has said, so it cannot be picked or moved. A second lap is drawn as more runs 12 mm further in, and
+  a strip that lies to and fro as its lines, both in the order Rust lights them, so every run reads its own part of the
+  strip's colours. `placementTape` finds the layout by the placement's port. A strip without a saved
   layout, without a port, or sharing its port with a second placement has no shape: its glow is drawn as before
   and no rectangle is guessed. The colours come from `lmPicture` at each LED's place, so tape, picture and wall
   agree. From afar each run is one line, and all runs turn to single LEDs at once, by the closest pitch

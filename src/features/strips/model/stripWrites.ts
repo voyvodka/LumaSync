@@ -38,9 +38,9 @@ export function withStripLayout(state: ShellState, layout: LedCalibrationConfig,
   if (strips.length === 0) strips.push(firstStrip(state));
   const index = targetIndex(strips);
   const strip = strips[index]!;
-  // Its laps, and what a later build keeps in it, are not this page's to drop.
+  // What a later build keeps in it is not this page's to drop.
   const said = strip.tape !== undefined || Object.keys(tape).length > 0;
-  strips[index] = { ...strip, layout, ...(said && { tape: { ...strip.tape, leds: tape.leds, ledsPerMeter: tape.ledsPerMeter } }) };
+  strips[index] = { ...strip, layout, ...(said && { tape: { ...strip.tape, leds: tape.leds, ledsPerMeter: tape.ledsPerMeter, laps: tape.laps, rows: tape.rows } }) };
   return { ledStrips: strips };
 }
 

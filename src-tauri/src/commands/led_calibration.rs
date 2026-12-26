@@ -342,6 +342,12 @@ impl StripShape {
         }
     }
 
+    /// It goes round without a break, so its last LED is beside its first.
+    pub fn is_closed(&self) -> bool {
+        let lit = |edge: &LedSegment| edge.count(&self.counts) > 0;
+        self.bottom_missing == 0 && LedSegment::ORDER.iter().all(lit)
+    }
+
     /// The stand gap the bottom really leaves: it needs an LED on each side.
     fn gap(&self) -> u16 {
         if self.counts.bottom >= 2 {
@@ -415,7 +421,7 @@ pub fn led_to_screen_pos(item: &LedSequenceItem, shape: &StripShape) -> (f32, f3
 // Full pixel-averaging sequencer
 // ---------------------------------------------------------------------------
 
-/// The light at every LED in the sequence, into `out`: the mean of a box of pixels from `frame` at the
+/// The light at every LED in the sequence, behind what `out` has: the mean of a box of pixels from `frame` at the
 /// LED's normalised screen position, `window_frac` of the picture wide and high. For a frame painted
 /// for the LEDs, and for a strip that shows the whole picture; what is captured is read along its
 /// edges (`lighting_mode/sampling/edges.rs`).
@@ -433,11 +439,10 @@ pub fn sample_frame_within_insets(
     insets: &BlackBorderInsets,
     out: &mut Vec<[f32; 3]>,
 ) {
-    out.clear();
     let w = frame.width as usize;
     let h = frame.height as usize;
     if w == 0 || h == 0 || frame.pixels_rgb.is_empty() {
-        out.resize(sequence.len(), [0.0; 3]);
+        out.resize(out.len() + sequence.len(), [0.0; 3]);
         return;
     }
     let (rows, cols) = insets.content_bounds(w, h);
@@ -491,7 +496,7 @@ pub fn sample_frame_within_insets(
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     fn simple_config(top: u16, right: u16, bottom: u16, left: u16) -> LedCalibrationConfig {
@@ -596,7 +601,7 @@ mod tests {
     /// non-gap anchors on an uneven strip without one, then the degenerate
     /// shapes: one-LED edges, an empty edge, an odd bottom around a gap, and
     /// the worker's one-LED fallback.
-    fn golden_configs() -> Vec<(String, LedCalibrationConfig)> {
+    pub fn golden_configs() -> Vec<(String, LedCalibrationConfig)> {
         let mut configs = Vec::new();
         for direction in ["cw", "ccw"] {
             for anchor in ANCHORS {
