@@ -188,9 +188,8 @@ know, or RGBW under Adalight framing (Adalight has no four-byte pixel), is rejec
 
 The format byte states what the device expects; the host compares it with the user's settings and
 shows a mismatch — the framing on the firmware-profile picker, the layout on the chip-type picker —
-rather than switching on its own. That comparison runs in the frontend only:
-`SERIAL_HEALTH_FIRMWARE_MISMATCH` is declared in `device.ts`, but no Rust path emits it
-(`scripts/verify/contract-phantom-baseline.txt`).
+rather than switching on its own. That comparison runs in the frontend only: Rust
+never sees the profile that was picked, so no health code speaks of it.
 
 **Versions.** The host speaks to `MIN_FW_VERSION` (1.0) through `MAX_FW_MAJOR`.x (1.x)
 (`device_handshake.rs`). Two rules keep that window safe to widen:

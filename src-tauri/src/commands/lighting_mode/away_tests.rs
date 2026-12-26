@@ -147,6 +147,45 @@ fn a_choice_made_while_away_is_not_overturned_on_return() {
     assert_eq!(rig.running().kind, LightingModeKind::Solid);
 }
 
+/// A mode chosen while the leave had read what ran and not yet put it out: the return brought the one from
+/// before, or none.
+#[test]
+fn a_mode_chosen_as_the_user_leaves_is_not_replaced() {
+    let rig = Rig::new(RigSetup::default());
+    choose(&rig, ambilight(), Some(&[Usb]));
+    let state = rig.state();
+    let held = state.outputs.hold_the_return_for_tests();
+    let app = rig.handle();
+    let leaves = std::thread::spawn(move || prepare_away(&app, AwayEdge::Leave).is_some());
+    wait_until("what runs is kept for the return", || {
+        state.outputs.is_away_for_tests()
+    });
+    assert!(state.outputs.intent_is_held_for_tests());
+    drop(held);
+    assert!(leaves.join().unwrap());
+
+    // The other way round: whoever takes what was put out has its place in the order by then.
+    let held = state.outputs.hold_what_was_put_out_for_tests();
+    let app = rig.handle();
+    let chooses = std::thread::spawn(move || {
+        let request = ApplyOutputsRequest {
+            mode: Some(solid()),
+            targets: None,
+            lights: None,
+            origin: LightingOrigin::User,
+            scene: None,
+        };
+        block_on(apply_outputs_with(&app, request)).unwrap()
+    });
+    wait_until("the choice takes what was put out before its turn", || {
+        state.outputs.intent_is_held_for_tests()
+    });
+    drop(held);
+    assert_eq!(chooses.join().unwrap().status.code, "OUTPUTS_APPLIED");
+    assert!(away(&rig, AwayEdge::Return).is_none());
+    assert_eq!(rig.running().kind, LightingModeKind::Solid);
+}
+
 #[test]
 fn lights_that_were_off_stay_off_both_ways() {
     let rig = Rig::new(RigSetup::default());

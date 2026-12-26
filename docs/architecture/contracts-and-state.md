@@ -387,6 +387,11 @@ A row of one that is not is kept safe for the build that wrote it.
 - *`pair_light` waits for a minute* and names what was found or a light in the list. A found light's key stays in
   memory, with the search, and is written when the light is added: the key first, then the row, and a write that fails
   takes the key out again. A light in the list gets its new key at once.
+- *A key's name is in the file before the key is in the keychain*, among `lights.oldKeys`, and the write of the row
+  takes it out. An app that ends in between would leave a key behind that nothing names. A keychain that is not there
+  has deleted nothing and does not know whether a key was there, so neither is taken from it (`keychainLocked`).
+- *A key that comes late is thrown away*: a light in the list is given it only while its row has the key it had when it
+  was asked, or the row could be another device by then.
 - *A new key never overwrites an old one.* It gets a new name, and the old name goes into `lights.oldKeys`, as that of
   a forgotten light does. The key is deleted when the thread that may need it has ended (`Hosted::when_over`), since a
   light is put back with it for up to 30 s. A name that is left there, because the app ended first, goes at the next
@@ -407,14 +412,14 @@ Whether the app offers a brand stands in the crate alone and crosses as `offered
   store's lock, so in the order of the writes. **It waits for no light**, because a light's thread takes that lock too:
   it asks whether its port is a strip's. The locks go one way, the store's, the roster's, `Driven`'s, the host's.
 - *What a change costs.* A thread is started anew for what it was started with: brand, address, USB device, part, key,
-  hardware, settings, the total of the layout. It gets its light's last word at once. A place alone (`sides`, `screen`)
+  hardware, settings, the total of the layout. It gets its light's last word at once. A place alone (`sides`)
   keeps the thread. Both end in `LIGHT_ROWS_CHANGED`, never in `lights`: every count a lamp reports is a write of `lights`
   and would restart the worker. A name, what an Off does to it and what it said itself cost neither. A switch has a turn of its own.
 - *What a light says of itself* (`known`, the first `identity`, a new address, the socket) is written by `learn`, after
   the list was read, on a thread that may wait for the disk, and once in five seconds at most. Silence takes nothing
   back, and nothing is written into a row that is another light by now. An address or a cable the light itself moved to is
   no change of its row.
-- *Where it is.* The first of `layout`, `sides` and `screen` counts, and with none of them it is the whole picture. A lamp
+- *Where it is.* `layout` counts before `sides`, and with neither it is the whole picture. A lamp
   and panels do not run along an edge, so a side means the quarter of the picture there. Which of these a light is, it
   says itself, so its place can change with the first answer, and then what runs is applied again.
 - *The journal is cleaned once*, at the start, by the ids of every row, whoever drives it. **Not where the list is missing
@@ -587,7 +592,8 @@ comes with two `brands`: which of them it is shows when it is added.
 - *What stands between a found light and an add* is its `needs`: a button to press, or a number of zones it cannot say.
   `get_light_brands` says the same of whole brands before anything is found, and which of them this system can reach.
 - *A light of another brand takes another device of that brand alone.* It is asked with what the user set on it, keeps
-  its places, name and settings, and what it said of itself goes with the old device. A strip takes none of them.
+  its places, name and settings, but for the count or the universe the user typed for the new device, and what it said
+  of itself goes with the old one. A strip takes none of them.
 - *A light of another brand is asked, then saved* (`take_of_a_brand`). The question is a probe of the host, which changes
   nothing on the light, and goes out with the very `LightSpec` its thread would get: both are made from the row
   (`Roster::asks`). The row is written with what the light said, and the first one brings `lights.me` along, by which
@@ -618,8 +624,8 @@ made in between, could lose the other.
   not (`update_from_rust`), because the lighting transaction saves its own choices that way; a colour order
   written like those stood on the page and not in the light. A name, or a layout that is the running one,
   applies nothing.
-- *A light of another brand takes what its entry names* (`lightBrands.json`), and its place. `layout`, `sides` and
-  `screen` are three ways to say where it stands: one is said, and the same write clears the others. A lamp and panels
+- *A light of another brand takes what its entry names* (`lightBrands.json`), and its place. `layout` and
+  `sides` are two ways to say where it runs: one is said, and the same write clears the other. A lamp and panels
   stand at one side and have no layout; nothing stands at more sides than it has zones. `afterOff` is only taken where
   the light has something to go back to.
 - *Try again* starts one attempt and answers at once. A port is opened as the user's own connect opens it;

@@ -179,19 +179,24 @@ impl StripSet {
         self.payload_index().map(|index| &self.driven[index].output)
     }
 
-    /// Which driven strip the mode is for: the saved primary (`primary_strip`, the first enabled
-    /// one) when it is connected, else the earliest connected — so a setup whose primary is
-    /// unplugged still lights the strip that is there, as it always has. One that is laid out goes
-    /// before one that is not. `None` with nothing driven.
+    /// Which driven strip the mode is for, and with it the preview, a test that names none and a scene: the
+    /// saved primary (`primary_strip`, the first enabled one) when it is connected and laid out, else the
+    /// earliest connected that is. With no layout on any of them it is the primary, or the earliest.
+    /// `None` with nothing driven.
     pub fn payload_index(&self) -> Option<usize> {
         let place = |which: &dyn Fn(&DrivenStrip) -> bool| self.driven.iter().position(which);
         let Some(primary) = self.primary_saved.as_deref() else {
             return place(&|_| true);
         };
-        place(&|strip| strip.strip_id.as_deref() == Some(primary))
-            .or_else(|| {
-                place(&|strip| !self.primary_laid_out || strip.saved.is_none() || strip.laid_out())
-            })
+        let is_primary = |strip: &DrivenStrip| strip.strip_id.as_deref() == Some(primary);
+        // An output no strip names is lit by the primary's layout.
+        let is_laid_out = |strip: &DrivenStrip| match &strip.saved {
+            Some(_) => strip.laid_out(),
+            None => self.primary_laid_out,
+        };
+        place(&|strip| is_primary(strip) && is_laid_out(strip))
+            .or_else(|| place(&is_laid_out))
+            .or_else(|| place(&is_primary))
             .or_else(|| place(&|_| true))
     }
 
@@ -203,8 +208,8 @@ impl StripSet {
             .unwrap_or_default()
     }
 
-    /// The setup of the strip that takes the mode while the saved primary is away, and of one that was
-    /// named. `None` for the primary itself, whose setup every reader with no strip named already gets.
+    /// The setup of the strip that takes the mode while the saved primary is away or has no layout, and of
+    /// one that was named. `None` for the primary itself, whose setup every reader with no strip named already gets.
     pub fn stand_in(&self) -> Option<&SavedSetup> {
         let strip = &self.driven[self.payload_index()?];
         let setup = strip.saved.as_ref();

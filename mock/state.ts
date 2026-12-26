@@ -3,7 +3,7 @@
  *
  * Fixtures are not constants. A light's switch has to change what
  * `get_local_outputs` answers next, and a Hue start has to
- * change `get_hue_stream_status` — without that, a whole class of bug (state
+ * change `get_hue_health` — without that, a whole class of bug (state
  * written on one call and read on another) simply cannot appear, and the mock
  * would train you on an app that has none of it.
  *

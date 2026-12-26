@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 use tauri::async_runtime::block_on;
-use tauri::Manager;
+use tauri::{Listener, Manager};
 
 use super::gone_output_tests::{away_changes, light_a_test};
 use super::led_test_pattern::stop_led_test_pattern;
@@ -17,7 +17,10 @@ use super::picture_press_tests::{previewing, start, strip_is_dark};
 use super::test_support::Rig;
 use super::tuning::{retune_lighting, LightingTuning, ScenePlay};
 use super::usb_output::UsbOutputPlan;
-use super::{AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload, TEST_PORT};
+use super::{
+    AmbilightPayload, LightingModeConfig, LightingModeKind, LightingRuntimeState,
+    SolidColorPayload, TEST_PORT,
+};
 use crate::app_light::saved::AppLight;
 use crate::app_light::watch::{AppLights, Lights, NotStarted};
 use crate::away::AwayWatch;
@@ -25,9 +28,11 @@ use crate::commands::device_connection::follow_lost_ports;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
 use crate::commands::hue_intensity::LightingSmoothingPreset;
+use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::preview::scene::stop_preview_scene;
 use crate::commands::preview::SceneKind;
 use crate::commands::shell_state::{patch_as_window, ShellStatePatchRequest, ShellStateStore};
+use crate::events::LIGHTING_RUNTIME_CHANGED_EVENT;
 
 const STRIP: &[&str] = &["usb"];
 const BOTH: &[&str] = &["usb", "hue"];
@@ -661,6 +666,56 @@ fn hold(cases: impl Iterator<Item = (Over, Plays, Meanwhile, End)>) {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+/// A saved setting is applied while a choice made over an app's light still has its turn to come. It runs on
+/// that choice's ticket, and brought the light from before the app back in its place.
+#[test]
+fn a_settings_refresh_leaves_a_choice_over_an_apps_light_alone() {
+    for refused in [false, true] {
+        let rig = set_up(Over::Mode(LightingModeKind::Solid, STRIP));
+        starts(&rig, &light_of(Plays::Film)).unwrap();
+        rig.wait_for_rest();
+
+        // The choice stops where it is told, after it is written down and before its turn.
+        let (recorded, is_recorded) = std::sync::mpsc::channel();
+        let (go_on, goes_on) = std::sync::mpsc::channel::<()>();
+        let stop = std::sync::Mutex::new(Some((recorded, goes_on)));
+        let app = rig.handle();
+        rig.app.listen(LIGHTING_RUNTIME_CHANGED_EVENT, move |_| {
+            let chosen = app.state::<LightingRuntimeState>().outputs.intent();
+            if chosen.kind != LightingModeKind::Effect {
+                return;
+            }
+            let stop = stop.lock().unwrap().take();
+            if let Some((recorded, goes_on)) = stop {
+                recorded.send(()).unwrap();
+                let _ = goes_on.recv();
+            }
+        });
+        let app = rig.handle();
+        let effect = request(
+            Some(kind_only(LightingModeKind::Effect)),
+            None,
+            LightingOrigin::User,
+            None,
+        );
+        let chosen =
+            std::thread::spawn(move || block_on(apply_outputs_with(&app, effect)).unwrap());
+        is_recorded.recv().unwrap();
+        if refused {
+            rig.app.state::<LocalOutputRegistry>().poison_for_tests();
+        }
+        block_on(super::outputs::refresh_running_with(&rig.handle())).unwrap();
+        let wanted = rig.state().outputs.intent().kind;
+        go_on.send(()).unwrap();
+        let answer = chosen.join().unwrap().status.code;
+        assert_eq!(wanted, LightingModeKind::Effect, "refused: {refused}");
+        if !refused {
+            assert_eq!(answer, "OUTPUTS_APPLIED");
+            assert_eq!(rig.running().kind, LightingModeKind::Effect);
+        }
+    }
 }
 
 #[test]

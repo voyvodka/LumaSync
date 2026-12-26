@@ -88,7 +88,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   awayLights: {
     label: "Éteindre au verrouillage et en veille",
-    hint: "Verrouiller l’ordinateur, le mettre en veille ou éteindre son écran éteint les lumières ; à votre retour, ce qui était en marche revient. macOS et Windows.",
+    hint: "Verrouiller l’ordinateur, le mettre en veille ou éteindre son écran éteint les lumières ; à votre retour, ce qui était en marche revient.",
   },
   closeAction: {
     label: "Bouton de fermeture",

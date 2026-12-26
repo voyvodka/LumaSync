@@ -16,7 +16,7 @@ import {
 import type { HueStreamReadinessResponse } from "../../src/features/hue/hueOnboardingApi";
 import { emitMockEvent } from "../events";
 import { getWorld, subscribe } from "../state";
-import { hueHandlers } from "./hue";
+import { hueHandlers, hueStreamNow } from "./hue";
 import type { TypedHandlers } from "./types";
 
 let revision = 0;
@@ -34,7 +34,7 @@ function snapshot(): Omit<HueHealthSnapshot, "revision"> {
   const { hue, shellState } = getWorld();
   const areaId = shellState?.lastHueAreaId ?? hue.selectedAreaId;
   const configured = hue.appKey !== null && areaId !== null;
-  const stream = hueHandlers[HUE_COMMANDS.GET_STREAM_STATUS]();
+  const stream = hueStreamNow();
   const readiness = configured
     ? (hueHandlers[HUE_COMMANDS.CHECK_STREAM_READINESS]() as HueStreamReadinessResponse)
     : null;

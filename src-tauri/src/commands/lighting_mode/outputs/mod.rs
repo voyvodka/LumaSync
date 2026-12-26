@@ -491,6 +491,16 @@ struct Arrival {
     /// It switches lights while a launch or a return is on its way or waits for one of them, and brings
     /// that mode up on the lights that are on now.
     carries_on: Option<PutOut>,
+    /// What going away had put out, when a mode is chosen in its place.
+    put_out: Option<PutOut>,
+}
+
+/// What `admit_drop` wrote down.
+struct Dropped {
+    ticket: u64,
+    /// The selection from before.
+    previous: OutputTargets,
+    hue_to_join: bool,
 }
 
 /// Who opened the Hue stream, which decides who may stop it.
@@ -800,17 +810,44 @@ impl OutputsState {
         self.issue_ticket()
     }
 
-    /// `admit` for a request that says what should run.
-    fn admit_mode(&self, change: impl FnOnce(&mut LightingIntent)) -> u64 {
-        let mut intent = locked(&self.intent);
-        change(&mut intent);
-        self.issue_mode_ticket(&mut intent)
-    }
-
+    /// For a request that says what should run.
     fn issue_mode_ticket(&self, intent: &mut LightingIntent) -> u64 {
         intent.mode_ticket = self.issue_ticket();
         intent.chosen_ticket = intent.mode_ticket;
         intent.mode_ticket
+    }
+
+    /// The lights go out for a user who leaves. The ticket, and the mode that was chosen and is not saved yet;
+    /// `None` with nothing to put out. Under one lock: a mode chosen between the look at what runs and the Off
+    /// would be put out with it, and the return would bring back the one from before.
+    fn admit_leave(&self) -> Option<(u64, Option<LightingModeKind>)> {
+        let mut intent = locked(&self.intent);
+        if !intent.known || intent.owes_off() {
+            return None;
+        }
+        // A launch restore that lit the strip first has not ended while Hue waits to join it.
+        let hue_waits = self.hue_waits_to_join();
+        let put_out = if intent.kind == LightingModeKind::Off {
+            // Off, but a launch restore or a return would still light it once the bridge or a strip
+            // answers.
+            self.waiting_mode()?
+        } else {
+            PutOut {
+                kind: intent.kind,
+                launching: intent.launching || hue_waits,
+            }
+        };
+        locked(&self.away).replace(put_out);
+        locked(&self.returned_until).take();
+        let unsaved = intent.persist_mode.then_some(intent.kind);
+        intent.run(LightingModeKind::Off);
+        intent.persist_mode = false;
+        intent.switch_off = true;
+        if hue_waits {
+            // Left out of the session for as long as it waited.
+            intent.bring(OutputTarget::Hue);
+        }
+        Some((self.issue_mode_ticket(&mut intent), unsaved))
     }
 
     /// What was put out comes back. Under one lock with its ticket: in between, an app's light that is to
@@ -1006,6 +1043,10 @@ impl OutputsState {
             self.pressed.fetch_max(ticket, Ordering::SeqCst);
         }
         let chooses = request.origin.is_choice() && request.mode.is_some();
+        // A mode chosen while away is what runs on return. One asked for from outside is refused then.
+        let put_out = (chooses && request.by_hand)
+            .then(|| locked(&self.away).take())
+            .flatten();
         let taken = chooses
             .then(|| self.choose_over_app_light(intent))
             .flatten();
@@ -1056,6 +1097,7 @@ impl OutputsState {
             first_launch,
             taken,
             carries_on,
+            put_out,
         }
     }
 
@@ -1214,12 +1256,8 @@ impl OutputsState {
     /// The last local output went: takes `usb` out of the session and a ticket, and hands back the
     /// selection as it was. `None` when nothing follows from it: `usb` is neither selected nor
     /// driven, or it is all there is and nothing runs, which leaves the selection as Off does. With
-    /// `hue_to_join` the mode still had Hue coming, and goes on with it.
-    fn admit_drop(
-        &self,
-        running: &LightingRuntimeSnapshot,
-        hue_to_join: bool,
-    ) -> Option<(u64, OutputTargets)> {
+    /// `hue_waits` the mode still had Hue coming, and goes on with it: `Dropped::hue_to_join`.
+    fn admit_drop(&self, running: &LightingRuntimeSnapshot, hue_waits: bool) -> Option<Dropped> {
         let usb = OutputTarget::Usb;
         let mut intent = locked(&self.intent);
         let runs = running.mode.kind != LightingModeKind::Off;
@@ -1228,6 +1266,12 @@ impl OutputsState {
         if !intent.known || !concerned || (!runs && is_all_there_is) {
             return None;
         }
+        // The launch itself still asks the bridge, or an unplug before this one that took its wait back: a
+        // bridge that has not answered them has answered nobody.
+        let hue_asked = intent.launching
+            && intent.kind != LightingModeKind::Off
+            && intent.targets.contains(&OutputTarget::Hue);
+        let hue_to_join = hue_waits || hue_asked;
         if hue_to_join {
             intent.bring(OutputTarget::Hue);
             // The unplug takes the wait back; a lock that comes before its turn ends must still see one.
@@ -1236,7 +1280,11 @@ impl OutputsState {
         let previous = intent.targets.clone();
         intent.miss(usb);
         self.app_light_lost(usb);
-        Some((self.issue_ticket(), previous))
+        Some(Dropped {
+            ticket: self.issue_ticket(),
+            previous,
+            hue_to_join,
+        })
     }
 
     /// The launch's saved port was refused. What that leaves, or `None` when there is nothing to say
@@ -1291,10 +1339,13 @@ impl OutputsState {
     }
 
     /// What should run follows what the turn that holds `ticket` came to, unless a newer request has
-    /// said since: an Off that arrived during a slow end was overwritten by the mode still running.
-    fn settle_mode(&self, ticket: u64, change: impl FnOnce(&mut LightingIntent)) {
+    /// said since: an Off that arrived during a slow end was overwritten by the mode still running. Where the
+    /// turn `shares` its ticket, the request that said so may still be to run, and answers for it itself. One
+    /// that waits and said nothing of the mode, a Hue release say, leaves it to this turn.
+    fn settle_mode(&self, ticket: u64, shares: bool, change: impl FnOnce(&mut LightingIntent)) {
         let mut intent = locked(&self.intent);
-        if intent.mode_ticket <= ticket {
+        let is_to_run = shares && intent.mode_ticket > self.last_turn.load(Ordering::SeqCst);
+        if intent.mode_ticket <= ticket && !is_to_run {
             change(&mut intent);
         }
     }

@@ -177,7 +177,7 @@ export type PreviewLight =
   /** The user does not light it. */
   | "off"
   | "notConnected"
-  /** A strip with no layout. */
+  /** The strip has no layout, whether or not it is lit in one colour. */
   | "noLeds"
   /** A mode or a picture runs, and not on it. */
   | "leftOut";

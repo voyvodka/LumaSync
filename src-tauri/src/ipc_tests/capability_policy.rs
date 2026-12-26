@@ -198,8 +198,6 @@ const APP_POLICY: &[(&str, [bool; 5])] = &[
     ("download_and_install_update", MAIN_ONLY),
     // Registered, but nothing in the frontend calls it.
     ("request_notification_permission", NO_WINDOW),
-    // Read by the health monitor in Rust; its test grants it.
-    ("get_hue_stream_status", NO_WINDOW),
     // The local-output registry: the main window follows it and lets a strip go.
     ("get_local_outputs", MAIN_ONLY),
     // The lights by id: the main window's list, and what its pages do to one.

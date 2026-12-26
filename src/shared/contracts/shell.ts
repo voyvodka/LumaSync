@@ -8,7 +8,6 @@ import type {
   HueChannelPlacementOverride,
   HueCredentialBackend,
   HueCredentialStatus,
-  HueIntensityPreset,
   HueOffBehavior,
   HueRuntimeTarget,
 } from "./hue";
@@ -513,7 +512,7 @@ export interface ShellState {
    * on the Hue runtime pump. Absent ⇒ `DEFAULT_LIGHTING_SMOOTHING_PRESET`,
    * which Rust applies itself (`LightingSmoothingPreset::default()`).
    */
-  lightingIntensityPreset?: HueIntensityPreset;
+  lightingIntensityPreset?: LightingSmoothingPreset;
   /**
    * Per-channel color correction applied before sinks. Absent ⇒
    * `DEFAULT_COLOR_CORRECTION` (gamma 2.2 / 6500K / saturation 1.0).

@@ -258,14 +258,6 @@ export interface LightPlaceSide {
   turned?: boolean;
 }
 
-/** A part of the picture, from -1 to 1 with its middle at 0. */
-export interface LightScreenArea {
-  left: number;
-  bottom: number;
-  right: number;
-  top: number;
-}
-
 /** Who says how many zones it has: itself, a table of its models, or the user. */
 export const LIGHT_COUNT_FROM = {
   DEVICE: "device",
@@ -281,9 +273,8 @@ export interface LightDevice {
   model: string | null;
   /** One lamp, a row of zones, or panels that know their places. */
   shape: "point" | "chain" | "surface" | null;
-  /** Where it stands, one of `sides`, `screen` and the row's `layout`. With none it shows the whole picture. */
+  /** Where it runs, unless the row's `layout` says it. With none it shows the whole picture. */
   sides: LightPlaceSide[] | null;
-  screen: LightScreenArea | null;
   settings: LightSettings;
   /** The numbers of zones it can have, where it offers a choice. */
   counts: number[];
@@ -364,9 +355,8 @@ export interface LightChange {
   hardware?: Clearable<LightHardware>;
   tape?: Clearable<StripTape>;
   afterOff?: HueOffBehavior | null;
-  /** Of `layout`, `sides` and `screen` one is said, and clears the other two. A lamp or panels take one side. */
+  /** Of `layout` and `sides` one is said, and clears the other. A lamp or panels take one side. */
   sides?: LightPlaceSide[] | null;
-  screen?: LightScreenArea | null;
   settings?: Clearable<LightSettings>;
 }
 

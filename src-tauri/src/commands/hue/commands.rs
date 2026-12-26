@@ -1,8 +1,8 @@
 //! Tauri command surface for the Hue entertainment runtime.
 //!
 //! Carved out of the original `hue_stream_lifecycle.rs`. This module owns
-//! the `#[tauri::command]` entry points `get_hue_stream_status`,
-//! `get_hue_area_channels` and `simulate_hue_fault`, and the bodies the
+//! the `#[tauri::command]` entry points `get_hue_area_channels` and
+//! `simulate_hue_fault`, the runtime status the health monitor reads, and the bodies the
 //! lighting transaction's Hue driver starts, restarts and stops with
 //! (`start_hue_stream_on`, `restart_hue_stream_on`, `stop_hue_stream_on`).
 //! All call sites use the data plane and runtime state machine that now
@@ -1142,17 +1142,6 @@ where
     .await
 }
 
-/// Poll the current Hue runtime status, refreshing readiness against the
-/// bridge when a stream is active.
-#[tauri::command]
-pub async fn get_hue_stream_status(
-    runtime_state: State<'_, HueRuntimeStateStore>,
-) -> Result<HueRuntimeCommandResult, String> {
-    Ok(refresh_hue_stream_status(runtime_state.inner(), true)
-        .await
-        .result)
-}
-
 /// What one runtime refresh saw, for the health monitor (`health.rs`): the
 /// status, the live stream's bridge and area, and the readiness answer when
 /// the refresh asked the bridge.
@@ -1162,7 +1151,7 @@ pub(crate) struct HueStreamRefresh {
     pub(crate) readiness: Option<HueStreamReadinessResponse>,
 }
 
-/// Body of `get_hue_stream_status`, shared with the health monitor. With
+/// The Hue runtime status, with readiness asked of the bridge while a stream is active. With
 /// `bridge_check` false it stays local: the dead-sender probe, no readiness
 /// round-trip.
 pub(crate) async fn refresh_hue_stream_status(

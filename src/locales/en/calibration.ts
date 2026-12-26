@@ -2,7 +2,6 @@ export default {
   page: {
     testKeepsLastValid: "The running test keeps the last valid layout until the counts are valid again.",
     totalStep: {
-      litOnceSaved: "It lights once saved.",
       question: "How many LEDs does your strip have?",
       fromWled_one: "Your WLED device reports 1 LED.",
       fromWled_other: "Your WLED device reports {{count}} LEDs.",

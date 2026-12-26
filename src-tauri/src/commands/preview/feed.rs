@@ -30,8 +30,7 @@ use crate::commands::led_calibration::LedCalibrationConfig;
 #[cfg(test)]
 use crate::commands::light_frames::twin_colour_linear;
 use crate::commands::light_frames::{static_frame, FrameStream, Sent};
-use crate::commands::lighting_mode::LightingRuntimeState;
-use crate::commands::shell_state;
+use crate::commands::lighting_mode::{layout_to_draw, LightingRuntimeState};
 use crate::commands::status::CommandStatus;
 use crate::events::PREVIEW_TWIN_LAYOUT_EVENT;
 
@@ -324,12 +323,11 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let still = view.still.as_ref().map(static_frame);
-    // A strip that is lit with no layout has no place on the screen, and the saved one is another strip's.
-    let saved = || shell_state::persisted(app).and_then(|state| state.led_calibration());
+    // A strip that is lit with no layout has no place on the screen.
     let leds = view
         .layout
         .filter(|layout| layout.total_leds > 1)
-        .or_else(|| saved().filter(|_| !view.drives_strip));
+        .or_else(|| layout_to_draw(app).filter(|_| !view.drives_strip));
     let total = leds.as_ref().map_or(0, |layout| layout.total_leds as usize);
     let hue = app.try_state::<HueRuntimeStateStore>();
     if let Some(store) = &hue {

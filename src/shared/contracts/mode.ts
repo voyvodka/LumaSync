@@ -1,4 +1,4 @@
-import type { HueIntensityPreset, HueRuntimeTarget } from "@/shared/contracts/hue";
+import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import type { LightingModeStatusCode, LightingSmoothingPreset } from "@/shared/contracts/lighting";
 import type { CommandStatusOf } from "@/shared/contracts/status";
 import type { DisplayId } from "@/shared/contracts/display";
@@ -85,7 +85,7 @@ export interface AmbilightPayload {
    * payloads keep deserialising on the Rust side. Will be removed in
    * v1.5 once the backend compat shim is retired.
    */
-  hueIntensityPreset?: HueIntensityPreset | null;
+  hueIntensityPreset?: LightingSmoothingPreset | null;
   /**
    * Holds every light back, for a screen that shows the picture late. Whole milliseconds, 0–300.
    * Absent in a request: the running or saved value stays, so only a surface that sets it names it,

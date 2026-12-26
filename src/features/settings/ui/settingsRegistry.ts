@@ -3,6 +3,7 @@ import type { ComponentType } from "react";
 import { AppLights } from "@/features/app-light/ui/AppLights";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { PreferenceKey } from "@/features/persistence/preferences";
+import { detectOsName, type OsName } from "@/shared/lib/issueReport";
 import type { SettingsEnv } from "./settingsEnv";
 import { AboutCard } from "./rows/AboutCard";
 import { LanguageRow, LaunchAtLoginRow } from "./rows/GeneralRows";
@@ -18,10 +19,14 @@ import { BetaChannelRow, UpdateCheckRow } from "./rows/UpdateRows";
  * with its own reading, writing or result is a component that receives the whole `SettingsEnv`
  * (`custom`).
  */
-export type SettingRowDef =
+export type SettingRowDef = {
+  /** Where it does something; without it, everywhere. */
+  platforms?: readonly OsName[];
+} & (
   | ({ kind: "switch" } & { [K in PreferenceKey]: PreferenceSwitchDef<K> }[PreferenceKey])
   | ({ kind: "choice" } & { [K in PreferenceKey]: PreferenceChoiceDef<K> }[PreferenceKey])
-  | { kind: "custom"; Row: ComponentType<SettingsEnv> };
+  | { kind: "custom"; Row: ComponentType<SettingsEnv> }
+);
 
 export const SETTING_ROWS = {
   launchAtLogin: { kind: "custom", Row: LaunchAtLoginRow },
@@ -39,6 +44,7 @@ export const SETTING_ROWS = {
   },
   awayLights: {
     kind: "switch",
+    platforms: ["macOS", "Windows"],
     pref: "awayLights",
     on: "off",
     off: "keep",
@@ -133,8 +139,12 @@ export const SETTINGS_PAGES = {
 
 export const SETTINGS_PAGE_IDS = Object.keys(SETTINGS_PAGES) as SettingsPageId[];
 
+/** The rows a page has on this system. One that cannot be told is given them all. */
 export function settingsPage(id: SettingsPageId): SettingsPageDef {
-  return SETTINGS_PAGES[id];
+  const os = detectOsName();
+  const page: SettingsPageDef = SETTINGS_PAGES[id];
+  const isHere = ({ platforms }: SettingRowDef) => os === null || platforms === undefined || platforms.includes(os);
+  return { ...page, rows: page.rows.filter((row) => isHere(settingRow(row))) };
 }
 
 export function settingRow(id: SettingRowId): SettingRowDef {

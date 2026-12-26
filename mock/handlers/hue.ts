@@ -126,6 +126,9 @@ function currentRuntime(): HueRuntimeStatus {
     : runtimeStatus(HUE_RUNTIME_STATUS.STREAM_STOPPED, HUE_RUNTIME_STATES.IDLE, "Idle");
 }
 
+/** What the health monitor reads of the runtime. */
+export const hueStreamNow = (): HueRuntimeCommandResult => ({ active: getWorld().hue.streaming, status: currentRuntime() });
+
 export const hueHandlers = {
   [HUE_COMMANDS.DISCOVER_BRIDGES]: () => {
     const { hue } = getWorld();
@@ -293,11 +296,6 @@ export const hueHandlers = {
       readiness: { ready: reasons.length === 0, reasons },
     };
   },
-
-  [HUE_COMMANDS.GET_STREAM_STATUS]: () => ({
-    active: getWorld().hue.streaming,
-    status: currentRuntime(),
-  }),
 
   /**
    * `index` and `channelId` are different numbers and the difference matters:

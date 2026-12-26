@@ -3,14 +3,16 @@
 //! shell state. Caller-wins throughout.
 
 use log::info;
+use tauri::{AppHandle, Manager, Runtime};
 
 use super::config::{LightingModeConfig, LightingModeKind};
-use super::strip_set::StripSet;
+use super::strip_set::{strips_among, StripSet};
 use crate::commands::led_calibration::LedCalibrationConfig;
-use crate::commands::shell_state::PersistedShellState;
+use crate::commands::local_outputs::LocalOutputRegistry;
+use crate::commands::shell_state::{self, PersistedShellState};
 
 /// Stamps the saved hardware of the strip the mode is for. Then, when the saved primary is unplugged
-/// and another strip takes the mode: whatever the caller left unset comes from that strip's own
+/// or has no layout and another strip takes the mode: whatever the caller left unset comes from that strip's own
 /// setup, whatever that lacks: never the primary's firmware or chip. Runs before `hydrate_mode_payload`, which reads the primary's.
 pub(super) fn stamp_stand_in(payload: &mut LightingModeConfig, strips: &StripSet) {
     payload.saved_hardware = strips.payload_hardware();
@@ -40,6 +42,15 @@ pub(super) fn saved_layout_for(
     stamp_stand_in(&mut payload, strips);
     maybe_hydrate_led_calibration(&mut payload, load);
     payload.led_calibration
+}
+
+/// The layout the preview draws while no mode runs on a strip: that of the one a mode would be for.
+pub(crate) fn layout_to_draw<R: Runtime>(app: &AppHandle<R>) -> Option<LedCalibrationConfig> {
+    let connected = app.try_state::<LocalOutputRegistry>();
+    let connected = connected.map(|registry| registry.connected_outputs());
+    let saved = shell_state::persisted(app);
+    let strips = strips_among(connected.unwrap_or_default(), saved.as_ref());
+    saved_layout_for(&strips, &|| saved.clone())
 }
 
 /// Every payload hydrator, run by both mode entry points (`set_lighting_mode`

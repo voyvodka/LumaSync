@@ -36,6 +36,7 @@ const updater: AddedCatalogue<typeof enUpdater> = {
     add: "Neu",
     change: "Geändert",
     fix: "Behoben",
+    security: "Sicherheit",
   },
   statusItem: {
     aria: "LumaSync {{version}} ist bereit – Update anzeigen",

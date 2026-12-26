@@ -148,7 +148,7 @@ export const deviceHandlers = {
     // Reuses `hueRuntimeFault` from `hue.ts` rather than re-deriving it from
     // `reachable`/`credentialValid` here: this handler used to report "Idle"
     // for both an unreachable bridge and an expired key, collapsing exactly
-    // the distinction `get_hue_stream_status` already got right.
+    // the distinction `get_hue_health` already got right.
     const fault = hueRuntimeFault(w.hue);
     return {
       usb: {

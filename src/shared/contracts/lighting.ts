@@ -2,17 +2,11 @@
  * Lighting smoothing contracts (v1.4 unification).
  *
  * The preset that governs how aggressively both the USB strip and the Hue
- * branch of the ambilight pump follow per-frame color changes. Replaces the
- * earlier `HueIntensityPreset` (Hue-only) + continuous `smoothingAlpha`
- * slider pair with a single user-facing control that drives both sinks.
+ * branch of the ambilight pump follow per-frame color changes: a single
+ * user-facing control that drives both sinks.
  *
  * Rust handoff: `LightingSmoothingPreset` in
  * `src-tauri/src/commands/hue_intensity.rs`, whose `coefficient()` holds the numbers.
- *
- * Backward compatibility:
- *   - `HueIntensityPreset` remains a deprecated alias for
- *     `LightingSmoothingPreset` so pre-v1.4 call sites keep compiling until
- *     the v1.5 clean-up removes them.
  */
 
 /**

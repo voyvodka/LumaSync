@@ -77,6 +77,19 @@ const cancel = (result: Core) =>
     result.current.selectBridge(null);
   });
 
+describe("useHueOnboardingCore — what counts as paired", () => {
+  // The place of a key without a bridge to use it on is no pairing: the room map said so, and this page did not.
+  it("asks nothing of a bridge that is not saved, whatever is said of its key", async () => {
+    vi.clearAllMocks();
+    __resetHueHealthStoreForTests();
+    shellLoadMock.mockResolvedValue({ credentialStorageBackend: "keychain", lastHueAreaId: "area-1" });
+    const { result } = renderHook(() => useHueOnboardingCore());
+    await waitFor(() => expect(result.current.state.selectedAreaId).toBe("area-1"));
+    expect(result.current.state.credentials).toBeNull();
+    expect(result.current.state.credentialState).toBe(HUE_CREDENTIAL_STATUS.UNKNOWN);
+  });
+});
+
 describe("useHueOnboardingCore — the saved pairing comes back", () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -436,7 +436,13 @@ fn a_strip_without_a_layout_stands_in_behind_one_that_is_laid_out() {
     assert_eq!(away(Some(60), None, None, &["COM4"]), Some(serial("COM4")));
     assert_eq!(away(Some(60), Some(1), None, &both), Some(serial("COM4")));
     assert_eq!(away(Some(60), None, Some(30), &both), Some(serial("COM5")));
-    assert_eq!(away(None, None, Some(30), &both), Some(serial("COM4")));
+    assert_eq!(away(None, None, Some(30), &both), Some(serial("COM5")));
+    assert_eq!(away(None, None, None, &both), Some(serial("COM4")));
+    // Nor is the primary itself taken before one that is, or after one that is not.
+    let all = ["COM4", "COM5", "COM3"];
+    assert_eq!(away(None, None, Some(30), &all), Some(serial("COM5")));
+    assert_eq!(away(None, None, None, &all), Some(serial("COM3")));
+    assert_eq!(away(Some(60), Some(30), None, &all), Some(serial("COM3")));
     // A port no strip is saved for has nothing to be set up.
     let unsaved = ["COM4", "COM9"];
     assert_eq!(away(Some(60), None, None, &unsaved), Some(serial("COM9")));

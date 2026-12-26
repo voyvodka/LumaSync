@@ -359,11 +359,6 @@ export const DEFAULT_COLOR_CORRECTION: ColorCorrectionConfig = {
  *   HANDSHAKE step passes with this code when the PONG's version is outside
  *   the host's window (`MIN_FW_VERSION`..`MAX_FW_MAJOR`, `device_handshake.rs`).
  *   The host keeps streaming v1 frames.
- * - `SERIAL_HEALTH_FIRMWARE_MISMATCH` — handshake replied, but the
- *   firmware profile advertised by the device does not match the
- *   user-selected `FirmwareProfile` (distinct from `UNSUPPORTED_PORT`).
- *   No producer: Rust never sees the selected profile, so the pickers compare
- *   `SerialFirmwareInfo` against the setting themselves.
  * - `SERIAL_HEALTH_PROTOCOL_ERROR` — handshake parser failed mid-frame
  *   (checksum, malformed length, unexpected byte). Usually a cable or
  *   interference issue.
@@ -373,7 +368,6 @@ export const SERIAL_HEALTH_CODES = {
   HANDSHAKE_TIMEOUT: "SERIAL_HEALTH_HANDSHAKE_TIMEOUT",
   IO_ERROR: "SERIAL_HEALTH_IO_ERROR",
   VERSION_MISMATCH: "SERIAL_HEALTH_VERSION_MISMATCH",
-  FIRMWARE_MISMATCH: "SERIAL_HEALTH_FIRMWARE_MISMATCH",
   PROTOCOL_ERROR: "SERIAL_HEALTH_PROTOCOL_ERROR",
   /** `spawn_blocking` join failure — reported on the `HEALTH_CHECK_WORKER`
    * step, which replaces the whole step list rather than joining it. */
@@ -575,18 +569,12 @@ export type WledProtocol = (typeof WLED_PROTOCOL)[keyof typeof WLED_PROTOCOL];
 export interface WledUdpSinkConfig {
   /** WLED instance IPv4 address. */
   ip: string;
-  /** UDP port. Default 4048 for `ddp`,
-   * {@link WLED_DEFAULT_REALTIME_PORT} for `drgb`. */
+  /** UDP port. By default 4048 for `ddp` and 21324 for `drgb`, which the user can change on the device. */
   port: number;
   /** Number of LEDs reported by the WLED instance. */
   ledCount: number;
   protocol: WledProtocol;
 }
-
-/** Default UDP port for WLED's realtime UDP family (`drgb` and its DNRGB
- * promotion). Shared with the notifier, and user-remappable on the device —
- * `/json/info.udpport` is the authority, not this default. */
-export const WLED_DEFAULT_REALTIME_PORT = 21324 as const;
 
 /** Non-fatal notice from a mode apply: the stream started, but the LEDs
  * the user has on the strip are not as many as the device's, so part of it will not track. Rides

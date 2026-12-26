@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::brand_rows::{self, BrandRow, KnownShape, SavedBrand};
 use super::saved::{self, Device};
-use super::wire::{LightBrand, LightPlaceSide, LightScreenArea, HUE_LIGHT_ID};
+use super::wire::{LightBrand, LightPlaceSide, HUE_LIGHT_ID};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{
@@ -79,8 +79,8 @@ pub(super) fn update_in(
     Ok(())
 }
 
-/// The three ways to say where a light stands. One is written, and takes the place of the others.
-const PLACES: [&str; 3] = ["layout", "sides", "screen"];
+/// The two ways to say where a light runs. One is written, and takes the place of the other.
+const PLACES: [&str; 2] = ["layout", "sides"];
 
 /// `is_driven`: this build has a thread for it. Of another its name is all that can be set.
 fn update_brand_row(
@@ -116,12 +116,6 @@ fn update_brand_row(
             }
             "sides" => {
                 set.insert(field.clone(), sides(value, row)?);
-            }
-            "screen" => {
-                let fits = value.is_null() || brand_rows::screen(value).is_some();
-                let is_it = fits && (value.is_null() || reads_as::<LightScreenArea>(value));
-                let value = is_it.then(|| value.clone());
-                set.insert(field.clone(), value.ok_or_else(|| invalid(field))?);
             }
             "afterOff" => {
                 let restores = row.known.has_state == Some(true);

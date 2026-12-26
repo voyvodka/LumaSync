@@ -190,6 +190,39 @@ describe("buildRoomScene — structures", () => {
     disposeScene(room.scene);
   });
 
+  // The frame of a picked window stayed in the air where its wall had been.
+  it("takes the mark of what hangs on a cut wall away with it, picked before or after, and brings it back", () => {
+    const structures: RoomMapConfig["structures"] = [
+      { id: "w", kind: "window", x: 0, y: 2, width: 1.2, sillMeters: 0.9, heightMeters: 1.2 },
+      { id: "p", kind: "picture", x: 0, y: 0.7, width: 0.6, bottomMeters: 1.2, heightMeters: 0.6 },
+    ];
+    const room = buildRoomScene({ ...DEFAULT_ROOM_MAP, structures }, { ...OPTIONS, accents });
+    const marks = () => {
+      const shown: Mesh[] = [];
+      room.scene.traverseVisible((o) => {
+        if (o instanceof Mesh && o.geometry.name === "floorBand") shown.push(o);
+      });
+      return shown.length;
+    };
+    const [standing, cut] = [new Vector3(1, 0, 0), new Vector3(-1, 0, 0)];
+    room.cutWalls(standing);
+    room.select("window-w");
+    room.selectGroup(["picture-p"]);
+    expect(marks()).toBe(2);
+    room.cutWalls(cut);
+    expect(marks()).toBe(0);
+    room.select("picture-p");
+    room.selectGroup([]);
+    expect(marks()).toBe(0);
+    room.cutWalls(standing);
+    expect(marks()).toBe(1);
+    room.select("furniture-gone");
+    room.cutWalls(cut);
+    room.cutWalls(standing);
+    expect(marks()).toBe(0);
+    disposeScene(room.scene);
+  });
+
   it("lifts a picture off its wall alone, and hides it with a cut wall", () => {
     const room = buildRoomScene(
       { ...DEFAULT_ROOM_MAP, structures: [{ id: "p", kind: "picture", x: 2.5, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }, { id: "w", kind: "window", x: 1, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1 }] },

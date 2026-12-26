@@ -570,9 +570,9 @@ prompt.
   release. The stable release dates the first and removes the second. `[Unreleased]` holds nothing.
 - **A thing that no user of the last stable version had is not a fix**, and a thing a release build
   leaves out is not in the notes: the 3D room stood in them for weeks while only dev builds carried it.
-- **Keep a Changelog 1.1.0 headings only, each once, and one line per bullet.** The update prompt knows
-  Added, Changed, Removed and Fixed; it lists what stands under any other heading with the group
-  above, and shows a wrapped line as a bullet of its own. Refactors, tooling and dependency updates
+- **Keep a Changelog 1.1.0 headings only, each once, and one line per bullet.** The update prompt has
+  words of its own for Added, Changed, Removed (as Changed), Fixed and Security; any other heading stands
+  there as it is written. It shows a wrapped line as a bullet of its own. Refactors, tooling and dependency updates
   are left out unless a user notices them.
 
 ## The package manager and its dependencies

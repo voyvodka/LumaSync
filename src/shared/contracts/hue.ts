@@ -2,7 +2,6 @@
  * Hue onboarding contracts for frontend <-> backend command bridge.
  */
 
-import type { LightingSmoothingPreset } from "./lighting";
 import type { CommandStatusOf } from "./status";
 import type { CHANNEL_WRITEBACK_STATUS, HueFixture } from "./roomMap";
 
@@ -17,7 +16,6 @@ export const HUE_COMMANDS = {
   VALIDATE_CREDENTIALS: "validate_hue_credentials",
   LIST_ENTERTAINMENT_AREAS: "list_hue_entertainment_areas",
   CHECK_STREAM_READINESS: "check_hue_stream_readiness",
-  GET_STREAM_STATUS: "get_hue_stream_status",
   GET_AREA_CHANNELS: "get_hue_area_channels",
   UPDATE_CHANNEL_POSITIONS: "update_hue_channel_positions",
   MIGRATE_CREDENTIALS: "migrate_hue_credentials",
@@ -206,7 +204,6 @@ export const HUE_RUNTIME_STATUS = {
   CONFIG_NOT_READY_GATE_BLOCKED: "CONFIG_NOT_READY_GATE_BLOCKED",
   STOP_TIMEOUT_PARTIAL: "HUE_STOP_TIMEOUT_PARTIAL",
   CHANNEL_POSITIONS_UPDATED: "HUE_CHANNEL_POSITIONS_UPDATED",
-  CHANNEL_POSITIONS_FAILED: "HUE_CHANNEL_POSITIONS_FAILED",
   /** A start on an already-running stream: idempotent no-op, not an error. */
   START_NOOP_ALREADY_ACTIVE: "HUE_START_NOOP_ALREADY_ACTIVE",
   /** The store's initial value, before any start has been attempted. */
@@ -224,14 +221,13 @@ export type HueRuntimeStatusCode =
   (typeof HUE_RUNTIME_STATUS)[keyof typeof HUE_RUNTIME_STATUS];
 
 /** Exactly what `state_store.rs::status_with` puts on `HueRuntimeStatus.code`.
- * The three excluded members do have producers, but on *other* status shapes:
- * the two `CHANNEL_POSITIONS_*` on the writeback status, `AUTH_INVALID_RE_PAIR_REQUIRED`
+ * The two excluded members do have producers, but on *other* status shapes:
+ * `CHANNEL_POSITIONS_UPDATED` on the writeback status, `AUTH_INVALID_RE_PAIR_REQUIRED`
  * on the onboarding one. */
 export type HueRuntimeWireStatusCode = Exclude<
   HueRuntimeStatusCode,
   | typeof HUE_RUNTIME_STATUS.AUTH_INVALID_RE_PAIR_REQUIRED
   | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_UPDATED
-  | typeof HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_FAILED
 >;
 
 /**
@@ -533,17 +529,6 @@ export const HUE_OFF_BEHAVIOR = {
 /** None saved ⇒ `turnOff`, which Rust reads for the Hue area's `afterOff`. */
 export type HueOffBehavior = (typeof HUE_OFF_BEHAVIOR)[keyof typeof HUE_OFF_BEHAVIOR];
 
-// ---------------------------------------------------------------------------
-// Hue intensity presets (v1.4 — deprecated aliases, unified in v1.4)
-// ---------------------------------------------------------------------------
-
-/**
- * @deprecated Use `LightingSmoothingPreset` from `./lighting.ts`. This
- * alias is kept so pre-v1.4 call sites keep compiling until the v1.5
- * clean-up removes them. The two types are structurally identical.
- */
-export type HueIntensityPreset = LightingSmoothingPreset;
-
 /** Which output surface a runtime telemetry row describes. */
 export type HueRuntimeTarget = "hue" | "usb";
 
@@ -698,7 +683,7 @@ export interface HueStreamReadinessResponse {
 // Runtime command responses — mirrors of `hue/state_store.rs`
 // ---------------------------------------------------------------------------
 
-/** `get_hue_stream_status`, and `HueHealthSnapshot.stream`. */
+/** `HueHealthSnapshot.stream`, and what the lighting transaction's Hue starts and stops answer in Rust. */
 export interface HueRuntimeCommandResult {
   active: boolean;
   status: HueRuntimeStatus;

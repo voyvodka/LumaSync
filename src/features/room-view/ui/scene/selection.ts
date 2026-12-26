@@ -95,6 +95,8 @@ export interface SelectionMark {
   orient(cameraQuaternion: Quaternion): void;
   /** Draws the mark again round a piece whose box has changed. */
   refresh(): void;
+  /** Goes with its piece as a cut wall takes what hangs on it, and comes back with it. */
+  followHidden(): void;
   /** Carries the mark by `dx`, `dz` off its piece, onto or off a rug on the way. */
   shift(dx: number, dz: number): void;
 }
@@ -130,6 +132,8 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
   group.add(halo, haloThrough);
 
   let current: string | null = null;
+  /** What it is drawn round. */
+  let item: Pickable | null = null;
   let liftAt: ((dx: number, dz: number) => number) | null = null;
   let haloRadius = 0;
   let pixelsPerMetre = 0;
@@ -153,6 +157,12 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
       halo.quaternion.copy(q);
       haloThrough.quaternion.copy(q);
     },
+    followHidden() {
+      if (item === null) return;
+      group.visible = !item.hidden;
+      const { legs } = item;
+      if (legs && !item.outline) floor?.children.forEach((frame, leg) => (frame.visible = !legs[leg]?.hidden));
+    },
     refresh() {
       const marked = current;
       current = null;
@@ -164,6 +174,7 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
       if (next === current) return false;
       current = next;
       liftAt = null;
+      item = null;
       plumb.group.visible = false;
       if (floor) {
         group.remove(floor);
@@ -178,17 +189,17 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
         return true;
       }
       // One without a shape to show is marked by the screen it is behind.
-      const item = pickables.find((p) => p.id === own.around) ?? own;
-      group.visible = true;
-      const [hx, hy, hz] = item.half;
-      const sorted = [...item.half].sort((a, b) => b - a);
-      const long = item.kind === "light" && sorted[0]! >= LONG_LIGHT_M && sorted[0]! >= LONG_RATIO * sorted[1]!;
-      if ((item.line || long) && !item.outline) {
+      const shape = pickables.find((p) => p.id === own.around) ?? own;
+      item = shape;
+      const [hx, hy, hz] = shape.half;
+      const sorted = [...shape.half].sort((a, b) => b - a);
+      const long = shape.kind === "light" && sorted[0]! >= LONG_LIGHT_M && sorted[0]! >= LONG_RATIO * sorted[1]!;
+      if ((shape.line || long) && !shape.outline) {
         // A ring sized to a strip's length circled half the room. A bent strip is framed leg by leg.
         halo.visible = false;
         haloThrough.visible = false;
         const legs = new Group();
-        for (const leg of item.legs ?? ([item] as readonly PickLeg[])) {
+        for (const leg of shape.legs ?? ([shape] as readonly PickLeg[])) {
           const [lx, ly, lz] = leg.half;
           const lying = ly < lz;
           const frame = new Mesh(floorBand(lx * 2, Math.max(ly, lz) * 2, STRIP_MARGIN, STRIP_LINE), material);
@@ -198,48 +209,49 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
           legs.add(frame);
         }
         floor = legs;
-      } else if (item.kind === "light" && !item.outline) {
+      } else if (shape.kind === "light" && !shape.outline) {
         const radius = Math.max(hx, hy, hz) + MARGIN;
         haloRadius = radius;
         for (const ring of [halo, haloThrough]) {
           ring.visible = true;
-          ring.position.set(item.centre.x, item.centre.y, item.centre.z);
+          ring.position.set(shape.centre.x, shape.centre.y, shape.centre.z);
         }
         scaleHalo();
         floor = new Mesh(floorBand(radius * 2 - MARGIN * 2, radius * 2 - MARGIN * 2), material);
         floor.rotation.set(-Math.PI / 2, 0, 0);
-        liftAt = (dx, dz) => floorLift(pickables, item.id, item.centre.x + dx, item.centre.z + dz, radius);
-        floor.position.set(item.centre.x, liftAt(group.position.x, group.position.z), item.centre.z);
+        liftAt = (dx, dz) => floorLift(pickables, shape.id, shape.centre.x + dx, shape.centre.z + dz, radius);
+        floor.position.set(shape.centre.x, liftAt(group.position.x, group.position.z), shape.centre.z);
         // A light high on a wall or the ceiling is shown its floor by a plumb line instead.
-        const bottom = item.centre.y - hy;
+        const bottom = shape.centre.y - hy;
         floor.visible = bottom < PLUMB_FROM;
         if (!floor.visible) {
           plumb.setTop(bottom);
-          plumb.group.position.set(item.centre.x, 0, item.centre.z);
+          plumb.group.position.set(shape.centre.x, 0, shape.centre.z);
           plumb.group.visible = true;
         }
       } else {
         halo.visible = false;
         haloThrough.visible = false;
-        if (item.kind === "tv" || item.kind === "window" || item.kind === "door" || item.kind === "picture") {
+        if (shape.kind === "tv" || shape.kind === "window" || shape.kind === "door" || shape.kind === "picture") {
           // The screen is marked where it hangs: a frame standing just in front of the panel.
           floor = new Mesh(floorBand(hx * 2, hy * 2), material);
           const out = hz + 0.01;
-          floor.rotation.y = -item.angle;
-          floor.position.set(item.centre.x - Math.sin(item.angle) * out, item.centre.y, item.centre.z + Math.cos(item.angle) * out);
+          floor.rotation.y = -shape.angle;
+          floor.position.set(shape.centre.x - Math.sin(shape.angle) * out, shape.centre.y, shape.centre.z + Math.cos(shape.angle) * out);
         } else {
-          floor = new Mesh(item.outline ? outlineBand(item.outline) : floorBand(hx * 2, hz * 2), material);
-          floor.rotation.set(-Math.PI / 2, -item.angle, 0, "YXZ");
-          const top = item.centre.y + hy;
+          floor = new Mesh(shape.outline ? outlineBand(shape.outline) : floorBand(hx * 2, hz * 2), material);
+          floor.rotation.set(-Math.PI / 2, -shape.angle, 0, "YXZ");
+          const top = shape.centre.y + hy;
           const reach = Math.hypot(hx, hz) + MARGIN;
-          const foot = item.centre.y - hy;
+          const foot = shape.centre.y - hy;
           // One that stands on another piece is marked on that piece's top; a wound strip, whose pole
           // stands on the floor, round the foot of that.
-          liftAt = foot > FLOOR_LIFT && !item.line ? () => foot + FLOOR_LIFT : top <= FLAT_TOP ? () => top + FLOOR_LIFT / 2 : (dx, dz) => floorLift(pickables, item.id, item.centre.x + dx, item.centre.z + dz, reach);
-          floor.position.set(item.centre.x, liftAt(group.position.x, group.position.z), item.centre.z);
+          liftAt = foot > FLOOR_LIFT && !shape.line ? () => foot + FLOOR_LIFT : top <= FLAT_TOP ? () => top + FLOOR_LIFT / 2 : (dx, dz) => floorLift(pickables, shape.id, shape.centre.x + dx, shape.centre.z + dz, reach);
+          floor.position.set(shape.centre.x, liftAt(group.position.x, group.position.z), shape.centre.z);
         }
       }
       group.add(floor);
+      this.followHidden();
       return true;
     },
   };

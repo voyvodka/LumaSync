@@ -19,6 +19,37 @@ describe("DeviceStateRow", () => {
     expect(region.textContent).toBe("Disconnected");
   });
 
+  // "Retry" went as it was pressed, and the next Tab began at the top of the window.
+  it("keeps the keyboard's place when the button that was pressed goes with its state", () => {
+    const more = { ...menu, items: [{ id: "a", label: "A", onSelect: () => {} }] };
+    const row = (stateKey: string, action?: string) => (
+      <DeviceStateRow
+        label="Device"
+        testId="row"
+        stateKey={stateKey}
+        word={stateKey}
+        tone="ready"
+        stateTestId="state"
+        menu={more}
+        actions={action === undefined ? null : <button type="button">{action}</button>}
+        power={<button type="button">Power</button>}
+      />
+    );
+    const { rerender } = render(row("failed", "Retry"));
+    screen.getByRole("button", { name: "Retry" }).focus();
+    rerender(row("connecting"));
+    expect(screen.getAllByTestId("more").find((button) => button.closest("[inert]") === null)).toHaveFocus();
+    rerender(row("ready", "Flash"));
+    expect(screen.getByRole("button", { name: "Flash" })).toHaveFocus();
+
+    // A state that changes by itself takes the keyboard from nobody.
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    elsewhere.focus();
+    rerender(row("failed", "Retry"));
+    expect(elsewhere).toHaveFocus();
+    elsewhere.remove();
+  });
+
   it("shows why a primary action is off and describes the button with it", () => {
     render(
       <DeviceStateRow

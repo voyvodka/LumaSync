@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as issueReport from "@/shared/lib/issueReport";
+import type { OsName } from "@/shared/lib/issueReport";
+
 const { getStartupEnabledMock, setStartupMock, loadShellStoreMock, openLogDirMock } = vi.hoisted(() => ({
   getStartupEnabledMock: vi.fn<() => Promise<boolean>>(),
   setStartupMock: vi.fn<(enabled: boolean) => Promise<boolean>>(),
@@ -42,6 +45,9 @@ vi.mock("@/features/persistence/shellStore", () => ({
 vi.mock("@/features/platform/platformApi", () => ({
   openLogDir: () => openLogDirMock(),
 }));
+
+const os = vi.hoisted(() => ({ name: "Windows" as OsName | null }));
+vi.mock("@/shared/lib/issueReport", async (importActual) => ({ ...(await importActual<typeof issueReport>()), detectOsName: () => os.name }));
 
 import { __resetPreferencesForTests } from "@/features/persistence/preferences";
 import { APP_VERSION } from "@/shared/constants/app";
@@ -233,6 +239,7 @@ describe("SettingsPage", () => {
   describe("lights when away", () => {
     // On unless turned off, as Rust reads it: only a stored "keep" leaves the lights on.
     it("starts on and stores keep when turned off", async () => {
+      os.name = "Windows";
       await renderPage("general");
       const toggle = screen.getByTestId("away-lights-toggle");
       expect(toggle).toHaveAttribute("aria-checked", "true");
@@ -244,7 +251,21 @@ describe("SettingsPage", () => {
       expect(toggle).toHaveAttribute("aria-checked", "false");
     });
 
+    // Nothing tells the app of a lock or a sleep on Linux, so the switch did nothing there.
+    it.each([
+      ["macOS", true],
+      ["Windows", true],
+      ["Linux", false],
+      [null, true],
+    ] as const)("is offered on %s: %s", async (name, isOffered) => {
+      os.name = name;
+      await renderPage("general");
+      expect(screen.queryByTestId("away-lights-toggle") !== null).toBe(isOffered);
+      expect(screen.getByTestId("launch-lights")).toBeInTheDocument();
+    });
+
     it("shows a stored keep as off", async () => {
+      os.name = "macOS";
       loadShellStoreMock.mockResolvedValue({ awayLights: "keep" });
       await renderPage("general");
 

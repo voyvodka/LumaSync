@@ -638,17 +638,18 @@ pub(super) fn new_row(found: &Found, said: LightSettings) -> Map<String, Value> 
     row.insert("id".into(), uuid::Uuid::new_v4().to_string().into());
     row.insert("brand".into(), found.brand.name().into());
     row.insert("on".into(), true.into());
-    let mut settings = Map::new();
-    for (name, said) in [("zones", said.zones), ("universe", said.universe)] {
-        if let Some(said) = said.filter(|_| found.brand.asks_for(name)) {
-            settings.insert(name.into(), said.into());
-        }
-    }
-    if !settings.is_empty() {
-        row.insert("settings".into(), settings.into());
-    }
+    brand_rows::says(&mut row, &said_of(found.brand, said));
     is_on(&mut row, found);
     row
+}
+
+/// What of `said` a light of `brand` is asked, as its row has it.
+fn said_of(brand: LightBrand, said: LightSettings) -> Map<String, Value> {
+    let said = [("zones", said.zones), ("universe", said.universe)];
+    let asked = said.into_iter().filter(|(name, _)| brand.asks_for(name));
+    asked
+        .filter_map(|(name, said)| Some((name.to_string(), said?.into())))
+        .collect()
 }
 
 /// `row` with the device that was found in place of its own.
@@ -754,7 +755,10 @@ async fn look_and_save<R: Runtime>(
         universe: settings.universe,
     };
     let of_the_row = of.map(|row| is_known(row.settings)).unwrap_or_default();
-    let said = settings.or(found.said).or(of_the_row);
+    // Of the new device, which the user may have counted a moment ago.
+    let of_it = settings.or(found.said);
+    let said = of_it.or(of_the_row);
+    let of_it = said_of(brand, of_it);
     if let Some(setting) = brand.lacks(said) {
         return Add::NeedsSetting(setting);
     }
@@ -768,6 +772,7 @@ async fn look_and_save<R: Runtime>(
         match stored {
             Some(mut row) => {
                 is_on(&mut row, found);
+                brand_rows::says(&mut row, &of_it);
                 row
             }
             None => new_row(found, said),
@@ -856,7 +861,7 @@ async fn look_and_save<R: Runtime>(
             return Err(Add::AlreadyAdded(id));
         }
         if of.is_some() {
-            return match brand_rows::moves_onto(state, &id, &row) {
+            return match brand_rows::moves_onto(state, &id, &row, &of_it) {
                 true => Ok(Add::Added(id)),
                 false => Err(Add::Gone),
             };

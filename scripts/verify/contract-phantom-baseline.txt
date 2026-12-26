@@ -19,10 +19,3 @@ OVERLAY_NO_DISPLAY
 # when typing HealthStepResult.code turned it from a raw literal into a
 # declaration — it was always frontend-minted, just undeclared.
 HEALTH_CHECK_NOT_AVAILABLE
-
-# No producer, but EN+TR strings exist under device.health.codes.*. Rust never
-# sees the selected profile; the pickers compare the advertised one themselves.
-SERIAL_HEALTH_FIRMWARE_MISMATCH
-
-# No producer and no consumer. Its sibling HUE_CHANNEL_POSITIONS_UPDATED is real.
-HUE_CHANNEL_POSITIONS_FAILED

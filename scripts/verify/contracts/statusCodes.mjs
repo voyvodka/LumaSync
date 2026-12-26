@@ -60,7 +60,6 @@ const rustHueRuntimeSource = walkRustSourceFiles(resolve(ROOT, "src-tauri/src/co
 const HUE_RUNTIME_NOT_ON_THIS_SHAPE = [
   "AUTH_INVALID_RE_PAIR_REQUIRED",
   "HUE_CHANNEL_POSITIONS_UPDATED",
-  "HUE_CHANNEL_POSITIONS_FAILED",
 ];
 checkWireUnion(
   "HueRuntimeWireStatusCode",

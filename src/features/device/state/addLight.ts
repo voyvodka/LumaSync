@@ -1,6 +1,6 @@
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { LIGHT_VIEW, lightViewOf, lightWhyOf } from "@/features/lights/model/lightState";
-import { isStripRow, portOf, stripRows } from "@/features/lights/model/stripRows";
+import { portOf, stripRows } from "@/features/lights/model/stripRows";
 import { lightAdded } from "@/features/lights/state/lightAdded";
 import { addFoundLight, askAddress, replaceLightDevice, retryOneLight } from "@/features/lights/state/lightCommands";
 import { lightsStore } from "@/features/lights/state/lightsStore";
@@ -150,8 +150,7 @@ export function moveOnto(...given: Parameters<typeof replaceLightDevice>): Promi
       const alone = stripRows(before).every((row) => row.id === id);
       await placeMoved(old ? portOf(old) : null, port, alone);
     }
-    // A light of another brand has nothing to finish: with a new device it is what it was.
-    if (now === undefined || isStripRow(now)) lightAdded.emit({ id });
+    lightAdded.emit({ id, replaced: old !== undefined && old.brand !== null });
     return { kind: "added", id };
   });
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { isHuePaired } from "@/features/hue/model/hueStartConfig";
 import { shellStore } from "@/features/persistence/shellStore";
 import type { ShellState } from "@/shared/contracts/shell";
 import { parseCommandError } from "@/shared/contracts/status";
@@ -23,15 +24,11 @@ export function useRoomMapHueArea(): RoomMapHueArea {
         .load()
         .then((state) => {
           if (cancelled) return;
-          // "Configured" is `hueAppKey` (legacy plaintext) OR a keychain backend. The
-          // editor deliberately stops there — anything beyond needs `useHueOnboarding`,
+          // The editor deliberately stops at what is saved: anything beyond needs `useHueOnboarding`,
           // and mounting that state machine here for a header is too much.
-          const hasKeychain = state.credentialStorageBackend === "keychain";
-          const hasLegacyKey = !!state.hueAppKey;
-          const hasBridge = !!state.lastHueBridge;
           setArea({
             hueAreaId: state.lastHueAreaId ?? null,
-            hueBridgeConfigured: hasBridge && (hasKeychain || hasLegacyKey),
+            hueBridgeConfigured: isHuePaired(state),
             hueBridgeIp: state.lastHueBridge?.ip ?? null,
           });
         })

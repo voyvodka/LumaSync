@@ -76,7 +76,7 @@ describe("adding what was found", () => {
   });
 
   it("knows a light that can never say that it is lit", async () => {
-    const box = brandRow("lit", { id: "box", brand: "ddp", device: { model: null, shape: "chain", sides: null, screen: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: false } });
+    const box = brandRow("lit", { id: "box", brand: "ddp", device: { model: null, shape: "chain", sides: null, settings: {}, counts: [], countFrom: "user", hint: null, confirmed: false } });
     mocks.addLight.mockResolvedValue(added(box));
     expect(await addFound("ddp:10.0.0.9")).toEqual({ kind: "added", id: "box", unsure: true });
     expect(mocks.ensure).not.toHaveBeenCalled();
@@ -178,6 +178,7 @@ describe("giving a light another device", () => {
     mocks.replaceLight.mockResolvedValue(answer<ReplaceLightStatusCode>("LIGHT_REPLACED", lightsNow(now), { lightId: before.id }));
     await moveOnto(before.id, "usb:COM4");
     expect(firmwareAssumed("COM4")).toBe(assumed);
+    expect(heard).toEqual([{ id: before.id, replaced: before.brand !== null }]);
   });
 
   it("leaves the room alone for a WLED device, and for one that would not open", async () => {

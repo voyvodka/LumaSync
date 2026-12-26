@@ -169,6 +169,35 @@ async function renderHueTab(state: ReturnType<typeof createHueHookState>) {
 }
 
 
+describe("DevicesPage — from one strip to the next", () => {
+  // Every strip has a page of its own, which stays mounted: what is typed in one is for that strip alone.
+  it("a name that was typed goes to its own strip, and is in no field of the next", async () => {
+    const user = userEvent.setup();
+    useHueOnboardingMock.mockReturnValue(createHueHookState());
+    const strips = [SERIAL_STRIP, stripRow("ready", { id: "shelf", name: "Shelf", address: "/dev/cu.usbserial-9" })];
+    updateLight.mockReset().mockResolvedValue({ status: { code: "LIGHT_UPDATED", message: "", details: null }, snapshot: lightsNow(...strips) });
+    listed(...strips);
+    render(<DevicesPage {...switches} />);
+    const [first, second] = await screen.findAllByTestId("device-entry-strip");
+    const page = () => within(screen.getAllByTestId("strip-page").find((each) => !each.hidden)!);
+
+    await user.click(first!);
+    await user.click(page().getByTestId("strip-rename"));
+    await user.type(page().getByTestId("strip-name-input"), "Desk");
+    await user.click(second!);
+
+    expect(updateLight).toHaveBeenCalledExactlyOnceWith("strip-1", { name: "Desk" });
+    expect(page().getByRole("heading", { level: 1 })).toHaveTextContent("Shelf");
+    expect(page().queryByTestId("strip-name-input")).toBeNull();
+    await user.click(page().getByTestId("strip-rename"));
+    expect(page().getByTestId("strip-name-input")).toHaveValue("Shelf");
+
+    // The first strip goes, and the page of the second does not take its place in the list for its own.
+    listed(strips[1]!);
+    expect(page().getByTestId("strip-name-input")).toHaveValue("Shelf");
+  });
+});
+
 describe("DevicesPage — Hue page states", () => {
   beforeEach(() => {
     stopHueMock.mockReset();

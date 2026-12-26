@@ -11,7 +11,7 @@
 //! - `start_with_evidence` — the strict-gate state transition consumed by
 //!   `start_hue_stream_on` and `restart_hue_stream_on`.
 //! - `status_refresh_with_evidence` — the periodic poll path used by
-//!   `get_hue_stream_status`.
+//!   `refresh_hue_stream_status`.
 //! - `mark_stopped` — the synchronous cleanup that drops
 //!   `active_stream` so the sender's frame mailbox can close.
 
