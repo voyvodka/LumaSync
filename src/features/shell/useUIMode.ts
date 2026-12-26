@@ -57,7 +57,7 @@ function waitForOpacityTransition(el: HTMLElement | null): Promise<void> {
 
 export function useUIMode() {
   const [currentMode, setCurrentMode] = useState<UIMode>("compact");
-  // A link in compact opened this full window: "‹ Compact" leads back, and the saved mode is not touched.
+  // A link in compact opened this full window: the window button leads back, and the saved mode is not touched.
   const [onErrand, setOnErrand] = useState(false);
   const [isContentVisible, setIsContentVisible] = useState(true);
   const contentRef = useRef<HTMLDivElement>(null);

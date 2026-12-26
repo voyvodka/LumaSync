@@ -189,12 +189,11 @@ describe("App navigation", () => {
       await waitFor(() => expect(mode()).toBe("full"));
       const back = screen.getByTestId("ui-mode-toggle");
       expect(back).toHaveAccessibleName("settings:nav.backToCompact");
-      expect(back).toHaveTextContent("settings:nav.compact");
 
       // Another page on the way is still the same errand.
       await user.click(screen.getByTestId("section-tab-system"));
       await waitFor(() => expect(screen.getByTestId("active-section")).toHaveTextContent("system"));
-      expect(screen.getByTestId("ui-mode-toggle")).toHaveTextContent("settings:nav.compact");
+      expect(screen.getByTestId("ui-mode-toggle")).toHaveAccessibleName("settings:nav.backToCompact");
 
       await pressToggleTo("compact");
       await waitFor(() => expect(saveShellStateMock).toHaveBeenLastCalledWith({ lastSection: "lights" }));

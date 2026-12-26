@@ -1,5 +1,5 @@
 /**
- * An errand: a link in compact opened the full window, and "‹ Compact" leads back. It lives as long as
+ * An errand: a link in compact opened the full window, and the window button leads back. It lives as long as
  * the page's session, so a reload keeps it and a launch starts without: the saved window mode stays the
  * one the user chose with the window button. See docs/architecture/ui-and-shell.md, "A link in compact
  * opens the full window as an errand".

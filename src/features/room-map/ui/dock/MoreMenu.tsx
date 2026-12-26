@@ -3,13 +3,13 @@ import { useTranslation } from "react-i18next";
 
 import { cx } from "@/shared/lib/cx";
 import { IconCheck } from "@/shared/ui/icons";
+import { InfoTip } from "@/shared/ui/InfoTip/InfoTip";
 import { Popover } from "@/shared/ui/Popover/Popover";
 
 import type { Card, Field, MenuVerb } from "./card";
 import bar from "./CardParts.module.css";
 import { Cell } from "./CardParts";
 import { IconChevronUp } from "./dockIcons";
-import { IconHang } from "./menuIcons";
 import styles from "./MoreMenu.module.css";
 
 /** The fields two to a row: what belongs together side by side, the rest in the order they came. An odd one has a
@@ -36,7 +36,7 @@ const GROUPS = ["piece", "away", "lock"] as const satisfies readonly NonNullable
 const rowsOf = (sheet: HTMLElement | null) => [...(sheet?.querySelectorAll<HTMLButtonElement>("[data-more-row]:not(:disabled)") ?? [])];
 
 /** Everything the bar has no place for, each named; the same button and the same list on every card. */
-export function MoreMenu({ card, extra, stopToo }: { card: Card; extra: readonly Field[]; stopToo: boolean }) {
+export function MoreMenu({ card, extra }: { card: Card; extra: readonly Field[] }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement | null>(null);
@@ -52,10 +52,7 @@ export function MoreMenu({ card, extra, stopToo }: { card: Card; extra: readonly
   }, [open]);
 
   const fields = fieldRows([...extra, ...card.more]);
-  // A narrow bar has no room for the height's stop, so its words are here.
-  const height = stopToo ? card.quick.find((field) => field.kind === "height") : undefined;
-  const stop: MenuVerb[] = height?.stop && !height.stop.on ? [{ key: "stop", label: height.stop.title, icon: <IconHang />, disabled: height.disabled, onPress: height.stop.onPress }] : [];
-  const verbs = [...stop, ...card.moreVerbs];
+  const verbs = card.moreVerbs;
   if (fields.length === 0 && verbs.length === 0) return null;
   const groups = GROUPS.map((group) => ({ group, rows: verbs.filter((verb) => (verb.group ?? "piece") === group) })).filter(({ rows }) => rows.length > 0);
 
@@ -96,6 +93,12 @@ export function MoreMenu({ card, extra, stopToo }: { card: Card; extra: readonly
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={ref} side="above" width={296} id={id} label={t("roomMap:dock.more")} role="dialog">
         <div ref={sheet} className={styles.sheet} onKeyDown={onRowKeys}>
           {card.note && <p className={styles.note}>{card.note}</p>}
+          {card.main && card.mainHint && (
+            <span className={styles.about}>
+              {card.main.label}
+              <InfoTip label={t("common:hintFor", { label: card.main.label })}>{card.mainHint}</InfoTip>
+            </span>
+          )}
           {fields.length > 0 && (
             <div className={styles.fields}>
               {fields.map((row) => (

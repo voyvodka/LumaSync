@@ -1,4 +1,4 @@
-import { type MouseEvent, type RefObject, useId } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { setPreference, usePreference } from "@/features/persistence/preferences";
@@ -6,21 +6,23 @@ import { floorSwatchCss, wallSwatchCss } from "@/features/room-view/model/surfac
 import {
   DEFAULT_ROOM_DIMENSIONS,
   FLOOR_FINISHES,
-  type FloorFinish,
   type RoomDimensions,
   type RoomSurfaces,
   resolveRoomSurfaces,
   WALL_COLORS,
-  type WallColor,
 } from "@/shared/contracts/roomMap";
 import { ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
+import { cx } from "@/shared/lib/cx";
 import { formatNumber } from "@/shared/lib/formatNumber";
-import { Segmented } from "@/shared/ui/Segmented/Segmented";
+import { IconImage } from "@/shared/ui/icons";
+import { SwatchRow } from "@/shared/ui/SwatchRow/SwatchRow";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
-import { DecimalField, FieldHint } from "../DecimalField";
+import { DecimalField } from "../DecimalField";
 import type { FootprintShape } from "../../model/roomFootprint";
+import { IconDuplicate, IconTemplates } from "./dockIcons";
+import { Tip } from "./DockParts";
 import { DockSlider } from "./DockSlider";
 import { RoomShapeField } from "./RoomShapeField";
 import styles from "./RoomPanel.module.css";
@@ -86,61 +88,59 @@ export function RoomPanel({
   return (
     <Popover open={open} onClose={onClose} anchorRef={anchorRef} side="above" width={288} id={id} label={t("roomMap:dock.room")} role="dialog">
       <div className={styles.panel}>
-        <div className={styles.height}>
-          <span className={styles.heightLabel} aria-hidden="true">
-            {t("roomMap:settings.height")}
+        <Row label={t("roomMap:settings.height")} hint={t("roomMap:settings.roomHeightHint")} hintId={`${hintId}-height`}>
+          <span className={styles.value}>
+            <DecimalField
+              label={t("roomMap:settings.roomHeight")}
+              value={dimensions.heightMeters ?? DEFAULT_ROOM_DIMENSIONS.heightMeters}
+              min={ROOM_HEIGHT_MIN_M}
+              max={ROOM_HEIGHT_MAX_M}
+              step={0.1}
+              unit="m"
+              boxed
+              className={styles.number}
+              describedBy={`${hintId}-height`}
+              testId="room-height"
+              onCommit={(heightMeters, held) => onDimensionsChange({ ...dimensions, heightMeters }, held)}
+            />
           </span>
-          <DecimalField
-            label={t("roomMap:settings.roomHeight")}
-            value={dimensions.heightMeters ?? DEFAULT_ROOM_DIMENSIONS.heightMeters}
-            min={ROOM_HEIGHT_MIN_M}
-            max={ROOM_HEIGHT_MAX_M}
-            step={0.1}
-            unit="m"
-            describedBy={`${hintId}-height`}
-            testId="room-height"
-            onCommit={(heightMeters, held) => onDimensionsChange({ ...dimensions, heightMeters }, held)}
-          />
-        </div>
-        <FieldHint id={`${hintId}-height`}>{t("roomMap:settings.roomHeightHint")}</FieldHint>
+        </Row>
 
-        <RoomShapeField shape={settings.shape} dimensions={dimensions} onChange={settings.onShapeChange} />
-        {/* From above the walls are handles with no mark of their own until hovered; this is where that is said. */}
-        <FieldHint>{t(!settings.wallsPulled ? "roomMap:shape.flatHint" : settings.shape.kind === "rect" ? "roomMap:shape.planHintRect" : "roomMap:shape.planHintShaped")}</FieldHint>
+        <RoomShapeField
+          shape={settings.shape}
+          dimensions={dimensions}
+          onChange={settings.onShapeChange}
+          hint={t(!settings.wallsPulled ? "roomMap:shape.flatHint" : settings.shape.kind === "rect" ? "roomMap:shape.planHintRect" : "roomMap:shape.planHintShaped")}
+        />
 
         <SurfaceFields {...settings.surfaces} />
 
         {/* However the room is seen, pieces are carried and zones drawn. */}
-        <label className={styles.toggle}>
-          <span>{t("roomMap:settings.snapToObjects")}</span>
+        <Row label={t("roomMap:settings.snapToObjects")} htmlFor={`${hintId}-snap-switch`}>
           <Toggle
+            id={`${hintId}-snap-switch`}
             checked={snapToObjects}
             onChange={(on) => void setPreference("roomMapSnapToObjects", on)}
             label={t("roomMap:settings.snapToObjects")}
           />
-        </label>
+        </Row>
 
-        <label className={styles.toggle}>
-          <span>{t("roomMap:settings.showHueZones")}</span>
+        <Row label={t("roomMap:settings.showHueZones")} hint={t("roomMap:settings.showHueZonesHint")} hintId={`${hintId}-zones`} htmlFor={`${hintId}-zones-switch`}>
           <Toggle
+            id={`${hintId}-zones-switch`}
             checked={settings.showHueZones}
             onChange={settings.onShowHueZonesChange}
             label={t("roomMap:settings.showHueZones")}
             aria-describedby={`${hintId}-zones`}
           />
-        </label>
-        <FieldHint id={`${hintId}-zones`}>{t("roomMap:settings.showHueZonesHint")}</FieldHint>
+        </Row>
 
         {settings.gridDrawn && (
           <>
-            <label className={styles.toggle}>
-              <span>{t("roomMap:settings.showGrid")}</span>
-              <Toggle checked={settings.showGrid} onChange={settings.onShowGridChange} label={t("roomMap:settings.showGrid")} />
-            </label>
-            <div className={styles.slider}>
-              <span className={styles.sliderLabel} aria-hidden="true">
-                {t("roomMap:settings.gridStrokeWidth")}
-              </span>
+            <Row label={t("roomMap:settings.showGrid")} htmlFor={`${hintId}-grid-switch`}>
+              <Toggle id={`${hintId}-grid-switch`} checked={settings.showGrid} onChange={settings.onShowGridChange} label={t("roomMap:settings.showGrid")} />
+            </Row>
+            <Row label={t("roomMap:settings.gridStrokeWidth")}>
               <DockSlider
                 label={t("roomMap:settings.gridStrokeWidth")}
                 min={0.5}
@@ -151,41 +151,64 @@ export function RoomPanel({
                 onChange={settings.onGridStrokeWidthChange}
                 readout={`${formatNumber(settings.gridStrokeWidth, 1)} px`}
               />
-            </div>
+            </Row>
           </>
         )}
 
-        <hr className={styles.rule} />
-
-        {onAddImage && (
-          <button type="button" className={styles.templates} data-testid="room-add-image" onClick={onAddImage}>
-            {t("roomMap:settings.addImage")}
-          </button>
-        )}
-        {onTemplates && (
-          <>
-            <button type="button" className={styles.templates} aria-describedby={`${hintId}-templates`} onClick={onTemplates}>
+        <div className={styles.actions}>
+          {onAddImage && (
+            <button type="button" className={styles.action} data-testid="room-add-image" onClick={onAddImage}>
+              <IconImage />
+              {t("roomMap:settings.addImage")}
+            </button>
+          )}
+          {onTemplates && (
+            <button type="button" className={styles.action} onClick={onTemplates}>
+              <IconTemplates />
               {t("roomMap:settings.templates")}
             </button>
-            <FieldHint id={`${hintId}-templates`}>{t("roomMap:settings.templatesHint")}</FieldHint>
-          </>
-        )}
-        <button
-          type="button"
-          className={styles.templates}
-          disabled={settings.copyFull}
-          aria-describedby={settings.copyFull ? `${hintId}-copy` : undefined}
-          data-testid="room-panel-copy"
-          onClick={() => {
-            onClose();
-            settings.onCopy();
-          }}
-        >
-          {t("roomMap:rooms.copy")}
-        </button>
-        {settings.copyFull && <FieldHint id={`${hintId}-copy`}>{t("roomMap:rooms.full", { max: ROOM_LAYOUTS_MAX })}</FieldHint>}
+          )}
+          <div className={styles.withTip}>
+            <button
+              type="button"
+              className={styles.action}
+              disabled={settings.copyFull}
+              aria-describedby={settings.copyFull ? `${hintId}-copy` : undefined}
+              data-testid="room-panel-copy"
+              onClick={() => {
+                onClose();
+                settings.onCopy();
+              }}
+            >
+              <IconDuplicate />
+              {t("roomMap:rooms.copy")}
+            </button>
+            {settings.copyFull && <Tip about={t("roomMap:rooms.copy")} id={`${hintId}-copy`}>{t("roomMap:rooms.full", { max: ROOM_LAYOUTS_MAX })}</Tip>}
+          </div>
+        </div>
       </div>
     </Popover>
+  );
+}
+
+/** What it is and its control at the row's end; what it does is behind the ⓘ beside its name. */
+function Row({ label, hint, hintId, htmlFor, children }: { label: string; hint?: string; hintId?: string; htmlFor?: string; children: ReactNode }) {
+  return (
+    <div className={styles.row}>
+      <span className={styles.name}>
+        {htmlFor ? (
+          <label className={styles.label} htmlFor={htmlFor}>
+            {label}
+          </label>
+        ) : (
+          <span className={styles.label} aria-hidden="true">
+            {label}
+          </span>
+        )}
+        {hint && <Tip about={label} id={hintId}>{hint}</Tip>}
+      </span>
+      {children}
+    </div>
   );
 }
 
@@ -198,36 +221,24 @@ function SurfaceFields({ value, onChange }: { value: RoomSurfaces | undefined; o
   const shown = resolveRoomSurfaces({ surfaces: value });
   return (
     <div className={styles.surfaces}>
-      <div className={styles.surfaceRow}>
-        <span className={styles.surfaceLabel}>{t("roomMap:settings.floor")}</span>
-        <Segmented
+      <div className={cx(styles.row, styles.surface)}>
+        <span className={styles.label}>{t("roomMap:settings.floor")}</span>
+        <SwatchRow
           className={styles.swatches}
-          ariaLabel={t("roomMap:settings.floor")}
+          label={t("roomMap:settings.floor")}
           value={shown.floor}
-          options={FLOOR_ORDER.map((finish) => ({
-            value: finish,
-            label: <span className={styles.swatchDisc} style={{ background: floorSwatchCss(finish) }} aria-hidden="true" />,
-            ariaLabel: t(`roomMap:surfaces.floor.${finish}`),
-            title: t(`roomMap:surfaces.floor.${finish}`),
-            className: styles.swatch,
-          }))}
-          onChange={(floor) => onChange({ floor: floor as FloorFinish })}
+          swatches={FLOOR_ORDER.map((one) => ({ value: one, name: t(`roomMap:surfaces.floor.${one}`), fill: floorSwatchCss(one) }))}
+          onChange={(floor) => onChange({ floor })}
         />
       </div>
-      <div className={styles.surfaceRow}>
-        <span className={styles.surfaceLabel}>{t("roomMap:settings.walls")}</span>
-        <Segmented
+      <div className={cx(styles.row, styles.surface)}>
+        <span className={styles.label}>{t("roomMap:settings.walls")}</span>
+        <SwatchRow
           className={styles.swatches}
-          ariaLabel={t("roomMap:settings.walls")}
+          label={t("roomMap:settings.walls")}
           value={shown.walls}
-          options={WALL_ORDER.map((paint) => ({
-            value: paint,
-            label: <span className={styles.swatchDisc} style={{ background: wallSwatchCss(paint) }} aria-hidden="true" />,
-            ariaLabel: t(`roomMap:surfaces.walls.${paint}`),
-            title: t(`roomMap:surfaces.walls.${paint}`),
-            className: styles.swatch,
-          }))}
-          onChange={(walls) => onChange({ walls: walls as WallColor })}
+          swatches={WALL_ORDER.map((one) => ({ value: one, name: t(`roomMap:surfaces.walls.${one}`), fill: wallSwatchCss(one) }))}
+          onChange={(walls) => onChange({ walls })}
         />
       </div>
     </div>

@@ -686,6 +686,26 @@ describe("RoomView3D", () => {
       await settle();
       expect(builds.last).toBe(framed);
     });
+
+    // Drawn anew in place it had its new colour at once, and the room built after it nothing to bring it over from.
+    it("leave a picture its colour until the room is built that brings the new one in", async () => {
+      const frame = { id: "p", kind: "picture" as const, x: 2, y: 0, width: 1, heightMeters: 0.6, bottomMeters: 1.2 };
+      const families = new Map();
+      const view = (over: { tone?: "white"; width?: number }) => (
+        <RoomView3D config={{ ...plain, structures: [{ ...frame, ...over }] }} lampFamilies={families} label="Room" onFail={() => {}} />
+      );
+      const { rerender, unmount } = render(view({}));
+      await settle();
+      const scene = builds.scene!;
+      const drawn = scene.children.length;
+      rerender(view({ tone: "white" }));
+      expect(scene.children).toHaveLength(drawn);
+      await settle();
+      expect(builds.scene).not.toBe(scene);
+      rerender(view({ tone: "white", width: 1.1 }));
+      expect(builds.scene!.children).toHaveLength(drawn + 1);
+      unmount();
+    });
   });
 
   it("draws again when a lost context comes back, and stops listening once closed", async () => {
@@ -1118,7 +1138,10 @@ describe("RoomView3D", () => {
   describe("what stands beside the selection", () => {
     const config = {
       ...DEFAULT_ROOM_MAP,
-      furniture: [{ id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 }],
+      furniture: [
+        { id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 },
+        { id: "second", type: "other" as const, variant: "monitor" as const, x: 3, y: 1, width: 0.6, height: 0.2 },
+      ],
       hueChannels: [{ channelIndex: 0, x: 0.8, y: 0.8, z: 0, zOrigin: "bridge" as const }],
     };
     const settle = () =>
@@ -1140,6 +1163,10 @@ describe("RoomView3D", () => {
       await settle();
       expect(onSpot).toHaveBeenCalledTimes(told);
       expect(gl.renderers[0]!.render).toHaveBeenCalledTimes(drawn);
+
+      rerender(view("furniture-second"));
+      await settle();
+      expect(onSpot.mock.lastCall?.[0]).toMatchObject({ id: "furniture-second" });
 
       rerender(view("furniture-sofa"));
       await settle();

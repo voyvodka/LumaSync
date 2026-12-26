@@ -182,31 +182,27 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
               title: hueChannelIdLabel(channelId) ?? undefined,
             }),
     main: lock.main ?? blinkMain(blink, t, <IconIdentify />),
-    quick: [
-      {
-        key: "height",
-        label: t("roomMap:inspector.heightLabel"),
-        hint: limit
-          ? t("roomMap:inspector.hueHeightZoneLimit", { name: limit.name, min: formatNumber(metres(range.min), 2), max: formatNumber(metres(range.max), 2) })
-          : undefined,
-        kind: "height",
-        span: 4,
-        narrow: 3,
-        wide: 5,
-        rank: 1,
-        value: height,
-        min: metres(range.min),
-        max: metres(range.max),
-        disabled: locked || range.max <= range.min,
-        valueText: t("roomMap:inspector.hueHeightValueText", { metres: formatNumber(height, 2), label: band }),
-        stop,
-        onChange: (m, { held, typed }) => {
-          const z = toZ(m);
-          if (typed || !drag.hold({ ...at, z })) actions.onHueChannelHeightChange(channelIndex, z, held);
-        },
-        onRelease: drag.release,
-        onCancel: drag.cancel,
+    stick: {
+      key: "height",
+      label: t("roomMap:inspector.heightLabel"),
+      hint: limit
+        ? t("roomMap:inspector.hueHeightZoneLimit", { name: limit.name, min: formatNumber(metres(range.min), 2), max: formatNumber(metres(range.max), 2) })
+        : undefined,
+      kind: "height",
+      value: height,
+      min: metres(range.min),
+      max: metres(range.max),
+      disabled: locked || range.max <= range.min,
+      valueText: t("roomMap:inspector.hueHeightValueText", { metres: formatNumber(height, 2), label: band }),
+      stop,
+      onChange: (m, { held, typed }) => {
+        const z = toZ(m);
+        if (typed || !drag.hold({ ...at, z })) actions.onHueChannelHeightChange(channelIndex, z, held);
       },
+      onRelease: drag.release,
+      onCancel: drag.cancel,
+    },
+    quick: [
       {
         key: "zone",
         label: t("roomMap:inspector.hueZoneLabel"),

@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { LightStructure, RoomStructure } from "@/shared/contracts/roomMap";
 
 import { fetchHouseCards } from "../../dock/DockCard";
-import { cardActions, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
+import { cardActions, dragHeight, field, openMore, renderCard, ROOM, type } from "../../dock/__tests__/renderCard";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -69,39 +69,36 @@ describe("DecorLightCard", () => {
       expect(actions.onDecorLightHeightChange).toHaveBeenCalledWith("dining", undefined);
       unmount();
       show();
-      expect(stop("roomMap:inspector.hueHung")).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByRole("button", { name: "roomMap:inspector.hueHang" })).toBeNull();
+      expect(screen.getByText("· roomMap:inspector.hueHung")).toBeInTheDocument();
     });
 
     it("is held in the room while dragged and saved once, when let go", () => {
       const onPreviewLightRise = vi.fn<(id: string, rise: number | null) => boolean>(() => true);
       // Hung at 1.75 m, as a pendant is in a 2.5 m room.
       const { actions } = show(pendant, { actions: { ...cardActions(), onPreviewLightRise } });
-      fireEvent.pointerDown(slider());
-      fireEvent.change(slider(), { target: { value: "1.4" } });
-      fireEvent.change(slider(), { target: { value: "1.2" } });
+      dragHeight([1.4, 1.2]);
       expect(onPreviewLightRise).toHaveBeenLastCalledWith("decor-dining", expect.closeTo(-0.55, 6));
       expect(actions.onDecorLightHeightChange).not.toHaveBeenCalled();
-      fireEvent.pointerUp(slider());
+      fireEvent.pointerUp(slider(), { pointerId: 1 });
       expect(actions.onDecorLightHeightChange).toHaveBeenCalledTimes(1);
       expect(actions.onDecorLightHeightChange).toHaveBeenCalledWith("dining", expect.closeTo(1.2, 6));
     });
 
-    it("is taken to where it hangs by a drag that comes near, not by a key or a typed number", () => {
+    it("is taken to where it hangs by a drag that comes near, not by a typed number", () => {
       const { actions } = show({ ...pendant, dropMeters: 1.5 });
-      fireEvent.pointerDown(slider());
-      fireEvent.change(slider(), { target: { value: "1.73" } });
+      dragHeight([1.73]);
       expect(actions.onDecorLightHeightChange).toHaveBeenLastCalledWith("dining", undefined, false);
-      fireEvent.pointerUp(slider());
-      fireEvent.change(slider(), { target: { value: "1.73" } });
+      fireEvent.pointerUp(slider(), { pointerId: 1 });
+      type(field("roomMap:inspector.heightLabel"), "1.73");
       expect(actions.onDecorLightHeightChange).toHaveBeenLastCalledWith("dining", 1.73, false);
       type(field("roomMap:inspector.heightLabel"), "1.76");
       expect(actions.onDecorLightHeightChange).toHaveBeenLastCalledWith("dining", 1.76, false);
     });
 
-    it("is one change through a drag on the plan, which cannot hold it", () => {
+    it("is one change through a drag in the flat picture, which cannot hold it", () => {
       const { actions } = show({ ...pendant, dropMeters: 1.5 });
-      fireEvent.pointerDown(slider());
-      for (const value of ["1.2", "1.3", "1.4"]) fireEvent.change(slider(), { target: { value } });
+      dragHeight([1.2, 1.3, 1.4]);
       expect(actions.onDecorLightHeightChange.mock.calls.map(([, , held]) => held)).toEqual([false, true, true]);
     });
 

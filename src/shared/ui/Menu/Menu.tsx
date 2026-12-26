@@ -12,8 +12,6 @@ export interface MenuItem {
   /** Lets something go (forget, remove): drawn red. */
   danger?: boolean;
   disabled?: boolean;
-  /** The id of the line that says why it is off. */
-  describedBy?: string;
   /** Asks first, beside "…", and runs `onSelect` only on yes. */
   confirm?: MenuConfirm;
 }
@@ -31,6 +29,8 @@ interface MenuProps {
   /** Names the "…" button, e.g. "More for Living room". */
   label: string;
   items: readonly MenuItem[];
+  /** Why some of them are off, under them. */
+  note?: string;
   testId?: string;
 }
 
@@ -40,7 +40,7 @@ interface MenuProps {
  * closes it and hands focus back to "…" before the action runs, so a confirmation the action
  * opens returns focus to a button that is still there.
  */
-export function Menu({ label, items, testId }: MenuProps) {
+export function Menu({ label, items, note, testId }: MenuProps) {
   const [open, setOpen] = useState(false);
   // The item whose question is up, beside the same "…": the list closes, the question takes its place.
   const [asking, setAsking] = useState<MenuItem | null>(null);
@@ -50,6 +50,7 @@ export function Menu({ label, items, testId }: MenuProps) {
   const ref = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const id = useId();
+  const noteId = useId();
 
   useEffect(() => {
     if (open) listRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
@@ -84,7 +85,7 @@ export function Menu({ label, items, testId }: MenuProps) {
               key={item.id}
               type="button"
               disabled={item.disabled}
-              aria-describedby={item.describedBy}
+              aria-describedby={item.disabled && note ? noteId : undefined}
               className={cx(styles.item, item.danger && styles.danger)}
               onClick={() => {
                 setOpen(false);
@@ -96,6 +97,11 @@ export function Menu({ label, items, testId }: MenuProps) {
               {item.label}
             </button>
           ))}
+          {note && (
+            <p id={noteId} className={styles.note}>
+              {note}
+            </p>
+          )}
         </div>
       </Popover>
       {asked?.confirm ? (

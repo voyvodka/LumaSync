@@ -119,9 +119,6 @@ export function monitor(k: AccentKit, hold: ScreenHold, curve: number | null): P
 }
 
 /** Low enough that no wall shows under it from the corner the room opens at. */
-/** Cream cloth, lighter than the upholstery's: that one in folds was the default wall's own colour. */
-const LINEN = 0xfff6e6;
-
 /** A window's curtains, along x from its middle and out into the room along z: a rod at `rodY` on two
  *  brackets, and its cloth in folds down to `foot`. */
 export function curtains(k: AccentKit, window: WindowStructure, run: CurtainRun, rodY: number, foot: number): Part[] {
@@ -132,7 +129,7 @@ export function curtains(k: AccentKit, window: WindowStructure, run: CurtainRun,
   for (const x of [from, to]) parts.push(steel(k.ball(0.019, x, rodY, out, P.metal, 12)));
   for (const x of [from + 0.02, to - 0.02]) parts.push(steel(k.block(0.012, 0.03, out, x, rodY - 0.015, out / 2, P.metal, 0.003)));
   const picked = window.curtainTone ?? "cream";
-  const [tone, dark] = picked === "cream" ? [LINEN, 0.76] : [k.TONES[picked], 0.62];
+  const [tone, dark] = picked === "cream" ? [k.LINEN, 0.76] : [k.TONES[picked], 0.62];
   for (const { from: a, to: b, folds } of run.panels) {
     // No two folds alike: evenly spaced and equally deep, they read as a ribbed board.
     const turns = folds * 2;

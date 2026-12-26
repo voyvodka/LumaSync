@@ -173,9 +173,10 @@ describe("TitleBar on an errand", () => {
     return { toggle: screen.getByTestId("ui-mode-toggle"), onSwitchUIMode };
   };
 
-  it("says where the way back leads, in words", () => {
+  it("keeps its icon and says in its tip where the way back leads", () => {
     const { toggle, onSwitchUIMode } = bar("full", true);
-    expect(toggle).toHaveTextContent("‹ settings:nav.compact");
+    expect(toggle.textContent).toBe("");
+    expect(toggle).toHaveAttribute("title", "settings:nav.backToCompact");
     expect(toggle).toHaveAccessibleName("settings:nav.backToCompact");
     fireEvent.click(toggle);
     expect(onSwitchUIMode).toHaveBeenCalledExactlyOnceWith("compact");

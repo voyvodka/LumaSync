@@ -2,10 +2,12 @@
 // "Auto" reads as without loading the 3D view.
 import { furnitureObjectId, TV_ANCHOR_OBJECT_ID } from "@/features/room-map/model/objectId";
 import {
+  DESK_LEG_TONES,
   DESK_LEGS,
   DESK_SHAPES,
   type DeskLegs,
   type DeskStyle,
+  FURNITURE_CATALOGUE,
   FURNITURE_VARIANTS,
   type FurniturePlacement,
   type FurnitureTone,
@@ -817,9 +819,34 @@ export function hexCss(colour: number): string {
   return `#${colour.toString(16).padStart(6, "0")}`;
 }
 
-/** A tone as a CSS colour. */
-export function toneCss(tone: FurnitureTone): string {
-  return hexCss(FURNITURE_TONE_COLORS[tone]);
+/** Lacquered, or the plants' pots are: beside a cream one the white of the wood read as the same. */
+const POT_WHITE = 0xf4f3f1;
+/** A sideboard's doors under its oak top, and a fridge, until a tone says otherwise. */
+export const CABINET_PAINT = 0xddd5c9;
+export const FRIDGE_STEEL = 0xc4c8cd;
+/** Steel legs, where a desk has them. */
+export const LEG_STEEL = 0x2b2d31;
+/** A window's cream cloth, lighter than the upholstery's: that one in folds was the default wall's own colour. */
+export const LINEN = 0xfff6e6;
+
+/** What a piece is with no tone picked: its colours, two where it has two, and the tone that comes to the same. */
+export interface OwnLook {
+  colours: readonly number[];
+  tone?: FurnitureTone;
+  /** A plant's tones colour its pot. */
+  pot?: boolean;
+}
+
+const toneColour = (tone: FurnitureTone, pot = false): number => (pot && tone === "white" ? POT_WHITE : FURNITURE_TONE_COLORS[tone]);
+
+/** A tone as a CSS colour, as `own`'s piece takes it. */
+export function toneCss(tone: FurnitureTone, own?: OwnLook): string {
+  return hexCss(toneColour(tone, own?.pot));
+}
+
+/** An own look as a CSS `background`: one colour, or its two side by side. */
+export function ownCss({ colours: [one = 0, other] }: OwnLook): string {
+  return other === undefined ? hexCss(one) : `linear-gradient(135deg, ${hexCss(one)} 50%, ${hexCss(other)} 50%)`;
 }
 
 const FABRIC_TONES: ReadonlySet<FurnitureTone> = new Set(["slate", "caramel", "sage", "charcoal", "cream", "brick"]);
@@ -853,8 +880,28 @@ export function furnitureColours(item: FurniturePlacement, model: FurnitureModel
   const plain: FurnitureColours = { fabric: ownFabric, wood: ownWood, woodToned: model.kind === "wardrobe" || "base" in model };
   const tone = resolveFurnitureTone(item);
   // A plant's tone is its pot, whichever family the tone comes from.
-  if (model.kind === "plant") return { ...plain, fabric: tone === undefined ? FURNITURE_TONE_COLORS.cream : FURNITURE_TONE_COLORS[tone] };
+  if (model.kind === "plant") return { ...plain, fabric: toneColour(tone ?? "cream", true) };
   if (tone === undefined) return plain;
   if (FABRIC_TONES.has(tone)) return { ...plain, fabric: FURNITURE_TONE_COLORS[tone] };
   return { ...plain, wood: FURNITURE_TONE_COLORS[tone], woodToned: true };
 }
+
+export function ownLook(item: FurniturePlacement, model: FurnitureModel): OwnLook {
+  const { fabric, wood } = furnitureColours({ ...item, tone: undefined }, model);
+  if (model.kind === "cabinet") return { colours: [CABINET_PAINT, wood] };
+  if (model.kind === "fridge") return { colours: [FRIDGE_STEEL] };
+  const pot = model.kind === "plant";
+  const { tones }: { tones: readonly FurnitureTone[] } = FURNITURE_CATALOGUE[resolveFurnitureType(item.type)];
+  const own = pot || FABRIC_TONES.has(tones[0]!) ? fabric : wood;
+  return { colours: [own], tone: tones.find((tone) => toneColour(tone, pot) === own), ...(pot && { pot }) };
+}
+
+/** The same for what holds a desk up: steel, or built of the top's own wood. */
+export function ownLegs(legs: DeskLook["legs"], top: number): OwnLook {
+  if (legs === DESK_LEGS.FRAME || legs === DESK_LEGS.LIFT) return { colours: [LEG_STEEL], tone: "black" };
+  return { colours: [top], tone: DESK_LEG_TONES.find((tone) => FURNITURE_TONE_COLORS[tone] === top) };
+}
+
+/** Curtains are cream and frames walnut until one is picked. */
+export const OWN_CURTAINS: OwnLook = { colours: [LINEN], tone: "cream" };
+export const OWN_FRAMES: OwnLook = { colours: [FURNITURE_TONE_COLORS.walnut], tone: "walnut" };

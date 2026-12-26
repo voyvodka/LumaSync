@@ -73,7 +73,6 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   nav: {
     switchToCompact: "Fenêtre compacte",
-    compact: "Compact",
     backToCompact: "Revenir à la fenêtre compacte",
     switchToFull: "Grande fenêtre",
     sections: {

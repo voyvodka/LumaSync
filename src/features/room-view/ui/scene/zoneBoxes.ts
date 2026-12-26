@@ -4,6 +4,7 @@ import {
   BoxGeometry,
   BufferGeometry,
   type Camera,
+  type Color,
   DoubleSide,
   EdgesGeometry,
   Float32BufferAttribute,
@@ -84,6 +85,8 @@ export interface ZoneLight {
 
 export interface ZoneBoxes {
   group: Group;
+  /** Each zone's own colour, as its lines and its fill have it. */
+  tints: ReadonlyMap<string, readonly Color[]>;
   /** True when what is shown changed. */
   mark(marks: ZoneMarks | null): boolean;
   /** Its cube on `rect` (plan metres) at `centerZ` (Hue units), its lights with it, while held; null
@@ -301,6 +304,7 @@ export function buildZoneBoxes(
   };
   return {
     group,
+    tints: new Map(built.map(({ id, fill, edges, foot }) => [id, [fill, edges, foot].map(({ material }) => material.color)])),
     mark,
     hold(zoneId, rect, centerZ) {
       const zone = zones.find((z) => z.id === zoneId);

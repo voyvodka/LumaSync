@@ -17,6 +17,7 @@ import {
 import { useDragStart } from "../../state/useDragStart";
 import { DecimalField } from "../DecimalField";
 import { GlyphDepth, GlyphOffset, GlyphWidth } from "../objects/fieldGlyphs";
+import { Tip } from "./DockParts";
 import styles from "./RoomShapeField.module.css";
 
 // Spelled out so the key check sees every one.
@@ -75,10 +76,13 @@ export function RoomShapeField({
   shape,
   dimensions,
   onChange,
+  hint,
 }: {
   shape: FootprintShape;
   dimensions: RoomDimensions;
   onChange: (shape: FootprintShape, held?: boolean) => void;
+  /** How the walls are moved, behind the ⓘ beside the name. */
+  hint: string;
 }) {
   const { t } = useTranslation();
   const kind = shape.kind === "custom" ? null : shape.kind;
@@ -90,8 +94,9 @@ export function RoomShapeField({
   return (
     <div className={styles.field}>
       <div className={styles.row}>
-        <span className={styles.label}>
-          {shape.kind === "custom" ? t("roomMap:shape.custom") : t("roomMap:shape.label")}
+        <span className={styles.name}>
+          <span className={styles.label}>{shape.kind === "custom" ? t("roomMap:shape.custom") : t("roomMap:shape.label")}</span>
+          <Tip about={t("roomMap:shape.label")}>{hint}</Tip>
         </span>
         <Segmented
           className={styles.group}

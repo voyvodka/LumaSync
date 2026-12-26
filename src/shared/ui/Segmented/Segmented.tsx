@@ -28,6 +28,8 @@ interface SegmentedProps<T extends string> {
   /** The group's look is the caller's: every strip in the app keeps its own class. */
   className?: string;
   itemClassName?: string;
+  /** Drawn among the options, first and out of a reader's way: what marks the chosen one. */
+  mark?: ReactNode;
   disabled?: boolean;
 }
 
@@ -40,6 +42,7 @@ export function Segmented<T extends string>({
   ariaDescribedBy,
   className,
   itemClassName,
+  mark,
   disabled = false,
 }: SegmentedProps<T>) {
   const byValue = new Map(options.map((option) => [option.value, option]));
@@ -59,6 +62,7 @@ export function Segmented<T extends string>({
       aria-describedby={ariaDescribedBy}
       aria-disabled={disabled || undefined}
     >
+      {mark}
       {options.map((option) => (
         <button
           key={option.value}
