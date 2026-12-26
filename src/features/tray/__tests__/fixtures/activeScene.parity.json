@@ -136,6 +136,46 @@
       "running": {"kind":"effect","level":1,"effect":{"id":"wave","speed":0.5,"brightness":1}},
       "smoothing": "moderate",
       "active": "wave"
+    },
+    {
+      "name": "the painting is part of the look",
+      "scenes": [{"id":"plain","kind":"solid","name":"plain","solid":{"r":255,"g":110,"b":20,"brightness":0.5}},{"id":"corner","kind":"solid","name":"corner","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":5000,"r":255,"g":0,"b":0}]}}}],
+      "tray": [{"id":"plain","name":"plain","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.5}},"level":0.5,"smoothing":null},{"id":"corner","name":"corner","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":5000,"r":255,"g":0,"b":0}]}}},"level":0.5,"smoothing":null}],
+      "running": {"kind":"solid","level":0.5,"solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":5000,"r":255,"g":0,"b":0}]}}},
+      "smoothing": "moderate",
+      "active": "corner"
+    },
+    {
+      "name": "a light that is not painted there",
+      "scenes": [{"id":"corner","kind":"solid","name":"corner","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":5000,"r":255,"g":0,"b":0}]}}}],
+      "tray": [{"id":"corner","name":"corner","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":5000,"r":255,"g":0,"b":0}]}}},"level":0.5,"smoothing":null}],
+      "running": {"kind":"solid","level":0.5,"solid":{"r":255,"g":110,"b":20,"brightness":0.5}},
+      "smoothing": "moderate",
+      "active": null
+    },
+    {
+      "name": "one more light, there or not",
+      "scenes": [{"id":"corner","kind":"solid","name":"corner","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":5000,"r":255,"g":0,"b":0}]}}}],
+      "tray": [{"id":"corner","name":"corner","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":5000,"r":255,"g":0,"b":0}]}}},"level":0.5,"smoothing":null}],
+      "running": {"kind":"solid","level":0.5,"solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":5000,"r":255,"g":0,"b":0}],"gone":[{"from":0,"to":5000,"r":255,"g":0,"b":0}]}}},
+      "smoothing": "moderate",
+      "active": null
+    },
+    {
+      "name": "a painted white is its temperature",
+      "scenes": [{"id":"bed","kind":"solid","name":"bed","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":10000,"r":255,"g":177,"b":110,"kelvin":3000,"share":30}]}}}],
+      "tray": [{"id":"bed","name":"bed","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":10000,"r":255,"g":177,"b":110,"kelvin":3000,"share":30}]}}},"level":0.5,"smoothing":null}],
+      "running": {"kind":"solid","level":0.5,"solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":10000,"r":1,"g":177,"b":110,"kelvin":3000,"share":30}]}}},
+      "smoothing": "moderate",
+      "active": "bed"
+    },
+    {
+      "name": "another share of the brightness",
+      "scenes": [{"id":"bed","kind":"solid","name":"bed","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":10000,"r":255,"g":177,"b":110,"kelvin":3000,"share":30}]}}}],
+      "tray": [{"id":"bed","name":"bed","mode":{"kind":"solid","solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":10000,"r":255,"g":177,"b":110,"kelvin":3000,"share":30}]}}},"level":0.5,"smoothing":null}],
+      "running": {"kind":"solid","level":0.5,"solid":{"r":255,"g":110,"b":20,"brightness":0.5,"painted":{"desk":[{"from":0,"to":10000,"r":255,"g":177,"b":110,"kelvin":3000,"share":31}]}}},
+      "smoothing": "moderate",
+      "active": null
     }
   ]
 }

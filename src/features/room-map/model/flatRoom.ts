@@ -24,6 +24,8 @@ export interface FlatView {
 export interface FitInsets {
   top: number;
   bottom: number;
+  left?: number;
+  right?: number;
 }
 
 const PAD_PX = 26;
@@ -32,8 +34,10 @@ const SCALE_MAX = 400;
 
 export function wholeRoom(view: { width: number; height: number }, insets: FitInsets, { widthMeters: w, depthMeters: d }: RoomDimensions): FlatView {
   const free = view.height - insets.top - insets.bottom;
-  const scale = clamp(Math.min((view.width - 2 * PAD_PX) / w, (free - 2 * PAD_PX) / d), SCALE_MIN, SCALE_MAX);
-  return { scale, x: (view.width - w * scale) / 2, y: insets.top + (free - d * scale) / 2 };
+  const left = insets.left ?? 0;
+  const wide = view.width - left - (insets.right ?? 0);
+  const scale = clamp(Math.min((wide - 2 * PAD_PX) / w, (free - 2 * PAD_PX) / d), SCALE_MIN, SCALE_MAX);
+  return { scale, x: left + (wide - w * scale) / 2, y: insets.top + (free - d * scale) / 2 };
 }
 
 /** Closer or further by `factor`, the point `at` of the view staying where it is. */

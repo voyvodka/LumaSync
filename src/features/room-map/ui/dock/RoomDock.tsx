@@ -1,17 +1,16 @@
-import { createContext, type KeyboardEvent, lazy, type MouseEvent, type ReactNode, type Ref, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, type KeyboardEvent, lazy, type MouseEvent, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
 import type { FurnitureType, FurnitureVariant, RoomMapConfig, ScreenKind } from "@/shared/contracts/roomMap";
-import { cx } from "@/shared/lib/cx";
 
 import { decorLightNames } from "../../model/decorLight";
 import type { NewPiece } from "../../model/furnitureKinds";
 import { furnitureName } from "../../model/furnitureName";
-import { hueChannelName } from "../../model/hueChannelLabel";
 import { hueToPlanMetres, resolveHueChannelWorld } from "../../model/hueChannelPosition";
 import type { LibraryDrop } from "../../model/libraryDrop";
+import type { LightNames } from "../../model/lightNames";
 import { pieceUnder } from "../../model/lightSeat";
 import type { PlacedMonitor, PlacedScreen } from "../../model/placeAtWall";
 import { type InspectorTarget, resolveInspectorTarget } from "../../model/resolveInspectorTarget";
@@ -24,9 +23,12 @@ import { CardBar } from "./CardBar";
 import { cardKey, cardLocked, type CardSource, type CardTarget, DockCard, fetchHouseCards, fetchHueCards } from "./DockCard";
 import { DockFrame } from "./DockFrame";
 import { IconObjects, IconRoom } from "./dockIcons";
+import type { DrawerBox } from "./dockGeometry";
 import { DockPalette } from "./DockPalette";
 import type { GroupSelection } from "./GroupCard";
 import type { PaletteHueArea } from "./HueAreaNote";
+import { RailButton } from "./RailButton";
+import railStyles from "./RailButton.module.css";
 import styles from "./RoomDock.module.css";
 import type { RoomSettings } from "./RoomPanel";
 
@@ -41,7 +43,7 @@ const TemplatesPopover = lazy(() => import("./TemplatesPopover").then((m) => ({ 
 
 export interface DockTemplates {
   /** The template to show in the room behind the drawer, or `null` for the room as it is. */
-  onPreview: (template: RoomMapConfig | null) => void;
+  onPreview: (template: RoomMapConfig | null, drawer?: DrawerBox) => void;
   onMoveOn?: () => void;
   onApply: (template: RoomMapConfig) => void;
   /** A pick would open one more room, and there is no space for it. */
@@ -95,7 +97,7 @@ function focusLost(): boolean {
 }
 
 /** The selection in a sentence, for the polite announcement a canvas selection makes. */
-function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): string {
+function describe(target: CardTarget, config: RoomMapConfig, names: LightNames, t: TFunction): string {
   const say = (type: string, name: string) => t("roomMap:dock.selected", { type, name });
   switch (target.kind) {
     case "tv":
@@ -104,9 +106,9 @@ function describe(target: CardTarget, config: RoomMapConfig, t: TFunction): stri
       // The number tells one monitor from the other.
       return say(t("roomMap:inspector.typeFurniture"), pieceNames(config, t).get(target.item.id) ?? furnitureName(target.item, t));
     case "usb":
-      return say(t("roomMap:inspector.typeUsb"), t("roomMap:objectPanel.ledLabel", { count: String(target.strip.ledCount) }));
+      return say(t("roomMap:inspector.typeUsb"), names.strip(target.strip));
     case "hueChannel":
-      return say(t("roomMap:inspector.typeHue"), hueChannelName(target.channel, t));
+      return say(t("roomMap:inspector.typeHue"), names.lamp(target.channel));
     case "image":
       return say(t("roomMap:inspector.typeImage"), target.layer.label);
     case "decor":
@@ -264,7 +266,7 @@ export function RoomDock(props: RoomDockProps) {
       // back to the editor rather than to nowhere.
       if (focusInDock.current && focusLost()) onFocusEditor();
     }
-    setAnnouncement(asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, t));
+    setAnnouncement(asked !== null || target.kind === "empty" ? "" : group ? t("roomMap:dock.groupSelected", { count: group.names.length }) : describe(target, config, props.names, t));
   }, [key]);
 
   // Unlock, Lock, "Straighten" or the stick's stop goes with its own press, on a card that stays. Each
@@ -324,7 +326,7 @@ export function RoomDock(props: RoomDockProps) {
         }}
         onPageClick={onPageClick}
         rail={
-          <div className={styles.rail}>
+          <div className={railStyles.rail}>
             <RailButton
               ref={objectsRef}
               label={t("roomMap:dock.objects")}
@@ -367,6 +369,7 @@ export function RoomDock(props: RoomDockProps) {
                   anchorRef={objectsRef}
                   id={objectsId}
                   config={config}
+                  names={props.names}
                   zones={zones}
                   selectedId={selectedId}
                   group={group?.ids}
@@ -494,46 +497,6 @@ function Arrival({ onArrive }: { onArrive: () => void }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the card's arrival is the trigger
   useLayoutEffect(onArrive, []);
   return null;
-}
-
-function RailButton({
-  ref,
-  label,
-  icon,
-  open,
-  controls,
-  testId,
-  onReach,
-  onClick,
-}: {
-  ref: Ref<HTMLButtonElement>;
-  label: string;
-  icon: ReactNode;
-  open: boolean;
-  controls?: string;
-  testId: string;
-  /** Pointed at or focused, before any press. */
-  onReach?: () => void;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className={cx(styles.railButton, open && styles.railOpen)}
-      aria-label={label}
-      title={label}
-      aria-expanded={open}
-      aria-controls={controls}
-      data-testid={testId}
-      onPointerEnter={onReach}
-      onFocus={onReach}
-      onClick={onClick}
-    >
-      {icon}
-      <span className={styles.railWord}>{label}</span>
-    </button>
-  );
 }
 
 const BesideContext = createContext<{ id: string | null; slot: HTMLElement | null; ceiling: number; follow: FollowSpot | null; below: { name: string; at: number } | null; onLeave: () => void }>({

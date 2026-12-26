@@ -126,6 +126,9 @@ const lights: Catalogue<typeof enLights> = {
     colour: "Renk",
     white: "Beyaz",
     temperature: "Sıcaklık",
+    ownColours_one: "{{count}} ışık kendi renginde",
+    ownColours_other: "{{count}} ışık kendi renginde",
+    previousColours: "Önceki renkler",
     kelvinValue: "{{kelvin}} K",
   },
   effect: {

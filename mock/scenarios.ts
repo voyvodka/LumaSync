@@ -18,9 +18,9 @@ import { readStoredScenes } from "../src/features/scenes/model/sceneLibrary";
 import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
 import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
-import { areaOf, FULL_HALL, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
+import { areaOf, counted, FULL_HALL, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
 import { furnishedOnly, ROOM_MAP_PRESETS } from "./roomMaps";
-import type { MockBrands, MockDisplay, MockHueArea, MockLightStanding, MockWorld } from "./state";
+import type { MockBrands, MockDisplay, MockHueArea, MockHueLamp, MockLightStanding, MockWorld } from "./state";
 
 export const SCENARIO_IDS = [
   "first-launch",
@@ -55,6 +55,8 @@ export const SCENARIO_IDS = [
   "brands-found",
   "brands-added",
   "room-strips",
+  "room-two-lights",
+  "room-many-lights",
   "long-strip",
   "twelve-lights",
   "three-strips",
@@ -516,6 +518,16 @@ function hueAreas(
   return w;
 }
 
+/** These lamps in one area, lit, in a room with these strips; `drawn` of them have their place in it. */
+function roomOf(lamps: MockHueLamp[], ledStrips: LedStrip[], drawn: number, lightsSay: Record<string, MockLightStanding> = {}): MockWorld {
+  const area = counted({ ...areaOf("area-tv", "Oturma odası", []), lights: lamps.map(({ serviceId, points }) => ({ serviceId, points })) });
+  const w = withHue(strips(ledStrips, lightsSay));
+  const map = ROOM_MAP_PRESETS.strips.build()!;
+  w.hue = { ...w.hue, lamps, areas: [area], selectedAreaId: area.id, channels: [] };
+  w.shellState = { ...w.shellState, lastHueAreaId: area.id, roomMap: { ...map, usbStrips: map.usbStrips.slice(0, drawn) } };
+  return w;
+}
+
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
   apps: {
     id: "apps",
@@ -663,6 +675,36 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     build: () => {
       const w = strips([usbStrip("tv", "COM10", "TV"), usbStrip("desk", "COM11", "Desk"), { ...usbStrip("shelf", "COM12", "Shelf"), enabled: false }], { desk: LIT });
       return { ...w, shellState: { ...w.shellState, roomMap: ROOM_MAP_PRESETS.strips.build() }, scenario: "room-strips" };
+    },
+  },
+  "room-two-lights": {
+    id: "room-two-lights",
+    label: "Room: two lights",
+    summary: "A strip behind the screen and one Hue lamp.",
+    build: () => ({ ...roomOf([{ ...GRADIENT_LAMPS[1]!, name: "Köşe lambası" }], [usbStrip("tv", "COM10", "TV şeridi")], 1), scenario: "room-two-lights" }),
+  },
+  "room-many-lights": {
+    id: "room-many-lights",
+    label: "Room: twenty-five lights",
+    summary: "Fifteen Hue lamps, three strips in the room, and seven lights with no place in it.",
+    build: () => {
+      // Round the room and through its middle: the household's own places are a few, one on another.
+      const lamps = [...HOUSEHOLD, ...GRADIENT_LAMPS].map((lamp, at) => {
+        const turn = (at / 11) * 2 * Math.PI;
+        const spot = { x: Math.cos(turn) * 0.8, y: Math.sin(turn) * 0.8, z: [-0.6, 0, 0.8][at % 3]! };
+        return lamp.points.length > 1 ? lamp : { ...lamp, points: [spot] };
+      });
+      const ledStrips = [
+        usbStrip("tv", "COM10", "TV şeridi"),
+        usbStrip("desk", "COM11", "Raf şeridi"),
+        { ...usbStrip("shelf", "COM12", "Koltuk altı"), enabled: false },
+        usbStrip("hall", "COM13", "Merdiven"),
+        usbStrip("kitchen", "COM14"),
+        wledStrip("balcony", "192.168.1.42", "Balkon"),
+        wledStrip("garage", "192.168.1.57", "Garaj"),
+      ];
+      const say = { hall: { state: "unplugged", reason: null, detail: "PORT_NOT_FOUND" }, balcony: LIT, garage: { state: "silent", reason: null, detail: null } } as const;
+      return { ...withLaterLights(roomOf(lamps, ledStrips, 3, { desk: LIT, kitchen: LIT, ...say })), scenario: "room-many-lights" };
     },
   },
   "long-strip": {

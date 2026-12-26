@@ -50,8 +50,8 @@ describe("RoomShapeField", () => {
     expect(onChange).toHaveBeenLastCalledWith({ ...shape, width: 2 }, true);
     rerender(field({ ...shape, width: 2, offset: 2.5 }));
     fireEvent.pointerMove(box(), { clientX: 104, pointerId: 1 });
-    expect(onChange).toHaveBeenLastCalledWith({ ...shape, width: 1.1 }, true);
     fireEvent.pointerUp(box(), { clientX: 104, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith({ ...shape, width: 1.1 }, true);
 
     rerender(field({ ...shape, width: 1.1, offset: 2 }));
     const depth = screen.getByTestId("room-shape-depth");

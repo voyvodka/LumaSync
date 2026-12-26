@@ -7,6 +7,7 @@ import { cx } from "@/shared/lib/cx";
 import styles from "./SelectionFrame.module.css";
 import { pastSlop, useEscapeCancels } from "./dragIntent";
 import { placeName } from "../../model/aboveLabels";
+import { IS_MAC } from "../keyCaps";
 import { useSelectionLayer, WordsFloorContext } from "./selectionLayer";
 
 /** A side or corner of the frame: which way its handle grows the piece, in the piece's own axes. */
@@ -205,7 +206,7 @@ export function SelectionFrame({
                 <span
                   aria-hidden="true"
                   className={styles.knob}
-                  title={t("roomMap:frame.rotate")}
+                  title={t("roomMap:frame.rotate", { shift: IS_MAC ? "⇧" : t("common:keys.shift") })}
                   data-reach="handle"
                   data-testid="frame-rotate"
                   onPointerDown={(event) => begin(event, "rotate")}

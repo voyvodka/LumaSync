@@ -319,6 +319,7 @@ fn red(total: u16) -> LightingModeConfig {
             b: 0,
             brightness: 1.0,
             kelvin: None,
+            painted: None,
         }),
         ..ambilight(total)
     }
@@ -771,6 +772,7 @@ fn a_preview_scene_drives_the_mode_s_strip_alone() {
 
 fn record(port: &str, leds: usize) -> ActiveStrip {
     ActiveStrip {
+        id: None,
         plan: UsbOutputPlan::Serial(port.to_string()),
         layout: Some(calibration(leds as u16)),
         led_count: leds,

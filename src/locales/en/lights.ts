@@ -123,6 +123,9 @@ export default {
     colour: "Colour",
     white: "White",
     temperature: "Temperature",
+    ownColours_one: "{{count}} light in its own colour",
+    ownColours_other: "{{count}} lights in their own colours",
+    previousColours: "Previous colours",
     kelvinValue: "{{kelvin}} K",
   },
   effect: {

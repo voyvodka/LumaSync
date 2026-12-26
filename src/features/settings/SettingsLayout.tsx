@@ -100,6 +100,7 @@ const LightsPanel = memo(function LightsPanel() {
   const { goToSection } = useNavigationActions();
   const addLight = useCallback(() => void goToSection(SECTION_IDS.DEVICES, "add"), [goToSection]);
   const openHue = useCallback(() => void goToSection(SECTION_IDS.DEVICES, "hue"), [goToSection]);
+  const openRoom = useCallback(() => void goToSection(SECTION_IDS.ROOM_MAP), [goToSection]);
   // Without a light there is nothing to set: the page is the list that adds one. It stays while a light it
   // is adding is not done, though that is in the list by then.
   const rowsRead = useLightRows(areRowsRead);
@@ -121,6 +122,7 @@ const LightsPanel = memo(function LightsPanel() {
         onAddOutput={addLight}
         onOpenHue={openHue}
         onOpenLight={openLight}
+        onOpenRoom={openRoom}
       />
     </div>
   );

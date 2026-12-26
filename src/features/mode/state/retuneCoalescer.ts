@@ -43,6 +43,18 @@ function signature(tuning: LightingTuning): string {
   );
 }
 
+/** `tuning` with what `other` says of the painting, where it names none itself. */
+function withPainted(tuning: LightingTuning, other: LightingTuning | null | undefined): LightingTuning {
+  const painted = other?.solid?.painted;
+  return tuning.solid && !tuning.solid.painted && painted ? { ...tuning, solid: { ...tuning.solid, painted } } : tuning;
+}
+
+/** The same light: one that names no painting has the one that runs, and one that runs without says so by leaving it out. */
+function runsAsSent(running: LightingTuning, sent: LightingTuning): boolean {
+  const said = running.solid ? { ...running, solid: { ...running.solid, painted: running.solid.painted ?? {} } } : running;
+  return signature(said) === signature(withPainted(sent, said));
+}
+
 /**
  * At most one `retune_lighting` in flight and one waiting, the waiting one
  * always the newest. A drag that commits faster than the backend answers
@@ -51,7 +63,8 @@ function signature(tuning: LightingTuning): string {
  * a snapshot since showed something else running. This is what keeps a slider
  * drag, or a re-render that rebuilds the same payload, from becoming a storm.
  * A scene is a press, not a step of a drag: it says what the brightness after it
- * means, so one that waits is sent before the value that came after it.
+ * means, so one that waits is sent before the value that came after it. A value that names no
+ * painting takes on what the one it replaces said of it, or a brightness would drop the colour for all before it.
  */
 export function createRetuneCoalescer(
   send: (tuning: LightingTuning) => Promise<RetuneLightingResult>,
@@ -59,10 +72,12 @@ export function createRetuneCoalescer(
   let inFlight: string | null = null;
   let pending: LightingTuning[] = [];
   let lastSent: string | null = null;
+  let lastTuning: LightingTuning | null = null;
 
   const start = (tuning: LightingTuning, sig: string) => {
     inFlight = sig;
     lastSent = sig;
+    lastTuning = tuning;
     void send(tuning)
       .catch((error) => {
         console.error("[LumaSync] retune_lighting failed:", error);
@@ -76,10 +91,12 @@ export function createRetuneCoalescer(
   };
 
   return {
-    push: (tuning) => {
+    push: (next) => {
+      const waiting = pending[pending.length - 1];
+      const tuning = waiting && !waiting.scene && !next.scene ? withPainted(next, waiting) : next;
       const sig = signature(tuning);
       if (inFlight !== null) {
-        const scenes = pending.filter((waiting) => waiting.scene);
+        const scenes = pending.filter(({ scene }) => scene);
         // Back to the value in flight: nothing more needs to go.
         pending = scenes.length === 0 && sig === inFlight ? [] : tuning.scene ? [tuning] : [...scenes, tuning];
         return;
@@ -94,7 +111,7 @@ export function createRetuneCoalescer(
     // Clears only, never adopts: a drag's own publishes lag its sends, so a stale
     // snapshot taken as what runs would drop the value it has not caught up to yet.
     observe: (running) => {
-      if (lastSent !== null && (running === null || signature(running) !== lastSent)) lastSent = null;
+      if (lastSent !== null && (running === null || lastTuning === null || !runsAsSent(running, lastTuning))) lastSent = null;
     },
   };
 }

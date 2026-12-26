@@ -1,6 +1,8 @@
 // Which look the lamps people have are drawn as, by the names and numbers they are sold under: what the search in the
 // card's grid finds them by. Gathered from makers' and shops' pages in December 2026, so a name may be out of date: a
 // wrong one costs a search, nothing else. The names say which lamp is meant, and are not translated.
+import { plainText } from "@/shared/lib/plainText";
+
 import type { LampFamily } from "./lampFamily";
 
 export interface LampModel {
@@ -71,26 +73,17 @@ const SOLD: readonly (readonly [brand: string, look: LampFamily, names: readonly
 
 export const LAMP_MODELS: readonly LampModel[] = SOLD.flatMap(([brand, look, names]) => names.map((name) => ({ brand, name, look })));
 
-/** As it is typed: without case, accents or the Turkish dots. */
-const plain = (text: string) =>
-  text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/ı/g, "i")
-    .replace(/’/g, "'");
-
 /** The looks that `query` finds among `looks`, by the look's own name or by a model drawn as it, each with the models
  *  it was found by. The nearest first: "go" is a Hue Go, and begins every Govee. Every one where nothing is asked. */
 export function findLooks(query: string, looks: readonly LampFamily[], nameOf: (look: LampFamily) => string): { look: LampFamily; models: LampModel[] }[] {
-  const words = plain(query).split(/\s+/).filter(Boolean);
-  const has = (text: string) => words.every((word) => plain(text).includes(word));
+  const words = plainText(query).split(/\s+/).filter(Boolean);
+  const has = (text: string) => words.every((word) => plainText(text).includes(word));
   if (words.length === 0) return looks.map((look) => ({ look, models: [] }));
-  const names = (text: string) => words.every((word) => plain(text).split(/\s+/).includes(word));
+  const names = (text: string) => words.every((word) => plainText(text).split(/\s+/).includes(word));
   const found = looks.flatMap((look) => {
     const models = LAMP_MODELS.filter((model) => model.look === look && has(`${model.brand} ${model.name}`));
     if (models.length === 0 && !has(nameOf(look))) return [];
-    const isWhole = plain(nameOf(look)) === words.join(" ");
+    const isWhole = plainText(nameOf(look)) === words.join(" ");
     const far = isWhole ? 0 : names(nameOf(look)) ? 1 : models.some(({ brand, name }) => names(`${brand} ${name}`)) ? 2 : 3;
     return [{ look, models, far }];
   });

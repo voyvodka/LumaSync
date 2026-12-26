@@ -59,13 +59,14 @@ function renderPanel(props: Partial<Parameters<typeof HueChannels>[0]> = {}) {
 }
 
 const row = (channelId: number) =>
-  screen.getByRole("group", { name: `hue:channelMap.channelRowAriaLabel {"index":"#${channelId}"}` });
+  screen.getByRole("group", { name: (name) => name.endsWith(`hue:channelMap.channelRowAriaLabel {"index":"#${channelId}"}`) });
 
 describe("HueChannels — light names and Identify", () => {
   it("names each channel's lights, and falls back to the count for an unnamed one", () => {
     renderPanel();
 
     expect(row(0)).toHaveTextContent("Sofa lamp");
+    expect(row(0)).toHaveAccessibleName('Sofa lamp, hue:channelMap.channelRowAriaLabel {"index":"#0"}');
     expect(row(3)).toHaveTextContent('hue:channelMap.moreLights {"names":"Play left, Play right","count":1}');
     expect(row(4)).toHaveTextContent("hue:channelMap.oneLight");
     expect(row(4)).not.toHaveTextContent("light-e");

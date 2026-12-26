@@ -263,8 +263,20 @@ pub fn add_strip(state: &mut Map<String, Value>, strip: &LedStrip) {
     state.insert("ledStrips".into(), Value::Array(rows));
 }
 
-/// An id no strip has. A strip on `port` borrows that of the room-map placement on it, and the first one
-/// that of the first placement; no other is given an id a placement has, whose drawing it is not.
+/// The colour that runs or was last lit, or a scene, has the light `id` in a colour of its own.
+fn is_painted_somewhere(state: &Map<String, Value>, id: &str) -> bool {
+    let paints = |look: &Value| {
+        let painted = look.get("solid").and_then(|solid| solid.get("painted"));
+        painted.is_some_and(|painted| painted.get(id).is_some())
+    };
+    let scenes = state.get("scenes").and_then(Value::as_array);
+    state.get("lightingMode").is_some_and(paints) || scenes.into_iter().flatten().any(paints)
+}
+
+/// An id no strip has. A strip on `port` borrows that of the room-map placement on it: it is taken for the one that
+/// was there, and has its drawing and its colours back. The first one borrows that of the first placement; no other
+/// is given an id a placement has, whose drawing it is not. Nor is one given an id something is painted under, but
+/// for the strip on its old port: it would come up in the colours of one that was forgotten.
 pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
     let rows = rows_to_edit(state);
     let placements = state.get("roomMap").and_then(|room| room.get("usbStrips"));
@@ -277,14 +289,18 @@ pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
     let on_the_port = placements
         .iter()
         .find(|(_, on)| port.is_some() && *on == port)
-        .or(placements.first().filter(|_| rows.is_empty()))
+        .or(placements
+            .first()
+            .filter(|(id, _)| rows.is_empty() && !is_painted_somewhere(state, id)))
         .map(|(id, _)| *id)
         .filter(|id| !rows.iter().any(|row| is_strip(row, id)));
     if let Some(id) = on_the_port {
         return id.to_owned();
     }
     let is_free = |id: &String| {
-        !rows.iter().any(|row| is_strip(row, id)) && placements.iter().all(|(drawn, _)| drawn != id)
+        !rows.iter().any(|row| is_strip(row, id))
+            && placements.iter().all(|(drawn, _)| drawn != id)
+            && !is_painted_somewhere(state, id)
     };
     (1..)
         .map(|number| format!("strip-{number}"))
@@ -599,12 +615,35 @@ pub fn other_strips_changed(before: &Map<String, Value>, after: &Map<String, Val
 
 #[cfg(test)]
 mod tests {
-    use super::{primary_strip, strip_json, strips_from_legacy, StripTransport};
+    use super::{new_strip_id, primary_strip, strip_json, strips_from_legacy, StripTransport};
     use serde_json::{json, Value};
 
     const FIXTURE: &str = include_str!(
         "../../../src/features/strips/model/__tests__/fixtures/legacyStrips.parity.json"
     );
+
+    /// A strip that was forgotten leaves its colours in the painting and in the scenes that have them.
+    #[test]
+    fn a_new_strip_takes_no_id_that_something_is_painted_under() {
+        let painted = |id: &str| json!({ "solid": { "painted": { id: [] } } });
+        let state = json!({
+            "ledStrips": [{ "id": "strip-1" }],
+            "lightingMode": painted("strip-2"),
+            "scenes": [{ "id": "a", "kind": "effect" }, painted("strip-3")],
+        });
+        assert_eq!(new_strip_id(state.as_object().unwrap(), None), "strip-4");
+        // The first strip borrows a drawing, and on its old port its colours too.
+        let drawn = json!({
+            "ledStrips": [],
+            "roomMap": { "usbStrips": [{ "stripId": "strip-1", "portName": "COM3" }] },
+            "scenes": [painted("strip-1")],
+        });
+        let drawn = drawn.as_object().unwrap();
+        assert_eq!(new_strip_id(drawn, Some("COM3")), "strip-1");
+        assert_eq!(new_strip_id(drawn, Some("COM4")), "strip-2");
+        let bare = json!({ "ledStrips": [{ "id": "strip-1" }], "scenes": "odd" });
+        assert_eq!(new_strip_id(bare.as_object().unwrap(), None), "strip-2");
+    }
 
     #[test]
     fn derives_the_same_strips_as_the_frontend() {
