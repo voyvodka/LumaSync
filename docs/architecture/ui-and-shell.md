@@ -329,8 +329,8 @@ status bar is gone from every page.
   pressed, and the switches stand beside it. Switched on again a strip takes two seconds to open;
   until then it is `"checking"`, or the only light would read "No lights connected yet · Add a light" beside its own
   "Connecting…".
-- **What goes off with a press on another light is said in one line** (`switchedOffBeside`, `SWITCHED_OFF`): a USB strip
-  and a WLED device do not run together, and a row that went off by itself read as a fault. The line starts with the
+- **What goes off with a press on another light is said in one line** (`switchedOffBeside`, `SWITCHED_OFF`): of two
+  WLED devices one runs, and a row that went off by itself read as a fault. The line starts with the
   light's name, since compact shows only its beginning. `useLightSwitches` reads the list during the press, so the
   line does not wait for a strip that is still opening.
 - **The followed screen is at its foot**, since it is a fact about where the light goes and not a setting of

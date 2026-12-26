@@ -63,20 +63,13 @@ fn wanted(id: &str, was: bool, strips: &[(&str, &Value)], pressed: &LightChoice)
     if !is_switchable(transport) {
         return was;
     }
+    let is_device = |transport: &Value| kind(transport) == Some("wled");
     let mut asked = strips
         .iter()
-        .filter(|(name, transport)| pressed.get(*name) == Some(&true) && is_switchable(transport))
-        .map(|(name, transport)| (*name, kind(transport).unwrap()));
-    let cable_asked = asked.clone().any(|(_, kind)| kind == "serial");
-    let device_asked = asked
-        .find(|(_, kind)| *kind == "wled")
-        .map(|(name, _)| name);
-    let own = pressed.get(id).copied().unwrap_or(was);
-    match kind(transport).unwrap() {
-        "wled" if cable_asked => false,
-        "wled" => own && device_asked.is_none_or(|first| first == id),
-        _ => own && (cable_asked || device_asked.is_none()),
-    }
+        .filter(|(name, transport)| pressed.get(*name) == Some(&true) && is_device(transport));
+    // Every light is as it was asked for, but for a second device.
+    let other_device = is_device(transport) && asked.next().is_some_and(|(first, _)| *first != id);
+    pressed.get(id).copied().unwrap_or(was) && !other_device
 }
 
 #[test]
@@ -206,13 +199,14 @@ fn a_choice_that_names_a_light_without_a_driver_changes_nothing() {
 }
 
 #[test]
-fn three_cables_and_a_wled_device_take_turns_and_nothing_is_lost() {
+fn a_wled_device_comes_on_beside_three_cables_and_another_one_in_its_place() {
     let ports = ["COM3", "COM4", "COM5"];
     let mut rows: Vec<Value> = ports.map(|port| row(port, true, &cable(port))).to_vec();
     for (leds, row) in rows.iter_mut().enumerate() {
         row["layout"] = json!({ "totalLeds": leds + 40 });
     }
     rows.push(row("panel", false, &wled("10.0.0.9")));
+    rows.push(row("door", false, &wled("10.0.0.8")));
     let mut state = map(json!({ "ledStrips": rows, "lastOutputTargets": ["usb"] }));
     let kept = |state: &Map<String, Value>| {
         let mut rows = state["ledStrips"].clone();
@@ -223,16 +217,22 @@ fn three_cables_and_a_wled_device_take_turns_and_nothing_is_lost() {
     };
     let before = kept(&state);
 
-    let to_the_device = switch_lights(&mut state, &choice(json!({ "panel": true }))).unwrap();
-    assert_eq!(on(&state), ["panel"]);
-    assert_eq!(
-        to_the_device.off,
-        ports.map(|port| Device::Serial(port.into()))
-    );
+    let device = |ip: &str| Device::Wled {
+        ip: ip.into(),
+        zones: Some(60),
+    };
+    let first = switch_lights(&mut state, &choice(json!({ "panel": true }))).unwrap();
+    assert_eq!(on(&state), ["COM3", "COM4", "COM5", "panel"]);
+    assert_eq!((first.on, first.off), (vec![device("10.0.0.9")], vec![]));
 
-    // One press brings one strip back, and not the two that were on with it.
+    let second = switch_lights(&mut state, &choice(json!({ "door": true }))).unwrap();
+    assert_eq!(on(&state), ["COM3", "COM4", "COM5", "door"]);
+    assert_eq!(second.off, [device("10.0.0.9")]);
+
+    // A cable takes nobody's place.
+    switch_lights(&mut state, &choice(json!({ "COM4": false }))).unwrap();
     switch_lights(&mut state, &choice(json!({ "COM4": true }))).unwrap();
-    assert_eq!(on(&state), ["COM4"]);
+    assert_eq!(on(&state), ["COM3", "COM4", "COM5", "door"]);
     assert_eq!(kept(&state), before);
 }
 

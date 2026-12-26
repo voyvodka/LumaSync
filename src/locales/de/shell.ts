@@ -113,8 +113,6 @@ const shell: AddedCatalogue<typeof enShell> = {
       },
       lightOff: "{{name}} ist verbunden, aber aus",
       switchedOff: {
-        usbOrWled: "{{name}} ist ausgeschaltet – WLED und USB laufen noch nicht zusammen",
-        strips: "Die USB-Streifen sind ausgeschaltet – WLED und USB laufen noch nicht zusammen",
         oneWled: "{{name}} ist ausgeschaltet – vorerst läuft nur ein WLED-Gerät",
       },
       switchNotSaved: "Nicht gespeichert – nichts wurde geändert",

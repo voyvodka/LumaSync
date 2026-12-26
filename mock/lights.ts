@@ -54,7 +54,7 @@ function drives(target: "usb" | "hue"): boolean {
   return mode.kind !== "off" && driven.includes(target);
 }
 
-/** The world connects one output of each kind, and its health tells of the one that is driven. */
+/** The world has one health, and it tells of whatever is driven. */
 function drivenStanding(): MockLightStanding {
   const { workerStopped, outputFailureCode } = runtimeHealth();
   if (workerStopped) return blocked(LIGHT_REASON.FAULT, "LIGHTING_WORKER_STOPPED");

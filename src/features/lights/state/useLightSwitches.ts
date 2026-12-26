@@ -5,7 +5,7 @@ import { LIGHTING_OUTPUTS_STATUS } from "@/shared/contracts/lightingRuntime";
 import type { LightId } from "@/shared/contracts/lights";
 import { useExpiringNotice } from "@/shared/lib/useExpiringNotice";
 
-import { switchedOffBeside, type SwitchedOff } from "../model/switchedOff";
+import { switchedOffBeside } from "../model/switchedOff";
 import { lightAdded } from "./lightAdded";
 import { lightsStore } from "./lightsStore";
 
@@ -17,8 +17,8 @@ export type LightChoice = Readonly<Record<LightId, boolean>>;
 
 export interface LightSwitches {
   switchLights: (choice: LightChoice) => Promise<void>;
-  /** The last choice, or a light that was added, switched others off, since they cannot run beside it. */
-  switchedOff: SwitchedOff | null;
+  /** The WLED device that the last choice, or a light that was added, switched off, since it took its place. */
+  switchedOff: { id: LightId } | null;
   /** The last choice could not be saved, so nothing was switched. */
   notSaved: boolean;
 }
@@ -27,7 +27,7 @@ const rows = () => lightsStore.store.get().snapshot?.lights ?? [];
 
 /** Lights switched by their ids, and what the user has to be told of it beyond the switches themselves. */
 export function useLightSwitches(choose: (lights: LightChoice) => Promise<ApplyOutputsResult | null>): LightSwitches {
-  const { notice: switchedOff, set: setSwitchedOff } = useExpiringNotice<SwitchedOff>(SWITCH_NOTICE_MS);
+  const { notice: switchedOff, set: setSwitchedOff } = useExpiringNotice<{ id: LightId }>(SWITCH_NOTICE_MS);
   const { notice: notSaved, set: setNotSaved } = useExpiringNotice<true>(SWITCH_NOTICE_MS);
   const newest = useRef(0);
 
@@ -41,10 +41,10 @@ export function useLightSwitches(choose: (lights: LightChoice) => Promise<ApplyO
       // the strip to open.
       let told = false;
       const look = () => {
-        const others = told || press !== newest.current ? null : switchedOffBeside(choice, before, rows());
-        if (others === null) return;
+        const other = told || press !== newest.current ? null : switchedOffBeside(choice, before, rows());
+        if (other === null) return;
         told = true;
-        setSwitchedOff(others);
+        setSwitchedOff({ id: other });
       };
       const stop = lightsStore.store.subscribe(look);
       try {
@@ -71,7 +71,8 @@ export function useLightSwitches(choose: (lights: LightChoice) => Promise<ApplyO
       lightAdded.subscribe(({ id, before }) => {
         newest.current += 1;
         setNotSaved(null);
-        setSwitchedOff(switchedOffBeside({ [id]: true }, before, rows()));
+        const other = switchedOffBeside({ [id]: true }, before, rows());
+        setSwitchedOff(other === null ? null : { id: other });
       }),
     [setNotSaved, setSwitchedOff],
   );

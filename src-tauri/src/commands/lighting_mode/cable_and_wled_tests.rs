@@ -607,6 +607,8 @@ fn end(kind: LightingModeKind, end: End, lights: Lights) -> World {
             quits();
         }
         End::OffDuringATestOfHue => {
+            // The test's own targets then name no strip.
+            world.send(None, Some(&["usb", "hue"]));
             world.tests(&["hue"]);
             world.choose(Off);
         }

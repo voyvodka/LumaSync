@@ -110,8 +110,6 @@ export default {
       },
       lightOff: "{{name}} is connected, but it's off",
       switchedOff: {
-        usbOrWled: "{{name}} is switched off — WLED and USB can't run together yet",
-        strips: "Your USB strips are switched off — WLED and USB can't run together yet",
         oneWled: "{{name}} is switched off — only one WLED device can run for now",
       },
       switchNotSaved: "The change was not saved — nothing was changed",

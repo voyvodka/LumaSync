@@ -112,8 +112,6 @@ const shell: Catalogue<typeof enShell> = {
       },
       lightOff: "{{name}} bağlı ama kapalı",
       switchedOff: {
-        usbOrWled: "{{name}} kapatıldı — WLED ve USB henüz birlikte çalışamıyor",
-        strips: "USB şeritlerin kapatıldı — WLED ve USB henüz birlikte çalışamıyor",
         oneWled: "{{name}} kapatıldı — şimdilik yalnızca bir WLED cihazı çalışabiliyor",
       },
       switchNotSaved: "Değişiklik kaydedilemedi — hiçbir şey değişmedi",

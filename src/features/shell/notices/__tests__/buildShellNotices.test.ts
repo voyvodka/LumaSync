@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { lightsOf, type Light } from "@/features/lights/model/lights";
-import type { SwitchedOff } from "@/features/lights/model/switchedOff";
 import { ONBOARDING_STEPS } from "@/features/onboarding/state/onboardingState";
 import { CAPTURE_FAILURE_BUCKET } from "@/shared/contracts/capture";
 import { CAPTURE_DISPLAY_STATE } from "@/shared/contracts/display";
@@ -590,16 +589,10 @@ describe("buildShellNotices", () => {
     });
 
     // The row went off by itself: without a line it read as a fault.
-    it("says in one line what went off with a press on another light", () => {
-      const desk = stripLight("off", { name: "Desk" });
-      const shelf = stripLight("off", { id: "shelf", name: "Shelf" });
+    it("says which WLED device went off with a press on another one", () => {
       const panel = stripLight("off", { id: "panel", brand: "wled", address: "10.0.0.5" });
-      const message = (ids: string[], why: SwitchedOff["why"]) =>
-        byId({ switchedOff: { ids, why }, lights: [desk, shelf, panel] }, SHELL_NOTICE_IDS.SWITCHED_OFF).message;
-      expect(message(["panel"], "usbOrWled")).toBe("shell:notices.messages.switchedOff.usbOrWled[name=lights:light.wled]");
-      expect(message(["strip-1"], "usbOrWled")).toBe("shell:notices.messages.switchedOff.usbOrWled[name=Desk]");
-      expect(message(["strip-1", "shelf"], "usbOrWled")).toBe("shell:notices.messages.switchedOff.strips");
-      expect(message(["panel"], "oneWled")).toBe("shell:notices.messages.switchedOff.oneWled[name=lights:light.wled]");
+      const notice = byId({ switchedOff: { id: "panel" }, lights: [stripLight("lit"), panel] }, SHELL_NOTICE_IDS.SWITCHED_OFF);
+      expect(notice.message).toBe("shell:notices.messages.switchedOff.oneWled[name=lights:light.wled]");
     });
 
     it("says that a switch could not be saved", () => {

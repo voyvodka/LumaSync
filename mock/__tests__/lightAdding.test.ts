@@ -81,15 +81,15 @@ describe("adding a light in the mock", () => {
     expect(says()).toEqual(["desk: lit", "shelf: lit", "bed: lit"]);
   });
 
-  it("switches the strips off for a WLED device, and keeps them in the list", () => {
+  it("adds a WLED device beside the strips, which stay on", () => {
     open("second-strip-found");
     const { foundId } = findAt("192.168.1.57");
     expect(add(foundId!)).toMatchObject({ status: { code: "LIGHT_ADDED" }, lightId: "strip-2" });
     expect(lightRows().map(({ id, brand, on }) => [id, brand, on])).toEqual([
-      ["desk", "lumasync", false],
+      ["desk", "lumasync", true],
       ["strip-2", "wled", true],
     ]);
-    expect(getWorld().serial.connectedPort).toBeNull();
+    expect(getWorld().serial.connectedPort).toBe("COM10");
   });
 
   it("says what is at an address", () => {

@@ -11,8 +11,10 @@ type, number of LEDs and data pin.
 3. The strip blinks; answer whether it did.
 4. Press **Set up**. The number of LEDs comes from the device.
 
-Adding a WLED device replaces a USB strip you added before, and the other way round. The page says so before you press
-**Add**, and the layout and settings move to the new one.
+It runs beside your USB strips and Hue. Beside a USB strip it stays dark until its LEDs are set up. One WLED device runs at a
+time: switching another one on switches the first off, and its layout and settings stay.
+
+Beside a USB strip the same colour can look a little different, since WLED may correct it once more.
 
 ## If it is not found or does not answer
 

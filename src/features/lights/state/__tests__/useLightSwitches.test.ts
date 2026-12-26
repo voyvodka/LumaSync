@@ -16,6 +16,7 @@ vi.mock("../../lightsApi", () => ({ getLights }));
 vi.mock("../../lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
 
 const desk = (on: boolean) => stripRow(on ? "lit" : "off", { id: "desk" });
+const door = (on: boolean) => stripRow(on ? "lit" : "off", { id: "door", brand: "wled", address: "10.0.0.6" });
 const panel = (on: boolean) => stripRow(on ? "lit" : "off", { id: "panel", brand: "wled", address: "10.0.0.5" });
 
 /** The list Rust has from here on: an answer reads it, an event brings it. */
@@ -32,7 +33,7 @@ function mount(answer: () => Promise<ApplyOutputsResult | null>) {
 
 beforeEach(() => {
   getLights.mockImplementation(async () => lightsNow(...saved));
-  event(desk(false), panel(true));
+  event(door(false), panel(true));
 });
 
 describe("useLightSwitches", () => {
@@ -41,15 +42,15 @@ describe("useLightSwitches", () => {
     const { choose, view } = mount(() => new Promise((resolve) => (answer = resolve)));
     let press!: Promise<void>;
     act(() => {
-      press = view.result.current.switchLights({ desk: true });
+      press = view.result.current.switchLights({ door: true });
     });
-    expect(choose).toHaveBeenCalledExactlyOnceWith({ desk: true });
+    expect(choose).toHaveBeenCalledExactlyOnceWith({ door: true });
     expect(view.result.current.switchedOff).toBeNull();
 
     // The strip still opens, which a mode with nothing else to run on waits for.
-    event(desk(true), panel(false));
+    event(door(true), panel(false));
     const told = view.result.current.switchedOff;
-    expect(told).toEqual({ ids: ["panel"], why: "usbOrWled" });
+    expect(told).toEqual({ id: "panel" });
 
     await act(async () => {
       answer(outputsResult());
@@ -60,11 +61,11 @@ describe("useLightSwitches", () => {
 
   it("drops the line with the next press", async () => {
     const { view } = mount(async () => outputsResult());
-    saved = [desk(true), panel(false)];
-    await act(() => view.result.current.switchLights({ desk: true }));
+    saved = [door(true), panel(false)];
+    await act(() => view.result.current.switchLights({ door: true }));
     expect(view.result.current.switchedOff).not.toBeNull();
-    saved = [desk(false), panel(false)];
-    await act(() => view.result.current.switchLights({ desk: false }));
+    saved = [door(false), panel(false)];
+    await act(() => view.result.current.switchLights({ door: false }));
     expect(view.result.current.switchedOff).toBeNull();
   });
 
@@ -73,7 +74,7 @@ describe("useLightSwitches", () => {
     ["never reached Rust", async () => null],
   ])("says so when a switch %s", async (_how, answer) => {
     const { view } = mount(answer);
-    await act(() => view.result.current.switchLights({ desk: true }));
+    await act(() => view.result.current.switchLights({ door: true }));
     expect(view.result.current).toMatchObject({ notSaved: true, switchedOff: null });
   });
 
@@ -82,23 +83,21 @@ describe("useLightSwitches", () => {
     "takes %s for no failed save where the list has the switch",
     async (code) => {
       const { view } = mount(async () => outputsResult(code));
-      saved = [desk(true), panel(false)];
-      await act(() => view.result.current.switchLights({ desk: true }));
+      saved = [door(true), panel(false)];
+      await act(() => view.result.current.switchLights({ door: true }));
       expect(view.result.current.notSaved).toBe(false);
     },
   );
 
-  // A WLED device that is added comes on, and the strips that cannot run beside it go off.
-  it("says what went off beside a light that was added, and nothing beside one that goes with the others", async () => {
+  // A light that is added comes on.
+  it("says that a WLED device that was added took another one's place, and nothing beside a cable", async () => {
     const { view } = mount(async () => outputsResult());
-    const before = [desk(true)];
-    event(desk(false), panel(true));
-    act(() => lightAdded.emit({ id: "panel", before }));
-    expect(view.result.current.switchedOff).toEqual({ ids: ["desk"], why: "usbOrWled" });
+    event(panel(false), door(true));
+    act(() => lightAdded.emit({ id: "door", before: [panel(true)] }));
+    expect(view.result.current.switchedOff).toEqual({ id: "panel" });
 
-    const shelf = stripRow("lit", { id: "shelf", address: "COM4" });
-    event(desk(true), shelf);
-    act(() => lightAdded.emit({ id: "shelf", before: [desk(true)] }));
+    event(desk(true), panel(true));
+    act(() => lightAdded.emit({ id: "desk", before: [panel(true)] }));
     expect(view.result.current.switchedOff).toBeNull();
   });
 });

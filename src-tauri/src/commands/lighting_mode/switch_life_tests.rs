@@ -900,7 +900,7 @@ fn the_last_light_forgotten_while_away_leaves_the_mode_to_the_return() {
 #[test]
 fn a_hue_switched_on_while_the_last_strip_is_let_go_of_stays_on() {
     let world = cables_and_devices(LightingModeKind::Solid);
-    world.press(&[("panel", true)]);
+    world.press(&[("panel", true), ("a", false), ("b", false)]);
     world.rest();
     assert!(world.drives_device(PANEL));
     // The device takes its time to answer that it is off.
@@ -962,7 +962,7 @@ fn a_strip_that_is_off_keeps_its_band_in_the_preview() {
 }
 
 // ---------------------------------------------------------------------------
-// One kind at a time
+// Cables and a WLED device
 // ---------------------------------------------------------------------------
 
 fn wled_strip(id: &str, ip: &str) -> Value {
@@ -1013,57 +1013,57 @@ impl World {
 }
 
 #[test]
-fn a_wled_device_and_the_cables_take_turns_under_the_mode_that_runs() {
+fn a_wled_device_runs_beside_the_cables_and_another_one_takes_its_place() {
     for kind in [LightingModeKind::Solid, LightingModeKind::Ambilight] {
         let world = cables_and_devices(kind);
         world.rig.log.clear();
+        let offs = |ip: &str| {
+            let events = world.rig.log.events();
+            let off = format!("wled:off:{ip}");
+            events.iter().filter(|event| **event == off).count()
+        };
+        let drives_cable = |port: &str| world.rig.state().drives_serial(port);
 
         assert_eq!(world.press(&[("panel", true)]), "OUTPUTS_APPLIED");
         world.rest();
-        assert_eq!(world.on(), ["panel"]);
+        assert_eq!(world.on(), ["a", "b", "panel"]);
         assert_eq!(world.rig.running().kind, kind);
-        assert!(world.drives_device(PANEL) && !world.rig.state().drives_serial(A));
-        assert!(world.is_dark_and_free(A) && world.is_dark_and_free(B));
+        assert!(world.drives_device(PANEL) && drives_cable(A) && drives_cable(B));
 
-        // Another device in its place: the first is switched off, as an Off does.
+        // The first device is switched off, as an Off does, and no cable is touched.
         assert_eq!(world.press(&[("shelf", true)]), "OUTPUTS_APPLIED");
         world.rest();
-        assert_eq!(world.on(), ["shelf"]);
+        assert_eq!(world.on(), ["a", "b", "shelf"]);
         assert_eq!(world.device().as_deref(), Some(SHELF));
         assert!(world.drives_device(SHELF) && !world.drives_device(PANEL));
-        let events = world.rig.log.events();
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| **event == format!("wled:off:{PANEL}"))
-                .count(),
-            1
-        );
+        assert!(drives_cable(A) && drives_cable(B));
+        assert_eq!((offs(PANEL), offs(SHELF)), (1, 0));
 
-        // One press, one cable.
-        assert_eq!(world.press(&[("b", true)]), "OUTPUTS_APPLIED");
+        assert_eq!(world.press(&[("a", false)]), "OUTPUTS_APPLIED");
+        world.rest();
+        assert_eq!(world.on(), ["b", "shelf"]);
+        assert!(world.is_dark_and_free(A) && drives_cable(B) && world.drives_device(SHELF));
+
+        assert_eq!(world.press(&[("shelf", false)]), "OUTPUTS_APPLIED");
         world.rest();
         assert_eq!(world.on(), ["b"]);
         assert_eq!(world.device(), None);
-        assert!(world.rig.state().drives_serial(B) && world.is_dark_and_free(A));
-        assert!(world
-            .rig
-            .log
-            .events()
-            .contains(&format!("wled:off:{SHELF}")));
+        assert!(drives_cable(B));
+        assert_eq!((offs(PANEL), offs(SHELF)), (1, 1));
         assert_eq!(world.rig.running().kind, kind);
     }
 }
 
-/// The cables are off for it all the same, and the list says why nothing is lit.
+/// The cables stay lit, and the list says why the device is not.
 #[test]
-fn a_device_that_does_not_answer_leaves_nothing_to_run_on() {
+fn a_device_that_does_not_answer_leaves_the_cables_lit() {
     let world = cables_and_devices(LightingModeKind::Solid);
     world.rig.wled_there.lock().unwrap().clear();
     world.press(&[("panel", true)]);
     world.rest();
-    assert_eq!(world.rig.running().kind, LightingModeKind::Off);
-    assert!(world.is_dark_and_free(A) && world.is_dark_and_free(B));
+    assert_eq!(world.on(), ["a", "b", "panel"]);
+    assert_eq!(world.rig.running().kind, LightingModeKind::Solid);
+    assert!(world.ports.lit(A) && world.ports.lit(B));
     let told = world.registry().facts().wled_restore.unwrap();
     assert_eq!(told.status.unwrap().code, "WLED_BRIDGE_UNREACHABLE");
 }
