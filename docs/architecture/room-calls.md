@@ -62,6 +62,8 @@ to call it loads it with `import()`, so that neither the start of the app nor th
   say it.
 - **A refusal means that nothing changed.** Everything that can be known is therefore asked first: the light, the scene,
   the effect, the permission. A blink that fails after the rest was done is only logged.
+- **No blink over somebody else.** It is refused as `busy` like the rest, and also while an app has the lights, though these
+  can be dimmed then: a blink would take them away from it. After a change that a newer one overtook there is none.
 - **The permission to see the screen is never asked for from here.** A start would raise the system's question.
 - **Two seconds from the end of one change to the next,** since lights that flash can harm people. Refusals do not count.
 - **The page may not call `set_lights_from_outside` yet:** no window has the grant while no code can reach it. It comes with

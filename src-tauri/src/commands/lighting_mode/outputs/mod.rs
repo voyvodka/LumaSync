@@ -195,6 +195,8 @@ struct Request {
     lights: Option<NamedLights>,
     origin: LightingOrigin,
     scene: Option<ScenePlay>,
+    /// Not asked for by a program outside the app.
+    by_hand: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -675,7 +677,7 @@ pub(crate) struct OutputsState {
     lights_changed: tokio::sync::Notify,
     /// Locked after the intent, never before it.
     app_light: Mutex<AppLightState>,
-    /// The newest ticket of a choice, one that only switches lights included.
+    /// The newest ticket of a choice by hand, one that only switches lights included.
     pressed: AtomicU64,
     /// Presses on the tray that say what should run; the newest one counts.
     tray_presses: AtomicU64,
@@ -961,7 +963,7 @@ impl OutputsState {
         saved_now: impl Fn() -> Option<PersistedShellState>,
     ) -> Arrival {
         let ticket = self.issue_ticket();
-        if request.origin.is_choice() {
+        if request.by_hand && request.origin.is_choice() {
             self.pressed.fetch_max(ticket, Ordering::SeqCst);
         }
         let chooses = request.origin.is_choice() && request.mode.is_some();
@@ -1001,7 +1003,8 @@ impl OutputsState {
         if request.mode.is_some() || is_launch {
             intent.mode_ticket = ticket;
         }
-        if request.mode.is_some() && !is_launch {
+        // Nobody chose what is asked for from outside, and it drops no scene the tray is about to play.
+        if request.by_hand && request.mode.is_some() && !is_launch {
             intent.chosen_ticket = ticket;
         }
         Arrival {
@@ -1944,7 +1947,7 @@ pub async fn apply_outputs<R: Runtime>(
 }
 
 /// What a program outside the app asks of the lights. It is answered `OUTPUTS_HELD`, and nothing is touched,
-/// while somebody else has them; a request that names nothing asks only that.
+/// while somebody else has them; a request that names nothing asks whether a light may blink.
 #[tauri::command]
 pub async fn set_lights_from_outside<R: Runtime>(
     app: AppHandle<R>,

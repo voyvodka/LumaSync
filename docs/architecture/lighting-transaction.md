@@ -305,7 +305,11 @@ What differs is who comes first:
   for a start, or for a scene's response to be saved.
 - *It takes no turn that is still to come.* It waits five seconds for what is under way, then it is `starting`. An Off
   does not wait, as in the tray.
-- *It is no choice by hand.* An app that comes to the front afterwards still gets its light.
+- *It is no choice by hand.* An app that comes to the front afterwards still gets its light, and a scene that was picked in
+  the tray just before is still played.
+- *A brightness is only lent until its mode runs* (`TuningCell::lend_brightness`). Refused, or overtaken by the user's own
+  choice, it goes back to the user's, before the commit that would replay it on what still runs. One that was dragged
+  meanwhile stays.
 - *A mode with a brightness comes up at that brightness.* Turned on first and dimmed after, a dark room would be lit at the
   old one in between.
 - Its origin is `user`, since what it leads to is the user's light from then on, and no notice is raised: who asked is

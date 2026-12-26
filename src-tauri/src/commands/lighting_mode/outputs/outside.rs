@@ -29,6 +29,11 @@ impl OutsideRequest {
         self.mode.as_ref().map(|mode| mode.kind)
     }
 
+    /// It only asks whether a light may blink.
+    fn asks_to_blink(&self) -> bool {
+        self.mode.is_none() && self.brightness.is_none() && self.lights.is_none()
+    }
+
     fn is_off(&self) -> bool {
         self.kind() == Some(LightingModeKind::Off)
     }
@@ -64,9 +69,10 @@ impl OutputsState {
         self.latest_ticket.load(Ordering::SeqCst) > self.last_turn.load(Ordering::SeqCst)
     }
 
-    /// The user has pressed something since `ticket`, or came back to the computer.
-    fn is_overtaken(&self, intent: &LightingIntent, ticket: u64) -> bool {
-        intent.chosen_ticket > ticket || self.pressed.load(Ordering::SeqCst) > ticket
+    /// The user has pressed something since `since`, or came back to the computer. Nothing asked from outside
+    /// counts in either.
+    fn is_overtaken(&self, intent: &LightingIntent, since: u64) -> bool {
+        intent.chosen_ticket > since || self.pressed.load(Ordering::SeqCst) > since
     }
 
     /// `record_arrival`, unless somebody got ahead since the lights were found free: asked with the intent locked,
@@ -115,8 +121,9 @@ async fn holder<R: Runtime>(app: &AppHandle<R>, request: &OutsideRequest) -> Opt
     {
         return Some(HeldBy::Away);
     }
-    // A dim of an app's light is that run's alone, and a light's switch is no choice of what runs.
-    if request.mode.is_some() && outputs.holds_app_light() {
+    // A dim of an app's light is that run's alone, and a light's switch is no choice of what runs. A blink would
+    // take the light away from it.
+    if (request.mode.is_some() || request.asks_to_blink()) && outputs.holds_app_light() {
         return Some(HeldBy::App);
     }
     let tried_out = crate::app_light::is_held(app)
@@ -158,6 +165,8 @@ struct Look {
     brightness: Option<f32>,
     level: Option<f32>,
     solid: Option<SolidColorPayload>,
+    ambilight: Option<AmbilightPayload>,
+    effect: Option<EffectPayload>,
 }
 
 impl Look {
@@ -167,6 +176,8 @@ impl Look {
             brightness: stored.brightness,
             level: stored.level,
             solid: stored.solid,
+            ambilight: stored.ambilight,
+            effect: stored.effect,
         }
     }
 }
@@ -181,8 +192,7 @@ pub(crate) async fn set_from_outside<R: Runtime>(
     let since = outputs.latest_ticket.load(Ordering::SeqCst);
     let looks = Look::of(app);
     // A drag takes no ticket.
-    let is_overtaken_since =
-        |ticket: u64| outputs.is_overtaken(&outputs.intent(), ticket) || Look::of(app) != looks;
+    let is_overtaken = || outputs.is_overtaken(&outputs.intent(), since) || Look::of(app) != looks;
     if let Some(by) = wait_until_free(app, &request).await {
         info!("[outputs] asked from outside: held ({})", by.as_str());
         return Ok(untouched(app, held_status(by)));
@@ -192,41 +202,40 @@ pub(crate) async fn set_from_outside<R: Runtime>(
         .filter(|brightness| brightness.is_finite())
         .map(|brightness| brightness.clamp(0.0, 1.0));
 
-    if is_overtaken_since(since) {
+    if is_overtaken() {
         return Ok(untouched(app, overtaken_status()));
     }
-    let scene = request.scene.as_ref().and(request.mode.as_mut());
-    if let Some(ambilight) = scene.and_then(|mode| mode.ambilight.as_mut()) {
-        // As the tray plays one: the mode reads its response from the settings.
-        let smoothing = ambilight.lighting_smoothing_preset.unwrap_or_default();
-        let saved = blocking(app, move |app| save_smoothing(app, smoothing)).await;
-        if let Err(error) = saved {
-            warn!("[outputs] the scene's smoothing was not saved: {error}");
-        }
-        if is_overtaken_since(since) {
-            return Ok(untouched(app, overtaken_status()));
-        }
-    }
-
     let starts = match request.kind() {
         None => false,
         Some(LightingModeKind::Off) => true,
         Some(kind) => !goes_on_in(app, kind).await?,
     };
     let result = if starts {
+        if let Err(status) = make_ready(app, &request, &is_overtaken).await {
+            return Ok(untouched(app, status));
+        }
         let (mode, scene) = coming_up(app, &request);
         choose(app, since, mode, scene, request.lights).await
     } else {
-        let switched = match request.lights.take().filter(|lights| !lights.is_empty()) {
+        let lights = request.lights.take().filter(|lights| !lights.is_empty());
+        let has_switched = lights.is_some();
+        let switched = match lights {
             Some(lights) => choose(app, since, None, None, Some(lights)).await?,
             None => untouched(app, unchanged_status()),
         };
-        // Its own turn is none that came after it.
-        if is_overtaken_since(switched.request_id) {
+        if is_overtaken() {
             return Ok(untouched(app, overtaken_status()));
         }
-        if switched.status.code.starts_with("OUTPUTS_APPLIED") {
-            change_what_runs(app, request).await?;
+        let changes = request.mode.is_some() || request.brightness.is_some();
+        if changes && switched.status.code.starts_with("OUTPUTS_APPLIED") {
+            // Somebody can have come during the switch's turn, which is done all the same.
+            match make_ready(app, &request, &is_overtaken).await {
+                Ok(()) => change_what_runs(app, request).await?,
+                Err(status) if has_switched && status.code == "OUTPUTS_HELD" => {
+                    info!("[outputs] asked from outside: held after a switch");
+                }
+                Err(status) => return Ok(untouched(app, status)),
+            }
         }
         Ok(switched)
     };
@@ -234,6 +243,34 @@ pub(crate) async fn set_from_outside<R: Runtime>(
     info!("[outputs] asked from outside: {}", result.status.code);
     result.snapshot = state.snapshot.read();
     Ok(result)
+}
+
+/// Asked again right before the look changes: whether the user has said something since, or somebody has the lights.
+/// The response of a scene is saved here, since the mode reads it from the settings, as when the tray plays one.
+async fn make_ready<R: Runtime>(
+    app: &AppHandle<R>,
+    request: &OutsideRequest,
+    is_overtaken: &(dyn Fn() -> bool + Sync),
+) -> Result<(), CommandStatus> {
+    let ask = || async {
+        if is_overtaken() {
+            return Err(overtaken_status());
+        }
+        holder(app, request)
+            .await
+            .map_or(Ok(()), |by| Err(held_status(by)))
+    };
+    ask().await?;
+    let scene = request.scene.and(request.mode.as_ref());
+    let Some(ambilight) = scene.and_then(|mode| mode.ambilight.as_ref()) else {
+        return Ok(());
+    };
+    let smoothing = ambilight.lighting_smoothing_preset.unwrap_or_default();
+    let saved = blocking(app, move |app| save_smoothing(app, smoothing)).await;
+    if let Err(error) = saved {
+        warn!("[outputs] the scene's smoothing was not saved: {error}");
+    }
+    ask().await
 }
 
 async fn choose<R: Runtime>(

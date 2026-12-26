@@ -171,7 +171,7 @@ export interface ApplyOutputsRequest {
 
 /**
  * What a program outside the app asks for, as one change. A mode comes up as its button brings it, a scene as the tray
- * plays it, and what runs already is only retuned. One that names nothing asks whether somebody has the lights. The
+ * plays it, and what runs already is only retuned. One that names nothing asks whether a light may blink. The
  * answer is an {@link ApplyOutputsResult}; a choice of the user's made after it wins, `OUTPUTS_SUPERSEDED`.
  */
 export interface OutsideRequest {

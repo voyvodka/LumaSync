@@ -1358,6 +1358,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         if runs != LightingModeKind::Off {
             self.keep_running_level();
         }
+        // Before the commit, which would give what still runs the brightness of what did not.
+        self.state.tuning.return_lent_brightness(self.ticket);
         if running_after.kind == LightingModeKind::Off && running.kind != LightingModeKind::Off {
             self.outcome.mode_ended = true;
             self.held_out = Some(None);
@@ -1467,6 +1469,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
     /// Installs what retunes may reach now and applies one that arrived
     /// while this transaction ran.
     async fn commit(&mut self) {
+        if self.carried {
+            self.state.tuning.keep_lent_brightness(self.ticket);
+        }
         let hue_output = self.driver.output_live();
         let accepting = blocking(self.app, move |app| {
             Ok(accepting_for_running(app, hue_output))
@@ -1630,6 +1635,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
 
     fn finish(mut self, ending: Ending) -> ApplyOutputsResult {
         if !matches!(ending, Ending::Superseded | Ending::ShuttingDown) {
+            // For the ends that are no refusal: no light on, a strip with no layout.
+            self.state.tuning.return_lent_brightness(self.ticket);
             self.rest_what_went_with_its_strip();
         }
         if let Some(not_started) = self.not_started.take() {
@@ -1993,6 +2000,7 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
         lights: named,
         origin: request.origin,
         scene: request.scene,
+        by_hand: matches!(by, AskedBy::Hand { .. }),
     };
     if request.origin == LightingOrigin::LeaseHue {
         return lease_hue(app, request).await;
@@ -2001,8 +2009,7 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
 
     // A mode chosen while away is what runs on return. One asked for from outside is refused then, and it is no
     // choice that keeps the light of an app out.
-    let by_hand = matches!(by, AskedBy::Hand { .. });
-    let put_out = if by_hand && request.mode.is_some() && request.origin.is_choice() {
+    let put_out = if request.by_hand && request.mode.is_some() && request.origin.is_choice() {
         if !adjusts {
             // Before the ticket: an answer of the rule for apps made until now is late from here on.
             crate::app_light::hand_choice(app);
@@ -2137,6 +2144,11 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
                         .as_ref()
                         .map(PersistedShellState::lighting_brightness)
                 });
+            }
+            // One that was asked for before this and never ran is no brightness of the user's.
+            state.tuning.return_lent_brightness(ticket);
+            if !request.by_hand && brightness.is_some() && request.scene.is_none() {
+                state.tuning.lend_brightness(ticket);
             }
             state.tuning.store(
                 mode.solid.as_ref(),

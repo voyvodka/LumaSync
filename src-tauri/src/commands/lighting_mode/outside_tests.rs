@@ -2,6 +2,7 @@
 
 use serde_json::{json, Value};
 use tauri::async_runtime::{block_on, spawn};
+use tauri::{Listener, Manager};
 
 use super::app_light_life_tests::{
     ambilight, apps, choose, kind_only, request, solid, starts, with_the_rule,
@@ -20,8 +21,10 @@ use super::tuning::{retune_lighting, LightingTuning, ScenePlay};
 use super::{EffectPayload, LightingModeConfig, LightingModeKind};
 use crate::app_light::rule::Hold;
 use crate::app_light::saved::AppLight;
+use crate::app_light::watch::AppLights;
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::preview::SceneKind;
+use crate::commands::shell_state::SHELL_STATE_CHANGED_EVENT;
 
 const YOURS: f32 = 0.35;
 const NIGHT: f32 = 0.12;
@@ -365,8 +368,8 @@ fn lights_that_somebody_else_has_are_left_to_them() {
             (&nothing, "nothing"),
         ] {
             let kept = matches!(by, LockedAndKept);
-            let goes = (kept && what != "film")
-                || (matches!(by, App) && matches!(what, "dim" | "switch" | "nothing"));
+            let goes =
+                (kept && what != "film") || (matches!(by, App) && matches!(what, "dim" | "switch"));
             if goes {
                 continue;
             }
@@ -477,13 +480,22 @@ fn an_off_ends_a_start_that_is_under_way() {
 enum After {
     Off,
     Dim,
+    /// Other settings of an effect and of Ambilight, with no other brightness.
+    Effect,
+    Ambilight,
     Switch,
 }
 
 /// It was asked first, and is still waiting when the user presses something.
 #[test]
 fn what_the_user_does_after_it_stays() {
-    for after in [After::Off, After::Dim, After::Switch] {
+    for after in [
+        After::Off,
+        After::Dim,
+        After::Effect,
+        After::Ambilight,
+        After::Switch,
+    ] {
         for show in [Show::Film, Show::Colour, Show::Nothing] {
             let (rig, gate) = starting();
             let app = rig.handle();
@@ -507,6 +519,19 @@ fn what_the_user_does_after_it_stays() {
                     After::Dim => {
                         dim_from_tray(&app, 0.2).await.unwrap();
                     }
+                    After::Effect | After::Ambilight => {
+                        let mut look = match after {
+                            After::Effect => effect(),
+                            _ => ambilight(1.9),
+                        };
+                        look.stamp_brightness(1.0);
+                        let tuning = LightingTuning {
+                            ambilight: look.ambilight,
+                            effect: look.effect,
+                            ..LightingTuning::default()
+                        };
+                        retune_lighting(app.clone(), tuning).await.unwrap();
+                    }
                     After::Switch => {
                         let mut off = request(None, None, LightingOrigin::User, None);
                         off.lights = Some([("hue".to_string(), false)].into_iter().collect());
@@ -518,6 +543,8 @@ fn what_the_user_does_after_it_stays() {
             wait_until("the user pressed it", || match after {
                 After::Off => intent().kind == LightingModeKind::Off,
                 After::Dim => rig.state().tuning.stored().brightness == Some(0.2),
+                After::Effect => rig.state().tuning.stored().effect.is_some(),
+                After::Ambilight => rig.state().tuning.stored().ambilight.is_some(),
                 After::Switch => !intent().targets.contains(&OutputTarget::Hue),
             });
             gate.add_permits(10);
@@ -560,6 +587,134 @@ fn a_light_is_switched_in_the_same_turn_as_the_mode_or_beside_what_runs() {
         assert_eq!(rig.saved("lastOutputTargets"), Some(json!(["usb", "hue"])));
         assert_eq!(rig.hue.streaming(), kind != LightingModeKind::Off);
     }
+}
+
+/// The scene of an edit was opened while a light was switched on. The switch is done, and the look is left alone.
+#[test]
+fn whoever_comes_during_the_switch_keeps_the_look() {
+    for show in [Show::Nothing, Show::Film] {
+        let rig = previewing();
+        with_the_rule(&rig);
+        rig.save_strip_as("desk");
+        choose(&rig, solid(40, YOURS), Some(STRIP));
+        choose(&rig, kind_only(LightingModeKind::Ambilight), None);
+        rig.wait_for_rest();
+        let before = snapshot(&rig).mode.ambilight;
+        let gate = rig.hue.hold_starts();
+        let app = rig.handle();
+        let request = OutsideRequest {
+            lights: Some([("hue".to_string(), true)].into_iter().collect()),
+            ..asking(show, Some(ASKED))
+        };
+        let asked = spawn(async move { set_from_outside(&app, request).await });
+        wait_until("the bridge is asked", || rig.hue.starts_entered() == 1);
+        apps(&rig).hold(Hold::SceneEdit);
+        gate.add_permits(10);
+
+        let answer = block_on(asked).unwrap().unwrap();
+
+        assert_eq!(answer.status.code, "OUTPUTS_APPLIED", "{show:?}");
+        rig.wait_for_rest();
+        assert!(rig.hue.streaming());
+        assert_eq!(levels(&rig), (Some(YOURS), None, YOURS), "{show:?}");
+        assert_eq!(snapshot(&rig).mode.ambilight, before, "{show:?}");
+    }
+}
+
+/// The same between the look at who has the lights and the start.
+#[test]
+fn whoever_comes_before_the_start_keeps_the_lights() {
+    let rig = rig_from(From::Off);
+    with_the_rule(&rig);
+    let app = rig.handle();
+    // The response of the scene is saved on the way.
+    rig.app.listen(SHELL_STATE_CHANGED_EVENT, move |_| {
+        app.state::<AppLights>().hold(Hold::SceneEdit);
+    });
+    let answer = ask(&rig, asking(Show::Film, None));
+    assert_eq!(answer.status.code, "OUTPUTS_HELD");
+    assert_eq!(rig.running().kind, LightingModeKind::Off);
+}
+
+#[test]
+fn a_mode_the_strip_has_no_layout_for_leaves_what_runs_at_its_brightness() {
+    let rig = rig_from(From::Ambilight);
+    let before = stands(&rig);
+    rig.seed(json!({ "ledCalibration": null }));
+    let answer = ask(&rig, asking(Show::Colour, Some(ASKED)));
+    assert!(
+        !answer.status.code.starts_with("OUTPUTS_APPLIED"),
+        "{answer:?}"
+    );
+    assert_eq!(levels(&rig), (Some(YOURS), None, YOURS));
+    assert_eq!(stands(&rig), before);
+    assert_eq!(rig.state().tuning.stored().brightness, Some(YOURS));
+}
+
+/// One that was moved while the bridge was asked is the user's.
+#[test]
+fn a_mode_that_is_refused_leaves_the_users_brightness() {
+    for moved in [false, true] {
+        let rig = rig_from(From::Off);
+        choose(&rig, kind_only(LightingModeKind::Off), Some(&["hue"]));
+        let gate = rig.hue.hold_starts();
+        rig.hue.script_starts(&["HUE_BRIDGE_UNREACHABLE"; 4]);
+        let app = rig.handle();
+        let asked =
+            spawn(async move { set_from_outside(&app, asking(Show::Colour, Some(ASKED))).await });
+        wait_until("the bridge is asked", || rig.hue.starts_entered() == 1);
+        if moved {
+            block_on(dim_from_tray(&rig.handle(), 0.7)).unwrap();
+        }
+        gate.add_permits(10);
+        let answer = block_on(asked).unwrap().unwrap();
+        assert_eq!(answer.status.code, "OUTPUTS_REFUSED", "{answer:?}");
+        let yours = if moved { 0.7 } else { YOURS };
+        assert_eq!(levels(&rig).2, yours, "moved: {moved}");
+    }
+}
+
+#[test]
+fn an_off_before_the_mode_ran_saves_the_users_brightness() {
+    let rig = rig_from(From::Off);
+    choose(&rig, kind_only(LightingModeKind::Off), Some(&["hue"]));
+    let gate = rig.hue.hold_starts();
+    let app = rig.handle();
+    let asked =
+        spawn(async move { set_from_outside(&app, asking(Show::Colour, Some(ASKED))).await });
+    wait_until("the bridge is asked", || rig.hue.starts_entered() == 1);
+    let app = rig.handle();
+    let off =
+        spawn(async move { apply_outputs_with(&app, tray_request(LightingModeKind::Off)).await });
+    wait_until("the user pressed Off", || {
+        rig.state().outputs.intent().kind == LightingModeKind::Off
+    });
+    gate.add_permits(10);
+    block_on(off).unwrap().unwrap();
+    assert_eq!(
+        block_on(asked).unwrap().unwrap().status.code,
+        "OUTPUTS_SUPERSEDED"
+    );
+    rig.wait_for_rest();
+    assert_eq!(levels(&rig).2, YOURS);
+    let saved = rig.saved("lightingMode").unwrap();
+    assert_eq!(saved["solid"]["brightness"], json!(YOURS), "{saved}");
+}
+
+/// The tray saves a scene's response before it plays it, and drops the scene for a newer choice.
+#[test]
+fn a_scene_picked_in_the_tray_is_not_dropped_for_what_is_asked_from_outside() {
+    let rig = rig_from(From::Off);
+    let press = note_tray_press(&rig.handle());
+    ask(&rig, asking(Show::Colour, None));
+    let play = TrayPlay {
+        mode: Show::Campfire.mode().unwrap(),
+        level: Some(0.6),
+        smoothing: None,
+    };
+    let played = block_on(play_from_tray(&rig.handle(), press, play)).unwrap();
+    assert!(played.is_some(), "it was dropped");
+    assert_eq!(levels(&rig), (Some(0.6), Some(0.6), YOURS));
 }
 
 #[test]

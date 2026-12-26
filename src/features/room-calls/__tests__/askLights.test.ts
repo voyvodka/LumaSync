@@ -245,6 +245,9 @@ describe("what cannot be done is refused with nothing changed", () => {
     play({ kind: "off" });
     expect(await refused({ show })).toEqual({ code: "needs_permission" });
     expect(app.set).not.toHaveBeenCalled();
+    // Nor where it seems to run: its capture can be dead, and is started again.
+    play({ kind: "ambilight" });
+    if (show.kind !== "on") expect(await refused({ show })).toEqual({ code: "needs_permission" });
     // Nothing else needs it.
     okOf(await set({ show: { kind: "colour", colour: "#ff7a1a" } }));
   });
@@ -287,6 +290,18 @@ describe("a blink", () => {
     expect(app.blink).toHaveBeenCalledExactlyOnceWith("strip-a41");
     expect(app.set.mock.invocationCallOrder[0]).toBeLessThan(app.blink.mock.invocationCallOrder[0]!);
     expect(await refused({ blink: "strip-a41" })).toEqual({ code: "too_fast", wait_ms: 2000 });
+  });
+
+  it("does not come once the user, or a lock, has taken over", async () => {
+    const lamp = await lampId();
+    app.set.mockImplementation(async () => outputsResult("OUTPUTS_SUPERSEDED", double.runs));
+    okOf(await set({ show: { kind: "colour", colour: "#ff7a1a" }, blink: lamp }));
+    expect(app.identify).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + 2000);
+    // Taken over right after the change.
+    app.set.mockImplementation(async (request) => (Object.keys(request).length === 0 ? outputsResult("OUTPUTS_HELD", double.runs) : does(request)));
+    okOf(await set({ brightness: 40, blink: lamp }));
+    expect(app.identify).not.toHaveBeenCalled();
   });
 
   it("is a lamp's by the lights the bridge has under it", async () => {

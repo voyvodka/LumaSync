@@ -152,24 +152,30 @@ export async function askLights(asked: LightsAsked, t: TFunction, turn: Turn): P
       ...(asked.brightness !== undefined && { brightness: asked.brightness / 100 }),
       ...(turned && turned.on !== asked.switch!.on && { lights: { [turned.id]: asked.switch!.on } }),
     };
-    const seesTheScreen = request.mode?.kind === LIGHTING_MODE_KIND.AMBILIGHT && runs.mode.kind !== LIGHTING_MODE_KIND.AMBILIGHT;
-    // Asked first, since a start raises the system's own question, which only the user may bring up.
-    if (seesTheScreen && isScreenCaptureBlocked((await getScreenCapturePermission()).code)) refuse("needs_permission");
+    // Asked first, since a start raises the system's own question, which only the user may bring up. Also where Ambilight
+    // seems to run: one whose capture died is started again.
+    if (request.mode?.kind === LIGHTING_MODE_KIND.AMBILIGHT && isScreenCaptureBlocked((await getScreenCapturePermission()).code)) refuse("needs_permission");
     if (isLate || Date.now() > turn.until) refuse("busy");
     turn.begun = true;
 
     const isSet = Object.keys(request).length > 0;
-    if (isSet || blinks) {
-      isTouched = isSet;
+    let isOvertaken = false;
+    if (isSet) {
+      isTouched = true;
       const result = await setLightsFromOutside(request);
       const refusal = refusalOf(result, runs, request, lights);
       if (refusal) {
         isTouched = false;
         throw new Refused(refusal.code, refusal.about === undefined ? {} : { about: refusal.about });
       }
+      isOvertaken = result.status.code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_SUPERSEDED;
     }
-    if (blinks && !isLate) {
+    // Whoever has taken over since, by an Off or a lock too, gets no blink over it.
+    if (blinks && !isLate && !isOvertaken) {
       try {
+        // A bridge blinks its lamps for whoever asks, so who has the lights is asked here.
+        const { status } = await setLightsFromOutside({});
+        if (status.code === LIGHTING_OUTPUTS_STATUS.OUTPUTS_HELD) refuse("busy");
         await blink(blinks, now);
         isTouched = true;
       } catch (error) {
