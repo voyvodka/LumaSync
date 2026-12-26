@@ -544,16 +544,8 @@ export interface ShellState {
    */
   captureDisplay?: SavedDisplay;
   /**
-   * First-run onboarding completion flag. When `true`,
-   * `useOnboardingStep` shows nothing; when `undefined` / `false`,
-   * the 3-step progressive hint in the notice slot walks the user through
-   * picking a mode → connecting devices → calibrating LEDs. Set to
-   * `true` once the user finishes (or explicitly skips) the final step.
-   *
-   * Additive — no schemaVersion bump because the absence of the field
-   * naturally degrades to "show onboarding for first-launch users",
-   * which is exactly the legacy default for everyone upgrading from
-   * v1.4 (they will see the banner once and dismiss it).
+   * The first start is behind: it opened the full window on the list of lights (`shell/firstStart.ts`).
+   * Older builds wrote it at the end of their setup guide, and read it to skip that. Additive, no schema bump.
    */
   hasCompletedOnboarding?: boolean;
   /**

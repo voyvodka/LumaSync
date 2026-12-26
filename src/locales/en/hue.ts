@@ -5,7 +5,6 @@ export default {
     stop: "Stop Hue",
   },
   manualIp: {
-    description: "If auto-discovery did not find your bridge, enter its IP address.",
     inputLabel: "Bridge IP address",
     placeholder: "e.g. 192.168.1.50",
     invalid: "Enter a valid IPv4 address before submitting.",
@@ -291,7 +290,6 @@ export default {
   },
   page: {
     title: "Hue Bridge",
-    scanNetwork: "Search",
     forgotBridge: "Forget",
     forceForget: "Force forget",
     forgetting: "Forgetting…",
@@ -316,12 +314,9 @@ export default {
     enterIp: "Connect",
     cancel: "Cancel",
     pair: "Pair",
-    pairNamed: "Pair {{name}}",
     retry: "Try again",
     more: "More for {{name}}",
     codeTip: "Error code",
-    replaces: "Pairing it replaces {{name}}.",
-    stopFirst: "Stop Hue first; it is running on that bridge.",
   },
   state: {
     statusUnknown: "Status unknown",
@@ -338,10 +333,6 @@ export default {
     checking: "Checking…",
     paired: "Paired",
     offlineNote: "It isn't answering on the network. Its address may have changed.",
-    searching: "Searching…",
-    searchFailed: "Search failed",
-    noneFound: "None found",
-    none: "No bridge yet",
   },
   // Short, so a button that swaps to one keeps close to its own width.
   busy: {

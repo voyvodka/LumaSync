@@ -68,6 +68,14 @@ vi.mock("@/features/device/ui/DevicesPage", () => ({
   },
 }));
 
+const setup = vi.hoisted(() => ({ onInHand: null as null | ((inHand: boolean) => void) }));
+vi.mock("@/features/setup/ui/SetupPage", () => ({
+  SetupPage: ({ onInHand }: { onInHand: (inHand: boolean) => void }) => {
+    setup.onInHand = onInHand;
+    return <p data-testid="setup" />;
+  },
+}));
+
 vi.mock("@/features/room-map/ui/RoomMapSurface", () => ({
   RoomMapSurface: () => {
     count("roomMap");
@@ -144,6 +152,19 @@ const DOWNLOADING = (progress: number) => ({
 describe("SettingsLayout render boundaries", () => {
   beforeEach(() => {
     for (const key of Object.keys(renders)) delete renders[key];
+  });
+
+  // The first light joins the list before its bridge's area is chosen or its strip has a layout.
+  it("shows the list that adds a light in the place of Lights without one, until that is done", async () => {
+    lightsStore.ingest(lightsNow());
+    const shell = renderWithShellStores(<SettingsLayout />, { navigation: { uiMode: "full", activeSection: SECTION_IDS.LIGHTS }, lights: [] });
+    expect(await screen.findByTestId("setup")).toBeInTheDocument();
+    expect(screen.queryByTestId("lights-mode")).toBeNull();
+    act(() => setup.onInHand!(true));
+    act(() => shell.setLights(DEFAULT_LIGHTS));
+    expect(screen.getByTestId("setup")).toBeInTheDocument();
+    act(() => setup.onInHand!(false));
+    expect(screen.getByTestId("lights-mode")).toBeInTheDocument();
   });
 
   it("re-renders the Lights page for a runtime revision", async () => {

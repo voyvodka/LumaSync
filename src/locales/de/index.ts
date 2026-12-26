@@ -6,6 +6,7 @@ import lights from "./lights";
 import preview from "./preview";
 import roomMap from "./roomMap";
 import settings from "./settings";
+import setup from "./setup";
 import shell from "./shell";
 import telemetry from "./telemetry";
 import tray from "./tray";
@@ -20,6 +21,7 @@ export const de = {
   preview,
   roomMap,
   settings,
+  setup,
   shell,
   telemetry,
   tray,

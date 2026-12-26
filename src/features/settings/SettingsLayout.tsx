@@ -1,4 +1,4 @@
-import { memo, useEffect, useCallback, Suspense, type ReactNode } from "react";
+import { memo, useEffect, useCallback, useState, Suspense, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { SECTION_IDS, SECTION_ORDER, type SectionId, type UIMode } from "@/shared/contracts/shell";
 import { preloadableComponent } from "@/shared/lib/preloadableComponent";
@@ -7,7 +7,10 @@ import { isHueOn } from "@/features/lights/model/lights";
 import { primaryStripRow } from "@/features/lights/model/stripRows";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { useLights, useLightsReader, useOpenLight } from "@/features/lights/state/lights";
+import { useLightRows } from "@/features/lights/state/lightsStore";
 import { LightsPage } from "@/features/lights/ui/LightsPage";
+import type { SetupPageProps } from "@/features/setup/ui/SetupPage";
+import type { LightRow } from "@/shared/contracts/lights";
 import { buildDiagnostics } from "./ui/diagnostics";
 import { detectOsName } from "./ui/helpLinks";
 import { getPreference } from "../persistence/preferences";
@@ -27,7 +30,6 @@ import {
 } from "../shell/navigationStore";
 import { useUpdaterActions, useUpdaterState, type UpdaterSnapshot } from "../updater/UpdaterProvider";
 import { useHueShellStatus, useHueShellStatusReader, type HueShellStatus } from "../hue/state/hueShellStatus";
-import { useSetupGuideActions } from "../onboarding/state/setupGuideControl";
 import { LightsCompact } from "@/features/lights/ui/LightsCompact";
 import { SECTION_PANEL_ID } from "../shell/TitleBar";
 import { CalibrationPanel, preloadCalibrationPanel } from "../calibration/ui/CalibrationPanel";
@@ -40,6 +42,10 @@ import type { RoomMapSurfaceProps } from "@/features/room-map/ui/RoomMapSurface"
 // docs/architecture/ui-and-shell.md, "Per-window bundles".
 const DevicesPage = preloadableComponent("DevicesPage", () =>
   import("@/features/device/ui/DevicesPage").then((m) => m.DevicesPage),
+);
+/** Lights without a light. A set-up user never loads it from here. */
+const SetupPage = preloadableComponent<SetupPageProps>("SetupPage", () =>
+  import("@/features/setup/ui/SetupPage").then((m) => m.SetupPage),
 );
 const SettingsPage = preloadableComponent("SettingsPage", () => import("./ui/SettingsPage").then((m) => m.SettingsPage));
 const RoomMapSurface = preloadableComponent<RoomMapSurfaceProps>("RoomMapSurface", () =>
@@ -83,6 +89,8 @@ const selectHue = (status: HueShellStatus) => ({
   probeVerdict: status.probeVerdict,
 });
 
+const areRowsRead = (rows: readonly LightRow[] | null) => rows !== null;
+
 const LightsPanel = memo(function LightsPanel() {
   const lighting = useLightingControlState(selectLighting);
   const hue = useHueShellStatus(selectHue, shallowEqual);
@@ -90,8 +98,13 @@ const LightsPanel = memo(function LightsPanel() {
   const lights = useLights();
   const openLight = useOpenLight();
   const { goToSection } = useNavigationActions();
-  const openDevices = useCallback(() => void goToSection(SECTION_IDS.DEVICES), [goToSection]);
+  const addLight = useCallback(() => void goToSection(SECTION_IDS.DEVICES, "add"), [goToSection]);
   const openHue = useCallback(() => void goToSection(SECTION_IDS.DEVICES, "hue"), [goToSection]);
+  // Without a light there is nothing to set: the page is the list that adds one. It stays while a light it
+  // is adding is not done, though that is in the list by then.
+  const rowsRead = useLightRows(areRowsRead);
+  const [setupInHand, setSetupInHand] = useState(false);
+  if (rowsRead && (lights.length === 0 || setupInHand)) return <SetupPage.Component onInHand={setSetupInHand} />;
   return (
     <div className="h-full overflow-hidden">
       <LightsPage
@@ -106,7 +119,7 @@ const LightsPanel = memo(function LightsPanel() {
         isModeTransitioning={lighting.isModeTransitioning}
         onModeChange={changeMode}
         onSwitchLight={switchLight}
-        onAddOutput={openDevices}
+        onAddOutput={addLight}
         onOpenHue={openHue}
         onOpenLight={openLight}
       />
@@ -185,11 +198,9 @@ const SystemPanel = memo(function SystemPanel() {
   const upToDateAt = useUpdaterState(selectUpToDateAt);
   const lastCheckedAt = useUpdaterState(selectCheckedAt);
   const { checkForUpdates, devSetState } = useUpdaterActions();
-  const setupGuide = useSetupGuideActions();
   return (
     <div className="h-full overflow-hidden">
       <SettingsPage.Component
-        onRestartSetupGuide={setupGuide?.restart}
         onCheckForUpdates={checkForUpdates}
         isCheckingForUpdates={isCheckingForUpdates}
         upToDateAt={upToDateAt}
