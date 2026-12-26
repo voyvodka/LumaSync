@@ -11,7 +11,7 @@ export default {
   help: {
     guides: {
       label: "Guides",
-      description: "How to install LumaSync, set up each kind of light and fix common problems, on GitHub.",
+      description: "Setup and common problems, on GitHub.",
       action: "Read",
     },
     logs: {
@@ -36,7 +36,6 @@ export default {
     },
     discussions: {
       label: "Questions and ideas",
-      description: "Ask, suggest or show your setup in GitHub Discussions.",
       action: "Discussions",
     },
     shortcuts: {
@@ -74,35 +73,34 @@ export default {
   },
   startupTray: {
     launchAtLogin: "Start at login",
-    readError: "Couldn't read whether LumaSync launches at login",
-    writeError: "Couldn't change launch at login — try again",
+    readError: "Couldn't read this setting",
+    writeError: "Couldn't change it, try again",
   },
   launchLights: {
     label: "When LumaSync starts",
-    hint: "What the lights do when LumaSync starts, at login included.",
     resume: "Last mode",
     off: "Lights off",
   },
   awayLights: {
     label: "Off when locked or asleep",
-    hint: "Locking the computer, putting it to sleep or turning its display off puts the lights out; coming back brings back what ran.",
+    hint: "Also when the display turns off. The mode comes back when you do.",
   },
   closeAction: {
     label: "Close button",
-    hint: "What closing the window does. Running in the background keeps its icon in the menu bar (the notification area on Windows); quitting stops the lights.",
+    hint: "While it keeps running, its icon is in the menu bar, or the notification area on Windows.",
     tray: "Keep running",
     quit: "Quit",
   },
   notifications: {
     label: "Notifications",
-    hint: "System notifications, such as a choice from the icon's menu that failed while the window was hidden.",
+    hint: "Shows a system notification if something goes wrong while the window is hidden.",
   },
   stripOffNotice: {
     label: "Say when a strip is off",
-    hint: "A short notice when a strip or WLED device connects while its output is off.",
+    hint: "Shows a short notice when a strip that is off connects.",
   },
   apps: {
-    hint: "The light you pick starts when the app comes to the front. When the app closes, the light from before comes back at its own brightness and look. Only the apps in this list are stored, on this computer, and nothing is sent anywhere.",
+    hint: "The light you pick starts when the app comes to the front; when it closes, the light from before comes back. Only the apps in this list are stored, on this computer, and nothing is sent anywhere.",
     empty: "Open the game or player, then add it here.",
     add: "Add app",
     open: "Open apps",
@@ -118,15 +116,14 @@ export default {
     removed: "Removed {{name}}",
     undo: "Undo",
     saveFailed: "The change could not be saved. The list is as it was",
-    notStarted: "The light could not start. The lights are as they were",
+    notStarted: "The light could not start",
     others: "Other full-screen apps",
-    othersHint: "Any app that is not in the list and fills the screen: a film in the browser, but a presentation too. Its light ends when the window closes or leaves full screen.",
+    othersHint: "Any full-screen app not in the list: a film in the browser, but a presentation too.",
     othersNone: "No change",
-    unsupported: "This desktop (Wayland) does not say which app is in front, so no light can start by itself.",
+    unsupported: "Lights for apps don't work on this desktop (Wayland).",
   },
   uiZoom: {
     label: "Interface size",
-    hint: "Scales the main window and the test picture bar. The compact window grows with it; the full window only when it would be too small. ⌘/Ctrl and + − 0 change it too.",
     p90: "90%",
     p100: "100%",
     p110: "110%",
@@ -134,10 +131,10 @@ export default {
   },
   motion: {
     label: "Reduce motion",
-    hint: "Turns animations down in every LumaSync window. Off, your system's setting applies.",
+    hint: "When off, your system's setting applies.",
   },
   nerdStats: {
     label: "Live stats",
-    description: "Show the frame rate beside your lights, and live output numbers here. Off saves a little work.",
+    description: "Shows the frame rate beside your lights and the details here.",
   },
 };

@@ -13,15 +13,10 @@ interface HealthCodeCopy {
   showDetails: boolean;
 }
 
-/** Rust's step `message` is English, so a known code renders from the
- *  catalogue and only an unknown one falls back to it. Literal keys, never a
+/** Of the steps that can fail, since only a failed one is read out. Rust's step `message` is English, so a known
+ *  code renders from the catalogue and only an unknown one falls back to it. Literal keys, never a
  *  template: the orphan ratchet scans source text. */
 const HEALTH_CODE_COPY: Partial<Record<SerialHealthStepCode, HealthCodeCopy>> = {
-  SERIAL_HEALTH_OK: {
-    labelKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_OK.label",
-    hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_OK.hint",
-    showDetails: true,
-  },
   SERIAL_HEALTH_HANDSHAKE_TIMEOUT: {
     labelKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_HANDSHAKE_TIMEOUT.label",
     hintKey: "device:healthCheck.serialHealthCodes.SERIAL_HEALTH_HANDSHAKE_TIMEOUT.hint",
@@ -52,11 +47,6 @@ const HEALTH_CODE_COPY: Partial<Record<SerialHealthStepCode, HealthCodeCopy>> = 
     hintKey: "device:healthCheck.serialHealthCodes.LIST_PORTS_FAILED.hint",
     showDetails: true,
   },
-  PORT_VISIBLE: {
-    labelKey: "device:healthCheck.serialHealthCodes.PORT_VISIBLE.label",
-    hintKey: "device:healthCheck.serialHealthCodes.PORT_VISIBLE.hint",
-    showDetails: false,
-  },
   // English advice on PORT_VISIBLE, an OS error on CONNECT_AND_VERIFY; the
   // label covers both.
   PORT_NOT_FOUND: {
@@ -64,25 +54,10 @@ const HEALTH_CODE_COPY: Partial<Record<SerialHealthStepCode, HealthCodeCopy>> = 
     hintKey: "device:healthCheck.serialHealthCodes.PORT_NOT_FOUND.hint",
     showDetails: false,
   },
-  PORT_SUPPORTED: {
-    labelKey: "device:healthCheck.serialHealthCodes.PORT_SUPPORTED.label",
-    hintKey: "device:healthCheck.serialHealthCodes.PORT_SUPPORTED.hint",
-    showDetails: true,
-  },
   PORT_UNSUPPORTED: {
     labelKey: "device:healthCheck.serialHealthCodes.PORT_UNSUPPORTED.label",
     hintKey: "device:healthCheck.serialHealthCodes.PORT_UNSUPPORTED.hint",
     showDetails: true,
-  },
-  CONNECT_OK: {
-    labelKey: "device:healthCheck.serialHealthCodes.CONNECT_OK.label",
-    hintKey: "device:healthCheck.serialHealthCodes.CONNECT_OK.hint",
-    showDetails: false,
-  },
-  SERIAL_SPEED_CONFIRMED: {
-    labelKey: "device:healthCheck.serialHealthCodes.SERIAL_SPEED_CONFIRMED.label",
-    hintKey: "device:healthCheck.serialHealthCodes.SERIAL_SPEED_CONFIRMED.hint",
-    showDetails: false,
   },
   SERIAL_SPEED_UNCONFIRMED: {
     labelKey: "device:healthCheck.serialHealthCodes.SERIAL_SPEED_UNCONFIRMED.label",

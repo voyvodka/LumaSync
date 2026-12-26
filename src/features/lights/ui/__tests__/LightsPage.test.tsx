@@ -74,8 +74,8 @@ vi.mock("react-i18next", () => ({
         "lights:mode.ambilight.subtitle": "Follows the screen",
         "lights:mode.solid.title": "Solid",
         "lights:signal.linkBudget.constrained":
-          "USB link limit — at {{baud}} baud this strip carries about {{fps}} fps.",
-        "lights:signal.linkBudget.hint": "Shorten the strip or output over WLED.",
+          "USB carries at most {{fps}} fps to this strip ({{baud}} baud).",
+        "lights:signal.linkBudget.hint": "For smoother light, use WLED or a shorter strip.",
         "lights:dock.title": "Lights",
         "lights:light.strip": "Strip",
         "lights:light.wled": "WLED",
@@ -810,16 +810,16 @@ describe("LightsPage — serial link budget note", () => {
 
     const note = screen.getByRole("status");
     expect(note).toHaveTextContent(
-      "USB link limit — at 115,200 baud this strip carries about 19 fps.",
+      "USB carries at most 19 fps to this strip (115,200 baud).",
     );
-    expect(note).toHaveTextContent("Shorten the strip or output over WLED.");
+    expect(note).toHaveTextContent("For smoother light, use WLED or a shorter strip.");
   });
 
   // The rate and the speed are one strip's, so the speed comes with the rate rather than from a strip
   // the page would have to guess.
   it.each([
-    ["en", "at 500,000 baud"],
-    ["tr", "at 500.000 baud"],
+    ["en", "(500,000 baud)"],
+    ["tr", "(500.000 baud)"],
   ])("names the speed Rust sent with the rate, as %s writes it", async (lang, spoken) => {
     language.current = lang;
     try {

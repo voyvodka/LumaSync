@@ -29,11 +29,8 @@ describe("health step mapping", () => {
         step: "PORT_VISIBLE",
         pass: true,
         code: "PORT_VISIBLE",
-        text: {
-          labelKey: "device:healthCheck.serialHealthCodes.PORT_VISIBLE.label",
-          hintKey: "device:healthCheck.serialHealthCodes.PORT_VISIBLE.hint",
-          details: null,
-        },
+        // Never read out: only a step that failed is.
+        text: null,
         message: "visible",
         details: null,
       },

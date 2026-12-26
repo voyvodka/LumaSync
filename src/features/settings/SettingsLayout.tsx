@@ -13,6 +13,7 @@ import type { SetupPageProps } from "@/features/setup/ui/SetupPage";
 import type { LightRow } from "@/shared/contracts/lights";
 import { buildDiagnostics } from "./ui/diagnostics";
 import { detectOsName } from "./ui/helpLinks";
+import { useSavedWledReader } from "../device/useSavedWledReader";
 import { getPreference } from "../persistence/preferences";
 import { APP_NAME, APP_VERSION } from "@/shared/constants/app";
 import {
@@ -177,6 +178,7 @@ const SystemPanel = memo(function SystemPanel() {
   const readLighting = useLightingControlReader();
   const readHue = useHueShellStatusReader();
   const readLights = useLightsReader();
+  const readWled = useSavedWledReader();
   const readDiagnostics = useCallback(() => {
     const lighting = readLighting();
     return buildDiagnostics({
@@ -187,6 +189,7 @@ const SystemPanel = memo(function SystemPanel() {
       mode: lighting.lightingMode.kind,
       lights: readLights(),
       localSink: lighting.localSink,
+      wled: lighting.localSink?.transport === "wled" ? readWled(lighting.localSink.id) : undefined,
       calibration: lighting.calibration,
       tape: primaryStripRow(lightsStore.store.get().snapshot?.lights ?? [])?.tape,
       hue: readHue(),
@@ -194,7 +197,7 @@ const SystemPanel = memo(function SystemPanel() {
       motion: getPreference("motion"),
       language: i18n?.language ?? "en",
     });
-  }, [readLighting, readHue, readLights, i18n]);
+  }, [readLighting, readHue, readLights, readWled, i18n]);
   const isCheckingForUpdates = useUpdaterState(selectCheckingForUpdates);
   const upToDateAt = useUpdaterState(selectUpToDateAt);
   const lastCheckedAt = useUpdaterState(selectCheckedAt);

@@ -159,7 +159,6 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     : {
         key: "facing",
         label: t("roomMap:inspector.hueFacingLabel"),
-        hint: t("roomMap:inspector.hueFacingNone"),
         kind: "node",
         span: 2,
         rank: 3,

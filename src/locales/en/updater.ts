@@ -16,7 +16,7 @@ export default {
     title: "Couldn't install the update",
     body: "You can keep using this version.",
     checkTitle: "Couldn't check for updates",
-    checkBody: "Nothing changed. Usually there's no connection, or the network blocks the request.",
+    checkBody: "Check your internet connection.",
     details: "Details",
   },
   eta: {
@@ -41,7 +41,7 @@ export default {
   checkAction: "Check now",
   betaChannel: "Beta channel",
   betaChannelDescription:
-    "Get prereleases as well as stable versions. On by default while you run a prerelease.",
+    "Get prereleases as well as stable versions.",
   betaConfirm: {
     text: "Prereleases are tested less, and the .msi and .deb installers are never run before release.",
     confirm: "Switch to beta",
