@@ -179,7 +179,20 @@ const PORTS: MockWorld["serial"]["ports"] = [
   },
 ];
 
-const UNSUPPORTED_PORTS = PORTS.filter((port) => !port.supported);
+/** A board with USB of its own, which is on no list of adapters. */
+const UNKNOWN_BOARD: MockWorld["serial"]["ports"][number] = {
+  name: "/dev/cu.usbmodem1101",
+  supported: false,
+  vid: 0x303a,
+  pid: 0x4001,
+  manufacturer: "Espressif",
+  product: "ESP32-S3",
+  connectOutcome: "FAILED",
+  firmwareProfile: "adalight",
+  chipType: "ws2812b-grb",
+};
+
+const UNSUPPORTED_PORTS = [...PORTS.filter((port) => !port.supported), UNKNOWN_BOARD];
 
 const BRIDGE = { id: "bridge-c8a76249", ip: "192.168.1.180", name: "Hue Bridge" };
 
@@ -633,9 +646,11 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   "first-launch": {
     id: "first-launch",
     label: "Very first launch",
-    summary: "No settings file yet: the compact window, in the browser's language, with a silent controller plugged in.",
+    summary: "No settings file yet: the full window, in the browser's language, with a silent controller, a Hue Bridge and a WLED device to find.",
     build: () => ({
       ...base(),
+      wled: { ...furnished().wled, connectedHost: null },
+      hue: { ...base().hue, bridges: [BRIDGE], lamps: HOUSEHOLD, linkButtonPressesRemaining: 3 },
       serial: {
         ports: PORTS.map((port) => ({ ...port, firmwareProfile: null })),
         connectedPort: null,
@@ -648,7 +663,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   empty: {
     id: "empty",
     label: "Nothing configured",
-    summary: "First run. No strip, no bridge, no WLED — the onboarding path.",
+    summary: "No strip, no bridge, no WLED: Lights says what has to be done for one to turn up.",
     build: () => ({ ...base(), scenario: "empty" }),
   },
   furnished: {
@@ -847,7 +862,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   "usb-unsupported-only": {
     id: "usb-unsupported-only",
     label: "Only unsupported serial ports",
-    summary: "Bluetooth and a debug console enumerate, no LED controller. The page must not offer to connect either.",
+    summary: "Bluetooth, a debug console and a board nobody lists enumerate, no LED controller. None may be offered; the board alone is named.",
     build: () => {
       const w = base();
       w.serial = { ports: UNSUPPORTED_PORTS, connectedPort: null, healthFailsAt: null };

@@ -1,6 +1,6 @@
-/** What the shell's notices and deep links name on the Devices page: a strip, or the Hue bridge.
- * The rail itself lists devices (`deviceRail.ts`); these land on the first strip or the bridge. */
-export type DeviceCategory = "strips" | "hue";
+/** What the shell's notices and deep links name on the Devices page: a strip, the Hue bridge, or the page
+ * that adds a light. The rail itself lists devices (`deviceRail.ts`); the first lands on the first strip. */
+export type DeviceCategory = "strips" | "hue" | "add";
 
 /** A deep link into one category. The nonce makes asking twice for the same one count. */
 export interface DeviceCategoryRequest {

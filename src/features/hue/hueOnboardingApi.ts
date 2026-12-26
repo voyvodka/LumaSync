@@ -32,9 +32,9 @@ export type {
   HueVerifyBridgeIpResponse,
 } from "@/shared/contracts/hue";
 
-/** Discover bridges on the network via cloud discovery and mDNS in parallel. */
-export async function discoverHueBridges(): Promise<HueDiscoveryResponse> {
-  return invokeCommand(HUE_COMMANDS.DISCOVER_BRIDGES);
+/** Looks for bridges on the network and at Philips' server; `localOnly` leaves the server out. */
+export async function discoverHueBridges({ localOnly = false }: { localOnly?: boolean } = {}): Promise<HueDiscoveryResponse> {
+  return invokeCommand(HUE_COMMANDS.DISCOVER_BRIDGES, { localOnly });
 }
 
 /** Validate that a manually entered bridge IP is a well-formed, reachable address. */

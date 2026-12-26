@@ -154,13 +154,6 @@ describe("WledStripPage", () => {
     expect(await screen.findByTestId("strip-forget-failed")).toBeInTheDocument();
   });
 
-  it("a strip just added flashes and asks on its own", async () => {
-    const onAutoFlashDone = vi.fn<() => void>();
-    renderPage({ autoFlash: true, onAutoFlashDone });
-    expect(await screen.findByTestId("strip-flash-question")).toBeInTheDocument();
-    expect(onAutoFlashDone).toHaveBeenCalledTimes(1);
-  });
-
   it("Forget is the last thing in the menu, as on the Hue page", async () => {
     renderPage({ onNavigateToRoomMap: () => {} });
     fireEvent.click(screen.getByTestId("strip-more"));

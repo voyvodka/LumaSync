@@ -1,0 +1,70 @@
+// The list's own drawings. What a light is, never whose: no maker's mark stands here.
+
+import lightBrands from "@/shared/contracts/lightBrands.json";
+import type { ReactNode } from "react";
+
+import type { FoundRow } from "../model/foundRows";
+
+const mark = (children: ReactNode) => (
+  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {children}
+  </svg>
+);
+
+const USB = mark(
+  <>
+    <path d="M5.6 6.4V2.2h4.8v4.2" />
+    <rect x="4" y="6.4" width="8" height="5.6" rx="1.4" />
+    <path d="M8 12v2" />
+  </>,
+);
+const BULB = mark(
+  <>
+    <path d="M5.9 10.4a4.1 4.1 0 1 1 4.2 0v1.1H5.9z" />
+    <path d="M6.6 13.7h2.8" />
+  </>,
+);
+const WIFI = mark(
+  <>
+    <path d="M1.8 6.6a8.8 8.8 0 0 1 12.4 0M4.2 9a5.4 5.4 0 0 1 7.6 0" />
+    <circle cx="8" cy="11.8" r=".9" fill="currentColor" stroke="none" />
+  </>,
+);
+
+export function RowMark({ row }: { row: FoundRow }) {
+  if (row.kind === "bridge") return BULB;
+  const by = row.found.brands.map((brand) => lightBrands[brand].by);
+  return by.every((one) => one !== "network") ? USB : WIFI;
+}
+
+/** A plug on its cable and the port it goes into. */
+export function CableDrawing() {
+  return (
+    <svg viewBox="0 0 64 40" width="64" height="40" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 20h8" />
+      <rect x="10" y="12" width="18" height="16" rx="3" />
+      <path d="M28 16h9v8h-9M46 20h4M54 10v20" />
+    </svg>
+  );
+}
+
+/** Points of light along a cord. */
+export function StripDrawing() {
+  return (
+    <svg viewBox="0 0 64 40" width="64" height="40" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <path d="M4 26c8-14 16-14 24-6s16 12 32-6" />
+      <path strokeWidth="4.4" d="M10 18.6h.01M19 14.8h.01M28 20h.01M38 25.4h.01M49 23.6h.01M58 16.4h.01" />
+    </svg>
+  );
+}
+
+/** The square bridge from above: its three small lights and the round button. */
+export function BridgeDrawing({ size = 40 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 80 80" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={size > 60 ? 1.6 : 3} strokeLinecap="round" aria-hidden="true">
+      <rect x="4" y="4" width="72" height="72" rx="16" />
+      <circle cx="40" cy="44" r="19" />
+      <path strokeWidth={size > 60 ? 3 : 5} d="M29 15h.01M40 15h.01M51 15h.01" />
+    </svg>
+  );
+}

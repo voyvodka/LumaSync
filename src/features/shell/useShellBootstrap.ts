@@ -5,18 +5,15 @@ import { localOutputs } from "@/features/device/state/localOutputsStore";
 import { toHueStartConfig, type HueStartConfig } from "@/features/hue/model/hueStartConfig";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { BootLightingInput } from "@/features/mode/state/useLightingModeOrchestrator";
-import {
-  onboardingBootFacts,
-  type OnboardingBootFacts,
-} from "@/features/onboarding/state/onboardingState";
 import { showNotification } from "@/features/platform/platformApi";
 import { markStartup } from "@/shared/lib/startupTiming";
 import { SECTION_IDS, type ClosedTo, type SectionId, type UIMode } from "@/shared/contracts/shell";
 
 import { pushTrayLabels } from "./useTrayIntegration";
+import { isFirstStart, openedOnce } from "./firstStart";
 import { showAtLaunch } from "./launchShow";
 import { openingMode } from "./windowErrand";
-import { framedUiMode, initWindowLifecycle, loadShellState } from "./windowLifecycle";
+import { framedUiMode, initWindowLifecycle, loadShellState, saveShellState } from "./windowLifecycle";
 
 /** What the first close says, by where the app is found again. */
 const TRAY_HINT_BODY = {
@@ -35,8 +32,6 @@ export interface ShellBootstrapSink {
   /** `errand`: a reload found the full window a link in compact had opened. */
   setUIMode: (mode: UIMode, errand: boolean) => void;
   setActiveSection: (sectionId: SectionId) => void;
-  setHasCompletedOnboarding: (completed: boolean) => void;
-  setOnboardingBootFacts: (facts: OnboardingBootFacts) => void;
   setHueStartConfig: (config: HueStartConfig | null) => void;
   /**
    * The launch restore. Rust reads the saved mode and outputs itself, waits
@@ -78,7 +73,11 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
         markStartup("shell mounted");
         // With the lights, which Rust answers at once: the first frame says how they are, or it would
         // say there are none.
-        const [state, lights] = await Promise.all([loadShellState(), lightsStore.refresh()]);
+        const [stored, lights] = await Promise.all([loadShellState(), lightsStore.refresh()]);
+        // Nothing was ever set up here: the full window opens on the list of what was found, and stays the
+        // window this user has until they choose the other one.
+        const first = isFirstStart(stored, lights?.lights ?? null);
+        const state = first ? { ...stored, ...openedOnce } : stored;
         saved.lightingMode = state.lightingMode;
         const { mode, errand } = openingMode(state);
         sink.setUIMode(mode, errand);
@@ -115,13 +114,7 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
           const mappedSection = sectionMap[state.lastSection] ?? SECTION_IDS.LIGHTS;
           sink.setActiveSection(mappedSection);
         }
-        // Fresh installs land on `undefined`; treat that as "never completed" so
-        // the banner mounts once for upgraders too — no destructive migration.
-        sink.setHasCompletedOnboarding(state.hasCompletedOnboarding === true);
-
-        const hueStartConfig = toHueStartConfig(state);
-        sink.setOnboardingBootFacts(onboardingBootFacts(state, lights?.lights ?? [], hueStartConfig !== null));
-        sink.setHueStartConfig(hueStartConfig);
+        sink.setHueStartConfig(toHueStartConfig(state));
 
         // Restore window geometry immediately — before any heavy async work —
         // so the window settles into its saved position without a visible jump.
@@ -145,6 +138,11 @@ export function useShellBootstrap(sink: ShellBootstrapSink): ShellBootstrapState
             return false;
           },
         });
+        if (first) {
+          void saveShellState(openedOnce).catch((err: unknown) => {
+            console.error("[LumaSync] saving that the app was started once failed:", err);
+          });
+        }
       } catch (err) {
         console.warn("[LumaSync] Shell lifecycle bootstrap error:", err);
         // Hidden, the app looks as if it never started; and a saved full layout must not be drawn

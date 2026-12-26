@@ -22,12 +22,6 @@ interface NoticeRowProps {
   showSecondary: boolean;
   /** It took another notice's place on the line, and comes in so the change is seen. */
   replaced?: boolean;
-  /**
-   * A named dismiss (`dismissLabel`) may be spelled out as text. Full mode
-   * only: at 320 px even the expanded strip squeezed the sentence into a
-   * column one word wide, so compact keeps the × with the name as its label.
-   */
-  labelDismiss?: boolean;
   /** Compact: an expanded notice with two actions puts them under its sentence, for the same width. */
   stackActions?: boolean;
   onDismiss: (entry: QueuedNotice) => void;
@@ -75,7 +69,6 @@ export function NoticeRow({
   wrapped,
   showSecondary,
   replaced = false,
-  labelDismiss = false,
   stackActions = false,
   onDismiss,
   toggle,
@@ -124,32 +117,21 @@ export function NoticeRow({
         data-notice-message
       >
         <span className="sr-only">{t(NOTICE_SEVERITY_LABEL[notice.severity])}: </span>
-        {notice.step && <span className={styles.step}>{notice.step}</span>}
         {notice.message}
       </p>
       {!stacked && actions}
-      {notice.dismissible &&
-        (notice.dismissLabel && labelDismiss ? (
-          <button
-            type="button"
-            className={`${styles.action} ${styles.secondary}`}
-            onClick={() => onDismiss(entry)}
-            data-testid="notice-dismiss"
-          >
-            {notice.dismissLabel}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={() => onDismiss(entry)}
-            aria-label={notice.dismissLabel ?? t("shell:notices.dismiss")}
-            title={notice.dismissLabel ?? t("shell:notices.dismiss")}
-            data-testid="notice-dismiss"
-          >
-            <IconCloseSmall />
-          </button>
-        ))}
+      {notice.dismissible && (
+        <button
+          type="button"
+          className={styles.iconButton}
+          onClick={() => onDismiss(entry)}
+          aria-label={t("shell:notices.dismiss")}
+          title={t("shell:notices.dismiss")}
+          data-testid="notice-dismiss"
+        >
+          <IconCloseSmall />
+        </button>
+      )}
       {toggle && (
         <button
           type="button"

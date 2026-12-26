@@ -54,6 +54,19 @@
   /* As wide as the dot, so the names under one heading start on one line. */
   .plus { display: grid; flex: none; place-items: center; width: 6px; }
   .plus svg { width: 10px; height: 10px; }
+  .badge {
+    display: grid;
+    flex: none;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    margin-left: auto;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--lm-line-2);
+    font-size: 11px;
+    color: var(--lm-ink);
+  }
   .dotOn { border-color: transparent; background: var(--lm-green); }
 
   /* A device that turns up (a cable plugged in, a bridge found) slides in; one that goes closes. */

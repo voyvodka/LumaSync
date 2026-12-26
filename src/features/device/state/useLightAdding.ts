@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import type { LightId } from "@/shared/contracts/lights";
+import type { FoundLight, LightId } from "@/shared/contracts/lights";
 import { useHeldFlag } from "@/shared/lib/useHeldFlag";
 
 import { addAt, addFound, moveOnto, type AddOutcome, type AddProblem } from "./addLight";
@@ -16,16 +16,16 @@ export interface LightAdding {
   add: (foundId: string) => Promise<AddOutcome | null>;
   /** Gives the light `id` what was found. */
   move: (id: LightId, foundId: string) => Promise<AddOutcome | null>;
-  /** The device at a typed address, for a new light or for `light`. */
-  addAt: (address: string, light: LightId | null) => Promise<AddOutcome | null>;
+  /** The device at a typed address, for a new light or for `light`, unless `asksFirst` keeps it in the list. */
+  addAt: (address: string, light: LightId | null, asksFirst?: (found: FoundLight) => boolean) => Promise<AddOutcome | null>;
   forgetProblem: (row: string) => void;
   /** The user went to another page: what is being added does not pull them back. */
   stayHere: () => void;
 }
 
-/** Adding, for the pages of Devices together: two at once would open two ports for one press each. `onDone` opens
- *  the light it came to. */
-export function useLightAdding(onDone: (id: LightId, added: boolean) => void): LightAdding {
+/** Adding, for a page as a whole: two at once would open two ports for one press each. `onDone` opens the light it
+ *  came to. */
+export function useLightAdding(onDone: (id: LightId) => void): LightAdding {
   const [working, setWorking] = useState<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [problems, setProblems] = useState<LightAdding["problems"]>({});
@@ -47,7 +47,7 @@ export function useLightAdding(onDone: (id: LightId, added: boolean) => void): L
       running.current = false;
       setWorking(null);
       setProblems((current) => ({ ...current, [row]: outcome.kind === "problem" ? outcome.problem : undefined }));
-      if (!left.current && (outcome.kind === "added" || outcome.kind === "opened")) onDone(outcome.id, outcome.kind === "added");
+      if (!left.current && (outcome.kind === "added" || outcome.kind === "opened")) onDone(outcome.id);
       return outcome;
     },
     [onDone],
@@ -59,7 +59,7 @@ export function useLightAdding(onDone: (id: LightId, added: boolean) => void): L
     problems,
     add: useCallback((foundId) => run(foundId, () => addFound(foundId)), [run]),
     move: useCallback((id, foundId) => run(foundId, () => moveOnto(id, foundId)), [run]),
-    addAt: useCallback((address, light) => run(ADDRESS_ROW, () => addAt(address, light)), [run]),
+    addAt: useCallback((address, light, asksFirst) => run(ADDRESS_ROW, () => addAt(address, light, asksFirst)), [run]),
     forgetProblem,
     stayHere: useCallback(() => {
       left.current = true;

@@ -1,0 +1,366 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { deviceRailEntries } from "@/features/device/model/deviceRail";
+import type { AddProblem } from "@/features/device/state/addLight";
+import type { LightAdding } from "@/features/device/state/useLightAdding";
+import { stripName } from "@/features/device/ui/deviceRailRows";
+import { useSerialPorts } from "@/features/device/useSerialPorts";
+import { sameBridgeId } from "@/features/hue/model/bridgeIdentity";
+import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
+import { sameRows, useFoundLights, useLightRows } from "@/features/lights/state/lightsStore";
+import { HUE_RUNTIME_STATES, type HueBridgeSummary } from "@/shared/contracts/hue";
+import { FIND_LIGHT_STATUS, LIGHT_BRAND, type LightId, type LightRow } from "@/shared/contracts/lights";
+import { cx } from "@/shared/lib/cx";
+import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
+import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
+
+import {
+  arrivalsAfter,
+  foundRowsOf,
+  givesWay,
+  inOrder,
+  nextRow,
+  rowName,
+  rowPlace,
+  type Arrivals,
+  type FoundRow,
+} from "../model/foundRows";
+import { useNetworkSearch } from "../state/useNetworkSearch";
+import styles from "./AddLight.module.css";
+import { BridgeButton } from "./BridgeButton";
+import { BridgeDrawing, CableDrawing, StripDrawing } from "./drawings";
+import { FoundRowItem } from "./FoundRowItem";
+import { NotInList } from "./NotInList";
+import type { Question } from "./RowQuestion";
+
+interface AddLightProps {
+  isActive: boolean;
+  title: string;
+  /** The first start, in the middle of the page: larger, and with a way past it. */
+  isStart?: boolean;
+  hue: UseHueOnboardingResult;
+  adding: LightAdding;
+  /** The light that is given another device; without one, what is found becomes a light of its own. */
+  into?: LightId;
+  /** Back to the light, which keeps the device it has. */
+  onCancel?: () => void;
+  /** The bridge is paired: its page is next, for the area it lights. */
+  onBridgePaired: () => void;
+  onOpenRoom?: () => void;
+  /** A step is on that the page may not be taken from under. */
+  onInHand?: (inHand: boolean) => void;
+  /** Said under the heading. */
+  children?: ReactNode;
+}
+
+type Step = { at: "list" } | { at: "notInList"; since: readonly string[] } | { at: "bridge"; bridge: HueBridgeSummary };
+
+const LIST: Step = { at: "list" };
+const everyRow = (rows: readonly LightRow[] | null) => rows;
+const NO_LIGHTS: readonly LightRow[] = [];
+/** What the light has instead of the device it is asked about. */
+const LACKS = { usb: "setup:same.usb", wled: "setup:same.wled", noController: "setup:same.noController" } as const;
+const NOT_TOGETHER = { usbOrWled: "setup:goesOff.usbOrWled", oneWled: "setup:goesOff.oneWled" } as const;
+const NOBODY: readonly string[] = [FIND_LIGHT_STATUS.NO_ANSWER, FIND_LIGHT_STATUS.OTHER_DEVICE];
+
+/**
+ * The one list of what a light can be made of, each with one button: at the first start, for one more light, and
+ * for a strip that is given another device. See docs/architecture/ui-and-shell.md, "One list adds every light".
+ */
+export function AddLight({
+  isActive,
+  title,
+  isStart = false,
+  hue,
+  adding,
+  into,
+  onCancel,
+  onBridgePaired,
+  onOpenRoom,
+  onInHand,
+  children,
+}: AddLightProps) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const lights = useLightRows(everyRow, sameRows) ?? NO_LIGHTS;
+  const found = useFoundLights();
+  const { ports } = useSerialPorts();
+  const [step, setStep] = useState<Step>(LIST);
+  const isAdding = into === undefined;
+
+  const pairedBridgeId = hue.credentials === null ? null : hue.selectedBridgeId;
+  const search = useNetworkSearch({
+    active: isActive && step.at !== "bridge",
+    hue: isAdding ? hue : null,
+    knowsNetwork: lights.some(({ brand }) => brand === LIGHT_BRAND.WLED || brand === LIGHT_BRAND.HUE),
+  });
+
+  const there = foundRowsOf(found, isAdding ? hue.bridges : [], pairedBridgeId);
+  const [arrivals, setArrivals] = useState<Arrivals>(() => arrivalsAfter(null, there.map(({ key }) => key)));
+  const now = arrivalsAfter(arrivals, there.map(({ key }) => key));
+  if (now !== arrivals) setArrivals(now);
+  const rows = inOrder(there, now);
+
+  const inHand = step.at === "bridge" || adding.busy !== null;
+  useEffect(() => onInHand?.(inHand), [inHand, onInHand]);
+
+  // The button that was pressed went with the step before, and focus with it.
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const seenStep = useRef(step.at);
+  useEffect(() => {
+    if (seenStep.current === step.at) return;
+    seenStep.current = step.at;
+    headingRef.current?.focus();
+  }, [step.at]);
+
+  const nameOf = (id: LightId): string => {
+    const entry = deviceRailEntries({ lights, found: [], bridge: null }).find((each) => each.id === `strip:${id}`);
+    return entry?.kind === "strip" ? stripName(entry, t) : "";
+  };
+
+  const openBridge = (bridge: HueBridgeSummary) => {
+    setStep({ at: "bridge", bridge });
+    void hue.pair(bridge.id);
+  };
+  const isHueRunning =
+    hue.runtimeStatus !== null && hue.runtimeStatus.state !== HUE_RUNTIME_STATES.IDLE && hue.runtimeStatus.state !== HUE_RUNTIME_STATES.FAILED;
+  /** Another bridge takes the place of the one in use, which this page could not stop. */
+  const isBridgeHeld = pairedBridgeId !== null && isHueRunning;
+
+  const take = (row: FoundRow) => {
+    if (row.kind === "bridge") openBridge(row.bridge);
+    else void (into === undefined ? adding.add(row.key) : adding.move(into, row.key));
+  };
+
+  const questionOf = (row: FoundRow): Question | null => {
+    const no = { label: t("device:strip.firmware.cancel"), testId: "found-no", onAnswer: () => {} };
+    if (row.kind === "bridge") {
+      if (pairedBridgeId === null) return null;
+      return {
+        text: t("setup:replaceBridge.question"),
+        why: t("setup:replaceBridge.why"),
+        answers: [no, { label: t("setup:replaceBridge.yes"), testId: "found-yes", onAnswer: () => take(row) }],
+      };
+    }
+    const gone = givesWay(row.found, lights, into);
+    const missing = isAdding ? lights.find(({ id }) => id === row.found.maybeLightId) : undefined;
+    if (missing !== undefined) {
+      const { brand, id } = missing;
+      const kind = brand === null ? "noController" : brand === LIGHT_BRAND.WLED ? "wled" : "usb";
+      return {
+        text: t("setup:same.question", { name: nameOf(id) }),
+        why: [t(LACKS[kind]), ...(gone === null ? [] : [t(NOT_TOGETHER[gone.why])])].join(" "),
+        answers: [
+          { label: t("setup:same.no"), testId: "found-new", onAnswer: () => take(row) },
+          { label: t("setup:same.yes"), testId: "found-same", onAnswer: () => void adding.move(id, row.key) },
+        ],
+      };
+    }
+    if (gone === null) return null;
+    const [first] = gone.ids;
+    return {
+      text: gone.ids.length === 1 && first !== undefined ? t("setup:goesOff.one", { name: nameOf(first) }) : t("setup:goesOff.several"),
+      why: t(NOT_TOGETHER[gone.why]),
+      answers: [no, { label: t("setup:goesOff.yes"), testId: "found-yes", onAnswer: () => take(row) }],
+    };
+  };
+
+  const next = rows.length === 1 && !isAdding ? rows[0]!.key : nextRow(rows, now, (key) => adding.problems[key] !== undefined);
+  const problemOf = (key: string): AddProblem | null => adding.problems[key] ?? null;
+  const item = (row: FoundRow) => {
+    const isBridge = row.kind === "bridge";
+    const isHeld = isBridge && isBridgeHeld;
+    return (
+      <FoundRowItem
+        key={row.key}
+        row={row}
+        name={rowName(row, t)}
+        place={isHeld ? t("setup:replaceBridge.running") : rowPlace(row, rows, now, t)}
+        does={isBridge ? "connect" : isAdding ? "light" : "give"}
+        isNext={row.key === next}
+        isBusy={adding.busy === row.key}
+        isBlocked={adding.busy !== null || isHeld}
+        problem={problemOf(row.key)}
+        question={questionOf(row)}
+        onPress={() => take(row)}
+      />
+    );
+  };
+
+  /** WLED first, which says at once that it is something else; then whether a bridge is there. */
+  const askAddress = async (address: string): Promise<string | null> => {
+    const outcome = await adding.addAt(address, into ?? null, (each) => givesWay(each, lights, into) !== null);
+    if (outcome === null) return null;
+    if (outcome.kind !== "problem") {
+      // What was found has a row now, whose press asks what is to be asked.
+      setStep(LIST);
+      return null;
+    }
+    const { message, code } = outcome.problem;
+    if (!NOBODY.includes(code)) return t(message);
+    const bridge = isAdding ? await hue.submitManualIp(address) : null;
+    if (bridge === null) return t("setup:address.nobody");
+    if (pairedBridgeId !== null && sameBridgeId(pairedBridgeId, bridge.id)) {
+      onBridgePaired();
+      return null;
+    }
+    if (isBridgeHeld) {
+      hue.selectBridge(null);
+      return t("setup:replaceBridge.running");
+    }
+    openBridge(bridge);
+    return null;
+  };
+
+  const goBack = () => {
+    // The key that was held before the run comes back with it.
+    if (step.at === "bridge") hue.selectBridge(null);
+    setStep(LIST);
+  };
+  const paired = () => {
+    setStep(LIST);
+    if (isActive) onBridgePaired();
+  };
+
+  const isSearching = isActive && !search.waits && search.trouble === null;
+  const failed = rows.map((row) => ({ row, problem: problemOf(row.key) })).find(({ problem }) => problem !== null);
+  let body: ReactNode;
+  if (step.at === "bridge") {
+    body = <BridgeButton hue={hue} bridge={step.bridge} onPaired={paired} />;
+  } else if (step.at === "notInList") {
+    const came = rows.filter(({ key }) => !step.since.includes(key));
+    body = (
+      <NotInList
+        onAsk={askAddress}
+        isBlocked={adding.busy !== null}
+        // Only a USB device can be told from a port of the computer's own.
+        unknown={ports.filter((port) => !port.isSupported && port.vid !== undefined && port.pid !== undefined && port.vid > 0)}
+      >
+        {came.length > 0 ? <ul className={styles.rows}>{came.map(item)}</ul> : null}
+      </NotInList>
+    );
+  } else {
+    body = (
+      <>
+        {rows.length > 0 ? <ul className={styles.rows}>{rows.map(item)}</ul> : null}
+        {search.waits ? <AskNetwork onBegin={search.begin} /> : null}
+        {rows.length === 0 && !search.isFirstRound ? <Missing withNetwork={!search.waits} withBridge={isAdding} /> : null}
+        {search.trouble !== null && !search.isFirstRound ? (
+          <div className={styles.trouble} data-testid="search-trouble">
+            <RowNote tone="status">{t(search.trouble === "failed" ? "setup:search.failed" : "setup:search.unsupported")}</RowNote>
+            {search.trouble === "failed" ? (
+              <RowButton onClick={search.again} data-testid="search-again">
+                {t("setup:search.again")}
+              </RowButton>
+            ) : null}
+          </div>
+        ) : null}
+        <button
+          type="button"
+          className={styles.link}
+          onClick={() => {
+            setStep({ at: "notInList", since: rows.map(({ key }) => key) });
+            // Behind a press, so Philips' server may be asked too.
+            if (isAdding) void hue.discover();
+          }}
+          data-testid="not-in-list"
+        >
+          {t("setup:notInList.open")} <span aria-hidden="true">›</span>
+        </button>
+      </>
+    );
+  }
+  const heading = step.at === "bridge" ? t("setup:bridge.title") : step.at === "notInList" ? t("setup:notInList.title") : title;
+
+  return (
+    <section
+      className={cx(isStart ? styles.start : pageStyles.page)}
+      hidden={!isActive}
+      aria-labelledby={headingId}
+      data-testid="add-light"
+      data-step={step.at}
+    >
+      <div key={step.at} className={styles.step}>
+        <div className={styles.head}>
+          {step.at === "list" ? null : (
+            <button type="button" className={styles.back} aria-label={t("setup:back")} onClick={goBack} data-testid="add-light-back">
+              ‹
+            </button>
+          )}
+          <h1 ref={headingRef} id={headingId} tabIndex={-1} className={styles.title}>
+            {heading}
+          </h1>
+          {step.at === "list" && isSearching ? <Dots isMoving={search.isFirstRound} /> : null}
+          {step.at === "list" && onCancel ? (
+            <RowButton className={styles.cancel} onClick={onCancel} data-testid="add-light-cancel">
+              {t("device:strip.firmware.cancel")}
+            </RowButton>
+          ) : null}
+        </div>
+        {step.at === "list" ? children : null}
+        {body}
+      </div>
+      <p className="sr-only" role="status" data-testid="add-light-says">
+        {failed?.problem ? `${rowName(failed.row, t)}: ${t(failed.problem.word)}` : isSearching && search.isFirstRound ? t("setup:searching") : ""}
+      </p>
+      {onOpenRoom && step.at === "list" ? (
+        <button type="button" className={cx(styles.link, styles.foot)} onClick={onOpenRoom} data-testid="no-lights-room">
+          {t("setup:noLights")} <span aria-hidden="true">›</span>
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+/** The search goes on; the first round, which is waited for, moves. */
+function Dots({ isMoving }: { isMoving: boolean }) {
+  return (
+    <span className={styles.dots} data-moving={isMoving || undefined} aria-hidden="true" data-testid="search-dots">
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+/** macOS asks about the home network, so its question comes after a press that says what it is for. */
+function AskNetwork({ onBegin }: { onBegin: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.row}>
+      <span className={styles.text}>
+        <span className={styles.name}>{t("setup:askNetwork.title")}</span>
+        <span className={styles.place}>{t("setup:askNetwork.what")}</span>
+      </span>
+      <RowButton primary onClick={onBegin} data-testid="ask-network">
+        {t("setup:address.ask")}
+      </RowButton>
+    </div>
+  );
+}
+
+/** Nothing is there: what has to be done for it to turn up. No rows, since there is nothing to press. */
+function Missing({ withNetwork, withBridge }: { withNetwork: boolean; withBridge: boolean }) {
+  const { t } = useTranslation();
+  const hints = [
+    { key: "usb", drawing: <CableDrawing />, title: t("setup:missing.usb.title"), text: t("setup:missing.usb.text"), isShown: true },
+    { key: "hue", drawing: <BridgeDrawing />, title: t("setup:missing.hue"), text: t("setup:missing.sameNetwork"), isShown: withNetwork && withBridge },
+    { key: "wled", drawing: <StripDrawing />, title: t("setup:missing.wled"), text: t("setup:missing.sameNetwork"), isShown: withNetwork },
+  ];
+  return (
+    <ul className={styles.missing} data-testid="nothing-found">
+      {hints
+        .filter(({ isShown }) => isShown)
+        .map(({ key, drawing, title, text }) => (
+          <li key={key}>
+            <span className={styles.drawing}>{drawing}</span>
+            <span className={styles.text}>
+              <span className={styles.name}>{title}</span>
+              <span className={styles.place}>{text}</span>
+            </span>
+          </li>
+        ))}
+    </ul>
+  );
+}
