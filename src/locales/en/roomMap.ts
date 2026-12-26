@@ -615,6 +615,7 @@ export default {
     pan: "Move the view; arrows too, with no selection",
     zoom: "Zoom",
     zoomOrCloser: "Zoom; double-click to look closer",
+    letGo: "Let go of the light",
     addToSelection: "Add or take away; {{keys}} in Objects",
     boxSelect: "Select what the box covers",
     freeDrag: "Move without snapping",

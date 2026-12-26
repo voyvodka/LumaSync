@@ -618,6 +618,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     pan: "Déplacer la vue ; flèches sans sélection",
     zoom: "Zoomer",
     zoomOrCloser: "Zoomer ; double-clic pour voir de près",
+    letGo: "Lâcher la lumière",
     addToSelection: "Ajouter ou retirer ; {{keys}} dans Objets",
     boxSelect: "Sélectionner ce que le cadre couvre",
     freeDrag: "Déplacer sans aligner",

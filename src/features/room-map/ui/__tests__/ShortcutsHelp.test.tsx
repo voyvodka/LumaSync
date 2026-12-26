@@ -2,18 +2,18 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 
 import { EDIT_STAGES, type EditStage } from "../../model/editStage";
-import { ShortcutsHelp } from "../ShortcutsHelp";
+import { LOOKING, ShortcutsHelp } from "../ShortcutsHelp";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-const open = (from: EditStage) => {
+const open = (from: EditStage | typeof LOOKING) => {
   render(<ShortcutsHelp from={from} />);
   fireEvent.click(screen.getByRole("button", { name: "roomMap:shortcuts.title" }));
   return screen.getByRole("dialog", { name: "roomMap:shortcuts.title" });
 };
-const rows = (from: EditStage) => {
+const rows = (from: EditStage | typeof LOOKING) => {
   const labels = Array.from(open(from).querySelectorAll("dt"), (row) => row.textContent!.replace("roomMap:shortcuts.", ""));
   cleanup();
   return labels;
@@ -28,6 +28,10 @@ describe("ShortcutsHelp", () => {
     expect(new Set(named.above)).toEqual(new Set(["pan", "boxSelect", "above"]));
     // Where no 3D can be drawn there is nowhere else to go.
     expect(new Set(named.flat)).toEqual(new Set(["pan", "boxSelect"]));
+  });
+
+  it("names the camera's drags alone where the room is only looked at", () => {
+    expect(rows(LOOKING)).toEqual(["turn", "zoomOrCloser", "letGo"]);
   });
 
   it("names everywhere what works everywhere", () => {

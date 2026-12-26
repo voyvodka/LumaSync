@@ -86,7 +86,9 @@ describe("CornerControls", () => {
 
   it("says what the camera's button does, and in View no key, since none works there", () => {
     render(<CornerControls roomAware={null} view={{ onZoomIn: vi.fn<() => void>(), onZoomOut: vi.fn<() => void>(), onReset: vi.fn<() => void>() }} />);
-    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.resetCamera");
+    expect(screen.getByRole("button", { name: "roomMap:view.resetCamera" })).toHaveAttribute("title", "roomMap:view.resetCamera")
+    fireEvent.click(screen.getByRole("button", { name: "roomMap:shortcuts.title" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("roomMap:shortcuts.zoomOrCloser");
   });
 
   it("offers the stage, the camera and the history in one capsule while the room is edited", () => {

@@ -618,6 +618,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     pan: "Görünümü kaydır; seçim yoksa oklar da",
     zoom: "Yakınlaştır",
     zoomOrCloser: "Yakınlaştır; çift tıklayınca yakından bak",
+    letGo: "Işığı bırak",
     addToSelection: "Seçime ekle, çıkar; Nesneler'de {{keys}}",
     boxSelect: "Kutunun kapladığını seç",
     freeDrag: "Yapışmadan taşı",
