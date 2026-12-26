@@ -11,7 +11,7 @@ const common: AddedCatalogue<typeof enCommon> = {
     shift: "Maj",
   },
   mode: {
-    title: "Mode des LED",
+    title: "Mode des lumières",
     options: {
       off: "Éteint",
       ambilight: "Ambilight",

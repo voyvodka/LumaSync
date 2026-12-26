@@ -1,10 +1,13 @@
+import { backlightOf } from "@/features/room-map/model/backlight";
 import { hueToPlanMetres, resolveHueChannelWorld } from "@/features/room-map/model/hueChannelPosition";
 import { segmentSpots } from "@/features/room-map/model/hueLamps";
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, pictureObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { poleOutline } from "@/features/room-map/model/stripWrap";
 import { type WallItem, wallItemObjectId } from "@/features/room-map/model/wallItems";
-import { type FurniturePlacement, type HueChannelPlacement, resolveStripDensity, type RoomMapConfig, type RoomStructure, stripPoints, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, type HueChannelPlacement, resolveFurnitureTop, resolveScreenRotation, resolveStripDensity, type RoomMapConfig, type RoomStructure, stripPoints, type TvAnchorPlacement, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
+import { baseOf, classifyFurniture, type FurnitureModel, modelTop } from "./furnitureModel";
+import { ridersOf } from "./riders";
 import { tvMountHeight } from "./roomSpace";
 
 export interface PieceNudge {
@@ -12,12 +15,15 @@ export interface PieceNudge {
   /** Plan metres, which are scene metres along x and z. */
   dx: number;
   dy: number;
-  reshape?: { scaleX: number; scaleY: number; aboutY: number; raise: number };
+  /** Radians further round its own middle than it was built, what stands on it going along. */
+  turn?: number;
+  reshape?: { scaleX: number; scaleY: number; scaleZ?: number; aboutY: number; raise: number };
 }
 
-// Past this a stretched copy reads as wrong, not as the step it is: the room is built again instead.
-const RESHAPE_REACH = 0.15;
-const RAISE_REACH_M = 0.15;
+// Past this a stretched copy is nothing like the piece: the room is built again instead. Short of it a wrong leg for
+// the length of a drag is less than a room that stands still for each step.
+const REACH = [0.25, 4] as const;
+const isInReach = (scale: number) => scale >= REACH[0] && scale <= REACH[1];
 const TV_RESHAPED = new Set<keyof TvAnchorPlacement>(["x", "y", "width", "mountHeightMeters"]);
 
 const NUDGED_KEYS = new Set<keyof RoomMapConfig>(["furniture", "tvAnchor", "usbStrips"]);
@@ -38,7 +44,7 @@ function shiftOf<T extends object>(prev: T, next: T, moved: readonly [keyof T, k
   return { dx, dy };
 }
 
-/** `next` as one piece of `built` slid across the floor, as the inspector's X and Y step it; else null. */
+/** `next` as one piece of `built` slid across the floor or stretched, as its card's fields step it; else null. */
 export function pieceNudge(built: RoomMapConfig, next: RoomMapConfig): PieceNudge | null {
   const keys = new Set([...Object.keys(built), ...Object.keys(next)] as (keyof RoomMapConfig)[]);
   const changed = [...keys].filter((key) => built[key] !== next[key]);
@@ -57,7 +63,8 @@ export function pieceNudge(built: RoomMapConfig, next: RoomMapConfig): PieceNudg
   const i = moved[0]!;
   if (changed[0] === "furniture") {
     const [was, now] = [built.furniture[i]!, next.furniture[i]!];
-    return was.id === now.id ? nudge(furnitureObjectId(now.id), shiftOf(was, now, [["x", "y"]])) : null;
+    if (was.id !== now.id) return null;
+    return nudge(furnitureObjectId(now.id), shiftOf(was, now, [["x", "y"]])) ?? pieceResized(built, next, was, now);
   }
   const [was, now] = [built.usbStrips[i]!, next.usbStrips[i]!];
   if (was.stripId !== now.stripId) return null;
@@ -72,6 +79,77 @@ export function pieceNudge(built: RoomMapConfig, next: RoomMapConfig): PieceNudg
   return nudge(usbStripObjectId(now.stripId), slid && from && to ? { dx: to.x - from.x, dy: to.y - from.y } : slid);
 }
 
+const topOf = (item: FurniturePlacement, model: FurnitureModel) => resolveFurnitureTop(item) ?? modelTop(model);
+const middle = (at: { x: number; y: number; width: number; height: number }) => ({ x: at.x + at.width / 2, y: at.y + at.height / 2 });
+
+const changedBut = <T extends object>(was: T, now: T, but: ReadonlySet<keyof T>) =>
+  ([...Object.keys(was), ...Object.keys(now)] as (keyof T)[]).some((key) => !but.has(key) && was[key] !== now[key]);
+
+const SIZED = new Set<keyof FurniturePlacement>(["x", "y", "width", "height", "topMeters"]);
+
+function pieceResized(built: RoomMapConfig, next: RoomMapConfig, was: FurniturePlacement, now: FurniturePlacement): PieceNudge | null {
+  if (changedBut(was, now, SIZED)) return null;
+  const [model, after] = [built, next].map((room) => classifyFurniture(room).get(now.id));
+  // A monitor's panel, on what it stands, is no box to stretch.
+  if (!model || model.kind === "monitor" || model.kind !== after?.kind) return null;
+  const objectId = furnitureObjectId(now.id);
+  const scaleY = topOf(now, after) / topOf(was, model);
+  if (scaleY !== 1 && ridersOf(built, new Set([objectId])).length > 0) return null;
+  const [scaleX, scaleZ] = [now.width / was.width, now.height / was.height];
+  if (![scaleX, scaleY, scaleZ].every(isInReach)) return null;
+  const [from, to] = [middle(was), middle(now)];
+  if (!Number.isFinite(to.x) || !Number.isFinite(to.y)) return null;
+  return { objectId, dx: to.x - from.x, dy: to.y - from.y, reshape: { scaleX, scaleY, scaleZ, aboutY: baseOf(model), raise: 0 } };
+}
+
+/** A piece with things on it made taller or lower: they go up and down with its top. */
+function raised(built: RoomMapConfig, next: RoomMapConfig): PieceNudge[] | null {
+  const [tv, screen] = [built.tvAnchor, next.tvAnchor];
+  if (built.furniture.length !== next.furniture.length || built.usbStrips !== next.usbStrips || !tv !== !screen) return null;
+  if (tv && screen && tv !== screen && changedBut(tv, screen, new Set(["mountHeightMeters"] as const))) return null;
+  const changed = built.furniture.flatMap((was, i) => (was === next.furniture[i] ? [] : [[was, next.furniture[i]!] as const]));
+  if (changed.length !== 1) return null;
+  const [was, now] = changed[0]!;
+  const [model, after] = [built, next].map((room) => classifyFurniture(room).get(now.id));
+  if (was.id !== now.id || changedBut(was, now, new Set(["topMeters"] as const)) || !model || model.kind !== after?.kind) return null;
+  const objectId = furnitureObjectId(now.id);
+  const [from, to] = [topOf(was, model), topOf(now, after)];
+  const on = ridersOf(built, new Set([objectId]));
+  // A strip along its edge has a height of its own, or the piece's: which of them is the strip's to say.
+  if (on.length === 0 || !isInReach(to / from) || (tv !== screen && !on.includes(TV_ANCHOR_OBJECT_ID)) || built.usbStrips.some((strip) => on.includes(usbStripObjectId(strip.stripId)))) return null;
+  const up = (id: string, reshape: PieceNudge["reshape"]): PieceNudge => ({ objectId: id, dx: 0, dy: 0, reshape });
+  return [up(objectId, { scaleX: 1, scaleY: to / from, aboutY: 0, raise: 0 }), ...on.map((id) => up(id, { scaleX: 1, scaleY: 1, aboutY: 0, raise: to - from }))];
+}
+
+const TURNED = new Set(["x", "y", "rotation"] as const);
+
+/** One piece or the screen at another angle and what stands on it taken along, as the angle field has them; the room
+ *  lifts those with it, so where each of them is now is not asked. */
+function turned(built: RoomMapConfig, next: RoomMapConfig): PieceNudge | null {
+  const [tv, now] = [built.tvAnchor, next.tvAnchor];
+  if (built.furniture.length !== next.furniture.length || built.usbStrips.length !== next.usbStrips.length || !tv !== !now) return null;
+  const pairs = built.furniture.map((was, i) => [was, next.furniture[i]!] as const);
+  const changed = [
+    ...pairs.flatMap(([was, after]) => (was === after ? [] : [furnitureObjectId(was.id)])),
+    ...(tv === now ? [] : [TV_ANCHOR_OBJECT_ID]),
+    ...built.usbStrips.flatMap((was, i) => (was === next.usbStrips[i] ? [] : [usbStripObjectId(was.stripId)])),
+  ];
+  const by = (objectId: string, from: number, to: number, at: PlacedBox, then: PlacedBox): PieceNudge | null => {
+    if (from === to) return null;
+    const along = new Set(ridersOf(built, new Set([objectId])));
+    if (!changed.every((id) => id === objectId || along.has(id))) return null;
+    const [a, b] = [middle(at), middle(then)];
+    return { objectId, dx: b.x - a.x, dy: b.y - a.y, turn: ((to - from) * Math.PI) / 180 };
+  };
+  for (const [was, after] of pairs) {
+    if (was === after || was.id !== after.id || changedBut(was, after, TURNED)) continue;
+    const nudge = by(furnitureObjectId(was.id), was.rotation ?? 0, after.rotation ?? 0, was, after);
+    if (nudge) return nudge;
+  }
+  return tv && now && tv !== now && !changedBut(tv, now, TURNED) ? by(TV_ANCHOR_OBJECT_ID, resolveScreenRotation(tv), resolveScreenRotation(now), tv, now) : null;
+}
+type PlacedBox = Parameters<typeof middle>[0];
+
 function tvNudge(built: RoomMapConfig, was: TvAnchorPlacement, now: TvAnchorPlacement): PieceNudge | null {
   const keys = new Set([...Object.keys(was), ...Object.keys(now)] as (keyof TvAnchorPlacement)[]);
   for (const key of keys) if (!TV_RESHAPED.has(key) && was[key] !== now[key]) return null;
@@ -83,7 +161,7 @@ function tvNudge(built: RoomMapConfig, was: TvAnchorPlacement, now: TvAnchorPlac
   const raise = tvMountHeight(now, built.dimensions) - aboutY;
   // One scale for both: an aspect change is not in TV_RESHAPED, so the shape is the built one.
   const scale = now.width / was.width;
-  if (!Number.isFinite(raise) || Math.abs(raise) > RAISE_REACH_M || Math.abs(scale - 1) > RESHAPE_REACH) return null;
+  if (!Number.isFinite(raise) || !isInReach(scale)) return null;
   const reshaped = scale !== 1 || raise !== 0;
   return { objectId: TV_ANCHOR_OBJECT_ID, dx, dy, ...(reshaped ? { reshape: { scaleX: scale, scaleY: scale, aboutY, raise } } : {}) };
 }
@@ -134,13 +212,30 @@ function structureSlid(was: RoomStructure, now: RoomStructure): PieceNudge | nul
   return { objectId: now.kind === "light" ? decorLightObjectId(now.id) : pictureObjectId(now.id), ...shift };
 }
 
-/** `next` as pieces of `built` slid across the floor, one or a group of them; else null. */
-export function pieceNudges(built: RoomMapConfig, next: RoomMapConfig): PieceNudge[] | null {
+/** The strip behind the screen follows it and is drawn as part of it, so its own new place says nothing. */
+function withoutBacklight(built: RoomMapConfig, next: RoomMapConfig): RoomMapConfig {
+  if (built.tvAnchor === next.tvAnchor || built.usbStrips === next.usbStrips) return next;
+  const [was, now] = [backlightOf(built)?.strip, backlightOf(next)?.strip];
+  if (!was || was.stripId !== now?.stripId || was.ledCount !== now.ledCount || was.ledsPerMeter !== now.ledsPerMeter) return next;
+  const usbStrips = next.usbStrips.map((strip) => (strip === now ? was : strip));
+  const same = usbStrips.length === built.usbStrips.length && usbStrips.every((strip, i) => strip === built.usbStrips[i]);
+  return { ...next, usbStrips: same ? built.usbStrips : usbStrips };
+}
+
+/** `next` as pieces of `built` slid across the floor, turned or stretched, one or a group of them; else null. */
+export function pieceNudges(built: RoomMapConfig, asked: RoomMapConfig): PieceNudge[] | null {
+  const next = withoutBacklight(built, asked);
   const one = pieceNudge(built, next);
   if (one) return [one];
   // Where the room came from is drawn nowhere, and a first edit of a template changes it.
   const keys = new Set([...Object.keys(built), ...Object.keys(next)] as (keyof RoomMapConfig)[]);
   if (![...keys].every((key) => key === "laidOut" || built[key] === next[key] || GROUP_KEYS.has(key))) return null;
+  if (built.hueChannels === next.hueChannels && built.structures === next.structures) {
+    const round = turned(built, next);
+    if (round) return [round];
+    const up = raised(built, next);
+    if (up) return up;
+  }
   const [was, now] = [built.tvAnchor, next.tvAnchor];
   const screen = was && now && was !== now ? tvNudge(built, was, now) : null;
   const lists = [

@@ -129,7 +129,7 @@ import { type BlinkTarget, hueBlink } from "./view/hueBlink";
 import { CarryHint } from "./CarryHint";
 import { ContextMenu, type ContextMenuAction } from "./ContextMenu";
 import { CornerControls } from "./CornerControls";
-import { ROOM_MAP_FIT_INSETS, ROOM_MAP_PREVIEW_INSETS } from "./dock/dockGeometry";
+import { type DrawerBox, insetsBeside, ROOM_MAP_FIT_INSETS } from "./dock/dockGeometry";
 import type { CardActions } from "./dock/DockCard";
 import type { GroupSelection } from "./dock/GroupCard";
 import { RoomDock } from "./dock/RoomDock";
@@ -244,6 +244,8 @@ export function RoomMapEditor({
   } = doc;
   // A template the drawer rests on is shown in place of the room; nothing of it is saved until applied.
   const [template, setTemplate] = useState<RoomMapConfig | null>(null);
+  /** What it keeps clear of while it does. */
+  const [clearOfDrawer, setClearOfDrawer] = useState(ROOM_MAP_FIT_INSETS);
   /** What was on show before it. */
   const templateBefore = useRef<RoomMapConfig | null>(null);
   // Each change to or from a template is one the 3D room plays out piece by piece.
@@ -404,8 +406,9 @@ export function RoomMapEditor({
 
   const dockTemplates = useMemo(
     () => ({
-      onPreview: (next: RoomMapConfig | null) => {
+      onPreview: (next: RoomMapConfig | null, drawer?: DrawerBox) => {
         if (next === template) return;
+        if (drawer && stageRef.current) setClearOfDrawer(insetsBeside(stageRef.current.getBoundingClientRect(), drawer));
         templateBefore.current = template;
         setTemplate(next);
         setMorphKey((key) => key + 1);
@@ -1096,7 +1099,7 @@ export function RoomMapEditor({
   // The dock shows the room as it is: a preview is the stage's alone.
   const screenShown = docConfig.tvAnchor ? screenKindOf(docConfig) : null;
   const hasHue = hueBridgeConfigured || hueAreaId !== null || visibleHueChannels.length > 0 || hueZones.length > 0;
-  const insets = preview ? ROOM_MAP_PREVIEW_INSETS : ROOM_MAP_FIT_INSETS;
+  const insets = preview ? clearOfDrawer : ROOM_MAP_FIT_INSETS;
   const marksOver: Omit<AboveMarksProps, "children"> = {
     config: scopedConfig,
     corners: outline,
@@ -1167,12 +1170,14 @@ export function RoomMapEditor({
             config={scopedConfig}
             lampFamilies={lampFamilies}
             strips={doc.savedStrips}
-            label={t("roomMap:face.editLabel")}
+            label={t(above ? "roomMap:face.aboveLabel" : "roomMap:face.editLabel")}
             selectedId={selectedId}
             group={roomGroup}
             zones={roomZones}
             bottomInset={insets.bottom}
             topInset={insets.top}
+            leftInset={insets.left}
+            rightInset={insets.right}
             cameraCommand={cameraCommand}
             mood={mood}
             unlit={unlit}
@@ -1202,6 +1207,7 @@ export function RoomMapEditor({
             fadedForPlan={pickedPlan !== undefined}
             // Both only grow, so the sum moves when either does.
             morphKey={morphKey + roomSeq}
+            previewing={preview !== null}
           />
         ) : (
           <FlatRoom
@@ -1219,6 +1225,7 @@ export function RoomMapEditor({
             shaped={shapedInRoom}
             gridStep={showGrid ? gridStepM : 0}
             insets={insets}
+            previewing={preview !== null}
             panning={spaceHeld}
             command={cameraCommand}
             canCarry={canCarry}

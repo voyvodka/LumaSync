@@ -109,7 +109,6 @@ export function AmbilightStage({
         {dense ? null : (
           <RangeRow
             label={t("lights:signal.profile.delay")}
-            ariaLabel={`${t("lights:signal.profile.delay")} — ${t("lights:signal.profile.delayHint")}`}
             title={t("lights:signal.profile.delayHint")}
             valueLabel={(v) => t("lights:signal.profile.delayValue", { ms: Math.round(v) })}
             min={OUTPUT_DELAY_RANGE_MS.min}

@@ -51,11 +51,14 @@ const pick = (label: string, option: string) => {
     vi.advanceTimersByTime(200);
   });
 };
-const drag = (input: HTMLInputElement, by: number, release = true) => {
+/** A field takes one step a frame. */
+const frame = () => act(async () => void (await vi.advanceTimersByTimeAsync(20)));
+const drag = async (input: HTMLInputElement, by: number, release = true) => {
   const box = input.closest("label")!;
   fireEvent.pointerDown(box, { button: 0, clientX: 100, pointerId: 1 });
   fireEvent.pointerMove(box, { clientX: 100 + by / 2, pointerId: 1 });
   fireEvent.pointerMove(box, { clientX: 100 + by, pointerId: 1 });
+  await frame();
   if (release) fireEvent.pointerUp(box, { pointerId: 1 });
   return box;
 };
@@ -76,13 +79,13 @@ describe("HueChannelCard — height", () => {
   });
 
   // The room draws it, and the stream samples it, at the screen's height until its own is known.
-  it("is the screen's while its own is not known, and moving it across the floor makes up none", () => {
+  it("is the screen's while its own is not known, and moving it across the floor makes up none", async () => {
     const tvAnchor = { x: 1.5, y: 0, width: 1.2, height: 0.1, mountHeightMeters: 0.8 };
     const actions = held();
     show({ zOrigin: null }, { config: { tvAnchor }, actions });
     expect(slider()).toHaveAttribute("aria-valuenow", "0.8");
     openMore();
-    drag(field("roomMap:inspector.xLabel"), 40);
+    await drag(field("roomMap:inspector.xLabel"), 40);
     expect(actions.onPreviewHueChannel.mock.calls[0]![1]).toMatchObject({ z: 0, zOrigin: null });
     expect(actions.onHueChannelHeightChange).not.toHaveBeenCalled();
     fireEvent.pointerUp(dragHeight([1.25]), { pointerId: 1 });
@@ -97,11 +100,11 @@ describe("HueChannelCard — height", () => {
     expect(actions.onHueChannelHeightChange.mock.lastCall).toEqual([0, expect.closeTo(-0.6, 6), false]);
   });
 
-  it("is held in the room while its number is dragged across, and saved once when let go", () => {
+  it("is held in the room while its number is dragged across, and saved once when let go", async () => {
     const actions = held();
     show({}, { actions });
     // Four pixels a step: ten steps of 5 cm up from 1.25 m.
-    const box = drag(field("roomMap:inspector.heightLabel"), 40, false);
+    const box = await drag(field("roomMap:inspector.heightLabel"), 40, false);
     expect(actions.onPreviewHueChannel).toHaveBeenLastCalledWith(0, expect.objectContaining({ z: expect.closeTo(cube(1.75), 6) }));
     expect(actions.onHueChannelHeightChange).not.toHaveBeenCalled();
     fireEvent.pointerUp(box, { pointerId: 1 });
@@ -382,23 +385,23 @@ describe("HueChannelCard — standing on a piece", () => {
 });
 
 describe("HueChannelCard — a drag across its values", () => {
-  it("shows the light at an inner wall while its number goes on past it, where it lands", () => {
+  it("shows the light at an inner wall while its number goes on past it, where it lands", async () => {
     const actions = held();
     // No floor right of 3 m along the TV wall, down to 2 m.
     const footprint = [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 2 }, { x: 5, y: 2 }, { x: 5, y: 4 }, { x: 0, y: 4 }];
     show({ y: 0.5 }, { config: { footprint }, actions });
     openMore();
-    const box = drag(field("roomMap:inspector.xLabel"), 80, false);
+    const box = await drag(field("roomMap:inspector.xLabel"), 80, false);
     expect(actions.onPreviewHueChannel).toHaveBeenLastCalledWith(0, expect.objectContaining({ x: expect.closeTo(0.2, 5), y: expect.closeTo(0.5, 5) }));
     fireEvent.pointerUp(box, { pointerId: 1 });
     expect(actions.onMoveObject.mock.calls[0]![1]).toBeCloseTo(0.2, 5);
   });
 
-  it("shows the light where X has put it while held, and moves it once, when let go", () => {
+  it("shows the light where X has put it while held, and moves it once, when let go", async () => {
     const actions = held();
     show({}, { actions });
     openMore();
-    const box = drag(field("roomMap:inspector.xLabel"), 40, false);
+    const box = await drag(field("roomMap:inspector.xLabel"), 40, false);
     // Ten steps of 5 cm from the middle of a 5 m room: 3 m, or 0.2 in Hue units.
     expect(actions.onPreviewHueChannel).toHaveBeenLastCalledWith(0, expect.objectContaining({ x: expect.closeTo(0.2, 5), y: 0 }));
     expect(actions.onMoveObject).not.toHaveBeenCalled();
@@ -426,11 +429,11 @@ describe("HueChannelCard — a drag across its values", () => {
     expect(actions.onHueChannelHeightChange).toHaveBeenCalledWith(0, expect.closeTo(0.6, 6), false);
   });
 
-  it("turns a light while its facing is dragged and saves the turn once, when let go", () => {
+  it("turns a light while its facing is dragged and saves the turn once, when let go", async () => {
     const actions = held();
     show({ facing: 0 }, { actions, lampFamilies: new Map([[0, "playBar"]]) });
     openMore();
-    const box = drag(field("roomMap:inspector.hueFacingLabel"), 40, false);
+    const box = await drag(field("roomMap:inspector.hueFacingLabel"), 40, false);
     const turned = actions.onPreviewHueChannel.mock.lastCall![1]!.facing;
     expect(turned).toBeGreaterThan(0);
     expect(actions.onUpdateHueChannel).not.toHaveBeenCalled();
@@ -440,11 +443,11 @@ describe("HueChannelCard — a drag across its values", () => {
   });
 
   // The selection moving on unmounts the card, and the field's release never comes.
-  it("puts the light back when the card goes away mid-drag, saving nothing", () => {
+  it("puts the light back when the card goes away mid-drag, saving nothing", async () => {
     const actions = held();
     const { unmount } = show({ facing: 0 }, { actions, lampFamilies: new Map([[0, "playBar"]]) });
     openMore();
-    drag(field("roomMap:inspector.hueFacingLabel"), 40, false);
+    await drag(field("roomMap:inspector.hueFacingLabel"), 40, false);
     unmount();
     expect(actions.onPreviewHueChannel).toHaveBeenLastCalledWith(0, null);
     expect(actions.onUpdateHueChannel).not.toHaveBeenCalled();
