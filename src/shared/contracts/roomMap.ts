@@ -1256,6 +1256,9 @@ export interface RoomSurfaces {
   floor?: FloorFinish;
   /** Absent, or a colour this build does not know (kept as stored) ⇒ warm white. */
   walls?: WallColor;
+  /** The walls that have a colour of their own, by their place in the room's outline (`outlineCorners`). Read through
+   *  `resolveWallColors`; a build that does not know it paints them all as `walls`. */
+  wallsOwn?: Record<string, WallColor>;
 }
 
 const FLOOR_FINISH_VALUES = new Set<string>(Object.values(FLOOR_FINISHES));
@@ -1268,6 +1271,17 @@ export function resolveRoomSurfaces(config: Pick<RoomMapConfig, "surfaces">): Re
   return {
     floor: typeof stored.floor === "string" && FLOOR_FINISH_VALUES.has(stored.floor) ? (stored.floor as FloorFinish) : FLOOR_FINISHES.OAK,
     walls: typeof stored.walls === "string" && WALL_COLOR_VALUES.has(stored.walls) ? (stored.walls as WallColor) : WALL_COLORS.WARM_WHITE,
+  };
+}
+
+/** Each wall's colour by its edge, its own or the room's. */
+export function resolveWallColors(config: Pick<RoomMapConfig, "surfaces">): (edge: number) => WallColor {
+  const { walls } = resolveRoomSurfaces(config);
+  const own: unknown = config.surfaces?.wallsOwn;
+  if (typeof own !== "object" || own === null) return () => walls;
+  return (edge) => {
+    const stored = (own as Record<string, unknown>)[edge];
+    return typeof stored === "string" && WALL_COLOR_VALUES.has(stored) ? (stored as WallColor) : walls;
   };
 }
 
@@ -1341,6 +1355,9 @@ export interface WindowStructure extends WallItemBase {
   /** Absent, or a tone curtains do not come in ⇒ cream. */
   curtainTone?: FurnitureTone;
 }
+
+/** What a door comes in. */
+export const DOOR_TONES: readonly FurnitureTone[] = TABLE_TONES;
 
 export interface DoorStructure extends WallItemBase {
   kind: typeof STRUCTURE_KINDS.DOOR;

@@ -1025,6 +1025,7 @@ export function ownLegs(legs: DeskLook["legs"], top: number): OwnLook {
   return { colours: [top], tone: DESK_LEG_TONES.find((tone) => FURNITURE_TONE_COLORS[tone] === top) };
 }
 
-/** Curtains are cream and frames walnut until one is picked. */
+/** Curtains are cream, frames walnut and doors dark oak until one is picked. */
+export const OWN_DOOR: OwnLook = { colours: [0x93694a] };
 export const OWN_CURTAINS: OwnLook = { colours: [LINEN], tone: "cream" };
 export const OWN_FRAMES: OwnLook = { colours: [FURNITURE_TONE_COLORS.walnut], tone: "walnut" };

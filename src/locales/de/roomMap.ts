@@ -292,6 +292,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     roomDepth: "Raumtiefe",
     floor: "Boden",
     walls: "Wände",
+    allWalls: "Alle",
     daylight: "Tageslicht",
     daylightRange: "Tageslicht, von Nacht bis Tag",
     daylightValueText: "{{percent}} % – {{band}}",

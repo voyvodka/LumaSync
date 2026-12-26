@@ -6,6 +6,7 @@ import { shortPortName } from "@/features/device/model/deviceRail";
 import { placementStrip } from "@/features/strips/model/placementStrip";
 import { usePreference } from "@/features/persistence/preferences";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { outlineCorners } from "@/features/room-view/model/roomOutline";
 import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { screenHold } from "@/features/room-view/model/screenHold";
@@ -1427,6 +1428,7 @@ export function RoomMapEditor({
             // Spread over what is stored, so a value from a newer build survives a pick of the other.
             surfaces: {
               value: config.surfaces,
+              walls: outlineCorners(config.dimensions.widthMeters, config.dimensions.depthMeters, resolveRoomFootprint(config)),
               onChange: (patch) =>
                 apply(
                   (cfg) => ({

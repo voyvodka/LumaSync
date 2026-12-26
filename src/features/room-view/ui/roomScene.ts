@@ -49,6 +49,7 @@ import {
   resolveHueFixture,
   resolveRoomFootprint,
   resolveRoomSurfaces,
+  resolveWallColors,
   resolveScreenRotation,
   type UsbStripPlacement,
 } from "@/shared/contracts/roomMap";
@@ -286,6 +287,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const corners = footprint.length > 4 ? footprint : null;
   const edges = roomEdges(W, D, corners);
   const finish = resolveRoomSurfaces(config);
+  const paintOf = resolveWallColors(config);
   const gaps = doorGaps(config, edges);
   const laidFloor = [...floorParts(W, D, corners, edges, finish.floor, gaps), ...thresholds(gaps, edges)];
   for (const { geometry } of laidFloor) {
@@ -560,7 +562,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const standingIn = (room: RoomMapConfig) => Math.min(H, Math.max(H * WALL_STANDING_SHARE, screenTop, Math.min(Math.max(openingsTop(room), stripsTop(room, backlight), looks?.top() ?? 0), H * WALL_OPENINGS_SHARE)));
   const builtStanding = standingIn(config);
   let standing = builtStanding;
-  const build = planStructures(config, edges, finish.walls, standing, options.accents);
+  const build = planStructures(config, edges, paintOf, standing, options.accents);
   const doors = new Map<string, { edge: number; along: number; shut: () => Part[] }>();
   for (const [edge, list] of build.hangings) {
     for (const { pick, parts, shut } of list) {
@@ -643,7 +645,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const z = (e.az + e.bz) / 2 + (dz * (wrapB - wrapA)) / 2 + (e.outwardZ * WALL_THICKNESS) / 2;
     const span = e.length + wrapA + wrapB;
     const shaped = (gaps: readonly WallGap[] = []) =>
-      gaps.length > 0 ? (gappedWallGeometry(alongX, span, alongX ? x : z, gaps, WALL_THICKNESS, finish.walls) ?? wallGeometry(alongX, 0.01, finish.walls)) : wallGeometry(alongX, span, finish.walls);
+      gaps.length > 0 ? (gappedWallGeometry(alongX, span, alongX ? x : z, gaps, WALL_THICKNESS, paintOf(i)) ?? wallGeometry(alongX, 0.01, paintOf(i))) : wallGeometry(alongX, span, paintOf(i));
     const mesh = new Mesh(shaped(build.gaps.get(i)), wallMaterial);
     mesh.position.set(x, 0, z);
     mesh.scale.y = standing;
@@ -886,7 +888,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const rehang: RoomScene["rehang"] = (next, changed) => {
     const high = standingIn(next);
     const ids = new Set([...changed, ...[...rehung.values()].flatMap((wall) => [...wall.ids]), ...(high === builtStanding ? [] : doors.keys())]);
-    const plan = planStructures(next, edges, finish.walls, high, options.accents, ids);
+    const plan = planStructures(next, edges, paintOf, high, options.accents, ids);
     const there = new Map([...plan.hangings].flatMap(([edge, list]) => list.map((item) => [item.pick.id, { edge, ...item }] as const)));
     const edgeOf = (id: string) => [...build.hangings].find(([, list]) => list.some(({ pick }) => pick.id === id))?.[0];
     if ([...ids].some((id) => edgeOf(id) === undefined || there.get(id)?.edge !== edgeOf(id))) return false;

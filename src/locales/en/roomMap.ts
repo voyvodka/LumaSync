@@ -289,6 +289,7 @@ export default {
     roomDepth: "Room depth",
     floor: "Floor",
     walls: "Walls",
+    allWalls: "All",
     daylight: "Daylight",
     daylightRange: "Daylight, night to day",
     daylightValueText: "{{percent}}% — {{band}}",

@@ -110,7 +110,7 @@ function Harness({
       onShowGridChange: vi.fn<(show: boolean) => void>(),
       gridStrokeWidth: 1,
       onGridStrokeWidthChange: vi.fn<(width: number) => void>(),
-      surfaces: { value: undefined, onChange: vi.fn<RoomDockProps["room"]["surfaces"]["onChange"]>() },
+      surfaces: { value: undefined, walls: [], onChange: vi.fn<RoomDockProps["room"]["surfaces"]["onChange"]>() },
     },
     onSelect: setSelectedId,
     onSelectZone: vi.fn<(zoneId: string) => void>(),

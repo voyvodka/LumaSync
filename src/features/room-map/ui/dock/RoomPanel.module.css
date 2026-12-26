@@ -42,6 +42,12 @@
   .value:hover { background: rgb(255 255 255 / 9%); }
   .number { flex: 1 1 auto; min-width: 0; }
 
+  /* Which wall is painted, under the word for them. */
+  .wall { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+  .wall > .label { line-height: 32px; }
+  .wallName { display: flex; align-items: center; gap: 6px; }
+  .wallDisc { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(255 255 255 / 18%); }
+
   .surfaces { display: flex; flex-direction: column; }
   /* Two rows of five, light to dark: ten in one row ran out of the panel. */
   .swatches { --disc: 18px; display: grid; grid-template-columns: repeat(5, 32px); flex-shrink: 0; gap: 0; }

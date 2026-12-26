@@ -292,6 +292,7 @@ const roomMap: Catalogue<typeof enRoomMap> = {
     roomDepth: "Oda derinliği",
     floor: "Zemin",
     walls: "Duvarlar",
+    allWalls: "Tümü",
     daylight: "Gün ışığı",
     daylightRange: "Gün ışığı, geceden gündüze",
     daylightValueText: "%{{percent}} — {{band}}",

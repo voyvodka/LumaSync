@@ -29,7 +29,7 @@ function settings(overrides: Partial<RoomSettings> = {}): RoomSettings {
     onShowGridChange: vi.fn<(show: boolean) => void>(),
     gridStrokeWidth: 1,
     onGridStrokeWidthChange: vi.fn<(width: number) => void>(),
-    surfaces: { value: undefined, onChange: vi.fn<RoomSettings["surfaces"]["onChange"]>() },
+    surfaces: { value: undefined, walls: [], onChange: vi.fn<RoomSettings["surfaces"]["onChange"]>() },
     ...overrides,
   };
 }
@@ -123,14 +123,14 @@ describe("RoomPanel — what is drawn over the room", () => {
     renderPanel(settings({ gridDrawn: false }));
     expect(screen.queryAllByRole("switch")).toEqual([]);
     expect(screen.getByLabelText("roomMap:settings.roomHeight")).toBeInTheDocument();
-    for (const button of screen.getByRole("dialog").querySelectorAll("button:not([role])")) expect(button).toHaveAccessibleName("common:hintFor");
+    for (const button of screen.getByRole("dialog").querySelectorAll("button:not([role], [data-testid=room-wall])")) expect(button).toHaveAccessibleName("common:hintFor");
   });
 });
 
 describe("RoomPanel — the room's floor and walls", () => {
   it("marks what is stored and hands over only the surface picked", () => {
     const onChange = vi.fn<(patch: { floor?: string; walls?: string }) => void>();
-    renderPanel(settings({ surfaces: { value: { floor: "walnut" }, onChange } }));
+    renderPanel(settings({ surfaces: { value: { floor: "walnut" }, walls: [], onChange } }));
     const floor = screen.getByRole("radiogroup", { name: "roomMap:settings.floor" });
     expect(floor.querySelector('[aria-checked="true"]')?.getAttribute("aria-label")).toBe("roomMap:surfaces.floor.walnut");
     fireEvent.click(screen.getByRole("radio", { name: "roomMap:surfaces.walls.clay" }));
