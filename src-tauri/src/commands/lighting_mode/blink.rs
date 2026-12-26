@@ -22,7 +22,7 @@ use super::usb_output::UsbOutputPlan;
 use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts, MAX_TOTAL_LEDS};
 use crate::commands::led_output::white_of_uncounted;
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::on_screen::OnScreenState;
 use crate::commands::shell_state;
 use crate::commands::test_pattern::TestPatternKind;
 
@@ -159,16 +159,16 @@ fn cut_short<R: Runtime>(app: &AppHandle<R>) -> Result<(), BlinkRefusal> {
     }
 }
 
-/// A test or a picture of the preview has the lights.
+/// A test or a picture on the screen has the lights.
 fn is_borrowed<R: Runtime>(app: &AppHandle<R>) -> bool {
     let state = app.state::<LightingRuntimeState>();
     let is_shown = state.lock_owner_recovered().preview.has_the_lights();
     is_shown || has_a_picture(app)
 }
 
-/// A picture of the preview plays or is on its way.
+/// A picture on the screen plays or is on its way.
 fn has_a_picture<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.try_state::<PreviewSessionState>()
+    app.try_state::<OnScreenState>()
         .is_some_and(|preview| preview.has_scene())
 }
 

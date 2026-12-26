@@ -84,3 +84,14 @@ export function IconRotate() {
     </svg>
   );
 }
+
+/** A soft place on a screen. */
+export function IconOnScreen() {
+  return (
+    <svg {...PROPS} aria-hidden="true">
+      <rect x="1.8" y="3" width="12.4" height="8.4" rx="1.4" />
+      <circle cx="6.2" cy="7" r="1.7" />
+      <path d="M5.5 13.6h5" />
+    </svg>
+  );
+}

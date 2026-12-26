@@ -199,6 +199,11 @@ const lights: AddedCatalogue<typeof enLights> = {
       around: "Rundherum",
     },
   },
+  delay: {
+    try: "Testen",
+    measuring: "Wird gemessen …",
+    unseen: "Noch kein Wechsel hat die Lichter erreicht",
+  },
   signal: {
     linkBudget: {
       constrained: "USB-Grenze: Mit {{baud}} Baud schafft dieser Streifen etwa {{fps}} FPS.",
@@ -345,7 +350,7 @@ const lights: AddedCatalogue<typeof enLights> = {
         retry: "Erneut versuchen",
         close: "Schließen",
         errors: {
-          notSending: "Der Test kam nur in der Vorschau an, nicht auf einem Streifen. Streifen verbinden und erneut versuchen.",
+          notSending: "Der Test kam auf keinem Streifen an. Streifen verbinden und erneut versuchen.",
           noCalibration: "Zuerst die LEDs in der LED-Einrichtung festlegen, dann erneut versuchen.",
           ended: "Der Test endete vorzeitig. Es wurde nichts geändert.",
           startFailed: "Der Test ließ sich nicht starten. Es wurde nichts geändert.",

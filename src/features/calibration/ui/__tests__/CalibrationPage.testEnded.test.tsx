@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as modeApiModule from "@/features/mode/modeApi";
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import { DISPLAY_OVERLAY_STATUS, type DisplayOverlayCommandResult } from "@/shared/contracts/display";
-import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/ledTest";
 import { displaySnapshot } from "@/test/displays";
 import { invokeFromCommands } from "@/test/mockCommands";
 import { renderWithShellStores } from "@/test/shellProviders";

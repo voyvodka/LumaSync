@@ -199,6 +199,11 @@ const lights: Catalogue<typeof enLights> = {
       around: "Çevre boyunca",
     },
   },
+  delay: {
+    try: "Dene",
+    measuring: "Ölçülüyor…",
+    unseen: "Henüz hiçbir geçiş ışıklara ulaşmadı",
+  },
   signal: {
     linkBudget: {
       constrained: "USB bağlantı sınırı — {{baud}} baud hızında bu şerit yaklaşık {{fps}} fps taşıyabiliyor.",
@@ -342,7 +347,7 @@ const lights: Catalogue<typeof enLights> = {
         retry: "Tekrar dene",
         close: "Kapat",
         errors: {
-          notSending: "Test bir şeride değil, yalnızca önizlemeye ulaştı. Şeridi bağlayıp tekrar dene.",
+          notSending: "Test hiçbir şeride ulaşmadı. Şeridi bağlayıp tekrar dene.",
           noCalibration: "Önce LED kurulumunda LED'lerini ayarla, sonra tekrar dene.",
           ended: "Test sen bitirmeden sona erdi. Hiçbir şey değişmedi.",
           startFailed: "Test başlatılamadı. Hiçbir şey değişmedi.",

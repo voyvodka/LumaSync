@@ -24,7 +24,7 @@ pub struct LatencyResult {
     pub dropped: u32,
 }
 
-/// Hands a new result to the preview session; without the Tauri runtime type.
+/// Hands a new result to the session on the screen; without the Tauri runtime type.
 pub type LatencySink = Arc<dyn Fn(&LatencyResult) + Send + Sync>;
 
 /// Samples kept for the median: a few seconds of flips.

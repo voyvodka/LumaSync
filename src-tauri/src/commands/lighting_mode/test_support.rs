@@ -38,7 +38,7 @@ use crate::commands::hue::state_store::{
 use crate::commands::led_output::{LedOutputBridge, LedOutputError, LedPacketSender};
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::local_reconnect::WledAskHandle;
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::on_screen::OnScreenState;
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::{ShellStateStore, SHELL_STATE_CHANGED_EVENT};
 use crate::commands::status::CommandStatus;
@@ -950,7 +950,7 @@ impl Rig {
         })));
         app.manage(HueRuntimeStateStore::streaming_into(hue.output_live()));
         app.manage(LocalOutputRegistry::default());
-        app.manage(PreviewSessionState::default());
+        app.manage(OnScreenState::default());
         app.manage(crate::commands::displays::DisplayState::default());
         app.manage(RuntimeTelemetryState::default());
         app.manage(ShellStateStore::in_memory());

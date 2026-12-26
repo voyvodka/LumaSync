@@ -44,12 +44,12 @@ describe("the settings a measured app starts with", () => {
 
   it("waits for changing lights only where the screen moves under them", () => {
     const moving = Object.keys(LOADS).filter((name) => movesLights(LOADS[name]));
-    expect(moving).toEqual(["ambilight-page", "ambilight-film", "preview-open", "preview-closed"]);
+    expect(moving).toEqual(["ambilight-page", "ambilight-film", "on-screen-closed"]);
   });
 
   it("is refused with administrator rights where its page has to be reached, and only there", () => {
     const all = Object.keys(LOADS);
-    const reached = ["room-3d", "off-closed", "preview-open", "preview-closed"];
+    const reached = ["room-3d", "off-closed", "on-screen-closed"];
     expect(refusalFor(all, false)).toBeNull();
     expect(refusalFor(all.filter((name) => !reached.includes(name)), true)).toBeNull();
     expect(refusalFor(["effect", "room-3d", "solid"], true)).toBe(

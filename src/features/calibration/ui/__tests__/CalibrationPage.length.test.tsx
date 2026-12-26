@@ -10,7 +10,7 @@ import type * as modeApiModule from "@/features/mode/modeApi";
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import { DISPLAY_OVERLAY_STATUS, type DisplayInfo, type DisplayOverlayCommandResult } from "@/shared/contracts/display";
 import type { LightChange, LightRow } from "@/shared/contracts/lights";
-import { LED_TEST_STATUS } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS } from "@/shared/contracts/ledTest";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { StripTape } from "@/shared/contracts/strips";
 import { displaySnapshot } from "@/test/displays";

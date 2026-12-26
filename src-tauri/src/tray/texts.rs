@@ -25,7 +25,6 @@ pub struct TrayTexts {
     pub scenes: String,
     pub brightness: String,
     pub percent: String,
-    pub show_led_preview: String,
     pub close_overlays: String,
     pub quit: String,
     pub tooltip: String,

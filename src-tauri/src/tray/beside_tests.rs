@@ -213,18 +213,15 @@ fn only_a_drag_makes_it_an_ordinary_window() {
 }
 
 /// Open for longer than a second click could still come, in an app that knows of the LEDs on screen.
-fn open_a_while(leds_on_screen: bool) -> (App<MockRuntime>, Arc<Mutex<Vec<Value>>>) {
+fn open_a_while(set_on_screen: bool) -> (App<MockRuntime>, Arc<Mutex<Vec<Value>>>) {
     let mut inner = open(7);
     if let Stage::Open { shown, .. } = &mut inner.stage {
         *shown -= native::double_click_time();
     }
     let (app, told) = with(inner);
-    if leds_on_screen {
-        app.state::<PreviewSessionState>().open_for_test(
-            "DISPLAY1",
-            "led-twin-overlay-1",
-            "led-control-popup-1",
-        );
+    if set_on_screen {
+        app.state::<OnScreenState>()
+            .open_for_test("DISPLAY1", "on-screen-area-1");
     }
     (app, told)
 }
@@ -266,17 +263,17 @@ fn a_window_that_lost_the_focus_as_it_came_closes_by_itself() {
     wait_until("it was not looked at again", || stage(&app) == "away");
 }
 
-/// The focus went while the LEDs were on screen, and it cannot go a second time.
+/// The focus went while something was set on the screen, and it cannot go a second time.
 #[test]
-fn it_closes_once_the_leds_it_stayed_open_for_are_off() {
+fn it_closes_once_what_it_stayed_open_for_is_off_the_screen() {
     let (app, told) = open_a_while(true);
     assert!(!closes(app.handle(), Instant::now()));
-    let preview = app.state::<PreviewSessionState>();
-    crate::tray::follow_preview(app.handle(), preview.for_tray());
-    assert_eq!(stage(&app), "open", "they are on");
+    let session = app.state::<OnScreenState>();
+    crate::tray::follow_on_screen(app.handle(), session.is_on(), session.picture());
+    assert_eq!(stage(&app), "open", "it is still set");
 
-    preview.close_for_test();
-    crate::tray::follow_preview(app.handle(), preview.for_tray());
+    session.close_for_test();
+    crate::tray::follow_on_screen(app.handle(), session.is_on(), session.picture());
     assert_eq!(stage(&app), "away");
     let over = json!({ "turn": 7, "state": "over" });
     assert_eq!(*told.lock().unwrap(), [over]);

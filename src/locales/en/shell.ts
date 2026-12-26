@@ -73,9 +73,13 @@ export default {
       },
       stopFailed: "{{targets}} didn't stop — it is still lit",
       stopFailedUsb: "{{targets}} didn't stop — switch the mode Off to stop the strip",
-      previewOpenFailed: {
-        failed: "Your LEDs can't be shown on the screen — a window failed to open",
-        noDisplay: "Your LEDs can't be shown on the screen — no display is connected",
+      onScreen: {
+        noLight: "Can't set this on screen — no light can show it",
+        noHue: "Can't set this on screen — Hue isn't lit",
+        noRoom: "Can't set this on screen — the saved room can't be read",
+        noDisplay: "Can't set this on screen — no display is connected",
+        failed: "Can't set this on screen — it didn't open",
+        notBack: "The lights couldn't go back to what was on",
       },
       hueLeftOut: {
         unreachable: "Can't reach the Hue Bridge — running on {{output}} only",

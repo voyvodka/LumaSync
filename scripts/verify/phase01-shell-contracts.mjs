@@ -27,7 +27,7 @@ const DOMAINS = [
   "display",
   "roomMap",
   "commands",
-  "preview",
+  "onScreen",
   "lighting",
   "lights",
   "hueAreas",

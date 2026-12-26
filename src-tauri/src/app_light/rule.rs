@@ -27,7 +27,7 @@ pub enum Subject {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
     LedTest,
-    Preview,
+    OnScreen,
     LedSetup,
     SceneEdit,
 }
@@ -36,7 +36,7 @@ impl Hold {
     fn bit(self) -> u8 {
         match self {
             Self::LedTest => 1,
-            Self::Preview => 2,
+            Self::OnScreen => 2,
             Self::LedSetup => 4,
             Self::SceneEdit => 8,
         }

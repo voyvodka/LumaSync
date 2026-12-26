@@ -162,6 +162,13 @@ const hue: Catalogue<typeof enHue> = {
     hint: "Seçili lamba rengini resmin aydınlık yerinden alır. Nerede durduğunu odadan ayarla.",
     drawing: "{{name}} rengini resmin aydınlık yerinden alır",
     byHand: "Elle ayarlandı",
+    set: "Ekranda ayarla",
+    picture: "Renkli resim",
+    reset: "Sıfırla",
+    done: "Bitti",
+    starting: "Işıklar geliyor…",
+    saveFailed: "Kaydedilemedi. Lamba eski yerine bakıyor.",
+    pictureFailed: "Renkli resim açılamadı.",
   },
   channelMap: {
     title: "Hue kanalları",

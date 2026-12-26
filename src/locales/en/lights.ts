@@ -196,6 +196,11 @@ export default {
       around: "Around",
     },
   },
+  delay: {
+    try: "Try",
+    measuring: "Measuring…",
+    unseen: "No flash has reached the lights yet",
+  },
   signal: {
     linkBudget: {
       constrained: "USB link limit — at {{baud}} baud this strip carries about {{fps}} fps.",
@@ -341,7 +346,7 @@ export default {
         retry: "Try again",
         close: "Close",
         errors: {
-          notSending: "The test only reached the preview, not a strip. Connect the strip and try again.",
+          notSending: "The test reached no strip. Connect the strip and try again.",
           noCalibration: "Set up your LEDs in LED Setup first, then try again.",
           ended: "The test ended before you finished. Nothing was changed.",
           startFailed: "The test could not start. Nothing was changed.",

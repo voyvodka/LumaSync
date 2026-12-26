@@ -8,7 +8,7 @@
  * from `src/test/mockCommands.ts` (typed by the IPC command map), fails the
  * typecheck instead. Typing the boundary ones surfaced a validate code no producer
  * has ever emitted, runtime results missing fields Rust always sends, and a
- * twin-overlay reply of `{ ok: true }`.
+ * overlay reply of `{ ok: true }`.
  *
  * The count is static, so it is exact: above the baseline fails, and below it
  * fails too until the baseline is lowered — it may only shrink.

@@ -11,13 +11,12 @@ use super::outputs::{
     apply_outputs_with, refresh_running_with, ApplyOutputsRequest, LightingOrigin,
 };
 use super::preview_scene::{
-    set_scene_black_borders, set_scene_brightness, start_scene_lighting, stop_scene_lighting,
-    SceneLighting, SceneRestore,
+    start_scene_lighting, stop_scene_lighting, SceneLighting, SceneRestore,
 };
 use super::test_support::{Rig, RigSetup};
 use super::{LightingModeConfig, LightingModeKind, SolidColorPayload};
 use crate::commands::hue_intensity::LightingSmoothingPreset;
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::SceneKind;
 
 fn solid(r: u8) -> LightingModeConfig {
     LightingModeConfig {
@@ -49,28 +48,11 @@ fn running(rig: &Rig, mode: LightingModeConfig) {
     rig.log.clear();
 }
 
-fn start(rig: &Rig, kind: SceneKind) -> f32 {
+fn start(rig: &Rig, kind: SceneKind) {
     match start_scene_lighting(&rig.handle(), kind).expect("the start answers") {
-        SceneLighting::Running { brightness, .. } => brightness,
+        SceneLighting::Running { .. } => {}
         _ => panic!("the scene did not start"),
     }
-}
-
-/// What the scene's worker crops with, and what the scene's mode copy says.
-fn black_borders(rig: &Rig) -> (bool, bool) {
-    let state = rig.state();
-    let owner = state.runtime.lock().unwrap();
-    let live = owner
-        .ambilight_live
-        .as_ref()
-        .expect("a scene runs Ambilight")
-        .read_black_border_detection();
-    let running = owner
-        .active_mode
-        .ambilight
-        .as_ref()
-        .is_some_and(|ambilight| ambilight.black_border_detection);
-    (live, running)
 }
 
 fn scene(rig: &Rig) -> Option<SceneKind> {
@@ -93,11 +75,11 @@ fn a_scene_runs_ambilight_and_the_mirror_keeps_the_mode_it_interrupted() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
 
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
 
     assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
     assert_eq!(rig.running().targets, Some(vec!["usb".to_string()]));
-    assert_eq!(scene(&rig), Some(SceneKind::Spiral));
+    assert_eq!(scene(&rig), Some(SceneKind::Colour));
     assert_eq!(prior_kind(&rig), Some(LightingModeKind::Solid));
     assert_eq!(
         rig.state().snapshot.read().mode.kind,
@@ -110,7 +92,7 @@ fn a_scene_runs_ambilight_and_the_mirror_keeps_the_mode_it_interrupted() {
 fn stopping_the_scene_brings_back_the_mode_it_interrupted() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
 
     let restored = stop_scene_lighting(&rig.handle()).unwrap();
 
@@ -126,7 +108,7 @@ fn stopping_the_scene_brings_back_the_mode_it_interrupted() {
 fn a_test_ends_the_scene_and_inherits_the_mode_it_interrupted() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
 
     make_way_for_a_test(&rig.handle()).unwrap();
 
@@ -143,18 +125,18 @@ fn a_scene_ends_the_test_and_inherits_the_mode_it_interrupted() {
     running(&rig, solid(5));
     let run = light_a_test(&rig);
 
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
 
     assert!(!rig.state().test_pattern_active());
     assert!(
         rig.state().snapshot.read().ended_test_run >= run,
         "the test's window hears that it ended"
     );
-    assert_eq!(scene(&rig), Some(SceneKind::Spiral));
+    assert_eq!(scene(&rig), Some(SceneKind::Colour));
     assert_eq!(prior_kind(&rig), Some(LightingModeKind::Solid));
     // The stop its window still sends takes nothing from the scene.
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
-    assert_eq!(scene(&rig), Some(SceneKind::Spiral));
+    assert_eq!(scene(&rig), Some(SceneKind::Colour));
     stop_scene_lighting(&rig.handle()).unwrap();
     assert_eq!(rig.running().solid.map(|s| s.r), Some(5));
 }
@@ -187,7 +169,7 @@ fn a_scene_stop_keeps_the_brightness_retuned_before_it() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, ambilight());
     assert_eq!(retune_ambilight(&rig, 0.4), "RETUNE_APPLIED");
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
 
     stop_scene_lighting(&rig.handle()).unwrap();
 
@@ -199,7 +181,7 @@ fn a_scene_stop_keeps_the_brightness_retuned_before_it() {
 fn retunes_reach_the_mode_a_scene_stop_brought_back() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, ambilight());
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
     stop_scene_lighting(&rig.handle()).unwrap();
 
     assert_eq!(retune_ambilight(&rig, 0.4), "RETUNE_APPLIED");
@@ -212,11 +194,11 @@ fn retunes_reach_the_mode_a_scene_stop_brought_back() {
 fn a_second_scene_keeps_the_mode_the_first_one_interrupted() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
 
-    start(&rig, SceneKind::Sunset);
+    start(&rig, SceneKind::Screen);
 
-    assert_eq!(scene(&rig), Some(SceneKind::Sunset));
+    assert_eq!(scene(&rig), Some(SceneKind::Screen));
     assert_eq!(prior_kind(&rig), Some(LightingModeKind::Solid));
 }
 
@@ -226,7 +208,7 @@ fn a_second_scene_keeps_the_mode_the_first_one_interrupted() {
 fn a_mode_change_ends_the_scene_and_is_not_undone() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
-    start(&rig, SceneKind::EdgeTour);
+    start(&rig, SceneKind::Colour);
 
     running(&rig, solid(7));
     assert_eq!(scene(&rig), None);
@@ -243,7 +225,7 @@ fn a_mode_change_ends_the_scene_and_is_not_undone() {
 fn ambilight_chosen_during_a_scene_starts_a_worker_of_its_own() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
-    start(&rig, SceneKind::EdgeTour);
+    start(&rig, SceneKind::Colour);
     assert!(rig.state().runtime.lock().unwrap().preview.scene_worker);
 
     running(
@@ -258,25 +240,13 @@ fn ambilight_chosen_during_a_scene_starts_a_worker_of_its_own() {
     assert!(!rig.state().runtime.lock().unwrap().preview.scene_worker);
 }
 
-/// The brightness the user gave one scene carries to the next.
-#[test]
-fn a_second_scene_keeps_the_brightness_the_first_was_given() {
-    let rig = Rig::new(RigSetup::default());
-    running(&rig, solid(5));
-    start(&rig, SceneKind::Spiral);
-    assert!(set_scene_brightness(&rig.state(), 0.3));
-
-    assert_eq!(start(&rig, SceneKind::Sunset), 0.3);
-    assert_eq!(rig.running().ambilight.map(|a| a.brightness), Some(0.3));
-}
-
 #[test]
 fn a_scene_that_cannot_capture_gives_the_lights_back() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
     rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
 
-    let outcome = start_scene_lighting(&rig.handle(), SceneKind::Spiral).unwrap();
+    let outcome = start_scene_lighting(&rig.handle(), SceneKind::Colour).unwrap();
 
     let SceneLighting::Failed(status) = outcome else {
         panic!("a failed capture must fail the scene");
@@ -294,7 +264,7 @@ fn with_nothing_to_light_no_scene_starts() {
         ..RigSetup::default()
     });
 
-    let outcome = start_scene_lighting(&rig.handle(), SceneKind::Spiral).unwrap();
+    let outcome = start_scene_lighting(&rig.handle(), SceneKind::Colour).unwrap();
 
     assert!(matches!(outcome, SceneLighting::NoOutput));
     assert_eq!(scene(&rig), None);
@@ -304,7 +274,7 @@ fn with_nothing_to_light_no_scene_starts() {
 fn a_settings_refresh_leaves_a_scene_alone() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
     rig.seed(json!({ "selectedDisplayId": "DISPLAY2:1920:0" }));
     rig.log.clear();
 
@@ -315,42 +285,7 @@ fn a_settings_refresh_leaves_a_scene_alone() {
         "{:?}",
         rig.log.events()
     );
-    assert_eq!(scene(&rig), Some(SceneKind::Spiral));
-}
-
-/// The scene's brightness is live and never saved: the user's Ambilight
-/// brightness is theirs.
-#[test]
-fn the_scene_brightness_reaches_the_worker_and_is_never_saved() {
-    let rig = Rig::new(RigSetup::default());
-    running(&rig, solid(5));
-    start(&rig, SceneKind::Spiral);
-    let writes_before = rig.written_keys().len();
-
-    assert!(set_scene_brightness(&rig.state(), 0.25));
-    super::outputs::persist_running_choice(&rig.handle());
-
-    assert_eq!(rig.running().ambilight.map(|a| a.brightness), Some(0.25));
-    assert_eq!(
-        rig.written_keys().len(),
-        writes_before,
-        "{:?}",
-        rig.written_keys()
-    );
-    assert_eq!(
-        rig.state().tuning.brightness(),
-        Some(1.0),
-        "the modes' shared brightness is not the scene's"
-    );
-}
-
-#[test]
-fn without_a_scene_its_brightness_changes_nothing() {
-    let rig = Rig::new(RigSetup::default());
-    running(&rig, solid(5));
-
-    assert!(!set_scene_brightness(&rig.state(), 0.25));
-    assert_eq!(rig.running().kind, LightingModeKind::Solid);
+    assert_eq!(scene(&rig), Some(SceneKind::Colour));
 }
 
 /// The latency scene measures on a worker of its own, with nothing between
@@ -366,9 +301,9 @@ fn the_latency_scene_measures_on_an_unsmoothed_worker_of_its_own() {
         }
     }));
     running(&rig, solid(5));
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
 
-    start(&rig, SceneKind::Latency);
+    start(&rig, SceneKind::Delay);
     let state = rig.state();
     {
         let owner = state.runtime.lock().unwrap();
@@ -381,7 +316,7 @@ fn the_latency_scene_measures_on_an_unsmoothed_worker_of_its_own() {
         assert!(!live.read_black_border_detection());
     }
 
-    start(&rig, SceneKind::Sunset);
+    start(&rig, SceneKind::Screen);
     let owner = state.runtime.lock().unwrap();
     assert!(!owner.preview.latency_worker);
 }
@@ -407,7 +342,7 @@ fn a_scene_runs_the_users_ambilight_with_its_preset() {
     });
     running(&rig, solid(5));
 
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
 
     let running = rig.running();
     let preset = running
@@ -426,7 +361,7 @@ fn a_restore_that_cannot_run_turns_the_lights_off() {
 
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
     rig.app.state::<LocalOutputRegistry>().poison_for_tests();
 
     let stopped = stop_scene_lighting(&rig.handle());
@@ -443,7 +378,7 @@ fn a_restore_that_cannot_run_turns_the_lights_off() {
 fn a_gated_restore_turns_the_lights_off_and_says_so() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(5));
-    start(&rig, SceneKind::Spiral);
+    start(&rig, SceneKind::Colour);
     rig.set_serial_connected(false);
 
     let stopped = stop_scene_lighting(&rig.handle()).expect("the stop answers");
@@ -456,78 +391,4 @@ fn a_gated_restore_turns_the_lights_off_and_says_so() {
     assert_eq!(rig.running().kind, LightingModeKind::Off);
     assert!(!rig.state().runtime.lock().unwrap().preview.scene_worker);
     assert!(!rig.worker_running());
-}
-
-/// The scene's black-bar switch is live and never saved: the user's
-/// Ambilight setting is theirs, and the mode the scene interrupted comes back
-/// without it.
-#[test]
-fn the_scene_black_bar_switch_reaches_the_worker_and_is_never_saved() {
-    let rig = Rig::new(RigSetup::default());
-    running(&rig, solid(5));
-    start(&rig, SceneKind::Letterbox);
-    assert_eq!(black_borders(&rig), (false, false));
-    let writes_before = rig.written_keys().len();
-
-    assert_eq!(set_scene_black_borders(&rig.state(), true), Some(true));
-    super::outputs::persist_running_choice(&rig.handle());
-
-    assert_eq!(black_borders(&rig), (true, true));
-    assert_eq!(
-        rig.written_keys().len(),
-        writes_before,
-        "{:?}",
-        rig.written_keys()
-    );
-    assert!(!rig
-        .state()
-        .tuning
-        .stored()
-        .ambilight
-        .is_some_and(|ambilight| ambilight.black_border_detection));
-
-    stop_scene_lighting(&rig.handle()).unwrap();
-    assert_eq!(rig.running().kind, LightingModeKind::Solid);
-}
-
-#[test]
-fn without_a_scene_its_black_bar_switch_changes_nothing() {
-    let rig = Rig::new(RigSetup::default());
-    running(&rig, solid(5));
-
-    assert_eq!(set_scene_black_borders(&rig.state(), true), None);
-    assert_eq!(rig.running().kind, LightingModeKind::Solid);
-}
-
-/// The latency scene's flips must reach the output uncropped.
-#[test]
-fn the_latency_scene_keeps_black_bars_off() {
-    let rig = Rig::new(RigSetup::default());
-    running(&rig, solid(5));
-    start(&rig, SceneKind::Latency);
-
-    assert_eq!(set_scene_black_borders(&rig.state(), true), Some(false));
-    assert_eq!(black_borders(&rig), (false, false));
-}
-
-/// The switch the user gave one scene carries to the next, as its brightness
-/// does — but not out of the latency scene, which forced it off.
-#[test]
-fn a_second_scene_keeps_the_black_bar_switch_but_not_the_latency_scenes() {
-    let rig = Rig::new(RigSetup::default());
-    running(&rig, solid(5));
-    start(&rig, SceneKind::Letterbox);
-    set_scene_black_borders(&rig.state(), true);
-
-    start(&rig, SceneKind::Spiral);
-    assert_eq!(black_borders(&rig), (true, true));
-
-    start(&rig, SceneKind::Latency);
-    assert_eq!(black_borders(&rig), (false, false));
-    start(&rig, SceneKind::Letterbox);
-    assert_eq!(
-        black_borders(&rig),
-        (false, false),
-        "back to the saved setting, off"
-    );
 }

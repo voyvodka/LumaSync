@@ -1,0 +1,21 @@
+@layer components {
+  .pad { position: absolute; inset: 0; overflow: hidden; cursor: crosshair; touch-action: none; }
+  .pad:focus-visible { outline: 2px solid transparent; box-shadow: var(--lm-focus-ring-inset); }
+
+  /* Dark discs with a word of arrows and no colour: on a film they are controls, never a light. */
+  .handle {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 60%);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 25%);
+    color: white;
+    transform: translate(-50%, -50%);
+  }
+  .handle svg { width: 14px; fill: none; stroke: currentcolor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+  .move { cursor: grab; }
+  .width { cursor: ew-resize; }
+}

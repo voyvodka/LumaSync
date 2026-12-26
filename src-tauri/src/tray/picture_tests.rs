@@ -1,4 +1,4 @@
-//! The menu while a test picture of the preview has the lights, or is about to: what it says, and what
+//! The menu while what is set on the screen has the lights, or is about to: what it says, and what
 //! each line that can be pressed comes to, over the real session and the real transaction.
 
 use serde_json::json;
@@ -12,8 +12,8 @@ use crate::commands::lighting_mode::outputs::{
 };
 use crate::commands::lighting_mode::tuning::ScenePlay;
 use crate::commands::lighting_mode::{given_back, play, previewing, start, Rig};
-use crate::commands::preview::scene::stop_preview_scene;
-use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::on_screen::scene::stop_scene;
+use crate::commands::on_screen::{OnScreenState, SceneKind};
 use crate::test_wait::wait_until;
 
 const NIGHT: f32 = 0.12;
@@ -73,7 +73,7 @@ impl Menu {
             Over::Night => choose(&rig, night.mode.clone().unwrap(), Some(NIGHT)),
         }
         let mut desk = Desk::new(first_facts(shell_state::persisted(&rig.handle()).as_ref()));
-        desk.facts.preview_available = true;
+        desk.facts.has_a_light = true;
         desk.facts.scenes = vec![night, scene("bright", 0.8)];
         Self { rig, desk }
     }
@@ -85,7 +85,7 @@ impl Menu {
         self.desk.open = false;
         self.desk.follow(Instant::now(), &snapshot, false, false);
         self.desk.facts.brightness = tray_looks(&app).brightness.unwrap();
-        self.desk.facts.preview = app.state::<PreviewSessionState>().for_tray();
+        self.desk.facts.picture = app.state::<OnScreenState>().picture();
         self.desk.take_changes();
         self.desk.opened();
         self.desk.drawn.clone()
@@ -138,19 +138,18 @@ fn the_menu_says_that_a_picture_has_the_lights_and_calls_it_no_mode() {
         let percent = if over == Over::Night { 12 } else { 35 };
         let brightness = format!("Brightness ({percent}%)");
 
-        play(&menu.rig, SceneKind::Spiral);
+        play(&menu.rig, SceneKind::Colour);
         let view = menu.open();
         assert_eq!(
             says(&view),
-            ["Turn Lights Off", "LumaSync · Test picture", &brightness],
+            ["Turn Lights Off", "LumaSync · Set on screen", &brightness],
             "{over:?}"
         );
         assert_eq!(ticked(&view), [], "{over:?}");
-        assert_eq!(view.lines[&Slot::ShowPreview].checked, Some(true));
         // While Off there is nothing to dim, with a picture or without.
         assert_eq!(view.lines[&Slot::Brightness].enabled, over != Over::Off);
 
-        block_on(stop_preview_scene(menu.rig.handle())).unwrap();
+        block_on(stop_scene(menu.rig.handle())).unwrap();
         let after = menu.open();
         assert_eq!(says(&after), says(&before), "{over:?}");
         assert_eq!(ticked(&after), ticked(&before), "{over:?}");
@@ -163,7 +162,7 @@ fn each_line_pressed_during_a_picture_ends_it_and_gives_what_the_line_said() {
     for over in OVERS {
         let lines = {
             let mut menu = Menu::over(over);
-            play(&menu.rig, SceneKind::Spiral);
+            play(&menu.rig, SceneKind::Colour);
             let view = menu.open();
             let dims = view.lines[&Slot::Brightness].enabled;
             let chooses = |slot: &Slot| match slot {
@@ -183,7 +182,7 @@ fn each_line_pressed_during_a_picture_ends_it_and_gives_what_the_line_said() {
         for slot in lines {
             let mut menu = Menu::over(over);
             let interrupted = menu.runs();
-            play(&menu.rig, SceneKind::Spiral);
+            play(&menu.rig, SceneKind::Colour);
             menu.open();
 
             menu.press(slot);
@@ -235,13 +234,13 @@ fn a_line_pressed_while_a_picture_is_on_its_way_ends_it() {
     ] {
         let mut menu = Menu::over(over);
         let app = menu.rig.handle();
-        let session = app.state::<PreviewSessionState>();
+        let session = app.state::<OnScreenState>();
         let building = block_on(session.hold_scene_build_for_test());
-        let picture = spawn(start(&menu.rig, SceneKind::Spiral));
+        let picture = spawn(start(&menu.rig, SceneKind::Colour));
         wait_until("no picture comes", || session.has_scene());
         let view = menu.open();
         assert_eq!(says(&view)[0], "Turn Lights Off", "{over:?}");
-        assert_ne!(view.tooltip, "LumaSync · Test picture");
+        assert_ne!(view.tooltip, "LumaSync · Set on screen");
         assert_eq!(ticked(&view).contains(&Slot::Mode(1)), over == solid);
 
         menu.press(slot);
@@ -249,7 +248,7 @@ fn a_line_pressed_while_a_picture_is_on_its_way_ends_it() {
         wait_until("the picture still comes", || !session.has_scene());
         drop(building);
         let picture = block_on(picture).unwrap().unwrap();
-        assert_eq!(picture.status.code, "PREVIEW_SCENE_NOT_RUNNING");
+        assert_eq!(picture.status.code, "ON_SCREEN_NOT_OPEN");
         menu.settles_at(&format!("{over:?}, {slot:?}"), wanted);
     }
 }
@@ -258,14 +257,14 @@ fn a_line_pressed_while_a_picture_is_on_its_way_ends_it() {
 #[test]
 fn a_step_pressed_before_the_picture_is_off_the_lights_is_not_lost() {
     let mut menu = Menu::over(Over::Mode(LightingModeKind::Solid));
-    play(&menu.rig, SceneKind::Spiral);
+    play(&menu.rig, SceneKind::Colour);
     menu.open();
     let app = menu.rig.handle();
     let state = menu.rig.state();
     let turn = state.hold_transition_for_tests();
-    let stopped = spawn(stop_preview_scene(app.clone()));
+    let stopped = spawn(stop_scene(app.clone()));
     wait_until("the picture is still up", || {
-        !app.state::<PreviewSessionState>().has_scene()
+        !app.state::<OnScreenState>().has_scene()
     });
 
     menu.press(Slot::Step(3));
@@ -278,20 +277,19 @@ fn a_step_pressed_before_the_picture_is_off_the_lights_is_not_lost() {
     menu.settles_at("the step", (LightingModeKind::Solid, None, 0.75));
 }
 
-/// The preview turned off in the menu takes a picture with it.
+/// The rescue in the menu takes what is set on the screen with it.
 #[test]
-fn turning_the_preview_off_brings_the_interrupted_mode_back() {
+fn closing_it_from_the_menu_brings_the_interrupted_mode_back() {
     for over in [Over::Off, Over::Night] {
         let mut menu = Menu::over(over);
         let interrupted = menu.runs();
-        play(&menu.rig, SceneKind::Spiral);
+        play(&menu.rig, SceneKind::Colour);
         menu.open();
 
-        menu.press(Slot::ShowPreview);
+        menu.press(Slot::CloseOverlays);
 
         menu.settles_at(&format!("{over:?}"), interrupted);
         let view = menu.open();
-        assert_eq!(view.lines[&Slot::ShowPreview].checked, Some(false));
-        assert_ne!(view.tooltip, "LumaSync · Test picture");
+        assert_ne!(view.tooltip, "LumaSync · Set on screen");
     }
 }

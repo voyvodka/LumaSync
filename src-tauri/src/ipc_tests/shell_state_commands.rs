@@ -194,25 +194,19 @@ fn a_stuck_write_does_not_hold_its_async_worker() {
     assert_eq!(written.expect("the patch lands").revision, 1);
 }
 
-/// The ACL, not the handler, is what stops these: the twin reads settings and
-/// never writes them, the bar's place is Rust's to save, and only the main window
+/// The ACL, not the handler, is what stops these: the overlay reads settings and
+/// never writes them, where a light looks is Rust's to save, and only the main window
 /// writes or runs the migration write-back.
 #[test]
-fn no_preview_window_writes_the_settings() {
+fn no_window_over_the_screen_writes_the_settings() {
     let app = app();
-    let twin = window(&app, "led-twin-overlay-0");
+    let picture = window(&app, "on-screen-picture-0");
     let calibration = window(&app, "calibration-overlay-00000000000000ff-0");
-    let popup = window(
-        &app,
-        &format!(
-            "{}0",
-            crate::commands::preview::LED_CONTROL_POPUP_LABEL_PREFIX
-        ),
-    );
+    let area = window(&app, "on-screen-area-0");
 
-    invoke(&twin, "get_shell_state", json!({})).expect("the twin reads its layout");
-    invoke(&popup, "get_shell_state", json!({})).expect("the bar reads its language");
-    for webview in [&twin, &calibration, &popup] {
+    invoke(&picture, "get_shell_state", json!({})).expect("the picture reads its language");
+    invoke(&area, "get_shell_state", json!({})).expect("the overlay reads its language");
+    for webview in [&picture, &calibration, &area] {
         assert!(invoke(
             webview,
             "patch_shell_state",
@@ -222,7 +216,7 @@ fn no_preview_window_writes_the_settings() {
     }
     assert!(invoke(&calibration, "get_shell_state", json!({})).is_err());
     assert!(invoke(
-        &popup,
+        &area,
         "replace_shell_state",
         json!({ "request": { "state": {}, "expectedRevision": 0 } }),
     )

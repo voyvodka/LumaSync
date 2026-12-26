@@ -27,17 +27,11 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { OFFERED_CODES } from "../handlers/codes";
-import { getMockPreviewBar, setMockPreviewBar } from "../handlers/windowless";
 import {
-  TWIN_FRAME_INTERVAL_MS,
   SHELL_EVENTS,
   emitMockEvent,
   emitRuntimeHealth,
   emitUpdateDownload,
-  getTwinFrameStream,
-  startTwinFrameStream,
-  stopTwinFrameStream,
-  subscribeToTwinFrameStream,
 } from "../events";
 import { dispatch } from "../dispatch";
 import { announceDisplays } from "../displayEvents";
@@ -46,12 +40,6 @@ import { holdRoomPicture, isRoomPictureHeld } from "../roomLights";
 import { ROOM_MAP_PRESETS, ROOM_MAP_PRESET_IDS, type RoomMapPresetId } from "../roomMaps";
 import { CAPTURE_DISPLAY_STATE } from "../../src/shared/contracts/display";
 import { LIGHTING_ORIGIN, LIGHTING_RUNTIME_COMMANDS } from "../../src/shared/contracts/lightingRuntime";
-import {
-  LED_TEST_PATTERN_KIND,
-  PREVIEW_COMMANDS,
-  type LedTestPatternKind,
-  type PreviewSession,
-} from "../../src/shared/contracts/preview";
 import { changeLanguage, I18N_SUPPORTED_LANGUAGES, type I18nLanguage } from "../../src/features/i18n/i18n";
 import { CLOSED_TO, type CloseToTray } from "../../src/shared/contracts/shell";
 import { CAPTURE_RECOVERY } from "../../src/shared/contracts/telemetry";
@@ -65,11 +53,6 @@ import { isFirstStart } from "../../src/features/shell/firstStart";
 import { clearStoredWorld, getWorld, mutate, setWorld, subscribe } from "../state";
 import type { MockHueArea, MockLightStanding, MockWorld } from "../state";
 import { areaOf } from "../hueAreas";
-
-/** The synthetic patterns the twin frame stream can stand in for. */
-const STREAM_PATTERN_KINDS = LED_TEST_PATTERN_KIND.filter(
-  (kind): kind is Exclude<LedTestPatternKind, "channelProbe"> => kind !== "channelProbe",
-);
 
 /** What somebody else does to an area on the bridge; `null` deletes it. */
 function editArea(id: string, edit: (area: MockHueArea) => MockHueArea | null): void {
@@ -91,12 +74,6 @@ async function runTrayLighting(item: "off" | "resume" | "solid"): Promise<void> 
   await dispatch(LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS, {
     request: { mode: { kind }, origin: LIGHTING_ORIGIN.TRAY },
   });
-}
-
-/** As the tray's check item: on when the session is off, else off. */
-async function toggleTrayPreview(): Promise<void> {
-  const session = (await dispatch(PREVIEW_COMMANDS.GET_SESSION)) as PreviewSession;
-  await dispatch(session.state === "closed" ? PREVIEW_COMMANDS.OPEN_PREVIEW : PREVIEW_COMMANDS.CLOSE_PREVIEW);
 }
 
 const STRIPES = "repeating-linear-gradient(45deg, #1c1917 0 8px, #451a03 8px 16px)";
@@ -373,7 +350,6 @@ export function DevPanel({ onReloadApp }: PanelProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const world = useSyncExternalStore(subscribe, getWorld);
-  const stream = useSyncExternalStore(subscribeToTwinFrameStream, getTwinFrameStream);
   // Not derived from the world: a preset is a one-way drop into `shellState`,
   // and the editor writes back over it immediately. Reading the selection back
   // out of the map would make the picker jump to "none" on the first drag.
@@ -383,7 +359,6 @@ export function DevPanel({ onReloadApp }: PanelProps) {
 
   // A stream left running past a reload would keep emitting into a tree that
   // no longer has the listeners it was started for.
-  useEffect(() => stopTwinFrameStream, []);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -1308,52 +1283,9 @@ export function DevPanel({ onReloadApp }: PanelProps) {
 
           {/* Events, not commands. A third of what the app reacts to is pushed
               from Rust and never appears as a command result, so without these
-              the edge grid, the twin, the tray menu and the update bar are all
+              the edge grid, the tray menu and the update bar are all
               inert no matter which scenario is loaded. */}
-          <Section title={`EVENTS${stream.running ? ` · streaming #${stream.frame}` : ""}`} query={q}>
-            <Ctl
-              label="Twin frame stream"
-              keywords="ambilight twin channel preview frame seq pattern"
-              reach="live"
-              query={q}
-            >
-              <Toggle
-                on={stream.running}
-                label={stream.running ? `Emitting at ${1000 / TWIN_FRAME_INTERVAL_MS} Hz` : "Stopped"}
-                onClick={() =>
-                  stream.running
-                    ? stopTwinFrameStream()
-                    : startTwinFrameStream({ pattern: stream.pattern })
-                }
-              />
-              <Row>
-                <span style={{ color: DIM, fontSize: 10, width: 52 }}>pattern</span>
-                <Pick
-                  value={stream.pattern}
-                  options={STREAM_PATTERN_KINDS}
-                  onChange={(v) => startTwinFrameStream({ pattern: v })}
-                />
-              </Row>
-              <Row>
-                <span style={{ color: DIM, fontSize: 10, width: 52 }}>drop</span>
-                <Pick
-                  value={String(stream.dropEveryNthFrame) as "0" | "2" | "3" | "5"}
-                  options={["0", "2", "3", "5"] as const}
-                  onChange={(v) =>
-                    startTwinFrameStream({
-                      pattern: stream.pattern,
-                      dropEveryNthFrame: Number(v),
-                    })
-                  }
-                />
-              </Row>
-              <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
-                Frames are sized from the live calibration, so the LED count follows whatever LED
-                SETUP holds. `drop` skips every Nth emission while still advancing `seq` — the
-                twin should report gaps, not renumber around them.
-              </div>
-            </Ctl>
-
+          <Section title="EVENTS" query={q}>
             <Ctl label="Room colours" keywords="live room strips film still picture feed" reach="live" query={q}>
               <Pick
                 value={isRoomPictureHeld() ? "still" : "moves"}
@@ -1391,13 +1323,6 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                 <button
                   type="button"
                   style={{ ...btn, width: "100%", textAlign: "left" }}
-                  onClick={() => void toggleTrayPreview()}
-                >
-                  Tray → Show LEDs on screen
-                </button>
-                <button
-                  type="button"
-                  style={{ ...btn, width: "100%", textAlign: "left" }}
                   onClick={() => void emitMockEvent(SHELL_EVENTS.CLOSE_TO_TRAY, { to: CLOSED_TO.TASKBAR } satisfies CloseToTray)}
                 >
                   Window → Close to tray
@@ -1406,29 +1331,6 @@ export function DevPanel({ onReloadApp }: PanelProps) {
               <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
                 There is no tray in a browser tab and none of these has an `invoke` behind it, so
                 this is the only place the tray handlers can be reached outside a packaged build.
-              </div>
-            </Ctl>
-
-            <Ctl
-              label="The preview's bar"
-              keywords="preview bar small open screen drag led on screen"
-              reach="live"
-              query={q}
-            >
-              <div style={{ display: "grid", gap: 4 }}>
-                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ open: !getMockPreviewBar().open })}>
-                  Another program in front, or LumaSync again
-                </button>
-                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ opensUp: !getMockPreviewBar().opensUp })}>
-                  Other half of the screen
-                </button>
-                <button type="button" style={{ ...btn, width: "100%", textAlign: "left" }} onClick={() => setMockPreviewBar({ narrow: !getMockPreviewBar().narrow })}>
-                  Narrow screen, or wide again
-                </button>
-              </div>
-              <div style={{ color: FAINT, fontSize: 9, lineHeight: 1.35, marginTop: 4 }}>
-                Open the bar with ?window=led-control-popup-0. Rust decides these from the window in
-                front and the place it was dragged to.
               </div>
             </Ctl>
 

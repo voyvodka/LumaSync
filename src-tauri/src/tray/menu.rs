@@ -41,7 +41,6 @@ pub(super) enum Slot {
     Scene(usize),
     Brightness,
     Step(usize),
-    ShowPreview,
     CloseOverlays,
     Quit,
 }
@@ -62,7 +61,6 @@ impl Slot {
             Self::Scene(at) => format!("{SCENE_ID}{at}"),
             Self::Brightness => "tray-brightness".into(),
             Self::Step(step) => format!("{STEP_ID}{}", BRIGHTNESS_STEPS[step]),
-            Self::ShowPreview => "tray-show-led-preview".into(),
             Self::CloseOverlays => "tray-close-overlays".into(),
             Self::Quit => "quit".into(),
         }
@@ -78,7 +76,6 @@ impl Slot {
             Self::Power,
             Self::Scenes,
             Self::Brightness,
-            Self::ShowPreview,
             Self::CloseOverlays,
             Self::Quit,
         ]
@@ -153,8 +150,6 @@ pub(super) struct MenuView {
     pub(super) lines: BTreeMap<Slot, Line>,
     /// What `Slot::Power` says it does.
     pub(super) power: Power,
-    /// `Slot::ShowPreview` is ticked, so a press turns the preview off.
-    pub(super) preview: bool,
     /// Where `Slot::Trouble` leads.
     pub(super) place: Option<TrayPlace>,
     /// Over the icon, on Windows and macOS. What is wrong while a light is lit is its second line.
@@ -177,7 +172,7 @@ pub struct TrayScene {
     pub smoothing: Option<LightingSmoothingPreset>,
 }
 
-/// A test picture of the preview: it has the lights in the running mode's place, and is no mode.
+/// What is being set on the screen has the lights in the running mode's place, and is no mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Picture {
     #[default]
@@ -185,13 +180,6 @@ pub(crate) enum Picture {
     /// Pressed, with the mode still on the lights: its Hue stream can take seconds.
     Coming,
     Plays,
-}
-
-/// What the menu says of the preview session.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct TrayPreview {
-    pub(crate) on: bool,
-    pub(crate) picture: Picture,
 }
 
 /// Everything a line is written from.
@@ -225,9 +213,9 @@ pub(super) struct TrayFacts {
     pub(super) solid: SolidColorPayload,
     pub(super) effect: EffectPayload,
     pub(super) last_lit: LightingModeKind,
-    pub(super) preview: TrayPreview,
-    /// There is a light to show on the screen.
-    pub(super) preview_available: bool,
+    pub(super) picture: Picture,
+    /// There is a light at all.
+    pub(super) has_a_light: bool,
     /// The colour of the bar the icon stands in, read at each draw.
     pub(super) bar: Option<Shade>,
 }
@@ -246,7 +234,7 @@ fn numbered(brand: LightBrand, id: &str, lights: &[LightRow]) -> String {
 
 impl TrayFacts {
     fn picture_plays(&self) -> bool {
-        self.preview.picture == Picture::Plays
+        self.picture == Picture::Plays
     }
 
     /// Off is offered as soon as something runs or starts, a picture included: a start can wait many
@@ -256,7 +244,7 @@ impl TrayFacts {
             self.phase,
             LightingPhase::StartingHue | LightingPhase::Applying
         );
-        let pictured = self.preview.picture != Picture::None;
+        let pictured = self.picture != Picture::None;
         if self.running.kind != LightingModeKind::Off || starting || pictured {
             Power::Off
         } else {
@@ -425,13 +413,6 @@ impl TrayFacts {
                 Line::plain(&fill(&texts.brightness, "percent", &percent.to_string()))
                     .enabled(self.running.kind != LightingModeKind::Off),
             ),
-            (
-                Slot::ShowPreview,
-                // On, it can always be turned off, whatever became of the lights.
-                Line::plain(&texts.show_led_preview)
-                    .enabled(self.preview.on || self.preview_available)
-                    .ticked(self.preview.on),
-            ),
             (Slot::CloseOverlays, Line::plain(&texts.close_overlays)),
             (Slot::Quit, Line::plain(&texts.quit)),
         ]);
@@ -476,7 +457,6 @@ impl TrayFacts {
             tooltip: self.tooltip_with_trouble(percent),
             sign: Sign { dot },
             bar: self.bar.filter(|_| dot),
-            preview: self.preview.on,
             scenes: self.scenes.iter().map(|scene| scene.id.clone()).collect(),
         }
     }

@@ -25,7 +25,7 @@ import {
   type DisplayOverlayCommandResult,
   type DisplaySnapshot,
 } from "@/shared/contracts/display";
-import { LED_TEST_STATUS } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS } from "@/shared/contracts/ledTest";
 import { displaySnapshot } from "@/test/displays";
 import { invokeFromCommands } from "@/test/mockCommands";
 

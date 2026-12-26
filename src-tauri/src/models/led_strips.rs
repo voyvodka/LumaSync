@@ -425,7 +425,7 @@ pub fn strips_on(state: &Map<String, Value>) -> Vec<LedStrip> {
 }
 
 /// The strip a setting with no strip named applies to: the first one that is on by itself, else the first.
-/// With every strip off the preview still draws its band, and LED Setup still opens on a layout. One whose
+/// With every strip off LED Setup still opens on a layout. One whose
 /// device a later build added is none: this build cannot light it. `primaryStripRow` picks the same one.
 pub fn primary_strip(state: &Map<String, Value>) -> Option<LedStrip> {
     let mut strips = strips_with_unknown_kinds(state);

@@ -5,7 +5,7 @@ import {
   LED_TEST_STATUS,
   type LedTestPatternResult,
   type StartLedTestPatternPayload,
-} from "@/shared/contracts/preview";
+} from "@/shared/contracts/ledTest";
 import type { LedColorOrder } from "@/shared/contracts/device";
 import type { LightChange } from "@/shared/contracts/lights";
 

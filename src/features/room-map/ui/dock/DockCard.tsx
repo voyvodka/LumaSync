@@ -123,6 +123,8 @@ export interface CardSource {
   /** Each Hue channel's fixture as the bridge names it. */
   lampFamilies: ReadonlyMap<number, LampFamily>;
   blinkOf: (target: BlinkTarget) => Blink;
+  /** Where a Hue light takes its colour from, set on the real screen. `null` where that is not to be had. */
+  onSetOnScreen?: ((channelId: number) => void) | null;
   actions: CardActions;
 }
 

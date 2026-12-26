@@ -1,4 +1,4 @@
-//! The preview and its pictures work from the tray before the page is there. What the launch keeps,
+//! What is set on the screen works before the page is there. What the launch keeps,
 //! carries or waits for comes up all the same, and the picture leaves nothing on the lights.
 
 use std::time::Duration;
@@ -19,17 +19,17 @@ use super::tray_launch_tests::{
     before_the_strip, bridge_answers, saved_kind, send, strip_connects, the_scene_comes_up, LATE,
 };
 use super::LightingModeKind;
-use crate::commands::preview::scene::stop_preview_scene;
-use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::on_screen::scene::stop_scene;
+use crate::commands::on_screen::{OnScreenState, SceneKind};
 
 fn stop(rig: &Rig) {
-    block_on(stop_preview_scene(rig.handle())).unwrap();
+    block_on(stop_scene(rig.handle())).unwrap();
 }
 
 fn the_picture_is_gone(rig: &Rig) {
     wait_until("the picture is still there", || given_back(rig));
-    let session = rig.app.state::<PreviewSessionState>();
-    assert!(session.is_on(), "the preview itself stays");
+    let session = rig.app.state::<OnScreenState>();
+    assert!(!session.is_on(), "the session went with its lights");
 }
 
 /// Kept for the launch, since the strip was late; then a picture on the strip, once it is there.
@@ -39,7 +39,7 @@ fn a_kept_scene_outlives_a_picture_that_ends_before_the_page_asks() {
     send(&rig, night_from_the_tray());
     strip_connects(&rig);
 
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
     stop(&rig);
     the_picture_is_gone(&rig);
     assert!(strip_is_dark(&rig), "nothing was lit before it");
@@ -54,7 +54,7 @@ fn a_kept_scene_comes_up_over_a_picture_that_still_plays() {
     let rig = with_preview(before_the_strip(saved_ambilight(), &["usb"]));
     send(&rig, night_from_the_tray());
     strip_connects(&rig);
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
 
     send(&rig, boot());
 
@@ -77,7 +77,7 @@ fn a_carried_scene_is_not_lost_to_a_picture_pressed_while_it_starts() {
     wait_until("the scene never asked Hue", || {
         rig.hue.starts_entered() == 1
     });
-    let picture = spawn(start(&rig, SceneKind::Spiral));
+    let picture = spawn(start(&rig, SceneKind::Colour));
     rig.wait_in_the_queue(1);
     let before = snapshot(&rig).revision;
     let handle = rig.handle();
@@ -100,7 +100,7 @@ fn a_carried_scene_is_not_lost_to_a_picture_pressed_while_it_starts() {
 fn a_picture_before_the_page_lights_the_saved_outputs_alone() {
     let rig = with_preview(at_login(saved_ambilight(), &["hue"]));
 
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
 
     assert_eq!(rig.running().targets, Some(vec!["hue".to_string()]));
     stop(&rig);
@@ -115,7 +115,7 @@ fn a_launch_that_stays_off_ends_a_picture_in_the_dark() {
     let mut saved = saved_ambilight();
     saved["launchLights"] = json!("off");
     let rig = with_preview(at_login(saved, &["usb"]));
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
 
     send(&rig, boot());
 
@@ -152,7 +152,7 @@ fn a_launch_refused_over_a_picture_still_waits_for_the_bridge() {
         ),
     ] {
         let rig = with_preview(at_login(saved, &["hue"]));
-        play(&rig, SceneKind::Spiral);
+        play(&rig, SceneKind::Colour);
         rig.hue.stream_ends();
         rig.hue.script_starts(&[LATE]);
 
@@ -181,7 +181,7 @@ fn a_kept_scene_refused_over_a_picture_keeps_its_level() {
     let rig = with_preview(at_login(saved_ambilight(), &["hue"]));
     rig.hue.script_starts(&[LATE]);
     send(&rig, night_from_the_tray());
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
     rig.hue.stream_ends();
     rig.hue.script_starts(&[LATE]);
 

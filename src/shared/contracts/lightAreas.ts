@@ -7,7 +7,6 @@
  * Rust handoff: `src-tauri/src/commands/light_areas.rs`.
  */
 
-import type { HueAreaChannelInfo } from "./hue";
 import type { HueFixture } from "./roomMap";
 import type { CommandStatusOf } from "./status";
 
@@ -16,11 +15,18 @@ export const LIGHT_AREA_COMMANDS = {
   READ: "read_light_areas",
 } as const;
 
-/** One of the area's channels as last read. `fixture` is the bridge's word for the lamp, absent while unread. */
-export type LightAreaAsk = Pick<
-  HueAreaChannelInfo,
-  "channelId" | "lightKey" | "lightIds" | "positionX" | "positionY" | "positionZ" | "bridgePositionX" | "bridgePositionY"
-> & { fixture?: HueFixture };
+/** One of the area's channels as last read, by the names of `HueAreaChannelInfo`. `fixture` is the bridge's word for the lamp, absent while unread. */
+export interface LightAreaAsk {
+  channelId: number;
+  lightKey?: string;
+  lightIds: string[];
+  positionX: number;
+  positionY: number;
+  positionZ: number | null;
+  bridgePositionX?: number;
+  bridgePositionY?: number;
+  fixture?: HueFixture;
+}
 
 export interface ReadLightAreasArgs {
   areaId: string;

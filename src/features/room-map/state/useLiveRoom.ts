@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { useLightRows } from "@/features/lights/state/lightsStore";
 import { useRunningLightingMode } from "@/features/mode/state/lightingControl";
-import { usePreviewOn } from "@/features/preview/state/previewSessionStore";
 import { useRoomLights } from "@/features/room-view/state/useRoomLights";
 import type { LiveLights } from "@/features/room-view/ui/RoomView3D";
 import { useWindowPresence } from "@/features/shell/windowVisibility";
@@ -27,14 +26,12 @@ const isAnyLit = (rows: readonly LightRow[] | null) => rows?.some(({ state }) =>
 
 /**
  * The strips and lamps of the room in the colours they have now, while a mode runs and the room is seen: a covered
- * window stops it at once, though the room itself is kept a while. The preview has the same colours over
- * the screen, so the room stands still under it.
+ * window stops it at once, though the room itself is kept a while.
  */
 export function useLiveRoom(config: RoomMapConfig, stripStatus: UsbStripStatus["stripStatus"]): LiveRoom {
   const strips = config.usbStrips;
   const running = useRunningLightingMode();
   const presence = useWindowPresence();
-  const previewOn = usePreviewOn();
   const lights = useMemo(
     () => new Map(strips.flatMap((strip): [string, LightId][] => {
       const { id } = stripStatus(strip);
@@ -48,7 +45,7 @@ export function useLiveRoom(config: RoomMapConfig, stripStatus: UsbStripStatus["
     [config],
   );
   const runs = running !== null && running.kind !== LIGHTING_MODE_KIND.OFF;
-  const { driven, listen } = useRoomLights(runs && presence === "visible" && !previewOn && lights.size + zones.size > 0 && !prefersReducedMotion());
+  const { driven, listen } = useRoomLights(runs && presence === "visible" && lights.size + zones.size > 0 && !prefersReducedMotion());
 
   // The run's own word where the room asks for its colours, and else how the lights are. The list and the mode
   // come one after the other: a list with nothing lit says nothing of a mode that runs.

@@ -66,12 +66,10 @@ describe("stylesheet sanity", () => {
     expect(fieldsOff).toEqual([]);
   });
 
-  it("keeps the twin overlay root transparent", () => {
-    // The twin is a see-through window over the desktop; any paint here is a
-    // full-screen opaque frame.
-    const twinCss = readFileSync(join(SRC, "features", "preview", "ui", "LedTwinOverlay.module.css"), "utf8");
-    const twin = ruleBody(twinCss, ".root");
-    expect(twin).toMatch(/background:\s*transparent\s*;/);
+  it("paints nothing over the whole of the real screen", () => {
+    // A see-through window over the film: any paint here is a full-screen opaque frame.
+    const overlay = readFileSync(join(SRC, "features", "light-area", "ui", "OnScreenApp.module.css"), "utf8");
+    for (const whole of [".window", ".picture"]) expect(ruleBody(overlay, whole), whole).not.toMatch(/background/);
   });
 
   it("never uses a box-shadow ring token as an outline value", () => {

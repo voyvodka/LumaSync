@@ -520,7 +520,7 @@ enum HueOwner {
 enum HueHolder {
     /// A test pattern: LED Setup, or an Identify in Devices.
     Test,
-    /// A test picture of the preview, by the number of its press.
+    /// A picture on the screen, by the number of its press.
     Picture(u64),
 }
 

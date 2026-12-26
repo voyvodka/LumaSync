@@ -5,7 +5,7 @@
 //! docs/architecture/capture-and-pipeline.md.
 //!
 //! The loop and its waits are here. `start` brings it up, `strips` opens the
-//! strips' outputs, `hue_push` hands Hue its targets, `twin` feeds the preview
+//! strips' outputs, `hue_push` hands Hue its targets, `page` feeds the app's own pages
 //! and the 3D room, and `source_watch` handles a source that fails.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,21 +34,21 @@ use crate::commands::thread_priority;
 
 mod hosted;
 mod hue_push;
+mod page;
 mod source_watch;
 mod start;
 mod strips;
-mod twin;
 
 use hosted::HostedOutput;
 // Nothing hands the worker one yet; the attribute goes with the first light that does.
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use hosted::{Area, HostedSpec, PlaceSide};
 pub(super) use hue_push::HueOutputFollower;
+use page::PageFeed;
 use source_watch::{SourceWatch, FAILED_CAPTURE_INTERVAL};
 pub(super) use start::start_ambilight_worker;
 pub(super) use strips::LeftOut;
 use strips::StripOutput;
-use twin::TwinOutput;
 
 /// No single wait is longer, so a stop is seen within this long where nothing wakes the loop.
 const MAX_WAIT: Duration = Duration::from_millis(50);
@@ -180,7 +180,7 @@ struct WorkerParts {
     strips: usize,
     schedule: OutputSchedule,
     hue_output: Option<HueOutputFollower>,
-    twin: TwinOutput,
+    page: PageFeed,
     pacing: WorkerPacing,
     telemetry_snapshot: SharedRuntimeTelemetry,
     telemetry_window: RuntimeTelemetryWindow,
@@ -203,7 +203,7 @@ struct WorkerLoop {
     hue_output: Option<HueOutputFollower>,
     hue_motion: HueMotion,
     hue_send_count: u32,
-    twin: TwinOutput,
+    page: PageFeed,
     /// Which lights a frame for the 3D room is of.
     room_cut: Cut,
     latency_meter: Option<LatencyMeter>,
@@ -248,7 +248,7 @@ impl WorkerLoop {
             strips,
             schedule,
             hue_output,
-            twin,
+            page,
             pacing,
             telemetry_snapshot,
             telemetry_window,
@@ -281,7 +281,7 @@ impl WorkerLoop {
                 HueMotion::Ease
             },
             hue_send_count: 0,
-            twin,
+            page,
             room_cut,
             latency_meter: measuring.then(LatencyMeter::default),
             flip_on: None,
@@ -381,7 +381,7 @@ impl WorkerLoop {
             .as_ref()
             .is_some_and(|hue| hue.context.is_some());
         self.schedule
-            .next(self.paces(), hue_streams, self.twin.subscribed(), now)
+            .next(self.paces(), hue_streams, self.page.subscribed(), now)
     }
 
     /// When whatever is due first is due.
@@ -568,8 +568,8 @@ impl WorkerLoop {
             }),
         };
         self.send_strips(&step);
-        let twin_subscribed = self.twin.subscribed();
-        self.push_hue(&step, twin_subscribed);
+        let lamps_watched = self.page.subscribed();
+        self.push_hue(&step, lamps_watched);
         self.give_hosted(&step);
         if let Some(capture_ms) = capture_ms {
             self.schedule.note_frame(
@@ -580,14 +580,14 @@ impl WorkerLoop {
             self.telemetry_window.record_latency(cost_ms);
         }
         self.flush_telemetry();
-        // With no twin subscribed this is skipped whole.
-        if twin_subscribed && self.schedule.take_twin_turn(self.time.now(), step.turn) {
-            self.feed_twin(&step);
+        // With nobody looking this is skipped whole.
+        if lamps_watched && self.schedule.take_lamp_turn(self.time.now(), step.turn) {
+            self.feed_lamps(&step);
         }
         self.serve_room(step.now, step.turn);
     }
 
-    /// Takes over a correction that moved, for every strip, Hue and the preview between the same two
+    /// Takes over a correction that moved, for every strip, Hue and the pages between the same two
     /// steps, so no light shows it before another. Its tables are built once for all of them.
     fn follow_correction(&mut self) {
         let live = self.live_settings.correction();

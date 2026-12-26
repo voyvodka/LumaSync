@@ -27,6 +27,7 @@ const NULLABILITY_NAME_ALIASES = {
   CommandStatus: "CommandStatusOf",
   DisplayInfoPayload: "DisplayInfo",
   // Serialised into the calibration overlay window, not returned by a command.
+  Content: "PictureContent",
   OverlayPreviewCountsPayload: "OverlayPreviewCounts",
   OverlayPreviewSequenceItemPayload: "OverlayPreviewSequenceItem",
 };
@@ -214,7 +215,9 @@ const checkedPairs = nullabilityPairs.filter(
 // 117 → 118: `UsbBoard`.
 // 118 → 119: `HueLookAt`.
 // 119 → 122: `LightLook`, `LightArea` and `ReadLightAreasResult`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 122;
+// 122 → 119: `PreviewSessionResult`, `PreviewBar`, `LedPreviewBarPlace`, `PreviewLights`, `TwinLayout`, `TwinLamp` and
+// `TwinSubscribeResult` left; `OnScreenLamp`, `OnScreenResult` came.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 119;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

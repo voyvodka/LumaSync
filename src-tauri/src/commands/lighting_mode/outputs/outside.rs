@@ -46,7 +46,7 @@ pub(super) enum HeldBy {
     Away,
     /// They are the light of an app.
     App,
-    /// The user tries them out: a test, a picture of the preview, LED Setup, a scene being edited.
+    /// The user tries them out: a test, a picture on the screen, LED Setup, a scene being edited.
     Hand,
     /// A change of them is under way.
     Starting,

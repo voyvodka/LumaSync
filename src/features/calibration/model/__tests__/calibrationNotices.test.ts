@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DISPLAY_OVERLAY_STATUS, OVERLAY_NO_DISPLAY } from "@/shared/contracts/display";
-import { LED_TEST_STATUS } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS } from "@/shared/contracts/ledTest";
 
 import {
   CALIBRATION_NOTICE_KEYS,

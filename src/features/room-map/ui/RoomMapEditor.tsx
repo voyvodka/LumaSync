@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 
 import { shortPortName } from "@/features/device/model/deviceRail";
 import { placementStrip } from "@/features/strips/model/placementStrip";
+import { asksOf, lampsOf } from "@/features/light-area/model/lampParts";
+import { setOnScreen, useCanSetOnScreen } from "@/features/light-area/state/onScreenStore";
 import { usePreference } from "@/features/persistence/preferences";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
 import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
@@ -45,6 +47,7 @@ import { useForcedColors } from "@/shared/lib/useForcedColors";
 
 import { driveDecorWithHue, setDecorLightHeight, updateDecorLight } from "../model/decorLight";
 import { deriveHueAreaState } from "../model/hueAreaState";
+import { hueChannelName } from "../model/hueChannelLabel";
 import { roomOnShow, zonesOnShow } from "../model/hueChannelScope";
 import { planMetresToHue, setHueChannelWorldZ } from "../model/hueChannelPosition";
 import { onPlan, planPatch, type PlanRect } from "../model/floorPlan";
@@ -945,6 +948,15 @@ export function RoomMapEditor({
   const identify = useHueIdentify(doc.hueBridgeIp);
   const { report: reportSpot, follow: followSpot } = useStandingSpot();
   const blinkOf = (target: BlinkTarget) => hueBlink(identify, target, hueBridgeConfigured && doc.hueBridgeIp !== null, t);
+  const canSetOnScreen = useCanSetOnScreen();
+  const setLampOnScreen = (channelId: number) => {
+    if (hueAreaId === null) return;
+    const lamps = lampsOf(areaChannels).map((parts) => ({
+      name: hueChannelName(visibleHueChannels.find((light) => light.channelId === parts[0].channelId) ?? parts[0], t),
+      channelIds: parts.map((part) => part.channelId),
+    }));
+    void setOnScreen({ show: "area", areaId: hueAreaId, channelId, lamps, lights: asksOf(areaChannels, lampFamilies) });
+  };
   // Its sentence says what to do and is longer than the card has room for, so it goes over the dock,
   // and leaves with the light it is about.
   const blinkFailure = docSelectedId !== null && identify.failure?.id === docSelectedId ? blinkOf({ id: docSelectedId, lightIds: [], ghost: false, unread: false }).failure : null;
@@ -1353,6 +1365,7 @@ export function RoomMapEditor({
           group={groupSelection()}
           followSpot={preview ? null : followSpot}
           blinkOf={blinkOf}
+          onSetOnScreen={canSetOnScreen && hueAreaId !== null ? setLampOnScreen : null}
           channels={visibleHueChannels}
           areaChannels={areaChannels}
           liveChannelIds={liveChannelIds}

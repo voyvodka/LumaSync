@@ -277,7 +277,7 @@ pub(super) fn build_pipeline(
         hue_channels,
         room_geometry,
         black_border_detection: live_settings.read_black_border_detection(),
-        // Hue and the twin take the first strip's correction, as they took the one strip's.
+        // Hue takes the first strip's correction, as it took the one strip's.
         color_correction: strips
             .first()
             .map(|spec| spec.correction.clone())

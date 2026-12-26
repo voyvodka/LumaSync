@@ -1,10 +1,11 @@
-//! Presses that cross: a picture of the preview, its stop, a mode, a test, LED Setup and the lit screen
+//! Presses that cross: a picture on the screen, its stop, a mode, a test, LED Setup and the lit screen
 //! going, with a bridge that takes its time. The last press has the lights, and the picture's window
 //! never waits for them.
 
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
+use serde_json::json;
 use tauri::async_runtime::{block_on, spawn, JoinHandle};
 use tauri::Manager;
 
@@ -27,13 +28,10 @@ use crate::commands::displays::{
 };
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::scene::{
-    start_preview_scene, stop_preview_scene, StartPreviewScenePayload,
-};
-use crate::commands::preview::session::{
-    get_preview_session, hold_preview, HoldPreviewPayload, PreviewSession, PreviewSessionResult,
-};
-use crate::commands::preview::{follow_displays, PreviewSessionState, SceneKind};
+use crate::commands::on_screen::looks::set_on_screen_look;
+use crate::commands::on_screen::scene::{start_scene, stop_scene};
+use crate::commands::on_screen::session::{OnScreenResult, OnScreenSession, Shown};
+use crate::commands::on_screen::{follow_displays, OnScreenState, SceneKind};
 use crate::commands::test_pattern::TestPatternKind;
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
 
@@ -64,7 +62,7 @@ fn outputs_request(targets: &[&str]) -> ApplyOutputsRequest {
     }
 }
 
-/// The preview is on over the first of two screens, and nothing is lit.
+/// Something is set on the first of two screens, and nothing is lit.
 pub(crate) fn previewing() -> Rig {
     previewing_on(RigSetup::default())
 }
@@ -76,7 +74,7 @@ fn previewing_on(setup: RigSetup) -> Rig {
 pub(crate) fn with_preview(rig: Rig) -> Rig {
     rig.handle()
         .manage(TestDisplays::new(vec![display(TV, 0), display(DESK, 1920)]));
-    preview(&rig).open_for_test(TV, "led-twin-overlay-1", "led-control-popup-1");
+    preview(&rig).open_for_test(TV, "on-screen-area-1");
     rig
 }
 
@@ -90,20 +88,25 @@ fn previewing_with_hue_to_open() -> Rig {
     rig
 }
 
-fn preview(rig: &Rig) -> tauri::State<'_, PreviewSessionState> {
-    rig.app.state::<PreviewSessionState>()
+fn preview(rig: &Rig) -> tauri::State<'_, OnScreenState> {
+    rig.app.state::<OnScreenState>()
 }
 
 pub(crate) fn start(
     rig: &Rig,
     kind: SceneKind,
-) -> impl Future<Output = Result<PreviewSessionResult, String>> + Send + 'static {
-    start_preview_scene(rig.handle(), StartPreviewScenePayload { kind })
+) -> impl Future<Output = Result<OnScreenResult, String>> + Send + 'static {
+    let state = preview(rig);
+    // The session before went with its picture.
+    if !state.is_on() {
+        state.open_for_test(TV, "on-screen-area-1");
+    }
+    start_scene(rig.handle(), kind)
 }
 
 pub(crate) fn play(rig: &Rig, kind: SceneKind) {
     let played = block_on(start(rig, kind)).unwrap();
-    assert_eq!(played.status.code, "PREVIEW_SCENE_STARTED", "{played:?}");
+    assert_eq!(played.status.code, "ON_SCREEN_UPDATED", "{played:?}");
 }
 
 fn mode_request(kind: LightingModeKind) -> ApplyOutputsRequest {
@@ -152,10 +155,7 @@ fn press_test(rig: &Rig) -> JoinHandle<Result<LedTestPatternResult, String>> {
 }
 
 fn playing(rig: &Rig) -> Option<SceneKind> {
-    match get_preview_session(preview(rig)).unwrap() {
-        PreviewSession::Scene { scene, .. } => Some(scene),
-        _ => None,
-    }
+    preview(rig).scene_for_test()
 }
 
 fn picture_is_up(rig: &Rig) -> bool {
@@ -214,7 +214,7 @@ fn assert_all_given_back(rig: &Rig) {
 fn the_trays_line_of_the_interrupted_mode_ends_a_picture() {
     let rig = previewing();
     choose(&rig, LightingModeKind::Ambilight, &["usb"]);
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
 
     rerun_tray_lighting(&rig.handle(), LightingModeKind::Ambilight);
 
@@ -230,7 +230,7 @@ fn the_trays_off_ends_a_picture_that_still_waits_for_the_bridge() {
     choose(&rig, LightingModeKind::Off, &["hue"]);
     let gate = rig.hue.hold_starts();
     let opened = rig.hue.starts_entered();
-    let started = spawn(start(&rig, SceneKind::Spiral));
+    let started = spawn(start(&rig, SceneKind::Colour));
     wait_until("the start reached Hue", || {
         rig.hue.starts_entered() > opened
     });
@@ -240,7 +240,7 @@ fn the_trays_off_ends_a_picture_that_still_waits_for_the_bridge() {
     wait_until("Hue is still wanted", || rig.hue.start_unwanted());
     gate.add_permits(1);
     let started = block_on(started).unwrap().unwrap();
-    assert_eq!(started.status.code, "PREVIEW_SCENE_NOT_RUNNING");
+    assert_eq!(started.status.code, "ON_SCREEN_NOT_OPEN");
     assert_all_given_back(&rig);
 }
 
@@ -251,7 +251,7 @@ fn the_trays_off_ends_a_picture_that_still_waits_for_the_bridge() {
 /// `end` takes the picture off the screen at once, and one pressed while Hue still stops goes on.
 fn ends_at_once_and_leaves_the_next_one(end: impl Fn(&Rig)) {
     let rig = previewing_with_hue_to_open();
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
     assert!(rig.hue.streaming(), "setup: Hue is borrowed");
     let gate = rig.hue.hold_stops();
     let stops = rig.hue.stops_entered();
@@ -264,19 +264,19 @@ fn ends_at_once_and_leaves_the_next_one(end: impl Fn(&Rig)) {
     assert!(!picture_is_up(&rig), "it waits for the bridge");
     assert_eq!(playing(&rig), None);
 
-    let next = spawn(start(&rig, SceneKind::Sunset));
+    let next = spawn(start(&rig, SceneKind::Delay));
     wait_until("the next one has no window", || picture_is_up(&rig));
     rig.wait_in_the_queue(1);
     gate.add_permits(8);
 
     let next = block_on(next).unwrap().unwrap();
-    assert_eq!(next.status.code, "PREVIEW_SCENE_STARTED", "{next:?}");
+    assert_eq!(next.status.code, "ON_SCREEN_UPDATED", "{next:?}");
     rig.wait_for_rest();
     assert!(picture_is_up(&rig) && lit_by_a_picture(&rig));
-    assert_eq!(playing(&rig), Some(SceneKind::Sunset));
+    assert_eq!(playing(&rig), Some(SceneKind::Delay));
     // The stream it found up when it was pressed went with the one before.
     assert!(lights_hue(&rig), "it plays on a stream it does not use");
-    block_on(stop_preview_scene(rig.handle())).unwrap();
+    block_on(stop_scene(rig.handle())).unwrap();
     assert_all_given_back(&rig);
 }
 
@@ -284,7 +284,11 @@ fn ends_at_once_and_leaves_the_next_one(end: impl Fn(&Rig)) {
 fn led_setup_takes_the_picture_off_the_screen_at_once() {
     ends_at_once_and_leaves_the_next_one(|rig| {
         let hold = |held| {
-            hold_preview(rig.handle(), preview(rig), HoldPreviewPayload { held }).unwrap();
+            crate::app_light::hold_app_lights(
+                rig.handle(),
+                held,
+                crate::app_light::HoldReason::LedSetup,
+            );
         };
         hold(true);
         hold(false);
@@ -315,7 +319,7 @@ fn a_choice_takes_the_picture_off_the_screen_at_once() {
     for press in presses {
         let rig = previewing();
         choose(&rig, LightingModeKind::Solid, &["usb", "hue"]);
-        play(&rig, SceneKind::Spiral);
+        play(&rig, SceneKind::Colour);
         // The stream is lost, and the choice has to open another.
         rig.hue.stream_ends();
         let gate = rig.hue.hold_starts();
@@ -339,7 +343,7 @@ fn a_mode_pressed_while_a_picture_opens_hue_takes_the_stream_over() {
     let rig = previewing_with_hue_to_open();
     let gate = rig.hue.hold_starts();
     let entered = rig.hue.starts_entered();
-    let picture = spawn(start(&rig, SceneKind::Spiral));
+    let picture = spawn(start(&rig, SceneKind::Colour));
     wait_until("the start reached Hue", || {
         rig.hue.starts_entered() > entered
     });
@@ -370,7 +374,7 @@ fn a_mode_that_is_refused_over_a_picture_leaves_the_interrupted_one() {
     for picture in [false, true] {
         let rig = previewing_on(setup());
         if picture {
-            play(&rig, SceneKind::Spiral);
+            play(&rig, SceneKind::Colour);
         }
         // The strip is not there.
         for pressed in [LightingModeKind::Ambilight, LightingModeKind::Solid] {
@@ -393,7 +397,7 @@ fn a_mode_the_gate_refuses_does_not_leave_the_pictures_lights_on() {
     for interrupted in [LightingModeKind::Off, LightingModeKind::Solid] {
         let rig = previewing();
         choose(&rig, interrupted, &["usb"]);
-        play(&rig, SceneKind::Spiral);
+        play(&rig, SceneKind::Colour);
         // Unplugged, and nobody has said so yet.
         rig.set_serial_connected(false);
 
@@ -419,13 +423,13 @@ fn a_picture_is_said_from_its_press_to_its_end() {
     let rig = previewing();
     choose(&rig, LightingModeKind::Solid, &["usb"]);
     let session = preview(&rig);
-    let starting = || match get_preview_session(preview(&rig)).unwrap() {
-        PreviewSession::Live { scene_starting, .. } => scene_starting,
-        _ => false,
+    let starting = || {
+        let session = preview(&rig).session();
+        matches!(session, OnScreenSession::Open { starting: true, .. })
     };
     assert!(!starting());
     let building = block_on(session.hold_scene_build_for_test());
-    let picture = spawn(start(&rig, SceneKind::Spiral));
+    let picture = spawn(start(&rig, SceneKind::Colour));
     wait_until("nothing says that a picture comes", starting);
 
     rerun_tray_lighting(&rig.handle(), LightingModeKind::Solid);
@@ -433,13 +437,13 @@ fn a_picture_is_said_from_its_press_to_its_end() {
     wait_until("the tray's item ended nothing", || !starting());
     drop(building);
     let picture = block_on(picture).unwrap().unwrap();
-    assert_eq!(picture.status.code, "PREVIEW_SCENE_NOT_RUNNING");
+    assert_eq!(picture.status.code, "ON_SCREEN_NOT_OPEN");
     assert_all_given_back(&rig);
     assert!(!starting());
     // One that cannot light anything is over too.
     rig.set_serial_connected(false);
-    let picture = block_on(start(&rig, SceneKind::Spiral)).unwrap();
-    assert_eq!(picture.status.code, "PREVIEW_SCENE_NO_OUTPUT");
+    let picture = block_on(start(&rig, SceneKind::Colour)).unwrap();
+    assert_eq!(picture.status.code, "ON_SCREEN_NO_OUTPUT");
     assert!(!starting());
 }
 
@@ -452,7 +456,7 @@ fn a_test_pressed_while_a_picture_waits_for_hue_is_not_ended_by_it() {
     let rig = previewing_with_hue_to_open();
     let gate = rig.hue.hold_starts();
     let opened = rig.hue.starts_entered();
-    let picture = spawn(start(&rig, SceneKind::Spiral));
+    let picture = spawn(start(&rig, SceneKind::Colour));
     wait_until("the start reached Hue", || {
         rig.hue.starts_entered() > opened
     });
@@ -475,7 +479,7 @@ fn a_mode_pressed_while_the_picture_comes_up_keeps_the_lights() {
         choose(&rig, LightingModeKind::Solid, &["usb"]);
         let session = preview(&rig);
         let building = block_on(session.hold_scene_build_for_test());
-        let picture = spawn(start(&rig, SceneKind::Spiral));
+        let picture = spawn(start(&rig, SceneKind::Colour));
         wait_until("it was not pressed", || session.has_scene());
 
         let chosen = block_on(press_mode(&rig, pressed)).unwrap().unwrap();
@@ -483,7 +487,7 @@ fn a_mode_pressed_while_the_picture_comes_up_keeps_the_lights() {
         drop(building);
 
         let picture = block_on(picture).unwrap().unwrap();
-        assert_eq!(picture.status.code, "PREVIEW_SCENE_NOT_RUNNING");
+        assert_eq!(picture.status.code, "ON_SCREEN_NOT_OPEN");
         assert_eq!(rig.running().kind, pressed);
         assert_all_given_back(&rig);
     }
@@ -494,22 +498,22 @@ fn a_mode_pressed_while_the_picture_comes_up_keeps_the_lights() {
 fn a_picture_pressed_after_a_mode_that_still_waits_plays_over_it() {
     let rig = previewing();
     choose(&rig, LightingModeKind::Solid, &["usb"]);
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
     let state = rig.state();
     let turn = state.hold_transition_for_tests();
     let mode = press_mode(&rig, LightingModeKind::Effect);
     rig.wait_in_the_queue(1);
-    let picture = spawn(start(&rig, SceneKind::Sunset));
+    let picture = spawn(start(&rig, SceneKind::Delay));
     rig.wait_in_the_queue(2);
 
     drop(turn);
 
     block_on(mode).unwrap().unwrap();
     let picture = block_on(picture).unwrap().unwrap();
-    assert_eq!(picture.status.code, "PREVIEW_SCENE_STARTED", "{picture:?}");
-    assert_eq!(playing(&rig), Some(SceneKind::Sunset));
+    assert_eq!(picture.status.code, "ON_SCREEN_UPDATED", "{picture:?}");
+    assert_eq!(playing(&rig), Some(SceneKind::Delay));
     assert!(picture_is_up(&rig) && lit_by_a_picture(&rig));
-    block_on(stop_preview_scene(rig.handle())).unwrap();
+    block_on(stop_scene(rig.handle())).unwrap();
     assert_eq!(rig.running().kind, LightingModeKind::Effect);
 }
 
@@ -522,13 +526,13 @@ fn a_stop_gives_the_strip_back_before_the_bridge_has_answered() {
     let rig = previewing_with_hue_to_open();
     let gate = rig.hue.hold_starts();
     let opened = rig.hue.starts_entered();
-    let picture = spawn(start(&rig, SceneKind::Spiral));
+    let picture = spawn(start(&rig, SceneKind::Colour));
     wait_until("the start reached Hue", || {
         rig.hue.starts_entered() > opened
     });
     assert!(lit_by_a_picture(&rig), "setup: the strip shows the picture");
 
-    let stop = spawn(stop_preview_scene(rig.handle()));
+    let stop = spawn(stop_scene(rig.handle()));
 
     wait_until("the strip waits for the bridge", || !rig.worker_running());
     assert!(rig.hue.start_unwanted(), "the start goes on for nobody");
@@ -548,11 +552,11 @@ fn a_hue_start_cut_short_by_a_stop_is_still_handed_back() {
     rig.hue.script_starts(&["TRANSIENT_RETRY_SCHEDULED"]);
     let gate = rig.hue.hold_starts();
     let opened = rig.hue.starts_entered();
-    let picture = spawn(start(&rig, SceneKind::Spiral));
+    let picture = spawn(start(&rig, SceneKind::Colour));
     wait_until("the start reached Hue", || {
         rig.hue.starts_entered() > opened
     });
-    let stop = spawn(stop_preview_scene(rig.handle()));
+    let stop = spawn(stop_scene(rig.handle()));
     wait_until("the start goes on for nobody", || rig.hue.start_unwanted());
 
     gate.add_permits(1);
@@ -604,18 +608,18 @@ fn the_next_picture_shows_before_the_bridge_has_answered() {
     let rig = previewing_with_hue_to_open();
     let gate = rig.hue.hold_starts();
     let opened = rig.hue.starts_entered();
-    let first = spawn(start(&rig, SceneKind::Spiral));
+    let first = spawn(start(&rig, SceneKind::Colour));
     wait_until("the start reached Hue", || {
         rig.hue.starts_entered() > opened
     });
     wait_until("the first one does not show", || {
-        playing(&rig) == Some(SceneKind::Spiral)
+        playing(&rig) == Some(SceneKind::Colour)
     });
 
-    let second = spawn(start(&rig, SceneKind::Sunset));
+    let second = spawn(start(&rig, SceneKind::Delay));
 
     wait_until("the second one waits for the bridge", || {
-        playing(&rig) == Some(SceneKind::Sunset)
+        playing(&rig) == Some(SceneKind::Delay)
     });
     assert!(
         !rig.hue.start_unwanted(),
@@ -624,10 +628,10 @@ fn the_next_picture_shows_before_the_bridge_has_answered() {
     gate.add_permits(1);
     block_on(first).unwrap().unwrap();
     let second = block_on(second).unwrap().unwrap();
-    assert_eq!(second.status.code, "PREVIEW_SCENE_STARTED", "{second:?}");
-    assert_eq!(playing(&rig), Some(SceneKind::Sunset));
+    assert_eq!(second.status.code, "ON_SCREEN_UPDATED", "{second:?}");
+    assert_eq!(playing(&rig), Some(SceneKind::Delay));
     assert_eq!(rig.hue.starts_entered(), opened + 1, "one stream for both");
-    block_on(stop_preview_scene(rig.handle())).unwrap();
+    block_on(stop_scene(rig.handle())).unwrap();
     assert_all_given_back(&rig);
 }
 
@@ -637,13 +641,13 @@ fn a_picture_pressed_after_a_stop_that_met_a_slow_bridge_plays() {
     let rig = previewing_with_hue_to_open();
     let gate = rig.hue.hold_starts();
     let opened = rig.hue.starts_entered();
-    let first = spawn(start(&rig, SceneKind::Spiral));
+    let first = spawn(start(&rig, SceneKind::Colour));
     wait_until("the start reached Hue", || {
         rig.hue.starts_entered() > opened
     });
-    let stop = spawn(stop_preview_scene(rig.handle()));
+    let stop = spawn(stop_scene(rig.handle()));
     wait_until("the strip waits for the bridge", || !rig.worker_running());
-    let second = spawn(start(&rig, SceneKind::Sunset));
+    let second = spawn(start(&rig, SceneKind::Delay));
     wait_until("the second one has no window", || picture_is_up(&rig));
 
     gate.add_permits(4);
@@ -651,12 +655,12 @@ fn a_picture_pressed_after_a_stop_that_met_a_slow_bridge_plays() {
     block_on(first).unwrap().unwrap();
     block_on(stop).unwrap().unwrap();
     let second = block_on(second).unwrap().unwrap();
-    assert_eq!(second.status.code, "PREVIEW_SCENE_STARTED", "{second:?}");
+    assert_eq!(second.status.code, "ON_SCREEN_UPDATED", "{second:?}");
     rig.wait_for_rest();
-    assert_eq!(playing(&rig), Some(SceneKind::Sunset));
+    assert_eq!(playing(&rig), Some(SceneKind::Delay));
     assert!(picture_is_up(&rig) && lit_by_a_picture(&rig));
     assert!(rig.hue.streaming(), "the stop took the second one's stream");
-    block_on(stop_preview_scene(rig.handle())).unwrap();
+    block_on(stop_scene(rig.handle())).unwrap();
     assert_all_given_back(&rig);
 }
 
@@ -664,23 +668,23 @@ fn a_picture_pressed_after_a_stop_that_met_a_slow_bridge_plays() {
 #[test]
 fn a_picture_that_starts_ahead_of_the_last_ones_end_owes_its_stream() {
     let rig = previewing_with_hue_to_open();
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
     assert!(rig.hue.streaming(), "setup: the first one opened it");
     let state = rig.state();
     let turn = state.hold_transition_for_tests();
-    let stop = spawn(stop_preview_scene(rig.handle()));
+    let stop = spawn(stop_scene(rig.handle()));
     rig.wait_in_the_queue(1);
-    let second = spawn(start(&rig, SceneKind::Sunset));
+    let second = spawn(start(&rig, SceneKind::Delay));
     rig.wait_in_the_queue(2);
 
     drop(turn);
 
     block_on(stop).unwrap().unwrap();
     let second = block_on(second).unwrap().unwrap();
-    assert_eq!(second.status.code, "PREVIEW_SCENE_STARTED", "{second:?}");
+    assert_eq!(second.status.code, "ON_SCREEN_UPDATED", "{second:?}");
     rig.wait_for_rest();
     assert!(lit_by_a_picture(&rig) && lights_hue(&rig));
-    block_on(stop_preview_scene(rig.handle())).unwrap();
+    block_on(stop_scene(rig.handle())).unwrap();
     assert_all_given_back(&rig);
 }
 
@@ -714,7 +718,7 @@ fn an_output_switched_under_a_picture_over_off_leaves_the_strip_dark() {
     ];
     for switch in switches {
         let rig = previewing_with_hue_to_open();
-        play(&rig, SceneKind::Spiral);
+        play(&rig, SceneKind::Colour);
         wait_until("the strip is lit", || {
             !rig.log.packets().is_empty() && !strip_is_dark(&rig)
         });
@@ -749,7 +753,7 @@ fn a_strip_the_picture_moves_away_from_goes_dark() {
         });
     })));
 
-    block_on(start(&rig, SceneKind::Spiral)).unwrap();
+    block_on(start(&rig, SceneKind::Colour)).unwrap();
 
     let choice = switched.lock().unwrap().take().expect("Hue joined");
     block_on(choice).unwrap().unwrap();
@@ -763,16 +767,16 @@ fn a_strip_the_picture_moves_away_from_goes_dark() {
 fn a_picture_that_cannot_go_on_leaves_the_strip_dark() {
     let rig = previewing();
     choose(&rig, LightingModeKind::Off, &["usb"]);
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
     wait_until("the strip is lit", || {
         !rig.log.packets().is_empty() && !strip_is_dark(&rig)
     });
     rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
 
     // It measures on a worker of its own, so the first one's goes.
-    let next = block_on(start(&rig, SceneKind::Latency)).unwrap();
+    let next = block_on(start(&rig, SceneKind::Delay)).unwrap();
 
-    assert_eq!(next.status.code, "PREVIEW_SCENE_CAPTURE_DENIED");
+    assert_eq!(next.status.code, "ON_SCREEN_CAPTURE_DENIED");
     assert_all_given_back(&rig);
     assert!(strip_is_dark(&rig), "it holds the picture's last frame");
 }
@@ -790,7 +794,7 @@ fn an_output_switched_under_a_picture_over_off_switches_a_wled_device_off() {
             led_count: 1,
             protocol: WledProtocol::Drgb,
         });
-    play(&rig, SceneKind::Spiral);
+    play(&rig, SceneKind::Colour);
     rig.log.clear();
 
     choose_outputs(&rig, &["usb"]);
@@ -798,4 +802,68 @@ fn an_output_switched_under_a_picture_over_off_switches_a_wled_device_off() {
     let events = rig.log.events();
     assert!(events.contains(&"wled:off:127.0.0.1".into()), "{events:?}");
     assert_all_given_back(&rig);
+}
+
+// ---------------------------------------------------------------------------
+// Where a lamp looks
+// ---------------------------------------------------------------------------
+
+/// The mode under it is Ambilight too, and goes on with what was let go and not with what was only dragged.
+#[test]
+fn a_look_moves_the_light_as_it_is_dragged_and_stays_once_it_is_kept() {
+    let room = json!({ "roomMap": {
+        "dimensions": { "widthMeters": 4, "depthMeters": 5, "heightMeters": 2.5 },
+        "hueChannels": [{
+            "channelIndex": 0, "channelId": 0, "entertainmentAreaId": "area-1", "x": 0.5, "y": 1, "z": 0.3
+        }],
+        "zones": []
+    }});
+    let rig = previewing_on(RigSetup {
+        state: room,
+        ..RigSetup::default()
+    });
+    choose(&rig, LightingModeKind::Ambilight, &["hue"]);
+    let looks = || {
+        let state = rig.state();
+        let owner = state.runtime.lock().unwrap();
+        let (_, room) = owner
+            .room_geometry_live
+            .as_ref()
+            .expect("a worker runs")
+            .snapshot();
+        room.expect("placed").hue_placements()[0].look_at
+    };
+    let saved = || rig.saved("roomMap").unwrap()["hueChannels"][0]["lookAt"].clone();
+    let drag = |dy: f32, keep| {
+        let look = json!({ "channelIds": [0], "lookAt": { "dx": 0.0, "dy": dy }, "keep": keep });
+        let asked = set_on_screen_look(rig.handle(), serde_json::from_value(look).unwrap());
+        assert_eq!(block_on(asked).code, "ON_SCREEN_UPDATED");
+        looks().map(|look| look.dy)
+    };
+    let set = Shown::Area {
+        area_id: "area-1".into(),
+        channel_id: 0,
+        lamps: Vec::new(),
+        lights: Vec::new(),
+        picture: false,
+    };
+
+    for (kept, dragged) in [(None, -0.5), (Some(-0.25), 0.75)] {
+        preview(&rig).open_shown_for_test(TV, "on-screen-area-1", set.clone());
+        play(&rig, SceneKind::Screen);
+        if let Some(dy) = kept {
+            assert_eq!(drag(dy, true), kept);
+        }
+        assert_eq!(
+            drag(dragged, false),
+            Some(dragged),
+            "the light did not follow"
+        );
+
+        block_on(stop_scene(rig.handle())).unwrap();
+
+        assert_eq!(rig.running().kind, LightingModeKind::Ambilight);
+        assert_eq!(looks().map(|look| look.dy), kept);
+        assert_eq!(saved()["dy"].as_f64().map(|dy| dy as f32), kept);
+    }
 }

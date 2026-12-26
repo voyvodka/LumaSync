@@ -28,7 +28,7 @@ import {
   type UsbHeldOutReason,
 } from "../../src/shared/contracts/lightingRuntime";
 import type { AmbilightPayload, LightingModeConfig, LightingModeKind } from "../../src/shared/contracts/mode";
-import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
+import { LED_TEST_COMMANDS, LED_TEST_STATUS } from "../../src/shared/contracts/ledTest";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import type { AppLight } from "../../src/shared/contracts/appLight";
 import { readStoredScenes, sceneLevel as levelOf, sceneSmoothing, toModeConfig } from "../../src/features/scenes/model/sceneLibrary";
@@ -45,7 +45,7 @@ import { onResponseSaved, patchShellStateAsRust, removeShellStateKeys, writeShel
 import { stripsOf } from "../../src/features/strips/model/stripSelectors";
 import { status } from "./status";
 import type { TypedHandlers } from "./types";
-import { endScene, onSceneStart } from "./windowless";
+import { endOnScreen, onScreenOpens } from "./onScreen";
 
 /** The order Rust lists the outputs in. */
 const OUTPUT_TARGETS: readonly HueRuntimeTarget[] = ["usb", "hue"];
@@ -119,7 +119,7 @@ function endTest(): boolean {
 }
 
 // A picture was pressed last, so a running test ends, and its window hears of it.
-onSceneStart(() => {
+onScreenOpens(() => {
   if (endTest()) publish();
 });
 
@@ -486,7 +486,7 @@ export const lightingRuntimeHandlers = {
         return reply("OUTPUTS_INVALID_REQUEST", outcome, why);
       }
     }
-    if (request.mode || request.targets || lights) endScene();
+    if (request.mode || request.targets || lights) endOnScreen();
     if (lights) switchSaved(lights);
     if (choice && request.mode) chooseOverApp();
     if (request.targets) {
@@ -684,7 +684,7 @@ export const lightingRuntimeHandlers = {
   // `w.hue.streaming` is the mock's proxy for that same fact — see
   // `hueRuntimeFault` in `./hue.ts` and the identical reasoning in
   // `device.ts`'s `SET_LIGHTING_MODE` handler.
-  [PREVIEW_COMMANDS.START_TEST_PATTERN]: (args) => {
+  [LED_TEST_COMMANDS.START]: (args) => {
     const w = getWorld();
     const named = args.payload.lights;
     const stranger = named?.find((id) => id !== "hue" && !isLight(id));
@@ -704,7 +704,7 @@ export const lightingRuntimeHandlers = {
       : (w.serial.connectedPort !== null || w.wled.connectedHost !== null) && wantUsb;
     const useHue = w.hue.streaming && w.hue.channels.length > 0 && wantHue;
     const previewOnly = !useUsb && !useHue;
-    endScene();
+    endOnScreen();
     if (runningTest === null) testRun += 1;
     runningTest = { usb: useUsb };
     mutate((draft) => {
@@ -724,7 +724,7 @@ export const lightingRuntimeHandlers = {
   // is forced to Off. The mock's pattern never replaces `lighting.mode`, so that
   // is the prior mode. A seeded mode carries no `targets`, and every scenario
   // seeds one it can run, so only recorded targets are gated.
-  [PREVIEW_COMMANDS.STOP_TEST_PATTERN]: () => {
+  [LED_TEST_COMMANDS.STOP]: () => {
     const w = getWorld();
     const prior = w.lighting.mode;
     const targets = prior.targets;

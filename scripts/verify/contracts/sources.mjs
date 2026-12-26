@@ -51,8 +51,8 @@ export const localReconnectSource = readOrEmpty(
   resolve(ROOT, "src-tauri/src/commands/local_reconnect.rs"),
   "local_reconnect.rs"
 );
-export const PREVIEW_CONTRACT_FILE = resolve(ROOT, "src/shared/contracts/preview.ts");
-export const previewSource = readOrEmpty(PREVIEW_CONTRACT_FILE, "preview");
+export const onScreenSource = readOrEmpty(resolve(ROOT, "src/shared/contracts/onScreen.ts"), "onScreen");
+export const ledTestSource = readOrEmpty(resolve(ROOT, "src/shared/contracts/ledTest.ts"), "ledTest");
 export const LIGHTING_CONTRACT_FILE = resolve(ROOT, "src/shared/contracts/lighting.ts");
 export const RUST_LIGHTING_MODE_FILE = resolve(ROOT, "src-tauri/src/commands/lighting_mode/transition.rs");
 export const lightingSource = readOrEmpty(LIGHTING_CONTRACT_FILE, "lighting");

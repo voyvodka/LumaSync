@@ -54,24 +54,17 @@ pub const SHELL_BESIDE_EVENT: &str = "shell://beside";
 /// Re-exported from `commands::hue::health`.
 pub const HUE_HEALTH_CHANGED_EVENT: &str = "hue://health";
 
-/// `PREVIEW_EVENTS.TWIN_LAYOUT` in `src/shared/contracts/preview.ts`. Emitted
-/// from `commands::preview::feed` to the session's twin.
-pub const PREVIEW_TWIN_LAYOUT_EVENT: &str = "preview://twin-layout";
-
 /// `ROOM_LIGHTS_EVENTS.LAYOUT` in `src/shared/contracts/roomLights.ts`: whose colours the frames of
 /// the room are. Emitted from `commands::room_feed` to the main window.
 pub const ROOM_LIGHTS_LAYOUT_EVENT: &str = "room://lights-layout";
 
-/// `PREVIEW_EVENTS.SESSION` in `src/shared/contracts/preview.ts`. Emitted
-/// from `commands::preview::session` to the popup, the scene window and the main window.
-pub const PREVIEW_SESSION_EVENT: &str = "preview://session";
+/// `ON_SCREEN_EVENTS.SESSION` in `src/shared/contracts/onScreen.ts`. Emitted
+/// from `commands::on_screen::session` to the session's windows and the main window.
+pub const ON_SCREEN_SESSION_EVENT: &str = "on-screen://session";
 
-/// `PREVIEW_EVENTS.OPEN_FAILED` in `src/shared/contracts/preview.ts`: the tray's press opened
-/// nothing. To the main window, which says so once it is on screen.
-pub const PREVIEW_OPEN_FAILED_EVENT: &str = "preview://open-failed";
-
-/// `LatencyResult`, to the popup, after each sample of the latency scene.
-pub const PREVIEW_LATENCY_EVENT: &str = "preview://latency";
+/// `ON_SCREEN_EVENTS.DELAY` in `src/shared/contracts/onScreen.ts`: a `LatencyResult`, to the overlay, after
+/// each sample.
+pub const ON_SCREEN_DELAY_EVENT: &str = "on-screen://delay";
 
 /// `TELEMETRY_EVENTS.HEALTH_CHANGED` in `src/shared/contracts/telemetry.ts`.
 /// Re-exported from `commands::runtime_telemetry`.

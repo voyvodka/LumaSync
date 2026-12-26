@@ -25,7 +25,6 @@ export function trayTexts(t: TFunction): TrayTexts {
     scenes: t("tray:scenes"),
     brightness: t("tray:brightness", unfilled),
     percent: t("tray:percent", unfilled),
-    showLedPreview: t("preview:tray.show"),
     closeOverlays: t("tray:closeOverlays"),
     quit: t("tray:quit"),
     tooltip: t("tray:tooltip", unfilled),

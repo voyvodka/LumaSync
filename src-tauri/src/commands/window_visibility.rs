@@ -115,7 +115,7 @@ pub(crate) fn wake_page<R: Runtime>(window: &WebviewWindow<R>) {
     webview2::tell(window, webview2::Page::Awake);
 }
 
-/// `show_page` for a window of the preview, which comes up beside whatever the user is in: the program
+/// `show_page` for a window over the screen, which comes up beside whatever the user is in: the program
 /// in front keeps the focus. Shown and hidden past the window library, whose own show activates the
 /// window on Windows, so one shown by this is hidden by `hide_page_over_others`.
 pub(crate) fn show_page_over_others<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
@@ -147,6 +147,19 @@ pub(crate) fn hide_page_over_others<R: Runtime>(window: &WebviewWindow<R>) -> ta
     }
     #[cfg(not(windows))]
     hide_page(window)
+}
+
+/// The way back from `hide_page_over_others` for a window that is not to stay on top: where it stood among the
+/// others, with the focus left where it is.
+pub(crate) fn show_page_where_it_was<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    #[cfg(windows)]
+    {
+        wake_page(window);
+        native::show_in_place(window);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    show_page(window)
 }
 
 /// Puts the window above every other one, the ones that stay on top included, and leaves the focus
@@ -209,7 +222,7 @@ mod native {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
+        SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA,
     };
 
     pub(crate) fn handle<R: Runtime>(window: &WebviewWindow<R>) -> Option<HWND> {
@@ -242,6 +255,13 @@ mod native {
 
     pub(super) fn show<R: Runtime>(window: &WebviewWindow<R>) {
         set_topmost(window, SWP_SHOWWINDOW);
+    }
+
+    pub(super) fn show_in_place<R: Runtime>(window: &WebviewWindow<R>) {
+        if let Some(hwnd) = handle(window) {
+            // SAFETY: as above. The answer is whether it was visible.
+            unsafe { ShowWindow(hwnd, SW_SHOWNA) };
+        }
     }
 
     pub(super) fn raise<R: Runtime>(window: &WebviewWindow<R>) {
@@ -475,7 +495,7 @@ mod tests {
         let second = rest.hide("main");
         assert!(!rest.still_hidden("main", first), "its minute began again");
         assert!(rest.still_hidden("main", second));
-        assert!(!rest.still_hidden("led-twin-overlay-1", second));
+        assert!(!rest.still_hidden("on-screen-area-1", second));
     }
 
     #[test]

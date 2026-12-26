@@ -1,4 +1,6 @@
 import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
+import type { LightAreaAsk } from "@/shared/contracts/lightAreas";
+import type { HueFixture } from "@/shared/contracts/roomMap";
 
 type Channel = Pick<HueAreaChannelInfo, "channelId" | "lightIds">;
 
@@ -12,4 +14,12 @@ export function lampsOf<T extends Channel>(channels: readonly T[]): [T, ...T[]][
     else lamps.set(lights, [channel]);
   }
   return [...lamps.values()];
+}
+
+/** The channels as Rust is asked where they look, with what the bridge says each lamp is. */
+export function asksOf(channels: readonly HueAreaChannelInfo[], fixtures: ReadonlyMap<number, HueFixture>): LightAreaAsk[] {
+  return channels.map(({ index, channelId, lightKey, lightIds, positionX, positionY, positionZ, bridgePositionX, bridgePositionY }) => {
+    const fixture = fixtures.get(index);
+    return { channelId, lightKey, lightIds, positionX, positionY, positionZ, bridgePositionX, bridgePositionY, ...(fixture && { fixture }) };
+  });
 }

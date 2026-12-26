@@ -142,13 +142,13 @@ describe("useTrayIntegration", () => {
   // "Show LEDs on Screen" runs in Rust; the window only says whether there is a light for it.
   it("says whether there is a light to show, and again when that changes", async () => {
     const view = renderHook((props: Parameters<typeof useTrayIntegration>[0]) => useTrayIntegration(props), {
-      initialProps: { previewAvailable: false } as Parameters<typeof useTrayIntegration>[0],
+      initialProps: { hasALight: false } as Parameters<typeof useTrayIntegration>[0],
     });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(1));
-    expect(updateTrayLabelsMock.mock.calls[0][0].previewAvailable).toBe(false);
+    expect(updateTrayLabelsMock.mock.calls[0][0].hasALight).toBe(false);
 
-    view.rerender({ previewAvailable: true });
+    view.rerender({ hasALight: true });
     await waitFor(() => expect(updateTrayLabelsMock).toHaveBeenCalledTimes(2));
-    expect(updateTrayLabelsMock.mock.calls[1][0].previewAvailable).toBe(true);
+    expect(updateTrayLabelsMock.mock.calls[1][0].hasALight).toBe(true);
   });
 });

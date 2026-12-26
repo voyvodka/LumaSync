@@ -1,6 +1,5 @@
 import type { LightId } from "@/shared/contracts/lights";
-import { TWIN_FRAME } from "@/shared/contracts/preview";
-import type { RoomLightsLayout } from "@/shared/contracts/roomLights";
+import { LIGHT_FRAME, type RoomLightsLayout } from "@/shared/contracts/roomLights";
 
 /** The lights' colours as a screen shows them, three bytes for each. */
 export interface RoomColours {
@@ -12,7 +11,7 @@ export interface RoomColours {
 
 /** The layout a frame was cut for, or `null` for what is no frame. */
 export function frameRevision(buffer: ArrayBuffer): number | null {
-  return buffer.byteLength < TWIN_FRAME.HEADER_BYTES ? null : new DataView(buffer).getUint32(TWIN_FRAME.REVISION_OFFSET, true);
+  return buffer.byteLength < LIGHT_FRAME.HEADER_BYTES ? null : new DataView(buffer).getUint32(LIGHT_FRAME.REVISION_OFFSET, true);
 }
 
 /** The colours of a frame by light, or `null` for one of another layout or of another length than its
@@ -20,12 +19,12 @@ export function frameRevision(buffer: ArrayBuffer): number | null {
 export function readRoomLights(buffer: ArrayBuffer, layout: RoomLightsLayout): RoomColours | null {
   if (frameRevision(buffer) !== layout.layoutRevision) return null;
   const view = new DataView(buffer);
-  const leds = view.getUint32(TWIN_FRAME.LED_COUNT_OFFSET, true);
-  const lamps = view.getUint32(TWIN_FRAME.LAMP_COUNT_OFFSET, true);
+  const leds = view.getUint32(LIGHT_FRAME.LED_COUNT_OFFSET, true);
+  const lamps = view.getUint32(LIGHT_FRAME.LAMP_COUNT_OFFSET, true);
   if (leds !== layout.strips.reduce((sum, strip) => sum + strip.leds, 0)) return null;
-  if (buffer.byteLength !== TWIN_FRAME.HEADER_BYTES + (leds + lamps) * 3) return null;
+  if (buffer.byteLength !== LIGHT_FRAME.HEADER_BYTES + (leds + lamps) * 3) return null;
   const strips = new Map<LightId, Uint8Array>();
-  let from = TWIN_FRAME.HEADER_BYTES;
+  let from = LIGHT_FRAME.HEADER_BYTES;
   for (const strip of layout.strips) {
     if (strip.id !== null) strips.set(strip.id, new Uint8Array(buffer, from, strip.leds * 3));
     from += strip.leds * 3;

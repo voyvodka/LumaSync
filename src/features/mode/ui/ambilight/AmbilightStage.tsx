@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { setOnScreen, useIsOnScreen } from "@/features/light-area/state/onScreenStore";
 import { useResponse } from "@/features/mode/state/useResponse";
 import type { LightingSmoothingPreset } from "@/shared/contracts/lighting";
 import { OUTPUT_DELAY_RANGE_MS, type AmbilightPayload } from "@/shared/contracts/mode";
@@ -39,6 +40,7 @@ export function AmbilightStage({
   onChange,
 }: AmbilightStageProps) {
   const { t } = useTranslation();
+  const isOnScreen = useIsOnScreen();
   const { response, choose } = useResponse(payload.lightingSmoothingPreset ?? undefined);
   // Under an app's light a nudge carries the response too, and what runs can be a press behind.
   const ambilight = payload.lightingSmoothingPreset ? { ...payload, lightingSmoothingPreset: response } : payload;
@@ -118,6 +120,7 @@ export function AmbilightStage({
             value={ambilight.outputDelayMs ?? 0}
             disabled={disabled}
             onChange={(v) => onChange({ ...ambilight, outputDelayMs: v })}
+            action={{ label: t("lights:delay.try"), onPress: () => void setOnScreen({ show: "delay" }), disabled: isOnScreen, testId: "ambilight-delay-try" }}
             testId="ambilight-delay"
           />
         )}

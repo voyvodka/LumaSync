@@ -162,6 +162,13 @@ const hue: AddedCatalogue<typeof enHue> = {
     hint: "Die gewählte Lampe nimmt ihre Farbe aus dem hellen Teil des Bildes. Wo sie steht, wird im Raum festgelegt.",
     drawing: "{{name}} nimmt die Farbe aus dem hellen Teil des Bildes",
     byHand: "Von Hand eingestellt",
+    set: "Am Bildschirm einstellen",
+    picture: "Buntes Bild",
+    reset: "Zurücksetzen",
+    done: "Fertig",
+    starting: "Die Lichter gehen an …",
+    saveFailed: "Das ließ sich nicht speichern. Die Lampe schaut wieder dorthin, wo sie vorher war.",
+    pictureFailed: "Das bunte Bild ließ sich nicht öffnen.",
   },
   channelMap: {
     title: "Hue-Kanäle",

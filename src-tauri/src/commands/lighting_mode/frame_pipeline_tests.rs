@@ -1669,27 +1669,22 @@ static COUNTING_ALLOCATOR: alloc_count::CountingAllocator = alloc_count::Countin
 /// its bytes and its packet, reuse their buffers.
 const ALLOCS_PER_FRAME: usize = 0;
 
-/// The twin's feed runs on the capture thread at up to 60 Hz: a frame that
+/// The overlay's feed runs on the capture thread at up to 60 Hz: a frame that
 /// repeats the last one — a still picture — must cost no allocation; a changed
 /// one costs the owned body the channel takes.
 #[test]
-fn an_unchanged_twin_frame_allocates_nothing() {
-    use crate::commands::preview::feed::TwinFeed;
+fn an_unchanged_frame_of_lamps_allocates_nothing() {
+    use crate::commands::on_screen::colours::ColourFeed;
 
-    let feed = TwinFeed::default();
-    feed.subscribe(
-        "led-twin-overlay-1".into(),
-        tauri::ipc::Channel::new(|_| Ok(())),
-    );
-    let leds = vec![[1u8, 2, 3]; 120];
-    let lamps = vec![[4u8, 5, 6]; 4];
-    feed.send(&leds, &lamps);
-    feed.send(&leds, &lamps);
+    let feed = ColourFeed::default();
+    feed.subscribe(tauri::ipc::Channel::new(|_| Ok(())));
+    let lamps = [(0, [4u8, 5, 6]), (3, [7, 8, 9])];
+    feed.send(&lamps);
 
     let (allocs, _) = alloc_count::measure(|| {
-        feed.send(&leds, &lamps);
+        feed.send(&lamps);
     });
-    assert_eq!(allocs, 0, "an unchanged twin frame allocated");
+    assert_eq!(allocs, 0, "an unchanged frame allocated");
 }
 
 /// The same for the 3D room, whose worker compares what the frame is of as well.

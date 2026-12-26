@@ -26,8 +26,8 @@ use crate::commands::led_output::{
     Late, LedOutputBridge, LedOutputError, LedPacketSender, NotSent, PortPacket,
 };
 use crate::commands::local_outputs::{disconnect_serial_with, LocalOutputRegistry};
-use crate::commands::preview::scene::stop_preview_scene;
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::scene::stop_scene;
+use crate::commands::on_screen::SceneKind;
 use crate::commands::wled_discovery::let_go_of_wled;
 use crate::commands::wled_sink::WledProtocol;
 use crate::test_wait::Gate;
@@ -405,29 +405,18 @@ fn one_without_a_layout_takes_its_colour_and_the_other_the_picture() {
     }
 }
 
-/// The first saved has no layout: it took the preview and the test, which then had no LED to show, and the one
+/// The first saved has no layout: it took the test, which then had no LED to show, and the one
 /// that has them was held black.
 #[test]
-fn the_preview_and_a_test_are_for_the_one_that_is_laid_out() {
+fn a_test_is_for_the_one_that_is_laid_out() {
     for lights in &BOTH {
         let [first, second] = *lights;
         let world = World::new(lights);
         let mut strips = world.rig.saved("ledStrips").unwrap();
         strips[0]["layout"] = Value::Null;
         world.rig.seed(json!({ "ledStrips": strips }));
-        let own = strips[1]["layout"]["totalLeds"].as_u64();
-        let app = world.rig.handle();
-        let preview = app.state::<crate::commands::preview::PreviewSessionState>();
-        preview.subscribe_for_test("led-twin-overlay-1", tauri::ipc::Channel::new(|_| Ok(())));
-        let drawn = || {
-            crate::commands::preview::feed::refresh(&app);
-            let layout = preview.twin_layout_for_test().unwrap().leds;
-            layout.map(|layout| u64::from(layout.total_leds))
-        };
-        assert_eq!(drawn(), own, "{lights:?}, with nothing on");
         assert_eq!(world.choose(Ambilight), "OUTPUTS_APPLIED");
         world.is_lit(lights);
-        assert_eq!(drawn(), own, "{lights:?}");
 
         let payload = json!({
             "pattern": { "kind": "solid", "r": 0, "g": 255, "b": 0 }, "brightness": 1.0,
@@ -551,12 +540,12 @@ fn a_run_on_one_of_them_keeps_the_other_dark_and_gives_it_back() {
 
             // A picture is the mode's strip's alone.
             let world = World::lit_by(lights, kind);
-            block_on(start(&world.rig, SceneKind::Spiral)).unwrap();
+            block_on(start(&world.rig, SceneKind::Colour)).unwrap();
             world.is_lit(&lights[..1]);
             world.keeps_dark(lights[1]);
-            block_on(start(&world.rig, SceneKind::Sunset)).unwrap();
+            block_on(start(&world.rig, SceneKind::Screen)).unwrap();
             world.keeps_dark(lights[1]);
-            block_on(stop_preview_scene(world.rig.handle())).unwrap();
+            block_on(stop_scene(world.rig.handle())).unwrap();
             world.is_lit(lights);
             assert_eq!(world.switched_off(), 0);
         }
@@ -725,17 +714,17 @@ fn end(kind: LightingModeKind, end: End, lights: Lights) -> World {
             world.send(None, Some(&["hue"]));
         }
         End::PictureOverOff | End::PictureOverTheMode => {
-            block_on(start(rig, SceneKind::Spiral)).unwrap();
-            block_on(stop_preview_scene(app.clone())).unwrap();
+            block_on(start(rig, SceneKind::Colour)).unwrap();
+            block_on(stop_scene(app.clone())).unwrap();
         }
         End::OffDuringAPicture => {
-            block_on(start(rig, SceneKind::Spiral)).unwrap();
+            block_on(start(rig, SceneKind::Colour)).unwrap();
             world.choose(Off);
         }
         End::TwoPictures => {
-            block_on(start(rig, SceneKind::Spiral)).unwrap();
-            block_on(start(rig, SceneKind::Sunset)).unwrap();
-            block_on(stop_preview_scene(app.clone())).unwrap();
+            block_on(start(rig, SceneKind::Colour)).unwrap();
+            block_on(start(rig, SceneKind::Screen)).unwrap();
+            block_on(stop_scene(app.clone())).unwrap();
         }
         End::TestOverOff | End::TestOfBoth => {
             world.tests(lights);

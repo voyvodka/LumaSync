@@ -187,7 +187,6 @@ fn the_other_lines_do_their_own_and_the_ones_that_only_say_something_do_nothing(
     let desk = Desk::new(facts());
     for (slot, action) in [
         (Slot::Open, Some(Action::Open)),
-        (Slot::ShowPreview, Some(Action::ShowPreview(true))),
         (Slot::CloseOverlays, Some(Action::CloseOverlays)),
         (Slot::Quit, Some(Action::Quit)),
         (Slot::Trouble, None),
@@ -346,30 +345,6 @@ fn where_a_closed_window_went_is_said_in_the_contracts_words() {
     }
 }
 
-/// The preview was turned on in the window, or off by its own bar, while the menu stood open.
-#[test]
-fn the_preview_line_does_what_its_tick_said() {
-    let mut desk = Desk::new(facts());
-    let turned = |on| move |facts: &mut TrayFacts| facts.preview.on = on;
-    desk.opened();
-    drawn(&mut desk, turned(true));
-    assert_eq!(
-        desk.action(Slot::ShowPreview),
-        Some(Action::ShowPreview(true))
-    );
-
-    desk.open = false;
-    assert!(desk
-        .take_changes()
-        .contains(&Change::Checked(Slot::ShowPreview, true)));
-    desk.opened();
-    drawn(&mut desk, turned(false));
-    assert_eq!(
-        desk.action(Slot::ShowPreview),
-        Some(Action::ShowPreview(false))
-    );
-}
-
 /// `muda` builds menus on the main thread alone, which a test thread is on Windows and is not on
 /// macOS; on Linux it needs a display.
 #[cfg(target_os = "windows")]
@@ -395,7 +370,6 @@ mod native {
         app_closes, app_starts, calibration_for_tests, with_the_rule, Rig, RigSetup, TEST_PORT,
     };
     use crate::commands::local_outputs::LocalOutputRegistry;
-    use crate::commands::preview::PreviewSessionState;
     use crate::commands::shell_state::ShellStateStore;
     use crate::ipc_tests::{invoke, main_webview, mock_app};
     use crate::lights::wire::{LightRow, LightState};
@@ -495,7 +469,6 @@ mod native {
                 "  75%",
                 "  ✓ 100%",
                 "-",
-                "(Show LEDs on Screen)",
                 "Close Stuck Windows",
                 "-",
                 "Quit LumaSync",
@@ -528,11 +501,6 @@ mod native {
         assert_eq!(lines[7], "Sahneler");
         assert_eq!(lines[8], "  Gece & Dizi".replace('&', "&&"));
         assert_eq!(lines[9], "(Brightness (35%))");
-        assert_eq!(
-            lines[lines.len() - 4],
-            "Show LEDs on Screen",
-            "a light is saved"
-        );
         assert_eq!(lines.last().unwrap(), "LumaSync && Çık");
         let tray = app.state::<Tray<MockRuntime>>();
         assert_eq!(tray.desk().facts.last_lit, LightingModeKind::Solid);
@@ -546,7 +514,7 @@ mod native {
             let labels = json!({
                 "texts": texts,
                 "lockedModes": ["solid"],
-                "previewAvailable": true,
+                "hasALight": true,
                 "lightNames": {},
                 "openLight": null,
             });
@@ -557,7 +525,6 @@ mod native {
         let lines = reads(&app);
         assert_eq!(lines[0], "LumaSync'i Aç");
         assert_eq!(lines[4], "(Solid Colour (White))");
-        assert_eq!(lines[lines.len() - 4], "Show LEDs on Screen");
 
         let kept = || {
             app.state::<ShellStateStore>()
@@ -584,7 +551,7 @@ mod native {
         let webview = main_webview(&app);
         let mut texts = turkish();
         texts.as_object_mut().unwrap().remove("turnOff");
-        let labels = json!({ "texts": texts, "lockedModes": [], "previewAvailable": true, "lightNames": {}, "openLight": null });
+        let labels = json!({ "texts": texts, "lockedModes": [], "hasALight": true, "lightNames": {}, "openLight": null });
         assert!(invoke(&webview, "update_tray_labels", json!({ "labels": labels })).is_err());
         assert_eq!(reads(&app)[0], "Open LumaSync");
     }
@@ -1060,45 +1027,6 @@ mod native {
         lock(&rig, false);
         assert_eq!(says_after(&rig, 5).2, None);
         assert!(says_after(&rig, 11).2.is_some());
-    }
-
-    /// The tick is the session's: a press ticks the line natively, before anything has opened.
-    #[test]
-    fn the_preview_line_is_ticked_by_the_session_and_works_without_a_page() {
-        let app = with_tray(json!({}));
-        let handle = app.handle();
-        let line = || reads(&app).into_iter().rev().nth(3).unwrap();
-        let session = app.state::<PreviewSessionState>();
-        assert_eq!(line(), "(Show LEDs on Screen)");
-
-        session.open_for_test("DISPLAY1", "led-twin-overlay-1", "led-control-popup-1");
-        follow_preview(handle, session.for_tray());
-        assert_eq!(line(), "✓ Show LEDs on Screen", "on, it can be turned off");
-
-        app.state::<Tray<MockRuntime>>()
-            .items
-            .make(handle, &menu::Change::Checked(Slot::ShowPreview, false))
-            .unwrap();
-        press(handle, Slot::ShowPreview);
-        assert!(!session.is_on());
-        assert_eq!(line(), "(Show LEDs on Screen)");
-    }
-
-    /// Mock monitors are none, so the open is refused.
-    #[test]
-    fn a_preview_that_does_not_open_leaves_its_line_unticked() {
-        let app = with_tray(json!({}));
-        let handle = app.handle();
-        update(handle, |desk| desk.facts.preview_available = true);
-        app.state::<Tray<MockRuntime>>()
-            .items
-            .make(handle, &menu::Change::Checked(Slot::ShowPreview, true))
-            .unwrap();
-
-        press(handle, Slot::ShowPreview);
-
-        let lines = reads(&app);
-        assert_eq!(lines[lines.len() - 4], "Show LEDs on Screen");
     }
 
     /// The mode the lights come back in is written by whichever window or press chose it.

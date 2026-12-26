@@ -149,7 +149,7 @@ fn native_window<R: tauri::Runtime>(
 }
 
 /// Elevate an overlay / popup window so it floats over a macOS fullscreen
-/// Space. The LED-twin overlay and the control popup must remain visible even
+/// Space. What is set on the screen should remain visible even
 /// when another app owns the active fullscreen Space (e.g. a fullscreen game /
 /// video the user is calibrating against). Sets `canJoinAllSpaces |
 /// fullScreenAuxiliary` collection behaviour plus a raised window level, using

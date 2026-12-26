@@ -21,7 +21,7 @@ import { useHueAreaEditor } from "@/features/hue/state/useHueAreaEditor";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
 import { HueChannels } from "@/features/hue/ui/HueChannels";
 import { useLampLooks } from "@/features/light-area/state/useLampLooks";
-import type { LightView } from "@/features/lights/model/lightState";
+import { LIGHT_VIEW, type LightView } from "@/features/lights/model/lightState";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import { HueAddressRow } from "./HueAddressRow";
@@ -250,6 +250,7 @@ export function HuePage({
         {selectedAreaId && credentialState === "valid" && !isEditing ? (
           <HueChannels
             lampLooks={lampLooks}
+            canLight={light === null || (light.word !== LIGHT_VIEW.off.word && (light.tone === "lit" || light.tone === "rest"))}
             channels={hue.areaChannels}
             isLoading={hue.isLoadingChannels}
             channelsStatus={hue.channelsStatus}

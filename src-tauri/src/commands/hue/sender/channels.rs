@@ -281,6 +281,18 @@ pub(crate) fn looks_of(
     places.map(|place| place?.look_at).collect()
 }
 
+/// Which of `placements` is each channel's own.
+pub(crate) fn place_indices(
+    channels: &[HueAreaChannel],
+    placements: &[HueChannelPlacementOverride],
+) -> Vec<Option<usize>> {
+    let at = |place: &HueChannelPlacementOverride| {
+        placements.iter().position(|one| std::ptr::eq(one, place))
+    };
+    let places = placed_by(channels, placements).into_iter();
+    places.map(|place| at(place?)).collect()
+}
+
 /// Each channel's own place, by the rule `renumber` in `hueLightNumbers.ts`
 /// gives the room its lights by; `fixtures/light_places.json` holds both to it.
 ///

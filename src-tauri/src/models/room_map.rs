@@ -281,6 +281,14 @@ impl RoomSampling {
         }
     }
 
+    pub fn hue_placements_mut(&mut self) -> &mut Vec<HueChannelPlacementOverride> {
+        match self {
+            Self::WithScreen(geometry) | Self::AssumedScreen(geometry) => {
+                &mut geometry.hue_placements
+            }
+        }
+    }
+
     pub fn hue_placements(&self) -> &[HueChannelPlacementOverride] {
         &self.sampled_by().hue_placements
     }

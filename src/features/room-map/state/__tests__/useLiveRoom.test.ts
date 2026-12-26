@@ -10,14 +10,12 @@ type Colours = { strips: ReadonlyMap<LightId, Uint8Array>; lamps: ReadonlyMap<nu
 const now = vi.hoisted(() => ({
   mode: null as unknown,
   presence: "visible" as string,
-  previewOn: false,
   driven: null as ReadonlySet<string> | null,
   asked: [] as boolean[],
   draw: null as ((colours: { strips: ReadonlyMap<string, Uint8Array>; lamps: ReadonlyMap<number, Uint8Array> } | null) => void) | null,
 }));
 vi.mock("@/features/mode/state/lightingControl", () => ({ useRunningLightingMode: () => now.mode as LightingModeConfig | null }));
 vi.mock("@/features/shell/windowVisibility", () => ({ useWindowPresence: () => now.presence as WindowPresence }));
-vi.mock("@/features/preview/state/previewSessionStore", () => ({ usePreviewOn: () => now.previewOn }));
 const listen = (draw: (colours: Colours | null) => void) => {
   now.draw = draw;
   return () => {
@@ -52,7 +50,7 @@ const open = (usbStrips = STRIPS, hueChannels: HueChannelPlacement[] = []) => {
 
 describe("useLiveRoom", () => {
   beforeEach(() => {
-    Object.assign(now, { mode: { kind: "ambilight" }, presence: "visible", previewOn: false, driven: null, asked: [], draw: null });
+    Object.assign(now, { mode: { kind: "ambilight" }, presence: "visible", driven: null, asked: [], draw: null });
     delete document.documentElement.dataset.reducedMotion;
     act(() => void lightsStore.ingest(lightsNow(stripRow("lit", { id: "a" }), stripRow("lit", { id: "b", address: "COM4" }))));
   });
@@ -66,14 +64,13 @@ describe("useLiveRoom", () => {
     ["what runs is not known", () => (now.mode = null)],
     ["the window is covered", () => (now.presence = "covered")],
     ["the window is hidden", () => (now.presence = "hidden")],
-    ["the preview is over the screen", () => (now.previewOn = true)],
     ["nothing is to move", () => (document.documentElement.dataset.reducedMotion = "")],
   ])("stops when %s, and asks again after it", (_, change) => {
     const { rerender, asks } = open();
     change();
     rerender();
     expect(asks()).toBe(false);
-    Object.assign(now, { mode: { kind: "ambilight" }, presence: "visible", previewOn: false });
+    Object.assign(now, { mode: { kind: "ambilight" }, presence: "visible" });
     delete document.documentElement.dataset.reducedMotion;
     rerender();
     expect(asks()).toBe(true);
@@ -112,14 +109,14 @@ describe("useLiveRoom", () => {
     expect([...result.current.unlit]).toEqual(["usb-desk"]);
     act(() => void lightsStore.ingest(lightsNow(stripRow("notConnected", { id: "a" }), stripRow("lit", { id: "b", address: "COM4" }))));
     expect([...result.current.unlit].sort()).toEqual(["usb-desk", "usb-tv"]);
-    now.previewOn = true;
+    now.presence = "hidden";
     rerender();
     expect([...result.current.unlit]).toEqual(["usb-tv"]);
   });
 
   // A solid colour lights one strip, and the other was drawn lit whenever the room had no live colours.
   it("draws dark a strip the mode leaves out without asking for colours, by how the lights are", () => {
-    now.previewOn = true;
+    now.presence = "hidden";
     now.mode = { kind: "solid" };
     act(() => void lightsStore.ingest(lightsNow(stripRow("lit", { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }))));
     const { result, asks } = open();
@@ -128,15 +125,15 @@ describe("useLiveRoom", () => {
   });
 
   it("leaves every strip the mode's colour while it is not known which it lights", () => {
-    now.previewOn = true;
+    now.presence = "hidden";
     act(() => void lightsStore.ingest(lightsNow(stripRow("ready", { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }))));
     expect([...open().result.current.unlit]).toEqual([]);
   });
 
   // It came on with the Off, and went out with the others.
-  it.each([["asked for", false], ["not", true]])("keeps it dark as the lights go off, whichever is heard of first, with the colours %s", (_, previewOn) => {
+  it.each([["asked for", false], ["not", true]])("keeps it dark as the lights go off, whichever is heard of first, with the colours %s", (_, isHidden) => {
     const rows = (a: "lit" | "ready") => act(() => void lightsStore.ingest(lightsNow(stripRow(a, { id: "a" }), stripRow("ready", { id: "b", address: "COM4" }))));
-    now.previewOn = previewOn;
+    now.presence = isHidden ? "hidden" : "visible";
     now.driven = new Set(["a"]);
     for (const rowsFirst of [true, false]) {
       rows("lit");

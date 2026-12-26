@@ -7,7 +7,7 @@
 
 import { shellStore } from "../persistence/shellStore";
 import { SHELL_STATE_SCHEMA_VERSION, type ShellState } from "@/shared/contracts/shell";
-import { changeLanguage, I18N_DEFAULT_LANGUAGE, I18N_SUPPORTED_LANGUAGES, i18next, type I18nLanguage } from "./i18n";
+import { I18N_DEFAULT_LANGUAGE, I18N_SUPPORTED_LANGUAGES, type I18nLanguage } from "./i18n";
 
 /** The language to start in: the saved one, a first launch's (see above), else English. */
 export async function resolveInitialLanguage(
@@ -40,20 +40,4 @@ function systemLanguage(): I18nLanguage | null {
 
 function isSupportedLanguage(value: unknown): value is I18nLanguage {
   return typeof value === "string" && (I18N_SUPPORTED_LANGUAGES as readonly string[]).includes(value);
-}
-
-/**
- * Keeps a secondary window on the language the user picks in Settings. The
- * preview's bar is hidden and reused, never rebuilt, so the language it read
- * at creation stayed until the app restarted. Returns the unsubscribe.
- */
-export function followSavedLanguage(): () => void {
-  return shellStore.onSaved((saved) => {
-    if (!Object.prototype.hasOwnProperty.call(saved, "language")) return;
-    const next = saved.language;
-    if (!isSupportedLanguage(next) || next === i18next.language) return;
-    changeLanguage(next).catch((err: unknown) => {
-      console.error(`[LumaSync] following the saved language (${next}) failed:`, err);
-    });
-  });
 }

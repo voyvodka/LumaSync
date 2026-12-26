@@ -5,7 +5,6 @@ export const I18N_NAMESPACES = [
   "device",
   "hue",
   "lights",
-  "preview",
   "roomMap",
   "settings",
   "setup",

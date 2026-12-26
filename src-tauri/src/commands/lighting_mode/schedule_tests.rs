@@ -68,7 +68,7 @@ fn steps(
             now = now.max(schedule.next(strips.iter(), true, true, now));
             let turn = schedule.begin(now, true);
             schedule.take_hue_turn(now, turn, false);
-            schedule.take_twin_turn(now, turn);
+            schedule.take_lamp_turn(now, turn);
             let served = strips.iter_mut().enumerate();
             let served = served.filter_map(|(at, strip)| strip.serve(now, turn).then_some(at));
             (now - from, served.collect())

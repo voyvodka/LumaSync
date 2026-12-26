@@ -118,7 +118,7 @@ fn closing_an_overlay_that_is_not_open_still_resolves() {
     assert_eq!(response["code"], json!("OVERLAY_CLOSED"));
 }
 
-/// The preview push runs on every editor keystroke. With no overlay open it has
+/// The layout's push runs on every editor keystroke. With no overlay open it has
 /// to be a cheap no-op with its own code, not an error the UI would surface.
 #[test]
 fn a_preview_push_with_no_overlay_open_is_skipped_not_failed() {

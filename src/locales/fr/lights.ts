@@ -199,6 +199,11 @@ const lights: AddedCatalogue<typeof enLights> = {
       around: "Tout autour",
     },
   },
+  delay: {
+    try: "Essayer",
+    measuring: "Mesure…",
+    unseen: "Aucun changement n’a encore atteint les lumières",
+  },
   signal: {
     linkBudget: {
       constrained: "Limite USB : à {{baud}} bauds, ce ruban atteint environ {{fps}} FPS.",
@@ -344,7 +349,7 @@ const lights: AddedCatalogue<typeof enLights> = {
         retry: "Réessayer",
         close: "Fermer",
         errors: {
-          notSending: "Le test n’a atteint que l’aperçu, pas un ruban. Connectez le ruban et réessayez.",
+          notSending: "Le test n’a atteint aucun ruban. Connectez le ruban et réessayez.",
           noCalibration: "Indiquez d’abord vos LED dans la configuration des LED, puis réessayez.",
           ended: "Le test s’est terminé avant la fin. Rien n’a été modifié.",
           startFailed: "Le test n’a pas pu démarrer. Rien n’a été modifié.",

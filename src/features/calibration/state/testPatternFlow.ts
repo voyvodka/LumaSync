@@ -1,4 +1,4 @@
-import { LED_TEST_STATUS, type LedTestPatternResult, type LedTestStatusCode } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS, type LedTestPatternResult, type LedTestStatusCode } from "@/shared/contracts/ledTest";
 import type { HueRuntimeTarget } from "@/shared/contracts/hue";
 import { LIGHT_BRAND, LIGHT_REASON, LIGHT_STATE, type LightId } from "@/shared/contracts/lights";
 import type { StripTape } from "@/shared/contracts/strips";
@@ -6,7 +6,7 @@ import { isThere } from "@/features/lights/model/lightState";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { acquireHueForTest, releaseHueAfterTest } from "@/features/mode/modeApi";
 
-import { startLedTestPattern, stopLedTestPattern } from "../../preview/previewApi";
+import { startLedTestPattern, stopLedTestPattern } from "../ledTestApi";
 import type { LedCalibrationConfig } from "../model/contracts";
 
 /** Where a running test goes. By the strip that is laid out: with Hue on, the test can light Hue and leave that

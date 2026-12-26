@@ -29,8 +29,8 @@ use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
 use crate::commands::hue_intensity::LightingSmoothingPreset;
 use crate::commands::local_outputs::LocalOutputRegistry;
-use crate::commands::preview::scene::stop_preview_scene;
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::scene::stop_scene;
+use crate::commands::on_screen::SceneKind;
 use crate::commands::shell_state::{patch_as_window, ShellStatePatchRequest, ShellStateStore};
 use crate::events::LIGHTING_RUNTIME_CHANGED_EVENT;
 
@@ -399,7 +399,7 @@ fn meanwhile(rig: &Rig, event: Meanwhile, with: bool) {
         Meanwhile::Nothing => {}
         Meanwhile::Dimmed if with => dim(rig),
         Meanwhile::DimmedOverPicture if with && rig.state().outputs.holds_app_light() => {
-            block_on(start(rig, SceneKind::Spiral)).unwrap();
+            block_on(start(rig, SceneKind::Colour)).unwrap();
             block_on(dim_from_tray(&app, 0.9)).unwrap();
             assert!(!rig.state().scene_active());
         }
@@ -431,8 +431,8 @@ fn meanwhile(rig: &Rig, event: Meanwhile, with: bool) {
         }
         Meanwhile::Picture => {
             // With no output that can be lit it plays on the screen alone, which is refused.
-            block_on(start(rig, SceneKind::Spiral)).unwrap();
-            block_on(stop_preview_scene(app)).unwrap();
+            block_on(start(rig, SceneKind::Colour)).unwrap();
+            block_on(stop_scene(app)).unwrap();
         }
         Meanwhile::PageReloads => boot(rig),
         Meanwhile::Outputs(targets) => {

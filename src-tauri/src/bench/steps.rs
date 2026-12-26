@@ -20,11 +20,11 @@ use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts};
 use crate::commands::led_output::{
     FirmwareProfile, LedChipType, LedOutputBridge, LedOutputError, LedPacketSender, StripWire,
 };
+use crate::commands::lighting_mode::borrowed::{build_preview_emit_context, LampGate};
 use crate::commands::lighting_mode::config::DEFAULT_EFFECT;
 use crate::commands::lighting_mode::effect_source::create_effect_frame_source;
 use crate::commands::lighting_mode::effects::{EffectClockSlot, EffectDraw};
 use crate::commands::lighting_mode::live::{AmbilightLiveSettings, RoomGeometryLive};
-use crate::commands::lighting_mode::preview::{build_preview_emit_context, TwinGate};
 use crate::commands::lighting_mode::strip_set::StripSpec;
 use crate::commands::lighting_mode::test_support::{worker_test_guard, PushSource, Watchdog};
 use crate::commands::lighting_mode::usb_output::UsbOutputPlan;
@@ -322,7 +322,7 @@ fn run(leds: u16, clip: Option<&[Arc<CapturedFrame>]>, room_seen: bool) -> Steps
             black_box(frame);
             tell.store(true, Ordering::SeqCst);
         });
-        build_preview_emit_context(Some(Arc::<TwinGate>::default())).map(|ctx| ctx.with_room(room))
+        build_preview_emit_context(Some(Arc::<LampGate>::default())).map(|ctx| ctx.with_room(room))
     });
     let time = Arc::new(StepTime {
         started: Instant::now(),

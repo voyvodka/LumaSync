@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { LedCalibrationConfig, LedSegmentKey } from "@/shared/contracts/calibration";
 
 // Read by `cargo test` too: every start and direction, with and without a stand gap, in the order Rust lights them.
-import golden from "../../../preview/__tests__/ledScreenGeometry.golden.json";
+import golden from "../../../calibration/model/__tests__/ledScreenGeometry.golden.json";
 import { stripShape, TAPE_INSET_M } from "../stripShape";
 
 const layout = (top: number, right: number, bottom: number, left: number, more: Partial<LedCalibrationConfig> = {}): LedCalibrationConfig => ({

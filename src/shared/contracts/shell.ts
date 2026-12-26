@@ -85,7 +85,6 @@ export interface TrayTexts {
   brightness: string;
   /** One step of it: `{{percent}}`. */
   percent: string;
-  showLedPreview: string;
   closeOverlays: string;
   quit: string;
   /** Over the icon, where the system shows one: `{{mode}}`, `{{percent}}`. */
@@ -154,8 +153,8 @@ export interface TrayLabels {
    * the same ones, and every lit mode while a transaction runs, but never Off.
    */
   lockedModes: LightingModeKind[];
-  /** Whether there is a light to show on the screen; without one that item is greyed, unless it is on. */
-  previewAvailable: boolean;
+  /** Whether there is a light at all; without one the menu says so and leads to where one is added. */
+  hasALight: boolean;
   /** Each light by the name the windows give it, for the line that says what is wrong with one. */
   lightNames: Record<LightId, string>;
   /** The light whose page is on screen. With nothing running, that is where its line goes. */
@@ -229,8 +228,6 @@ export const TRAY_MENU_IDS = {
   BRIGHTNESS: "tray-brightness",
   /** Followed by the percent: 10, 25, 50, 75 or 100. A native menu has no slider. */
   BRIGHTNESS_STEP: "tray-brightness-",
-  /** A check item. Turns the preview session on and off from Rust, with no window's help. */
-  SHOW_LED_PREVIEW: "tray-show-led-preview",
   /** The rescue: Rust alone, whatever the page is doing. */
   CLOSE_OVERLAYS: "tray-close-overlays",
   QUIT: "quit",
@@ -291,9 +288,6 @@ export const SECTION_ORDER: SectionId[] = [
  * `persistence/migrations.ts` derives the center from the legacy fields
  * and drops the corner shape; restore now computes the corner from the
  * saved center plus the current outer size.
- *
- * The LED preview keeps one OPTIONAL key, `ledPreviewBar`: the bar reopens
- * where the user left it on each screen.
  */
 /** `3 → 4` re-folds Hue zones stranded in `roomMap.hueZones` — see docs/architecture/hue.md.
  *  `4 → 5` stamps each `hueChannels` record with its entertainment area.
@@ -580,9 +574,9 @@ export interface ShellState {
    */
   motion?: MotionPreference;
   /**
-   * Settings → Appearance "Interface size", in percent. The main window and the
-   * preview's bar scale their webview by it and grow their frames by the same
-   * factor, so every layout still sees its design viewport. Anything but a
+   * Settings → Appearance "Interface size", in percent. The main window
+   * scales its webview by it and grows its frame by the same factor, so every layout still sees its design
+   * viewport; the bar over the real screen is drawn by it. Anything but a
    * listed step reads as 100. Additive, no schema bump.
    */
   uiZoom?: UiZoom;
@@ -630,25 +624,6 @@ export interface ShellState {
    * returns; the saved mode is never touched. Read by Rust's away watch. Additive, no schema bump.
    */
   awayLights?: AwayLights;
-  // -------------------------------------------------------------------------
-  // LED preview (OPTIONAL; absence degrades to the default below).
-  // -------------------------------------------------------------------------
-  /**
-   * Where the user left the preview's bar, by display id. Written by Rust alone, when it is dragged;
-   * a screen with none has it in the middle under the top edge.
-   */
-  ledPreviewBar?: Record<DisplayId, LedPreviewBarPlace>;
-}
-
-/** A place on one screen, in logical pixels from the edges it is nearest to: the bar's open and small
- * forms share that corner. */
-export interface LedPreviewBarPlace {
-  side: "left" | "center" | "right";
-  /** From `side`; 0 for `center`. */
-  x: number;
-  edge: "top" | "bottom";
-  /** From `edge`. */
-  y: number;
 }
 
 /** Default shell state for first launch */

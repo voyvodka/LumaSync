@@ -52,7 +52,7 @@ use crate::commands::led_output::{
     encode_packet_for_output, ColorCorrectionConfig, EncoderPlan, FirmwareProfile, LedChipType,
 };
 use crate::commands::local_outputs::{LocalOutputRegistry, UsbOutputPlan};
-use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::on_screen::{OnScreenState, SceneKind};
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::test_pattern::{TestPatternConfig, TestPatternKind, TestPatternSpeed};
 use crate::commands::wled_sink::{WledProtocol, WledSinkConfig};
@@ -1089,7 +1089,7 @@ fn a_strip_without_a_layout_is_lit_in_one_colour_and_holds_nobody_back() {
 /// Its colour has no place on the screen, and one frame that did not fit the layout took Hue's lamps with it. The
 /// saved layout is the strip's that is away.
 #[test]
-fn the_preview_goes_on_beside_a_strip_without_a_layout() {
+fn the_room_goes_on_beside_a_strip_without_a_layout() {
     for mode in [ambilight(1.0), solid(200)] {
         let strip = |id: &str, port: &str| {
             json!({ "id": id, "enabled": true, "hardware": {},
@@ -1104,11 +1104,8 @@ fn the_preview_goes_on_beside_a_strip_without_a_layout() {
         }));
         let frames: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
         let to = Arc::clone(&frames);
-        let preview = rig
-            .app
-            .state::<crate::commands::preview::PreviewSessionState>();
-        preview.subscribe_for_test(
-            "led-twin-overlay-1",
+        crate::commands::room_feed::look_for_tests(
+            &rig.handle(),
             tauri::ipc::Channel::new(move |body| {
                 if let tauri::ipc::InvokeResponseBody::Raw(bytes) = body {
                     to.lock().unwrap().push(bytes);
@@ -1119,10 +1116,11 @@ fn the_preview_goes_on_beside_a_strip_without_a_layout() {
         let kind = mode.kind;
         apply(&rig, user(Some(mode), Some(&[Usb, Hue])));
         wait_until("no frame fits its layout", || {
-            let layout = preview.twin_layout_for_test();
-            let fits = |layout: &crate::commands::preview::feed::TwinLayout| {
-                assert_eq!(layout.leds, None, "{kind:?}");
-                let length = 16 + 3 * layout.lamps.len();
+            let layout = crate::commands::room_feed::layout_for_tests(&rig.handle());
+            let fits = |layout: &crate::commands::room_feed::RoomLightsLayout| {
+                let leds: usize = layout.strips.iter().map(|strip| strip.leds).sum();
+                assert!(leds <= 1, "{kind:?}: {leds}");
+                let length = 16 + 3 * (leds + layout.lamps.len());
                 let revision = layout.layout_revision.to_le_bytes();
                 let frames = frames.lock().unwrap();
                 let last = frames.last();
@@ -2475,7 +2473,7 @@ fn a_mode_started_during_a_lease_adopts_its_stream() {
     assert!(rig.hue.streaming());
 }
 
-/// A picture of the preview borrows the stream as a test does.
+/// A picture on the screen borrows the stream as a test does.
 fn picture(rig: &Rig, press: u64) -> PictureHue {
     let app = rig.handle();
     block_on(borrow_hue_for_picture(
@@ -2710,88 +2708,43 @@ fn solid_tuning(r: u8) -> LightingTuning {
 }
 
 /// A Solid retune sends its colour straight to the outputs and leaves the
-/// running mode's copy alone, so the twin must be handed the new colour or it
+/// running mode's copy alone, so the room must be handed the new colour or it
 /// keeps drawing the old one.
 #[test]
-fn a_solid_retune_reaches_the_twin() {
-    use crate::commands::preview::feed::twin_colour;
-    use crate::commands::preview::PreviewSessionState;
+fn a_solid_retune_reaches_the_room() {
     use tauri::ipc::{Channel, InvokeResponseBody};
 
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(1), &[Usb]);
     let frames: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
     let sink = Arc::clone(&frames);
-    let session = rig.app.state::<PreviewSessionState>();
-    session.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-1");
-    session.subscribe_for_test(
-        "led-twin-overlay-1",
-        Channel::new(move |body| {
+    let look = || {
+        let sink = Arc::clone(&sink);
+        let on_frame = Channel::new(move |body| {
             if let InvokeResponseBody::Raw(bytes) = body {
                 sink.lock().unwrap().push(bytes);
             }
             Ok(())
-        }),
-    );
+        });
+        crate::commands::room_feed::look_for_tests(&rig.handle(), on_frame)
+    };
+    look();
 
     assert_eq!(retune(&rig, solid_tuning(200)), "RETUNE_APPLIED");
 
-    let expected =
-        twin_colour(crate::commands::led_output::EncoderPlan::default().correct([200, 0, 0]));
+    // A screen has the strip's gamma, so it shows the colour as it was picked.
+    let expected = [200, 0, 0];
     let first_led = |what: &str| {
         let frames = frames.lock().unwrap();
         let last = frames.last().unwrap_or_else(|| panic!("{what}"));
         [last[16], last[17], last[18]]
     };
-    assert_eq!(first_led("the retune sent the twin a frame"), expected);
+    assert_eq!(first_led("the retune sent the room a frame"), expected);
 
-    // Any later refresh (the twin reopened, shown again) draws it too.
+    // The room looked at again draws it too.
     frames.lock().unwrap().clear();
-    crate::commands::preview::feed::refresh(&rig.handle());
-    assert_eq!(first_led("the refresh sent the twin a frame"), expected);
-}
-
-/// The strip is there and laid out, and the mode does not light it: its LEDs are dark.
-#[test]
-fn a_strip_the_mode_leaves_out_is_dark_in_the_twin() {
-    use crate::commands::preview::PreviewSessionState;
-    use tauri::ipc::{Channel, InvokeResponseBody};
-
-    let rig = Rig::new(RigSetup::default());
-    rig.hue.stream_up();
-    let stream = dummy_active_stream_context();
-    let store = rig.app.state::<HueRuntimeStateStore>();
-    store.output_live().publish(Some(HueActiveOutputContext {
-        channels: stream.channels.clone(),
-        color_sender: stream.color_sender.clone(),
-    }));
-    let last: Arc<Mutex<Vec<u8>>> = Arc::default();
-    let sink = Arc::clone(&last);
-    let session = rig.app.state::<PreviewSessionState>();
-    session.open_for_test("display-1", "led-twin-overlay-1", "led-control-popup-1");
-    session.subscribe_for_test(
-        "led-twin-overlay-1",
-        Channel::new(move |body| {
-            if let InvokeResponseBody::Raw(bytes) = body {
-                *sink.lock().unwrap() = bytes;
-            }
-            Ok(())
-        }),
-    );
-    let colours = || {
-        let frame = last.lock().unwrap().clone();
-        let count = |at: usize| u32::from_le_bytes(frame[at..at + 4].try_into().unwrap()) as usize;
-        let (leds, lamps) = (count(8), count(12));
-        assert!(leds > 1 && lamps > 0, "{leds} LEDs, {lamps} lamps");
-        let (strip, hue) = frame[16..].split_at(leds * 3);
-        let lit = |bytes: &[u8]| bytes.iter().any(|&byte| byte > 0);
-        (lit(strip), lit(hue))
-    };
-
-    running(&rig, solid(200), &[Hue]);
-    assert_eq!(colours(), (false, true));
-    running(&rig, solid(200), &[Usb, Hue]);
-    assert_eq!(colours(), (true, true));
+    look();
+    assert_eq!(first_led("the room was sent no frame"), expected);
 }
 
 #[test]
@@ -3760,7 +3713,7 @@ fn a_strip_that_binds_during_a_scene_joins_once_the_scene_ends() {
     apply(&rig, request(LightingOrigin::Boot, None, None));
     rig.state().outputs.lapse_boot_sink_wait();
     hue_streams_for_scenes(&rig);
-    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
     assert_eq!(
         targets(&rig),
         names(&["hue"]),
@@ -3794,7 +3747,7 @@ fn start_test_on_hue(rig: &Rig) {
         &StripSet::default(),
         handle.state::<HueRuntimeStateStore>().inner(),
         handle.state::<RuntimeTelemetryState>().inner(),
-        handle.state::<PreviewSessionState>().inner(),
+        handle.state::<OnScreenState>().inner(),
         Some(TestPatternConfig {
             kind: TestPatternKind::Guide,
             brightness: 0.5,
@@ -3878,7 +3831,7 @@ fn a_join_queued_behind_a_scene_leaves_it_alone() {
     let state = rig.state();
     let turn = block_on(state.transitions.lock());
     let handle = rig.handle();
-    let scene = spawn(async move { start_scene_queued(handle, SceneKind::Spiral).await });
+    let scene = spawn(async move { start_scene_queued(handle, SceneKind::Colour).await });
     rig.wait_in_the_queue(1);
 
     strip_connects(&rig);
@@ -3988,7 +3941,7 @@ fn a_test_or_a_scene_ends_with_the_lights_where_the_room_has_them_when_the_saved
     block_on(stop_led_test_pattern(rig.handle())).unwrap();
     assert_eq!(placed(), Some(0.8), "after the test");
 
-    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
     assert_eq!(placed(), Some(0.8), "in the scene");
     stop_scene_lighting(&rig.handle()).unwrap();
     assert!(rig.state().runtime.lock().unwrap().preview.scene.is_none());

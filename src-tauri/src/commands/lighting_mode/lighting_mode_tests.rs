@@ -1,6 +1,6 @@
 //! The mode state machine end to end: the target gates, Hue sampling and its
 //! live stream, room geometry, the ambilight fast path, Solid's full-strip
-//! frame, output-stamp hydration and the twin feed.
+//! frame, output-stamp hydration and the overlay's feed.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -1953,7 +1953,7 @@ fn solid_mode_packet_xor_checksum_is_valid() {
 }
 
 // -----------------------------------------------------------------------
-// LED preview — output-stamp hydration + enrichment gating
+// LED tests — output-stamp hydration + enrichment gating
 // -----------------------------------------------------------------------
 
 const SK6812_SHELL_STATE: &str = r#"{"shell-state":{"selectedChipType":"sk6812-rgbw"}}"#;
@@ -2261,25 +2261,24 @@ fn stopping_a_test_re_reads_the_color_order() {
 }
 
 // -----------------------------------------------------------------------
-// The twin feed — only a subscribed twin receives it
+// The overlay's feed — only one that asked for it receives it
 // -----------------------------------------------------------------------
 
-/// Drives the real worker, twin gate and sink. With no twin subscribed the
+/// Drives the real worker, gate and sink. With nobody subscribed the
 /// worker must not hand the sink anything — the frame is only ever built as
-/// its argument. Once a twin subscribes, its channel receives frames carrying
-/// every strip LED and every Hue lamp; ending the session stops them.
+/// its argument. Once the overlay subscribes, its channel receives frames
+/// with every Hue lamp; ending the session stops them.
 #[test]
-fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
+fn the_lamps_are_sent_to_the_overlay_only_once_it_asks() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tauri::ipc::{Channel, InvokeResponseBody};
     use tauri::Manager;
 
-    use crate::commands::preview::PreviewSessionState;
+    use crate::commands::on_screen::OnScreenState;
 
     let _guard = worker_test_guard();
     let app = tauri::test::mock_app();
-    app.manage(PreviewSessionState::default());
-    let twin_label = "led-twin-overlay-test";
+    app.manage(OnScreenState::default());
 
     let frames: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
     let frame_sink = Arc::clone(&frames);
@@ -2292,13 +2291,13 @@ fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
 
     let built = Arc::new(AtomicUsize::new(0));
     let built_counter = Arc::clone(&built);
-    let real_sink = super::preview::build_twin_sink(app.handle());
-    let sink: super::preview::TwinFrameSink = Arc::new(move |leds, lamps| {
+    let real_sink = super::borrowed::build_lamp_sink(app.handle());
+    let sink: super::borrowed::LampSink = Arc::new(move |lamps, content| {
         built_counter.fetch_add(1, Ordering::SeqCst);
-        real_sink(leds, lamps);
+        real_sink(lamps, content);
     });
 
-    let session = app.state::<PreviewSessionState>();
+    let session = app.state::<OnScreenState>();
     let mut owner = owner_with_fake_sender();
     let mode = LightingModeConfig {
         kind: LightingModeKind::Ambilight,
@@ -2314,38 +2313,35 @@ fn the_twin_frame_is_built_and_sent_only_while_a_twin_is_subscribed() {
         &mut owner,
         ApplyRequest {
             hue_output: live(hue_context_with_channels(2)),
-            twin_sink: Some(sink),
-            preview_gate: Some(session.twin_open()),
-            ..ApplyRequest::on_port(mode, "COM-TWIN")
+            lamp_sink: Some(sink),
+            preview_gate: Some(session.lamp_gate()),
+            ..ApplyRequest::on_port(mode, "COM-FED")
         },
     );
     assert_eq!(started.status.code, "AMBILIGHT_MODE_STARTED");
 
-    session.open_for_test("display-1", twin_label, "led-control-popup-test");
+    session.open_for_test("display-1", "on-screen-area-1");
     let_the_worker_run(10);
     assert_eq!(
         built.load(Ordering::SeqCst),
         0,
-        "a twin window that has not subscribed must not cost a frame"
+        "an overlay that has not asked must not cost a frame"
     );
 
-    session.subscribe_for_test(twin_label, channel);
+    session.subscribe_for_test(channel);
     let mut with_lamps = None;
-    wait_until("a subscribed twin gets frames with the Hue lamps", || {
+    wait_until("the overlay gets frames with the lamps", || {
         with_lamps = frames
             .lock()
             .expect("frames lock")
             .iter()
             .rev()
-            .find(|frame| u32::from_le_bytes(frame[12..16].try_into().unwrap()) > 0)
+            .find(|frame| !frame.is_empty())
             .cloned();
         with_lamps.is_some()
     });
     let frame = with_lamps.expect("waited for");
-    let field = |at: usize| u32::from_le_bytes(frame[at..at + 4].try_into().unwrap());
-    assert_eq!(field(8), 12, "every strip LED");
-    assert_eq!(field(12), 2, "every Hue lamp");
-    assert_eq!(frame.len(), 16 + (12 + 2) * 3);
+    assert_eq!(frame.len(), 2 * 4, "every Hue lamp");
 
     session.close_for_test();
     // One tick may already be past the gate when the session ends.

@@ -2,7 +2,7 @@
  * The lights' own colours, for the 3D room of the main window: a page asks for them while it shows the
  * room's View face, gets raw frames on a `Channel`, and lets go.
  *
- * A frame has the header of the preview's (`TWIN_FRAME` in `./preview`) and is cut for one
+ * A frame starts with the header of {@link LIGHT_FRAME} and is cut for one
  * {@link RoomLightsLayout}, which says whose colours they are. An unchanged frame is not sent, so silence
  * is no fault: a still screen sends none.
  *
@@ -15,6 +15,19 @@
 
 import type { LightId } from "./lights";
 import type { CommandStatusOf } from "./status";
+
+/**
+ * A frame of the lights' colours: a little-endian header of four u32 — seq, the layout revision it was cut for,
+ * LED count, lamp count — then packed RGB for every LED of a strip and every Hue lamp, as the light looks on a
+ * screen. Rust writes it in `light_frames.rs`.
+ */
+export const LIGHT_FRAME = {
+  HEADER_BYTES: 16,
+  SEQ_OFFSET: 0,
+  REVISION_OFFSET: 4,
+  LED_COUNT_OFFSET: 8,
+  LAMP_COUNT_OFFSET: 12,
+} as const;
 
 export const ROOM_LIGHTS_COMMANDS = {
   /** The room is on screen: its frames go to this channel from here on, and to no earlier one. */

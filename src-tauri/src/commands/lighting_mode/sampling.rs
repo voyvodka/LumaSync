@@ -2,9 +2,10 @@
 //! position windows and the per-channel sample table.
 
 use std::ops::Range;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use log::{info, warn};
+use log::warn;
 
 use super::light_area::light_areas;
 use crate::commands::ambilight_capture::borders::{read_bars, scan_step, BarRead};
@@ -410,15 +411,27 @@ pub(super) fn hue_sample_table(
     };
     let geometry = room.sampled_by();
     if let Some(areas) = light_areas(channels, geometry) {
-        info!(
-            "[room-geometry] applied — channels={} placements={} screen={}",
+        let applied = (
             areas.len(),
             geometry.hue_placements.len(),
-            if room.geometry().is_some() {
-                "placed"
-            } else {
-                "assumed"
-            }
+            room.geometry().is_some(),
+        );
+        // A light dragged on the screen sets the table up to 60 times a second.
+        static SAID: Mutex<Option<(usize, usize, bool)>> = Mutex::new(None);
+        let said = SAID
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .replace(applied);
+        let level = if said == Some(applied) {
+            log::Level::Debug
+        } else {
+            log::Level::Info
+        };
+        let (channels, placements, has_tv) = applied;
+        log::log!(
+            level,
+            "[room-geometry] applied — channels={channels} placements={placements} screen={}",
+            if has_tv { "placed" } else { "assumed" }
         );
         return HueSampleTable {
             reach: areas.iter().map(|area| area.reach).collect(),

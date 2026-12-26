@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-on-screen"
+description = "Enables the close_on_screen command without any pre-configured scope."
+commands.allow = ["close_on_screen"]
+
+[[permission]]
+identifier = "deny-close-on-screen"
+description = "Denies the close_on_screen command without any pre-configured scope."
+commands.deny = ["close_on_screen"]

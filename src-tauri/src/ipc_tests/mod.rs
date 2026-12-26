@@ -16,8 +16,8 @@ mod light_commands;
 mod lighting_commands;
 mod lighting_outputs_commands;
 mod notification_commands;
+mod on_screen_commands;
 mod overlay_commands;
-mod preview_commands;
 mod room_lights_commands;
 mod serial_admission;
 mod serial_firmware;
@@ -36,8 +36,8 @@ use crate::commands::device_connection::{open_for_a_new_light, SerialPortAccess}
 use crate::commands::displays::DisplayState;
 use crate::commands::hue::state_store::HueRuntimeStateStore;
 use crate::commands::lighting_mode::LightingRuntimeState;
+use crate::commands::on_screen::OnScreenState;
 use crate::commands::overlay_window::OverlayState;
-use crate::commands::preview::PreviewSessionState;
 use crate::commands::runtime_telemetry::RuntimeTelemetryState;
 use crate::commands::shell_state::ShellStateStore;
 use crate::commands::window_visibility::MainWindowVisibilityState;
@@ -71,7 +71,7 @@ where
     app.manage(crate::commands::local_outputs::LocalOutputRegistry::default());
     app.manage(serial_ports);
     app.manage(LightingRuntimeState::default());
-    app.manage(PreviewSessionState::default());
+    app.manage(OnScreenState::default());
     app.manage(OverlayState::default());
     app.manage(DisplayState::default());
     app.manage(HueRuntimeStateStore::default());

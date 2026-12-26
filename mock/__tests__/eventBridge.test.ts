@@ -62,11 +62,11 @@ describe("the event bridge", () => {
   });
 
   it("delivers the event/id/payload shape a real listener unwraps", () => {
-    listen("preview://twin-layout", 11);
-    emit("preview://twin-layout", { seq: 3 });
+    listen("on-screen://session", 11);
+    emit("on-screen://session", { seq: 3 });
 
     expect(runCallback).toHaveBeenCalledWith(11, {
-      event: "preview://twin-layout",
+      event: "on-screen://session",
       id: 11,
       payload: { seq: 3 },
     });

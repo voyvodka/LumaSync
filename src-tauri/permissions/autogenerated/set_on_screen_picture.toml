@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-on-screen-picture"
+description = "Enables the set_on_screen_picture command without any pre-configured scope."
+commands.allow = ["set_on_screen_picture"]
+
+[[permission]]
+identifier = "deny-set-on-screen-picture"
+description = "Denies the set_on_screen_picture command without any pre-configured scope."
+commands.deny = ["set_on_screen_picture"]

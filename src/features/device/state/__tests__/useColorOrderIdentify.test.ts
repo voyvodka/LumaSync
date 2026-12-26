@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LedColorOrder } from "@/shared/contracts/device";
-import { LED_TEST_STATUS, type LedTestPatternResult, type LedTestStatusCode } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS, type LedTestPatternResult, type LedTestStatusCode } from "@/shared/contracts/ledTest";
 
 import { colorOrderFromAnswers, useColorOrderIdentify } from "../useColorOrderIdentify";
 
@@ -51,7 +51,7 @@ describe("colorOrderFromAnswers", () => {
 
 describe("useColorOrderIdentify", () => {
   it.each([
-    ["the probe only reached the preview", result(LED_TEST_STATUS.PATTERN_PREVIEW_ONLY, true, true), "notSending"],
+    ["the probe reached no strip", result(LED_TEST_STATUS.PATTERN_PREVIEW_ONLY, true, true), "notSending"],
     ["a start that says preview-only", result(LED_TEST_STATUS.PATTERN_STARTED, true, true), "notSending"],
     ["the strip has no layout", result(LED_TEST_STATUS.PATTERN_NO_CALIBRATION, false), "noCalibration"],
     ["the start failed", result(LED_TEST_STATUS.PATTERN_RUNTIME_ERROR, false), "startFailed"],

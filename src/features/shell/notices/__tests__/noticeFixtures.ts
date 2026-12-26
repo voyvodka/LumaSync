@@ -31,7 +31,7 @@ export const QUIET_INPUT: ShellNoticeInput = {
   workerStopped: false,
   wledLengthMismatch: null,
   stopFailedTargets: null,
-  previewOpenFailure: null,
+  onScreenTrouble: null,
   hueLeftOut: null,
   hueReady: false,
   hueNotStarted: null,

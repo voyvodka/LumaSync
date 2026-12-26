@@ -18,15 +18,13 @@ describe("migrateV12ToV13 — the preview's popup is a bar", () => {
 
     for (const key of RETIRED) expect(out).not.toHaveProperty(key);
     expect(out.uiZoom).toBe(110);
-    expect(out).not.toHaveProperty("ledPreviewBar");
     expect(out.schemaVersion).toBe(SHELL_STATE_SCHEMA_VERSION);
   });
 
-  it("clears what an older build saved again, and leaves the bar's places", () => {
-    const ledPreviewBar = { tv: { side: "right", x: 46, edge: "bottom", y: 40 } } as const;
-    const out = adoptOlderBuildWrites({ ...v12State({ ledPreviewPopupCenterX: 640 }), schemaVersion: SHELL_STATE_SCHEMA_VERSION, ledPreviewBar });
+  it("clears what an older build saved again, and leaves what is beside it", () => {
+    const out = adoptOlderBuildWrites({ ...v12State({ ledPreviewPopupCenterX: 640 }), schemaVersion: SHELL_STATE_SCHEMA_VERSION, uiZoom: 110 });
 
     expect(out).not.toHaveProperty("ledPreviewPopupCenterX");
-    expect(out.ledPreviewBar).toEqual(ledPreviewBar);
+    expect(out.uiZoom).toBe(110);
   });
 });

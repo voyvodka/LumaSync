@@ -128,7 +128,7 @@ pub(crate) enum Shown {
 pub(crate) struct Run {
     pub source: u64,
     pub shown: Shown,
-    /// Nobody chose it for the lights: a test, a scene of the preview, or the light of an app over lights
+    /// Nobody chose it for the lights: a test, what is set on the screen, or the light of an app over lights
     /// that were off.
     pub borrowed: bool,
     /// Solid: nobody draws for the lights, and one that is lit is given this.

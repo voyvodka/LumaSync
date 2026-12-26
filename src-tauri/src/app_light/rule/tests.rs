@@ -318,7 +318,7 @@ fn what_is_heard_after_the_second_ends_nothing_by_itself() {
     for event in [
         Event::Front(Some(window(CHAT, 2))),
         Event::Front(None),
-        Event::GoOn(Hold::Preview),
+        Event::GoOn(Hold::OnScreen),
     ] {
         assert_eq!(desk.machine.on(late, event), Answer::Nothing);
     }
@@ -520,11 +520,11 @@ fn nothing_ends_during_a_test_or_an_edit() {
 #[test]
 fn an_app_that_came_back_during_a_hold_keeps_its_light() {
     let mut desk = Desk::playing(game_and_player());
-    desk.hear(Event::Hold(Hold::Preview))
+    desk.hear(Event::Hold(Hold::OnScreen))
         .close("game")
         .wait(10.0);
     desk.open(&listed("game"))
-        .hear(Event::GoOn(Hold::Preview))
+        .hear(Event::GoOn(Hold::OnScreen))
         .wait(10.0);
     assert_eq!(desk.answered(), NOTHING);
 }
@@ -532,9 +532,9 @@ fn an_app_that_came_back_during_a_hold_keeps_its_light() {
 #[test]
 fn a_choice_by_hand_during_a_hold_counts() {
     let mut desk = Desk::playing(game_and_player());
-    desk.hear(Event::Hold(Hold::Preview))
+    desk.hear(Event::Hold(Hold::OnScreen))
         .choose_by_hand(&[window(GAME, 1)])
-        .hear(Event::GoOn(Hold::Preview))
+        .hear(Event::GoOn(Hold::OnScreen))
         .wait(10.0);
     desk.close("game").wait(10.0);
     assert_eq!(desk.answered(), NOTHING);
@@ -855,8 +855,8 @@ fn in_any_order_a_light_is_given_back_only_where_one_was_started() {
             15 => Some(Event::HandChoice(vec![seen])),
             16 => Some(Event::Away),
             17 | 18 => Some(Event::Back),
-            19 => Some(Event::Hold(Hold::Preview)),
-            20 | 21 => Some(Event::GoOn(Hold::Preview)),
+            19 => Some(Event::Hold(Hold::OnScreen)),
+            20 | 21 => Some(Event::GoOn(Hold::OnScreen)),
             22 => Some(Event::Rules(lists[roll(3) as usize].clone())),
             _ => Some(Event::LightEnded),
         };

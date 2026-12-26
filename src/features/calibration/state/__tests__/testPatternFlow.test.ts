@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LedCalibrationConfig } from "@/features/calibration/model/contracts";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import type { LightRow } from "@/shared/contracts/lights";
-import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/preview";
+import { LED_TEST_STATUS, type LedTestPatternResult } from "@/shared/contracts/ledTest";
 import { hueRow, lightsNow, stripRow } from "@/test/lights";
 
 import {
@@ -11,12 +11,12 @@ import {
   createTestPatternFlow,
   isTestPatternFailure,
 } from "../testPatternFlow";
-import type * as previewApiModule from "@/features/preview/previewApi";
+import type * as ledTestApiModule from "@/features/calibration/ledTestApi";
 import type * as modeApiModule from "@/features/mode/modeApi";
 
-vi.mock("@/features/preview/previewApi", () => ({
-  startLedTestPattern: vi.fn<typeof previewApiModule.startLedTestPattern>(),
-  stopLedTestPattern: vi.fn<typeof previewApiModule.stopLedTestPattern>(),
+vi.mock("@/features/calibration/ledTestApi", () => ({
+  startLedTestPattern: vi.fn<typeof ledTestApiModule.startLedTestPattern>(),
+  stopLedTestPattern: vi.fn<typeof ledTestApiModule.stopLedTestPattern>(),
 }));
 
 const listed = (...rows: LightRow[]) => void lightsStore.ingest(lightsNow(...rows));
@@ -27,9 +27,9 @@ vi.mock("@/features/mode/modeApi", async (importOriginal) => ({
   releaseHueAfterTest: vi.fn<typeof modeApiModule.releaseHueAfterTest>().mockResolvedValue(undefined),
 }));
 
-const previewApi = await import("@/features/preview/previewApi");
-const startLedTestPatternMock = vi.mocked(previewApi.startLedTestPattern);
-const stopLedTestPatternMock = vi.mocked(previewApi.stopLedTestPattern);
+const ledTestApi = await import("@/features/calibration/ledTestApi");
+const startLedTestPatternMock = vi.mocked(ledTestApi.startLedTestPattern);
+const stopLedTestPatternMock = vi.mocked(ledTestApi.stopLedTestPattern);
 const hueTestLease = await import("@/features/mode/modeApi");
 const acquireHueForTestMock = vi.mocked(hueTestLease.acquireHueForTest);
 const releaseHueAfterTestMock = vi.mocked(hueTestLease.releaseHueAfterTest);

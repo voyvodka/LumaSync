@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import type { RoomLights } from "@/features/room-view/state/useRoomLights";
-
+import type { ListenLampColours } from "../state/useOnScreenColours";
 import styles from "./LampDot.module.css";
 
 /** The mean of what its parts show, as light. */
@@ -11,7 +10,7 @@ function meanOf(parts: readonly Uint8Array[]): string {
 }
 
 /** The lamp's colour now: a ring while it has none. Painted past React, up to 15 times a second. */
-export function LampDot({ channelIds, listen }: { channelIds: readonly number[]; listen: RoomLights["listen"] }) {
+export function LampDot({ channelIds, listen }: { channelIds: readonly number[]; listen: ListenLampColours }) {
   const dot = useRef<HTMLSpanElement>(null);
   useEffect(
     () =>

@@ -4,7 +4,7 @@
 //! lights change").
 
 use super::*;
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::on_screen::OnScreenState;
 
 /// The turn that waits here has no request of its own, so any Off that nobody has run is one to answer.
 const NO_TICKET: u64 = 0;
@@ -65,7 +65,7 @@ async fn wait_beside_the_strip<R: Runtime, T>(
         press,
         ended: Arc::new({
             let app = app.clone();
-            move || !app.state::<PreviewSessionState>().has_scene()
+            move || !app.state::<OnScreenState>().has_scene()
         }),
     });
     wait_on_bridge_for(app, NO_TICKET, picture.as_ref(), call).await
@@ -137,7 +137,7 @@ pub(crate) fn mode_is_on_hue<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// To a test, or to a picture that is still on the screen.
 fn is_lent<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let shows_picture = app.state::<PreviewSessionState>().has_scene();
+    let shows_picture = app.state::<OnScreenState>().has_scene();
     app.state::<LightingRuntimeState>()
         .outputs
         .with_lease(|lease| lease.test || (lease.picture.is_some() && shows_picture))

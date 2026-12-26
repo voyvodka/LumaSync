@@ -1,8 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
-import type { LightArea, ReadLightAreasArgs, ReadLightAreasResult } from "@/shared/contracts/lightAreas";
+import type { LightArea, LightAreaAsk, ReadLightAreasArgs, ReadLightAreasResult } from "@/shared/contracts/lightAreas";
 import { mockCommands } from "@/test/mockCommands";
 
 import { useLightAreas } from "../useLightAreas";
@@ -29,18 +28,17 @@ const read = vi.fn<(args: ReadLightAreasArgs) => ReadLightAreasResult>();
 vi.mock("@/shared/ipcApi", () => ({ invokeCommand: (...args: unknown[]) => (invoke as (...args: unknown[]) => unknown)(...args) }));
 const invoke = mockCommands({ read_light_areas: (args: ReadLightAreasArgs) => read(args) });
 
-const channels: HueAreaChannelInfo[] = [{ index: 1, channelId: 3, lightKey: "a:0", lightIds: ["a"], positionX: 0, positionY: 1, positionZ: null, lightCount: 1, autoRegion: "center" }];
-const fixtures = new Map([[1, "pendant" as const]]);
+const lights: LightAreaAsk[] = [{ channelId: 3, lightKey: "a:0", lightIds: ["a"], positionX: 0, positionY: 1, positionZ: null, fixture: "pendant" }];
 
 beforeEach(() => {
   read.mockReset().mockReturnValue(answer());
   saved.clear();
 });
 
-it("asks with what the bridge says each lamp is, and anew when the room is saved", async () => {
-  const { result } = renderHook(() => useLightAreas("area-1", channels, fixtures));
+it("asks for each light, and anew when the room is saved", async () => {
+  const { result } = renderHook(() => useLightAreas("area-1", lights));
   await waitFor(() => expect(result.current?.byChannel.get(3)).toEqual(area));
-  expect(read).toHaveBeenLastCalledWith({ areaId: "area-1", lights: [expect.objectContaining({ channelId: 3, lightIds: ["a"], fixture: "pendant" })] });
+  expect(read).toHaveBeenLastCalledWith({ areaId: "area-1", lights });
 
   const moved = { ...area, byHand: true };
   read.mockReturnValue(answer({ areas: [moved] }));
@@ -56,7 +54,7 @@ it("asks with what the bridge says each lamp is, and anew when the room is saved
 
 it("has nothing to draw of a room that cannot be read", async () => {
   read.mockReturnValue(answer({ areas: [], status: { code: "LIGHT_AREAS_NO_ROOM", message: "", details: null } }));
-  const { result } = renderHook(() => useLightAreas("area-1", channels, fixtures));
+  const { result } = renderHook(() => useLightAreas("area-1", lights));
   await waitFor(() => expect(read).toHaveBeenCalled());
   expect(result.current).toBeNull();
 });

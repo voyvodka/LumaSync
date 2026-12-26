@@ -10,8 +10,8 @@
 //! - `slot` — where a callback leaves its newest frame
 //! - `borders`, `picture_black` — what a picture shows
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub(crate) mod borders;
@@ -192,7 +192,7 @@ pub fn open_live_source(
     plan: &CapturePlan,
 ) -> Result<Box<dyn AmbilightFrameSource>, AmbilightCaptureError> {
     SupervisedSource::open(opener, plan)
-        .map(|source| Box::new(Counted::new(Box::new(source))) as Box<dyn AmbilightFrameSource>)
+        .map(|source| Box::new(source) as Box<dyn AmbilightFrameSource>)
 }
 
 /// The main display at the default rate, on this system's own capture.
@@ -212,75 +212,10 @@ pub fn create_live_frame_source() -> Result<Box<dyn AmbilightFrameSource>, Ambil
 // The app's own windows and the capture
 // ---------------------------------------------------------------------------
 
-/// Live capture sources running now. Where the preview cannot keep its twin
-/// out of the capture (Linux, Windows before 10 2004), it hides the twin while
-/// this is above zero, or Ambilight would light the strip from the twin.
-static LIVE_SOURCES: AtomicUsize = AtomicUsize::new(0);
-
-type CaptureListener = Box<dyn Fn(bool) + Send + Sync>;
-static CAPTURE_LISTENER: OnceLock<CaptureListener> = OnceLock::new();
-
-pub fn capture_active() -> bool {
-    LIVE_SOURCES.load(Ordering::SeqCst) > 0
-}
-
-/// Called with `true` when the first live source starts and `false` when the
-/// last one stops, on the thread that started or dropped it. Set once.
-pub fn on_capture_active_changed(listener: CaptureListener) {
-    let _ = CAPTURE_LISTENER.set(listener);
-}
-
-fn notify_capture_active(active: bool) {
-    if let Some(listener) = CAPTURE_LISTENER.get() {
-        listener(active);
-    }
-}
-
-struct Counted(Box<dyn AmbilightFrameSource>);
-
-impl Counted {
-    fn new(inner: Box<dyn AmbilightFrameSource>) -> Self {
-        if LIVE_SOURCES.fetch_add(1, Ordering::SeqCst) == 0 {
-            notify_capture_active(true);
-        }
-        Self(inner)
-    }
-}
-
-impl Drop for Counted {
-    fn drop(&mut self) {
-        if LIVE_SOURCES.fetch_sub(1, Ordering::SeqCst) == 1 {
-            notify_capture_active(false);
-        }
-    }
-}
-
-impl AmbilightFrameSource for Counted {
-    fn capture_frame(&mut self) -> Result<Arc<CapturedFrame>, AmbilightCaptureError> {
-        self.0.capture_frame()
-    }
-
-    fn frame_signal(&self) -> Option<Arc<LatestFrame>> {
-        self.0.frame_signal()
-    }
-
-    fn state(&self) -> SourceState {
-        self.0.state()
-    }
-
-    fn retry_now(&self) -> bool {
-        self.0.retry_now()
-    }
-
-    fn tick(&mut self) {
-        self.0.tick();
-    }
-}
-
 /// Keep every window of this app out of the live capture, or let them back
-/// in. The preview session turns it on while it is open, so its twin and
-/// bar never light the strip. Only macOS filters by application; Windows
-/// keeps the preview windows out per window (`preview::windows`), and Linux
+/// in. On while something is set on the screen, so the veil over the picture never
+/// reaches the lights. Only macOS filters by application; Windows
+/// keeps the overlay out per window (`on_screen::exclusion`), and Linux
 /// cannot.
 pub fn set_own_windows_excluded(excluded: bool) {
     #[cfg(target_os = "macos")]
@@ -290,7 +225,7 @@ pub fn set_own_windows_excluded(excluded: bool) {
 }
 
 /// The one window of this app the capture still sees while the app is left
-/// out: the preview's scene, which Ambilight is there to light. A window
+/// out: its own picture, which Ambilight is there to follow. A window
 /// number (`CGWindowID`); the window must be on screen, or ScreenCaptureKit
 /// does not list it. macOS only — elsewhere nothing leaves the app out.
 pub fn set_capture_excepted_window(window: Option<u32>) {
@@ -339,30 +274,6 @@ mod platform {
 mod tests {
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     use super::{create_live_frame_source, AmbilightCaptureError};
-
-    /// Where the twin cannot be excluded it hides while capture runs, so the
-    /// count must cover a source's whole life and two sources must not end
-    /// it early.
-    #[test]
-    fn capture_is_active_while_any_live_source_lives() {
-        struct Idle;
-        impl super::AmbilightFrameSource for Idle {
-            fn capture_frame(
-                &mut self,
-            ) -> Result<std::sync::Arc<super::CapturedFrame>, super::AmbilightCaptureError>
-            {
-                Err(super::AmbilightCaptureError::FrameUnavailable)
-            }
-        }
-
-        assert!(!super::capture_active());
-        let first = super::Counted::new(Box::new(Idle));
-        let second = super::Counted::new(Box::new(Idle));
-        drop(first);
-        assert!(super::capture_active());
-        drop(second);
-        assert!(!super::capture_active());
-    }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     #[test]

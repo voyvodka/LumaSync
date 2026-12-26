@@ -770,15 +770,16 @@ mod tests {
     }
 
     // ---------------------------------------------------------------------
-    // Shared geometry fixture — also read by the twin overlay's vitest suite
-    // (src/features/preview/__tests__/ledScreenGeometry.test.ts), so strip
+    // Shared geometry fixture — also read by vitest
+    // (src/features/calibration/model/__tests__/ledScreenGeometry.test.ts), so strip
     // order and sampling position cannot drift between Rust and TS.
     // ---------------------------------------------------------------------
 
     const GOLDEN_GEOMETRY_PATH: &str =
-        "../src/features/preview/__tests__/ledScreenGeometry.golden.json";
-    const GOLDEN_GEOMETRY: &str =
-        include_str!("../../../src/features/preview/__tests__/ledScreenGeometry.golden.json");
+        "../src/features/calibration/model/__tests__/ledScreenGeometry.golden.json";
+    const GOLDEN_GEOMETRY: &str = include_str!(
+        "../../../src/features/calibration/model/__tests__/ledScreenGeometry.golden.json"
+    );
 
     #[derive(Deserialize)]
     struct GoldenGeometry {

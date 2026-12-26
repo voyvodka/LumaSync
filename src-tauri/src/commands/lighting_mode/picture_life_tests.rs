@@ -21,11 +21,9 @@ use super::{LightingModeConfig, LightingModeKind};
 use crate::away::AwayWatch;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::hue::state_store::HueRuntimeTriggerSource;
-use crate::commands::preview::scene::stop_preview_scene;
-use crate::commands::preview::session::{
-    end_session, hold_preview, HoldPreviewPayload, PreviewSessionResult,
-};
-use crate::commands::preview::{PreviewSessionState, SceneKind};
+use crate::commands::on_screen::scene::stop_scene;
+use crate::commands::on_screen::session::{end_session, EndedBy, OnScreenResult};
+use crate::commands::on_screen::SceneKind;
 use crate::commands::shell_state::ShellStateStore;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,14 +148,13 @@ fn end(rig: &Rig, end: End) {
     let app = rig.handle();
     match end {
         End::Stop => {
-            block_on(stop_preview_scene(app)).unwrap();
+            block_on(stop_scene(app)).unwrap();
         }
         End::SwitchOff => {
-            end_session(&app).unwrap();
+            end_session(&app, EndedBy::Done);
         }
         End::LedSetup => {
-            let session = rig.app.state::<PreviewSessionState>();
-            hold_preview(app, session, HoldPreviewPayload { held: true }).unwrap();
+            crate::app_light::hold_app_lights(app, true, crate::app_light::HoldReason::LedSetup);
         }
         End::ScreenGone => screen_goes(rig),
         End::SameMode => match rig.state().snapshot.read().mode.kind {
@@ -212,14 +209,14 @@ fn picture(
     rig: &Rig,
     over: Over,
     bridge: Bridge,
-) -> Option<JoinHandle<Result<PreviewSessionResult, String>>> {
+) -> Option<JoinHandle<Result<OnScreenResult, String>>> {
     if over == Over::Test {
         light_a_test(rig);
     }
     if bridge == Bridge::Slow {
         let gate = rig.hue.hold_starts();
         let entered = rig.hue.starts_entered();
-        let pressed = spawn(start(rig, SceneKind::Spiral));
+        let pressed = spawn(start(rig, SceneKind::Colour));
         wait_until("the bridge was not asked", || {
             rig.hue.starts_entered() > entered
         });
@@ -229,15 +226,15 @@ fn picture(
     }
     script(rig, bridge);
     if over == Over::Picture {
-        play(rig, SceneKind::Sunset);
+        play(rig, SceneKind::Screen);
     }
-    let played = block_on(start(rig, SceneKind::Spiral)).unwrap();
+    let played = block_on(start(rig, SceneKind::Colour)).unwrap();
     let hue_alone = matches!(over, Over::Off(HUE) | Over::Mode(_, HUE));
     let nothing_to_light = hue_alone && !matches!(bridge, Bridge::Answers | Bridge::Reconnects);
     let expected = if nothing_to_light {
-        "PREVIEW_SCENE_NO_OUTPUT"
+        "ON_SCREEN_NO_OUTPUT"
     } else {
-        "PREVIEW_SCENE_STARTED"
+        "ON_SCREEN_UPDATED"
     };
     assert_eq!(played.status.code, expected, "{over:?} {bridge:?}");
     None
@@ -252,8 +249,7 @@ pub(crate) fn facts(rig: &Rig) -> Value {
     let running = rig.running();
     let state = rig.state();
     let intent = state.outputs.intent();
-    let mut saved = rig.app.state::<ShellStateStore>().snapshot().state;
-    saved.as_mut().map(|state| state.remove("ledPreviewBar"));
+    let saved = rig.app.state::<ShellStateStore>().snapshot().state;
     json!({
         "running": running,
         "worker": rig.worker_running(),

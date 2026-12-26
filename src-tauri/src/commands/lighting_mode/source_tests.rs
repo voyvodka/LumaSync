@@ -41,7 +41,7 @@ use crate::commands::led_output::{
     LED_FRAME_HEADER_BYTES,
 };
 use crate::commands::local_outputs::UsbOutputPlan;
-use crate::commands::preview::PreviewSessionState;
+use crate::commands::on_screen::OnScreenState;
 use crate::commands::runtime_telemetry::{
     read_runtime_health, read_runtime_telemetry, CaptureRecovery, RuntimeHealth,
     RuntimeTelemetryState, SharedRuntimeTelemetry,
@@ -297,9 +297,8 @@ fn whatever_the_worker_reads_besides_frames_pokes_it_when_it_changes() {
     });
     pokes("a Hue stream that goes", &|| rig.hue.stream_drops());
     pokes("a Hue stream that comes", &|| rig.hue.stream_up());
-    let twin = rig.handle().state::<PreviewSessionState>().twin_open();
-    pokes("a preview that opens", &|| twin.set(true));
-    pokes("a preview that asks", &|| twin.ask_for_frame());
+    let lamps = rig.handle().state::<OnScreenState>().lamp_gate();
+    pokes("an overlay that asks", &|| lamps.set(true));
     pokes("a stop", &|| {
         let worker = rig.state().lock_owner_recovered().worker.take();
         worker.expect("a worker runs").stop();

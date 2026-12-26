@@ -19,22 +19,22 @@ const LIGHT_AREAS_NO_ROOM: &str = "LIGHT_AREAS_NO_ROOM";
 /// A screen nobody can measure is taken to be the usual one.
 const USUAL_ASPECT: f32 = 16.0 / 9.0;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightAreaAsk {
     channel_id: u8,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     light_key: Option<String>,
     light_ids: Vec<String>,
     position_x: f32,
     position_y: f32,
-    #[serde(default)]
     position_z: Option<f32>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     bridge_position_x: Option<f32>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     bridge_position_y: Option<f32>,
-    #[serde(default, deserialize_with = "known_fixture")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "known_fixture")]
     fixture: Option<HueFixture>,
 }
 

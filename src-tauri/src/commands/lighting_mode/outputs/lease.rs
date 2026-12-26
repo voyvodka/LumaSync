@@ -1,4 +1,4 @@
-//! The Hue lease — a test pattern, or a test picture of the preview, borrowing the stream.
+//! The Hue lease — a test pattern, or a picture on the screen, borrowing the stream.
 //! Each is a holder of its own: a test can start while a picture holds the stream and the
 //! other way round, and the one that ends must not take it from the one that lights with it.
 

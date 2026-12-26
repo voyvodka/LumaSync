@@ -31,7 +31,7 @@ use super::{LightingModeKind, LightingRuntimeState};
 use crate::app_light::saved::AppLight;
 use crate::commands::ambilight_capture::CapturedFrame;
 use crate::commands::led_calibration::LedSegment;
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::SceneKind;
 use crate::commands::test_pattern::TestPatternKind;
 use crate::lights::host::{Drawn, Facts, Hosted};
 use crate::test_wait::wait_until;
@@ -417,7 +417,7 @@ fn a_light_that_is_added_or_moved_under_a_test_or_a_scene_is_drawn_at_once() {
             let (rig, lamp) = with_a_lamp();
             choose(&rig, over, Some(&["usb"]));
             let run = if is_scene {
-                block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+                block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
                 None
             } else {
                 let test = json!({ "pattern": { "kind": "guide" }, "brightness": 1.0 });
@@ -462,7 +462,7 @@ fn a_scene_and_the_light_of_an_app_are_drawn_for_the_lamp_too() {
     choose(&rig, Solid, Some(&[]));
     next(&lamp);
 
-    block_on(start_scene_queued(rig.handle(), SceneKind::Spiral)).unwrap();
+    block_on(start_scene_queued(rig.handle(), SceneKind::Colour)).unwrap();
     follows_the_run(&rig, &lamp);
     assert!(!next(&lamp).fills);
     stop_scene_lighting(&rig.handle()).unwrap();

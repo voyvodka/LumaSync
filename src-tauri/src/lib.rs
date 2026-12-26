@@ -29,10 +29,10 @@ mod commands {
     pub mod local_reconnect;
     pub mod main_thread;
     pub mod notifications;
+    pub mod on_screen;
     pub mod overlay_window;
     pub mod platform;
     pub(crate) mod port_gate;
-    pub mod preview;
     pub mod room_affinity;
     pub mod room_feed;
     pub mod room_map;
@@ -123,19 +123,17 @@ use commands::lighting_mode::{
 use commands::local_outputs::{get_local_outputs, LocalOutputRegistry};
 use commands::local_reconnect::LocalReconnect;
 use commands::notifications::{request_notification_permission, show_notification};
+use commands::on_screen::colours::subscribe_on_screen_colors;
+use commands::on_screen::looks::set_on_screen_look;
+use commands::on_screen::scene::set_on_screen_picture;
+use commands::on_screen::session::{
+    close_on_screen, get_on_screen, open_on_screen, touch_on_screen,
+};
+use commands::on_screen::{EndedBy, OnScreenState};
 use commands::overlay_window::{
     close_display_overlay, open_display_overlay, update_display_overlay_preview, OverlayState,
 };
 use commands::platform::open_log_dir;
-use commands::preview::bar::{expand_preview_bar, fit_preview_bar};
-use commands::preview::feed::subscribe_twin_frames;
-use commands::preview::scene::{
-    set_preview_scene_black_borders, set_preview_scene_brightness, start_preview_scene,
-    stop_preview_scene,
-};
-use commands::preview::session::{
-    close_preview, get_preview_session, hold_preview, open_preview, PreviewSessionState,
-};
 use commands::room_feed::{subscribe_room_lights, unsubscribe_room_lights};
 use commands::room_map::save_load::{copy_background_image, update_hue_channel_positions};
 use commands::runtime_telemetry::{
@@ -174,6 +172,8 @@ pub(crate) fn show_and_focus_settings<R: Runtime>(app: &AppHandle<R>) {
 
 /// The main window as it stands.
 pub(crate) fn bring_forward<R: Runtime>(app: &AppHandle<R>) {
+    // It may have been put away for what is being set on the screen, which would lie over it.
+    commands::on_screen::end_if_on(app, EndedBy::Done);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = commands::window_visibility::show_page(&window);
@@ -196,15 +196,9 @@ pub(crate) fn bring_forward<R: Runtime>(app: &AppHandle<R>) {
 /// trip through a webview, so this closes the windows directly and shows the
 /// main window.
 pub(crate) fn close_all_overlays<R: Runtime>(app: &AppHandle<R>) {
-    match commands::preview::end_session(app) {
-        Ok(result) if result.status.details.is_some() => {
-            log::warn!(
-                "[tray] closing the preview left a window: {:?}",
-                result.status.details
-            );
-        }
-        Ok(_) => {}
-        Err(error) => log::warn!("[tray] closing the preview failed: {error}"),
+    let ended = commands::on_screen::end_session(app, EndedBy::Done);
+    if let Some(details) = ended.status.details {
+        log::warn!("[tray] a window over the screen was left: {details}");
     }
 
     if let Some(overlay_state) = app.try_state::<commands::overlay_window::OverlayState>() {
@@ -361,9 +355,8 @@ pub fn run() {
     // then restore the saved UI mode" rule and causes a visible resize flash.
     // `skip_initial_state("main")` keeps the save-on-close behavior but
     // disables the automatic restore so the JS bootstrap owns everything.
-    // Every other window is built at its own size and place: tracked, the
-    // preview's popup came back at a size an older build gave it, and the
-    // overlays at a display's size and visibility from another session.
+    // Every other window is built at its own size and place: tracked, an
+    // overlay came back at a display's size and visibility from another session.
     builder = builder.plugin(
         tauri_plugin_window_state::Builder::default()
             .with_filter(|label| label == "main")
@@ -568,9 +561,7 @@ pub fn run() {
             app.manage(LightingRuntimeState::default());
             app.manage(away::AwayWatch::default());
             app_light::install(app.handle());
-            app.manage(PreviewSessionState::default());
-            commands::preview::exclusion::install(app.handle());
-            commands::preview::watch_front_app(app.handle());
+            app.manage(OnScreenState::default());
             app.manage(HueRuntimeStateStore::default());
             app.manage(HueAreaChanges::default());
             app.manage(RuntimeTelemetryState::default());
@@ -694,8 +685,8 @@ pub fn run() {
                     // minimise or restore resizes (Windows) and a window
                     // coming or going moves focus, so either re-reads it.
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
-                        if matches!(event, tauri::WindowEvent::Focused(_)) {
-                            commands::preview::bar::follow_front(window.app_handle());
+                        if let tauri::WindowEvent::Focused(has_it) = event {
+                            commands::on_screen::focus_moved(window.app_handle(), label, *has_it);
                         }
                         match event {
                             tauri::WindowEvent::Focused(false) => {
@@ -717,17 +708,15 @@ pub fn run() {
                 }
                 return;
             }
-            // The popup's close or a twin lost with its display ends the session,
-            // so the other window is not stranded.
-            if commands::preview::is_preview_window(label) {
+            // One that goes on its own, with its display, ends the session.
+            if commands::on_screen::is_on_screen_window(label) {
                 let app = window.app_handle();
                 match event {
                     tauri::WindowEvent::Destroyed => {
-                        commands::preview::on_session_window_destroyed(app, label);
+                        commands::on_screen::on_session_window_destroyed(app, label);
                     }
-                    tauri::WindowEvent::Focused(_) => commands::preview::bar::follow_front(app),
-                    tauri::WindowEvent::Moved(at) => {
-                        commands::preview::bar::note_moved(app, label, (at.x, at.y));
+                    tauri::WindowEvent::Focused(has_it) => {
+                        commands::on_screen::focus_moved(app, label, *has_it);
                     }
                     _ => {}
                 }
@@ -765,20 +754,16 @@ pub fn run() {
             simulate_hue_fault, // debug: real fault injection, release: returns error stub
             start_led_test_pattern,
             stop_led_test_pattern,
-            open_preview,
-            close_preview,
-            get_preview_session,
-            hold_preview,
+            open_on_screen,
+            close_on_screen,
+            get_on_screen,
+            touch_on_screen,
+            set_on_screen_look,
+            set_on_screen_picture,
+            subscribe_on_screen_colors,
             hold_app_lights,
             list_open_apps,
             get_app_lights,
-            fit_preview_bar,
-            expand_preview_bar,
-            subscribe_twin_frames,
-            start_preview_scene,
-            stop_preview_scene,
-            set_preview_scene_brightness,
-            set_preview_scene_black_borders,
             check_for_update,
             download_and_install_update,
             get_launch_context,

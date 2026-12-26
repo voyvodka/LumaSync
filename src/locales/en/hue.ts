@@ -159,6 +159,13 @@ export default {
     hint: "The picked lamp takes its colour from the bright part of the picture. Set where it stands in the room.",
     drawing: "{{name}} takes its colour from the bright part of the picture",
     byHand: "Set by hand",
+    set: "Set on screen",
+    picture: "Colour picture",
+    reset: "Reset",
+    done: "Done",
+    starting: "The lights are coming on…",
+    saveFailed: "That couldn't be saved. The lamp looks where it did before.",
+    pictureFailed: "The colour picture didn't open.",
   },
   channelMap: {
     title: "Hue channels",

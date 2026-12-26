@@ -3,7 +3,7 @@
 
 use super::super::runtime::later;
 use super::*;
-use crate::commands::preview::{choice_answered, choice_pressed, PreviewSessionState};
+use crate::commands::on_screen::{choice_answered, choice_pressed, OnScreenState};
 
 /// Which way the user went: away (locked, asleep, display off) or back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,10 +322,10 @@ pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKin
     });
 }
 
-/// A picture of the preview has the lights, is on its way to them, or is not off them yet.
+/// A picture on the screen has the lights, is on its way to them, or is not off them yet.
 pub(super) fn picture_takes_lights<R: Runtime>(app: &AppHandle<R>) -> bool {
     let on_screen = app
-        .try_state::<PreviewSessionState>()
+        .try_state::<OnScreenState>()
         .is_some_and(|preview| preview.has_scene());
     on_screen || app.state::<LightingRuntimeState>().scene_active()
 }

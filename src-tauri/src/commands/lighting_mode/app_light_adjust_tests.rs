@@ -21,7 +21,7 @@ use super::{LightingModeConfig, LightingModeKind, TEST_PORT};
 use crate::app_light::saved::AppLight;
 use crate::commands::ambilight_capture::{AmbilightCaptureError, CapturedFrame};
 use crate::commands::hue_intensity::LightingSmoothingPreset;
-use crate::commands::preview::SceneKind;
+use crate::commands::on_screen::SceneKind;
 
 fn scene(id: &str) -> AppLight {
     AppLight::Scene(id.to_string())
@@ -367,7 +367,7 @@ fn a_dim_while_a_picture_plays_over_an_apps_light_is_that_runs() {
     for light in &lights {
         for by_the_tray in [true, false] {
             is_the_runs_alone(light, |rig| {
-                play(rig, SceneKind::Spiral);
+                play(rig, SceneKind::Colour);
                 let mut look = rig.state().snapshot.read().mode;
                 let level = look.level;
                 if by_the_tray {

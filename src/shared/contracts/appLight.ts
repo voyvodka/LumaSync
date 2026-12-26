@@ -13,8 +13,8 @@ import type { LightingModeKind } from "./mode";
 
 export const APP_LIGHT_COMMANDS = {
   /**
-   * A scene is being edited with the page's own controls: until it is let go, no app's light starts or
-   * ends. Rust lets go by itself when the page goes or its window is put away.
+   * Until it is let go, no app's light starts or ends. Rust lets go by itself when the page goes or its window is
+   * put away. LED Setup also ends what is set on the screen: its own LEDs are drawn there.
    */
   HOLD_APP_LIGHTS: "hold_app_lights",
   /** The apps with a window open now. Tens of milliseconds, off the main thread; nothing of it is kept. */
@@ -26,6 +26,9 @@ export const APP_LIGHT_EVENTS = {
   /** The payload is an {@link AppLightsSnapshot}. Sent to the main window when it changes. */
   CHANGED: "app-light://changed",
 } as const;
+
+/** Why no app's light may start or end: a scene is being edited with the page's own controls, or LED Setup is open. */
+export type AppLightsHold = "sceneEdit" | "ledSetup";
 
 /** {@link AppLightsSnapshot} names the row for other full-screen apps by this; no entry has it for an id. */
 export const FULL_SCREEN_ROW = "fullScreen";

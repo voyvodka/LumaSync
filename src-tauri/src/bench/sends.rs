@@ -242,7 +242,7 @@ pub(super) fn run(
         None,
         RoomGeometryLive::new(None),
         WorkerPacing {
-            // As the preview's latency test runs: nothing smoothed, nothing adapted.
+            // As the delay's test runs: nothing smoothed, nothing adapted.
             latency: Some(Arc::new(|_: &LatencyResult| {})),
             ..WorkerPacing::live(output.capture_interval())
         },

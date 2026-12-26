@@ -41,7 +41,7 @@ describe("buildShellNotices", () => {
       availability: "checking",
       captureStalled: { bucket: CAPTURE_FAILURE_BUCKET.DISPLAY, reason: "", recovery: null },
       stopFailedTargets: ["hue"],
-      previewOpenFailure: "PREVIEW_OPEN_FAILED",
+      onScreenTrouble: "ON_SCREEN_OPEN_FAILED",
       hueLeftOut: HUE_LEFT_OUT_REASON.AUTH,
       usbHeldOut: "unplugged",
       hueColorNotice: HUE_SOLID_COLOR_STATUS.APPLY_SKIPPED_NO_LIGHTS,
@@ -49,7 +49,7 @@ describe("buildShellNotices", () => {
     expect(build(everything).map((n) => n.id)).toEqual([
       SHELL_NOTICE_IDS.CAPTURE_STALLED,
       SHELL_NOTICE_IDS.STOP_FAILED,
-      SHELL_NOTICE_IDS.PREVIEW_OPEN_FAILED,
+      SHELL_NOTICE_IDS.ON_SCREEN,
       SHELL_NOTICE_IDS.HUE_LEFT_OUT,
       SHELL_NOTICE_IDS.USB_DISCONNECTED,
       SHELL_NOTICE_IDS.HUE_COLOR,

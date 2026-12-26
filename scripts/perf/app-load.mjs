@@ -156,7 +156,6 @@ async function measure(program, name, strip, display) {
       await sleep(5_000);
       await invoke(port, command, args, window);
     }
-    if (load.logs) await waitFor(`"${load.logs}" was in the log`, app, START_MS, () => log().includes(load.logs));
     if (load.press) await press(port, load.press);
     await sleep(SETTLE_MS);
     const isShown = async () => load.shows === undefined || (await finds(port, load.shows));

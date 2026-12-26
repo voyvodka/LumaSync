@@ -19,15 +19,17 @@
 
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
-import { PREVIEW_COMMANDS } from "@/shared/contracts/preview";
+import { ON_SCREEN_LABEL_PREFIX } from "@/shared/contracts/onScreen";
 
 import { dispatch, hasFixture } from "./dispatch";
 import { handleEventPluginCommand, isEventPluginCommand } from "./eventBridge";
 import { reloadWithScenario } from "./reload";
 import { DEFAULT_SCENARIO, SCENARIOS, SCENARIO_IDS, type ScenarioId } from "./scenarios";
 import { MOCK_HAS_REAL_IPC } from "./runtime";
+import { playFilm } from "./film";
 import { installAppRules } from "./handlers/lighting";
 import { installLightsAnnouncer } from "./lights";
+import { setOnThisTab } from "./onScreenTab";
 import { installLocalOutputsAnnouncer } from "./localOutputs";
 import { restoreWorld, setWorld } from "./state";
 
@@ -55,8 +57,8 @@ installLightsAnnouncer();
 installAppRules();
 
 if (!MOCK_HAS_REAL_IPC) {
-  // The label picks the branch `main.tsx` takes between the app tree, the LED
-  // twin overlay and the control popup.
+  // The label picks the branch `main.tsx` takes between the app tree and
+  // the windows over the real screen.
   const label = query.get("window") ?? "main";
   mockWindows(label);
   // Without a Rust process there is nothing behind passthrough, so anything the
@@ -82,8 +84,9 @@ if (!MOCK_HAS_REAL_IPC) {
     }
     return dispatch(command, args);
   });
-  // A preview's window exists only while the preview is open, and has nothing to show otherwise.
-  if (label !== "main") void dispatch(PREVIEW_COMMANDS.OPEN_PREVIEW);
+  // A window over the screen exists only while something is set there, and has nothing to show otherwise.
+  if (label !== "main") void setOnThisTab(query.get("show") === "delay" ? "delay" : "area");
+  if (label.startsWith(ON_SCREEN_LABEL_PREFIX)) playFilm();
 }
 
 console.info(

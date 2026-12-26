@@ -162,6 +162,13 @@ const hue: AddedCatalogue<typeof enHue> = {
     hint: "La lampe choisie prend sa couleur dans la partie claire de l’image. Sa place se règle dans la pièce.",
     drawing: "{{name}} prend sa couleur dans la partie claire de l’image",
     byHand: "Réglé à la main",
+    set: "Régler à l’écran",
+    picture: "Image colorée",
+    reset: "Réinitialiser",
+    done: "Terminé",
+    starting: "Les lumières s’allument…",
+    saveFailed: "Enregistrement impossible. La lampe regarde où elle regardait avant.",
+    pictureFailed: "L’image colorée ne s’est pas ouverte.",
   },
   channelMap: {
     title: "Canaux Hue",
