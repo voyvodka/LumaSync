@@ -1,5 +1,5 @@
 // The colour of each light in the list under Solid: its own where it is painted, else that of all.
-import { PAINT_LENGTH, type Painted, type PaintLook } from "@/shared/contracts/painting";
+import { isSamePainted, PAINT_LENGTH, type Painted, type PaintLook } from "@/shared/contracts/painting";
 import { type Rgb, rgbToHex } from "@/shared/lib/color";
 import { paint, paintedParts } from "@/shared/lib/painting";
 
@@ -30,7 +30,9 @@ export function dimLights(painted: Painted | null | undefined, keys: readonly st
     const own = now[key] ?? [];
     // Nothing of its own, and as bright as everybody.
     if (own.length === 0 && share >= 100) return now;
-    return own.reduce<Painted>((laid, { from, to, ...look }) => paint(laid, key, at(look), from, to), paint(now, key, at(all)));
+    const laid = own.reduce<Painted>((so, { from, to, ...look }) => paint(so, key, at(look), from, to), paint(now, key, at(all)));
+    // Back at everybody's brightness in everybody's colour, it goes along with that again.
+    return share >= 100 && isSamePainted({ [key]: laid[key] ?? [] }, paint({}, key, all)) ? paint(laid, key, null) : laid;
   }, painted ?? {});
 }
 
