@@ -79,6 +79,7 @@ import type {
   LIGHTING_RUNTIME_COMMANDS,
   LightingRuntimeSnapshot,
   LightingTuning,
+  OutsideRequest,
   RetuneLightingResult,
 } from "./lightingRuntime";
 import type {
@@ -248,6 +249,7 @@ export interface CommandMap {
   /** `unlessAway`: refused while the user is away and the lights are dark for it (`OUTPUTS_REFUSED`).
    *  For a start the window makes a while after the press. */
   apply_outputs: Command<{ request: ApplyOutputsRequest; unlessAway?: boolean }, ApplyOutputsResult>;
+  set_lights_from_outside: Command<{ request: OutsideRequest }, ApplyOutputsResult>;
   retune_lighting: Command<{ tuning: LightingTuning }, RetuneLightingResult>;
   get_lighting_runtime: NoArgs<LightingRuntimeSnapshot>;
 
