@@ -300,7 +300,7 @@ pub fn note_lighting<R: Runtime>(app: &AppHandle<R>, snapshot: &LightingRuntimeS
     note_changed(app);
 }
 
-fn announce<R: Runtime>(app: &AppHandle<R>) {
+pub(super) fn announce<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LightsState>();
     {
         let mut pace = locked(&state.pace);

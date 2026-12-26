@@ -6,7 +6,7 @@ use tauri::async_runtime::block_on;
 use tauri::Listener;
 
 use super::super::host::{Air, Facts, Sockets};
-use super::super::list::{count_lights, snapshot, LightCounts};
+use super::super::list::{announce, count_lights, snapshot, LightCounts};
 use super::super::run_tests::{choose, two_strips};
 use super::super::search::BrandsHandle;
 use super::super::wire::LightState;
@@ -578,18 +578,31 @@ fn what_a_light_says_of_itself_is_kept_and_takes_no_turn() {
 fn the_news_goes_out_before_anything_is_written_down() {
     let (rig, fake) = rig(&["govee"], json!([bars()]));
     let light = fake.last("bars").1;
+    let identity = "aa:bb";
+    let (here, is_told) = (std::thread::current().id(), Arc::<AtomicBool>::default());
+    let tells = Arc::clone(&is_told);
     rig.app.listen_any(LIGHTS_CHANGED_EVENT, move |_| {
+        if std::thread::current().id() != here {
+            return;
+        }
         light.says(|report| {
             report.met = Some(Met {
-                identity: Some("aa:bb".into()),
+                identity: Some(identity.into()),
                 ..Met::default()
             });
         });
+        tells.store(true, Ordering::SeqCst);
     });
-    change(&rig, |row| row["name"] = json!("Bars"));
-    wait_until("it was not written down", || {
-        row(&rig, 0)["identity"] == json!("aa:bb")
-    });
+    // The app's own look can be the one that tells a change.
+    let mut names = 0_u32..;
+    while !is_told.load(Ordering::SeqCst) {
+        change(&rig, |row| {
+            row["name"] = json!(format!("Bars {}", names.next().unwrap()))
+        });
+        announce(&rig.handle());
+    }
+    let roster = rig.app.state::<Roster>();
+    assert!(locked(&roster.pace).last.is_some());
 }
 
 /// A lamp that counts anew in every answer.
