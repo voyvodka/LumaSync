@@ -2,6 +2,7 @@
   /* No values between the two, so the name and the state take the card's whole width. */
   .who { display: flex; flex: 1 1 0; min-width: 0; }
   .who > div { flex: 1 1 0; }
+  .who[data-with-bar] { flex: 1 1 128px; max-width: 200px; }
   /* Why it did not blink and what to do, whole: the state's own line has room for a few words. */
   .who:has(+ .why) { flex: 0 0 184px; }
   .why {

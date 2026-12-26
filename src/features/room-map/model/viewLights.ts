@@ -10,7 +10,7 @@ import { huePaintKey } from "@/shared/lib/painting";
 
 import { backlightOf } from "./backlight";
 import { decorLightNames, listDecorLights } from "./decorLight";
-import { cubesOf } from "./hueLamps";
+import { cubesOf, segmentsOf } from "./hueLamps";
 import type { LightNames } from "./lightNames";
 import { decorLightObjectId, hueChannelObjectId, usbStripObjectId } from "./objectId";
 import { resolveInspectorTarget } from "./resolveInspectorTarget";
@@ -38,6 +38,8 @@ export interface ViewLight {
   unmatched: boolean;
   /** USB only: the strip's own id. */
   stripId: string | null;
+  /** Hue only: how many colours the lamp has at once. */
+  zones: number;
   /** Hue only: what the lamp's own colour is kept under; null for a channel of no one lamp. */
   paintKey: string | null;
 }
@@ -53,7 +55,7 @@ export interface ViewLightSources {
 }
 
 function hueLight(channel: HueChannelPlacement, sources: ViewLightSources): ViewLight {
-  const { zones, areaChannels, liveChannelIds, families, names } = sources;
+  const { config, zones, areaChannels, liveChannelIds, families, names } = sources;
   const [cube] = cubesOf(channel);
   const info = channel.channelId == null ? undefined : areaChannels.find((c) => c.channelId === channel.channelId);
   return {
@@ -68,6 +70,7 @@ function hueLight(channel: HueChannelPlacement, sources: ViewLightSources): View
     unread: liveChannelIds === null && channel.channelId != null,
     unmatched: channel.channelId == null,
     stripId: null,
+    zones: segmentsOf(channel, config).length,
     paintKey: huePaintKey(channel.lightKey ?? info?.lightKey),
   };
 }
@@ -89,6 +92,7 @@ export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLi
     unread: false,
     unmatched: false,
     stripId: null,
+    zones: 1,
     paintKey: null,
   }));
   const usb = config.usbStrips.map<ViewLight>((strip) => ({
@@ -103,6 +107,7 @@ export function buildViewLights(sources: ViewLightSources, t: TFunction): ViewLi
     unread: false,
     unmatched: false,
     stripId: strip.stripId,
+    zones: 1,
     paintKey: null,
   }));
   return [...hue, ...decor, ...usb];
