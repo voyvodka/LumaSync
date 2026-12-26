@@ -473,6 +473,7 @@ impl LightingRuntimeState {
 
     /// Takes the mode commands' turn, as a command in flight would hold it.
     pub(crate) fn hold_transition_for_tests(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        let _waits = Counted::one_more(&self.waiting);
         self.transitions.blocking_lock()
     }
 

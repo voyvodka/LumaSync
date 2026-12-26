@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::super::super::lighting_mode::hue_driver::hue_driver_for;
 use super::super::super::lighting_mode::outputs::{
-    cancel_boot_hue_waits, change_area_with_hue_let_go, release_hue_of_its_area,
+    cancel_boot_hue_waits, change_area_with_hue_let_go, mode_is_on_hue, release_hue_of_its_area,
 };
 use super::super::super::lighting_mode::snapshot::OutputTarget;
 use super::super::super::shell_state::{self, ShellStateStore};
@@ -582,13 +582,15 @@ impl<R: Runtime> Work<'_, R> {
         let mut has_let_go = false;
         let starts_wait = loop {
             let starts_wait = store.hold_starts_off().await;
-            if !is_ours(self.app, area_id) {
+            // The release took Hue out of the mode: a press since has put it back, started or not.
+            let is_wanted_again = has_let_go && mode_is_on_hue(self.app);
+            if !is_ours(self.app, area_id) && !is_wanted_again {
                 break starts_wait;
             }
             // The release waits for the lighting's turn, which a start may hold.
             drop(starts_wait);
             if has_let_go {
-                let why = "Hue was started again meanwhile.".to_string();
+                let why = "Hue was switched on again meanwhile.".to_string();
                 return (Report::new(Came::StillLit, None).saying(why), None);
             }
             copy = match self.let_go_of(area_id, revision).await {
