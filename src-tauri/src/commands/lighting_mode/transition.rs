@@ -810,11 +810,7 @@ fn apply_mode_change_inner(
                 let sent = match hue_output.as_ref() {
                     Some(live) => {
                         owner.hue_solid_hold = Some(HueSolidHold::over(live));
-                        live.hold_solid(HueSolidColor::corrected(
-                            [payload.r, payload.g, payload.b],
-                            payload.brightness,
-                            &correction,
-                        ))
+                        live.hold_solid(HueSolidColor::of(&payload, &correction))
                     }
                     None => Err(HUE_OUTPUT_CONTEXT_MISSING),
                 };

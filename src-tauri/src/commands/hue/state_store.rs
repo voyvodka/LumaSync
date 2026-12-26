@@ -417,7 +417,7 @@ impl HueOutputSlot {
             return Err("HUE_COLOR_APPLY_SKIPPED_NO_LIGHTS");
         }
         if let Some(color) = &self.solid {
-            color.send_to(&context.color_sender);
+            color.send_to(&context.color_sender, &context.channels);
         }
         Ok(())
     }

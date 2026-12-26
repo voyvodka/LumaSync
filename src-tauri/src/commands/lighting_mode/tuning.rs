@@ -247,11 +247,7 @@ impl Accepting {
                     }
                 }
                 if let Some(live) = hue {
-                    let sent = live.hold_solid(HueSolidColor::corrected(
-                        [payload.r, payload.g, payload.b],
-                        payload.brightness,
-                        &correction,
-                    ));
+                    let sent = live.hold_solid(HueSolidColor::of(payload, &correction));
                     match sent {
                         // Between streams: the next one is sent this colour.
                         Ok(()) | Err(HUE_OUTPUT_CONTEXT_MISSING) => {}
