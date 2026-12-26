@@ -882,7 +882,7 @@ describe("useRooms — a pick of a template", () => {
     const { result } = await open({});
     act(() => void result.current.rooms.onPick(template("empty")));
     await settle();
-    expect(line(result)).toEqual({ text: "roomMap:rooms.replaced roomMap:templates.empty.name" });
+    expect(line(result)).toEqual({ text: "roomMap:rooms.replaced roomMap:rooms.defaultName 1" });
     expect(onDisk().roomMap?.laidOut).toEqual({ template: "empty" });
   });
 

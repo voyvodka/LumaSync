@@ -40,6 +40,21 @@ describe("the strips' own colours", () => {
     expect(first!.strips.get("tv")).not.toEqual(last!.strips.get("tv"));
   });
 
+  it("plays a painted light in its own colours, a lamp's zones in the order of their segments", () => {
+    setWorld(SCENARIOS.furnished.build());
+    const zone = { x: 0, y: 0, z: 0, zOrigin: "user" as const };
+    const lamp = (channelId: number, lightKey: string) => ({ channelIndex: channelId, channelId, lightKey, ...zone });
+    mutate((world) => {
+      world.shellState.roomMap = { ...ROOM_MAP_PRESETS.strips.build()!, hueChannels: [lamp(0, "signe:1"), lamp(1, "bulb:0"), lamp(2, "signe:0")] };
+    });
+    const blue = { from: 0, to: 5000, r: 0, g: 0, b: 255 };
+    run({ kind: "solid", targets: ["hue"], solid: { r: 10, g: 200, b: 30, brightness: 1, painted: { "hue:signe": [blue], "hue:gone": [blue] } } });
+    const { layout } = open();
+    vi.advanceTimersByTime(ROOM_FRAME_MS);
+    const { lamps } = readRoomLights(frames[0]!, layout)!;
+    expect([0, 1, 2].map((channel) => Array.from(lamps.get(channel)!))).toEqual([[10, 200, 30], [10, 200, 30], [0, 0, 255]]);
+  });
+
   it("plays each channel of the room's lamps by where it is, while the bridge is lit", () => {
     setWorld(SCENARIOS.furnished.build());
     const zone = { y: 0, z: 0, zOrigin: "user" as const };

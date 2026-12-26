@@ -211,7 +211,7 @@ impl LightingRuntimeState {
             .filter(|still| still.kind == super::LightingModeKind::Solid)
         {
             if let Some(solid) = self.tuning.stored().solid {
-                still.solid = Some(solid);
+                still.solid = Some(solid.resolved());
             }
         }
         view

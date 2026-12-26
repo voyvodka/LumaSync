@@ -4,7 +4,7 @@ import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 const NOT_THE_USERS: Partial<Record<keyof RoomMapConfig, readonly string[]>> = {
   hueChannels: ["channelIndex", "channelId", "lightKey", "entertainmentAreaId"],
   zones: ["channelIndices", "entertainmentAreaId"],
-  usbStrips: ["portName", "ledCount"],
+  usbStrips: ["lightId", "portName", "ledCount"],
 };
 const LEFT_OUT: ReadonlySet<string> = new Set<keyof RoomMapConfig>(["laidOut", "hueLightsAside"]);
 

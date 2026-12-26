@@ -86,13 +86,14 @@ describe("copyGroup", () => {
     expect(copyGroup(cfg, rest, null)).toBe("nothing");
   });
 
-  it("copies a strip without its port, clear of the first and never as the screen's light", () => {
-    const strip: UsbStripPlacement = { stripId: "s", portName: "COM3", startX: 1, startY: 0.6, corners: [{ x: 2.4, y: 0.6 }], endX: 2.4, endY: 1.4, ledCount: 90, ledsPerMeter: 60 };
+  it("copies a strip without its light, clear of the first and never as the screen's light", () => {
+    const strip: UsbStripPlacement = { stripId: "s", lightId: "desk", portName: "COM3", startX: 1, startY: 0.6, corners: [{ x: 2.4, y: 0.6 }], endX: 2.4, endY: 1.4, ledCount: 90, ledsPerMeter: 60 };
     const cfg = room({ furniture: [desk], usbStrips: [strip], tvAnchor: { x: 3.2, y: 0.02, width: 1.2, height: 0.08 } });
     const { map, ids: made } = copied(cfg, [usbStripObjectId("s"), furnitureObjectId("desk")]);
     const copy = map.usbStrips[1]!;
     expect(copy).not.toHaveProperty("portName");
     expect(made).toEqual([usbStripObjectId(copy.stripId), furnitureObjectId(map.furniture[1]!.id)]);
+    expect([copy.lightId, copy.portName]).toEqual([undefined, undefined]);
     expect([copy.startX - strip.startX, copy.startY - strip.startY]).toEqual([expect.closeTo(map.furniture[1]!.x - 1, 3), expect.closeTo(map.furniture[1]!.y - 1, 3)]);
     expect(gap(legBoxes(stripPoints(copy)), legBoxes(stripPoints(strip)))).toBeGreaterThan(0.05);
     expect(backlightOf(map)).toBe(null);

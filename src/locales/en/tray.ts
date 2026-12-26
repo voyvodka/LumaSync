@@ -62,10 +62,10 @@ export default {
     title: "LumaSync is still running",
     /** By `CloseToTray.to`. */
     body: {
-      taskbar: "Its icon is at the end of the taskbar, maybe behind the ^ arrow. Click it to open LumaSync.",
-      menuBar: "Its icon is in the menu bar. Click it and choose Open LumaSync to bring the window back.",
-      panel: "Its icon is in the panel. Choose Open LumaSync in its menu to bring the window back.",
-      minimized: "This desktop has no tray, so the window was minimised. Starting LumaSync again also brings it back.",
+      taskbar: "Its icon is at the end of the taskbar, maybe behind the ^ arrow.",
+      menuBar: "Its icon is in the menu bar; open it from there.",
+      panel: "Its icon is in the panel; open it from there.",
+      minimized: "The window was minimised.",
     },
   },
 };

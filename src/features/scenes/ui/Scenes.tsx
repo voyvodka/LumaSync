@@ -16,6 +16,7 @@ import {
   SUGGESTED_SCENE_ORDER,
   isLibraryLook,
   isSceneAvailable,
+  saidInFull,
   sceneFromMode,
   sceneLevel,
   sceneMatches,
@@ -151,7 +152,7 @@ export function Scenes({ mode, showsMode = true, disabled, busy = false, onApply
     if (!moved && before.smoothing === smoothing && !pending) return;
     if (forApp) {
       // Its response is its own, and nothing of the edit was saved.
-      onApply(withResponse(before.mode, before.smoothing), { level: before.mode.level ?? null, adjusts: true });
+      onApply(saidInFull(withResponse(before.mode, before.smoothing)), { level: before.mode.level ?? null, adjusts: true });
       return;
     }
     void (async () => {
@@ -165,7 +166,7 @@ export function Scenes({ mode, showsMode = true, disabled, busy = false, onApply
       }
       if (moved || before.smoothing !== smoothing) {
         // As it was, the user's brightness left alone: what the edit was dimmed to was the scene's.
-        onApply(before.mode, { level: before.mode.level ?? null, adjusts: true });
+        onApply(saidInFull(before.mode), { level: before.mode.level ?? null, adjusts: true });
       }
     })().catch((error: unknown) => console.error("[LumaSync] putting the light back failed:", error));
   };

@@ -32,6 +32,7 @@ pub(super) fn colour(brightness: f32) -> SolidColorPayload {
         b: 20,
         brightness,
         kelvin: None,
+        painted: None,
     }
 }
 

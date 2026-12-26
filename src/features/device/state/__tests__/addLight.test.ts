@@ -20,11 +20,12 @@ const mocks = vi.hoisted(() => ({
   retryLight: vi.fn<typeof lightsApi.retryLight>(),
   ensure: vi.fn<typeof roster.ensureStripForPort>(async () => []),
   move: vi.fn<typeof roster.moveStripToPort>(async () => {}),
+  off: vi.fn<typeof roster.moveStripOffPort>(async () => {}),
   load: vi.fn<() => Promise<ShellState>>(),
 }));
 vi.mock("@/features/lights/lightsApi", () => mocks);
 vi.mock("@/features/persistence/shellStore", () => ({ shellStore: { load: mocks.load } }));
-vi.mock("../../model/usbStripRoster", () => ({ ensureStripForPort: mocks.ensure, moveStripToPort: mocks.move }));
+vi.mock("../../model/usbStripRoster", () => ({ ensureStripForPort: mocks.ensure, moveStripToPort: mocks.move, moveStripOffPort: mocks.off }));
 
 const desk = stripRow("lit", { id: "desk", address: "COM3" });
 const shelf = stripRow("oneColour", { id: "shelf", address: "COM4", brand: "adalight" });
@@ -162,14 +163,17 @@ describe("giving a light another device", () => {
     expect(heard).toEqual([{ id: before.id, replaced: before.brand !== null }]);
   });
 
-  it("leaves the room alone for a WLED device, and for one that would not open", async () => {
+  it("lets go of the port in the room for a WLED device, and leaves the room alone for one that would not open", async () => {
     mocks.replaceLight.mockResolvedValueOnce(
       answer<ReplaceLightStatusCode>("LIGHT_REPLACED", lightsNow({ ...desk, brand: "wled", address: "10.0.0.7" }), { lightId: "desk" }),
     );
     await moveOnto("desk", "wled:10.0.0.7");
+    expect(mocks.off).toHaveBeenCalledExactlyOnceWith("COM3", "desk");
+    lightsStore.ingest(lightsNow(desk));
     mocks.replaceLight.mockResolvedValueOnce(answer<ReplaceLightStatusCode>("LIGHT_NOT_OPENED", lightsNow(desk), { reason: "noAnswer" }));
     expect(await moveOnto("desk", "wled:10.0.0.7")).toMatchObject({ problem: { message: "lights:why.noAnswer" } });
     expect(mocks.move).not.toHaveBeenCalled();
+    expect(mocks.off).toHaveBeenCalledOnce();
   });
 });
 

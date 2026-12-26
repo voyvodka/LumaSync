@@ -376,6 +376,7 @@ pub(crate) async fn play_from_tray<R: Runtime>(
         }
     }
     let mut mode = play.mode;
+    mode.solid = mode.solid.map(SolidColorPayload::said_in_full);
     let scene = Some(ScenePlay::at(play.level));
     if goes_on_in(app, mode.kind).await? {
         if let (Some(ambilight), Some(smoothing)) = (mode.ambilight.as_mut(), play.smoothing) {

@@ -1,5 +1,6 @@
 // Copies of several pieces at once, put down together on free floor.
 import { coveredPieces } from "@/features/room-view/model/deskPlan";
+import { unbound } from "@/features/strips/model/placementStrip";
 import {
   type FurniturePlacement,
   resolveFurnitureType,
@@ -132,8 +133,7 @@ function copiedOnFloor(
   const light = backlightOf(cfg)?.strip;
   const stripCopies = ({ x, y }: Shift) =>
     strips.map((strip): UsbStripPlacement => {
-      const { portName: _port, ...drawn } = strip;
-      const copy = { ...drawn, stripId: crypto.randomUUID() };
+      const copy = { ...unbound(strip), stripId: crypto.randomUUID() };
       if (!resolveStripWrap(strip)) return translateStrip(copy, x, y);
       const from = groupedBox(cfg, strip)!;
       return woundAt(cfg, copy, { x: mm((from.x0 + from.x1) / 2 + x), y: mm((from.y0 + from.y1) / 2 + y) });

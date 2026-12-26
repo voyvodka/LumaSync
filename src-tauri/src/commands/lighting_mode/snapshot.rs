@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::outputs::{LightingIntent, LightingOutcome};
 use super::tuning::{LightingTuning, StoredTuning};
-use super::{LightingModeConfig, LightingModeKind, LightingRuntimeState};
+use super::{LightingModeConfig, LightingModeKind, LightingRuntimeState, SolidColorPayload};
 
 /// `LIGHTING_EVENTS.RUNTIME_CHANGED` in `src/shared/contracts/lightingRuntime.ts`.
 /// Defined in `crate::events`; re-exported here since this is the emit site.
@@ -228,6 +228,7 @@ impl LightingRuntimeSnapshot {
             self.brightness = brightness;
         }
         self.mode = mode.clone();
+        self.mode.solid = self.mode.solid.take().map(SolidColorPayload::shown);
     }
 }
 
@@ -477,6 +478,7 @@ mod tests {
                     b: 0,
                     brightness: 1.0,
                     kelvin: None,
+                    painted: None,
                 })
             });
             std::thread::sleep(Duration::from_millis(5));

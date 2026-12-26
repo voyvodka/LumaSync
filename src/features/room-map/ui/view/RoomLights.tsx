@@ -9,7 +9,7 @@ import { Popover } from "@/shared/ui/Popover/Popover";
 
 import styles from "./RoomLights.module.css";
 
-/** No per-light colour here: the running mode drives every output, and the modes have no override. */
+/** Every light at once; the list beside the room has the colour of one. */
 export function RoomLights({ buttonClassName }: { buttonClassName?: string }) {
   const { t } = useTranslation();
   const running = useRunningLightingMode();
@@ -53,7 +53,7 @@ export function RoomLights({ buttonClassName }: { buttonClassName?: string }) {
         </span>
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="below" width={320} id={id} label={t("roomMap:view.allLights")} role="dialog">
-        <div className={styles.panel}>
+        <div className={styles.panel} data-lights>
           <QuickLights scenes={false} />
         </div>
       </Popover>

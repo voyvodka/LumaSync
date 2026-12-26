@@ -461,6 +461,7 @@ mod disconnect {
                         b: 30,
                         brightness: 1.0,
                         kelvin: None,
+                        painted: None,
                     }),
                     ..LightingModeConfig::default()
                 }),
@@ -574,6 +575,7 @@ mod leave {
                         b: 30,
                         brightness: 1.0,
                         kelvin: None,
+                        painted: None,
                     }),
                     ..LightingModeConfig::default()
                 }),

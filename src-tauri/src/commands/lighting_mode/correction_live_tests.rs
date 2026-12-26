@@ -68,6 +68,7 @@ fn solid_payload(brightness: f32) -> SolidColorPayload {
         b,
         brightness,
         kelvin: None,
+        painted: None,
     }
 }
 

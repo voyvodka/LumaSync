@@ -18,6 +18,7 @@
  */
 
 import type { HueChannelPlacementOverride } from "./hue";
+import type { LightId } from "./lights";
 
 // ---------------------------------------------------------------------------
 // Room Map Commands
@@ -266,8 +267,7 @@ export function mergeHueChannels(
 
 export interface UsbStripPlacement {
   /** The placement's own key: unique on the map, the editor's object id and the save-merge key.
-   *  Not a `LedStrip.id`, even when the two are equal — the strip a placement draws is the one on
-   *  its `portName`. */
+   *  Not a `LedStrip.id`, even when the two are equal: `lightId` says which strip it draws. */
   stripId: string;
   /** Starting corner position on room perimeter */
   startX: number;
@@ -278,15 +278,12 @@ export interface UsbStripPlacement {
   /** Number of LEDs on this strip segment */
   ledCount: number;
   locked?: boolean;
-  /**
-   * USB serial port the strip is bound to (e.g.
-   * `/dev/tty.usbserial-110`). Multiple `UsbStripPlacement` rows can
-   * share the same `portName` so a single controller can host
-   * multiple physical segments. Optional for backwards compatibility
-   * with strips authored before it existed; consumers must treat `undefined`
-   * as "not yet linked" and surface a re-pair affordance instead of
-   * blocking the user.
-   */
+  /** The light it draws, by its id. Several placements of one strip are pieces of it. Absent in what an older build
+   *  wrote; one that names no light falls back to `portName`, so read it through `placementStrip`. With neither the
+   *  strip is a drawing of none. */
+  lightId?: LightId;
+  /** The port of that strip, for a strip on a cable. Always written beside `lightId`: an older build finds the strip
+   *  by it alone. */
   portName?: string;
   /** The strip's height above the floor in metres; absent ⇒ at the skirting. Drawing-only: Rust
    *  reads a strip's id and port alone. Read through `resolveStripMountHeight`. */

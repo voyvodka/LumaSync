@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::net::Ipv4Addr;
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use lights::driver::{Outcome, Trouble};
@@ -26,12 +26,24 @@ pub(crate) struct Drawn {
     pub light: Vec<[f32; 3]>,
     /// `light` is one colour for the whole light, however many zones it turns out to have.
     pub fills: bool,
+    /// Of one that `fills`: it has colours of its own, laid out once its zones are counted.
+    pub parts: Option<Parts>,
     pub level: f32,
     pub rounding: Rounding,
     /// It jumped: no fade.
     pub cut: bool,
     /// Sent before the worker's beat.
     pub ahead: bool,
+}
+
+/// The light of each zone, for as many as are asked for.
+#[derive(Clone)]
+pub(crate) struct Parts(pub Arc<dyn Fn(usize) -> Vec<[f32; 3]> + Send + Sync>);
+
+impl std::fmt::Debug for Parts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Parts")
+    }
 }
 
 impl Drawn {
@@ -44,9 +56,11 @@ impl Drawn {
         }
     }
 
-    /// One colour becomes a picture of `zones`.
+    /// One colour, or its own, becomes a picture of `zones`.
     pub(super) fn spreads(&mut self, zones: usize) {
-        if let (true, Some(&colour)) = (self.fills, self.light.first()) {
+        if let (true, Some(Parts(parts))) = (self.fills, &self.parts) {
+            self.light = parts(zones);
+        } else if let (true, Some(&colour)) = (self.fills, self.light.first()) {
             self.light.clear();
             self.light.resize(zones, colour);
         }
@@ -58,6 +72,7 @@ impl Default for Drawn {
         Self {
             light: Vec::new(),
             fills: false,
+            parts: None,
             level: 1.0,
             rounding: Rounding::Drawn,
             cut: false,
@@ -193,6 +208,7 @@ impl Slot {
         std::mem::swap(&mut state.picture, picture);
         // Who gets this buffer back draws its own into it, and may not know of the other kind.
         picture.fills = false;
+        picture.parts = None;
         state.fresh = true;
         state.rings += 1;
         drop(state);

@@ -223,7 +223,7 @@ function CorrectionControls({
           <div className={styles.grid}>
             <RangeRow
               label={t("lights:led.colorCorrection.kelvin")}
-              ariaLabel={`${t("lights:led.colorCorrection.kelvin")} — ${t("lights:led.colorCorrection.kelvinHint")}`}
+              title={t("lights:led.colorCorrection.kelvinHint")}
               min={KELVIN_RANGE_K.min}
               max={KELVIN_RANGE_K.max}
               step={100}
@@ -236,7 +236,6 @@ function CorrectionControls({
             />
             <RangeRow
               label={t("lights:led.colorCorrection.tint")}
-              ariaLabel={`${t("lights:led.colorCorrection.tint")} — ${t("lights:led.colorCorrection.tintHint")}`}
               title={t("lights:led.colorCorrection.tintHint")}
               min={TINT_RANGE.min * TINT_STEPS}
               max={TINT_RANGE.max * TINT_STEPS}
@@ -261,7 +260,6 @@ function CorrectionControls({
             />
             <RangeRow
               label={t("lights:led.colorCorrection.dark")}
-              ariaLabel={`${t("lights:led.colorCorrection.dark")} — ${t("lights:led.colorCorrection.darkHint")}`}
               title={t("lights:led.colorCorrection.darkHint")}
               min={DARK_THRESHOLD_RANGE.min}
               max={DARK_THRESHOLD_RANGE.max}

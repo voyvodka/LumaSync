@@ -958,3 +958,23 @@ fn a_look_is_saved_and_the_overlay_gone_while_the_lights_are_busy() {
     block_on(closed).unwrap().unwrap();
     assert!(!lit_by_a_picture(&rig));
 }
+
+/// The mode under what is set on the screen can have lights in colours of their own.
+#[test]
+fn painted_lights_come_back_after_a_picture() {
+    let rig = previewing();
+    let painted = json!({ "kind": "solid", "solid": { "r": 0, "g": 9, "b": 0, "brightness": 1.0,
+        "painted": { "desk": [{ "from": 0, "to": 10000, "r": 255, "g": 0, "b": 0 }] } } });
+    let request = ApplyOutputsRequest {
+        mode: Some(serde_json::from_value(painted).unwrap()),
+        ..mode_request(LightingModeKind::Solid)
+    };
+    block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
+    let own = || json!(rig.running().solid.and_then(|solid| solid.painted));
+    let before = own();
+    assert_eq!(before["desk"][0]["r"], json!(255));
+    play(&rig, SceneKind::Screen);
+    block_on(stop_scene(rig.handle())).unwrap();
+    assert_eq!(rig.running().kind, LightingModeKind::Solid);
+    assert_eq!(own(), before);
+}

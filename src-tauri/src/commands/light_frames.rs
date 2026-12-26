@@ -9,9 +9,14 @@
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 use super::led_output::{scale_brightness, EncoderPlan};
-use super::lighting_mode::{LightingModeConfig, LightingModeKind};
+use super::lighting_mode::{
+    hue_colours, lights_of, LightingModeConfig, LightingModeKind, PartColour,
+};
 
 const HEADER_BYTES: usize = 16;
+
+/// One for each LED or lamp, as a page draws it.
+type Colours = Vec<[u8; 3]>;
 
 /// A light an output makes, 0 to 1, as a page draws it. What a strip or a lamp
 /// is given is linear in the light it makes, while a screen's light is its value
@@ -34,6 +39,37 @@ pub fn static_frame(mode: &LightingModeConfig) -> [u8; 3] {
         }
         _ => [0, 0, 0],
     }
+}
+
+/// `static_frame` for lights in colours of their own: every LED of `strips`, each by its id and how many LEDs it
+/// has, and every lamp by its `light_key`. `None` where nothing is painted.
+pub(super) fn painted_frame(
+    mode: &LightingModeConfig,
+    strips: &[(Option<&str>, usize)],
+    light_keys: &[Option<&str>],
+) -> Option<(Colours, Colours)> {
+    let solid = mode
+        .solid
+        .as_ref()
+        .filter(|solid| mode.kind == LightingModeKind::Solid && solid.is_painted())?;
+    let plan = EncoderPlan::new(&mode.color_correction.clone().unwrap_or_default());
+    let shown = |parts: &[PartColour]| -> Colours {
+        let lights = lights_of(parts, |rgb| plan.correct_precise(rgb.map(f32::from)));
+        let shown = |light| screen_colour_of(scale_brightness(light, solid.brightness));
+        lights.into_iter().map(shown).collect()
+    };
+    let of_strip = |&(id, leds): &(Option<&str>, usize)| {
+        let own = id.and_then(|id| match leds {
+            // One nobody laid out has a single colour here as on the wire.
+            1 => solid.whole(id).map(|colour| vec![colour]),
+            _ => solid.colours(id, leds),
+        });
+        own.unwrap_or_else(|| vec![solid.of_all(); leds])
+    };
+    let leds: Vec<PartColour> = strips.iter().flat_map(of_strip).collect();
+    let lamps =
+        hue_colours(solid, light_keys).unwrap_or_else(|| vec![solid.of_all(); light_keys.len()]);
+    Some((shown(&leds), shown(&lamps)))
 }
 
 pub(super) fn encode_into(
@@ -147,6 +183,7 @@ mod tests {
                 b: 128,
                 brightness,
                 kelvin: None,
+                painted: None,
             }),
             ..LightingModeConfig::default()
         };

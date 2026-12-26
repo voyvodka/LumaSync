@@ -96,6 +96,8 @@
   }
   .glyph svg { max-width: 56px; max-height: 36px; }
   .card:hover:not(.unavailable) .glyph { opacity: 1; }
+  .plan { display: grid; color: var(--lm-ink-dim); }
+  .plan svg { width: 26px; height: 26px; }
   .unavailable .glyph { opacity: 0.45; }
 
   .drawn {

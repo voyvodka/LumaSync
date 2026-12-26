@@ -19,7 +19,7 @@ const updater: Catalogue<typeof enUpdater> = {
     title: "Güncelleme kurulamadı",
     body: "Bu sürümü kullanmaya devam edebilirsin.",
     checkTitle: "Güncellemeler kontrol edilemedi",
-    checkBody: "Hiçbir şey değişmedi. Genelde bağlantı yoktur ya da ağ isteği engelliyordur.",
+    checkBody: "İnternet bağlantını kontrol et.",
     details: "Ayrıntılar",
   },
   eta: {
@@ -44,7 +44,7 @@ const updater: Catalogue<typeof enUpdater> = {
   checkAction: "Kontrol et",
   betaChannel: "Beta kanalı",
   betaChannelDescription:
-    "Kararlı sürümlerin yanında ön sürümleri de al. Ön sürüm kullanırken varsayılan olarak açıktır.",
+    "Kararlı sürümlerin yanında ön sürümleri de alırsın.",
   betaConfirm: {
     text: "Ön sürümler daha az test edilir; .msi ve .deb kurulum dosyaları yayından önce hiç çalıştırılmaz.",
     confirm: "Beta'ya geç",

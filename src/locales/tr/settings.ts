@@ -14,7 +14,7 @@ const settings: Catalogue<typeof enSettings> = {
   help: {
     guides: {
       label: "Rehberler",
-      description: "LumaSync'i yükleme, her ışık türünü kurma ve sık görülen sorunları çözme; GitHub'da, İngilizce.",
+      description: "Kurulum ve sık görülen sorunlar; GitHub'da, İngilizce.",
       action: "Oku",
     },
     logs: {
@@ -39,7 +39,6 @@ const settings: Catalogue<typeof enSettings> = {
     },
     discussions: {
       label: "Sorular ve fikirler",
-      description: "GitHub Discussions'ta soru sor, öneride bulun ya da kurulumunu paylaş.",
       action: "Forum",
     },
     shortcuts: {
@@ -77,35 +76,34 @@ const settings: Catalogue<typeof enSettings> = {
   },
   startupTray: {
     launchAtLogin: "Bilgisayar açılınca başlat",
-    readError: "LumaSync'in bilgisayar açılınca başlayıp başlamadığı okunamadı",
-    writeError: "Açılışta başlatma değiştirilemedi — tekrar dene",
+    readError: "Bu ayar okunamadı",
+    writeError: "Değiştirilemedi, tekrar dene",
   },
   launchLights: {
     label: "LumaSync açılınca",
-    hint: "LumaSync başladığında, bilgisayar açılınca başlaması dahil, ışıkların ne yapacağı.",
     resume: "Son mod",
     off: "Işıklar kapalı",
   },
   awayLights: {
     label: "Kilitliyken veya uykudayken kapat",
-    hint: "Bilgisayar kilitlenince, uyuyunca ya da ekranı kapanınca ışıklar söner; dönünce çalışan mod geri gelir.",
+    hint: "Ekran kapanınca da söner. Döndüğünde önceki mod geri gelir.",
   },
   closeAction: {
     label: "Kapat düğmesi",
-    hint: "Pencereyi kapatınca ne olacağı. Arka planda çalışırken simgesi menü çubuğunda (Windows'ta bildirim alanında) durur; çıkmak ışıkları durdurur.",
+    hint: "Arka planda çalışırken simgesi menü çubuğunda, Windows'ta bildirim alanında durur.",
     tray: "Arka planda çalış",
     quit: "Çık",
   },
   notifications: {
     label: "Bildirimler",
-    hint: "Sistem bildirimleri; örneğin pencere gizliyken simge menüsünden yapılan bir seçim başarısız olduğunda.",
+    hint: "Pencere gizliyken bir şey ters giderse sistem bildirimi gösterir.",
   },
   stripOffNotice: {
     label: "Şerit kapalıysa haber ver",
-    hint: "Şerit ya da WLED cihazı, çıkışı kapalıyken bağlanınca kısa bir uyarı.",
+    hint: "Kapalı bir şerit bağlanınca kısa bir uyarı gösterir.",
   },
   apps: {
-    hint: "Uygulama öne gelince seçtiğin ışık başlar. Uygulama kapanınca önceki ışık, kendi parlaklığı ve görünümüyle geri gelir. Yalnızca bu listedeki uygulamalar saklanır, bu bilgisayarda; hiçbir yere bir şey gönderilmez.",
+    hint: "Uygulama öne gelince seçtiğin ışık başlar, kapanınca önceki ışık geri gelir. Yalnızca bu listedeki uygulamalar saklanır, bu bilgisayarda; hiçbir yere bir şey gönderilmez.",
     empty: "Oyunu ya da oynatıcıyı aç, sonra buradan ekle.",
     add: "Uygulama ekle",
     open: "Açık uygulamalar",
@@ -121,15 +119,14 @@ const settings: Catalogue<typeof enSettings> = {
     removed: "Çıkarıldı: {{name}}",
     undo: "Geri al",
     saveFailed: "Değişiklik kaydedilemedi. Liste olduğu gibi duruyor",
-    notStarted: "Işık başlatılamadı. Işıklar olduğu gibi kaldı",
+    notStarted: "Işık başlatılamadı",
     others: "Diğer tam ekran uygulamalar",
-    othersHint: "Listede olmayıp ekranı kaplayan her uygulama: tarayıcıda bir film, ama bir sunum da. Işığı, pencere kapanınca ya da tam ekrandan çıkınca biter.",
+    othersHint: "Listede olmayan her tam ekran uygulama; tarayıcıdaki film de, sunum da.",
     othersNone: "Işık değişmesin",
-    unsupported: "Bu masaüstü (Wayland) önde hangi uygulamanın olduğunu söylemiyor, bu yüzden ışık kendiliğinden başlayamaz.",
+    unsupported: "Bu masaüstünde (Wayland) uygulamaya göre ışık çalışmaz.",
   },
   uiZoom: {
     label: "Arayüz boyutu",
-    hint: "Ana pencereyi ve test resimleri çubuğunu ölçekler. Kompakt pencere onunla büyür; tam pencere yalnızca fazla küçük kalırsa. ⌘/Ctrl ile + − 0 da değiştirir.",
     p90: "%90",
     p100: "%100",
     p110: "%110",
@@ -137,11 +134,11 @@ const settings: Catalogue<typeof enSettings> = {
   },
   motion: {
     label: "Hareketi azalt",
-    hint: "Tüm LumaSync pencerelerinde animasyonları azaltır. Kapalıyken sisteminin ayarı geçerli olur.",
+    hint: "Kapalıyken sisteminin ayarı geçerli olur.",
   },
   nerdStats: {
     label: "Canlı istatistikler",
-    description: "Kare hızını ışıklarının yanında, canlı çıkış değerlerini burada gösterir. Kapalıyken uygulama biraz daha az iş yapar.",
+    description: "Kare hızını ışıklarının yanında, ayrıntıları burada gösterir.",
   },
 };
 

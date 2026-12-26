@@ -21,7 +21,7 @@ export interface LampLooks {
 
 /** Where the area's lamps look and what colour they have. `isLit`: the lamps are lit and their page is on screen. */
 export function useLampLooks(areaId: string | undefined, channels: readonly HueAreaChannelInfo[], isLit: boolean): LampLooks {
-  const fixtures = useHueLampFamilies(channels);
+  const { families: fixtures } = useHueLampFamilies(channels);
   const lights = useMemo(() => asksOf(channels, fixtures), [channels, fixtures]);
   const areas = useLightAreas(areaId, lights);
   const isSeen = useWindowPresence() === "visible";

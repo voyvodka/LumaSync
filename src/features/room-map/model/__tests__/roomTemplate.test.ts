@@ -90,6 +90,7 @@ describe("isRoomMapEmpty", () => {
 
   it("does not when the user drew a strip, placed a TV or furniture", () => {
     expect(isRoomMapEmpty(map({ usbStrips: [strip()] }))).toBe(false);
+    expect(isRoomMapEmpty(map({ usbStrips: [strip({ lightId: "wall", ...newStripPlace(map()) })] }))).toBe(true);
     expect(isRoomMapEmpty(map({ tvAnchor: TV_TEMPLATE.tvAnchor }))).toBe(false);
     expect(isRoomMapEmpty(map({ furniture: TV_TEMPLATE.furniture }))).toBe(false);
     expect(isRoomMapEmpty(map({ structures: [{ id: "c", kind: "column", x: 1, y: 1, width: 0.3, depth: 0.3 }] }))).toBe(false);
@@ -178,8 +179,14 @@ describe("applyRoomTemplate", () => {
   });
 
   it("keeps the connected tape's density with it", () => {
-    const connected = strip({ stripId: "usb-conn", portName: PORT, ledsPerMeter: 60 });
-    expect(applyRoomTemplate(map({ usbStrips: [connected] }), TV_TEMPLATE).usbStrips[0]?.ledsPerMeter).toBe(60);
+    const connected = strip({ stripId: "usb-conn", lightId: "desk", portName: PORT, ledsPerMeter: 60 });
+    expect(applyRoomTemplate(map({ usbStrips: [connected] }), TV_TEMPLATE).usbStrips[0]).toMatchObject({ lightId: "desk", portName: PORT, ledsPerMeter: 60 });
+  });
+
+  it("keeps a strip that is of a light on the network, and drops a drawing", () => {
+    const wall = strip({ stripId: "wall", lightId: "wall-light" });
+    const next = applyRoomTemplate(map({ usbStrips: [strip({ stripId: "drawn" }), wall] }), TV_TEMPLATE).usbStrips;
+    expect(next.map(({ stripId, lightId }) => [stripId, lightId])).toEqual([["wall", "wall-light"]]);
   });
 
   // `null` is the user's word on the place it had, and the template gives it another.

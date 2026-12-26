@@ -1,0 +1,92 @@
+@layer components {
+  /* On the card's own two lines: the sides over their places. The page around it clips at 48 px, so the frame of a
+     stretch and its ring have to end inside that. */
+  .parts {
+    flex: 3 1 0;
+    min-width: 0;
+    padding: 0 14px;
+  }
+  .sides { position: relative; height: 16px; }
+  .sides button {
+    position: absolute;
+    top: 0;
+    height: 16px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--lm-ink-dim);
+    font: 400 11px/14px var(--lm-sans);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .sides button:hover,
+  .sides button[aria-pressed="true"] { color: var(--lm-ink); }
+  .sides button:focus-visible { outline: 2px solid transparent; box-shadow: var(--lm-focus-ring-inset); }
+
+  .bar {
+    position: relative;
+    height: 14px;
+    margin-top: 5px;
+    border-radius: 7px;
+    cursor: pointer;
+    touch-action: none;
+  }
+  /* A press beside the line is one on it. */
+  .bar::before { position: absolute; inset: -5px 0 -9px; content: ""; }
+  .bar i {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--lm-panel-2);
+    pointer-events: none;
+  }
+  .veil {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: color-mix(in srgb, var(--lm-bg) 52%, transparent);
+    pointer-events: none;
+  }
+  .chosen {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    border-radius: 10px;
+    box-shadow: 0 0 0 2px var(--lm-ink);
+    pointer-events: none;
+  }
+  .bar:not(.byHand) .chosen:focus-visible { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--lm-ink), 0 0 0 4px var(--lm-amber); }
+  .chosen b {
+    position: absolute;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    margin: -8px;
+    border-radius: 50%;
+    background: var(--lm-ink);
+    box-shadow: 0 0 0 2px var(--lm-bg);
+    cursor: ew-resize;
+    pointer-events: auto;
+    transition: scale var(--lm-dur-quick);
+  }
+  .chosen b::before { position: absolute; inset: -8px -6px; content: ""; }
+  .chosen b[data-end="to"] { left: 100%; }
+  .chosen b:hover,
+  .held .chosen b { scale: 1.12; }
+  .held { cursor: ew-resize; }
+
+  :global(:root[data-reduced-motion]) .chosen b { transition: none; }
+
+  @media (forced-colors: active) {
+    .bar { forced-color-adjust: none; outline: 1px solid CanvasText; }
+    .bar i { background: CanvasText; }
+    .sides button[aria-pressed="true"] { color: Highlight; }
+    .sides button:focus-visible,
+    .bar:not(.byHand) .chosen:focus-visible { outline: 2px solid Highlight; }
+  }
+}

@@ -79,6 +79,7 @@ fn solid(r: u8) -> LightingModeConfig {
             b: 30,
             brightness: 1.0,
             kelvin: None,
+            painted: None,
         }),
         ..LightingModeConfig::default()
     }
@@ -804,6 +805,7 @@ fn a_test_stop_brings_back_the_colour_and_brightness_retuned_before_it() {
         b: 200,
         brightness: 0.3,
         kelvin: None,
+        painted: None,
     };
     let tuning = super::tuning::LightingTuning {
         solid: Some(blue),

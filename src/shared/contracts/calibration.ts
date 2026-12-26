@@ -72,5 +72,5 @@ export interface LedCalibrationConfig {
 export const LED_CALIBRATION_MAX_TOTAL_LEDS = 4096;
 
 // The `CALIBRATION_PATTERN_*` status surface was removed once LED Setup moved
-// onto `start_led_test_pattern` (`contracts/preview.ts`). Do not add a second
+// onto `start_led_test_pattern` (`contracts/ledTest.ts`). Do not add a second
 // test-pattern path — having one is what let the old no-op survive unnoticed.

@@ -101,7 +101,7 @@
     outline: 2px solid transparent;
     box-shadow: var(--lm-focus-ring-inset);
   }
-  :global(:root[data-reduced-motion]) .unitSwitch { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.unitSwitch, .action) { transition: none; }
 
   /* The box is the caller's; the value sits on its label's left edge. */
   .boxed {
@@ -127,6 +127,35 @@
     font: 400 12px/1 var(--lm-sans);
   }
   .boxed .unitSwitch { margin: 0 0 0 auto; border-radius: 0 8px 8px 0; }
+
+  .action {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    align-self: stretch;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--lm-line);
+    border-radius: 0 8px 8px 0;
+    background: transparent;
+    color: var(--lm-ink-dim);
+    cursor: pointer;
+    transition: color var(--lm-dur-quick), background var(--lm-dur-quick);
+  }
+  .action svg { width: 14px; height: 14px; }
+  .action:hover:not(:disabled) {
+    color: var(--lm-ink);
+    background: rgb(255 255 255 / 6%);
+  }
+  .action:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: var(--lm-focus-ring-inset);
+  }
+  .action:disabled { color: var(--lm-ink-faint); cursor: not-allowed; }
+  /* The line under a value being typed ends where the button begins. */
+  .field:has(.action)::after { right: 40px; }
 
   .disabled { cursor: not-allowed; }
   .disabled .input {

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { act, cleanup, render } from "@testing-library/react";
 import { useMemo, useState } from "react";
-import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, Vector3 } from "three";
+import { Box3, type BoxGeometry, type BufferAttribute, type Camera, InstancedMesh, type Material, Matrix4, Mesh, type MeshBasicMaterial, type Object3D, type OrthographicCamera, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
@@ -15,13 +15,13 @@ import { lightHeightMetres } from "@/features/room-map/model/lightSeat";
 import { furnitureObjectId, hueChannelObjectId } from "@/features/room-map/model/objectId";
 import type { ZoneMarks } from "@/features/room-map/model/zoneMarks";
 import type { ZoneRect } from "@/features/room-map/model/zoneRect";
-import { DEFAULT_ROOM_MAP, type HueZone, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type FloorFinish, type HueZone, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { LedStrip } from "@/shared/contracts/strips";
 
 import { VIEW_THROW_SHARE } from "../scene/beams";
 import { __resetLivePaceForTests } from "../../state/livePace";
 import { editTools } from "../editTools";
-import View, { __closeParkedRoomViewForTests, type CameraCommand, type LiveLights, type MovePiece, parkedViewReady, type RoomDropTarget } from "../RoomView3D";
+import View, { __closeParkedRoomViewForTests, type CameraCommand, type LiveLights, type MovePiece, parkedViewReady, type RoomDropTarget, type RoomView3DProps } from "../RoomView3D";
 import type { LiveLightColours } from "../roomScene";
 
 /** As the editor has it. */
@@ -229,6 +229,33 @@ describe("RoomView3D", () => {
     rect.mockRestore();
   });
 
+  // Picked from above, a floor was laid once more when 3D came back from the park.
+  it("plays a change of the floor, but not one that was made while the view was parked", async () => {
+    const roomWith = (floor: FloorFinish) => ({ ...DEFAULT_ROOM_MAP, surfaces: { floor } });
+    const rect = sized();
+    const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const under = () => builds.scene!.children.filter(({ position }) => position.y < 0 && position.y > -0.03).length;
+    const first = render(<RoomView3D config={roomWith("oak")} label="Room" onFail={() => {}} />);
+    await settle(400);
+    first.rerender(<RoomView3D config={roomWith("checker")} label="Room" onFail={() => {}} />);
+    await settle(150);
+    expect(under()).toBe(1);
+    await settle(2000);
+    expect(under()).toBe(0);
+    first.unmount();
+
+    const back = render(<RoomView3D config={roomWith("walnut")} label="Room" onFail={() => {}} />);
+    await settle(150);
+    expect((builds.last as { surfaces: unknown }).surfaces).toEqual({ floor: "walnut" });
+    expect(under()).toBe(0);
+    await settle(1000);
+    back.rerender(<RoomView3D config={roomWith("ash")} label="Room" onFail={() => {}} />);
+    await settle(150);
+    expect(under()).toBe(1);
+    back.unmount();
+    rect.mockRestore();
+  });
+
   // An open room that nothing moves in costs the graphics card nothing.
   it("draws nothing over ten still minutes, its owner's renders included", async () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
@@ -340,7 +367,9 @@ describe("RoomView3D", () => {
 
   describe("an inspector edit", () => {
     const sofa = { id: "sofa", type: "sofa" as const, x: 1, y: 2, width: 2, height: 0.9 };
-    const room = (x: number, width = 2): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, furniture: [{ ...sofa, x, width }] });
+    const room = (x: number): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, furniture: [{ ...sofa, x }] });
+    /** With another piece in its place, which nothing on show can be stepped into. */
+    const other = (x: number): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, furniture: [{ ...sofa, type: "bed", x }] });
     const families = new Map();
     const rest = () =>
       act(async () => {
@@ -365,8 +394,52 @@ describe("RoomView3D", () => {
       expect(builds.count).toBe(1);
       expect((builds.last as ReturnType<typeof room>).furniture[0]!.x).toBeCloseTo(1.4);
       await rest();
-      rerender(view(room(1.4, 2.4)));
+      rerender(view(other(1.4)));
       expect(builds.count).toBe(2);
+      unmount();
+    });
+
+    // Every degree built the room again, five times a second at the best: the piece jumped after the field.
+    it("turns and stretches a piece in place as it slides one, its mark with it, for as long as the hand is down", async () => {
+      const { rerender, unmount, view } = await open();
+      const as = (patch: object): RoomMapConfig => ({ ...DEFAULT_ROOM_MAP, furniture: [{ ...sofa, ...patch }] });
+      const mark = () => builds.scene!.getObjectByName("selection")!;
+      rerender(view(room(1), { selectedId: furnitureObjectId("sofa") }));
+      window.dispatchEvent(new Event("pointerdown"));
+      for (let rotation = 1; rotation <= 30; rotation++) rerender(view(as({ rotation }), { selectedId: furnitureObjectId("sofa") }));
+      expect(mark().rotation.y).toBeCloseTo(-Math.PI / 6);
+      // Resting on the way is not letting go.
+      await rest();
+      await rest();
+      expect(builds.count).toBe(0);
+      for (const width of [2.2, 2.6, 3]) rerender(view(as({ width }), { selectedId: furnitureObjectId("sofa") }));
+      expect(mark().rotation.y).toBeCloseTo(0);
+      expect(builds.count).toBe(0);
+      window.dispatchEvent(new Event("pointerup"));
+      await rest();
+      expect(builds.count).toBe(1);
+      expect((builds.last as RoomMapConfig).furniture[0]).toMatchObject({ width: 3 });
+      unmount();
+    });
+
+    // Held off for as long as the hand was down, a room typed smaller stayed as large as it had been.
+    it("builds what it could not step in place as the hand rests, though it is still down", async () => {
+      const { rerender, unmount, view } = await open();
+      window.dispatchEvent(new PointerEvent("pointerdown"));
+      const wide = (widthMeters: number): RoomMapConfig => ({ ...room(1), dimensions: { ...DEFAULT_ROOM_MAP.dimensions, widthMeters } });
+      const small = wide(4.7);
+      for (const config of [wide(4.9), wide(4.8), small]) rerender(view(config));
+      await rest();
+      expect((builds.last as RoomMapConfig).dimensions.widthMeters).toBe(4.7);
+      // A piece slid is where it was put already, and waits.
+      builds.count = 0;
+      rerender(view({ ...small, furniture: [{ ...sofa, x: 1.3 }] }));
+      await rest();
+      expect(builds.count).toBe(0);
+      // Let go of where the page never heard it.
+      window.dispatchEvent(new PointerEvent("pointermove", { buttons: 0 }));
+      await rest();
+      expect(builds.count).toBe(1);
       unmount();
     });
 
@@ -439,7 +512,7 @@ describe("RoomView3D", () => {
       const renderer = gl.renderers[0]! as (typeof gl.renderers)[number] & { made: boolean };
       renderer.made = false;
       renderer.render.mockClear();
-      rerender(view(room(1, 2.4)));
+      rerender(view(other(1)));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(40);
       });
@@ -461,7 +534,7 @@ describe("RoomView3D", () => {
         const material = (node as Mesh).material;
         if (material && !Array.isArray(material)) material.addEventListener("dispose", disposed);
       });
-      rerender(view(room(1.4, 2.4)));
+      rerender(view(other(1.4)));
       expect(builds.count).toBe(1);
       expect(disposed).not.toHaveBeenCalled();
 
@@ -636,14 +709,14 @@ describe("RoomView3D", () => {
 
     it("waits for the rest with any edit under 200 ms after a build, and builds new fixtures at once", async () => {
       const { rerender, unmount, view } = await open();
-      rerender(view(room(1, 2.2)));
+      rerender(view(other(1)));
       expect(builds.count).toBe(1);
-      rerender(view(room(1, 2.4)));
+      rerender(view(room(1)));
       expect(builds.count).toBe(1);
       await rest();
       expect(builds.count).toBe(2);
-      rerender(view(room(1.2, 2.4)));
-      rerender(view(room(1.2, 2.4), { lampFamilies: new Map([[0, "bulb" as const]]) }));
+      rerender(view(room(1.2)));
+      rerender(view(room(1.2), { lampFamilies: new Map([[0, "bulb" as const]]) }));
       expect(builds.count).toBe(3);
       unmount();
     });
@@ -1213,6 +1286,34 @@ describe("RoomView3D", () => {
         await vi.advanceTimersByTimeAsync(1500);
       });
 
+    it("goes round to before a light that says which side it is seen from, and back once it is let go", async () => {
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+      sized();
+      const facesOf = vi.fn<(objectId: string) => number | null>(() => Math.PI / 2);
+      const onProject = vi.fn<NonNullable<React.ComponentProps<typeof RoomView3D>["onProject"]>>();
+      const id = hueChannelObjectId(0);
+      const view = (selectedId: string | null) => <RoomView3D config={config} label="Room" selectedId={selectedId} facesOf={facesOf} onProject={onProject} onFail={() => {}} />;
+      const { rerender } = render(view(null));
+      await settle();
+      const orbit = gl.orbits[gl.orbits.length - 1]! as unknown as { object: { position: { x: number; z: number }; lookAt: (at: object) => void; updateMatrixWorld: () => void }; target: { x: number; z: number } };
+      const round = () => Math.atan2(orbit.object.position.x - orbit.target.x, orbit.object.position.z - orbit.target.z);
+      const before = round();
+      rerender(view(id));
+      await settle();
+      expect(facesOf).toHaveBeenLastCalledWith(id);
+      expect(Math.abs(round() - Math.PI / 2)).toBeLessThan(0.46);
+      expect(Math.abs(round() - before)).toBeGreaterThan(0.1);
+      // What is looked at stands in the middle of the view. The controls turn the camera to it, and are a double here.
+      orbit.object.lookAt(orbit.target);
+      orbit.object.updateMatrixWorld();
+      const { target } = gl.orbits[gl.orbits.length - 1]!;
+      expect(onProject.mock.lastCall![0](target)).toEqual({ x: expect.closeTo(400, 3), y: expect.closeTo(300, 3) });
+      rerender(view(null));
+      await settle();
+      expect(round()).toBeCloseTo(before, 4);
+    });
+
     it("is told where a light stands with each frame drawn, and nothing while the room is still", async () => {
       const onSpot = vi.fn<NonNullable<React.ComponentProps<typeof RoomView3D>["onSpot"]>>();
       const view = (selectedId: string | null) => <RoomView3D config={config} label="Room" selectedId={selectedId} onSpot={onSpot} onFail={() => {}} />;
@@ -1311,6 +1412,84 @@ describe("RoomView3D", () => {
     });
   });
 
+  describe("beside a list of its lights", () => {
+    const config = { ...DEFAULT_ROOM_MAP, hueChannels: [{ channelIndex: 0, x: -0.5, y: 0, z: 0 }, { channelIndex: 1, x: 0.5, y: 0, z: 0 }] };
+    const view = (over: Partial<RoomView3DProps>) => <RoomView3D config={config} label="Room" bottomInset={88} topInset={48} onFail={() => {}} {...over} />;
+    const settle = (ms = 1500) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const WIDTH = 900;
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, WIDTH, 600));
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(WIDTH);
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    });
+    afterEach(() => vi.restoreAllMocks());
+    const orbit = () => gl.orbits[gl.orbits.length - 1]! as unknown as { target: Vector3; object: OrthographicCamera };
+    /** Where what the room turns about is on the canvas, from the left. */
+    const middle = () => ((orbit().target.clone().project(orbit().object).x + 1) / 2) * WIDTH;
+
+    it("moves into the part the list leaves free, a step at a time, and back once it is closed", async () => {
+      const { rerender, unmount } = render(view({}));
+      await settle();
+      expect(middle()).toBeCloseTo(450, 0);
+      const wide = orbit().object.right;
+      rerender(view({ leftInset: 300 }));
+      await settle(80);
+      expect(middle()).toBeGreaterThan(460);
+      expect(middle()).toBeLessThan(595);
+      await settle();
+      expect(middle()).toBeCloseTo(600, 0);
+      expect(orbit().object.right).toBe(wide);
+      // Drawn smaller where the free part is narrower than the room is wide.
+      rerender(view({ leftInset: 500 }));
+      await settle();
+      expect(orbit().object.right).toBeGreaterThan(wide);
+      rerender(view({}));
+      await settle();
+      expect([middle(), orbit().object.right]).toEqual([expect.closeTo(450, 0), wide]);
+      unmount();
+    });
+
+    it("frames a template beside its drawer at once, further over than a list may push the room", async () => {
+      const { rerender, unmount } = render(view({}));
+      await settle();
+      rerender(view({ leftInset: 600 }));
+      await settle();
+      expect(middle()).toBeCloseTo(720, 0);
+      rerender(view({}));
+      await settle(80);
+      // The list is still on its way out as a template is tried.
+      rerender(view({ previewing: true, leftInset: 600 }));
+      expect(orbit().object.view?.offsetX).toBe(-300);
+      await settle();
+      expect(middle()).toBeCloseTo(750, 0);
+      rerender(view({}));
+      expect(orbit().object.view?.offsetX ?? 0).toBeCloseTo(0);
+      await settle();
+      expect(middle()).toBeCloseTo(450, 0);
+      unmount();
+    });
+
+    it("travels to the one of a group that is picked alone, though it was selected before", async () => {
+      const both = new Map([["hue-0", false], ["hue-1", false]]);
+      const { rerender, unmount } = render(view({}));
+      await settle();
+      const zoom = orbit().object.zoom;
+      rerender(view({ group: both, selectedId: "hue-1" }));
+      await settle();
+      expect(orbit().object.zoom).toBe(zoom);
+      rerender(view({ group: null, selectedId: "hue-1" }));
+      await settle();
+      expect(orbit().object.zoom).toBeGreaterThan(zoom);
+      rerender(view({ group: null, selectedId: null }));
+      await settle();
+      expect(orbit().object.zoom).toBeCloseTo(zoom, 5);
+      unmount();
+    });
+  });
+
   describe("the strip behind the screen", () => {
     const config = {
       ...DEFAULT_ROOM_MAP,
@@ -1353,6 +1532,21 @@ describe("RoomView3D", () => {
       await pass(3000);
       expect(draw.mock.calls.length).toBe(drawn);
       rerender(view(null, strips));
+      expect(through()).toBeNull();
+      unmount();
+    });
+
+    it("comes through while it is pointed at in the list, and stays as it is as it is picked", async () => {
+      const strips = saved();
+      const pointed = (selectedId: string | null, hintedId: string | null) => <RoomView3D config={config} strips={strips} label="Room" selectedId={selectedId} hintedId={hintedId} onFail={() => {}} />;
+      const { rerender, unmount } = render(pointed(null, "usb-s"));
+      await pass(1500);
+      expect(through()).toBe(1);
+      rerender(pointed("usb-s", "usb-s"));
+      expect(through()).toBe(1);
+      rerender(pointed("usb-s", null));
+      expect(through()).toBe(1);
+      rerender(pointed(null, null));
       expect(through()).toBeNull();
       unmount();
     });
@@ -1490,6 +1684,79 @@ describe("RoomView3D", () => {
   });
 
   // A template looked at while a light was picked: dropping the pick took the camera back to the old room's view.
+  describe("a template tried in the room's place", () => {
+    const room = DEFAULT_ROOM_MAP;
+    const wide = (widthMeters: number): RoomMapConfig => ({ ...room, dimensions: { ...room.dimensions, widthMeters } });
+    const { widthMeters } = room.dimensions;
+    const view = (config: RoomMapConfig, previewing: boolean, morphKey: number, cameraCommand?: CameraCommand) => (
+      <RoomView3D config={config} label="Room" previewing={previewing} morphKey={morphKey} cameraCommand={cameraCommand} onFail={vi.fn<(error: unknown) => void>()} />
+    );
+    const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(1500)));
+    const seen = () => {
+      const { object: camera, target } = gl.orbits[0] as unknown as { object: { zoom: number; position: Vector3 }; target: Vector3 };
+      return [camera.zoom, ...camera.position.clone().sub(target).normalize().toArray(), ...target.toArray()].map((part) => Number(part.toFixed(4)));
+    };
+
+    it.each([
+      ["a smaller one", wide(widthMeters - 1)],
+      ["a larger one", wide(widthMeters + 2)],
+      ["one of its own size", { ...wide(widthMeters), furniture: [{ id: "s", type: "sofa" as const, x: 1, y: 1, width: 2, height: 1 }] }],
+      ["the very room", { ...room }],
+    ])("is seen whole, %s too, however close the room was looked at, which comes back as it was", async (_, template) => {
+      const { rerender, unmount } = render(view(room, false, 0));
+      // The session holds how a room was looked at last.
+      rerender(view(room, false, 0, { kind: "reset", seq: 0 }));
+      await settle();
+      const opened = seen();
+      rerender(view(room, false, 0, { kind: "in", seq: 1 }));
+      await settle();
+      const close = seen();
+      expect(close[0]).toBeGreaterThan(opened[0]!);
+
+      rerender(view(template, true, 1, { kind: "in", seq: 1 }));
+      await settle();
+      expect(seen().slice(0, 4)).toEqual(opened.slice(0, 4));
+      rerender(view(room, false, 2, { kind: "in", seq: 1 }));
+      await settle();
+      expect(seen()).toEqual(close);
+
+      // Whole again after a reset between the two: what was left there was closer.
+      rerender(view(room, false, 2, { kind: "reset", seq: 2 }));
+      await settle();
+      rerender(view(template, true, 3, { kind: "reset", seq: 2 }));
+      await settle();
+      expect(seen().slice(0, 4)).toEqual(opened.slice(0, 4));
+      unmount();
+    });
+
+    it("is fitted beside a drawer over the view's left", async () => {
+      sized();
+      const { rerender, unmount } = render(<RoomView3D config={room} label="Room" onFail={vi.fn<(error: unknown) => void>()} />);
+      await settle();
+      const camera = gl.orbits[0]!.object as unknown as OrthographicCamera;
+      const whole = camera.right;
+      rerender(<RoomView3D config={{ ...room, furniture: [] }} label="Room" previewing leftInset={500} onFail={vi.fn<(error: unknown) => void>()} />);
+      await settle();
+      // In the 300 px that are left of 800, from the middle of the view to the middle of those.
+      expect(camera.view).toMatchObject({ enabled: true, offsetX: -250 });
+      expect(camera.right).toBeGreaterThan(whole * 1.5);
+      unmount();
+    });
+
+    it("is still seen whole once it is picked", async () => {
+      const { rerender, unmount } = render(view(room, false, 0));
+      rerender(view(room, false, 0, { kind: "in", seq: 1 }));
+      await settle();
+      const template = wide(widthMeters + 2);
+      rerender(view(template, true, 1, { kind: "in", seq: 1 }));
+      await settle();
+      rerender(view({ ...template }, false, 2, { kind: "in", seq: 1 }));
+      await settle();
+      expect(seen()[0]).toBe(1);
+      unmount();
+    });
+  });
+
   it("keeps a template's camera when its preview drops the pick, and frames the light once on the way back", async () => {
     const config = { ...DEFAULT_ROOM_MAP, hueChannels: [{ channelIndex: 0, x: 0.8, y: 0.8, z: 0, zOrigin: "bridge" as const }] };
     const template = { ...DEFAULT_ROOM_MAP, dimensions: { ...DEFAULT_ROOM_MAP.dimensions, widthMeters: DEFAULT_ROOM_MAP.dimensions.widthMeters + 2 } };

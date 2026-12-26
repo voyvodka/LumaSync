@@ -1,159 +1,135 @@
-import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { FLASH_PROBLEM_KEYS } from "@/features/device/state/stripFlash";
-import type { HueChannelPlacement, UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { HueChannelPlacement } from "@/shared/contracts/roomMap";
+import { IconButton } from "@/shared/ui/IconButton/IconButton";
 
+import type { LightNames } from "../../model/lightNames";
 import type { ViewLight } from "../../model/viewLights";
-import type { HueIdentify } from "../../state/useHueIdentify";
-import type { StripBlink } from "../../state/useStripBlink";
-import type { LightNow, UsbStripStatus } from "../../state/useUsbStripStatus";
+import type { LightNow } from "../../state/useUsbStripStatus";
+import { Identity } from "../dock/CardParts";
+import parts from "../dock/CardParts.module.css";
 import { DockFrame } from "../dock/DockFrame";
-import type { PaletteHueArea } from "../dock/HueAreaNote";
-import { type Blink, hueBlink } from "./hueBlink";
+import { IconBack, IconLights } from "../dock/dockIcons";
+import { HueAreaNote, type PaletteHueArea } from "../dock/HueAreaNote";
+import { RailButton } from "../dock/RailButton";
+import { AllLightsGlyph } from "./AllLightsGlyph";
+import styles from "./RoomViewDock.module.css";
+import type { LightControls } from "./useLightControls";
 import { ViewLightCard } from "./ViewLightCard";
-import { type LitLamps, ViewLightRow } from "./ViewLightRow";
-
-/** Where focus goes once the page a dock press asked for is up. */
-type Pending = "first" | "root" | `chip:${string}`;
 
 export interface RoomViewDockProps {
-  lights: readonly ViewLight[];
   hue: PaletteHueArea | null;
-  /** The light shown as selected, or null for the row. */
-  selected: ViewLight | null;
-  strips: readonly UsbStripPlacement[];
-  /** The strip behind the screen, which the screen blinks through. */
-  backlight: UsbStripPlacement | null;
-  stripStatus: UsbStripStatus["stripStatus"];
-  /** How the Hue area is. */
-  hueNow: LightNow;
-  identify: HueIdentify;
-  blink: StripBlink;
-  canIdentify: boolean;
+  /** The light its card is of, or null for all of them. */
+  selected: { light: ViewLight; now?: LightNow; controls: LightControls | null } | null;
+  /** How many are picked together; their card says no more. */
+  several: number;
+  /** The lights of the list, how many of them can be lit, and how many have a colour of their own now. */
+  count: { all: number; on: number; hue: number; painted: number };
+  /** How bright the room's lights are, 0–1; null while they are off. */
   level: number | null;
-  lit?: LitLamps | null;
+  /** What they glow in now, for the drawing of them all. */
+  colour: string | null;
+  list: { open: boolean; id: string; buttonRef: Ref<HTMLButtonElement>; onReach: () => void; onToggle: (byKeys: boolean) => void };
   channels?: readonly HueChannelPlacement[];
-  onSelect: (id: string) => void;
+  names: LightNames;
+  /** The light that is picked, laid out straight to be coloured in stretches. */
+  bar?: ReactNode;
   onBack: () => void;
-  onEdit: (id: string) => void;
-  onDrive?: (id: string, channelIndex: number) => void;
+  /** Opens Edit on it; absent for one with no place in the room. */
+  onEdit?: () => void;
+  /** Gives it a place in the room, in Edit. */
+  onPlace?: () => void;
+  onDrive?: (channelIndex: number) => void;
   /** Hands the keys back to the room. */
   onFocusStage: () => void;
 }
 
 /**
- * The View face's dock, the same box as the editor's: the room's lights as a row, or one light's
- * card. A press from the keyboard lands on the next page's first control, one from the pointer
- * hands the keys back to the room, and a light picked in the room leaves focus where it was and is
- * announced instead.
+ * The View face's dock, the same box as the editor's: the button of the list, and beside it all the lights in a line, or
+ * the card of what is picked. Back from the keyboard lands on the button, from the pointer it hands the keys to the
+ * room; a light picked elsewhere leaves focus where it was and is announced instead.
  */
-export function RoomViewDock({
-  lights,
-  hue,
-  selected,
-  strips,
-  backlight,
-  stripStatus,
-  hueNow,
-  identify,
-  blink,
-  canIdentify,
-  level,
-  lit = null,
-  channels = [],
-  onSelect,
-  onBack,
-  onEdit,
-  onDrive,
-  onFocusStage,
-}: RoomViewDockProps) {
+export function RoomViewDock({ hue, selected, several, count, level, colour, list, channels = [], names, bar, onBack, onEdit, onPlace, onDrive, onFocusStage }: RoomViewDockProps) {
   const { t } = useTranslation();
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const pending = useRef<Pending | null>(null);
+  const noteRef = useRef<HTMLSpanElement | null>(null);
+  const driven = useRef(false);
   const [announcement, setAnnouncement] = useState("");
-  // One page for every card: a pick of another lamp shows its card in place, without a fade.
-  const page = selected ? "card" : "lights";
-  const target = selected?.id ?? null;
-
-  const land = (asked: Pending) => {
-    if (asked === "root") {
-      onFocusStage();
-      return;
-    }
-    const live = Array.from(contentRef.current?.querySelectorAll<HTMLElement>("button") ?? []).filter(
-      (element) => !element.closest("[inert]"),
-    );
-    const wanted = asked === "first" ? "[data-dock-first]" : `[data-light-id="${asked.slice("chip:".length)}"]`;
-    (live.find((element) => element.matches(wanted)) ?? live[0])?.focus();
-  };
+  const target = selected?.light.id ?? (several > 0 ? `${several}` : null);
+  const name = selected?.light.name ?? (several > 0 ? t("roomMap:view.lightCount", { count: several }) : null);
 
   const firstRender = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `target` is the trigger — only a new light moves focus or speaks
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `target` is the trigger — only a new pick moves focus or speaks
   useLayoutEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
       return;
     }
-    const asked = pending.current;
-    pending.current = null;
-    if (asked !== null) land(asked);
-    setAnnouncement(asked === null && selected ? t("roomMap:view.selected", { name: selected.name }) : "");
+    // The light that took a house light's place has a card of its own, and the press was in the one before.
+    if (driven.current) Array.from(contentRef.current?.querySelectorAll<HTMLElement>("[data-dock-first]") ?? []).find((element) => !element.closest("[inert]"))?.focus();
+    setAnnouncement(!driven.current && name !== null ? t("roomMap:view.selected", { name }) : "");
+    driven.current = false;
   }, [target]);
 
   // A press the selection never answered must not move focus when the next one comes from the room.
   useEffect(() => {
     const forget = (event: Event) => {
-      if (!contentRef.current?.contains(event.target as Node)) pending.current = null;
+      if (!contentRef.current?.contains(event.target as Node)) driven.current = false;
     };
     document.addEventListener("pointerdown", forget, true);
     return () => document.removeEventListener("pointerdown", forget, true);
   }, []);
 
-  const select = (id: string, event: MouseEvent<HTMLButtonElement>) => {
-    pending.current = event.detail === 0 ? "first" : "root";
-    onSelect(id);
-  };
+  const railRef = useRef<HTMLDivElement | null>(null);
   const back = (keyboard: boolean) => {
-    if (!selected) return;
-    pending.current = keyboard ? `chip:${selected.id}` : "root";
     onBack();
+    if (keyboard) railRef.current?.querySelector("button")?.focus();
+    else onFocusStage();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || !event.currentTarget.contains(event.target as Node)) return;
     event.preventDefault();
-    if (selected) back(true);
+    if (target !== null) back(true);
     else onFocusStage();
   };
 
-  const strip =
-    selected?.kind === "usb"
-      ? strips.find((s) => s.stripId === selected.stripId)
-      : selected?.kind === "tv"
-        ? (backlight ?? undefined)
-        : undefined;
-  const stripNow = strip ? stripStatus(strip) : undefined;
-  const stripFailure = selected && blink.failure?.id === selected.id ? blink.failure.outcome : null;
-  const blinkFor = (light: ViewLight): Blink | null => {
-    if (light.kind === "decor") return null;
-    if (light.kind === "hue") return hueBlink(identify, light, canIdentify, t);
-    return {
-      busy: blink.busyId === light.id,
-      blocked: !strip ? t("roomMap:view.blinkNoBacklight") : stripNow?.status === "connected" ? null : t(stripNow?.off ? "roomMap:view.blinkOff" : "roomMap:view.blinkOffline"),
-      failure: stripFailure === null ? null : t(FLASH_PROBLEM_KEYS[stripFailure]),
-      onPress: () => void blink.blink(light.id, stripNow?.id ?? null),
-    };
-  };
+  const percent = Math.round((level ?? 0) * 100);
+  const backButton = (
+    <div className={styles.back}>
+      <IconButton className={parts.icon} label={t("roomMap:view.back")} icon={<IconBack />} data-dock-first="" data-testid="view-card-back" onClick={(event) => back(event.detail === 0)} />
+    </div>
+  );
+  const everyone = (
+    <span style={{ "--lm-amber": colour ?? "var(--lm-ink-faint)" } as CSSProperties}>
+      <AllLightsGlyph />
+    </span>
+  );
 
   return (
     <DockFrame
       contentRef={contentRef}
       label={t("roomMap:view.dock")}
-      page={page}
+      // One page for every card: a pick of another lamp shows its card in place, without a fade.
+      page={selected ? "card" : several > 0 ? "several" : "all"}
       onKeyDown={onKeyDown}
       testId="room-view-dock"
       glass
+      rail={
+        <div ref={railRef}>
+          <RailButton
+            ref={list.buttonRef}
+            label={t("roomMap:view.lights.label")}
+            icon={<IconLights />}
+            open={list.open}
+            controls={list.open ? list.id : undefined}
+            testId="view-lights-button"
+            onReach={list.onReach}
+            onClick={(event) => list.onToggle(event.detail === 0)}
+          />
+        </div>
+      }
       extra={
         <span className="sr-only" role="status" aria-live="polite">
           {announcement}
@@ -162,27 +138,61 @@ export function RoomViewDock({
     >
       {selected ? (
         <ViewLightCard
-          key={selected.id}
-          light={selected}
-          now={selected.kind === "hue" ? hueNow : stripNow}
+          key={selected.light.id}
+          light={selected.light}
+          now={selected.now}
           level={level}
-          blink={blinkFor(selected)}
-          onBack={(event) => back(event.detail === 0)}
-          onEdit={() => onEdit(selected.id)}
+          controls={selected.controls}
+          controlsAreBeside={list.open}
+          back={backButton}
+          bar={bar}
+          onEdit={onEdit}
+          onPlace={onPlace}
           drive={
-            selected.kind === "decor" && onDrive
-              ? {
-                  channels,
-                  onDrive: (channelIndex) => {
-                    pending.current = "first";
-                    onDrive(selected.id, channelIndex);
-                  },
-                }
-              : undefined
+            onDrive && {
+              channels,
+              names,
+              onDrive: (channelIndex) => {
+                driven.current = true;
+                onDrive(channelIndex);
+              },
+            }
           }
         />
+      ) : several > 0 ? (
+        <div className={parts.bar}>
+          {backButton}
+          <Identity card={{ mark: everyone, wideMark: true, name: name ?? "", status: null }} />
+        </div>
       ) : (
-        <ViewLightRow lights={lights} hue={hue} lit={lit} onSelect={select} />
+        <div className={parts.bar}>
+          {count.all === 0 ? (
+            <span className={styles.hint}>{t("roomMap:view.lights.empty")}</span>
+          ) : (
+            <Identity
+              card={{
+                mark: everyone,
+                wideMark: true,
+                name: t("roomMap:view.allLights"),
+                status:
+                  level === null
+                    ? { text: t("roomMap:view.hover.off"), tone: "idle" }
+                    : {
+                        text: [
+                          ...(count.on < count.all
+                            ? [t("roomMap:view.list.onOf", { on: count.on, total: count.all, percent })]
+                            : [t("roomMap:view.hover.on", { percent }), t("roomMap:view.lightCount", { count: count.all })]),
+                          ...(count.painted > 0 ? [t("lights:solid.ownColours", { count: count.painted })] : []),
+                        ].join(" · "),
+                        tone: count.on > 0 ? "live" : "idle",
+                      },
+                roomy: true,
+              }}
+            />
+          )}
+          {/* Said only to someone with Hue: without a bridge there is no area to be empty. */}
+          {hue && count.hue === 0 && <div className={styles.note}>{hue.state.kind === "ready" ? <span className={styles.hint}>{t("roomMap:view.lights.noHue")}</span> : <HueAreaNote hue={hue} noteRef={noteRef} />}</div>}
+        </div>
       )}
     </DockFrame>
   );

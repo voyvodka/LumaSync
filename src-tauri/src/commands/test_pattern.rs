@@ -80,7 +80,7 @@ fn frame_size_for_aspect(aspect: f32) -> (u32, u32) {
 }
 
 // ---------------------------------------------------------------------------
-// Wire types — mirror `src/shared/contracts/preview.ts`
+// Wire types — mirror `src/shared/contracts/ledTest.ts`
 // ---------------------------------------------------------------------------
 
 /// Animation cadence for time-varying patterns. Mirrors the TS

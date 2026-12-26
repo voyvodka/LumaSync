@@ -11,7 +11,7 @@ import { furnitureObjectId } from "../../model/objectId";
 import { pieceNames } from "../../model/objectList";
 import { outsideOutline } from "../../model/roomFootprint";
 import type { CardRender } from "../dock/card";
-import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
+import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields } from "../dock/cardFields";
 import { IconMark } from "../dock/CardParts";
 import type { CardSource } from "../dock/DockCard";
 import { STYLE_UNSEEN, useScreenFields } from "./screenFields";
@@ -66,7 +66,7 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
     quick: [
       size,
       { ...shape, rank: 1 },
-      angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held)),
+      angleField(t, item.rotation ?? 0, locked, (rotation, held) => update({ rotation }, held), actions.onRotate),
     ],
     more: [
       {
@@ -83,7 +83,7 @@ export function MonitorCard({ item, source, children }: { item: FurniturePlaceme
       },
       ...positionFields(t, item, locked, (to, held) => actions.onMoveObject(id, to.x ?? item.x, to.y ?? item.y, held)),
     ],
-    verbs: [rotateVerb(t, actions.onRotate, locked), duplicateVerb(t, () => actions.onDuplicate(id)), deleteVerb(t, () => actions.onDelete(id), locked)],
+    verbs: [duplicateVerb(t, () => actions.onDuplicate(id)), deleteVerb(t, () => actions.onDelete(id), locked)],
     moreVerbs: lock.verbs,
   });
 }

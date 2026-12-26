@@ -30,6 +30,7 @@ export function DockPicker<T extends string>({
   describedBy,
   testId,
   panel,
+  panelWidth = 400,
 }: {
   /** The picker's name, read out before its value. */
   label: string;
@@ -43,6 +44,7 @@ export function DockPicker<T extends string>({
   testId?: string;
   /** Drawn in place of the list, for a choice that a list of names does not tell apart. */
   panel?: (pick: (value: T) => void) => ReactNode;
+  panelWidth?: number;
 }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement | null>(null);
@@ -77,7 +79,7 @@ export function DockPicker<T extends string>({
         </span>
       </button>
       {panel ? (
-        <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="above" width={400} id={listId} label={label} role="dialog">
+        <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="above" width={panelWidth} id={listId} label={label} role="dialog">
           {panel(pick)}
         </Popover>
       ) : (

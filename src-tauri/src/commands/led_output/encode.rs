@@ -66,6 +66,33 @@ impl PacketEncoder {
         &self.packet
     }
 
+    /// `drawn` of light that is worked out already. `uneven`: some of it is dimmer than the rest by a share of
+    /// the brightness, and what a v1 firmware dims once more would be rounded twice, so the pixels take it all.
+    fn lights(
+        &mut self,
+        lights: &[[f32; 3]],
+        uneven: bool,
+        brightness: f32,
+        length: usize,
+    ) -> &[u8] {
+        let (brightness, in_pixels) = match uneven {
+            true => (1.0, brightness.clamp(0.0, 1.0)),
+            false => self.brightness_of(brightness),
+        };
+        let order = self.stage.plan().color_order();
+        let pixels = self.stage.render_lights(lights, in_pixels);
+        write_packet(
+            &mut self.packet,
+            self.profile,
+            self.layout,
+            order,
+            brightness,
+            pixels,
+            length,
+        );
+        &self.packet
+    }
+
     /// What the frame says, and what the pixels themselves are dimmed by. A LumaSync v1 frame carries its
     /// brightness and the firmware applies it; Adalight has no field for it, and the slider did nothing
     /// there until the host dimmed the pixels. The few steps an uncounted strip is sent are dimmed here
@@ -137,6 +164,21 @@ pub fn encode_packet_for_output(
 ) -> Vec<u8> {
     let mut encoder = PacketEncoder::new(profile, chip_type, plan.clone());
     encoder.drawn(rgb_triplets, brightness, length);
+    encoder.packet
+}
+
+/// `encode_packet_for_output` for a strip in colours of its own: `lights` is each LED's corrected light, and
+/// `uneven` says that some of it is dimmed already (`PacketEncoder::lights`).
+pub fn encode_lights(
+    profile: FirmwareProfile,
+    chip_type: LedChipType,
+    brightness: f32,
+    (lights, uneven): (&[[f32; 3]], bool),
+    plan: &EncoderPlan,
+    length: usize,
+) -> Vec<u8> {
+    let mut encoder = PacketEncoder::new(profile, chip_type, plan.clone());
+    encoder.lights(lights, uneven, brightness, length);
     encoder.packet
 }
 

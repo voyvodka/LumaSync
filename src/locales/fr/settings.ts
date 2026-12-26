@@ -14,7 +14,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
   help: {
     guides: {
       label: "Guides",
-      description: "Installer LumaSync, configurer chaque type de lumière et résoudre les problèmes courants, sur GitHub (en anglais).",
+      description: "Configuration et problèmes courants, sur GitHub (en anglais).",
       action: "Lire",
     },
     logs: {
@@ -39,7 +39,6 @@ const settings: AddedCatalogue<typeof enSettings> = {
     },
     discussions: {
       label: "Questions et idées",
-      description: "Posez une question, proposez une idée ou montrez votre installation dans GitHub Discussions.",
       action: "Discussions",
     },
     shortcuts: {
@@ -77,35 +76,34 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   startupTray: {
     launchAtLogin: "Démarrer à l’ouverture de session",
-    readError: "Impossible de savoir si LumaSync démarre à l’ouverture de session",
-    writeError: "Le démarrage à l’ouverture de session n’a pas pu être modifié – réessayez",
+    readError: "Ce réglage n’a pas pu être lu",
+    writeError: "Modification impossible, réessayez",
   },
   launchLights: {
     label: "Au démarrage de LumaSync",
-    hint: "Ce que font les lumières quand LumaSync démarre, y compris à l’ouverture de session.",
     resume: "Dernier mode",
     off: "Lumières éteintes",
   },
   awayLights: {
     label: "Éteindre au verrouillage et en veille",
-    hint: "Verrouiller l’ordinateur, le mettre en veille ou éteindre son écran éteint les lumières ; à votre retour, ce qui était en marche revient.",
+    hint: "Aussi quand l’écran s’éteint. À votre retour, le mode d’avant revient.",
   },
   closeAction: {
     label: "Bouton de fermeture",
-    hint: "Ce que fait la fermeture de la fenêtre. En arrière-plan, l’icône reste dans la barre des menus (la zone de notification sous Windows) ; quitter éteint les lumières.",
+    hint: "Quand LumaSync reste actif, son icône est dans la barre des menus, ou la zone de notification sous Windows.",
     tray: "Rester actif",
     quit: "Quitter",
   },
   notifications: {
     label: "Notifications",
-    hint: "Notifications du système, par exemple quand un choix dans le menu de l’icône a échoué alors que la fenêtre était masquée.",
+    hint: "Affiche une notification du système si quelque chose échoue alors que la fenêtre est masquée.",
   },
   stripOffNotice: {
     label: "Signaler un ruban éteint",
-    hint: "Un court avis quand un ruban ou un appareil WLED se connecte alors qu’il est éteint.",
+    hint: "Affiche un court avis quand un ruban éteint se connecte.",
   },
   apps: {
-    hint: "La lumière choisie démarre quand l’app passe au premier plan. Quand l’app se ferme, la lumière d’avant revient avec sa luminosité et son aspect. Seules les apps de cette liste sont enregistrées, sur cet ordinateur, et rien n’est envoyé.",
+    hint: "La lumière choisie démarre quand l’app passe au premier plan ; quand l’app se ferme, la lumière d’avant revient. Seules les apps de cette liste sont enregistrées, sur cet ordinateur, et rien n’est envoyé.",
     empty: "Ouvrez le jeu ou le lecteur, puis ajoutez-le ici.",
     add: "Ajouter une app",
     open: "Apps ouvertes",
@@ -121,15 +119,14 @@ const settings: AddedCatalogue<typeof enSettings> = {
     removed: "{{name}} retirée",
     undo: "Annuler",
     saveFailed: "Le changement n’a pas pu être enregistré. La liste est comme avant",
-    notStarted: "La lumière n’a pas pu démarrer. Les lumières sont comme avant",
+    notStarted: "La lumière n’a pas pu démarrer",
     others: "Autres apps en plein écran",
-    othersHint: "Toute app absente de la liste qui occupe tout l’écran : un film dans le navigateur, mais aussi une présentation. Sa lumière s’arrête quand la fenêtre se ferme ou quitte le plein écran.",
+    othersHint: "Toute app en plein écran absente de la liste : un film dans le navigateur, mais aussi une présentation.",
     othersNone: "Aucun changement",
-    unsupported: "Ce bureau (Wayland) n’indique pas quelle app est au premier plan : aucune lumière ne peut démarrer toute seule.",
+    unsupported: "La lumière selon l’app ne fonctionne pas sur ce bureau (Wayland).",
   },
   uiZoom: {
     label: "Taille de l’interface",
-    hint: "Agrandit ou réduit la fenêtre principale et la barre des images de test. La fenêtre compacte grandit avec elle ; la grande, seulement si elle devenait trop petite. ⌘/Ctrl avec + − 0 la change aussi.",
     p90: "90 %",
     p100: "100 %",
     p110: "110 %",
@@ -137,11 +134,11 @@ const settings: AddedCatalogue<typeof enSettings> = {
   },
   motion: {
     label: "Réduire les animations",
-    hint: "Réduit les animations dans toutes les fenêtres de LumaSync. Si l’option est désactivée, le réglage du système s’applique.",
+    hint: "Si l’option est désactivée, le réglage du système s’applique.",
   },
   nerdStats: {
     label: "Valeurs en direct",
-    description: "Affiche la fréquence d’images près de vos lumières et, ici, les valeurs de sortie. Si l’option est désactivée, LumaSync travaille un peu moins.",
+    description: "Affiche la fréquence d’images près de vos lumières et les détails ici.",
   },
 };
 

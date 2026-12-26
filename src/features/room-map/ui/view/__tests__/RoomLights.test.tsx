@@ -80,6 +80,19 @@ describe("RoomLights", () => {
     expect(document.activeElement).toBe(screen.getByTestId("mode-button-off"));
   });
 
+  it("hands the focus to the power button when its way on is pressed", async () => {
+    await renderLights({ kind: "off" });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("room-lights"));
+    });
+    const on = screen.getByTestId("off-stage").querySelector("button")!;
+    on.focus();
+    await act(async () => {
+      fireEvent.click(on);
+    });
+    expect(document.activeElement).toBe(screen.getByTestId("mode-button-off"));
+  });
+
   // The label swapped in place keeps the button one width, so the open popover's notch stays on it.
   it("holds every mode's label in the button and shows the running one", async () => {
     await renderLights({ kind: "solid", solid: { r: 255, g: 255, b: 255, brightness: 1 } });

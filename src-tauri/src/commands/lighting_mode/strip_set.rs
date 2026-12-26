@@ -200,6 +200,10 @@ impl StripSet {
             .or_else(|| place(&|_| true))
     }
 
+    pub fn payload_id(&self) -> Option<String> {
+        self.driven[self.payload_index()?].strip_id.clone()
+    }
+
     /// What the strip the mode is for has saved that no request carries.
     pub fn payload_hardware(&self) -> SavedHardware {
         self.payload_index()

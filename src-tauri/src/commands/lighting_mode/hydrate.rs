@@ -9,12 +9,13 @@ use super::strip_set::StripSet;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::shell_state::PersistedShellState;
 
-/// Stamps the saved hardware of the strip the mode is for. Then, when the saved primary is unplugged
+/// Stamps the saved hardware and the id of the strip the mode is for. Then, when the saved primary is unplugged
 /// or has no layout and another strip takes the mode: whatever the caller left unset comes from that strip's own
 /// setup, whatever that lacks: never the primary's firmware or chip. Runs before `hydrate_mode_payload`, which reads the primary's.
 pub(super) fn stamp_stand_in(payload: &mut LightingModeConfig, strips: &StripSet) {
     payload.saved_hardware = strips.payload_hardware();
     payload.unplaced = false;
+    payload.strip_id = strips.payload_id();
     let Some(setup) = strips.stand_in() else {
         return;
     };

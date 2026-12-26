@@ -1,4 +1,4 @@
-import { portOf, stripRows } from "@/features/lights/model/stripRows";
+import { savedStripsOf } from "@/features/lights/model/stripRows";
 import { lightsStore, sameRows } from "@/features/lights/state/lightsStore";
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import type { LightsSnapshot } from "@/shared/contracts/lights";
@@ -11,10 +11,7 @@ let last: readonly SavedStrip[] = NONE;
 function drawnStrips({ snapshot, unread }: Held<LightsSnapshot>): readonly SavedStrip[] | null {
   // Not read, the room is drawn all the same, its backlight without a shape.
   if (snapshot === null) return unread ? NONE : null;
-  return stripRows(snapshot.lights).map((row) => {
-    const portName = portOf(row);
-    return { id: row.id, transport: portName === null ? null : { kind: "serial", portName }, ...(row.layout ? { layout: row.layout } : {}), ...(row.tape ? { tape: row.tape } : {}) };
-  });
+  return savedStripsOf(snapshot.lights);
 }
 
 /** The saved strips as the room draws them; null until they are known. The same array while nothing drawn

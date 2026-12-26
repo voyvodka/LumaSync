@@ -2,7 +2,7 @@
 // comes back. See docs/architecture/room-map.md.
 import type { TFunction } from "i18next";
 
-import type { SavedStrip } from "@/features/strips/model/placementStrip";
+import { areBoundAlike, boundAs, isBound, type SavedStrip } from "@/features/strips/model/placementStrip";
 import { REMOVED_ROOMS_MAX, type StoredChangedRoom, type StoredRemovedRoom, type StoredRoomCopies, type StoredRoomCopy } from "@/shared/contracts/roomCopies";
 import { ROOM_LAYOUTS_MAX, type StoredRoomLayout, type StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig } from "@/shared/contracts/roomMap";
@@ -59,12 +59,14 @@ export function copiesWrite(was: StoredRoomCopies, now: StoredRoomCopies): Pick<
   return { roomCopies: now.changed.length > 0 || now.removed.length > 0 ? now : undefined };
 }
 
-/** Its strips on the ports they have in the room by now: the port is the device's, and the id says which one. */
+/** Its strips bound as they are in the room by now: which light a strip is and where that is plugged in is the
+ *  device's, and the placement's own id says which strip. */
 function onPortsNow(current: RoomMapConfig, copy: RoomMapConfig): RoomMapConfig {
   const usbStrips = copy.usbStrips.map((strip) => {
     const now = current.usbStrips.find((other) => other.stripId === strip.stripId);
-    if (!now?.portName || now.portName === strip.portName) return strip;
-    return { ...(strip.portName ? strip : heldInPlace(strip, copy.tvAnchor)), portName: now.portName, ledCount: now.ledCount };
+    if (!now || !isBound(now) || (now.portName === strip.portName && (now.lightId ?? strip.lightId) === strip.lightId)) return strip;
+    const placed = isBound(strip) ? strip : heldInPlace(strip, copy.tvAnchor);
+    return { ...boundAs(placed, now), ledCount: areBoundAlike(now, strip) && now.portName === strip.portName ? strip.ledCount : now.ledCount };
   });
   return { ...copy, usbStrips };
 }

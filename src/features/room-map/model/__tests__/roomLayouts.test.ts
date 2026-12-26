@@ -236,6 +236,21 @@ describe("reconcileRoomSwitch", () => {
     expect(next.usbStrips.slice(theirs.length).map((s) => s.stripId)).toEqual(live.map((s) => s.stripId));
   });
 
+  it("knows a strip by its light, whatever port each room has for it", () => {
+    const strips = [saved("/dev/new", { id: "desk" }), { ...saved("-"), id: "wall", transport: null }];
+    const live = [run("s-live", { lightId: "desk", portName: "/dev/new", ledCount: 120 }), run("s-wall", { lightId: "wall" })];
+    const theirs = [run("s-old", { lightId: "desk", portName: "/dev/old", startX: 1 }), run("s-w", { lightId: "wall", startX: 3, endX: 4 })];
+    const next = reconcileRoomSwitch(room({ usbStrips: live }), room({ usbStrips: theirs }), strips, newStripId);
+    expect(next.usbStrips).toEqual([{ ...theirs[0], stripId: "s-live", portName: "/dev/new", ledCount: 120 }, { ...theirs[1], stripId: "s-wall" }]);
+    // One room says it by the port alone, as an older build does.
+    const older = [run("s-old", { portName: "/dev/new", startX: 1 })];
+    const met = reconcileRoomSwitch(room({ usbStrips: live.slice(0, 1) }), room({ usbStrips: older }), strips, newStripId);
+    expect(met.usbStrips).toEqual([{ ...older[0], stripId: "s-live", lightId: "desk", ledCount: 120 }]);
+    // Of no strip there is any more: a drawing.
+    const gone = reconcileRoomSwitch(room(), room({ usbStrips: [run("s", { lightId: "gone", portName: "/dev/x" })] }), strips, newStripId);
+    expect(gone.usbStrips).toEqual([run("s")]);
+  });
+
   it("keeps the other room's strip, port and place when the room being left had it deleted", () => {
     const theirs = run("s-old", { portName: "/dev/a", corners: [{ x: 1, y: 1 }], ledsPerMeter: 30, locked: true });
     const next = reconcileRoomSwitch(room(), room({ usbStrips: [theirs] }), [saved("/dev/a")], newStripId);
