@@ -8,6 +8,10 @@ import type { PieceBox } from "./pieceGeometry";
 export const SIZE_STEP_M = 0.05;
 /** The least a side is drawn out to. */
 export const LEAST_SIDE_M = 0.3;
+/** The least a side or a height is typed as. */
+export const LEAST_TYPED_M = 0.1;
+/** What a desk that lifts reaches, its least and its most. */
+export const LIFT_TOP_M = [0.6, 1.3] as const;
 
 export const deskShapeOf = (piece: FurniturePlacement, model: FurnitureModel): DeskShape =>
   model.kind === "desk" ? (resolveDeskStyle(piece)?.shape ?? "straight") : "straight";

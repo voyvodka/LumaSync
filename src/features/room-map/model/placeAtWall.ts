@@ -22,7 +22,7 @@ import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomS
 
 import { tvEdited } from "./backlight";
 import { floorSpot } from "./floorSpot";
-import { modelSize, type NewPiece } from "./furnitureKinds";
+import { backTurn, modelSize, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
 import { boxInside, shiftInside } from "./insideWalls";
 import { SCREEN_FOOTPRINT } from "./libraryDrop";
@@ -39,7 +39,7 @@ const LAMP = 0.1;
 const HANGS_OUT = 0.05;
 /** A table this near the TV wall reads as a desk once a screen stands on it. */
 const AT_TV_WALL = 0.15;
-const TV_FROM_WALL = 0.1;
+export const TV_FROM_WALL = 0.1;
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 
@@ -102,10 +102,6 @@ function wallsInOrder(config: RoomMapConfig): WallAnchor[] {
     })
     .sort((a, b) => rank(a) - rank(b) || (a.at - b.at) * a.inward);
 }
-
-/** A desk is sat at from its front, which its own turn has away from the TV wall; everything else is built the
- *  other way round, its back away from it. */
-const backTurn = (type: FurnitureType) => (type === "table" ? 0 : 180);
 
 /**
  * A new piece with its back to a wall, on the first with a free stretch for it: clear of the doors, of a window it

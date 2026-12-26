@@ -8,7 +8,7 @@ import { formatNumber } from "@/shared/lib/formatNumber";
 
 import { widestMakingWay } from "../../model/makeWay";
 import { LEAST_OPENING_M, type Opening, widenedOpening } from "../../model/openings";
-import { pictureBottom, picturesUpTo, type WallItem, type WallItemPatch, wallItemNames, wallItemObjectId } from "../../model/wallItems";
+import { PICTURE_SIDE_M, pictureBottom, picturesUpTo, type WallItem, type WallItemPatch, wallItemNames, wallItemObjectId } from "../../model/wallItems";
 import { useDragStart } from "../../state/useDragStart";
 import type { Card, CardRender, Field } from "../dock/card";
 import { deleteVerb, duplicateVerb, lockParts } from "../dock/cardFields";
@@ -31,8 +31,6 @@ export function WallItemCard({ item, source, children }: { item: WallItem; sourc
   return <PictureCard item={item} source={source}>{children}</PictureCard>;
 }
 
-const LEAST_M = 0.2;
-const WIDEST_M = 3;
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 /** To the centimetre below: a limit rounded up was a limit passed. */
 const cmUnder = (v: number) => Math.floor(v * 100 + 1e-6) / 100;
@@ -189,7 +187,7 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
     rank: 2,
     pair: "size",
     unit: "m",
-    min: LEAST_M,
+    min: PICTURE_SIDE_M[0],
     max,
     value: item[key],
     disabled: locked,
@@ -219,7 +217,7 @@ function PictureCard({ item, source, children }: { item: PictureStructure; sourc
         rank: 1,
         node: <TonePicker value={item.tone} tones={PICTURE_TONES} own={OWN_FRAMES} disabled={locked} onChange={(tone) => actions.onUpdateWallItem(item, { tone })} />,
       },
-      size("width", t("roomMap:inspector.widthLabel"), WIDEST_M, (width, held) => actions.onUpdateWallItem(item, { width }, held)),
+      size("width", t("roomMap:inspector.widthLabel"), PICTURE_SIDE_M[1], (width, held) => actions.onUpdateWallItem(item, { width }, held)),
       // About its middle, where the height is read.
       size("heightMeters", t("roomMap:wallItem.pictureTall"), top, (heightMeters, held) => {
         const from = drag.from(held);

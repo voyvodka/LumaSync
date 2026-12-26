@@ -12,6 +12,7 @@ import {
   type FurniturePlacement,
   type FurnitureType,
   type FurnitureVariant,
+  MAX_FURNITURE_TOP_METRES,
   resolveDeskStyle,
   resolveFurnitureTone,
   resolveFurnitureTop,
@@ -25,6 +26,7 @@ import { isExtra, remodelFurniture, retypeFurniture } from "../../model/furnitur
 import { furnitureName, furnitureOwnName } from "../../model/furnitureName";
 import { furnitureObjectId } from "../../model/objectId";
 import { furnitureTile } from "../../model/paletteTiles";
+import { LEAST_TYPED_M, LIFT_TOP_M } from "../../model/pieceSizing";
 import { outsideOutline } from "../../model/roomFootprint";
 import type { CardRender, Field } from "../dock/card";
 import { angleField, deleteVerb, duplicateVerb, lockParts, positionFields, rotateVerb } from "../dock/cardFields";
@@ -34,10 +36,6 @@ import { FurnitureGlyph } from "./FurnitureGlyph";
 import { useDeskFields } from "./useDeskFields";
 
 const AUTO = "auto";
-const MAX_TOP_METRES = 3;
-/** What a frame that lifts reaches. */
-const LIFT_METRES = [0.6, 1.3] as const;
-const MIN_SIDE_METRES = 0.1;
 const TYPES = Object.values(FURNITURE_TYPES);
 
 function TypeMark({ type }: { type: FurnitureType }) {
@@ -83,7 +81,7 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
       ? { text: t("roomMap:inspector.deskTooSmall"), note: t("roomMap:inspector.deskNeedsSize", { width: formatNumber(least[0], 2), depth: formatNumber(least[1], 2) }) }
       : null;
   // One an older build made too small for its shape is a straight one, and is typed as that.
-  const [leastWidth, leastDepth] = desk?.look ? DESK_MIN[desk.look.shape] : [MIN_SIDE_METRES, MIN_SIDE_METRES];
+  const [leastWidth, leastDepth] = desk?.look ? DESK_MIN[desk.look.shape] : [LEAST_TYPED_M, LEAST_TYPED_M];
   const side = (key: "width" | "height", label: string): Field => ({
     key,
     label,
@@ -132,8 +130,8 @@ export function FurnitureCard({ item, source, children }: { item: FurniturePlace
             span: 2,
             rank: lifts ? 1 : 3,
             unit: "m",
-            min: lifts ? LIFT_METRES[0] : MIN_SIDE_METRES,
-            max: lifts ? LIFT_METRES[1] : MAX_TOP_METRES,
+            min: lifts ? LIFT_TOP_M[0] : LEAST_TYPED_M,
+            max: lifts ? LIFT_TOP_M[1] : MAX_FURNITURE_TOP_METRES,
             optional: true,
             value: resolveFurnitureTop(item),
             placeholder: formatNumber(modelTop(model), 2),

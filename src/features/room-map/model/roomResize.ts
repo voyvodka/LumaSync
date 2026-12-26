@@ -11,6 +11,9 @@ import { cubeZones } from "./zoneCube";
 /** The smallest and largest a room's side can be: a cupboard and a hall. */
 export const ROOM_SIDE_MIN_M = 1;
 export const ROOM_SIDE_MAX_M = 30;
+/** A low basement to a double-height room. */
+export const ROOM_HEIGHT_MIN_M = 1.5;
+export const ROOM_HEIGHT_MAX_M = 8;
 
 export interface RoomSideResize {
   dimensions: RoomDimensions;

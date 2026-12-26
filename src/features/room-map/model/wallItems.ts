@@ -51,6 +51,9 @@ export function wallItemNames(config: StructuresPatch, t: TFunction): Map<string
   return numberedNames(wallItems(config), (item) => item.label || t(WALL_ITEM_LABEL[item.kind]));
 }
 
+/** The least a picture is made each way, and the widest. */
+export const PICTURE_SIDE_M = [0.2, 3] as const;
+
 /** As high as the 3D room's walls stand at the most: a picture's top goes no higher. */
 export const picturesUpTo = (roomHeight: number): number => roomHeight * 0.82;
 
