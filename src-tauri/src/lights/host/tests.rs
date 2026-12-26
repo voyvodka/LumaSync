@@ -21,6 +21,7 @@ mod killed;
 mod moving;
 mod plugged;
 mod told;
+mod usb_brands;
 
 use fakes::{at, picture, Board, Home, Kit, Lamp, Sought, Toy};
 
