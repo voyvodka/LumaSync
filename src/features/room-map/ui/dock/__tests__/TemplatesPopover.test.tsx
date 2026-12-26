@@ -50,6 +50,18 @@ describe("TemplatesPopover", () => {
     expect(onPreview).toHaveBeenLastCalledWith(null);
   });
 
+  it("says nothing more as it closes under the pointer, which leaves the cards then", () => {
+    const onMoveOn = vi.fn<() => void>();
+    const drawer = (open: boolean) => <Harness open={open} onPreview={vi.fn<(template: RoomMapConfig | null) => void>()} onMoveOn={onMoveOn} onApply={vi.fn<Apply>()} />;
+    const { rerender } = render(drawer(true));
+    fireEvent.pointerMove(card("studio"));
+    wait(PREVIEW_INTENT_MS);
+    onMoveOn.mockClear();
+    rerender(drawer(false));
+    fireEvent.pointerLeave(screen.getByTestId("templates-cards"));
+    expect(onMoveOn).not.toHaveBeenCalled();
+  });
+
   it("waits for the pointer to rest on a card, and says at once that it went on", () => {
     const onPreview = vi.fn<(template: RoomMapConfig | null) => void>();
     const onMoveOn = vi.fn<() => void>();
@@ -89,7 +101,7 @@ describe("TemplatesPopover", () => {
     fireEvent.keyDown(card("tv55"), { key: "ArrowRight" });
     expect(card("ldesk")).toHaveFocus();
     wait(PREVIEW_INTENT_MS);
-    expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ dimensions: expect.objectContaining({ widthMeters: 3.2 }) }));
+    expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ dimensions: expect.objectContaining({ widthMeters: 3.2 }) }), { top: expect.any(Number), left: expect.any(Number), right: expect.any(Number) });
     onPreview.mockClear();
     fireEvent.keyDown(card("ldesk"), { key: "ArrowRight" });
     fireEvent.click(card("fullroom"));

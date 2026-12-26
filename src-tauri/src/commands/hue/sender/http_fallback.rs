@@ -10,7 +10,7 @@ use log::{info, warn};
 use reqwest::blocking::Client as BlockingClient;
 use serde_json::json;
 
-use super::super::frame::{HueAreaChannel, HueColorSender, HueFrameRx, HueRgb};
+use super::super::frame::{HueAreaChannel, HueColorSender, HueColorUpdate, HueFrameRx, HueRgb};
 use super::super::transport::{
     clip_url, identity_rejection, send_clip_blocking, send_error_text, ClipFailure,
 };
@@ -196,6 +196,8 @@ impl LightPutSink for BridgeLightSink {
 #[derive(Debug, Clone)]
 pub(super) struct LightSlot {
     pub(super) channel_index: usize,
+    /// Every channel that lists it: the zones of a gradient lamp, whose colour here is one for all.
+    zones: Vec<usize>,
     pub(super) light_id: String,
 }
 
@@ -230,6 +232,27 @@ impl LightState {
         }
     }
 
+    /// The mean light of a lamp's zones, where lamps have colours of their own. What they have of the brightness goes
+    /// with the brightness: in the colour, a dim one would be left with few of its 255 steps and change its hue.
+    fn of_zones(frame: &HueColorUpdate, zones: &[usize]) -> Self {
+        let mean = |of: &dyn Fn(usize) -> f32| {
+            zones.iter().map(|zone| of(*zone)).sum::<f32>() / zones.len() as f32
+        };
+        let share = mean(&|zone| frame.shares.get(zone).copied().unwrap_or(1.0));
+        if share <= 0.0 {
+            return Self::new([0.0; 3], 0.0);
+        }
+        let channel = |c: usize| {
+            mean(&|zone| {
+                frame
+                    .channel_colors
+                    .get(zone)
+                    .map_or(0.0, |colour| colour[c])
+            }) / share
+        };
+        Self::new([0, 1, 2].map(channel), frame.brightness * share)
+    }
+
     pub(super) fn to_put_args(self) -> (f64, f64, f64) {
         // Linear already (after the gamma stage): no second EOTF.
         let [r, g, b] = [self.r, self.g, self.b].map(|v| f64::from(v) / 255.0);
@@ -248,11 +271,13 @@ pub(super) fn flatten_light_slots(channels: &[HueAreaChannel]) -> Vec<LightSlot>
     let mut slots: Vec<LightSlot> = Vec::new();
     for (channel_index, channel) in channels.iter().enumerate() {
         for light_id in &channel.light_ids {
-            if slots.iter().any(|slot| &slot.light_id == light_id) {
+            if let Some(slot) = slots.iter_mut().find(|slot| &slot.light_id == light_id) {
+                slot.zones.push(channel_index);
                 continue;
             }
             slots.push(LightSlot {
                 channel_index,
+                zones: vec![channel_index],
                 light_id: light_id.clone(),
             });
         }
@@ -320,7 +345,9 @@ pub(super) fn run_http_fallback_loop<S: LightPutSink>(
                     latest = newer;
                 }
                 for (index, slot) in slots.iter().enumerate() {
-                    if let Some(color) = latest.channel_colors.get(slot.channel_index) {
+                    if !latest.shares.is_empty() {
+                        desired[index] = Some(LightState::of_zones(&latest, &slot.zones));
+                    } else if let Some(color) = latest.channel_colors.get(slot.channel_index) {
                         desired[index] = Some(LightState::new(*color, latest.brightness));
                     }
                 }

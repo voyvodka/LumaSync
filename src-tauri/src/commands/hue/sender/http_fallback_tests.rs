@@ -8,7 +8,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::super::bridge_identity::tests::self_signed;
-use super::super::frame::{HueAreaChannel, HueColorSender, HueMotion, HueRgb, HueScreenRegion};
+use super::super::frame::{
+    linear_rgb_to_xy, HueAreaChannel, HueColorSender, HueMotion, HueRgb, HueScreenRegion,
+};
 use super::super::test_bridge::{Reply, TestBridge};
 use super::super::transport::blocking_client_for_key;
 use super::http_fallback::{
@@ -160,6 +162,52 @@ fn off_is_one_state_whatever_the_colour_and_the_slider_say() {
     assert_eq!(LightState::new([0.0; 3], 0.4), off);
     assert_eq!(LightState::new([0.9, 0.1, 0.3], 0.0), off);
     assert_ne!(LightState::new([0.01; 3], 1.0), off);
+}
+
+/// Here a gradient lamp has one colour, the mean of its zones. What a lamp has of the brightness is no part of its
+/// colour: 2 % of an orange, rounded to 255 steps, would have come out red.
+#[test]
+fn a_painted_lamp_has_the_mean_of_its_zones_and_keeps_its_hue_however_dim() {
+    let bridge = TestBridge::start(|_, _, _| Reply::ok());
+    let (tx, _shutdown) = spawn_hue_http_sender(
+        blocking_client_for_key("app-key").unwrap(),
+        bridge.authority.clone(),
+        "app-key".to_string(),
+        vec![
+            channel_with_lights(0, &["strip"]),
+            channel_with_lights(1, &["bulb"]),
+            channel_with_lights(2, &["strip"]),
+            channel_with_lights(3, &["dark"]),
+        ],
+    );
+    let orange = [1.0f32, 0.2, 0.01];
+    tx.try_send_painted(
+        vec![
+            [1.0, 0.0, 0.0],
+            orange.map(|v| v * 0.02),
+            [0.0, 0.0, 0.5],
+            [0.0; 3],
+        ],
+        vec![1.0, 0.02, 0.5, 0.0],
+        0.8,
+    );
+    wait_until("each lamp has its colour", || bridge.requests().len() == 3);
+    let sent = |id: &str| {
+        let requests = bridge.requests();
+        let own = requests.iter().find(|one| one.path.ends_with(id));
+        own.expect("a PUT").json()
+    };
+    let near = |body: &serde_json::Value, light: HueRgb, dimming: f64| {
+        let (x, y, _) = linear_rgb_to_xy(light[0].into(), light[1].into(), light[2].into());
+        let own = &body["color"]["xy"];
+        assert!((own["x"].as_f64().unwrap() - x).abs() < 0.003, "{body}");
+        assert!((own["y"].as_f64().unwrap() - y).abs() < 0.003, "{body}");
+        let own = body["dimming"]["brightness"].as_f64().unwrap();
+        assert!((own - dimming).abs() < 0.3, "{body}");
+    };
+    near(&sent("bulb"), orange, 0.02 * 80.0);
+    near(&sent("strip"), [0.5, 0.0, 0.25], 0.5 * 80.0);
+    assert_eq!(sent("dark"), serde_json::json!({ "on": { "on": false } }));
 }
 
 // -----------------------------------------------------------------------

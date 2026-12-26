@@ -13,7 +13,7 @@ interface HoverChipProps {
   chipRef: Ref<HTMLDivElement>;
 }
 
-/** aria-hidden: the dock lists the same lights with their state. */
+/** aria-hidden: the list has the same lights with their state. */
 export function HoverChip({ name, lit, level, word = null, chipRef }: HoverChipProps) {
   const { t } = useTranslation();
   return (

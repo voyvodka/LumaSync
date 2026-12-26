@@ -668,6 +668,15 @@ Sync puts it back as it was, and so do we now (`commands/hue/light_restore.rs`).
     frontend code orders these steps any more. Off still stops the worker explicitly: Rust does
     not end a mode because its Hue output ended, so a Hue-only worker would go on capturing the
     screen with nothing to send.
+- **A lamp in a colour of its own under Solid is laid out when it is sent, not when it is chosen**
+  (`HueSolidColor::send_to`, `hue_colours`). It is painted under `hue:<service>`, the front of its `light_key`, so the
+  colour is the lamp's: a stream after a reconnect, another area, or one the bridge numbered anew finds it by itself.
+  The channels of a gradient lamp are its zones, taken in the order of their segments and spread evenly over the lamp's
+  length. A channel of two lamps is neither's, as in the room (`segmentOf`), and has the colour of all. One frame holds
+  all channels at once as before, so the 50 ms floor sees nothing of it. Without the stream a lamp takes one colour, and
+  a gradient lamp gets the mean of its zones (`LightState::of_zones`); before, the first zone's went to all of it. A
+  lamp's share of the brightness travels beside its colour (`HueColorUpdate::shares`), since the few steps an 8-bit
+  colour has left when it is dim would change its hue.
 - **A Solid colour is held in the live slot, because nothing re-sends it.** Solid sends once when it
   is applied and once per retune, one of the colour correction included, and no worker follows the stream for it. A new DTLS session starts
   from black and its keep-alive repeats that, so a reconnect or a restart used to leave the lamps

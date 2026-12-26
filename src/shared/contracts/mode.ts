@@ -3,6 +3,7 @@ import type { LightingModeStatusCode, LightingSmoothingPreset } from "@/shared/c
 import type { CommandStatusOf } from "@/shared/contracts/status";
 import type { DisplayId } from "@/shared/contracts/display";
 import type { LedCalibrationConfig } from "@/shared/contracts/calibration";
+import { normalizePainted, type Painted } from "@/shared/contracts/painting";
 import type { RoomGeometry } from "@/shared/contracts/roomMap";
 import {
   EFFECT_DEFAULTS,
@@ -59,6 +60,12 @@ export interface SolidColorPayload {
   brightness: number;
   /** Solid's White tab: a colour temperature, 2000–6500 K. Present ⇒ Rust derives r/g/b from it. */
   kelvin?: number | null;
+  /**
+   * Lights in colours of their own over that, whole or in stretches. Absent in a request: the stored one stays,
+   * so a turn of the brightness leaves it. `{}` takes it back, and is what a colour for all of them says. The
+   * file and the snapshot never hold `{}`: absent there is nothing painted.
+   */
+  painted?: Painted | null;
 }
 
 export interface AmbilightPayload {
@@ -236,6 +243,7 @@ export function clampKelvin(kelvin: number): number {
 }
 
 export function normalizeSolidColorPayload(input?: Partial<SolidColorPayload>): SolidColorPayload {
+  const painted = normalizePainted(input?.painted);
   return {
     r: clampInt(input?.r, 0, 255, DEFAULT_SOLID_COLOR.r),
     g: clampInt(input?.g, 0, 255, DEFAULT_SOLID_COLOR.g),
@@ -245,6 +253,7 @@ export function normalizeSolidColorPayload(input?: Partial<SolidColorPayload>): 
     ...(typeof input?.kelvin === "number" && Number.isFinite(input.kelvin)
       ? { kelvin: clampKelvin(input.kelvin) }
       : {}),
+    ...(painted ? { painted } : {}),
   };
 }
 

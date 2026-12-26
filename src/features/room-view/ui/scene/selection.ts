@@ -1,7 +1,7 @@
 // The selection's mark in the room: an amber outline on the floor around what is selected, and for
 // a light a second ring around the lit part itself. Built once per scene and moved, never rebuilt,
 // so a new selection costs one draw.
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, type Object3D, type Quaternion, RingGeometry } from "three";
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, type Object3D, type Quaternion, RingGeometry, Vector3 } from "three";
 
 import type { Pickable, PickLeg } from "../../model/picking";
 import { PLUMB_FROM, plumbGuide } from "./plumb";
@@ -98,8 +98,16 @@ export interface SelectionMark {
   /** Goes with its piece as a cut wall takes what hangs on it, and comes back with it. */
   followHidden(): void;
   /** Carries the mark by `dx`, `dz` off its piece, onto or off a rug on the way. */
-  shift(dx: number, dz: number): void;
+  shift(dx: number, dz: number, as?: MarkShape): void;
 }
+
+/** How a piece stepped in place stands now against how it was built. */
+export interface MarkShape {
+  turn?: number;
+  reshape?: { scaleX: number; scaleZ?: number };
+}
+
+const UP = new Vector3(0, 1, 0);
 
 /** `strength` under 1 for the others of a group, whose cards are not the one shown. */
 export function buildSelectionMark(pickables: readonly Pickable[], strength = 1): SelectionMark {
@@ -149,8 +157,15 @@ export function buildSelectionMark(pickables: readonly Pickable[], strength = 1)
       pixelsPerMetre = ppm;
       scaleHalo();
     },
-    shift(dx, dz) {
+    shift(dx, dz, { turn = 0, reshape } = {}) {
       group.position.set(dx, 0, dz);
+      group.rotation.y = -turn;
+      if (turn !== 0 && item) {
+        const { x, z } = item.centre;
+        group.position.add(new Vector3(x, 0, z)).sub(new Vector3(x, 0, z).applyAxisAngle(UP, -turn));
+      }
+      // The outline on the floor lies in the piece's own frame.
+      if (floor instanceof Mesh && item?.kind === "furniture") floor.scale.set(reshape?.scaleX ?? 1, reshape?.scaleZ ?? 1, 1);
       if (floor && liftAt) floor.position.y = liftAt(dx, dz);
     },
     orient(q) {

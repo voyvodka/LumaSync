@@ -39,7 +39,7 @@ pub(crate) use hid::{is_plugged, plugged_at, Plugged, NO_PERMISSION};
 pub(crate) use journal::{Journal, JOURNAL_FILE};
 use light::Light;
 use net::Net;
-pub(crate) use slot::{Drawn, Found, Slot, Wish};
+pub(crate) use slot::{Drawn, Found, Parts, Slot, Wish};
 pub(crate) use sockets::Sockets;
 use time::{HostTime, RealTime};
 use way::Ways;

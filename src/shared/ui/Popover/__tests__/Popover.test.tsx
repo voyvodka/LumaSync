@@ -167,7 +167,7 @@ describe("Popover", () => {
     });
     vi.stubGlobal("innerHeight", 540);
     const capOf = (node: HTMLElement) => Number.parseFloat(node.closest<HTMLElement>('[role="dialog"]')?.style.maxHeight || "700");
-    const scroller = (node: HTMLElement) => node.dataset.list !== undefined || (!childScrolls && node.querySelector(":scope > [data-list]") !== null);
+    const scroller = (node: HTMLElement) => node.dataset.list !== undefined || (!childScrolls && node.querySelector(":scope > * > [data-list]") !== null);
     const box = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return Math.min(700, capOf(this)); });
     const client = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return Math.min(700, capOf(this)); });
     const scroll = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return scroller(this) ? 700 : Math.min(700, capOf(this)); });
@@ -188,6 +188,27 @@ describe("Popover", () => {
     expect(pop.style.maxHeight).toBe(capped);
     view.unmount();
     for (const spy of [box, client, scroll]) spy.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  // Counted whole, a long list that stops at 320 px stood far over its button.
+  it("stands on its button when its list keeps to a height of its own", () => {
+    const heights = { offsetHeight: 330, clientHeight: 320, scrollHeight: 700 } as const;
+    const spies = (Object.keys(heights) as (keyof typeof heights)[]).map((key) =>
+      vi.spyOn(HTMLElement.prototype, key, "get").mockImplementation(function (this: HTMLElement) { return this.dataset.list === undefined ? 330 : heights[key]; }),
+    );
+    vi.stubGlobal("innerHeight", 800);
+    const anchor = createRef<HTMLButtonElement>();
+    render(<button ref={anchor} type="button">anchor</button>);
+    vi.spyOn(anchor.current!, "getBoundingClientRect").mockReturnValue({ top: 730, bottom: 770, left: 100, right: 160, width: 60, height: 40, x: 100, y: 730 } as DOMRect);
+    render(
+      <Popover open onClose={() => {}} anchorRef={anchor} role="dialog" label="own" childScrolls>
+        <div data-list="" style={{ maxHeight: "320px" }}>long</div>
+      </Popover>,
+    );
+    expect(screen.getByRole("dialog").style.top).toBe("390px");
+    expect(screen.getByRole("dialog").style.maxHeight).toBe("");
+    for (const spy of spies) spy.mockRestore();
     vi.unstubAllGlobals();
   });
 

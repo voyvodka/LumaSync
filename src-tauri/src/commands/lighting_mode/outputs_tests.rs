@@ -74,6 +74,7 @@ fn solid(r: u8) -> LightingModeConfig {
             b: 30,
             brightness: 1.0,
             kelvin: None,
+            painted: None,
         }),
         ..LightingModeConfig::default()
     }
@@ -1052,6 +1053,7 @@ fn a_strip_without_a_layout_is_lit_in_one_colour_and_holds_nobody_back() {
             b: 255,
             brightness: 1.0,
             kelvin: None,
+            painted: None,
         }),
         ..solid(255)
     };
@@ -1195,6 +1197,7 @@ fn a_strip_without_a_layout_follows_the_brightness() {
                 b: 120,
                 brightness,
                 kelvin: None,
+                painted: None,
             }),
             ..solid(255)
         };
@@ -2703,6 +2706,7 @@ fn solid_tuning(r: u8) -> LightingTuning {
             b: 0,
             brightness: 1.0,
             kelvin: None,
+            painted: None,
         }),
         ambilight: None,
         ..LightingTuning::default()

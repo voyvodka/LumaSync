@@ -15,6 +15,7 @@ import {
   sceneFromMode,
   sceneLevel,
   sceneMatches,
+  storedLook,
   sceneName,
   sceneSmoothing,
   suggestedScene,
@@ -207,6 +208,25 @@ describe("sceneFromMode", () => {
     expect(sceneFromMode({ kind: "off" }, "moderate")).toBeNull();
     const running: LightingModeConfig = { kind: "effect", effect: { id: "plasma", palette: "party", speed: 0.75, brightness: 1 } };
     expect(sceneMatches({ id: "p", ...sceneFromMode(running, "moderate")! }, running, "moderate")).toBe(true);
+  });
+});
+
+describe("lights in colours of their own", () => {
+  const painted = { desk: [{ from: 0, to: 5000, r: 255, g: 0, b: 0, share: 30 }] };
+  const running: LightingModeConfig = { kind: "solid", solid: { r: 1, g: 2, b: 3, brightness: 0.5, painted } };
+
+  it("are saved with the colour and played with it", () => {
+    const look = sceneFromMode(running, "moderate")!;
+    expect(look.solid).toEqual(running.solid);
+    expect(toModeConfig({ id: "x", ...look })).toEqual(running);
+  });
+
+  // What is not said would stay from before the scene.
+  it("are taken back by a scene without any, which is stored without saying so", () => {
+    const scene = suggestedScene("sunset", "s");
+    expect(toModeConfig(scene)?.solid?.painted).toEqual({});
+    expect(storedLook(scene)?.solid).not.toHaveProperty("painted");
+    expect(scene.solid).not.toHaveProperty("painted");
   });
 });
 

@@ -264,8 +264,17 @@ pub fn add_strip(state: &mut Map<String, Value>, strip: &LedStrip) {
     state.insert("ledStrips".into(), Value::Array(rows));
 }
 
-/// A strip in a room names `id`, in the open room or in any that is kept: a strip that is added would take the place
-/// of one that was forgotten.
+/// The colour that runs or was last lit, or a scene, has the light `id` in a colour of its own.
+fn is_painted_somewhere(state: &Map<String, Value>, id: &str) -> bool {
+    let paints = |look: &Value| {
+        let painted = look.get("solid").and_then(|solid| solid.get("painted"));
+        painted.is_some_and(|painted| painted.get(id).is_some())
+    };
+    let scenes = state.get("scenes").and_then(Value::as_array);
+    state.get("lightingMode").is_some_and(paints) || scenes.into_iter().flatten().any(paints)
+}
+
+/// A strip in a room names `id`, in the open room or in any that is kept.
 fn is_placed_somewhere(state: &Map<String, Value>, id: &str) -> bool {
     let places = |room: &Value| {
         let strips = room.get("usbStrips").and_then(Value::as_array);
@@ -274,31 +283,36 @@ fn is_placed_somewhere(state: &Map<String, Value>, id: &str) -> bool {
     rooms(state).into_iter().any(places)
 }
 
-/// An id no strip has, nor had when a room was laid out that still names it. A strip on `port` borrows that of the room-map placement on it, and the first one
-/// that of the first placement; no other is given an id a placement has, whose drawing it is not.
+/// An id no strip has. A strip on `port` gets the one that the room-map placement on it names, or else has: it is
+/// taken for the one that was there, and has its places and its colours back. The first one borrows that of the first
+/// placement, where that names none; no other is given an id a placement has, whose drawing it is not. Nor is one given an id that a place
+/// in any room names or something is painted under, but for the strip on its old port: it would lie where one that
+/// was forgotten lay, and come up in its colours.
 pub fn new_strip_id(state: &Map<String, Value>, port: Option<&str>) -> String {
     let rows = rows_to_edit(state);
     let placements = state.get("roomMap").and_then(|room| room.get("usbStrips"));
-    let placements: Vec<(&str, Option<&str>)> = placements
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|row| Some((text(row.get("stripId"))?, text(row.get("portName")))))
+    let placements = placements.and_then(Value::as_array).into_iter().flatten();
+    let placements: Vec<&Value> = placements
+        .filter(|row| text(row.get("stripId")).is_some())
         .collect();
+    let is_known = |id: &str| rows.iter().any(|row| is_strip(row, id));
+    let is_left = |id: &str| !is_painted_somewhere(state, id) && !is_placed_somewhere(state, id);
     let on_the_port = placements
         .iter()
-        .find(|(_, on)| port.is_some() && *on == port)
-        .or(placements.first().filter(|_| rows.is_empty()))
-        .map(|(id, _)| *id)
-        .filter(|id| !rows.iter().any(|row| is_strip(row, id)))
-        .filter(|id| !is_placed_somewhere(state, id));
-    if let Some(id) = on_the_port {
+        .filter(|row| port.is_some() && text(row.get("portName")) == port)
+        .filter_map(|row| text(row.get("lightId")).or(text(row.get("stripId"))))
+        .next();
+    let the_first = || {
+        let names_none = |row: &&&Value| text(row.get("lightId")).is_none();
+        let first = placements.first().filter(names_none)?;
+        text(first.get("stripId")).filter(|id| rows.is_empty() && is_left(id))
+    };
+    if let Some(id) = on_the_port.or_else(the_first).filter(|id| !is_known(id)) {
         return id.to_owned();
     }
     let is_free = |id: &String| {
-        !rows.iter().any(|row| is_strip(row, id))
-            && placements.iter().all(|(drawn, _)| drawn != id)
-            && !is_placed_somewhere(state, id)
+        let is_drawn = |row: &&Value| text(row.get("stripId")) == Some(id.as_str());
+        !is_known(id) && !placements.iter().any(is_drawn) && is_left(id)
     };
     (1..)
         .map(|number| format!("strip-{number}"))
@@ -613,12 +627,35 @@ pub fn other_strips_changed(before: &Map<String, Value>, after: &Map<String, Val
 
 #[cfg(test)]
 mod tests {
-    use super::{primary_strip, strip_json, strips_from_legacy, StripTransport};
+    use super::{new_strip_id, primary_strip, strip_json, strips_from_legacy, StripTransport};
     use serde_json::{json, Value};
 
     const FIXTURE: &str = include_str!(
         "../../../src/features/strips/model/__tests__/fixtures/legacyStrips.parity.json"
     );
+
+    /// A strip that was forgotten leaves its colours in the painting and in the scenes that have them.
+    #[test]
+    fn a_new_strip_takes_no_id_that_something_is_painted_under() {
+        let painted = |id: &str| json!({ "solid": { "painted": { id: [] } } });
+        let state = json!({
+            "ledStrips": [{ "id": "strip-1" }],
+            "lightingMode": painted("strip-2"),
+            "scenes": [{ "id": "a", "kind": "effect" }, painted("strip-3")],
+        });
+        assert_eq!(new_strip_id(state.as_object().unwrap(), None), "strip-4");
+        // The first strip borrows a drawing, and on its old port its colours too.
+        let drawn = json!({
+            "ledStrips": [],
+            "roomMap": { "usbStrips": [{ "stripId": "strip-1", "portName": "COM3" }] },
+            "scenes": [painted("strip-1")],
+        });
+        let drawn = drawn.as_object().unwrap();
+        assert_eq!(new_strip_id(drawn, Some("COM3")), "strip-1");
+        assert_eq!(new_strip_id(drawn, Some("COM4")), "strip-2");
+        let bare = json!({ "ledStrips": [{ "id": "strip-1" }], "scenes": "odd" });
+        assert_eq!(new_strip_id(bare.as_object().unwrap(), None), "strip-2");
+    }
 
     #[test]
     fn derives_the_same_strips_as_the_frontend() {
@@ -752,7 +789,7 @@ mod tests {
             |id: &str| json!({ "usbStrips": [{ "stripId": format!("usb-{id}"), "lightId": id }] });
         let state = json!({
             "ledStrips": [],
-            "roomMap": { "usbStrips": [{ "stripId": "strip-1", "lightId": "strip-1", "portName": "COM3" }] },
+            "roomMap": { "usbStrips": [{ "stripId": "usb-1", "lightId": "strip-1", "portName": "COM3" }] },
             "roomLayouts": { "rooms": [{ "id": "a" }, { "id": "b", "config": room("strip-2") }] },
             "roomCopies": {
                 "changed": [{ "roomId": "b", "config": room("strip-3") }],
@@ -760,8 +797,10 @@ mod tests {
             },
         });
         let state = state.as_object().unwrap();
-        assert_eq!(super::new_strip_id(state, Some("COM3")), "strip-6");
+        assert_eq!(super::new_strip_id(state, Some("COM4")), "strip-6");
         assert_eq!(super::new_strip_id(state, None), "strip-6");
+        // Back on its port it is the one that was there.
+        assert_eq!(super::new_strip_id(state, Some("COM3")), "strip-1");
         // One that names no strip lends the first its own id, as ever.
         let drawn =
             json!({ "roomMap": { "usbStrips": [{ "stripId": "drawn" }] }, "roomLayouts": 3 });

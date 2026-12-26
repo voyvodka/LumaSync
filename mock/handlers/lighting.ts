@@ -27,7 +27,7 @@ import {
   type LightingRuntimeSnapshot,
   type UsbHeldOutReason,
 } from "../../src/shared/contracts/lightingRuntime";
-import type { AmbilightPayload, LightingModeConfig, LightingModeKind } from "../../src/shared/contracts/mode";
+import type { AmbilightPayload, LightingModeConfig, LightingModeKind, SolidColorPayload } from "../../src/shared/contracts/mode";
 import { LED_TEST_STATUS, PREVIEW_COMMANDS } from "../../src/shared/contracts/preview";
 import type { ShellState } from "../../src/shared/contracts/shell";
 import type { AppLight } from "../../src/shared/contracts/appLight";
@@ -266,7 +266,7 @@ export function appOpens(row: string, light: AppLight): void {
   if (config.kind === "off") stopLightingMode();
   else if ((selection ?? savedTargets(true)).length === 0) return refuse("OUTPUTS_NO_LIGHTS", null, emptyOutcome());
   else {
-    const looks = { solid: config.solid ?? mode.solid, ambilight: config.ambilight ?? mode.ambilight, effect: config.effect ?? mode.effect };
+    const looks = { solid: withKeptPainting(config.solid, mode.solid) ?? mode.solid, ambilight: config.ambilight ?? mode.ambilight, effect: config.effect ?? mode.effect };
     const applied = applyLightingMode({ kind: config.kind, ...looks, targets: selection ?? savedTargets() });
     if (applied.mode.kind !== config.kind) {
       return refuse("OUTPUTS_REFUSED", applied.status.code, { ...emptyOutcome(), applyStatus: applied.status });
@@ -463,6 +463,13 @@ function withKeptDelay(
     : next;
 }
 
+/** As Rust's `inherit_painted`: one that names no painting keeps the one that runs, and `{}` is not told on. */
+function withKeptPainting(next: SolidColorPayload | null | undefined, current: SolidColorPayload | null | undefined): SolidColorPayload | null | undefined {
+  if (!next) return next;
+  const { painted = current?.painted, ...solid } = next;
+  return painted && Object.keys(painted).length > 0 ? { ...solid, painted } : solid;
+}
+
 export const lightingRuntimeHandlers = {
   [LIGHTING_RUNTIME_COMMANDS.APPLY_OUTPUTS]: (args) => {
     const { request } = args;
@@ -522,7 +529,7 @@ export const lightingRuntimeHandlers = {
     if (request.mode && !startedAgain) {
       sceneLevel = request.scene ? request.scene.level : turnedOn && restsAt?.kind === kind ? restsAt.level : null;
     }
-    const solid = atShared(request.mode?.solid ?? current.solid);
+    const solid = atShared(withKeptPainting(request.mode?.solid, current.solid) ?? current.solid);
     const ambilight = atShared(withKeptDelay(request.mode?.ambilight, current.ambilight) ?? current.ambilight);
     const effect = atShared(request.mode?.effect ?? current.effect);
 
@@ -663,7 +670,7 @@ export const lightingRuntimeHandlers = {
       w.lighting.mode = {
         ...w.lighting.mode,
         level: sceneLevel,
-        solid: atShared(args.tuning.solid) ?? w.lighting.mode.solid,
+        solid: atShared(withKeptPainting(args.tuning.solid, w.lighting.mode.solid)) ?? w.lighting.mode.solid,
         ambilight: atShared(withKeptDelay(args.tuning.ambilight, w.lighting.mode.ambilight)) ?? w.lighting.mode.ambilight,
         effect: atShared(args.tuning.effect) ?? w.lighting.mode.effect,
         colorCorrection: correction ?? w.lighting.mode.colorCorrection,

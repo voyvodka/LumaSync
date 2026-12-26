@@ -17,6 +17,7 @@ import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import type { BesideDesk } from "../../model/deskEdit";
 import type { InspectorTarget } from "../../model/resolveInspectorTarget";
 import type { WallItem, WallItemPatch } from "../../model/wallItems";
+import type { LightNames } from "../../model/lightNames";
 import type { LightNow, UsbStripConnectionStatus } from "../../state/useUsbStripStatus";
 import { FurnitureCard } from "../objects/FurnitureCard";
 import { MonitorCard } from "../objects/MonitorCard";
@@ -120,6 +121,7 @@ export interface CardSource {
   flat?: boolean;
   /** The saved strips: a placement draws the one on its port. */
   savedStrips: readonly SavedStrip[];
+  names: LightNames;
   /** Each Hue channel's fixture as the bridge names it. */
   lampFamilies: ReadonlyMap<number, LampFamily>;
   blinkOf: (target: BlinkTarget) => Blink;
