@@ -4,7 +4,7 @@
     "step": {},
     "roomMap": {
       "dimensions": {"widthMeters": 5, "depthMeters": 4, "heightMeters": 2.5},
-      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.7, "centerY": 0, "centerZ": 0, "scaleX": 0.3, "scaleY": 0.4, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
+      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.6, "centerY": 0, "centerZ": 0, "scaleX": 0.4, "scaleY": 0.5, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
       "hueChannels": [
         {"channelIndex": 0, "channelId": 0, "lightKey": "strip:0", "entertainmentAreaId": "area-1", "x": -0.4, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
         {"channelIndex": 1, "channelId": 1, "lightKey": "strip:1", "entertainmentAreaId": "area-1", "x": -0.2, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
@@ -15,9 +15,9 @@
         {"channelIndex": 6, "channelId": 6, "lightKey": "signe:0", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.9, "zOrigin": "bridge"},
         {"channelIndex": 7, "channelId": 7, "lightKey": "signe:1", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.35, "zOrigin": "bridge"},
         {"channelIndex": 8, "channelId": 8, "lightKey": "signe:2", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": 0.2, "zOrigin": "bridge"},
-        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": -0.5, "z": -0.375}},
-        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0, "z": -0.375}},
-        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0.5, "z": -0.375}},
+        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": -0.4, "z": -0.375}},
+        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.0, "z": -0.375}},
+        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.4, "z": -0.375}},
         {"channelIndex": 12, "channelId": 12, "lightKey": "lamp:0", "entertainmentAreaId": "area-1", "x": 0.5, "y": -0.6, "z": -0.1, "zOrigin": "bridge"}
       ]
     },
@@ -41,7 +41,7 @@
     "name": "the strip half a metre from the wall",
     "step": {"lamp": "strip", "dx": 0.3, "dy": 0.5},
     "roomMap": {
-      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.7, "centerY": 0, "centerZ": 0, "scaleX": 0.3, "scaleY": 0.4, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
+      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.6, "centerY": 0, "centerZ": 0, "scaleX": 0.4, "scaleY": 0.5, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
       "hueChannels": [
         {"channelIndex": 0, "channelId": 0, "lightKey": "strip:0", "entertainmentAreaId": "area-1", "x": -0.28, "y": 0.71, "z": -0.2, "zOrigin": "bridge"},
         {"channelIndex": 1, "channelId": 1, "lightKey": "strip:1", "entertainmentAreaId": "area-1", "x": -0.08, "y": 0.71, "z": -0.2, "zOrigin": "bridge"},
@@ -52,9 +52,9 @@
         {"channelIndex": 6, "channelId": 6, "lightKey": "signe:0", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.9, "zOrigin": "bridge"},
         {"channelIndex": 7, "channelId": 7, "lightKey": "signe:1", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.35, "zOrigin": "bridge"},
         {"channelIndex": 8, "channelId": 8, "lightKey": "signe:2", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": 0.2, "zOrigin": "bridge"},
-        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": -0.5, "z": -0.375}},
-        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0, "z": -0.375}},
-        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0.5, "z": -0.375}},
+        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": -0.4, "z": -0.375}},
+        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.0, "z": -0.375}},
+        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.4, "z": -0.375}},
         {"channelIndex": 12, "channelId": 12, "lightKey": "lamp:0", "entertainmentAreaId": "area-1", "x": 0.5, "y": -0.6, "z": -0.1, "zOrigin": "bridge"}
       ]
     },
@@ -78,7 +78,7 @@
     "name": "the Signe to the other side",
     "step": {"lamp": "signe", "dx": -4, "dy": 0.2},
     "roomMap": {
-      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.7, "centerY": 0, "centerZ": 0, "scaleX": 0.3, "scaleY": 0.4, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
+      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.6, "centerY": 0, "centerZ": 0, "scaleX": 0.4, "scaleY": 0.5, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
       "hueChannels": [
         {"channelIndex": 0, "channelId": 0, "lightKey": "strip:0", "entertainmentAreaId": "area-1", "x": -0.4, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
         {"channelIndex": 1, "channelId": 1, "lightKey": "strip:1", "entertainmentAreaId": "area-1", "x": -0.2, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
@@ -89,9 +89,9 @@
         {"channelIndex": 6, "channelId": 6, "lightKey": "signe:0", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0.8, "z": -0.9, "zOrigin": "bridge"},
         {"channelIndex": 7, "channelId": 7, "lightKey": "signe:1", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0.8, "z": -0.35, "zOrigin": "bridge"},
         {"channelIndex": 8, "channelId": 8, "lightKey": "signe:2", "entertainmentAreaId": "area-1", "x": -0.8, "y": 0.8, "z": 0.2, "zOrigin": "bridge"},
-        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": -0.5, "z": -0.375}},
-        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0, "z": -0.375}},
-        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0.5, "z": -0.375}},
+        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": -0.4, "z": -0.375}},
+        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.0, "z": -0.375}},
+        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.4, "z": -0.375}},
         {"channelIndex": 12, "channelId": 12, "lightKey": "lamp:0", "entertainmentAreaId": "area-1", "x": 0.5, "y": -0.6, "z": -0.1, "zOrigin": "bridge"}
       ]
     },
@@ -115,7 +115,7 @@
     "name": "the tube along its wall, in its zone",
     "step": {"lamp": "tube", "dx": 0.1, "dy": 0.2},
     "roomMap": {
-      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.7, "centerY": 0, "centerZ": 0, "scaleX": 0.3, "scaleY": 0.4, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
+      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.6, "centerY": 0, "centerZ": 0, "scaleX": 0.4, "scaleY": 0.5, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
       "hueChannels": [
         {"channelIndex": 0, "channelId": 0, "lightKey": "strip:0", "entertainmentAreaId": "area-1", "x": -0.4, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
         {"channelIndex": 1, "channelId": 1, "lightKey": "strip:1", "entertainmentAreaId": "area-1", "x": -0.2, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
@@ -126,9 +126,9 @@
         {"channelIndex": 6, "channelId": 6, "lightKey": "signe:0", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.9, "zOrigin": "bridge"},
         {"channelIndex": 7, "channelId": 7, "lightKey": "signe:1", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.35, "zOrigin": "bridge"},
         {"channelIndex": 8, "channelId": 8, "lightKey": "signe:2", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": 0.2, "zOrigin": "bridge"},
-        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.86, "y": -0.3, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.533333333, "y": -0.75, "z": -0.375}},
-        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.86, "y": -0.1, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.533333333, "y": -0.25, "z": -0.375}},
-        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.86, "y": 0.1, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.533333333, "y": 0.25, "z": -0.375}},
+        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.86, "y": -0.3, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.65, "y": -0.6, "z": -0.375}},
+        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.86, "y": -0.1, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.65, "y": -0.2, "z": -0.375}},
+        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.86, "y": 0.1, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.65, "y": 0.2, "z": -0.375}},
         {"channelIndex": 12, "channelId": 12, "lightKey": "lamp:0", "entertainmentAreaId": "area-1", "x": 0.5, "y": -0.6, "z": -0.1, "zOrigin": "bridge"}
       ]
     },
@@ -152,7 +152,7 @@
     "name": "the tube higher",
     "step": {"lamp": "tube", "rise": 0.25},
     "roomMap": {
-      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.7, "centerY": 0, "centerZ": 0, "scaleX": 0.3, "scaleY": 0.4, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
+      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.6, "centerY": 0, "centerZ": 0, "scaleX": 0.4, "scaleY": 0.5, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
       "hueChannels": [
         {"channelIndex": 0, "channelId": 0, "lightKey": "strip:0", "entertainmentAreaId": "area-1", "x": -0.4, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
         {"channelIndex": 1, "channelId": 1, "lightKey": "strip:1", "entertainmentAreaId": "area-1", "x": -0.2, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
@@ -163,9 +163,9 @@
         {"channelIndex": 6, "channelId": 6, "lightKey": "signe:0", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.9, "zOrigin": "bridge"},
         {"channelIndex": 7, "channelId": 7, "lightKey": "signe:1", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.35, "zOrigin": "bridge"},
         {"channelIndex": 8, "channelId": 8, "lightKey": "signe:2", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": 0.2, "zOrigin": "bridge"},
-        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.1, "zOrigin": "user", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": -0.5, "z": -0.125}},
-        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.1, "zOrigin": "user", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0, "z": -0.125}},
-        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.1, "zOrigin": "user", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0.5, "z": -0.125}},
+        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.1, "zOrigin": "user", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": -0.4, "z": -0.125}},
+        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.1, "zOrigin": "user", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.0, "z": -0.125}},
+        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.1, "zOrigin": "user", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.4, "z": -0.125}},
         {"channelIndex": 12, "channelId": 12, "lightKey": "lamp:0", "entertainmentAreaId": "area-1", "x": 0.5, "y": -0.6, "z": -0.1, "zOrigin": "bridge"}
       ]
     },
@@ -189,7 +189,7 @@
     "name": "a bulb alone",
     "step": {"lamp": "bulb", "dx": 0.25, "dy": -0.2},
     "roomMap": {
-      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.7, "centerY": 0, "centerZ": 0, "scaleX": 0.3, "scaleY": 0.4, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
+      "zones": [{"id": "zone-left", "name": "Left", "entertainmentAreaId": "area-1", "centerX": -0.6, "centerY": 0, "centerZ": 0, "scaleX": 0.4, "scaleY": 0.5, "scaleZ": 0.8, "channelIndices": [9, 10, 11]}],
       "hueChannels": [
         {"channelIndex": 0, "channelId": 0, "lightKey": "strip:0", "entertainmentAreaId": "area-1", "x": -0.4, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
         {"channelIndex": 1, "channelId": 1, "lightKey": "strip:1", "entertainmentAreaId": "area-1", "x": -0.2, "y": 0.96, "z": -0.2, "zOrigin": "bridge"},
@@ -200,9 +200,9 @@
         {"channelIndex": 6, "channelId": 6, "lightKey": "signe:0", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.9, "zOrigin": "bridge"},
         {"channelIndex": 7, "channelId": 7, "lightKey": "signe:1", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": -0.35, "zOrigin": "bridge"},
         {"channelIndex": 8, "channelId": 8, "lightKey": "signe:2", "entertainmentAreaId": "area-1", "x": 0.8, "y": 0.9, "z": 0.2, "zOrigin": "bridge"},
-        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": -0.5, "z": -0.375}},
-        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0, "z": -0.375}},
-        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.666666667, "y": 0.5, "z": -0.375}},
+        {"channelIndex": 9, "channelId": 9, "lightKey": "tube:0", "entertainmentAreaId": "area-1", "x": -0.9, "y": -0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": -0.4, "z": -0.375}},
+        {"channelIndex": 10, "channelId": 10, "lightKey": "tube:1", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.0, "z": -0.375}},
+        {"channelIndex": 11, "channelId": 11, "lightKey": "tube:2", "entertainmentAreaId": "area-1", "x": -0.9, "y": 0.2, "z": -0.3, "zOrigin": "bridge", "zoneId": "zone-left", "zoneRelativePosition": {"x": -0.75, "y": 0.4, "z": -0.375}},
         {"channelIndex": 12, "channelId": 12, "lightKey": "lamp:0", "entertainmentAreaId": "area-1", "x": 0.5, "y": -0.6, "z": -0.1, "zOrigin": "bridge"}
       ]
     },
