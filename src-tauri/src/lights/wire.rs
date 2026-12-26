@@ -217,6 +217,8 @@ pub struct LightDevice {
     pub hint: Option<LightReason>,
     /// It says when a picture has arrived.
     pub confirmed: bool,
+    /// The order it takes its colours in while nobody has set one.
+    pub color_order: Option<LedColorOrder>,
 }
 
 /// `get_light_brands`: one brand on this computer.

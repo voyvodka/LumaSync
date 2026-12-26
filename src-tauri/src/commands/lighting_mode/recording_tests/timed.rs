@@ -363,6 +363,7 @@ impl Lights {
                     closest: closest.then_some(Duration::from_millis(8)),
                     ..DriverPace::CAREFUL
                 },
+                order: [0, 1, 2],
             }));
             light
         };

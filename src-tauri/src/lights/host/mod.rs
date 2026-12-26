@@ -77,6 +77,8 @@ pub(crate) struct Facts {
     pub shape: Shape,
     pub to_scale: bool,
     pub pace: Pace,
+    /// Which channel of a colour each place on its wire is given, for one that has an order.
+    pub order: [usize; 3],
 }
 
 /// How a light is, for whoever shows it.

@@ -27,7 +27,7 @@ use crate::commands::hue::state_store::{
     acquire_hue_runtime, HueRuntimeState, HueRuntimeStateStore,
 };
 use crate::commands::led_calibration::LedSegment;
-use crate::commands::led_output::FirmwareProfile;
+use crate::commands::led_output::{FirmwareProfile, LedColorOrder};
 use crate::commands::lighting_mode::hue_driver::hue_output_for;
 use crate::commands::lighting_mode::snapshot::{
     BootHueRetryState, HueLeftOutReason, LightingPhase, LightingRuntimeSnapshot,
@@ -595,6 +595,8 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
         turned: placed.turned,
     });
     let settings = row.settings;
+    let takes_an_order =
+        matches!(row.brand, SavedBrand::Known(brand) if brand.takes_hardware("colorOrder"));
     LightDevice {
         called: called(row),
         model: met
@@ -622,6 +624,9 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
             }),
         hint: report.and_then(|report| report.hint).map(of_step),
         confirmed: matches!(row.brand, SavedBrand::Known(brand) if brand.answers()),
+        color_order: facts
+            .filter(|_| takes_an_order && row.hardware.color_order.is_none())
+            .and_then(|facts| LedColorOrder::of_slots(facts.order)),
     }
 }
 

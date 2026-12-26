@@ -291,6 +291,8 @@ export interface LightDevice {
   hint: LightReason | null;
   /** It says when a picture arrived. Of one that never does the page says "sent", and not "on". */
   confirmed: boolean;
+  /** The order it takes its colours in by itself, while it is open and `hardware` sets none. */
+  colorOrder: LedColorOrder | null;
 }
 
 /** What stands between a found device and an add: its button (`pair_light`), or how many zones it has (`settings`). */

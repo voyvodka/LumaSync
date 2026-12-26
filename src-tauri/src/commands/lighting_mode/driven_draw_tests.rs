@@ -50,6 +50,7 @@ fn facts(zones: u16) -> Facts {
             closest: None,
             ..Pace::CAREFUL
         },
+        order: [0, 1, 2],
     }
 }
 

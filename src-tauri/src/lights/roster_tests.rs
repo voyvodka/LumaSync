@@ -198,6 +198,7 @@ fn chain(zones: u16) -> Facts {
         shape: Shape::Chain { zones },
         to_scale: false,
         pace: Pace::CAREFUL,
+        order: [0, 1, 2],
     }
 }
 

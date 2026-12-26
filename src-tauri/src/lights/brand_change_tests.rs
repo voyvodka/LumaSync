@@ -2,6 +2,7 @@
 
 use super::adding::lamp;
 use super::*;
+use crate::commands::led_output::LedColorOrder;
 use crate::lights::change::{update_in, Refusal};
 use crate::lights::commands::{blink_light, retry_light, update_light};
 use crate::lights::reporting::report_light;
@@ -149,6 +150,28 @@ fn of_two_places_the_one_that_is_said_stays() {
     // Off again in a build that does not drive it, its name is all there is to set.
     let refused = update_in(state, "x", &json!({ "sides": null }), &[]);
     assert_eq!(refused, Err(Refusal::Invalid("sides".into())));
+}
+
+/// Until the user sets one it is the light's own, which its page has to show.
+#[test]
+fn a_light_says_in_which_order_it_takes_its_colours() {
+    let strip = json!({ "id": "strip", "brand": "ddp", "address": "192.168.1.61", "settings": { "zones": 4 } });
+    let (rig, fake) = rig(&["ddp", "govee"], json!([strip, bars()]));
+    let says = |id: &str| {
+        let facts = Facts {
+            order: [1, 0, 2],
+            ..chain(4)
+        };
+        fake.last(id).1.comes(Some(facts));
+        let lights = snapshot(&rig.handle()).lights;
+        let light = lights.into_iter().find(|light| light.id == id);
+        light.unwrap().device.unwrap().color_order
+    };
+    assert_eq!(says("strip"), Some(LedColorOrder::Grb));
+    assert_eq!(says("bars"), None, "a Govee has none to set");
+    let brg = json!({ "hardware": { "colorOrder": "brg" } });
+    block_on(update_light(rig.handle(), "strip".into(), brg));
+    assert_eq!(says("strip"), None);
 }
 
 fn code(status: &crate::commands::status::CommandStatus) -> String {

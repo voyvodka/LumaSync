@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { HueOffBehaviorRow } from "@/features/hue/ui/HueOffBehaviorRow";
 import type { TranslationKey } from "@/features/i18n/catalogue";
-import { lightWhyOf } from "@/features/lights/model/lightState";
+import { isThere, lightWhyOf } from "@/features/lights/model/lightState";
 import { changeLight, retryOneLight } from "@/features/lights/state/lightCommands";
 import { permitWishOf } from "@/features/setup/model/brandCatalogue";
 import { PairLight } from "@/features/setup/ui/PairLight";
@@ -274,8 +274,13 @@ function OwnRows({ light, adding }: Pick<BrandLightPageProps, "light" | "adding"
         ) : null}
       </Reveal>
       <Reveal open={hardware.includes("colorOrder")}>
-        {/* Finding the order lights a strip of ours, one colour at a time; another brand's is picked from the list. */}
-        {hardware.includes("colorOrder") ? <ColorOrderRow stripId={light.id} order={light.hardware.colorOrder ?? DEFAULT_LED_COLOR_ORDER} canIdentify={false} /> : null}
+        {hardware.includes("colorOrder") ? (
+          <ColorOrderRow
+            stripId={light.id}
+            order={light.hardware.colorOrder ?? light.device.colorOrder ?? DEFAULT_LED_COLOR_ORDER}
+            canIdentify={light.on && isThere(light)}
+          />
+        ) : null}
       </Reveal>
     </>
   );

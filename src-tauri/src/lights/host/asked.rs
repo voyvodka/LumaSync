@@ -61,6 +61,7 @@ impl Looked {
                 shape: look.shape.clone(),
                 to_scale: look.to_scale,
                 pace: look.pace,
+                order: look.profile.order,
             })),
             hint: look.hint,
             counts: look.counts.clone(),

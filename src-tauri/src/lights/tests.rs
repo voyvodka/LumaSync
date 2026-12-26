@@ -349,6 +349,7 @@ fn brand_reports(given: &Value, saved: &Saved) -> BrandReports {
             },
             to_scale: false,
             pace: Pace::CAREFUL,
+            order: [0, 1, 2],
         });
         let report = Report {
             state: state_of_a_light(said["state"].as_str().unwrap()),

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as lightsApi from "@/features/lights/lightsApi";
+import type * as previewApi from "@/features/preview/previewApi";
 import type { LightDevice, LightRow } from "@/shared/contracts/lights";
 import { brandRow, lightsNow, type LightWay } from "@/test/lights";
 
@@ -21,11 +22,13 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/features/lights/lightsApi", () => ({ getLights: () => new Promise(() => {}), ...api }));
 vi.mock("@/features/lights/lightsEventsApi", () => ({ listenLightsChanged: () => new Promise(() => {}) }));
+const startLedTestPattern = vi.hoisted(() => vi.fn<typeof previewApi.startLedTestPattern>());
+vi.mock("@/features/preview/previewApi", () => ({ startLedTestPattern, stopLedTestPattern: () => new Promise(() => {}) }));
 vi.mock("@/features/mode/state/lightingControl", () => ({ useEndedTestRun: () => null }));
 
 import { BrandLightPage, type BrandLightRow } from "../BrandLightPage";
 
-const DEVICE: LightDevice = { called: "Govee", model: "H619A", shape: "chain", sides: null, settings: {}, counts: [], countFrom: "device", hint: null, confirmed: true };
+const DEVICE: LightDevice = { called: "Govee", model: "H619A", shape: "chain", sides: null, settings: {}, counts: [], countFrom: "device", hint: null, confirmed: true, colorOrder: null };
 const row = (way: LightWay, patch: Partial<LightRow> = {}, device: Partial<LightDevice> = {}) =>
   brandRow(way, { on: way !== "off", afterOff: "turnOff", deviceName: null, ...patch, device: { ...DEVICE, ...device } }) as BrandLightRow;
 const says = <T extends string>(code: T) => ({ status: { code, message: "", details: null }, snapshot: lightsNow() });
@@ -141,9 +144,23 @@ describe("what only its brand has", () => {
     await click("wled-address-add");
     expect(work.addAt).toHaveBeenCalledExactlyOnceWith("10.0.0.10", "bars", { brand: "sacn", settings: { zones: 60, universe: 1 } });
     expect(screen.getByTestId("strip-color-order")).toBeInTheDocument();
-    // Finding it lights a strip of ours alone.
-    expect(screen.queryByTestId("strip-color-order-identify")).toBeNull();
   });
+});
+
+it("finds the order of its colours by trying, and shows the one it has until then", async () => {
+  startLedTestPattern.mockImplementation(async () => ({ active: true, previewOnly: false, runId: 3, status: { code: "LED_TEST_PATTERN_STARTED", message: "", details: null } }));
+  const strip = { brand: "ddp", address: "10.0.0.9", deviceZones: 60 } as const;
+  const view = open(row("lit", strip, { colorOrder: "brg" }));
+  expect(screen.getByTestId("strip-color-order-value")).toHaveTextContent("BRG");
+  await click("strip-color-order-identify");
+  expect(startLedTestPattern).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pattern: { kind: "channelProbe", slot: 0 }, lights: ["bars"] }));
+  view.unmount();
+  // One that is off or not there has nothing to show.
+  for (const way of ["off", "unreachable"] as const) {
+    const { unmount } = open(row(way, strip));
+    expect(screen.queryByTestId("strip-color-order-identify"), way).toBeNull();
+    unmount();
+  }
 });
 
 it("shows the very text of a report, for what the user sees last", async () => {

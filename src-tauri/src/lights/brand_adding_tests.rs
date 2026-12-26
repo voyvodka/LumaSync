@@ -63,6 +63,7 @@ pub(super) fn lamp() -> Looked {
             shape: Shape::Point,
             to_scale: false,
             pace: Pace::CAREFUL,
+            order: [0, 1, 2],
         })),
         has_state: Some(true),
         ..Looked::default()

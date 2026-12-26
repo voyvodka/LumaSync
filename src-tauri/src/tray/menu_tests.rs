@@ -416,6 +416,7 @@ fn brand_lights_nobody_named_are_told_apart_by_a_number() {
             count_from: None,
             hint: None,
             confirmed: true,
+            color_order: None,
         }),
         ..of(id, "openrgb")
     };
