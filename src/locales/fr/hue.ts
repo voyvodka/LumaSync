@@ -158,7 +158,7 @@ const hue: AddedCatalogue<typeof enHue> = {
     },
   },
   look: {
-    title: "Prend sa couleur ici",
+    title: "D’où vient sa couleur",
     hint: "La lampe choisie prend sa couleur dans la partie claire de l’image. Sa place se règle dans la pièce.",
     drawing: "{{name}} prend sa couleur dans la partie claire de l’image",
     byHand: "Réglé à la main",
