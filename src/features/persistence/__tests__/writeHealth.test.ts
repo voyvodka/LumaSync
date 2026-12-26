@@ -86,3 +86,33 @@ describe("shell-state write health", () => {
     expect(isShellStateWriteFailing()).toBe(false);
   });
 });
+
+// Rust refuses the whole message for one half of a character, and a writer that keeps its text would be refused for
+// good.
+describe("a text with half a character in it", () => {
+  const HALF = "\ud83d";
+  const scene = (name: string) => ({ id: "a", kind: "off", name }) as never;
+
+  beforeEach(() => {
+    backend = createFakeShellStateBackend({ schemaVersion: SHELL_STATE_SCHEMA_VERSION });
+    writesFail = false;
+    __resetShellStateWriteHealthForTests();
+  });
+
+  it("is refused by the file as Rust would", async () => {
+    await expect(backend.invoke(SHELL_COMMANDS.PATCH_SHELL_STATE, { patch: { set: { language: HALF }, remove: [] } })).rejects.toThrow("surrogate");
+  });
+
+  it("is saved without it, and whoever listens hears what was saved", async () => {
+    const heard: unknown[] = [];
+    const stop = onShellStateSaved((saved) => heard.push(saved.scenes));
+    await shellStore.save({ scenes: [scene(`Film ${HALF}`)] });
+    expect(backend.state()?.scenes).toEqual([{ id: "a", kind: "off", name: "Film " }]);
+    const after = await shellStore.update((now) => ({ scenes: [...(now.scenes ?? []), scene(`😀${HALF}`)] }));
+    stop();
+    expect(after.scenes).toHaveLength(2);
+    expect(backend.state()?.scenes).toEqual(after.scenes);
+    expect(heard).toEqual([[scene("Film ")], after.scenes]);
+    expect(isShellStateWriteFailing()).toBe(false);
+  });
+});

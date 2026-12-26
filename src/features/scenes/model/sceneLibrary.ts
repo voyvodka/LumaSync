@@ -22,6 +22,7 @@ import {
   type SuggestedSceneId,
 } from "@/shared/contracts/scenes";
 import { kelvinToRgb, rgbToHex } from "@/shared/lib/color";
+import { cutText, withoutHalves } from "@/shared/lib/wholeText";
 
 import { COLOUR_NAME_KEYS, colourName } from "./colourName";
 
@@ -372,8 +373,7 @@ export function withSceneMovedTo(scenes: readonly StoredScene[], id: string, to:
 
 /** Renamed; a blank name clears it, back to the library's name or what it plays. */
 export function withSceneName(scenes: readonly StoredScene[], id: string, name: string): StoredScene[] {
-  // By code point, so an emoji at the cut is not split in half.
-  const trimmed = Array.from(name.trim()).slice(0, SCENE_LIMITS.nameMaxCodePoints).join("").trim();
+  const trimmed = cutText(withoutHalves(name).trim(), SCENE_LIMITS.nameMaxCodePoints).trim();
   return scenes.map((scene) => {
     if (scene.id !== id) return scene;
     const { name: _previous, ...rest } = scene;

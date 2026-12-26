@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 
+import { cutText } from "./wholeText";
+
 /**
  * A name edited in place: `buttonRef`'s button opens a field on `typed`, Enter or leaving the field
- * keeps what was typed, Esc puts the name back. `onKeep` hears only a name that changed.
+ * keeps what was typed, Esc puts the name back. The field takes `most` characters. `onKeep` hears only a name that
+ * changed.
  */
-export function useNameDraft(typed: string, onKeep: (draft: string) => void) {
+export function useNameDraft(typed: string, most: number, onKeep: (draft: string) => void) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -41,7 +44,7 @@ export function useNameDraft(typed: string, onKeep: (draft: string) => void) {
     field: {
       ref: inputRef,
       value: draft,
-      onChange: (event: ChangeEvent<HTMLInputElement>) => setDraft(event.target.value),
+      onChange: (event: ChangeEvent<HTMLInputElement>) => setDraft(cutText(event.target.value, most)),
       onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
         if (event.key === "Enter") {
           event.preventDefault();

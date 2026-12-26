@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { SCENE_LIMITS } from "@/shared/contracts/scenes";
+import { cutText } from "@/shared/lib/wholeText";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconUndo } from "@/shared/ui/icons";
 import { RowButton } from "@/shared/ui/SettingRow/SettingRow";
@@ -47,13 +48,12 @@ export function SceneEditBar({
         className={styles.input}
         value={name}
         placeholder={placeholder}
-        maxLength={SCENE_LIMITS.nameMaxCodePoints * 2}
         aria-label={t("lights:scenes.nameField")}
         aria-invalid={failed || undefined}
         title={failed ? t("lights:scenes.saveFailed") : undefined}
         spellCheck={false}
         autoComplete="off"
-        onChange={(event) => onName(event.target.value)}
+        onChange={(event) => onName(cutText(event.target.value, SCENE_LIMITS.nameMaxCodePoints))}
         onKeyDown={(event) => {
           if (event.key === "Enter" && canSave) {
             event.preventDefault();

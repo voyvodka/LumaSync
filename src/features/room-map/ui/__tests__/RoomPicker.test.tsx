@@ -93,6 +93,17 @@ describe("RoomPicker", () => {
     expect(screen.getByTestId("room-picker-list")).toBeInTheDocument();
   });
 
+  it("keeps whole characters of a name that is too long, and shows what it keeps", () => {
+    const { props, openList } = renderPicker();
+    openList();
+    fireEvent.click(screen.getByTestId("room-rename-b"));
+    const input = screen.getByTestId("room-name-input-b");
+    fireEvent.change(input, { target: { value: `a${"😀".repeat(60)}` } });
+    expect(input).toHaveValue(`a${"😀".repeat(39)}`);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.onRename).toHaveBeenCalledWith("b", `a${"😀".repeat(39)}`);
+  });
+
   it("saves a name once when the field it closes on Enter blurs as it goes", () => {
     const { props, openList } = renderPicker();
     openList();

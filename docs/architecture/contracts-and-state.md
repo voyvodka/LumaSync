@@ -166,6 +166,13 @@ The key names Rust reads are spelled once, in that module.
   write landed since the caller's `get_shell_state`; otherwise it answers `applied: false` and
   writes nothing.
 
+**No half of a character reaches the file.** An emoji is two units to the window, and `slice` or `maxLength` can cut
+between them; serde_json refuses a message with such a half in it, whole. The writer keeps what it could not save, so
+from one name on nothing of the rooms could be saved until a restart. Names are cut by `cutText` (`shared/lib/wholeText.ts`), which counts as
+Rust does. The last gate is `wellFormed` in `saveShellState` and `updateShellState`, the only two ways a window writes the
+file: it takes out what is left of a half, wherever it came from. The file doubles of the tests refuse one as Rust does
+(`src/test/illFormedText.ts`).
+
 **Migration write-back uses `replace_shell_state`, not a patch.** `loadShellState` still migrates in
 TypeScript. When the stored `schemaVersion` is behind, it replaces the object, guarded by the
 revision it read. On a conflict it reads again and re-migrates the fresh state, up to three

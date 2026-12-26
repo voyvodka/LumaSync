@@ -10,6 +10,7 @@ import {
   type ShellState,
   type ShellStateChanged,
 } from "@/shared/contracts/shell";
+import { wellFormed } from "@/shared/lib/wholeText";
 import { reportShellStateWrite } from "./writeHealth";
 import {
   getShellState,
@@ -185,8 +186,12 @@ function notifyShellStateSaved(saved: Partial<ShellState>): void {
 /** Persist a partial update. Rust merges it under its one lock, so writers in
  * different windows cannot revert each other; the queue only keeps this
  * window's writes in the order they were issued, since two invokes in flight
- * are not ordered with each other. An `undefined` value deletes the key. */
-export async function saveShellState(state: Partial<ShellState>): Promise<void> {
+ * are not ordered with each other. An `undefined` value deletes the key.
+ *
+ * Here and in `updateShellState` a text loses any half of a character: Rust refuses the whole write for one, and the
+ * writer that keeps it would be refused ever after. */
+export async function saveShellState(partial: Partial<ShellState>): Promise<void> {
+  const state = wellFormed(partial);
   writeEpoch += 1;
   const write = shellWriteQueue.then(async () => {
     try {
@@ -226,7 +231,7 @@ export async function updateShellState(
     for (let attempt = 1; ; attempt++) {
       const { state: saved, revision } = await getShellState();
       const current = saved ? await readSnapshot(saved) : { ...DEFAULT_SHELL_STATE };
-      const partial = update(current);
+      const partial = wellFormed(update(current));
       if (!partial) return current;
 
       const next: ShellState = { ...current, ...partial };
