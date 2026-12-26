@@ -122,6 +122,17 @@ describe("stripShape — what is left over", () => {
     expect(ys.every((y) => Math.abs(y) < H / 2)).toBe(true);
   });
 
+  // A strip that starts at the stand ends at it too, right before the case.
+  it("keeps off the screen's middle where the strip ends there", () => {
+    const { spare, runs } = stripShape(layout(34, 18, 26, 18, { bottomMissing: 8, startAnchor: "bottom-gap-left" }), screen, { ledsPerMeter: 60, spare: 76 });
+    const last = runs[runs.length - 1]!;
+    expect(Math.abs(last.x1)).toBeLessThan(0.08);
+    for (const { x0, x1 } of spare) {
+      expect(Math.sign(x0)).toBe(Math.sign(last.x1));
+      expect(Math.min(Math.abs(x0), Math.abs(x1))).toBeGreaterThan(0.15 * screen.width);
+    }
+  });
+
   // Four metres and more over behind a small screen, and one whose density nobody said.
   it("stays inside the outline however much it is", () => {
     for (const [leds, density] of [[1, 60], [600, 144], [300, 30], [900, undefined]] as const) {
