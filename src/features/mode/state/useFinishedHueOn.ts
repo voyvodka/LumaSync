@@ -17,9 +17,9 @@ export interface FinishedHueInput {
 }
 
 /**
- * Finishing Hue setup is the "I want Hue" intent, as connecting a strip is for that one
- * (`useConnectedStripOn`): the area is switched on. Only the edge counts: a setup that was there at launch, or
- * a Hue the user switched off afterwards, is left as it is. Pairing again is an edge too, and switches on a
+ * Finishing Hue setup is the "I want Hue" intent, as adding a strip is for that one: the area is switched on.
+ * Only the edge counts: a setup that was there at launch, or a Hue the user switched off afterwards, is left
+ * as it is. Pairing again is an edge too, and switches on a
  * Hue that was off: a bridge whose key was lost stays configured, so re-pairing it crosses no other one.
  * One that is switched on and was left out for want of its key or its area gets one more try, which joins it to
  * the mode that runs. How it is does not count: Rust still says what kept it out as this is asked.

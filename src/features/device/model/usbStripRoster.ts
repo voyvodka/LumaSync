@@ -4,7 +4,7 @@ import { heldInPlace } from "@/features/room-map/model/backlight";
 import { stripForCalibration } from "@/features/room-map/model/calibrationStrip";
 import { newStripPlace } from "@/features/room-map/model/newStripPlace";
 import { DEFAULT_ROOM_MAP, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
-import { primaryStripOf } from "@/features/strips/model/stripSelectors";
+import { stripsOf, type StripSource } from "@/features/strips/model/stripSelectors";
 
 /** LED count for a strip added before LED Setup has run. */
 export const FALLBACK_STRIP_LED_COUNT = 60;
@@ -24,23 +24,22 @@ function ledCountFromTotal(total: number | undefined): number {
  * The room map with a roster entry for `portName`, or the same map when one
  * already covers it. A placement authored before strips carried a port is
  * adopted rather than duplicated, so a map the user drew keeps its one strip —
- * but only when that is unambiguous: it is the one unlinked placement, and no
- * other port was driving the strip until now. `previousPort` is that port (the
- * one connected, or last connected, before this connect); a second controller
- * on another port gets its own strip instead of relabelling the first one's.
+ * but only when that is unambiguous: it is the one unlinked placement, and the
+ * strip on `portName` is the one strip light (`alone`). A WLED light or one
+ * without a controller has a placement without a port too, and keeps it.
  */
 export function withStripForPort(
   roomMap: RoomMapConfig,
   portName: string,
   ledCount: number,
   newStripId: () => string,
-  previousPort: string | null = null,
+  alone = true,
 ): { roomMap: RoomMapConfig; changed: boolean } {
   const strips = roomMap.usbStrips;
   if (strips.some((strip) => strip.portName === portName)) return { roomMap, changed: false };
 
   const unlinked = strips.filter((strip) => !strip.portName);
-  const adoptable = unlinked.length === 1 && (previousPort === null || previousPort === portName);
+  const adoptable = unlinked.length === 1 && alone;
   if (adoptable) {
     const [placement] = unlinked;
     return {
@@ -57,8 +56,8 @@ export function withStripForPort(
 }
 
 /**
- * Makes sure the strip on `portName` is in the roster after a user-initiated
- * connect, writing only when something changes. Resolves with the roster as
+ * Makes sure the strip on `portName` is in the roster after the user added it,
+ * writing only when something changes. Resolves with the roster as
  * stored. Output never reads `roomMap.usbStrips` — see
  * docs/architecture/ui-and-shell.md, "Devices → USB has one add path".
  *
@@ -66,10 +65,7 @@ export function withStripForPort(
  * whole `roomMap` key, so channels or zones written between the read and the
  * save would be reverted.
  */
-export async function ensureStripForPort(
-  portName: string,
-  previousPort: string | null = null,
-): Promise<UsbStripPlacement[]> {
+export async function ensureStripForPort(portName: string, alone = true): Promise<UsbStripPlacement[]> {
   const newStripId = `usb-${crypto.randomUUID()}`;
   let roster: UsbStripPlacement[] = [];
   await shellStore.update((current) => {
@@ -77,15 +73,39 @@ export async function ensureStripForPort(
     const next = withStripForPort(
       roomMap,
       portName,
-      stripLedCount(primaryStripOf(current)?.layout),
+      stripLedCount(layoutOn(current, portName)),
       () => newStripId,
-      previousPort,
+      alone,
     );
     roster = next.roomMap.usbStrips;
     if (!next.changed) return null;
     return { roomMap: next.roomMap };
   });
   return roster;
+}
+
+function layoutOn(state: StripSource, portName: string): LedCalibrationConfig | undefined {
+  return stripsOf(state).find(({ transport }) => transport?.kind === "serial" && transport.portName === portName)?.layout;
+}
+
+/**
+ * The strip on `from` is on `to` now: its place in the room goes with it. One that has none there gets one, as
+ * a strip that was added does.
+ */
+export async function moveStripToPort(from: string | null, to: string, alone = true): Promise<void> {
+  let moved = false;
+  await shellStore.update((current) => {
+    const strips = current.roomMap?.usbStrips ?? [];
+    moved = from !== null && strips.some(({ portName }) => portName === from) && !strips.some(({ portName }) => portName === to);
+    if (!moved) return null;
+    return {
+      roomMap: {
+        ...current.roomMap!,
+        usbStrips: strips.map((strip) => (strip.portName === from ? { ...strip, portName: to } : strip)),
+      },
+    };
+  });
+  if (!moved) await ensureStripForPort(to, alone);
 }
 
 /** The room map with that strip's LED count set to `totalLeds`, or the same map. */

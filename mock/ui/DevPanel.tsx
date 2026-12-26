@@ -915,6 +915,19 @@ export function DevPanel({ onReloadApp }: PanelProps) {
               />
             </Ctl>
 
+            <Ctl label="Search on the add page" keywords="add light search found network" reach="live" query={q}>
+              <Pick
+                value={world.searchComesTo ?? "answers"}
+                options={["answers", "unsupported", "failed"] as const}
+                onChange={(v) =>
+                  mutate((w) => {
+                    w.searchComesTo = v === "answers" ? undefined : v;
+                    w.lightSearch = "idle";
+                  })
+                }
+              />
+            </Ctl>
+
             <Ctl label="WLED devices" keywords="wled ddp warls protocol port network" reach="live" query={q}>
               {world.wled.devices.map((d) => (
                 <div key={d.host} style={{ border: `1px solid ${LINE}`, padding: 5, marginBottom: 4 }}>
@@ -946,6 +959,16 @@ export function DevPanel({ onReloadApp }: PanelProps) {
                     onClick={() => setWledBound(d.host, world.wled.connectedHost !== d.host)}
                   />
                   <Pick
+                    value={world.wled.silent?.includes(d.host) ? "silent when added" : "answers"}
+                    options={["answers", "silent when added"] as const}
+                    onChange={(v) =>
+                      mutate((w) => {
+                        const others = (w.wled.silent ?? []).filter((host) => host !== d.host);
+                        w.wled.silent = v === "answers" ? others : [...others, d.host];
+                      })
+                    }
+                  />
+                  <Pick
                     value={d.protocol}
                     options={["ddp", "drgb"] as const}
                     onChange={(v) =>
@@ -975,20 +998,6 @@ export function DevPanel({ onReloadApp }: PanelProps) {
               >
                 + Add WLED device
               </button>
-            </Ctl>
-
-            <Ctl label="WLED test outcome" keywords="wled test live confirmed unconfirmed" reach="live" query={q}>
-              <Pick
-                value={world.wled.testOutcome}
-                options={
-                  ["WLED_TEST_LIVE_CONFIRMED", "WLED_TEST_SENT_UNCONFIRMED", "WLED_TEST_SEND_FAILED"] as const
-                }
-                onChange={(v) =>
-                  mutate((w) => {
-                    w.wled.testOutcome = v;
-                  })
-                }
-              />
             </Ctl>
           </Section>
 

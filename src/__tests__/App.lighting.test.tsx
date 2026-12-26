@@ -25,7 +25,6 @@ import {
   saveShellStateMock,
   syncLocalOutputs,
   telemetryPolls,
-  TEST_PORT,
 } from "./support/appHarness";
 
 // Every App.*.test.tsx registers the same mocks; see ./support/appHarness.tsx.
@@ -37,9 +36,7 @@ vi.mock("../features/tray/trayApi", async () => (await import("./support/appHarn
 vi.mock("../features/updater/useAutoUpdater", async () => (await import("./support/appHarness")).mockAutoUpdater);
 vi.mock("../features/persistence/windowShellState", async () => (await import("./support/appHarness")).mockWindowShellState);
 vi.mock("../features/shell/windowLifecycle", async () => (await import("./support/appHarness")).mockWindowLifecycle);
-vi.mock("../features/device/useDeviceConnection", async () => (await import("./support/appHarness")).mockDeviceConnection);
-vi.mock("../features/device/useWledSink", async () => (await import("./support/appHarness")).mockWledSink);
-vi.mock("../features/calibration/state/entryFlow", async () => (await import("./support/appHarness")).mockEntryFlow);
+vi.mock("../features/device/useSerialPorts", async () => (await import("./support/appHarness")).mockSerialPorts);
 vi.mock("../features/mode/state/modeGuard", async () => (await import("./support/appHarness")).mockModeGuard);
 vi.mock("../features/mode/modeApi", async () => (await import("./support/appHarness")).mockModeApi);
 vi.mock("../features/mode/lightingRuntimeEventsApi", async () => (await import("./support/appHarness")).mockLightingRuntimeEvents);
@@ -48,7 +45,6 @@ vi.mock("../features/settings/SettingsLayout", async () => (await import("./supp
 vi.mock("../features/hue/hueHealthApi", async () => (await import("../features/hue/__tests__/fakeHueHealth")).fakeHueHealthApi);
 
 import App from "../App";
-import { connectionEvents, wledConnectionEvents } from "../features/device/connectionEvents";
 import { hueCredentialEvents } from "../features/hue/hueCredentialEvents";
 import { __resetHueHealthStoreForTests } from "../features/hue/state/hueHealthStore";
 import { fakeHueHealthApi, resetHealth, setHealth } from "../features/hue/__tests__/fakeHueHealth";
@@ -293,21 +289,6 @@ describe("App lighting", () => {
   });
 
   describe("the strip coming and going", () => {
-    it.each([
-      ["strip", null, () => connectionEvents.emit({ portName: TEST_PORT })],
-      ["WLED device", "192.168.1.42", () => wledConnectionEvents.emit({ ip: "192.168.1.42" })],
-    ])("switches the %s on that the user connected", async (_device, wled, connect) => {
-      env.activeWledIp = wled;
-      loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["hue"] });
-      nextApplyRuns({ selectedTargets: ["hue"] });
-
-      render(<App />);
-      await waitFor(() => expect(screen.getByTestId("lights-on")).toHaveTextContent(/^hue$/));
-      await act(async () => connect());
-
-      await waitFor(() => expect(choices()).toContainEqual({ lights: { "strip-1": true }, origin: "user" }));
-    });
-
     it("says a strip that came back is off, turns that one on from there, and stops saying so when told", async () => {
       loadShellStateMock.mockResolvedValue({ lastSection: "general", ...PAIRED, lastOutputTargets: ["hue"] });
       nextApplyRuns({ selectedTargets: ["hue"] });

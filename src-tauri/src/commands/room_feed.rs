@@ -407,6 +407,27 @@ impl RoomFeed {
     }
 }
 
+/// What the command does, without a window.
+#[cfg(test)]
+pub(crate) fn look_for_tests<R: Runtime>(app: &AppHandle<R>, on_frame: Channel) -> u32 {
+    let of = app.clone();
+    let relayout = Arc::new(move || {
+        let app = of.clone();
+        tauri::async_runtime::spawn_blocking(move || refresh(&app));
+    });
+    let room = &app.state::<LightingRuntimeState>().room;
+    let subscription = room.subscribe(on_frame, false, relayout);
+    refresh(app);
+    subscription
+}
+
+#[cfg(test)]
+pub(crate) fn layout_for_tests<R: Runtime>(app: &AppHandle<R>) -> Option<RoomLightsLayout> {
+    let runtime = app.state::<LightingRuntimeState>();
+    let inner = runtime.room.lock();
+    inner.layout.as_ref().map(|(_, layout)| layout.clone())
+}
+
 #[cfg(test)]
 #[path = "room_feed_tests.rs"]
 mod tests;

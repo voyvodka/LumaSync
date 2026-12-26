@@ -8,12 +8,14 @@ use serde_json::json;
 
 use super::*;
 use crate::commands::device_connection::{
-    connect_port, run_serial_health_check, Listening, SerialPortAccess, SerialPortIo, SettledPort,
+    connect_port, open_for_a_new_light, run_serial_health_check, serial_watch_tick, Listening,
+    SerialConnectionStatus, SerialPortAccess, SerialPortIo, SerialWatch, SettledPort,
 };
 use crate::commands::device_handshake::SerialRoundTrip;
-use crate::commands::led_output::{LedOutputBridge, LedOutputError};
+use crate::commands::led_output::{Late, LedOutputBridge, LedOutputError, PortPacket};
 use crate::commands::lighting_mode::outputs::ConnectedBy;
 use crate::commands::lighting_mode::{calibration_for_tests, Rig, RigSetup};
+use crate::commands::local_reconnect::LocalReconnect;
 use crate::test_wait::{wait_until, Gate};
 
 /// The chip that is on the strips' boards too.
@@ -373,7 +375,7 @@ fn a_port_a_strip_is_connected_on_is_no_kits_though_no_row_was_saved() {
     let cables = port.cables(strips_of(&rig.handle()));
     let app = rig.handle();
     let connect = std::thread::spawn(move || {
-        tauri::async_runtime::block_on(connect_port(&app, PORT, ConnectedBy::User))
+        tauri::async_runtime::block_on(open_for_a_new_light(&app, PORT))
     });
     ports.gate.wait_for_one();
     assert_eq!(
@@ -411,13 +413,30 @@ fn writer() -> LedOutputBridge {
     LedOutputBridge::with_serial_writer_for_tests(|_| Ok(Box::new(std::io::sink())))
 }
 
+/// A Solid colour on every one of `ports`: how each took it.
+fn lights(strips: &LedOutputBridge, ports: &[&str]) -> Vec<Result<(), &'static str>> {
+    let packet = |port: &&str| PortPacket {
+        port: port.to_string(),
+        packet: b"red".to_vec(),
+    };
+    let packets: Vec<PortPacket> = ports.iter().map(packet).collect();
+    let sent = strips.send_all_and_wait(&packets).into_iter();
+    sent.map(|sent| {
+        sent.map_err(|failure| {
+            assert_eq!(failure.late, Late::No, "it was waited for");
+            failure.error.code
+        })
+    })
+    .collect()
+}
+
 #[test]
 fn a_port_the_strips_writer_keeps_open_after_an_off_is_no_kits() {
     const PORT: &str = "COM-WARM";
     let port = OnePort::new(PORT);
     let cables = port.of_no_strip();
     let strips = writer();
-    strips.send_packet_to_port_and_wait(PORT, b"black").unwrap();
+    assert_eq!(lights(&strips, &[PORT]), [Ok(())]);
     assert_eq!(why(open(&cables, &KIT, PORT)), Trouble::Refused(TAKEN));
     strips.disconnect_session(PORT);
     assert!(open(&cables, &KIT, PORT).is_ok());
@@ -431,8 +450,7 @@ fn a_port_a_kit_has_is_no_strips() {
     let port = OnePort::new(PORT);
     let (kit, _) = open(&port.cables(strips_of(&rig.handle())), &KIT, PORT).unwrap();
 
-    let connects =
-        || tauri::async_runtime::block_on(connect_port(&rig.handle(), PORT, ConnectedBy::User));
+    let connects = || tauri::async_runtime::block_on(open_for_a_new_light(&rig.handle(), PORT));
     let refused = connects();
     assert!(!refused.connected);
     assert_eq!(refused.status.code, "CONNECT_IO_ERROR");
@@ -453,8 +471,62 @@ fn a_port_a_kit_has_is_no_strips() {
     drop(kit);
     assert_eq!(check(), "CONNECT_OK");
     assert!(connects().connected);
-    assert!(strips.send_packet_to_port_and_wait(PORT, b"x").is_ok());
+    assert_eq!(lights(&strips, &[PORT]), [Ok(())]);
     rig.wait_for_rest();
+}
+
+/// The launch, a cable that is back and a strip that is switched on.
+#[test]
+fn a_saved_strip_waits_for_the_kit_that_was_at_its_port_first() {
+    const PORT: &str = "COM-FIRST";
+    let (rig, ports) = app_with(PORT);
+    ports.gate.open();
+    rig.app.manage(LocalReconnect::default());
+    let port = OnePort::new(PORT);
+    let (kit, _) = open(&port.cables(strips_of(&rig.handle())), &KIT, PORT).unwrap();
+    rig.seed(json!({ "ledStrips": [{
+        "id": "strip-1", "enabled": true, "hardware": {}, "layout": calibration_for_tests(),
+        "transport": { "kind": "serial", "portName": PORT }
+    }] }));
+    let connects = |by| -> SerialConnectionStatus {
+        tauri::async_runtime::block_on(connect_port(&rig.handle(), PORT, by))
+    };
+
+    serial_watch_tick(&rig.handle(), &mut SerialWatch::default());
+    rig.wait_for_rest();
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    let last = registry.facts().serial.remove(PORT).expect("it was tried");
+    assert_eq!(last.status.code, "CONNECT_IO_ERROR");
+    for by in [ConnectedBy::Itself, ConnectedBy::Retry] {
+        assert_eq!(connects(by).status.code, "CONNECT_IO_ERROR");
+    }
+    assert_eq!(ports.opened.load(Ordering::SeqCst), 0);
+
+    drop(kit);
+    assert!(connects(ConnectedBy::Itself).connected);
+    rig.wait_for_rest();
+}
+
+#[test]
+fn a_kit_at_one_of_several_ports_keeps_no_strip_from_the_others() {
+    const PORT: &str = "COM-KIT-OF-THREE";
+    let port = OnePort::new(PORT);
+    let (kit, _) = open(&port.of_no_strip(), &KIT, PORT).unwrap();
+    let ports = ["COM-LEFT", PORT, "COM-RIGHT"];
+    let refused = Err("LED_OUTPUT_PORT_OPEN_FAILED");
+    let strips = writer();
+    let opened = strips.open_all(&ports).into_iter();
+    let opened: Vec<_> = opened
+        .map(|opened| opened.map_err(|failure| (failure.error.code, failure.late)))
+        .collect();
+    let late = Late::No;
+    assert_eq!(
+        opened,
+        [Ok(()), Err(("LED_OUTPUT_PORT_OPEN_FAILED", late)), Ok(())]
+    );
+    assert_eq!(lights(&strips, &ports), [Ok(()), refused, Ok(())]);
+    drop(kit);
+    assert_eq!(lights(&strips, &ports), [Ok(()); 3]);
 }
 
 #[test]

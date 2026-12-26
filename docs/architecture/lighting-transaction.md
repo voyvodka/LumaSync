@@ -34,7 +34,7 @@ the same snapshot (`useLightingRuntime.ts`: seeded by `get_lighting_runtime`, ke
 | Hue page: Start again, Reconnect | `retry_light` for `hue` (below, "Start again joins the running mode"), or the switch where Hue is off |
 | Devices → Hue Forget | built in Rust (`forget_hue_bridge`): `release_hue_with`, then a `user` choice of the saved targets without `hue` (`hue.md`, "Forgetting a bridge") |
 | An area deleted while it is lit | built in Rust (`delete_hue_area`, and an undone creation): `release_hue_of_its_area` before the delete (`hue.md`, "Areas are changed from here") |
-| A WLED device let go of, or forgotten | built in Rust (`disconnect_wled_device`, `forget_light`): `drop_local_output` when that device was the last local output. A forget that leaves no strip on takes `usb` out of the session too (`follow_saved_strips`) |
+| A WLED device forgotten | built in Rust (`forget_light`): `drop_local_output` when that device was the last local output. A forget that leaves no strip on takes `usb` out of the session too (`follow_saved_strips`) |
 | A drag within the running kind (both windows) | `retune_lighting`, through `retuneCoalescer.ts` |
 | A saved setting the mode reads | nothing — Rust re-applies on the save (below) |
 | The computer locks, sleeps or turns its display off, and back | built in Rust (`away.rs` → `away_with`), never through a window (below, "Away is Off with nobody there") |
@@ -571,8 +571,7 @@ other lights carry on, `unpluggedLightsOff` when the mode ended, `portRefused`, 
 port of a strip is there, at launch or on a replug, with `usb` off. The port stays closed: the listing is enough
 to tell. A WLED device that is off is not asked, so nothing is said of one. A choice clears the first three. `deselected`
 holds until `usb` is chosen or the port is gone, since a mode picked for Hue says nothing about the
-strip. A strip the user connected is never `deselected`: that press asks for USB, and the window sends
-it as a choice (`useConnectedStripOn`).
+strip. A strip the user adds is never `deselected`: `add_light` switches it on.
 
 The main window used to do all of this, from the registry's edges. It then raced its own launch
 restore, needed a baseline of what had been connected before it looked, and did nothing while no

@@ -2,8 +2,9 @@
 //! the running state to the newest intent, phase by phase.
 
 use super::*;
+use crate::commands::local_reconnect::launch_gathered;
 use crate::commands::preview::{choice_answered, choice_pressed};
-use crate::lights::switch::Switched;
+use crate::lights::switch::{LightChoice, Switched};
 use crate::lights::{count_lights, LightCounts};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1276,11 +1277,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 code: code_of(reason).to_string(),
             });
             self.failed_outputs.push(failed);
-            let connected = self.app.state::<LocalOutputRegistry>().connected_outputs();
-            if connected
-                .iter()
-                .all(|output| self.failed_outputs.contains(output))
-            {
+            if strip_to_drive_without(self.app, &self.failed_outputs).is_none() {
                 break;
             }
             if self.superseded() {
@@ -1869,7 +1866,7 @@ pub(crate) async fn apply_outputs_with<R: Runtime>(
     request: ApplyOutputsRequest,
 ) -> Result<ApplyOutputsResult, String> {
     let adjusts = adjusts_what_runs(app, &request);
-    apply_outputs_saving(app, request, SaveTargets::Changes, adjusts).await
+    apply_outputs_saving(app, request, SaveTargets::Changes, adjusts, None).await
 }
 
 /// `apply_outputs_with` for a request that is known to change the look that runs and to pick no light.
@@ -1877,7 +1874,25 @@ pub(super) async fn adjust_outputs_with<R: Runtime>(
     app: &AppHandle<R>,
     request: ApplyOutputsRequest,
 ) -> Result<ApplyOutputsResult, String> {
-    apply_outputs_saving(app, request, SaveTargets::Changes, true).await
+    apply_outputs_saving(app, request, SaveTargets::Changes, true, None).await
+}
+
+/// The rest of a choice that switches lights, for one whose write also changed the lights themselves: `choice`
+/// is saved by now, with what `switched` says it did.
+pub(crate) async fn follow_switched<R: Runtime>(
+    app: &AppHandle<R>,
+    choice: &LightChoice,
+    switched: Switched,
+) -> Result<ApplyOutputsResult, String> {
+    let request = ApplyOutputsRequest {
+        mode: None,
+        targets: None,
+        lights: None,
+        origin: LightingOrigin::User,
+        scene: None,
+    };
+    let saved = Some((NamedLights::of(choice), switched));
+    apply_outputs_saving(app, request, SaveTargets::Changes, false, saved).await
 }
 
 /// The user's outputs are `targets` from here on, whatever this session made of them: forgetting a
@@ -1893,7 +1908,7 @@ pub(crate) async fn choose_targets_outright<R: Runtime>(
         origin: LightingOrigin::User,
         scene: None,
     };
-    apply_outputs_saving(app, request, SaveTargets::Outright, false).await
+    apply_outputs_saving(app, request, SaveTargets::Outright, false, None).await
 }
 
 async fn apply_outputs_saving<R: Runtime>(
@@ -1901,6 +1916,7 @@ async fn apply_outputs_saving<R: Runtime>(
     request: ApplyOutputsRequest,
     save: SaveTargets,
     adjusts: bool,
+    saved: Option<(NamedLights, Switched)>,
 ) -> Result<ApplyOutputsResult, String> {
     let changes = request
         .mode
@@ -1920,9 +1936,10 @@ async fn apply_outputs_saving<R: Runtime>(
         let reason = "lights are switched by a choice, and not beside outputs".to_string();
         return Ok(invalid_request(app, reason));
     }
-    let named = lights.as_ref().map(NamedLights::of);
+    let (saved_lights, saved) = saved.unzip();
+    let named = lights.as_ref().map(NamedLights::of).or(saved_lights);
     let mut switched = match lights {
-        None => Switched::default(),
+        None => saved.unwrap_or_default(),
         // Before the ticket: every turn plans with what is saved, this one's and any ahead of it.
         Some(lights) => match switch_saved(app, lights).await {
             Ok(switched) => switched,
@@ -2155,6 +2172,9 @@ async fn apply_outputs_saving<R: Runtime>(
         if runs && !joins && carries_on.is_none() {
             wait_for_strips(app, ticket, connected).await;
         }
+    }
+    if request.origin == LightingOrigin::Boot {
+        launch_gathered(app).await;
     }
     let mut result = run_ticketed(app, ticket, kind).await;
     if !leaving.is_empty() {

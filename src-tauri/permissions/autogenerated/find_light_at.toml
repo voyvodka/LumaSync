@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-find-light-at"
+description = "Enables the find_light_at command without any pre-configured scope."
+commands.allow = ["find_light_at"]
+
+[[permission]]
+identifier = "deny-find-light-at"
+description = "Denies the find_light_at command without any pre-configured scope."
+commands.deny = ["find_light_at"]

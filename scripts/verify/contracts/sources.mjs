@@ -47,6 +47,10 @@ export const WLED_DISCOVERY_FILE = resolve(
   "src-tauri/src/commands/wled_discovery.rs"
 );
 export const wledRustSource = readOrEmpty(WLED_DISCOVERY_FILE, "wled_discovery.rs");
+export const localReconnectSource = readOrEmpty(
+  resolve(ROOT, "src-tauri/src/commands/local_reconnect.rs"),
+  "local_reconnect.rs"
+);
 export const PREVIEW_CONTRACT_FILE = resolve(ROOT, "src/shared/contracts/preview.ts");
 export const previewSource = readOrEmpty(PREVIEW_CONTRACT_FILE, "preview");
 export const LIGHTING_CONTRACT_FILE = resolve(ROOT, "src/shared/contracts/lighting.ts");

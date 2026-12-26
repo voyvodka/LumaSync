@@ -25,6 +25,7 @@ import type { LedStrip } from "../src/shared/contracts/strips";
 import { stripsOf } from "../src/features/strips/model/stripSelectors";
 import { emitMockEvent } from "./events";
 import { mockFirmware } from "./firmware";
+import { foundLights, searchState } from "./found";
 import { sceneTargets } from "./handlers/windowless";
 import { runtimeHealth } from "./runtimeHealth";
 import { getWorld, mutate, subscribe, type MockLightStanding } from "./state";
@@ -187,13 +188,13 @@ export function lightCounts(): { lightsOn: number; lightsLit: number } {
 
 /** The list now. A change nobody announced yet raises the revision here, as an answer of Rust's does. */
 export function lightsSnapshot(): LightsSnapshot {
-  const lights = lightRows();
-  const key = JSON.stringify(lights);
+  const list = { lights: lightRows(), found: foundLights(), search: searchState() };
+  const key = JSON.stringify(list);
   if (key !== heldKey) {
     heldKey = key;
     revision += 1;
   }
-  return { revision, lights };
+  return { revision, ...list };
 }
 
 /** What the panel or a scenario said of a light no longer holds. */

@@ -15,7 +15,9 @@
 import { describe, expect, it } from "vitest";
 
 import { toHueStartConfig } from "../../src/features/hue/model/hueStartConfig";
-import { primaryStripOf, savedSerialPort } from "../../src/features/strips/model/stripSelectors";
+import { primaryStripOf } from "../../src/features/strips/model/stripSelectors";
+import { savedPort } from "../stripLinks";
+import type { ShellState } from "../../src/shared/contracts/shell";
 import { SCENARIOS, SCENARIO_IDS } from "../scenarios";
 
 /** Scenarios whose label promises a bridge that is paired and area-selected. */
@@ -56,7 +58,7 @@ describe("scenarios put the app in the state they claim", () => {
     expect(world.serial.ports.some((port) => port.supported)).toBe(true);
     expect(world.serial.connectedPort).toBeNull();
     expect(primaryStripOf(world.shellState)?.layout).toBeUndefined();
-    expect(savedSerialPort(world.shellState)).toBeUndefined();
+    expect(savedPort(world.shellState as ShellState)).toBeUndefined();
   });
 
   it("usb-only resolves no Hue config", () => {

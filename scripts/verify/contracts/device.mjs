@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { ROOT, check, readOrEmpty, rustEnumWireValues, stripComments, stripRustTestModules, tsConstValues } from "./lib.mjs";
-import { source, deviceSource, rustHealthSource, wledRustSource } from "./sources.mjs";
+import { source, deviceSource, rustHealthSource } from "./sources.mjs";
 
 // ---------------------------------------------------------------------------
 // Device contract
@@ -127,59 +127,6 @@ check(
   rustHealthSource.includes("pub advertised_firmware_profile: Option<FirmwareProfile>"),
   "Rust HealthCheckResult.advertised_firmware_profile field declared",
   "MISSING Rust HealthCheckResult.advertised_firmware_profile field"
-);
-
-// ---------------------------------------------------------------------------
-// Device WLED status codes
-// ---------------------------------------------------------------------------
-
-console.log("\n[ WLED discovery wire shape — Vec<WledDeviceInfo> (A1.1) ]");
-check(
-  wledRustSource.includes("pub devices: Vec<WledDeviceInfo>"),
-  "WledDiscoveryResponse.devices is Vec<WledDeviceInfo> (not Option)",
-  "MISSING: WledDiscoveryResponse.devices should be Vec<WledDeviceInfo>"
-);
-check(
-  !wledRustSource.includes("pub device: Option<WledDeviceInfo>"),
-  "Old WledDiscoveryResponse.device: Option<> removed",
-  "STILL PRESENT: old WledDiscoveryResponse.device: Option<> — A1.1 migration incomplete"
-);
-check(
-  deviceSource.includes("devices: WledDeviceInfo[]"),
-  "TS WledDiscoveryResponse.devices is WledDeviceInfo[] (device.ts)",
-  "MISSING: TS WledDiscoveryResponse.devices array field"
-);
-
-console.log("\n[ WLED connect request shape — device wrapper (A1.5) ]");
-check(
-  wledRustSource.includes("pub device: WledDeviceInfo"),
-  "WledConnectRequest.device: WledDeviceInfo present in Rust",
-  "MISSING: WledConnectRequest.device field — A1.5 connect fix incomplete"
-);
-check(
-  wledRustSource.includes("pub struct WledTestRequest") &&
-    wledRustSource.includes("pub device: WledDeviceInfo"),
-  "WledTestRequest.device: WledDeviceInfo present in Rust",
-  "MISSING: WledTestRequest.device field — A1.6 test fix incomplete"
-);
-
-console.log("\n[ WLED test response — sendLatencyMs (A1.6) ]");
-check(
-  wledRustSource.includes("pub send_latency_ms: Option<u64>"),
-  "WledTestResponse.send_latency_ms: Option<u64> present in Rust",
-  "MISSING: WledTestResponse.send_latency_ms field — A1.6 test response fix incomplete"
-);
-// The old name claimed a round trip UDP cannot provide. Pinning its absence
-// stops it coming back with the same misleading meaning.
-check(
-  !wledRustSource.includes("round_trip_ms"),
-  "Old WledTestResponse.round_trip_ms name is gone",
-  "STILL PRESENT: round_trip_ms — UDP has no ACK, so the name overclaims"
-);
-check(
-  !wledRustSource.match(/pub struct WledTestResponse[^}]*pub device:/s),
-  "Old WledTestResponse.device field removed (A1.6)",
-  "STILL PRESENT: WledTestResponse.device field — A1.6 cleanup incomplete"
 );
 
 // ---------------------------------------------------------------------------

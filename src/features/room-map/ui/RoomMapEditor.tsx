@@ -1049,8 +1049,6 @@ export function RoomMapEditor({
     onRenameHueZone: handleRenameHueZone,
     onDeleteHueZone: handleDeleteHueZone,
     onAssignChannelToZone: handleAssignChannelToZone,
-    // Deep-links to Devices: no window may call `disconnect_serial_port` until the Devices page
-    // carries a strip's Disconnect.
     onManageUsb: onNavigateToDevices,
     onPickStripPoint: pickStripPoint,
     onOpenLedSetup,

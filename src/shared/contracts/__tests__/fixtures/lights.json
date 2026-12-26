@@ -22,6 +22,27 @@
       "totalLeds": 81
     }
   },
+  "found": [
+    {
+      "foundId": "usb:COM11",
+      "brands": ["lumasync", "adalight"],
+      "deviceName": "USB2.0-Serial",
+      "address": "COM11",
+      "deviceZones": null,
+      "lightId": null,
+      "maybeLightId": "desk"
+    },
+    {
+      "foundId": "wled:192.168.1.42",
+      "brands": ["wled"],
+      "deviceName": "Desk Lamp",
+      "address": "192.168.1.42",
+      "deviceZones": 120,
+      "lightId": "panel",
+      "maybeLightId": null
+    }
+  ],
+  "search": ["idle", "searching", "listening", "unsupported", "failed"],
   "wire": [
     {
       "name": "before the first listing of the ports a strip is still opening",

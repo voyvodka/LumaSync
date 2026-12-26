@@ -15,9 +15,7 @@ use super::list::{note_hue_health, snapshot, LightsState};
 use super::run_tests::{choose, rig_with, says, strip, two_strips, SECOND};
 use super::tests::{answer, listed, wled_at};
 use super::wire::LightCommandResult;
-use crate::commands::device_connection::{
-    connect_serial_port, Listening, SerialPortAccess, SerialPortIo, SettledPort,
-};
+use crate::commands::device_connection::{Listening, SerialPortAccess, SerialPortIo, SettledPort};
 use crate::commands::device_handshake::SerialRoundTrip;
 use crate::commands::displays::{DisplayInfoPayload, TestDisplays};
 use crate::commands::hue::health::{
@@ -689,10 +687,12 @@ fn asks(answers: &Answers) -> impl Fn(&str) -> Result<WledDeviceInfo, CommandSta
             let refused = "WLED_BRIDGE_UNREACHABLE";
             return Err(CommandStatus::new(refused, "nobody there", None));
         }
-        Ok(serde_json::from_value(json!({
-            "ip": ip, "mac": null, "ledCount": 59, "name": "Panel", "version": null,
-        }))
-        .unwrap())
+        Ok(WledDeviceInfo {
+            ip: ip.to_string(),
+            mac: None,
+            led_count: 59,
+            name: Some("Panel".to_string()),
+        })
     }
 }
 
@@ -1040,34 +1040,25 @@ fn a_forgotten_strip_is_let_go_of_and_the_other_goes_on() {
 
 #[test]
 fn a_strip_forgotten_while_it_is_being_opened_does_not_come_back() {
-    for by_the_page in [false, true] {
-        let (rig, ports) = two_strips();
-        let machine = on_a_machine(&rig);
-        let registry = rig.app.state::<LocalOutputRegistry>();
-        registry.serial_disconnected(SECOND);
-        choose(&rig, LightingModeKind::Ambilight);
+    let (rig, ports) = two_strips();
+    let machine = on_a_machine(&rig);
+    let registry = rig.app.state::<LocalOutputRegistry>();
+    registry.serial_disconnected(SECOND);
+    choose(&rig, LightingModeKind::Ambilight);
 
-        let settling = machine.settle.lock().unwrap();
-        if by_the_page {
-            let handle = rig.handle();
-            tauri::async_runtime::spawn(async move {
-                connect_serial_port(handle, SECOND.to_string(), None).await
-            });
-        } else {
-            assert_eq!(retry(&rig, "shelf"), "LIGHT_RETRYING");
-        }
-        wait_until("the open began", || {
-            !machine.opened.lock().unwrap().is_empty()
-        });
-        assert_eq!(forget(&rig, "shelf"), "LIGHT_FORGOTTEN");
-        drop(settling);
-        wait_until("the open ended", || registry.facts().connecting.is_empty());
-        rig.wait_for_rest();
+    let settling = machine.settle.lock().unwrap();
+    assert_eq!(retry(&rig, "shelf"), "LIGHT_RETRYING");
+    wait_until("the open began", || {
+        !machine.opened.lock().unwrap().is_empty()
+    });
+    assert_eq!(forget(&rig, "shelf"), "LIGHT_FORGOTTEN");
+    drop(settling);
+    wait_until("the open ended", || registry.facts().connecting.is_empty());
+    rig.wait_for_rest();
 
-        assert_eq!(registry.connected_serial_ports(), [TEST_PORT]);
-        assert!(ports.taken(SECOND).is_empty(), "a forgotten strip was lit");
-        assert_eq!(says(&rig), ["desk: lit"]);
-    }
+    assert_eq!(registry.connected_serial_ports(), [TEST_PORT]);
+    assert!(ports.taken(SECOND).is_empty(), "a forgotten strip was lit");
+    assert_eq!(says(&rig), ["desk: lit"]);
 }
 
 /// The forget looked for something to let go of just before the port was recorded as connected.

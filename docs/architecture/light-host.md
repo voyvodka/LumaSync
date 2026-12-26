@@ -97,11 +97,13 @@ the lights at the address it came from. Without one an acknowledgement could not
 a strip is connected first and its row is written after that, or not at all.
 
 - `PortHold` (`commands/port_gate.rs`) is one table for the process. Whoever opens a port holds it from before
-  the open until the handle is closed: `connect_port`, the health check and the strips' writer for a strip,
-  `cable.rs` for a kit. The writer's thread carries the hold, so a port that stays warm after an Off, or hangs
-  in a write, is still held. Marking and asking are one step under one lock, so in a tie one of the two is in.
+  the open until the handle is closed: `attempt_connect` for a saved strip and for a new light, the health check
+  and the strips' writer for a strip, `cable.rs` for a kit. The writer's thread carries the hold, so a port that
+  stays warm after an Off, or hangs in a write, is still held. Ports that are opened beside each other are held
+  one by one, and an open nobody waits for any more keeps its hold until the driver is through. Marking
+  and asking are one step under one lock, so in a tie one of the two is in.
 - A kit then asks `strips_of`: a port that is connected, or that a row names, is a strip's also while nobody has
-  it open. `connect_port` keeps its hold until its answer is recorded, so there is no moment between the two.
+  it open. `attempt_connect` keeps its hold until its answer is recorded, so there is no moment between the two.
 - A strip that meets a kit is told what it is told about any program that has the port (`CONNECT_IO_ERROR`,
   `LED_OUTPUT_PORT_OPEN_FAILED`).
 - **A kit opens a port only through its own card's USB ids.** `1A86:7523` is on the boards of our strips too, and

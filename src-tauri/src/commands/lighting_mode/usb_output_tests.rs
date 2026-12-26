@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::config::SolidColorPayload;
@@ -203,6 +203,11 @@ fn held_on_a_port() -> (Arc<Ports>, LedOutputBridge, SolidHold) {
         opened.opens.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(Port(Arc::clone(&opened))))
     });
+    let hold = held_over(&bridge);
+    (ports, bridge, hold)
+}
+
+fn held_over(bridge: &LedOutputBridge) -> SolidHold {
     let strip = ActiveStrip {
         plan: UsbOutputPlan::Serial("COM1".into()),
         layout: None,
@@ -210,11 +215,10 @@ fn held_on_a_port() -> (Arc<Ports>, LedOutputBridge, SolidHold) {
         wire: StripWire::default(),
         color_order: LedColorOrder::default(),
     };
-    let output = SolidUsbOutput::for_strip(&bridge, &strip);
+    let output = SolidUsbOutput::for_strip(bridge, &strip);
     let (red, correction) = (colour(255, 0, 0), ColorCorrectionConfig::default());
     output.send(&red, &correction).unwrap();
-    let hold = SolidHold::start_at(&output, correction, &red, TICK).unwrap();
-    (ports, bridge, hold)
+    SolidHold::start_at(&output, correction, &red, TICK).unwrap()
 }
 
 /// Until `count` has gone up by three: long enough for a tick that would have done something else.
@@ -260,6 +264,49 @@ fn a_port_that_keeps_failing_is_not_opened_again_and_again() {
     });
     five_more_repeats(&hold);
     assert_eq!(ports.opens.load(Ordering::SeqCst), 2);
+}
+
+/// The port fails once, and the driver hangs in the open after it.
+#[test]
+fn a_hold_whose_port_hangs_in_its_open_keeps_nobody_waiting() {
+    let ports = Arc::<Ports>::default();
+    let gate = Arc::new(Mutex::new(()));
+    let shut = gate.lock().unwrap();
+    let (opened, passes) = (Arc::clone(&ports), Arc::clone(&gate));
+    let bridge = LedOutputBridge::with_serial_writer_for_tests(move |_| {
+        if opened.opens.fetch_add(1, Ordering::SeqCst) > 0 {
+            drop(passes.lock());
+        }
+        Ok(Box::new(Port(Arc::clone(&opened))))
+    });
+    let hold = held_over(&bridge);
+    ports.refusals.store(1, Ordering::SeqCst);
+    until("it was not opened once more", || {
+        ports.opens.load(Ordering::SeqCst) == 2
+    });
+    let handle = hold.handle();
+    let next = std::thread::spawn(move || {
+        // A step of a drag, and then the next mode.
+        handle.publish(&colour(0, 0, 255), &ColorCorrectionConfig::default());
+        drop(hold);
+    });
+    until("the hold waits for the driver", || next.is_finished());
+    next.join().unwrap();
+    let wrote = ports.writes.load(Ordering::SeqCst);
+    drop(shut);
+    until("the open never ended", || {
+        bridge
+            .repeat_packet("COM1", &[7])
+            .is_ok_and(|repeated| repeated)
+    });
+    until("nothing can be written to it", || {
+        ports.writes.load(Ordering::SeqCst) > wrote
+    });
+    assert_eq!(
+        ports.writes.load(Ordering::SeqCst),
+        wrote + 1,
+        "the hold went on after its end"
+    );
 }
 
 #[test]

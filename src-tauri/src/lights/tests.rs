@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 use super::list::rows_of;
 use super::saved;
 use super::standing::{left_out_of_a_run, port_trouble, Answered, HueFacts};
-use super::wire::{LightReason, LightState, LightsSnapshot};
+use super::wire::{LightReason, LightState};
 use crate::commands::device_connection::{
     command_status, SerialConnectionStatus, SerialFirmwareInfo, SerialPortDescriptor,
     UsbPortMetadata,
@@ -268,11 +268,8 @@ fn every_case_of_the_fixture_gives_exactly_its_rows() {
             worker_stopped: sends.worker_stopped,
             ..hue_facts(&given["hue"])
         };
-        let snapshot = LightsSnapshot {
-            revision: case["snapshot"]["revision"].as_u64().unwrap(),
-            lights: rows_of(&saved, &local_facts(given), &sends, Some(&hue)),
-        };
-        assert_eq!(json!(snapshot), case["snapshot"], "{}", case["name"]);
+        let rows = rows_of(&saved, &local_facts(given), &sends, Some(&hue));
+        assert_eq!(json!(rows), case["snapshot"]["lights"], "{}", case["name"]);
     }
 }
 
@@ -307,7 +304,7 @@ fn every_code_a_connect_can_answer_has_a_place() {
     };
     let mut codes = BTreeSet::new();
     for part in [
-        body("fn connect_serial_port_blocking("),
+        body("fn connect_port_blocking("),
         body("fn connect_error_code("),
         body("impl PortRefusal {"),
         body("async fn attempt_connect"),

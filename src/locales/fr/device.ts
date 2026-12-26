@@ -2,10 +2,6 @@ import type { AddedCatalogue } from "@/features/i18n/catalogue";
 import type enDevice from "@/locales/en/device";
 
 const device: AddedCatalogue<typeof enDevice> = {
-  status: {
-    errorTitle: "Échec de la connexion",
-    errorBody: "La connexion n’a pas abouti. Réessayez.",
-  },
   strip: {
     color: {
       default: "Par défaut",
@@ -46,7 +42,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       speed: "La vitesse en bauds de votre sketch Adalight, {{usual}} pour la plupart. À toute autre vitesse, le ruban reste éteint. Si le sketch en accepte une plus élevée, le retard diminue, surtout sur un long ruban.",
       colorOrder: "Pour un ruban dont les couleurs sont inversées, par exemple du rouge qui apparaît vert. « Trouver l’ordre » le détermine pour vous.",
       health: "Vérifie que le port est présent, pris en charge et s’ouvre, puis que le firmware répond. Adalight ne répond jamais : la vérification s’arrête alors au port ; à une vitesse autre que l’habituelle, elle écoute ensuite le contrôleur.",
-      wledHealth: "Vérifie que le nombre de LED de l’appareil correspond, envoie une image de test et demande à l’appareil s’il l’affiche.",
     },
     layoutValue: "{{count}} LED · {{edges}} bords",
     layoutNone: "Non configurée",
@@ -68,6 +63,7 @@ const device: AddedCatalogue<typeof enDevice> = {
       more: "Plus d’options pour {{name}}",
       add: "Ajouter",
       adding: "Ajout…",
+      changeController: "Changer de contrôleur",
       forget: "Oublier",
     },
     flash: {
@@ -103,7 +99,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       passed: "Tout va bien · {{time}}",
       portWorks: "Le port fonctionne · {{time}}",
       never: "Pas encore lancée",
-      problem: "Problème trouvé",
       inUse: "Les lumières utilisent ce ruban. Éteignez-les, puis vérifiez à nouveau.",
     },
     add: {
@@ -124,7 +119,20 @@ const device: AddedCatalogue<typeof enDevice> = {
       newAddressHint: "Si le routeur a donné une autre adresse à l’appareil, saisissez-la ici. Le ruban garde sa disposition.",
       foundWled_one: "{{ip}} · {{count}} LED",
       foundWled_other: "{{ip}} · {{count}} LED",
-      replaces: "{{name}} passe ici, avec sa disposition et ses réglages : un seul ruban est piloté à la fois pour l’instant.",
+      noSearch: "Impossible sur cet ordinateur",
+      changing: "Son nom, sa disposition et ses réglages ne changent pas.",
+      same: {
+        usb: "{{name}} est débranché. Est-ce le même ruban ?",
+        wled: "{{name}} ne répond pas. Est-ce le même appareil ?",
+        noController: "{{name}} n’a pas de contrôleur. Est-ce le sien ?",
+        yes: "Oui, c’est lui",
+        no: "Non, un nouveau",
+      },
+      already: "Cette lumière est déjà dans votre liste.",
+      gone: "Il n’est plus là. Branchez-le ou relancez la recherche.",
+      tooMany: "32 lumières au maximum.",
+      notSaved: "La modification n’a pas été enregistrée. Rien n’a changé.",
+      failed: "L’ajout a échoué. Rien n’a changé.",
       otherPorts: "Autres ports",
       otherPortsHint: "Les ports série qui ne sont pas un contrôleur LED pris en charge, comme ceux du Bluetooth ou du débogage. LumaSync ne les ouvre pas.",
       show: "Afficher",
@@ -132,7 +140,7 @@ const device: AddedCatalogue<typeof enDevice> = {
     },
     wledProtocol: "Envoie {{protocol}} au port {{port}}.",
     ledCountValue: "{{count}} · selon l’appareil",
-    roomMapFailed: "Connecté, mais le ruban n’a pas pu être ajouté au plan de la pièce. LumaSync réessaiera à la prochaine connexion.",
+    roomMapFailed: "Le ruban n’a pas pu être ajouté au plan de la pièce. « Ajouter au plan », dans son menu, réessaie.",
     codeTip: "Pourquoi",
     codeLabel: "Code",
     forgetConfirm: "Oublier {{name}} ? Sa disposition et ses réglages seront perdus, et LumaSync ne s’y connectera plus au démarrage.",
@@ -249,7 +257,6 @@ const device: AddedCatalogue<typeof enDevice> = {
       invalidIp: "Saisissez une adresse IPv4, par exemple 192.168.1.42.",
       ipRequired: "Saisissez l’adresse IP de votre appareil WLED pour le trouver.",
       status: {
-        discoveryOk: "Recherche terminée.",
         discoveryTimeout: "Rien ne répond à cette adresse. Vérifiez que l’appareil est allumé et sur le même réseau.",
         discoveryUnreachable: "Cette adresse est injoignable. Vérifiez que l’appareil est allumé et sur le même réseau que cet ordinateur.",
         bridgeUnreachable: "L’appareil WLED est injoignable. Vérifiez qu’il est allumé et sur ce réseau.",
@@ -258,18 +265,8 @@ const device: AddedCatalogue<typeof enDevice> = {
         invalidIp: "Cette adresse n’est pas utilisable : saisissez l’adresse IPv4 de l’appareil, pas une adresse de bouclage, multicast ou de diffusion.",
         invalidLedCount: "L’appareil WLED annonce un nombre de LED non valide (0).",
         clientBuildFailed: "Le client HTTP local n’a pas pu démarrer.",
-        connectOk: "Connecté. LumaSync pilote maintenant la lumière de cet appareil.",
-        testLiveConfirmed: "Image de test affichée : l’appareil confirme qu’il montre LumaSync.",
-        testSentUnconfirmed: "Image de test envoyée, mais l’appareil ne l’a pas confirmée. Vérifiez si les LED ont brièvement viré au rouge.",
-        realtimePortMismatch: "L’appareil attend les données en direct sur un autre port. Vérifiez ses réglages Sync dans WLED.",
-        testSendFailed: "L’image de test n’a pas pu être envoyée à l’appareil.",
         sinkNotStarted: "Connectez l’appareil avant de le tester.",
         workerFailed: "LumaSync n’a pas pu terminer la demande. Réessayez.",
-        browseOk: "Recherche terminée.",
-        browseUnsupported: "Cet ordinateur ne peut pas chercher d’appareils sur le réseau. Saisissez plutôt l’adresse.",
-        browseFailed: "La recherche d’appareils sur le réseau n’a pas démarré.",
-        disconnectOk: "Déconnecté. LumaSync n’envoie plus rien à cet appareil.",
-        disconnectFailed: "L’appareil n’a pas été déconnecté : le mode en cours ne l’a pas libéré.",
       },
     },
   },

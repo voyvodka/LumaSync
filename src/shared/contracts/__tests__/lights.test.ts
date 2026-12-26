@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { LIGHT_BRAND, LIGHT_REASON, LIGHT_STATE, type LightRow } from "../lights";
+import { LIGHT_BRAND, LIGHT_REASON, LIGHT_SEARCH_STATE, LIGHT_STATE, type FoundLight, type LightRow } from "../lights";
 import fixture from "./fixtures/lights.json";
 
 const rows = fixture.wire.flatMap((entry) => entry.snapshot.lights as unknown as LightRow[]);
@@ -24,6 +24,16 @@ const KEYS: Record<keyof LightRow, true> = {
   firmware: true,
 };
 
+const FOUND_KEYS: Record<keyof FoundLight, true> = {
+  foundId: true,
+  brands: true,
+  deviceName: true,
+  address: true,
+  deviceZones: true,
+  lightId: true,
+  maybeLightId: true,
+};
+
 /** Rust makes these rows from the same file (`src-tauri/src/lights/tests.rs`). */
 describe("the shared list of lights", () => {
   it("holds every state and every reason", () => {
@@ -34,6 +44,11 @@ describe("the shared list of lights", () => {
 
   it("sends every field of a row, null where there is nothing to say", () => {
     for (const row of rows) expect(Object.keys(row).sort()).toEqual(Object.keys(KEYS).sort());
+  });
+
+  it("holds what is found and every state of the search", () => {
+    for (const found of fixture.found) expect(Object.keys(found).sort()).toEqual(Object.keys(FOUND_KEYS).sort());
+    expect(fixture.search).toEqual(Object.values(LIGHT_SEARCH_STATE));
   });
 
   it("gives a reason to every light that waits for the user", () => {

@@ -115,12 +115,9 @@ function lightOf(
   };
 }
 
-/** A connected strip nobody saved yet: its first layout saves it, and gives it an id. */
-export const UNSAVED_STRIP_ID = "strip";
-
-/** The saved strip this light is, which Devices and LED Setup open it by; `null` for one without, and for Hue. */
+/** The strip this light is, which Devices and LED Setup open it by; `null` for Hue. */
 export function savedStripId(light: Pick<Light, "id" | "kind">): string | null {
-  return light.kind === "hue" || light.id === UNSAVED_STRIP_ID ? null : light.id;
+  return light.kind === "hue" ? null : light.id;
 }
 
 const KIND_NAME = {
@@ -145,8 +142,6 @@ export function canLight({ tone }: Pick<Light, "tone">): boolean {
  * too: letting go of it is the way on.
  */
 export function lightSwitch(light: Light, lights: readonly Light[]): boolean | null {
-  // The switch is written by the light's id, and Rust knows none for this one.
-  if (light.id === UNSAVED_STRIP_ID) return null;
   if (needsLeds(light)) return lights.length > 1 ? light.on : null;
   return light.tone === "fault" ? null : light.on;
 }

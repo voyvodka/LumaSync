@@ -49,7 +49,9 @@ machine likes, and three machines with two or three slow cores run this suite on
   asserted after that.
 - **Where the code takes a clock, the test moves it:** `SteppedTime` for the capture worker, tokio's
   paused one for the launch's waits, `ManualTime` for the capture's recovery, `AppLights::hurry` for the
-  seconds an app is in front or gone, `RestorePace` and `Listening` for windows that are values.
+  seconds an app is in front or gone, `RestorePace` and `Listening` for windows that are values. For a port that
+  hangs the test says when its caller has waited long enough (`on_time_for_tests`), and every other port is
+  waited for; one test (`a_port_that_hangs_is_given_up_on_by_the_clock`) waits for the real time.
 - **A bridge that does not answer** hangs up at once (`Meets::Silence`): to the caller that is the same as
   its time running out. One test (`Meets::Stalls`) waits for the real time.
 
