@@ -395,7 +395,6 @@ impl World {
         wait_until("what was saved is read", || {
             !state.outputs.has_settings_to_read()
         });
-        drop(state);
         loop {
             self.rig.wait_for_rest();
             // One that closes an app waits for the end of a test, and has looked by now if there is one.

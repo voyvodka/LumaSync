@@ -305,10 +305,9 @@ impl Driven {
         if let Some(want) = last {
             told.tell(at, want, false, true);
             #[cfg(test)]
-            told.log
-                .iter_mut()
-                .last()
-                .map(|word| word.is_said_again = true);
+            if let Some(word) = told.log.last_mut() {
+                word.is_said_again = true;
+            }
         }
         self.count(&told);
     }
