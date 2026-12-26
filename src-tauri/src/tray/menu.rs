@@ -16,7 +16,7 @@ use crate::commands::lighting_mode::snapshot::LightingPhase;
 use crate::commands::lighting_mode::{
     EffectPayload, LightingModeConfig, LightingModeKind, SolidColorPayload,
 };
-use crate::lights::wire::{LightBrand, LightReason, LightRow};
+use crate::lights::wire::{LightBrand, LightRow};
 
 /// The brightness a native menu offers; it has no slider.
 pub(super) const BRIGHTNESS_STEPS: [u8; 5] = [10, 25, 50, 75, 100];
@@ -232,6 +232,18 @@ pub(super) struct TrayFacts {
     pub(super) bar: Option<Shade>,
 }
 
+/// By its brand, with its number among those called the same (`ordinalsOf`): two drivers of one maker share it.
+fn numbered(brand: LightBrand, id: &str, lights: &[LightRow]) -> String {
+    let label = brand.label();
+    let is_called_so = |light: &&LightRow| light.brand.is_some_and(|brand| brand.label() == label);
+    let mut alike = lights.iter().filter(is_called_so);
+    let at = alike.clone().position(|light| light.id == id);
+    match at.filter(|_| alike.nth(1).is_some()) {
+        Some(at) => format!("{label} {}", at + 1),
+        None => label.to_string(),
+    }
+}
+
 impl TrayFacts {
     fn picture_plays(&self) -> bool {
         self.preview.picture == Picture::Plays
@@ -319,27 +331,13 @@ impl TrayFacts {
         if let Some(name) = named {
             return short_name(name);
         }
-        let Some(row) = row else {
-            return short_name(&self.texts.strip);
-        };
-        let kind = self.kind_of(row);
-        // As `ordinalsOf` counts them: a layout that waits for a strip is none.
-        let mut alike = lights.iter().filter(|other| {
-            other.reason != Some(LightReason::NoDevice) && self.kind_of(other) == kind
-        });
-        let at = alike.clone().position(|other| other.id == id);
-        match at.filter(|_| alike.nth(1).is_some()) {
-            Some(at) => format!("{} {}", short_name(kind), at + 1),
-            None => short_name(kind),
-        }
-    }
-
-    fn kind_of(&self, light: &LightRow) -> &str {
-        match light.brand {
-            Some(LightBrand::HUE) => &self.texts.hue,
-            Some(LightBrand::WLED) => &self.texts.wled,
-            Some(LightBrand::LUMASYNC | LightBrand::ADALIGHT) | None => &self.texts.strip,
-            Some(brand) => brand.label(),
+        match row.and_then(|row| row.brand) {
+            Some(LightBrand::HUE) => short_name(&self.texts.hue),
+            Some(LightBrand::WLED) => short_name(&self.texts.wled),
+            Some(LightBrand::LUMASYNC | LightBrand::ADALIGHT) | None => {
+                short_name(&self.texts.strip)
+            }
+            Some(brand) => numbered(brand, id, lights),
         }
     }
 
