@@ -77,7 +77,6 @@ export function DiscussionsRow() {
   return (
     <SettingRow
       label={t("settings:help.discussions.label")}
-      hint={t("settings:help.discussions.description")}
       control={<RowLink href={DISCUSSIONS_URL} label={t("settings:help.discussions.action")} testId="discussions-link" />}
     />
   );

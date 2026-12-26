@@ -12,7 +12,6 @@ import { RowButton, RowNote, SettingRow } from "@/shared/ui/SettingRow/SettingRo
 import { STRIP_PAGE_VIEW, stripViewOf } from "../model/stripState";
 import { FLASH_PROBLEM_KEYS, useStripUnlit, type FlashOutcome } from "../state/stripFlash";
 import type { LightAdding } from "../state/useLightAdding";
-import { useSavedWledSink } from "../useSavedWledSink";
 import { WledAddressRow } from "./WledAddressRow";
 import { StripFlash } from "./StripFlash";
 import { ColorCorrectionRow } from "./ColorCorrectionRow";
@@ -20,7 +19,7 @@ import { StripLayoutRow } from "./StripLayoutRow";
 import { StripName } from "./StripName";
 import { useStripForget } from "./useStripForget";
 import { LightWhyNote, UnlitHelp } from "./StripNotes";
-import { StripSwitch, switchHint } from "./StripSwitch";
+import { StripSwitch } from "./StripSwitch";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
 export interface WledStripPageProps {
@@ -59,7 +58,6 @@ export function WledStripPage({
   const { t } = useTranslation();
   const headingId = useId();
   const ledCount = light.deviceZones;
-  const sink = useSavedWledSink(ip);
   const unlit = useStripUnlit(light.id);
   const [retrying, setRetrying] = useState(false);
   const trying = useHeldFlag(retrying || light.state === LIGHT_STATE.OPENING);
@@ -116,7 +114,7 @@ export function WledStripPage({
         <Reveal open>
           <DeviceStateRow
             label={t("device:strip.row.device")}
-            hint={switchHint(t, sink ? t("device:strip.wledProtocol", { protocol: sink.protocol.toUpperCase(), port: sink.port }) : undefined)}
+            hint={t("device:strip.hint.switch")}
             value={ip}
             testId="strip-controller"
             stateKey={view.word}

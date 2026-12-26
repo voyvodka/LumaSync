@@ -65,10 +65,10 @@ const tray: AddedCatalogue<typeof enTray> = {
     title: "LumaSync läuft weiter",
     /** By `CloseToTray.to`. */
     body: {
-      taskbar: "Das Symbol ist am Ende der Taskleiste, vielleicht hinter dem Pfeil ^. Ein Klick darauf öffnet LumaSync.",
-      menuBar: "Das Symbol ist in der Menüleiste. Anklicken und „LumaSync öffnen“ wählen, um das Fenster zurückzuholen.",
-      panel: "Das Symbol ist in der Leiste. In seinem Menü „LumaSync öffnen“ wählen, um das Fenster zurückzuholen.",
-      minimized: "Dieser Desktop hat keinen Infobereich, daher wurde das Fenster minimiert. Auch ein neuer Start von LumaSync holt es zurück.",
+      taskbar: "Das Symbol ist am Ende der Taskleiste, vielleicht hinter dem Pfeil ^.",
+      menuBar: "Das Symbol ist in der Menüleiste; dort lässt sich LumaSync öffnen.",
+      panel: "Das Symbol ist in der Leiste; dort lässt sich LumaSync öffnen.",
+      minimized: "Das Fenster wurde minimiert.",
     },
   },
 };

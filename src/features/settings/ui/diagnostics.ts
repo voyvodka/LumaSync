@@ -5,6 +5,7 @@ import { readTape, saidLeds } from "@/features/strips/model/stripTape";
 import type { LightingModeKind } from "@/shared/contracts/mode";
 import type { StripTape } from "@/shared/contracts/strips";
 import type { LocalSink } from "@/features/device/localSink";
+import type { WledUdpSinkConfig } from "@/shared/contracts/device";
 import type { OsName } from "./helpLinks";
 
 export interface DiagnosticsInput {
@@ -15,6 +16,8 @@ export interface DiagnosticsInput {
   mode: LightingModeKind;
   lights: readonly Pick<Light, "kind" | "brand" | "on" | "state" | "reason">[];
   localSink: LocalSink | null;
+  /** How that WLED device is sent to, as saved. */
+  wled?: Pick<WledUdpSinkConfig, "protocol" | "port">;
   calibration: LedCalibrationConfig | undefined;
   /** Of the same strip, as saved. */
   tape?: StripTape | null;
@@ -36,7 +39,7 @@ export function buildDiagnostics(input: DiagnosticsInput): string {
     ? "none"
     : sink.transport === "serial"
       ? `USB strip on ${sink.id}${sink.product ? ` (${sink.product})` : ""}`
-      : "WLED panel";
+      : `WLED panel${input.wled ? `, ${input.wled.protocol.toUpperCase()} to port ${input.wled.port}` : ""}`;
   const counts = layout?.counts;
   const tape = readTape(input.tape);
   const own = [
