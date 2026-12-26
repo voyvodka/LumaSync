@@ -19,6 +19,7 @@ use super::outputs::{
 };
 use super::preview_scene::{start_scene_queued, SceneLighting};
 use super::snapshot::{
+    LightingPhase,
     OutputTarget::{Hue, Usb},
     UsbHeldOutReason, LIGHTING_RUNTIME_CHANGED_EVENT,
 };
@@ -653,9 +654,11 @@ fn a_strip_that_fails_again_is_left_until_it_connects() {
     block_on(refresh_running_with(&rig.handle())).unwrap();
     wait_until("the second try", || applied() == 2);
 
+    // Not what runs: that is Hue alone from the refresh on.
     wait_until("that turn ended", || {
-        rig.running().targets == Some(vec!["hue".to_string()])
+        rig.state().snapshot.read().phase == LightingPhase::Idle
     });
+    assert_eq!(rig.running().targets, Some(vec!["hue".to_string()]));
     assert!(!rig.state().outputs.output_retry_pending());
     assert_eq!(rig.state().snapshot.read().selected_targets, [Hue]);
 }
