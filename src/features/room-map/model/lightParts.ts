@@ -6,7 +6,10 @@ import type { LedCalibrationConfig, LedSegmentKey } from "@/shared/contracts/cal
 import { PAINT_LENGTH, type Stretch } from "@/shared/contracts/painting";
 import { clamp } from "@/shared/lib/math";
 
-export type Reach = Pick<Stretch, "from" | "to">;
+export interface Reach {
+  from: Stretch["from"];
+  to: Stretch["to"];
+}
 
 /** A side of the screen a strip runs along, or a lamp's zone, counted from 1. */
 export type LightSide = Reach & { name: LedSegmentKey | number };
