@@ -18,6 +18,7 @@ mod clock;
 mod fakes;
 mod finding;
 mod killed;
+mod moving;
 mod told;
 
 use fakes::{at, picture, Board, Home, Kit, Lamp, Sought, Toy};

@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lights::driver::{
-    ask, ms, secs, Before, Card, Driver, Duration, End, Frame, Heard, Held, Link, Look, Met, News,
-    Out, Outcome, Pace, Part, Request, Seek, Setup, To, Trouble, UserStep, Wire,
+    ask, ms, secs, txt, Before, Card, Driver, Duration, End, Frame, Heard, Held, Link, Look, Met,
+    News, Out, Outcome, Pace, Part, Request, Seek, Setup, To, Trouble, UserStep, Wire,
 };
 use lights::life::Want;
 use lights::light::{Profile, Rgb8};
@@ -29,6 +29,12 @@ pub(super) struct Lamp {
     pub(super) zones: u8,
     /// It answers a search only where everybody was asked.
     pub(super) hears_groups_only: bool,
+    /// Its mDNS record still names this address too.
+    pub(super) was_at: Option<Place>,
+    /// It says no name over mDNS.
+    pub(super) is_nameless: bool,
+    /// It has no button, and only its record says so.
+    pub(super) has_no_button: bool,
     pub(super) colour: u8,
     pub(super) streams: bool,
     /// Bytes of the picture it shows.
@@ -56,6 +62,9 @@ impl Lamp {
             name,
             zones: 2,
             hears_groups_only: false,
+            was_at: None,
+            is_nameless: false,
+            has_no_button: false,
             colour,
             streams: false,
             shows: vec![colour; 6],
@@ -247,28 +256,59 @@ impl Driver for Sought {
 }
 
 const NEW: &str = "/new";
+const STATE: &str = "/{token}/state";
 
-/// [`Lamp`] that wants a login before it says anything.
+/// [`Lamp`] that wants a login before it says anything. Its name is in its mDNS record alone.
 pub(super) struct Paired;
 
 impl Driver for Paired {
     const CARD: Card = Card {
         brand: "paired",
+        seek: Seek::Mdns("_paired._tcp.local."),
         ..Toy::CARD
     };
     type Light = Rgb8;
     type Session = ();
 
+    fn met(answer: &[u8]) -> Option<Met> {
+        Some(Met {
+            identity: Some(txt(answer, "id")?.to_string()),
+            ..Met::default()
+        })
+    }
+
+    fn check((): &mut (), out: &mut Out) {
+        out.ask(Request::get(80, STATE));
+    }
+
+    fn heard((): &mut (), heard: &Heard) -> News {
+        match heard {
+            Heard::Reply(200, _) => News::Alive,
+            Heard::Reply(401, _) => News::Trouble(Trouble::NeedsPairing),
+            _ => News::Noise,
+        }
+    }
+
     fn pair(link: &mut dyn Link) -> Outcome<String> {
         match link.request(Request::get(80, NEW))? {
             (200, login) => Ok(login.as_str().unwrap_or_default().to_string()),
-            _ => Err(Trouble::NeedsUser(UserStep::PressButton)),
+            _ => Err(Trouble::NeedsUser(match link.seek() {
+                Ok(sight) if txt(&sight, "button") == Some("no") => UserStep::AllowLocalControl,
+                _ => UserStep::PressButton,
+            })),
         }
     }
 
     fn look(link: &mut dyn Link, setup: &Setup) -> Outcome<Look<()>> {
-        match link.request(Request::get(80, "/{token}/state"))? {
-            (200, _) => Toy::look(link, setup),
+        match link.request(Request::get(80, STATE))? {
+            (200, _) => {
+                let mut look = Toy::look(link, setup)?;
+                look.met = look.met.map(|met| Met {
+                    identity: None,
+                    ..met
+                });
+                Ok(look)
+            }
             _ => Err(Trouble::NeedsPairing),
         }
     }
@@ -288,7 +328,7 @@ impl Driver for Paired {
         end: End,
     ) -> Outcome<()> {
         // As a real one: it is not put back without its login.
-        match link.request(Request::get(80, "/{token}/state"))? {
+        match link.request(Request::get(80, STATE))? {
             (200, _) => Toy::leave(link, before, session, end),
             _ => Err(Trouble::NeedsPairing),
         }
@@ -562,6 +602,29 @@ impl FakeNet {
         self.heads.lock().unwrap().devices[0].0 = to;
     }
 
+    /// Every lamp says its name over mDNS a moment later.
+    fn names(&self, slot: &Arc<Slot>) -> Box<dyn Send> {
+        self.asked.lock().unwrap().push(Asked::Everybody);
+        let at = self.clock.now() + ms(50);
+        for (place, device) in &self.heads.lock().unwrap().devices {
+            let Device::Lamp(lamp) = device else {
+                continue;
+            };
+            let lamp = lamp.lock().unwrap();
+            if !lamp.has_power || lamp.is_nameless {
+                continue;
+            }
+            let button = if lamp.has_no_button { "no" } else { "yes" };
+            let record = format!("name=Lamp\nid={}\nbutton={button}\n", lamp.name);
+            let record = record.into_bytes();
+            for place in lamp.was_at.iter().chain([place]) {
+                let (slot, record, from) = (Arc::clone(slot), record.clone(), place.ip());
+                self.clock.at(at, move || slot.see((from, record)));
+            }
+        }
+        Box::new(())
+    }
+
     fn pulled(&self, place: &Place) -> Option<u32> {
         match self.device(place) {
             Some(Device::Lamp(lamp)) => {
@@ -725,8 +788,10 @@ impl Ways for FakeNet {
 
 impl Seeks for FakeNet {
     fn search(&self, card: &'static Card, to: &Asked, slot: &Arc<Slot>) -> Outcome<Box<dyn Send>> {
-        let Seek::Ask { bytes, .. } = card.seek else {
-            return Err(Trouble::Unsupported);
+        let bytes = match card.seek {
+            Seek::Ask { bytes, .. } => bytes,
+            Seek::Mdns(_) if *to == Asked::Everybody => return Ok(self.names(slot)),
+            _ => return Err(Trouble::Unsupported),
         };
         self.asked.lock().unwrap().push(to.clone());
         let ear = self.ear(None, slot);

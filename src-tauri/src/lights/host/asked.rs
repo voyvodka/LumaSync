@@ -7,15 +7,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lights::driver::{
-    probe, Card, Driver, Link, Look, Met, Outcome, Part, Probed, Trouble, UserStep, SCRIPT,
+    probe, Card, Driver, Link, Look, Met, Outcome, Part, Probed, Seek, Trouble, UserStep, SCRIPT,
 };
 use lights::drivers::{self, Visit};
 use lights::shape::CountFrom;
 
-use super::script::Script;
+use super::script::{Script, NAME};
 use super::slot::Slot;
 use super::time::HostTime;
-use super::way::{Plug, Secret, Way, Ways};
+use super::way::{Asked, Plug, Secret, Way, Ways};
 use super::{limits, Facts, Host, Hosted, LightSpec, Report, Target};
 
 /// How long somebody has to press the button on the light, and how often it is asked for meanwhile.
@@ -251,9 +251,15 @@ impl Ask for Probes {
         let setup = alone.spec.setup.clone();
         let probed = alone.asks(&D::CARD, &mut *way, |link| probe::<D>(link, &setup));
         way.drains();
-        let own = alone.spec.identity.as_deref();
         let plug = way.plug().map(|(_, plug)| plug);
-        Ok(Looked::of_probe(probed?, own, plug.as_ref()))
+        let own = alone.spec.identity.clone();
+        let mut looked = Looked::of_probe(probed?, own.as_deref(), plug.as_ref());
+        if let (Seek::Mdns(_), Some(met)) = (D::CARD.seek, &mut looked.met) {
+            if met.identity.is_none() {
+                met.identity = own.or_else(|| alone.name_of::<D>());
+            }
+        }
+        Ok(looked)
     }
 }
 
@@ -388,6 +394,28 @@ impl Alone {
             end: Duration::MAX,
         }
         .run(script)
+    }
+
+    /// The name in the mDNS record of whoever is at this address, for a brand whose lights say it nowhere
+    /// else. Without it a light is lost as soon as the router gives it another address.
+    fn name_of<D: Driver>(&self) -> Option<String> {
+        let _searching = (self.ways)
+            .search(&D::CARD, &Asked::Everybody, &self.slot)
+            .ok()?;
+        let mut name = None;
+        let until = self.time.now() + NAME;
+        while name.is_none() && self.time.now() < until && self.slot.closing().is_none() {
+            let rings = self.slot.rings();
+            while let Some((from, sight)) = self.slot.take_sight() {
+                if from.is_some() && from == self.spec.place.ip() {
+                    name = D::met(&sight).and_then(|met| limits::met(met).identity);
+                }
+            }
+            if name.is_none() {
+                self.time.wait(&self.slot, rings, Some(until));
+            }
+        }
+        name
     }
 
     fn pairs_once<D: Driver>(&mut self, way: &mut Option<Box<dyn Way>>) -> Outcome<Secret> {

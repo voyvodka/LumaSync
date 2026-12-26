@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lights::driver::{
-    Card, Held, Link, Outcome, Reach, Request, Trouble, REPLY, SCRIPT, SEEKS, SIGHT,
+    Card, Held, Link, Outcome, Reach, Request, Seek, Trouble, REPLY, SCRIPT, SEEKS, SIGHT,
 };
 use lights::life::Want;
 use serde_json::Value;
@@ -13,6 +13,10 @@ use serde_json::Value;
 use super::slot::Slot;
 use super::time::HostTime;
 use super::way::{Asked, Not, Place, Secret, Turns, Way, Ways};
+
+/// What an mDNS record may take: who has it waits a little before saying it, and its address is asked for
+/// after its name.
+pub(super) const NAME: Duration = Duration::from_secs(2);
 
 pub(super) struct Script<'a> {
     pub(super) card: &'static Card,
@@ -159,8 +163,13 @@ impl Link for Script<'_> {
     }
 
     fn seek(&mut self) -> Outcome<Vec<u8>> {
+        let is_named = matches!(self.card.seek, Seek::Mdns(_));
         for reach in SEEKS {
-            let until = self.call(SIGHT)?;
+            // A name is asked of everybody or of nobody, and takes its time.
+            if is_named && reach == Reach::Alone {
+                continue;
+            }
+            let until = self.call(if is_named { NAME } else { SIGHT })?;
             let to = match reach {
                 Reach::Alone => Asked::Only(self.place.clone()),
                 Reach::Everybody => Asked::Everybody,

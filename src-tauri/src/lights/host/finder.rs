@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use lights::driver::{Card, Driver, Met, SIGHT};
+use lights::driver::{Card, Driver, Met, Seek, SIGHT};
 use lights::drivers::{self, Visit};
 
 use super::limits;
@@ -43,7 +43,8 @@ impl Finder {
     }
 
     /// Asks once for lights of these brands, and tells every answer while what is returned lives, on
-    /// threads of its own and as often as it comes. A brand that is not found by a question is left out.
+    /// threads of its own and as often as it comes. A brand that cannot be found so is left out: one that
+    /// is looked for by its name where one address is asked, one on a cable, and one that never answers.
     /// Whether a brand is offered is for the caller to know.
     pub(crate) fn asks(
         &self,
@@ -203,14 +204,17 @@ impl Listens {
                 let Some((from, sight)) = self.slot.take_sight() else {
                     break;
                 };
-                if let Some(place) = from.and_then(|ip| self.place(ip)) {
-                    if let Some(met) = D::met(&sight) {
-                        (self.tells)(Sighting {
-                            brand: D::CARD.brand,
-                            place,
-                            met: limits::met(met),
-                        });
-                    }
+                let sighting = match D::CARD.seek {
+                    // It listens, and that is all that is known of it.
+                    Seek::Here => Some((Place::Here, Met::default())),
+                    _ => from.and_then(|ip| self.place(ip)).zip(D::met(&sight)),
+                };
+                if let Some((place, met)) = sighting {
+                    (self.tells)(Sighting {
+                        brand: D::CARD.brand,
+                        place,
+                        met: limits::met(met),
+                    });
                 }
             }
             if self.slot.closing().is_some() {
@@ -265,7 +269,13 @@ impl Seeks for Air {
         to: &Asked,
         slot: &Arc<Slot>,
     ) -> lights::driver::Outcome<Box<dyn Send>> {
-        if !matches!(card.seek, lights::driver::Seek::Ask { .. }) {
+        let is_asked = match card.seek {
+            Seek::Ask { .. } => true,
+            Seek::Mdns(_) => *to == Asked::Everybody,
+            Seek::Here => matches!(to, Asked::Everybody | Asked::Only(Place::Here)),
+            Seek::Serial(_) | Seek::Hid(_) | Seek::ByHand => false,
+        };
+        if !is_asked {
             return Err(lights::driver::Trouble::Unsupported);
         }
         self.asked.lock().unwrap().push((card.brand, to.clone()));

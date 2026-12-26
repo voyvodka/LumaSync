@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lights::driver::{
-    probe, Driver, End, Heard, Link, Look, News, Outcome, Setup, Trouble, Wire, REPLY,
+    probe, Driver, End, Heard, Link, Look, News, Outcome, Seek, Setup, Trouble, Wire, REPLY,
 };
 use lights::lane::{Lane, Picture};
 use lights::life::{Life, State, Step, Want};
@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::asked::Looked;
 use super::journal::{Journal, Owed};
-use super::script::Script;
+use super::script::{Script, NAME};
 use super::slot::{Drawn, Found, Slot, Wish};
 use super::time::HostTime;
 use super::way::{Asked, Key, Not, Place, Plug, Secret, Way, Ways};
@@ -26,6 +26,9 @@ const BLACK: Duration = Duration::from_secs(2);
 /// How often in a row a light is not found where it was before it is looked for elsewhere.
 const MISSES: u32 = 3;
 const SEARCH: Duration = Duration::from_secs(1);
+/// How often a light that is silent while it is lit is looked for elsewhere: as often as one that does not
+/// open.
+const SEEK_AGAIN: Duration = Duration::from_secs(30);
 /// How often the journal is told that a lit light is still ours. A light that cannot say so itself is
 /// believed to be for an hour after a crash (`Life::owing`).
 const STILL_OURS: Duration = Duration::from_secs(600);
@@ -70,6 +73,8 @@ pub(super) struct Light<D: Driver> {
     /// The number of the list of held parts the lane knows.
     held: Option<u64>,
     misses: u32,
+    /// When it was last looked for in this silence.
+    sought_at: Option<Duration>,
     /// Somebody else answered for it, the last time it was opened.
     stranger: bool,
     /// What it said of itself last.
@@ -158,6 +163,7 @@ impl<D: Driver> Light<D> {
             question: None,
             held: None,
             misses: 0,
+            sought_at: None,
             stranger: false,
             last: None,
             asked: None,
@@ -349,8 +355,14 @@ impl<D: Driver> Light<D> {
 
     fn opens(&mut self) -> Outcome<()> {
         let was_stranger = std::mem::take(&mut self.stranger);
-        let looked = self.looks();
+        let mut looked = self.looks();
         match looked {
+            // At this address may be another one of its kind, which does not know our key.
+            Err(Trouble::NeedsPairing) if self.secret.is_some() => {
+                if self.looks_elsewhere() {
+                    looked = Err(Trouble::Silent);
+                }
+            }
             // It was stopped before anybody could answer.
             Err(Trouble::Cancelled) => self.stranger |= was_stranger,
             Ok(()) => (self.misses, self.stranger) = (0, false),
@@ -539,19 +551,21 @@ impl<D: Driver> Light<D> {
         }
     }
 
-    /// Taken for the light when it is the only one that says so.
-    fn looks_elsewhere(&mut self) {
+    /// Taken for the light when it is the only one that says so. Whether it is somewhere else.
+    fn looks_elsewhere(&mut self) -> bool {
         let Some(own) = self.identity.clone() else {
-            return;
+            return false;
         };
-        let (slot, until) = (&self.hosted.slot, self.time.now() + SEARCH);
+        let is_named = matches!(D::CARD.seek, Seek::Mdns(_));
+        let lasts = if is_named { NAME } else { SEARCH };
+        let (slot, until) = (&self.hosted.slot, self.time.now() + lasts);
         let wanted = self.wish.map(|wish| wish.want);
-        slot.forget_heard();
+        slot.forget_sights();
         let Ok(_searching) = self.ways.search(&D::CARD, &Asked::Everybody, slot) else {
-            return;
+            return false;
         };
         let mut found = BTreeSet::new();
-        while self.time.now() < until && slot.wants() == wanted {
+        while self.time.now() < until && slot.wants() == wanted && slot.closing().is_none() {
             let rings = slot.rings();
             while let Some((from, sight)) = slot.take_sight() {
                 let place = from.map(Place::Net);
@@ -561,16 +575,26 @@ impl<D: Driver> Light<D> {
                     found.extend(place.and_then(|place| place.ip()));
                 }
             }
+            // A record is remembered for a while, and may still have the address it had.
+            if is_named {
+                found.retain(|ip| Some(*ip) != self.place.ip());
+                if !found.is_empty() {
+                    break;
+                }
+            }
             self.time.wait(slot, rings, Some(until));
         }
         let mut found = found.into_iter().map(Place::Net);
-        if let (Some(place), None) = (found.next(), found.next()) {
-            if place != self.place {
-                self.hosted
-                    .tells(|report| report.moved_to = Some(place.clone()));
-                slot.found(Found::At(place));
-            }
+        let (Some(place), None) = (found.next(), found.next()) else {
+            return false;
+        };
+        if place == self.place {
+            return false;
         }
+        self.hosted
+            .tells(|report| report.moved_to = Some(place.clone()));
+        slot.found(Found::At(place));
+        true
     }
 
     fn enters(&mut self) -> Outcome<()> {
@@ -622,6 +646,7 @@ impl<D: Driver> Light<D> {
     fn begins_lane(&mut self, look: Look<D::Session>) {
         self.lane = Some(Lane::new(look, self.seq, self.time.now()));
         (self.is_posted, self.question, self.held) = (false, None, None);
+        self.sought_at = None;
         // Between scripts a cable is listened to only by a light that says something.
         let pace = self.facts.as_ref().map(|facts| facts.pace);
         let talks = pace.is_some_and(|pace| pace.check.is_some() || pace.in_flight.is_some());
@@ -642,7 +667,7 @@ impl<D: Driver> Light<D> {
     fn streams(&mut self, rings: u64) -> Outcome<()> {
         let now = self.time.now();
         for news in self.hears(now) {
-            self.life.heard(news, now);
+            self.life.heard(self.as_doubted(news), now);
         }
         if self.life.next(now, true) != Step::Stream {
             return Ok(());
@@ -682,12 +707,28 @@ impl<D: Driver> Light<D> {
         };
         if self.lane.as_ref().is_some_and(Lane::is_silent) {
             self.life.silent();
+            // It may have another address by now, and the old one stays silent for good.
+            let is_due = self.sought_at.is_none_or(|at| now >= at + SEEK_AGAIN);
+            if is_due && !D::CARD.wire.is_cable() {
+                self.sought_at = Some(now);
+                self.looks_elsewhere();
+            }
         }
         let asked = self.question.map(|(_, until)| until);
         let closing = self.hosted.slot.closing();
         let until = [wake, asked, closing].into_iter().flatten().min();
         self.time.wait(&self.hosted.slot, rings, until);
         Ok(())
+    }
+
+    /// A key that was good a moment ago and is refused now was sent to another light, at an address that
+    /// changed hands. It is opened again, which finds out.
+    fn as_doubted(&self, news: News) -> News {
+        let knows_it = self.secret.is_some() && self.identity.is_some();
+        match news {
+            News::Trouble(Trouble::NeedsPairing) if knows_it => News::SessionLost,
+            news => news,
+        }
     }
 
     /// Everything that came since the last look, as the lane reads it.
