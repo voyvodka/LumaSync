@@ -830,6 +830,22 @@ fn the_room_leaves_out_a_strip_that_did_not_start_and_gives_the_next_one_its_own
     }
 }
 
+/// The run stays as it is, and its strip is another light from then on.
+#[test]
+fn the_room_names_the_light_that_is_left_of_two_on_one_port() {
+    for kind in [LightingModeKind::Solid, LightingModeKind::Ambilight] {
+        let (rig, _machine) = room(json!([strip("old", A), strip("new", A)]), &[A]);
+        choose(&rig, kind);
+        let page = RoomPage::open(&rig);
+        page.shows(&["old"]);
+        block_on(forget_light(rig.handle(), "old".to_string()));
+        wait_until("the room still has the light that was forgotten", || {
+            page.names() == ["new"]
+        });
+        page.shows(&["new"]);
+    }
+}
+
 #[test]
 fn a_colour_that_is_chosen_after_an_add_reaches_every_strip() {
     let (rig, machine) = room(json!([strip("a", A), strip("b", B)]), &[A, B]);

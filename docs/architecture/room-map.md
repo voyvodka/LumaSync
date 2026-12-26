@@ -1092,7 +1092,9 @@ LEDs, the Hue stream). One that does not match goes nowhere and asks for the lay
 frame of another number, or holds it for the layout on its way: a mode without a worker (Solid) sends its one
 frame before the answer that brings the layout. A light the layout leaves out is drawn dark. An Off makes no
 layout: one that names no strip would reach the page before the mode does, and the strips would be dark at once
-instead of going out.
+instead of going out. A strip that is added, moved to another port or forgotten restarts the run, which makes the
+layout anew. Where the run goes on as it is, the saved strips alone can still make one of its strips another
+light (two rows on one port, and the first is forgotten), so the layout is looked at then too (`refresh_later`).
 
 *What the room draws while there are none.*
 

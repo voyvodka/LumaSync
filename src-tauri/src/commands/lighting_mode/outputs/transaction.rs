@@ -996,6 +996,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         let mut apply_code = None;
         if unchanged {
             self.applied_generation = generation;
+            crate::commands::room_feed::refresh_later(self.app);
         } else {
             self.publish_phase(LightingPhase::Applying);
             let mut result = match self

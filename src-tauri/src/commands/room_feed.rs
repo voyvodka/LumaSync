@@ -22,7 +22,7 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow};
 
 use super::hue::state_store::HueRuntimeStateStore;
 use super::light_frames::{static_frame, FrameStream, Sent};
-use super::lighting_mode::{LightingModeConfig, LightingModeKind, LightingRuntimeState};
+use super::lighting_mode::{later, LightingModeConfig, LightingModeKind, LightingRuntimeState};
 use super::local_outputs::UsbOutputPlan;
 use super::shell_state;
 use super::status::CommandStatus;
@@ -299,6 +299,21 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         let leds = layout.strips.iter().map(|strip| strip.leds).sum();
         room.send(&cut, &vec![colour; leds], &vec![colour; lamp_count]);
     }
+}
+
+/// The strips were saved anew and the run goes on as it is: which light each of them is may be another.
+pub fn refresh_later<R: Runtime>(app: &AppHandle<R>) {
+    let runtime = app.try_state::<LightingRuntimeState>();
+    if !runtime.is_some_and(|runtime| runtime.room.is_watched()) {
+        return;
+    }
+    let of = app.clone();
+    later(app, async move {
+        let looked = tauri::async_runtime::spawn_blocking(move || refresh(&of)).await;
+        if let Err(error) = looked {
+            log::error!("[room-lights] the lights could not be read: {error}");
+        }
+    });
 }
 
 /// The window went off the screen, or its page is being loaded anew.
