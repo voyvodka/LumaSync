@@ -169,10 +169,11 @@ its drag, a black frame and a release go to all strips of the run at once. One a
 took three settles under the runtime lock, and one that hung held the rest.
 
 - Every port that is open has its packet first, which waits for nobody. The others are opened beside each other,
-  each on a thread that only opens; the packet is queued once the port is there, so one that opens too late never
+  each on a thread that only opens (a port whose writer has failed since is closed first and counts among them); the packet is queued once the port is there, so one that opens too late never
   shows an old colour. Then there is one wait for all: until the last settle, the longest packet and
   `CONFIRM_SLACK`.
-- A write that fails at once is tried again over a port opened anew, as a dead session after a replug needs. One
+- A write that fails at once is tried again over a port opened anew, as a dead session after a replug needs. Its
+  packet is made anew too: one that went on to a strip's old end can have failed for its length alone. One
   that is only late is not: its packet may still go out, and to open the port would reset the board under it. A
   strip that was late is not waited for again until a write of its own is through (`Late::Still`). It still gets
   the newest packet, so it shows the right colour if it wakes up.
@@ -479,6 +480,8 @@ before the two seconds are over that WLED waits for the next frame. `CorrectedWl
   layout of 104 would take 18 in place of one, for every frame.
 - to the device's end whatever it costs with the first three frames of a run, or after the count of lit LEDs
   changed, and with the frame that turns the strip dark. Three, since a datagram that is lost is not sent again.
+  A Solid that is held has had them, so a step of a colour drag, which is a sink of its own, goes no further than
+  one datagram.
 
 The DDP datagrams with nothing but black go first, so the push flag, which shows the frame, is on one that carries
 light: a lost tail costs the tail and not the picture.

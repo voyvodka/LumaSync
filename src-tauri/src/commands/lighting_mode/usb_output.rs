@@ -232,9 +232,13 @@ impl SolidUsbOutput {
         let mut sink =
             CorrectedWledSink::new(config.build(), correction.clone()).on_tape(self.wire.tape);
         sink.set_brightness(payload.brightness);
-        let result = sink
-            .start()
-            .and_then(|_| sink.send_frame(&self.frame(payload)));
+        let result = sink.start().and_then(|_| {
+            // The hold's own frames go to the device's end, and a drag sends one for every step.
+            if self.hold.is_some() {
+                sink.goes_on(self.led_count);
+            }
+            sink.send_frame(&self.frame(payload))
+        });
         let _ = sink.stop();
         result.map_err(|reason| StripNotSent {
             reason,
@@ -267,6 +271,11 @@ pub(super) fn send_all(
     payload: &SolidColorPayload,
     correction: &ColorCorrectionConfig,
 ) -> Vec<Result<(), StripNotSent>> {
+    let packet_for = |at: usize, port: &str| {
+        let (packet, leds) = outputs[at].packet(payload, correction);
+        let port = port.to_string();
+        (at, PortPacket { port, packet, leds })
+    };
     let mut sent: Vec<Result<(), StripNotSent>> = Vec::with_capacity(outputs.len());
     let mut cables = Vec::new();
     for (at, output) in outputs.iter().enumerate() {
@@ -279,9 +288,7 @@ pub(super) fn send_all(
             UsbOutputPlan::Wled(config) => output.send_to_wled(config, payload, correction),
             UsbOutputPlan::Serial(port) => {
                 output.bridge.set_speed(port, output.wire.baud);
-                let (packet, leds) = output.packet(payload, correction);
-                let port = port.clone();
-                cables.push((at, PortPacket { port, packet, leds }));
+                cables.push(packet_for(at, port));
                 Ok(())
             }
         });
@@ -306,7 +313,8 @@ pub(super) fn send_all(
                     cable.1.port,
                     failure.error.as_reason()
                 );
-                again.push(cable.clone());
+                // Encoded anew: one that went on past the strip can have failed for that alone.
+                again.push(packet_for(cable.0, &cable.1.port));
             }
         }
         sent[cable.0] = answer.map_err(StripNotSent::from);

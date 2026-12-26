@@ -253,6 +253,26 @@ fn ports_are_opened_together_and_one_that_hangs_is_waited_for_once() {
     gate.open();
 }
 
+/// What failed in the run before is known only to its writer. Taken for open, it would refuse the first frame
+/// of a run that was just told it may begin.
+#[test]
+fn a_port_whose_writer_failed_before_is_opened_anew() {
+    let dead = Script {
+        dead_once: true,
+        ..Script::default()
+    };
+    let (ports, sender) = sender_over([(A, dead)]);
+    sender.send(A, &[1]).expect("queued");
+    wait_until("its writer goes on", || {
+        ports.closed.lock().unwrap().contains(&A.to_string())
+    });
+
+    assert_eq!(how(&sender.open_all(&[A, B])), [None, None]);
+    assert_eq!((ports.opens_of(A), ports.opens_of(B)), (2, 1));
+    assert_eq!(how(&sender.send_all_and_wait(&to(&[A, B], 2))), [None; 2]);
+    assert_eq!(ports.on(A), [[2]]);
+}
+
 #[test]
 fn a_port_that_fails_at_once_is_told_from_one_that_is_late() {
     let dead = Script {

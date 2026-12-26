@@ -49,7 +49,7 @@ fn colour(r: u8, g: u8, b: u8) -> SolidColorPayload {
 }
 
 fn next(socket: &UdpSocket) -> Vec<u8> {
-    let mut datagram = [0u8; 512];
+    let mut datagram = [0u8; 1500];
     let (len, _) = socket.recv_from(&mut datagram).expect("a held frame");
     datagram[..len].to_vec()
 }
@@ -186,6 +186,9 @@ struct Ports {
     writes: AtomicUsize,
     refused: AtomicUsize,
     refusals: AtomicUsize,
+    /// The longest packet the board takes, in bytes; 0 for any.
+    longest: AtomicUsize,
+    last: AtomicUsize,
 }
 
 struct Port(Arc<Ports>);
@@ -197,10 +200,12 @@ impl Write for Port {
         if refusals
             .try_update(Ordering::SeqCst, Ordering::SeqCst, one_less)
             .is_ok()
+            || (1..packet.len()).contains(&self.0.longest.load(Ordering::SeqCst))
         {
             self.0.refused.fetch_add(1, Ordering::SeqCst);
             return Err(io::Error::other("the device does not answer"));
         }
+        self.0.last.store(packet.len(), Ordering::SeqCst);
         self.0.writes.fetch_add(1, Ordering::SeqCst);
         Ok(packet.len())
     }
@@ -210,16 +215,90 @@ impl Write for Port {
     }
 }
 
-/// A colour held on a serial strip, sent once.
-fn held_on_a_port() -> (Arc<Ports>, LedOutputBridge, SolidHold) {
+fn ports() -> (Arc<Ports>, LedOutputBridge) {
     let ports = Arc::<Ports>::default();
     let opened = Arc::clone(&ports);
     let bridge = LedOutputBridge::with_serial_writer_for_tests(move |_| {
         opened.opens.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(Port(Arc::clone(&opened))))
     });
+    (ports, bridge)
+}
+
+/// A colour held on a serial strip, sent once.
+fn held_on_a_port() -> (Arc<Ports>, LedOutputBridge, SolidHold) {
+    let (ports, bridge) = ports();
     let hold = held_over(&bridge);
     (ports, bridge, hold)
+}
+
+/// A board that keeps to its own number of LEDs refuses the frame that goes on to the old end. The port is
+/// opened anew for the strip as it is, or a corrected number costs a colour.
+#[test]
+fn a_frame_too_long_for_the_board_is_sent_again_as_long_as_the_strip() {
+    let (ports, bridge) = ports();
+    let of = |led_count| {
+        let strip = ActiveStrip {
+            plan: UsbOutputPlan::Serial("COM1".into()),
+            layout: None,
+            led_count,
+            wire: StripWire::default(),
+            color_order: LedColorOrder::default(),
+        };
+        SolidUsbOutput::for_strip(&bridge, &strip)
+    };
+    let send = |leds| of(leds).send(&colour(255, 0, 0), &ColorCorrectionConfig::default());
+    send(60).unwrap();
+    let right = ports.last.load(Ordering::SeqCst);
+    send(180).unwrap();
+    ports.longest.store(right, Ordering::SeqCst);
+
+    assert_eq!(send(60), Ok(()));
+    assert_eq!(ports.last.load(Ordering::SeqCst), right);
+    assert_eq!(ports.refused.load(Ordering::SeqCst), 1);
+}
+
+/// Of a WLED device with more LEDs than the layout lights, the first frames and those of the hold go to its
+/// end. A drag sends one for every step, and each would be three datagrams.
+#[test]
+fn a_step_of_a_drag_goes_no_further_than_one_datagram() {
+    let (socket, config) = receiver();
+    let config = WledSinkConfig {
+        led_count: 1000,
+        protocol: WledProtocol::Ddp,
+        ..config
+    };
+    let strip = ActiveStrip {
+        plan: UsbOutputPlan::Wled(config),
+        layout: None,
+        led_count: 60,
+        wire: StripWire::default(),
+        color_order: LedColorOrder::default(),
+    };
+    let bridge = LedOutputBridge::from_sender(Arc::new(NoPort));
+    let output = SolidUsbOutput::for_strip(&bridge, &strip);
+    let linear = ColorCorrectionConfig {
+        gamma_r: 1.0,
+        gamma_g: 1.0,
+        gamma_b: 1.0,
+        ..ColorCorrectionConfig::default()
+    };
+    let first = colour(200, 0, 0);
+    // Where the datagram begins, in bytes, and its first LED.
+    let begins = |sent: &[u8]| {
+        let offset = u32::from_be_bytes([sent[4], sent[5], sent[6], sent[7]]);
+        (offset, [sent[10], sent[11], sent[12]])
+    };
+    output.send(&first, &linear).unwrap();
+    let start: Vec<_> = (0..3).map(|_| begins(&next(&socket))).collect();
+    assert_eq!(start.last(), Some(&(0, [200, 0, 0])));
+
+    let hold = SolidHold::start_at(&output, linear.clone(), &first, FAR_OFF).unwrap();
+    let output = output.with_hold(Some(hold.handle()));
+    for red in [180, 90, 0, 40] {
+        output.send(&colour(red, 0, 0), &linear).unwrap();
+        assert_eq!(begins(&next(&socket)), (0, [red, 0, 0]));
+    }
 }
 
 fn held_over(bridge: &LedOutputBridge) -> SolidHold {

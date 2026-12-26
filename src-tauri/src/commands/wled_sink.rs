@@ -310,6 +310,13 @@ impl CorrectedWledSink {
         self
     }
 
+    /// What it sends next goes on from a frame for as many LEDs, after which the rest of the device is dark.
+    pub(crate) fn goes_on(&mut self, lit: usize) {
+        self.lit = lit;
+        self.to_the_end = 0;
+        self.dark = true;
+    }
+
     /// Sends what is in `pixels`, black from there on. To the end of the strip the user has, and on to the
     /// device's own while its datagrams have room: more of them go only with the first frames of a run and as
     /// it goes dark. docs/architecture/device-output.md, "What a WLED device keeps".

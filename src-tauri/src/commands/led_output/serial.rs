@@ -470,6 +470,12 @@ impl WriterSession {
         Ok(seq)
     }
 
+    /// Its writer takes nothing any more.
+    fn is_dead(&self) -> bool {
+        let slot = self.shared.lock();
+        slot.failure.is_some() || slot.exited
+    }
+
     #[cfg(test)]
     fn wait_idle(&self) {
         let seq = self.shared.lock().queued;
