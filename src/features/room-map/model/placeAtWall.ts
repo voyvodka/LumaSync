@@ -31,14 +31,13 @@ import { monitorOn } from "./monitorSpot";
 import { furnitureTile } from "./paletteTiles";
 import { boxAround, type Box } from "./roomGroups";
 import { anchorWallItem, type WallAnchor, wallFacing } from "./roomStructures";
+import { AT_WALL, atTvWall, rightWayRound } from "./screenTurned";
 
 /** Between a piece and what stands beside it. */
 const GAP = 0.05;
 /** What a small lamp takes up around its middle. */
 const LAMP = 0.1;
 const HANGS_OUT = 0.05;
-/** A table this near the TV wall reads as a desk once a screen stands on it. */
-const AT_TV_WALL = 0.15;
 const TV_FROM_WALL = 0.1;
 
 const mm = (v: number) => Math.round(v * 1000) / 1000;
@@ -69,7 +68,8 @@ function takenIn(config: RoomMapConfig, screenToo: boolean): Taken[] {
   if (screen) {
     const covers = screenReach(screen.width, screen.turn ?? 0);
     add(around(screen.x, screen.y, Math.max(covers.x, LAMP), Math.max(covers.y, LAMP)), screen.mount - screen.height / 2, screen.mount + screen.height / 2);
-    if (screen.unit) add(boxAround(unitPlaced(screen.unit)), 0, screen.support);
+    const { unit } = screen;
+    if (unit) add(unit.turn ? boxAround(unitPlaced(unit)) : { x0: unit.x, x1: unit.x + unit.width, y0: unit.y, y1: unit.y + unit.depth }, 0, screen.support);
   }
   for (const s of resolveRoomStructures(config)) {
     if (s.kind === STRUCTURE_KINDS.COLUMN) add(boxAround({ x: s.x - s.width / 2, y: s.y - s.depth / 2, width: s.width, height: s.depth, rotation: s.rotation }), 0, Number.POSITIVE_INFINITY);
@@ -171,7 +171,7 @@ export interface PlacedScreen {
 function deskFor(config: RoomMapConfig) {
   const models = classifyFurniture(config);
   return config.furniture
-    .filter((f) => models.get(f.id)?.kind === "desk" || (resolveFurnitureType(f.type) === "table" && f.variant === undefined && boxAround(f).y0 <= AT_TV_WALL))
+    .filter((f) => models.get(f.id)?.kind === "desk" || (resolveFurnitureType(f.type) === "table" && f.variant === undefined && boxAround(f).y0 <= AT_WALL))
     .sort((a, b) => boxAround(a).y0 - boxAround(b).y0)[0];
 }
 
@@ -188,9 +188,6 @@ function offBack(piece: Pick<FurniturePlacement, "x" | "y" | "width" | "height" 
   return { x: piece.x + piece.width / 2 - Math.sin(a) * out, y: piece.y + piece.height / 2 + Math.cos(a) * out };
 }
 
-/** Whether a piece stands at the TV wall, along it: a screen there faces the room, whichever way round the piece was put. */
-const atTvWall = (piece: Parameters<typeof boxAround>[0]) => (piece.rotation ?? 0) % 180 === 0 && boxAround(piece).y0 <= AT_TV_WALL;
-
 /** Moved off a wall it would go through. */
 function inRoom(config: RoomMapConfig, screen: TvAnchorPlacement): TvAnchorPlacement {
   const by = shiftInside(boxAround(screen), resolveRoomFootprint(config));
@@ -202,10 +199,11 @@ function inRoom(config: RoomMapConfig, screen: TvAnchorPlacement): TvAnchorPlace
 export function placeScreen(config: RoomMapConfig, kind: ScreenKind): PlacedScreen | null {
   if (kind === SCREEN_KINDS.TV) {
     const units = config.furniture.filter((f) => resolveFurnitureType(f.type) === "storage" && f.variant === "tvUnit");
-    for (const unit of units.sort((a, b) => boxAround(a).y0 - boxAround(b).y0)) {
+    for (const stored of units.sort((a, b) => boxAround(a).y0 - boxAround(b).y0)) {
+      const unit = rightWayRound(stored, 0, config);
       const { x0, x1, y0, y1 } = boxAround(unit);
       // One by itself in the room is as old rooms stored it, its back to nothing that says which side is its front.
-      const loose = (unit.rotation ?? 0) % 180 === 0 && wallBehind(unit, config) > unit.height / 2 + AT_TV_WALL;
+      const loose = (unit.rotation ?? 0) % 180 === 0 && wallBehind(unit, config) > unit.height / 2 + AT_WALL;
       const at = offBack(unit, TV_FROM_WALL, 1);
       const placed = atTvWall(unit)
         ? screenAt(kind, (x0 + x1) / 2, Math.min(y0 + TV_FROM_WALL, (y0 + y1) / 2))
@@ -219,7 +217,7 @@ export function placeScreen(config: RoomMapConfig, kind: ScreenKind): PlacedScre
   const there = deskFor(config);
   const desk = there ? undefined : (placeDesk(config, true) ?? deskOnFloor(config));
   // On the run of a corner desk, not over the chair in its open corner.
-  const run = coveredPieces(there ?? { ...desk!, id: "" })[0]!;
+  const run = rightWayRound(coveredPieces(there ?? { ...desk!, id: "" })[0]!, 180, config);
   const { x0, x1, y0, y1 } = boxAround(run);
   const back = offBack(run, MONITOR_SETBACK, -1);
   // Toward who sits at the desk: from the TV wall that is the room.

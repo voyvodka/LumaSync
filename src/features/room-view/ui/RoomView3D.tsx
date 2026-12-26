@@ -2043,6 +2043,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       }
       const centre = roomToScene(piece.x + piece.width / 2, piece.y + piece.height / 2, 0, dims);
       dropGhost.group.position.set(centre.x, 0, centre.z);
+      // A screen's block is built straight; the pieces have their angle in them.
+      if (!model) dropGhost.group.rotation.y = -((piece.rotation ?? 0) * Math.PI) / 180;
       const lift = floorLift(room.pickables, null, centre.x, centre.z, Math.hypot(piece.width, piece.height) / 2);
       for (const floor of dropGhost.floors) floor.position.y = lift;
       const colour = ghost.valid ? CARRY_COLOUR : REFUSED_COLOUR;
