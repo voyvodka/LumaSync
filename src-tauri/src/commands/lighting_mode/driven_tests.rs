@@ -913,3 +913,33 @@ fn the_light_of_an_app_starts_on_the_lamp_whatever_else_is_there() {
         }
     }
 }
+
+/// What is asked for next cannot run, and the light the mode ran on is off by then: with no output named
+/// there is no other that could tell.
+#[test]
+fn a_refused_request_leaves_no_mode_running_on_a_light_that_is_off() {
+    for kind in [Ambilight, Solid, Effect] {
+        for names_a_mode in [false, true] {
+            for lamp_goes in [false, true] {
+                let rig = rig_with(true, strip_to_come());
+                running(&rig, kind, &[]);
+                assert_on_the_lamp_alone(&rig, kind);
+                turn_lamp(&rig, !lamp_goes);
+
+                // The turn of its own switch has not come, or was overtaken by this one.
+                let mode = names_a_mode.then(|| mode_of(kind));
+                let request = asks(mode, Some(&["usb"]));
+                let result = block_on(apply_outputs_with(&rig.handle(), request)).unwrap();
+                let said = format!("{kind:?}, {names_a_mode}, {lamp_goes}: {result:?}");
+                if lamp_goes {
+                    let why = result.status.details.as_deref();
+                    assert_eq!(why, Some("DEVICE_NOT_CONNECTED"), "{said}");
+                    assert_eq!(rig.running().kind, Off, "{said}");
+                    assert!(!result.snapshot.active, "{said}");
+                } else {
+                    assert_on_the_lamp_alone(&rig, kind);
+                }
+            }
+        }
+    }
+}

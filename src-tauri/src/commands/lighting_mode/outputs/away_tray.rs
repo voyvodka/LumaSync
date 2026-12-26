@@ -53,6 +53,7 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
             if shell_state::persisted(app).is_some_and(|persisted| persisted.away_lights_kept()) {
                 return None;
             }
+            outputs.is_away.store(true, Ordering::SeqCst);
             let intent = outputs.intent();
             if !intent.known || intent.owes_off() {
                 return None;
@@ -90,8 +91,12 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
             (ticket, TxKind::Away { resume: false })
         }
         AwayEdge::Return => {
+            outputs.is_away.store(false, Ordering::SeqCst);
             // The mode only: an output unplugged while away stays out of it.
-            let (back, ticket) = outputs.admit_return()?;
+            let Some((back, ticket)) = outputs.admit_return() else {
+                settle_the_lights(app);
+                return None;
+            };
             locked(&outputs.returned_until).replace(Instant::now() + RETURN_SINK_WAIT_WINDOW);
             let kind = if back.launching {
                 TxKind::Boot
@@ -102,6 +107,23 @@ pub(crate) fn prepare_away<R: Runtime>(app: &AppHandle<R>, edge: AwayEdge) -> Op
         }
     };
     Some(AwayTurn { ticket, kind })
+}
+
+/// A turn with nothing in it, whose end tells the lights that no target names what holds now: a light that
+/// was changed while nothing runs, or paused with nothing to come back to.
+fn settle_the_lights<R: Runtime>(app: &AppHandle<R>) {
+    if app
+        .state::<LightingRuntimeState>()
+        .outputs
+        .driven
+        .is_empty()
+    {
+        return;
+    }
+    let of = app.clone();
+    later(app, async move {
+        drop(of.state::<LightingRuntimeState>().take_turn().await);
+    });
 }
 
 /// `prepare_away` and its turn in one, for a caller with nothing to order.
@@ -170,6 +192,7 @@ pub fn note_settings_saved<'k, R: Runtime>(
         let named = match *key {
             "ledCalibration" => continue,
             OTHER_STRIPS_CHANGED => &state.outputs.other_strips_changed,
+            LIGHT_ROWS_CHANGED => &state.outputs.light_rows_changed,
             _ => &state.outputs.settings_beyond_strips,
         };
         named.store(true, Ordering::SeqCst);
@@ -198,7 +221,12 @@ pub fn note_settings_saved<'k, R: Runtime>(
             .outputs
             .other_strips_changed
             .swap(false, Ordering::SeqCst);
+        let lights = state
+            .outputs
+            .light_rows_changed
+            .swap(false, Ordering::SeqCst);
         if !beyond
+            && !lights
             && calibration_is_current(&app)
             && (!others || blocking(&app, strips_are_current).await.unwrap_or(false))
         {
@@ -207,6 +235,7 @@ pub fn note_settings_saved<'k, R: Runtime>(
         }
         match refresh_running_with(&app).await {
             Ok(Some(result)) => info!("[outputs] settings refresh: {}", result.status.code),
+            Ok(None) if lights => settle_the_lights(&app),
             Ok(None) => {}
             Err(error) => warn!("[outputs] settings refresh failed: {error}"),
         }

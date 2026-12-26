@@ -1,0 +1,385 @@
+use super::*;
+use crate::lights::host::Report;
+
+const DARK: Want = Want::Left(End::Dark);
+const BACK: Want = Want::Left(End::PutBack);
+
+fn driven() -> Driven {
+    let driven = Driven::default();
+    driven.put_for_tests("lamp", true);
+    driven
+}
+
+fn light(driven: &Driven) -> DrivenLight {
+    driven.lock().rows[0].light.clone()
+}
+
+fn wish(driven: &Driven) -> Wish {
+    light(driven).light.wished().expect("a thread has a wish")
+}
+
+fn want(driven: &Driven) -> Want {
+    wish(driven).want
+}
+
+/// Its thread has done what it was told.
+fn hears(driven: &Driven) {
+    light(driven)
+        .light
+        .says(|report: &mut Report| report.at_rest = true);
+}
+
+fn run(source: u64) -> Run {
+    Run {
+        source,
+        shown: Shown::All,
+        borrowed: false,
+    }
+}
+
+fn borrowed(source: u64) -> Run {
+    Run {
+        borrowed: true,
+        ..run(source)
+    }
+}
+
+fn restoring(driven: &Driven) {
+    driven.put(DrivenLight {
+        restores: true,
+        ..light(driven)
+    });
+}
+
+/// How a light got its last word, and that word.
+type Before = (&'static str, fn(&Driven), Want);
+
+const LIT: Before = ("lit", |driven| driven.runs(Some(run(1))), Want::Lit);
+const LIT_OVER_A_PAUSE: Before = (
+    "lit by a test over a pause",
+    |driven| {
+        driven.runs(Some(run(1)));
+        driven.ends(Said::Paused);
+        driven.runs(Some(borrowed(2)));
+    },
+    Want::Lit,
+);
+const PAUSED: Before = (
+    "paused",
+    |driven| {
+        driven.runs(Some(run(1)));
+        driven.ends(Said::Paused);
+    },
+    Want::Paused,
+);
+const PUT_BACK: Before = (
+    "put back",
+    |driven| {
+        driven.runs(Some(run(1)));
+        driven.runs(None);
+        driven.turn_is_over(false, false);
+    },
+    BACK,
+);
+const SWITCHED_OFF: Before = (
+    "switched off",
+    |driven| {
+        driven.runs(Some(run(1)));
+        driven.ends(Said::Off);
+    },
+    DARK,
+);
+const NEVER_LIT: Before = ("never lit", |_| (), BACK);
+
+/// Nothing runs any more, and the turn is over with nobody behind it. `pausing` is what paused it still.
+fn says(driven: &Driven, said: Option<Said>, pausing: bool) {
+    driven.runs(None);
+    if let Some(said) = said {
+        driven.ends(said);
+    }
+    driven.turn_is_over(false, pausing);
+}
+
+/// The whole table: what a light was told last, down, and what is said, across.
+#[test]
+fn a_light_is_left_by_what_it_was_told_last_and_what_was_said() {
+    use Said::{Ended, Off, Paused};
+    let table = [
+        (LIT, [BACK, DARK, Want::Paused, BACK]),
+        (
+            LIT_OVER_A_PAUSE,
+            [Want::Paused, DARK, Want::Paused, Want::Paused],
+        ),
+        (PAUSED, [Want::Paused, DARK, Want::Paused, BACK]),
+        (PUT_BACK, [BACK; 4]),
+        (SWITCHED_OFF, [DARK; 4]),
+        (NEVER_LIT, [BACK; 4]),
+    ];
+    for ((name, before, is), row) in table {
+        for (said, then) in [None, Some(Off), Some(Paused), Some(Ended)]
+            .into_iter()
+            .zip(row)
+        {
+            let driven = driven();
+            before(&driven);
+            assert_eq!(want(&driven), is, "{name}");
+            says(&driven, said, true);
+            assert_eq!(want(&driven), then, "{name}, then {said:?}");
+        }
+        // Switched off alone, it goes the way an Off goes.
+        let driven = driven();
+        before(&driven);
+        driven.put(DrivenLight {
+            on: false,
+            ..light(&driven)
+        });
+        driven.turn_is_over(false, true);
+        assert_eq!(want(&driven), row[1], "{name}, then its own switch");
+        // And one with `restore` goes back at an Off.
+        let driven = self::driven();
+        restoring(&driven);
+        before(&driven);
+        says(&driven, Some(Off), true);
+        assert_eq!(want(&driven), BACK, "{name}, with `restore`");
+    }
+}
+
+/// What a light was left with is its last word, until something runs again.
+#[test]
+fn nothing_that_comes_after_an_off_puts_the_light_back() {
+    let after: [fn(&Driven); 6] = [
+        |driven| driven.ends(Said::Paused),
+        |driven| driven.ends(Said::Ended),
+        |driven| driven.runs(None),
+        |driven| driven.turn_is_over(false, false),
+        |driven| driven.turn_is_over(true, true),
+        |driven| driven.ends(Said::Off),
+    ];
+    for first in after {
+        for second in after {
+            let driven = driven();
+            SWITCHED_OFF.1(&driven);
+            first(&driven);
+            second(&driven);
+            assert_eq!(want(&driven), DARK);
+            assert_eq!(driven.log().len(), 3, "it was told no more");
+        }
+    }
+}
+
+/// A light of the mode that a test does not name is dark for it, and no more than that.
+#[test]
+fn a_light_a_test_leaves_out_is_paused_and_comes_back_with_the_mode() {
+    let driven = driven();
+    driven.runs(Some(run(1)));
+    let without = Run {
+        shown: Shown::Only(vec!["other".into()]),
+        ..borrowed(2)
+    };
+    driven.runs(Some(without.clone()));
+    assert_eq!(want(&driven), Want::Paused);
+    driven.runs(Some(run(3)));
+    assert_eq!((want(&driven), wish(&driven).source), (Want::Lit, 3));
+
+    // The mode does not come back, and nothing pauses the lights.
+    driven.runs(Some(without.clone()));
+    driven.runs(None);
+    driven.turn_is_over(false, false);
+    assert_eq!(want(&driven), BACK);
+
+    // Off already, it is nothing to the test.
+    driven.runs(Some(run(4)));
+    driven.ends(Said::Off);
+    driven.runs(Some(without));
+    assert_eq!(want(&driven), DARK);
+}
+
+/// What the lamp was before is saved from before that Off: put back, it comes on in a room whose lights
+/// were switched off.
+#[test]
+fn an_off_a_light_has_not_heard_is_what_a_borrowed_run_over_it_goes_back_to() {
+    for heard in [false, true] {
+        for end in [None, Some(Said::Ended), Some(Said::Paused)] {
+            let driven = driven();
+            SWITCHED_OFF.1(&driven);
+            if heard {
+                hears(&driven);
+            }
+            driven.runs(Some(borrowed(2)));
+            driven.runs(Some(borrowed(3)));
+            assert_eq!(want(&driven), Want::Lit);
+            says(&driven, end, end == Some(Said::Paused));
+            let then = match (heard, end) {
+                (false, _) => DARK,
+                (true, Some(Said::Paused)) => Want::Paused,
+                (true, _) => BACK,
+            };
+            assert_eq!(want(&driven), then, "heard: {heard}, {end:?}");
+        }
+    }
+
+    // A test that leaves it out ends what the last one showed on it.
+    let driven = driven();
+    SWITCHED_OFF.1(&driven);
+    driven.runs(Some(borrowed(2)));
+    driven.runs(Some(Run {
+        shown: Shown::Only(Vec::new()),
+        ..borrowed(3)
+    }));
+    assert_eq!(want(&driven), DARK);
+
+    // A mode the user chose is another wish than that Off.
+    let driven = self::driven();
+    SWITCHED_OFF.1(&driven);
+    driven.runs(Some(borrowed(2)));
+    driven.runs(Some(run(3)));
+    says(&driven, None, false);
+    assert_eq!(want(&driven), BACK);
+}
+
+#[test]
+fn a_pause_that_is_over_with_nothing_after_it_puts_the_light_back() {
+    for (name, before, _) in [PAUSED, LIT_OVER_A_PAUSE] {
+        let driven = driven();
+        before(&driven);
+        driven.runs(None);
+        driven.turn_is_over(false, false);
+        assert_eq!(want(&driven), BACK, "{name}");
+    }
+    // One that was only just said is not over, whatever the end of the turn knows.
+    let driven = driven();
+    PAUSED.1(&driven);
+    driven.lock().said = Some(Said::Paused);
+    driven.turn_is_over(false, false);
+    assert_eq!(want(&driven), Want::Paused);
+}
+
+/// The turn behind it is an Off, or a mode: put back now, the lamp would come on before it goes dark.
+#[test]
+fn a_turn_that_was_overtaken_leaves_a_light_as_it_is() {
+    let driven = driven();
+    driven.runs(Some(run(1)));
+    driven.runs(None);
+    driven.turn_is_over(true, false);
+    assert_eq!(want(&driven), Want::Lit);
+    driven.ends(Said::Off);
+    assert_eq!(want(&driven), DARK);
+}
+
+#[test]
+fn an_off_is_taken_back_by_the_next_run_alone() {
+    let driven = driven();
+    driven.runs(Some(run(1)));
+    {
+        // As a turn says it that breaks off before the lights were told.
+        let mut told = driven.lock();
+        (told.run, told.said) = (None, Some(Said::Off));
+    }
+    driven.runs(None);
+    driven.ends(Said::Paused);
+    assert_eq!(want(&driven), DARK);
+}
+
+#[test]
+fn a_press_takes_a_light_back_once_and_an_off_forgets_it() {
+    let driven = driven();
+    driven.put_for_tests("other", true);
+    let pressed = |driven: &Driven, id: &str| {
+        let log = driven.log();
+        let last = log.iter().rfind(|word| word.id == id).unwrap();
+        last.wish.pressed
+    };
+    driven.press(Press::All);
+    driven.runs(Some(run(1)));
+    assert!(pressed(&driven, "lamp") && pressed(&driven, "other"));
+    let told = driven.log().len();
+    driven.turn_is_over(false, false);
+    assert_eq!(driven.log().len(), told, "nothing was said anew");
+
+    // Nothing about the light changed but that it was chosen.
+    driven.press(Press::One("lamp".into()));
+    driven.turn_is_over(false, false);
+    assert_eq!(driven.log().len(), told + 1);
+    assert!(pressed(&driven, "lamp"));
+
+    driven.press(Press::All);
+    driven.ends(Said::Off);
+    driven.runs(Some(run(2)));
+    assert!(!pressed(&driven, "lamp"));
+
+    // Refused: whatever lights hours later is no press.
+    driven.runs(None);
+    driven.press(Press::All);
+    driven.turn_is_over(true, false);
+    driven.turn_is_over(false, false);
+    driven.runs(Some(run(3)));
+    assert!(!pressed(&driven, "lamp"));
+}
+
+/// Without a wish it would wait for ever, and the list would call it ready.
+#[test]
+fn a_new_thread_is_given_the_word_its_light_had() {
+    let fresh = |driven: &Driven| {
+        driven.put(DrivenLight {
+            light: Arc::default(),
+            ..light(driven)
+        });
+    };
+    for (name, before, is) in [
+        LIT,
+        LIT_OVER_A_PAUSE,
+        PAUSED,
+        PUT_BACK,
+        SWITCHED_OFF,
+        NEVER_LIT,
+    ] {
+        let driven = driven();
+        before(&driven);
+        let was = wish(&driven);
+        fresh(&driven);
+        let now = wish(&driven);
+        assert_eq!(now.want, is, "{name}");
+        assert_eq!(now.source, was.source);
+        assert!(now.turn > was.turn);
+        // What it is owed is not forgotten with the thread.
+        says(&driven, None, true);
+        let then = if is == Want::Lit && name == LIT.0 {
+            BACK
+        } else if is == Want::Lit {
+            Want::Paused
+        } else {
+            is
+        };
+        assert_eq!(want(&driven), then, "{name}");
+    }
+}
+
+/// A turn that is still under way would light what the host has just put back.
+#[test]
+fn nobody_is_told_anything_once_the_app_quits() {
+    let driven = driven();
+    driven.runs(Some(run(1)));
+    driven.close();
+    let told = driven.log();
+    driven.press(Press::All);
+    driven.runs(Some(run(2)));
+    driven.ends(Said::Off);
+    driven.turn_is_over(false, false);
+    driven.put_for_tests("other", true);
+    assert_eq!(driven.log(), told);
+    assert!(!driven.has("other"));
+}
+
+#[test]
+fn only_a_light_that_is_on_counts() {
+    let driven = Driven::default();
+    assert!(!driven.any_on());
+    driven.put_for_tests("lamp", false);
+    assert!(driven.has("lamp") && !driven.any_on());
+    driven.runs(Some(run(1)));
+    assert_eq!(want(&driven), BACK);
+    driven.put_for_tests("lamp", true);
+    assert!(driven.any_on() && driven.any_on_of(&["lamp".into()]));
+    driven.take_out("lamp");
+    assert!(!driven.any_on() && !driven.has("lamp") && driven.is_empty());
+}

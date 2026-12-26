@@ -419,6 +419,7 @@ pub(super) fn start_led_test_pattern_blocking<R: Runtime>(
                 .store(0f32.to_bits(), Ordering::Relaxed);
             owner.preview.test_prior = Some(owner.active_mode.clone());
         }
+        owner.preview.test_lights.clone_from(&payload.lights);
     }
 
     let result = apply_and_broadcast(
