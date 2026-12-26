@@ -1,11 +1,11 @@
 // The squares a picked strip is shaped by: one on each point, a smaller hollow one in the middle of each
 // leg. One draw for them all, over the finished picture, the same size on screen at any zoom.
-import { type Camera, Color, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Scene, Vector3, type WebGLRenderer } from "three";
+import type { Camera, Color, Scene, WebGLRenderer } from "three";
 
 import { MAX_STRIP_CORNERS } from "@/shared/contracts/roomMap";
 
 import type { ScenePoint } from "../../model/roomSpace";
-import { SELECTION_COLOUR } from "./selection";
+import type { EditKit } from "./editKit";
 
 export interface HandleMark {
   at: ScenePoint;
@@ -16,10 +16,6 @@ export interface HandleMark {
   near?: boolean;
 }
 
-/** The approved drawing's: a white square with a dark edge, the picked one amber. */
-const EDGE = new Color(0x0b0d12);
-const FACE = new Color(0xffffff);
-const PICKED = new Color(SELECTION_COLOUR);
 const POINT_PX = 12;
 const HOLLOW_PX = 9;
 const EDGE_PX = 2;
@@ -45,7 +41,9 @@ export interface StripHandles {
   dispose(): void;
 }
 
-export function buildStripHandles(): StripHandles {
+export function buildStripHandles({ three: { Color, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Scene, Vector3 }, SELECTION_COLOUR }: EditKit): StripHandles {
+  // The approved drawing's: a white square with a dark edge, the picked one amber.
+  const [EDGE, FACE, PICKED] = [new Color(0x0b0d12), new Color(0xffffff), new Color(SELECTION_COLOUR)];
   // A scene of its own: in the room's they lay under the strip's own glow, and the picked one's amber came
   // out pink beside a violet tape.
   const over = new Scene();

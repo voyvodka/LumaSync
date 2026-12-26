@@ -53,7 +53,7 @@ export function ViewStage({
   const [cameraCommand, sendCamera] = useCameraCommand();
   const { scopedConfig, selectedId, select, selectHueZone, hue, hueAreaId, hueBridgeConfigured, hueBridgeIp } = doc;
   const { stripStatus, hueNow } = useUsbStripStatus(hueReachable);
-  const { live, unlit } = useLiveRoom(scopedConfig.usbStrips, stripStatus);
+  const { live, unlit } = useLiveRoom(scopedConfig, stripStatus);
   const identify = useHueIdentify(hueBridgeIp);
   const blink = useStripBlink();
   const mood = useRoomMood();

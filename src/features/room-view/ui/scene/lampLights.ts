@@ -2,7 +2,7 @@
 // followed the lamps recompiled the room on every added lamp.
 import { Color, type Light, type Object3D, PointLight, SpotLight } from "three";
 
-import { type Lamp, lampHue, type WallPlane } from "./glow";
+import { type Lamp, lampHue, lampLevel, type SentLight, type WallPlane } from "./glow";
 
 export const LAMP_LIGHTS = 6;
 /** One-sided fixtures (a Play bar, an Iris) throw a cone; past these they fall back to a point. */
@@ -31,7 +31,7 @@ export interface LampLights {
   objects: Object3D[];
   /** Every lit lamp in one colour (or each its own, `null`) at `level`, 0 dark to 1 full; a palette
    *  gives lamp i stop i mod n. */
-  paint(lampColour: number | null, level: number, palette?: readonly number[]): void;
+  paint(lampColour: number | null, level: number, palette?: readonly number[], sent?: SentLight): void;
 }
 
 /** How far a point stands in front of a wall, or null where the wall does not reach. */
@@ -115,10 +115,11 @@ export function lampLights(lamps: Lamp[], roomReach: number, shadows: boolean, w
     return light;
   });
 
-  const paint = (lampColour: number | null, level: number, palette?: readonly number[]) => {
+  const paint: LampLights["paint"] = (lampColour, level, palette, sent) => {
     const light = (target: Light, lamp: Lamp, intensity: number) => {
-      target.color.copy(lampHue(colour, lamp, order.get(lamp) ?? 0, lampColour, palette));
-      target.intensity = intensity * level;
+      const at = order.get(lamp) ?? 0;
+      target.color.copy(lampHue(colour, lamp, at, lampColour, palette, sent));
+      target.intensity = intensity * lampLevel(lamp, at, level, sent);
     };
     round.forEach((lamp, i) => points[i] && light(points[i], lamp, INTENSITY * (lamp.strength ?? 1)));
     coned.forEach((lamp, i) => spots[i] && light(spots[i], lamp, thrown(lamp) * (lamp.strength ?? 1)));

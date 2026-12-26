@@ -8,6 +8,9 @@ use tauri::ipc::InvokeResponseBody;
 use tauri::Listener;
 
 use super::*;
+use crate::commands::hue::frame::HueAreaChannel;
+use crate::commands::hue::state_store::test_helpers::dummy_active_stream_context;
+use crate::commands::hue::state_store::HueActiveOutputContext;
 use crate::commands::lighting_mode::outputs::{
     apply_outputs_with, ApplyOutputsRequest, LightingOrigin,
 };
@@ -328,22 +331,75 @@ fn a_late_goodbye_ends_its_own_feed_alone() {
     assert_eq!(rig.state().room.every(), None);
 }
 
-/// A run without a strip has colours the room does not draw yet, so its worker makes none.
+/// With no strip the lamps are all there is, and a stream that drops and comes back brings its own: nothing
+/// but the worker's next frame tells of that.
 #[test]
-fn a_run_on_hue_alone_makes_no_frame() {
+fn a_run_on_hue_alone_shows_its_lamps_while_somebody_looks() {
+    let rig = Rig::new(RigSetup {
+        state: json!({ "lastOutputTargets": ["hue"] }),
+        ..RigSetup::default()
+    });
+    choose(&rig, mode(LightingModeKind::Ambilight));
+    assert_eq!(rig.running().targets, Some(vec!["hue".to_string()]));
+    assert_eq!(rig.state().room.every(), None, "nobody looks");
+
     let page = Page::default();
-    let room = fed(&page, &Arc::default());
-    room.set_layout(
-        Cut {
-            strips: Vec::new(),
-            hue: Some(1),
-        },
-        Vec::new(),
-        vec![0, 1],
-        true,
-    );
+    let subscription = look(&rig, &page);
+    let handle = rig.handle();
+    let live = handle.state::<HueRuntimeStateStore>().output_live();
+    let shows = |lamps: usize| {
+        wait_until("a frame of the lamps and nothing else", || {
+            let now = layout(&rig);
+            let of_now = |frame: Vec<u8>| {
+                revision(&frame) == now.layout_revision && frame.len() == 16 + lamps * 3
+            };
+            now.strips.is_empty() && now.lamps.len() == lamps && page.last().is_some_and(of_now)
+        });
+    };
+    shows(1);
+    live.publish(None);
+    shows(0);
+    assert!(rig.state().room.every().is_some(), "or no stream is seen");
+    let stream = dummy_active_stream_context();
+    let channel = stream.channels[0].clone();
+    let second = HueAreaChannel {
+        channel_id: channel.channel_id + 1,
+        ..channel.clone()
+    };
+    let lamps = 2;
+    live.publish(Some(HueActiveOutputContext {
+        channels: vec![channel, second],
+        color_sender: stream.color_sender.clone(),
+    }));
+    shows(lamps);
+
+    let solid = LightingModeConfig {
+        solid: Some(red(200)),
+        ..mode(LightingModeKind::Solid)
+    };
+    choose(&rig, solid.clone());
+    assert_eq!(rig.state().room.every(), None, "no worker makes them");
+    let shown = page.last().expect("the one frame of a still colour");
+    assert_eq!(shown[8..16], [0, 0, 0, 0, lamps as u8, 0, 0, 0]);
+    assert_eq!(shown[16..], static_frame(&solid).repeat(lamps));
+
+    choose(&rig, mode(LightingModeKind::Ambilight));
+    assert!(rig.state().room.every().is_some());
+    assert!(rig.state().room.unsubscribe(subscription));
+    assert_eq!(rig.state().room.every(), None, "the room is closed");
+}
+
+/// Neither a strip nor Hue: a light of another brand has no colours in the frame.
+#[test]
+fn a_run_with_nothing_the_room_draws_makes_no_frame() {
+    let room = fed(&Page::default(), &Arc::default());
+    let nothing = Cut {
+        strips: Vec::new(),
+        hue: None,
+    };
+    room.set_layout(nothing, Vec::new(), Vec::new(), true);
     assert_eq!(room.every(), None);
-    assert!(room.is_watched(), "it goes on once a strip is lit");
+    assert!(room.is_watched(), "it goes on once one is lit");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 // The picked strip shaped by its squares: a square dragged across the level it stands at, or up and down
 // with ⇧, its tape drawn as it goes. The view owns the pointer and the camera; this owns what is held.
-import { type OrthographicCamera, Quaternion, type Ray, Vector3, type WebGLRenderer } from "three";
+import type { OrthographicCamera, Ray, Vector3 as Point, WebGLRenderer } from "three";
 
 import { usbStripObjectId } from "@/features/room-map/model/objectId";
 import { SNAP_ENGAGE_PX, snapReach } from "@/features/room-map/model/snapGeometry";
@@ -11,6 +11,7 @@ import { roomToScene } from "../model/roomSpace";
 import { type GripOnScreen, gripped, gripUnder, type PointMove, raisePoint, sameRun, slidePoint, type StripGrip, stripGrips } from "../model/stripDrag";
 import { sceneToPlan } from "../model/zoneGesture";
 import type { RoomScene } from "./roomScene";
+import type { EditKit } from "./scene/editKit";
 import { buildSnapGuides, type SnapGuides3D } from "./scene/snapGuides";
 import { buildStripHandles, type HandleMark } from "./scene/stripHandles";
 
@@ -26,7 +27,7 @@ const TOUCH_HIT_PX = 22;
 /** Under this on screen a leg has no square in its middle: with one, no tape was left to carry the strip by. */
 const LEG_MIN_PX = 96;
 
-interface Deps {
+export interface ShapingDeps {
   camera: OrthographicCamera;
   canvas: HTMLCanvasElement;
   room: () => RoomScene | null;
@@ -34,8 +35,8 @@ interface Deps {
   config: () => RoomMapConfig | null;
   /** Where the ray meets the level `y`, or the upright plane through `at` that faces the camera. */
   onLevel: (ray: Ray, y: number) => { x: number; z: number } | null;
-  onUpright: (ray: Ray, at: Vector3) => number | null;
-  metresPerPx: (at: Vector3) => number;
+  onUpright: (ray: Ray, at: Point) => number | null;
+  metresPerPx: (at: Point) => number;
   snaps: () => boolean;
   /** What the tag beside the square says: how high it is where it is being raised, and what the tape is short of or over. */
   tag: (height: number | null, missing: number | null) => string;
@@ -90,9 +91,10 @@ export interface StripShaping {
   dispose(): void;
 }
 
-export function createStripShaping(deps: Deps): StripShaping {
+export function createStripShaping(kit: EditKit, deps: ShapingDeps): StripShaping {
+  const { Quaternion, Vector3 } = kit.three;
   const { camera, canvas } = deps;
-  const handles = buildStripHandles();
+  const handles = buildStripHandles(kit);
   let shaped: ShapedStrip | null = null;
   let held: Held | null = null;
   let near: string | null = null;
@@ -187,7 +189,7 @@ export function createStripShaping(deps: Deps): StripShaping {
       const found = under(at, touch ? TOUCH_HIT_PX : HIT_PX);
       const taken = before && found && gripped(before, found.grip);
       if (!config || !room || !before || !found || !taken) return false;
-      const guides = buildSnapGuides(config.dimensions);
+      const guides = buildSnapGuides(kit, config.dimensions);
       handles.over.add(guides.group);
       held = {
         id: usbStripObjectId(before.stripId),
