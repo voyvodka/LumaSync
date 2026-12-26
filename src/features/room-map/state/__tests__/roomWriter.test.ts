@@ -18,7 +18,7 @@ const file = vi.hoisted(() => ({
   full: false,
   /** What another window writes between the read and the write, once. */
   meanwhile: null as (() => void) | null,
-  saved: new Set<() => void>(),
+  saved: new Set<(saved: object) => void>(),
 }));
 
 vi.mock("@/features/persistence/shellStore", () => ({
@@ -38,7 +38,7 @@ vi.mock("@/features/persistence/shellStore", () => ({
       file.state = { ...file.state, ...asRustReads(partial) };
       return file.state;
     },
-    onSaved: (listener: () => void) => {
+    onSaved: (listener: (saved: object) => void) => {
       file.saved.add(listener);
       return () => file.saved.delete(listener);
     },
@@ -102,9 +102,44 @@ afterEach(async () => {
   for (const close of closing) close();
   closing = [];
   await settle();
-  for (const listener of [...file.saved]) listener();
+  for (const listener of [...file.saved]) listener({});
   await settle();
   vi.restoreAllMocks();
+});
+
+describe("where a light looks, set while the map is open", () => {
+  const lit = { ...room("a-sofa"), hueChannels: [{ channelIndex: 0, channelId: 0, entertainmentAreaId: "area-1", x: 0, y: 1, z: 0 }] };
+  const setLook = async (lookAt: object | null) => {
+    const now = onDisk().roomMap!;
+    file.state = { ...file.state, roomMap: { ...now, hueChannels: now.hueChannels.map((light) => ({ ...light, lookAt })) } };
+    for (const listener of [...file.saved]) listener(file.state);
+    await settle();
+  };
+  const lookOf = (config: RoomMapConfig | undefined) => config?.hueChannels[0]?.lookAt ?? null;
+
+  it("comes in without a step to undo, and no undo or save takes it back", async () => {
+    file.state = { roomMap: lit, roomLayouts: TWO };
+    const { map } = await openMap();
+    map.apply("a", wide);
+    await settle();
+    const steps = map.view().map.past.length;
+
+    await setLook({ dx: 0.2, dy: 0 });
+    expect(lookOf(map.view().map.config)).toEqual({ dx: 0.2, dy: 0 });
+    expect(map.view().map.past).toHaveLength(steps);
+
+    map.undo();
+    await settle();
+    expect(lookOf(map.view().map.config)).toEqual({ dx: 0.2, dy: 0 });
+    expect(lookOf(onDisk().roomMap)).toEqual({ dx: 0.2, dy: 0 });
+
+    await setLook(null);
+    map.redo();
+    await settle();
+    expect(map.view().map.config.dimensions.widthMeters).toBe(7);
+    expect(lookOf(map.view().map.config)).toBeNull();
+    expect(lookOf(onDisk().roomMap)).toBeNull();
+  });
 });
 
 describe("a save that lands", () => {
@@ -285,7 +320,7 @@ describe("a write from outside the editor, into a room that is not on screen", (
     await settle();
     expect(asked.said).toBe("failed");
     file.full = false;
-    for (const listener of [...file.saved]) listener();
+    for (const listener of [...file.saved]) listener({});
     const { map } = await openMap();
     map.retrySave();
     await settle();

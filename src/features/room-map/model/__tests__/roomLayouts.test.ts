@@ -91,6 +91,14 @@ describe("reconcileRoomSwitch", () => {
     expect(next.hueChannels[1]!.x).toBe(0.2);
   });
 
+  it("takes where a light looks from the room it opens, as it takes its place", () => {
+    const lookAt = { dx: 0.3, dy: 0 };
+    const opened = (here: HueChannelPlacement, there: HueChannelPlacement) =>
+      switchRoom({ activeId: "a", rooms: [{ id: "a" }, { id: "b", config: room({ hueChannels: [there] }) }] }, room({ hueChannels: [here] }), "b", [], newStripId)!.roomMap.hueChannels[0]!.lookAt;
+    expect(opened(light(0), light(0, { lookAt }))).toEqual(lookAt);
+    expect(opened(light(0, { lookAt }), light(0))).toBeUndefined();
+  });
+
   it("matches a light by the bridge's id when its ordinal moved", () => {
     const current = room({ hueChannels: [light(0, { channelId: 20, x: 0 })] });
     const target = room({ hueChannels: [light(3, { channelId: 20, x: 0.6 }), light(0, { channelId: 99, x: -0.6 })] });

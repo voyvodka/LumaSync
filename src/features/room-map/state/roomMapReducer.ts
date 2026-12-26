@@ -169,16 +169,17 @@ function markEdited(config: RoomMapConfig): RoomMapConfig {
   return laidOut && !laidOut.edited ? withLaidOut(config, { ...laidOut, edited: true }) : config;
 }
 
-/** A step back or forward with what the bridge has said since: no edit adds a light or names one, so the
- *  user cannot have meant to undo it. A light would be gone until the map is opened again, and one without
+/** A step back or forward with what the bridge has said since, and where a light was set to look, which is done
+ *  outside the editor: no edit adds a light, names one or sets its look, so the user cannot have meant to undo it. A light would be gone until the map is opened again, and one without
  *  its key takes another's place the next time the area changes. */
 function keepNamedLights(before: RoomMapConfig, now: RoomMapConfig): RoomMapConfig {
   let unnamed = false;
   const known = before.hueChannels.map((light) => {
     const is = now.hueChannels.find((other) => isSameHueChannel(other, light));
-    if (!is || (is.lightKey === light.lightKey && is.channelId === light.channelId)) return light;
+    if (!is || (is.lightKey === light.lightKey && is.channelId === light.channelId && is.lookAt === light.lookAt)) return light;
     unnamed = true;
-    return { ...light, channelId: is.channelId, ...(is.lightKey == null ? {} : { lightKey: is.lightKey }) };
+    const { lookAt: _, ...rest } = light;
+    return { ...rest, channelId: is.channelId, ...(is.lightKey == null ? {} : { lightKey: is.lightKey }), ...(is.lookAt === undefined ? {} : { lookAt: is.lookAt }) };
   });
   const step = unnamed ? { ...before, hueChannels: known } : before;
   const named = now.hueChannels.filter((light) => !step.hueChannels.some((known) => isSameHueChannel(known, light) || (!known.entertainmentAreaId && known.channelIndex === light.channelIndex)));

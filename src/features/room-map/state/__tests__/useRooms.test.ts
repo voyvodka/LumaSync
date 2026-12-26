@@ -34,6 +34,7 @@ const file = vi.hoisted(() => ({
 vi.mock("@/features/persistence/shellStore", () => ({
   shellStore: {
     load: async () => structuredClone(file.state),
+    onSaved: () => () => {},
     update: async (fn: (current: Record<string, unknown>) => Record<string, unknown> | null) => {
       if (file.gate) await file.gate;
       const partial = fn(structuredClone(file.state));

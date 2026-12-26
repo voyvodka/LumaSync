@@ -287,6 +287,11 @@ room's panel.
 - **One change at a time.** A second change of rooms is refused from the first press until its write settles.
   A new name or a delete in the list holds nothing up, or the press that leaves a name field was lost. All of the
   window's room-map writes run in one queue. A map opened again waits for that queue before it reads, or it would show the room the last visit was still leaving.
+- **Where a light looks on the picture is set outside the editor** (`lookAt`), so the open room takes it in
+  from the file as it takes in a light the bridge names: no step to undo, and no undo or save puts an old one
+  back (`looksOnFile`, `keepNamedLights`). It goes with the room like the light's place, and the zones of one
+  lamp all have the same. A build from before it does not know it: it lights by the lamp's place, and an undo
+  or a change of rooms there can lose it.
 - **The writer is a module, not the editor.** `state/roomWriter.ts` lives as long as the page: the queue, the map on
   screen with its undo, what is held, and the change of rooms. `useRoomMapState` opens a map in it and shows
   it, and `useRooms` says in words what became of a change. So the map is saved without a render, and something
