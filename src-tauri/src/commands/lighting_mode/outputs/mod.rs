@@ -25,7 +25,7 @@ use super::snapshot::{
     parse_targets, publish_running, BootHueRetryState, HueLeftOutReason, LightingPhase,
     LightingRuntimeSnapshot, OutputTarget, OutputTargets, UsbHeldOutReason,
 };
-use super::strip_set::{strip_to_drive, strips_among, strips_from};
+use super::strip_set::{strip_to_drive, strip_to_drive_without, strips_among, strips_from};
 use super::transition::{
     apply_config_blocking, code_of, drives_strips_of, end_lighting_blocking, no_device_status,
     worker_start_failed,

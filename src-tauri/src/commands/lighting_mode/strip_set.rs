@@ -133,6 +133,8 @@ pub(crate) struct StripSet {
     pub left_out: Vec<LeftOutStrip>,
     /// The first saved strip that is on, whether or not it is connected.
     pub primary_saved: Option<String>,
+    /// That one has a layout of its own that can drive LEDs.
+    pub primary_laid_out: bool,
     /// A test asked for these strips by id (`only`).
     pub named: bool,
 }
@@ -174,20 +176,17 @@ impl StripSet {
 
     /// Which driven strip the mode is for: the saved primary (`primary_strip`, the first enabled
     /// one) when it is connected, else the earliest connected — so a setup whose primary is
-    /// unplugged still lights the strip that is there, as it always has. `None` with nothing
-    /// driven.
+    /// unplugged still lights the strip that is there, as it always has. Not a saved strip that is
+    /// still to be laid out, where the primary is not: the mode would write it at the primary's
+    /// length. `None` with nothing driven.
     pub fn payload_index(&self) -> Option<usize> {
-        let primary_saved = self.primary_saved.as_deref();
-        if self.driven.is_empty() {
-            return None;
-        }
-        primary_saved
-            .and_then(|id| {
-                self.driven
-                    .iter()
-                    .position(|strip| strip.strip_id.as_deref() == Some(id))
-            })
-            .or(Some(0))
+        let place = |which: &dyn Fn(&DrivenStrip) -> bool| self.driven.iter().position(which);
+        let Some(primary) = self.primary_saved.as_deref() else {
+            return place(&|_| true);
+        };
+        place(&|strip| strip.strip_id.as_deref() == Some(primary)).or_else(|| {
+            place(&|strip| !self.primary_laid_out || strip.saved.is_none() || strip.laid_out())
+        })
     }
 
     /// What the strip the mode is for has saved that no request carries.
@@ -198,14 +197,12 @@ impl StripSet {
             .unwrap_or_default()
     }
 
-    /// The setup of the strip that takes the mode while the saved primary is away, when it has a
-    /// layout of its own to run with, and of one that was named, whatever it has. `None` for the
-    /// primary itself, whose setup every reader with no strip named already gets.
+    /// The setup of the strip that takes the mode while the saved primary is away, and of one that was
+    /// named. `None` for the primary itself, whose setup every reader with no strip named already gets.
     pub fn stand_in(&self) -> Option<&SavedSetup> {
         let strip = &self.driven[self.payload_index()?];
-        strip.saved.as_ref().filter(|setup| {
-            self.named || (strip.strip_id != self.primary_saved && setup.usable_layout().is_some())
-        })
+        let setup = strip.saved.as_ref();
+        setup.filter(|_| self.named || strip.strip_id != self.primary_saved)
     }
 
     /// Who is driven beside the payload strip. The payload keeps every rule it has today — its
@@ -310,15 +307,23 @@ pub(super) fn strips_among(
     resolve_strips(&strips, connected)
 }
 
-/// The output the "usb" channel would drive now: that of a strip that is connected and on. Every question
-/// whether there is a strip to light asks this, and none the registry, which also holds a strip that is off.
-pub(crate) fn strip_to_drive<R: Runtime>(app: &AppHandle<R>) -> Option<UsbOutputPlan> {
+/// `strip_to_drive` as if these outputs, which would not start, were not connected.
+pub(super) fn strip_to_drive_without<R: Runtime>(
+    app: &AppHandle<R>,
+    failed: &[UsbOutputPlan],
+) -> Option<UsbOutputPlan> {
     let connected = app.state::<LocalOutputRegistry>().connected_outputs();
     if connected.is_empty() {
         return None;
     }
-    let strips = strips_among(connected, shell_state::persisted(app).as_ref());
+    let strips = strips_among(connected, shell_state::persisted(app).as_ref()).without(failed);
     strips.primary().cloned()
+}
+
+/// The output the "usb" channel would drive now: that of a strip that is connected and on. Every question
+/// whether there is a strip to light asks this, and none the registry, which also holds a strip that is off.
+pub(crate) fn strip_to_drive<R: Runtime>(app: &AppHandle<R>) -> Option<UsbOutputPlan> {
+    strip_to_drive_without(app, &[])
 }
 
 fn wled_ip(sink: &Value) -> Option<Ipv4Addr> {
@@ -378,14 +383,14 @@ pub(crate) fn resolve_strips(saved: &[LedStrip], connected: Vec<UsbOutputPlan>) 
             saved: strip.map(SavedSetup::of),
         })
         .collect();
+    // `primary_strip`'s rule, but no strip that is off: those are not driven.
+    let primary = saved.iter().find(|strip| strip.enabled);
     StripSet {
         driven,
         left_out,
-        // `primary_strip`'s rule, but no strip that is off: those are not driven.
-        primary_saved: saved
-            .iter()
-            .find(|strip| strip.enabled)
-            .map(|strip| strip.id.clone()),
+        primary_saved: primary.map(|strip| strip.id.clone()),
+        primary_laid_out: primary
+            .is_some_and(|strip| SavedSetup::of(strip).usable_layout().is_some()),
         named: false,
     }
 }

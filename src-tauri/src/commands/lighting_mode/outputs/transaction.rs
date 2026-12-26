@@ -1277,11 +1277,7 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                 code: code_of(reason).to_string(),
             });
             self.failed_outputs.push(failed);
-            let connected = self.app.state::<LocalOutputRegistry>().connected_outputs();
-            if connected
-                .iter()
-                .all(|output| self.failed_outputs.contains(output))
-            {
+            if strip_to_drive_without(self.app, &self.failed_outputs).is_none() {
                 break;
             }
             if self.superseded() {
