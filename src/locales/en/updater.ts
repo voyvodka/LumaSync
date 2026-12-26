@@ -33,6 +33,7 @@ export default {
     add: "Added",
     change: "Changed",
     fix: "Fixed",
+    security: "Security",
   },
   statusItem: {
     aria: "LumaSync {{version}} is ready — show the update",

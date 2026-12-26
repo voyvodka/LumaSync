@@ -1,7 +1,7 @@
 // Windows 1.5.4 report: a check that never reached the feed was shown as a
 // failed installation, explained by the plugin's raw endpoint-URL message.
 
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -104,6 +104,18 @@ describe("UpdateModal states", () => {
     onDismiss: vi.fn<() => void>(),
     onRetry: vi.fn<() => void>(),
   };
+
+  // "Security" was filed under "Fixed", as was whatever else stood under a heading nobody had thought of.
+  it("begins a new group at any heading, and names one it has no word for as it is written", () => {
+    const body = ["### Fixed", "- Frame drift", "### Security", "- A new key", "### Known Limitations", "- No HDR", "### Fixed (tests)", "- A clock"].join("\n");
+    render(<UpdateModal state={{ status: "available", update: { ...UPDATE, body } }} {...handlers} />);
+    const groups = screen.getAllByRole("heading", { level: 3 }).map((heading) => [heading.textContent, within(heading.parentElement!).getAllByRole("listitem").map((item) => item.textContent)]);
+    expect(groups).toEqual([
+      ["updater:noteKind.fix", ["Frame drift", "A clock"]],
+      ["updater:noteKind.security", ["A new key"]],
+      ["Known Limitations", ["No HDR"]],
+    ]);
+  });
 
   it("groups the release notes under the changelog's own headings", () => {
     render(<UpdateModal state={{ status: "available", update: UPDATE }} {...handlers} />);
