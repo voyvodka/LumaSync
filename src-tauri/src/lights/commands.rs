@@ -18,7 +18,7 @@ use crate::commands::hue::state_store::{
 };
 use crate::commands::lighting_mode::hue_driver::hue_output_for;
 use crate::commands::lighting_mode::outputs::{
-    apply_outputs_with, follow_saved_strips, output_connected, restart_hue_with,
+    apply_outputs_with, follow_saved_strips, output_connected, prepare_hue_restart, run_hue_restart,
     ApplyOutputsRequest, ConnectedBy, LightingOrigin,
 };
 use crate::commands::lighting_mode::snapshot::LightingPhase;
@@ -322,12 +322,14 @@ fn retry_hue<R: Runtime>(app: &AppHandle<R>, hue: &Hue) -> bool {
     if live && worker_stopped(app) {
         choose_the_mode_again(app);
     } else if hue.has_key && hue.has_area {
-        let of = app.clone();
-        later(app, async move {
-            if let Err(error) = restart_hue_with(&of).await {
-                warn!("[lights] Hue did not start again: {error}");
-            }
-        });
+        if let Ok(restart) = prepare_hue_restart(app) {
+            let of = app.clone();
+            later(app, async move {
+                if let Err(error) = run_hue_restart(&of, restart).await {
+                    warn!("[lights] Hue did not start again: {error}");
+                }
+            });
+        }
     }
     true
 }
