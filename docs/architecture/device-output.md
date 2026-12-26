@@ -30,20 +30,30 @@ is saved in the strip's own row, as `allowedBoard` beside its port (`commands/al
 it goes with the strip's device: a strip that is forgotten or given another device takes it back.
 
 - *It is for that very board.* `add_light` and `replace_light` carry the board the question was about (`allowBoard`),
-  and what is on the port as it is opened is held against it: with another one there by now nothing is opened. By its
-  USB id and serial number it is known in every socket. A board without a number of its own cannot be told from another
-  of its make, a printer's twin say, so it is allowed at its strip's port alone. Windows gives such a board the start of
-  its place in the USB tree for a number, "6" for one, and some makers print "0001": short ones and those of one digit
-  count as none.
+  and what is on the port as it is opened is held against it: with another one there by now, a known one included,
+  nothing is opened. By its USB id and serial number it is known in every socket.
+- *One without a number of its own* cannot be told from another of its make, a printer's twin say, so it is allowed at
+  its strip's port alone, and in the socket Rust listed it in (`location`) where the system names one: Linux gives a port
+  name to whichever board comes up first, so after a restart the twin can have the strip's. In another socket the user is
+  asked again. The same can happen where a restart numbers the USB buses anew. What counts as a number is
+  `Plug::own_serial`'s: Windows makes up a digit for a board without one, and some makers print "0001".
 - *It is for USB boards alone.* A Bluetooth port, a port of the computer's own and one of an unknown kind never ask for
   a yes, whatever a settings file says: a Bluetooth port takes the open and every byte, and lights nothing.
 - *There is one rule.* `listed_ports` takes the saved yeses beside the allowlist, and the list, the connect, the health
-  check and the port watcher all read it. An older build ignores the field and refuses the board as it always did.
+  check and the port watcher all read it. A yes counts only in a row that is read as a strip on a port, since no list
+  shows any other. An older build ignores the field and refuses the board as it always did.
 
-**DTR is raised for a chip with USB of its own.** Its firmware reads nothing while DTR is low, and Windows opens a port
-with it low. Behind a USB-to-serial chip a high one resets the board, so those are opened as they always were. The known
-boards say which kind they are (`Usb::dtr`); a board nobody knows is taken for the first, which is how macOS and Linux
-open every port. `port_builder` is the one place, for the connect and the writer alike. Not checked on a real board yet.
+**DTR and RTS are raised for a chip with USB of its own.** Its firmware reads nothing while DTR is low, and Windows
+opens a port with both lines low. Behind a USB-to-serial chip a high DTR resets the board, so those are opened as they
+always were. The known boards say which kind they are (`Usb::dtr`); a board nobody knows is taken for the first. macOS
+and Linux raise both lines for every port by themselves, and nothing is changed there. `open_port` is the one place, for
+the connect and the writer alike. It opens first and looks for what is on the port after: a pulled strip is tried again
+and again, and a listing before each try held every other open up.
+
+**On hardware, look at the lines first.** No board of the three new ids was driven yet. RTS goes up right after DTR
+because an ESP32's own USB reads the pair: RTS alone is a reset, DTR alone asks for the boot loader. A
+board that stays silent on Windows and runs on macOS or Linux, or that restarts as its port opens, is a matter of these
+two lines and their order.
 
 **A port name reaches `open()` only through the listing, and output only through a connection.**
 `admit_port` (`device_connection.rs`) is the single gate for every connect and for
@@ -547,8 +557,8 @@ lines a minute, which is the same as not reporting it — and re-armed on `stop(
 between sessions. A panel reporting `0` is reporting "unknown" and is not treated as a mismatch.
 
 **Opening a port needs a 2 s settle delay before the handshake.** `BOOTLOADER_SETTLE_DELAY_MS` in
-`commands/device_connection.rs`. Opening the port asserts DTR, which triggers the AVR auto-reset on
-Arduino-style boards; the bootloader owns the bus for ~1.5–2 s before jumping to the sketch, and a
+`commands/device_connection.rs`. Opening the port asserts DTR (on Windows for a chip with USB of its own alone, see above), which triggers the AVR
+auto-reset on Arduino-style boards; the bootloader owns the bus for ~1.5–2 s before jumping to the sketch, and a
 PING sent inside that window is a guaranteed `SERIAL_HEALTH_HANDSHAKE_TIMEOUT`. The delay must run
 inside `spawn_blocking` — on the IPC dispatcher thread it froze the whole app for ~4 s during Run
 Health Check (observed on v1.5.0-rc). Cost is +2 s per connect and per health check, accepted: the

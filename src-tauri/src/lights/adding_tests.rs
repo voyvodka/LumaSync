@@ -395,7 +395,13 @@ fn plug_in(rig: &Rig, machine: &Machine, port: &str, what: SerialPortType) {
     list(rig);
 }
 
+/// Each port is in a socket of its own.
 fn plug_in_unknown(rig: &Rig, machine: &Machine, port: &str, serial: &str) {
+    let socket = if port == A { 2 } else { 3 };
+    plug_in_socket(rig, machine, port, serial, socket);
+}
+
+fn plug_in_socket(rig: &Rig, machine: &Machine, port: &str, serial: &str, socket: u8) {
     let UsbBoard {
         vid,
         pid,
@@ -407,7 +413,7 @@ fn plug_in_unknown(rig: &Rig, machine: &Machine, port: &str, serial: &str) {
         serial_number,
         manufacturer: None,
         product: None,
-        location: None,
+        location: Some(serialport::Location::new("1".to_string(), vec![socket])),
     };
     plug_in(rig, machine, port, SerialPortType::UsbPort(board));
 }
@@ -459,9 +465,13 @@ fn an_unknown_board_is_opened_after_a_yes_to_that_very_board_alone() {
         "LIGHT_ADDED strip-1"
     );
     assert_eq!(machine.opened(), [A]);
-    let board = json!({ "vid": 0xDEAD, "pid": 0xBEEF, "serialNumber": ITS_SERIAL });
-    let on = |port: &str| json!({ "kind": "serial", "portName": port, "allowedBoard": board });
-    assert_eq!(row(&rig, "strip-1")["transport"], on(A));
+    let on = |port: &str, socket: &str| {
+        let board = json!({
+            "vid": 0xDEAD, "pid": 0xBEEF, "serialNumber": ITS_SERIAL, "location": socket,
+        });
+        json!({ "kind": "serial", "portName": port, "allowedBoard": board })
+    };
+    assert_eq!(row(&rig, "strip-1")["transport"], on(A, "1-2"));
     list(&rig);
     assert!(is_opened(&rig, A));
 
@@ -471,9 +481,51 @@ fn an_unknown_board_is_opened_after_a_yes_to_that_very_board_alone() {
         replace(&rig, "strip-1", "usb:COM4"),
         "LIGHT_REPLACED strip-1"
     );
-    assert_eq!(row(&rig, "strip-1")["transport"], on(B));
+    assert_eq!(row(&rig, "strip-1")["transport"], on(B, "1-3"));
     list(&rig);
     assert!(is_opened(&rig, B));
+}
+
+/// Linux gave its twin the port name of the strip after a restart, and it was opened and written to.
+#[test]
+fn a_twin_without_a_number_in_another_socket_is_not_opened_for_the_strip() {
+    let (rig, machine) = room(json!([]), &[]);
+    plug_in_socket(&rig, &machine, A, "0001", 2);
+    let added = add_allowed(&rig, A, unknown("0001"));
+    assert_eq!(added, "LIGHT_ADDED strip-1");
+    list(&rig);
+    assert!(is_opened(&rig, A));
+    let opened = machine.opened().len();
+    plug_in_socket(&rig, &machine, A, "0001", 4);
+    assert!(!is_opened(&rig, A));
+    assert_eq!(machine.opened().len(), opened);
+    assert_eq!(add(&rig, A), "LIGHT_GONE");
+}
+
+/// The board of the question was taken out and an adapter everybody knows put in its place: the yes was for
+/// neither that one nor a device on the network.
+#[test]
+fn a_yes_to_one_board_opens_no_other_not_even_a_known_one() {
+    let (rig, machine) = room(json!([]), &[]);
+    plug(&rig, &machine, &[A]);
+    let other = add_allowed(&rig, A, unknown(ITS_SERIAL));
+    assert_eq!(other, "LIGHT_NOT_OPENED portRefused PORT_UNSUPPORTED");
+    assert_eq!(machine.opened(), Vec::<String>::new());
+    shelf_answers(&rig);
+    let shelf = find_shelf(&rig);
+    let on_the_network = add_light(rig.handle(), shelf, None, Some(unknown(ITS_SERIAL)));
+    assert_eq!(said(&block_on(on_the_network)), "LIGHT_GONE");
+    assert_eq!(rig.saved("ledStrips"), Some(json!([])), "nothing is kept");
+
+    let ch340 = UsbBoard {
+        vid: 0x1A86,
+        pid: 0x7523,
+        serial_number: None,
+    };
+    assert_eq!(add_allowed(&rig, A, ch340), "LIGHT_ADDED strip-1");
+    let transport = row(&rig, "strip-1")["transport"].clone();
+    let expected = json!({ "kind": "serial", "portName": A });
+    assert_eq!(transport, expected, "a known one needs no yes");
 }
 
 #[test]

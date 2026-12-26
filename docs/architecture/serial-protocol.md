@@ -25,7 +25,8 @@ or a version the handshake gates (1.5), never in place.
 | Throughput | baud / 10 bytes/s (10 bit-times per byte), 11 520 at 115 200 | `wire_duration` `commands/led_output/wire.rs` |
 | Settle after open | 2 000 ms before the first byte | `BOOTLOADER_SETTLE_DELAY_MS` `device_connection.rs`, `led_output/serial.rs` |
 
-**DTR.** Opening the port asserts DTR, which auto-resets Arduino-class boards. The host therefore
+**DTR.** On macOS and Linux opening the port asserts DTR and RTS, which auto-resets Arduino-class boards. On Windows
+both stay low, except for a chip with USB of its own, which reads nothing then (`device-output.md`). The host therefore
 waits the settle delay after *every* open before writing (on the output path, the port's writer
 thread waits it, not the caller), and keeps the output handle open across
 mode changes so that streaming does not reboot the board. A device must assume it can be reset at

@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::commands::off_the_workers;
+use super::host::Plug;
 use super::list::{snapshot, strips_now};
 use super::saved::{self, Device, Saved};
 use super::search::{self, ask_device, Asked, Candidate};
@@ -17,7 +18,7 @@ use super::wire::{
     FindLightResult, LightDeviceResult, LightReason, LightSettings, LightState, LightsSnapshot,
     UsbLightBrand, HUE_LIGHT_ID,
 };
-use crate::commands::allowed_boards::UsbBoard;
+use crate::commands::allowed_boards::{to_keep, to_saved, UsbBoard};
 use crate::commands::device_connection::open_for_a_new_light;
 use crate::commands::led_output::FirmwareProfile;
 use crate::commands::lighting_mode::outputs::{
@@ -276,7 +277,7 @@ struct Opened {
     /// What the user said it runs, or it said itself.
     profile: Option<FirmwareProfile>,
     /// A board nobody knows, which the user allowed: now, or for the light that has it or had it elsewhere.
-    allowed: Option<UsbBoard>,
+    allowed: Option<Plug>,
 }
 
 impl Opened {
@@ -299,11 +300,11 @@ async fn open<R: Runtime>(
     app: &AppHandle<R>,
     candidate: &Candidate,
     brand: Option<UsbLightBrand>,
+    asked: Option<UsbBoard>,
 ) -> Result<Opened, NotOpened> {
     match candidate {
-        Candidate::Port(port) => open_port(app, port, brand, None).await,
-        Candidate::Unknown { port, board } => {
-            open_port(app, port, brand, Some(board.clone())).await
+        Candidate::Port(port) | Candidate::Unknown(port) => {
+            open_port(app, port, brand, asked).await
         }
         Candidate::Wled(device) => open_wled(app, device.ip.clone()).await,
         // It is found, and no light can be made of it yet.
@@ -318,19 +319,23 @@ async fn open_port<R: Runtime>(
     app: &AppHandle<R>,
     port: &str,
     brand: Option<UsbLightBrand>,
-    allowed: Option<UsbBoard>,
+    asked: Option<UsbBoard>,
 ) -> Result<Opened, NotOpened> {
     // A window that connected it before it was a light has asked it by then.
     let registry = app.state::<LocalOutputRegistry>();
-    let allowed = allowed.or_else(|| {
-        let ports = registry.facts().ports?;
-        UsbBoard::unknown(ports.get(port)?.usb.as_ref()?)
-    });
+    let plug = || registry.facts().ports?.remove(port)?.usb;
     let connected = registry.facts().serial.remove(port);
     let firmware = match connected.filter(|entry| entry.connected) {
-        Some(entry) => entry.firmware,
+        Some(entry) => {
+            let is_another = |board: &UsbBoard| !plug().is_some_and(|plug| board.is(&plug));
+            if asked.as_ref().is_some_and(is_another) {
+                let code = "PORT_UNSUPPORTED".to_string();
+                return Err(NotOpened::Because(LightReason::PortRefused, code));
+            }
+            entry.firmware
+        }
         None => {
-            let answer = open_for_a_new_light(app, port, allowed.clone()).await;
+            let answer = open_for_a_new_light(app, port, asked.clone()).await;
             if !answer.connected {
                 let code = answer.status.code;
                 let standing = port_trouble(&code);
@@ -352,7 +357,7 @@ async fn open_port<R: Runtime>(
             port_name: port.to_string(),
         },
         profile: said.or(firmware.map(|firmware| firmware.profile)),
-        allowed,
+        allowed: to_keep(asked, plug()),
     })
 }
 
@@ -450,7 +455,8 @@ async fn add_with<R: Runtime>(
     allow_board: Option<UsbBoard>,
 ) -> Add {
     let (saved, local) = strips_now(app);
-    let Some((candidate, seen)) = search::candidate(app, &local, found_id, allow_board) else {
+    let Some((candidate, seen)) = search::candidate(app, &local, found_id, allow_board.is_some())
+    else {
         return Add::Gone;
     };
     let offered = search::offers(app);
@@ -460,7 +466,7 @@ async fn add_with<R: Runtime>(
     if is_full(&saved) {
         return Add::LimitReached;
     }
-    let opened = match open(app, &candidate, brand).await {
+    let opened = match open(app, &candidate, brand, allow_board).await {
         Ok(opened) => opened,
         Err(NotOpened::Gone) => return Add::Gone,
         Err(NotOpened::Because(reason, code)) => return Add::NotOpened(reason, Some(code)),
@@ -504,9 +510,9 @@ async fn add_with<R: Runtime>(
 }
 
 /// The yes goes with the device it was given for: `transport` is a new one each time.
-fn keep_allowed(state: &mut Map<String, Value>, id: &str, board: Option<UsbBoard>) {
+fn keep_allowed(state: &mut Map<String, Value>, id: &str, board: Option<Plug>) {
     if let Some(board) = board {
-        allow_board(state, id, json!(board));
+        allow_board(state, id, to_saved(&board));
     }
 }
 
@@ -569,18 +575,19 @@ async fn replace_with<R: Runtime>(
         Some(strip) if matches!(strip.device, Device::Unknown(_)) => return Replace::Unsupported,
         Some(_) => {}
     }
-    let Some((candidate, seen)) = search::candidate(app, &local, found_id, allow_board) else {
+    let Some((candidate, seen)) = search::candidate(app, &local, found_id, allow_board.is_some())
+    else {
         return Replace::Gone;
     };
     let offered = search::offers(app);
     // A strip that is on this port already, with a board it was not opened for, is given the yes to that.
-    let is_its_own = matches!(candidate, Candidate::Unknown { .. });
+    let is_its_own = matches!(candidate, Candidate::Unknown(_));
     let is_taken = move |on: &String, id: &str| !(is_its_own && on == id);
     let holder = saved.light_on(&seen, &local, &offered);
     if let Some(on) = holder.filter(|on| is_taken(on, id)) {
         return Replace::AlreadyAdded(on);
     }
-    let opened = match open(app, &candidate, brand).await {
+    let opened = match open(app, &candidate, brand, allow_board).await {
         Ok(opened) => opened,
         Err(NotOpened::Gone) => return Replace::Gone,
         Err(NotOpened::Because(reason, code)) => return Replace::NotOpened(reason, Some(code)),

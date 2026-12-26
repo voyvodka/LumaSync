@@ -52,7 +52,7 @@ const setup: AddedCatalogue<typeof enSetup> = {
     try: "Ausprobieren",
     tryNamed: "Ausprobieren: {{name}}",
     question: "Ist das der eigene LED-Streifen?",
-    why: "Ein anderes Gerät, etwa ein Drucker, kann dadurch gestört werden.",
+    why: "Bei einem anderen Gerät, etwa einem Drucker, kann das die Arbeit abbrechen. LumaSync öffnet es danach bei jedem Start.",
     yes: "Ja, der Streifen",
   },
   same: {

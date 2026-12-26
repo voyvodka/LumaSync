@@ -320,13 +320,16 @@ pub fn put_strip_back(state: &mut Map<String, Value>, removed: RemovedStrip) -> 
     true
 }
 
-/// The boards that were allowed for a strip, each with the port of its strip (`allowed_boards.rs`).
+/// The boards that were allowed for a strip, each with the port of its strip (`allowed_boards.rs`). A row no
+/// list shows has no yes: nobody could take it back.
 pub fn allowed_boards(state: &Map<String, Value>) -> Vec<(String, Value)> {
     let rows = present(state, "ledStrips").and_then(Value::as_array);
     let of_row = |row: &Value| {
-        let transport = row.get("transport")?;
-        let port = transport.get("portName")?.as_str()?.to_owned();
-        Some((port, transport.get("allowedBoard")?.clone()))
+        let board = row.get("transport")?.get("allowedBoard")?.clone();
+        match strip_from_row(row)?.transport? {
+            StripTransport::Serial { port_name } => Some((port_name, board)),
+            StripTransport::Wled { .. } => None,
+        }
     };
     rows.into_iter().flatten().filter_map(of_row).collect()
 }
@@ -637,6 +640,24 @@ mod tests {
                 case["name"]
             );
         }
+    }
+
+    #[test]
+    fn a_yes_counts_in_a_row_that_is_read_as_a_strip_on_a_port_alone() {
+        let on = |transport: Value| json!({ "id": "a", "transport": transport, "hardware": {} });
+        let cable = json!({ "kind": "serial", "portName": "COM3", "allowedBoard": 1 });
+        let mut nameless = on(cable.clone());
+        nameless.as_object_mut().unwrap().remove("id");
+        let mut later = cable.clone();
+        later["kind"] = json!("later");
+        let state = json!({ "ledStrips": [
+            on(cable), nameless, on(later),
+            on(json!({ "kind": "serial", "portName": 3, "allowedBoard": 1 })),
+            on(json!({ "kind": "wled", "sink": {}, "portName": "COM4", "allowedBoard": 1 })),
+            7,
+        ] });
+        let allowed = super::allowed_boards(state.as_object().unwrap());
+        assert_eq!(allowed, [("COM3".to_string(), json!(1))]);
     }
 
     #[test]

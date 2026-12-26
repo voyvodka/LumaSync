@@ -52,7 +52,7 @@ const setup: Catalogue<typeof enSetup> = {
     try: "Dene",
     tryNamed: "Dene: {{name}}",
     question: "Bu senin şeridin mi?",
-    why: "Başka bir cihazsa, örneğin yazıcıysa, işini bozabilir.",
+    why: "Başka bir cihazsa, örneğin yazıcıysa, yaptığı iş durabilir. LumaSync bundan sonra her açılışta ona bağlanır.",
     yes: "Şeridim",
   },
   same: {

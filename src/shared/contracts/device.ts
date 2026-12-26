@@ -33,7 +33,7 @@ export const SUPPORTED_CONTROLLER_IDS = [
 
 export type SupportedControllerId = (typeof SUPPORTED_CONTROLLER_IDS)[number];
 
-/** The very board a USB port has. One off {@link SUPPORTED_CONTROLLER_IDS} is opened only after the user said that it
+/** The very board a USB port has, as a question is about it. One off {@link SUPPORTED_CONTROLLER_IDS} is opened only after the user said that it
  *  is their strip, which `add_light` and `replace_light` take as `allowBoard`. */
 export interface UsbBoard {
   vid: number;

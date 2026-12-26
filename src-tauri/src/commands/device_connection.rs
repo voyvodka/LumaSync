@@ -21,6 +21,7 @@ use super::local_outputs::{self, LocalOutputRegistry, UsbOutputPlan};
 use super::local_reconnect;
 use super::port_gate::{Attempted, PortGates, PortHold, HELD_BY_A_KIT};
 use super::status::CommandStatus;
+use crate::lights::host::Plug;
 
 const DEFAULT_CONNECT_BAUD_RATE: u32 = DEFAULT_SERIAL_BAUD;
 
@@ -295,7 +296,13 @@ fn describe_port(port: SerialPortInfo, allowed: &AllowedBoards) -> SerialPortDes
     match port.port_type {
         SerialPortType::UsbPort(usb_info) => {
             let is_known = is_supported_usb(usb_info.vid, usb_info.pid);
-            let is_supported = is_known || allowed.allow(&name, &UsbBoard::of(&usb_info));
+            let plug = Plug {
+                vid: usb_info.vid,
+                pid: usb_info.pid,
+                serial: usb_info.serial_number.clone(),
+                location: usb_info.location.as_ref().map(ToString::to_string),
+            };
+            let is_supported = is_known || allowed.allow(&name, &plug);
             let support_reason = if is_known {
                 "Supported USB serial adapter".to_string()
             } else if is_supported {
@@ -318,7 +325,7 @@ fn describe_port(port: SerialPortInfo, allowed: &AllowedBoards) -> SerialPortDes
                     manufacturer: usb_info.manufacturer,
                     product: usb_info.product,
                     serial_number: usb_info.serial_number,
-                    location: usb_info.location.map(|location| location.to_string()),
+                    location: plug.location,
                 }),
             }
         }
@@ -409,7 +416,13 @@ fn admit_port(
         .find(|port| port.name == port_name)
         .ok_or(PortRefusal::NotFound)?;
 
-    if descriptor.is_supported {
+    let there = descriptor.usb.as_ref().map(|usb| Plug {
+        vid: usb.vid,
+        pid: usb.pid,
+        serial: usb.serial_number.clone(),
+        location: usb.location.clone(),
+    });
+    if descriptor.is_supported && !allowed.asked_about_another(port_name, there.as_ref()) {
         return Ok(descriptor);
     }
     Err(match descriptor.usb {
@@ -457,9 +470,11 @@ impl SerialPortIo for SystemSerialPortIo {
     fn open_and_settle_at(&self, port_name: &str, baud: u32) -> serialport::Result<SettledPort> {
         // A short per-read timeout: `TimedSerialPort` polls against its own
         // round-trip deadline, which a long one would overrun.
-        let port = port_builder(port_name, baud)
-            .timeout(Duration::from_millis(HANDSHAKE_PORT_READ_TIMEOUT_MS))
-            .open()?;
+        let port = open_port(
+            port_name,
+            baud,
+            Duration::from_millis(HANDSHAKE_PORT_READ_TIMEOUT_MS),
+        )?;
         // Opening asserts DTR, which auto-resets Arduino-class boards; the
         // bootloader owns the bus for ~1.5–2 s. See `BOOTLOADER_SETTLE_DELAY_MS`.
         std::thread::sleep(Duration::from_millis(BOOTLOADER_SETTLE_DELAY_MS));
@@ -648,11 +663,7 @@ async fn attempt_connect<R: tauri::Runtime>(
     let connecting = registry.connect_started(port_name);
     crate::lights::note_changed(app);
     let port_name_for_blocking = port_name.to_string();
-    let saved = AllowedBoards::saved(app);
-    let allowed = match board {
-        Some(board) => saved.and(port_name, board),
-        None => saved,
-    };
+    let allowed = AllowedBoards::saved(app).and_asked(port_name, board);
     let outcome = tokio::task::spawn_blocking(move || {
         connect_port_blocking(io.as_ref(), port_name_for_blocking, asking, &allowed)
     })
@@ -727,7 +738,7 @@ fn connect_port_blocking(
             PortRefusal::NotFound => "Selected serial port is not available.",
             PortRefusal::MacosTtySibling { .. } => MACOS_TTY_REFUSED,
             PortRefusal::UnsupportedUsb { .. } => {
-                "Selected USB serial adapter is not in the supported allowlist."
+                "Selected USB serial adapter is not in the supported allowlist, or not the one that was allowed."
             }
             PortRefusal::NotUsb => {
                 "Only USB serial adapters are supported (Bluetooth and PCI serial ports cannot drive LED strips)."
@@ -1240,26 +1251,60 @@ pub(crate) fn is_supported_usb(vid: u16, pid: u16) -> bool {
 }
 
 /// A chip with USB of its own reads nothing while DTR is low, and behind a USB-to-serial chip a high one
-/// resets the board. Windows opens with it low, every other system with it high. What nobody knows is taken
-/// for the first kind, as those systems take every port.
-fn raises_dtr(vid: u16, pid: u16) -> bool {
+/// resets the board. What nobody knows is taken for the first kind.
+fn raises_lines(vid: u16, pid: u16) -> bool {
     let known = BOARDS
         .iter()
         .find(|board| (board.vid, board.pid) == (vid, pid));
     known.is_none_or(|board| board.dtr)
 }
 
-/// Every open of a strip's port starts here. The inventory is read for what is on it.
-pub(crate) fn port_builder(port_name: &str, baud: u32) -> serialport::SerialPortBuilder {
-    let ports = available_ports().unwrap_or_default();
-    let on_it = ports.into_iter().find(|port| port.port_name == port_name);
-    let builder = serialport::new(port_name, baud);
-    match on_it.map(|port| port.port_type) {
-        Some(SerialPortType::UsbPort(usb)) if raises_dtr(usb.vid, usb.pid) => {
-            builder.dtr_on_open(true)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    Dtr,
+    Rts,
+}
+
+/// Every open of a strip's port.
+pub(crate) fn open_port(
+    port_name: &str,
+    baud: u32,
+    timeout: Duration,
+) -> serialport::Result<Box<dyn serialport::SerialPort>> {
+    let open = || serialport::new(port_name, baud).timeout(timeout).open();
+    let raise = |port: &mut Box<dyn serialport::SerialPort>, line| {
+        let raised = match line {
+            Line::Dtr => port.write_data_terminal_ready(true),
+            Line::Rts => port.write_request_to_send(true),
+        };
+        if let Err(error) = raised {
+            log::debug!("[serial] {line:?} of {port_name} was not raised: {error}");
         }
-        _ => builder,
+    };
+    open_and_raise(port_name, open, available_ports, raise)
+}
+
+/// Windows opens a port with both lines low, every other system with both high. The listing is asked for only
+/// once the port is open: a pulled strip is tried again and again, on the one thread that opens.
+fn open_and_raise<P>(
+    port_name: &str,
+    open: impl FnOnce() -> serialport::Result<P>,
+    listed: impl FnOnce() -> serialport::Result<Vec<SerialPortInfo>>,
+    mut raise: impl FnMut(&mut P, Line),
+) -> serialport::Result<P> {
+    let mut port = open()?;
+    if !cfg!(windows) {
+        return Ok(port);
     }
+    let ports = listed().unwrap_or_default();
+    let on_it = ports.into_iter().find(|port| port.port_name == port_name);
+    if let Some(SerialPortType::UsbPort(usb)) = on_it.map(|port| port.port_type) {
+        if raises_lines(usb.vid, usb.pid) {
+            raise(&mut port, Line::Dtr);
+            raise(&mut port, Line::Rts);
+        }
+    }
+    Ok(port)
 }
 
 /// Returns `true` for paths that should be suppressed from enumeration on macOS
@@ -1983,6 +2028,60 @@ mod tests {
             !is_supported_usb(0xDEAD, 0xBEEF),
             "Unknown VID:PID must not be in allowlist"
         );
+    }
+
+    #[test]
+    fn the_lines_go_up_for_a_chip_with_usb_of_its_own_and_for_no_adapter() {
+        for (vid, pid, raised) in [
+            (0x1A86, 0x7523, false),
+            (0x0403, 0x6001, false),
+            (0x10C4, 0xEA60, false),
+            (0x2341, 0x0043, false),
+            (0x2341, 0x0001, false),
+            (0x067B, 0x2303, false),
+            (0x1A86, 0x5523, false),
+            (0x10C4, 0xEA70, false),
+            (0x0403, 0x6014, false),
+            (0x1A86, 0x55D4, false),
+            (0x303A, 0x1001, true),
+            (0x2E8A, 0x000A, true),
+            (0xDEAD, 0xBEEF, true),
+        ] {
+            assert_eq!(super::raises_lines(vid, pid), raised, "{vid:04X}:{pid:04X}");
+            let mut lines = Vec::new();
+            let listed = || {
+                Ok(vec![SerialPortInfo {
+                    port_name: PORT.to_string(),
+                    port_type: SerialPortType::UsbPort(UsbPortInfo {
+                        vid,
+                        pid,
+                        serial_number: None,
+                        manufacturer: None,
+                        product: None,
+                        location: None,
+                    }),
+                }])
+            };
+            super::open_and_raise(PORT, || Ok(()), listed, |_, line| lines.push(line)).unwrap();
+            let expected: &[super::Line] = match raised && cfg!(windows) {
+                true => &[super::Line::Dtr, super::Line::Rts],
+                false => &[],
+            };
+            assert_eq!(lines, expected, "{vid:04X}:{pid:04X}");
+        }
+    }
+
+    /// Every retry of a pulled strip listed all the ports first, and the other strip's open waited behind it.
+    #[test]
+    fn a_port_that_does_not_open_asks_for_no_listing() {
+        let gone = serialport::Error::new(serialport::ErrorKind::NoDevice, "gone");
+        let opened = super::open_and_raise::<()>(
+            PORT,
+            || Err(gone),
+            || panic!("the ports were listed"),
+            |(), _| panic!("a line was raised"),
+        );
+        assert!(opened.is_err());
     }
 
     #[test]

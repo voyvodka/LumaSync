@@ -536,7 +536,7 @@ fn what_was_said_with_an_address_is_there_for_the_add() {
     let ip = "192.168.1.9";
     let said = |zones, universe| LightSettings { zones, universe };
     let kept = |id: &str| {
-        let found = candidate(home.app.handle(), &Default::default(), id, None);
+        let found = candidate(home.app.handle(), &Default::default(), id, false);
         match found.expect("it is there").0 {
             Candidate::Other { said } => said,
             other => panic!("{other:?}"),

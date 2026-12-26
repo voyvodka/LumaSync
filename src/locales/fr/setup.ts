@@ -52,7 +52,7 @@ const setup: AddedCatalogue<typeof enSetup> = {
     try: "Essayer",
     tryNamed: "Essayer : {{name}}",
     question: "Est-ce votre ruban ?",
-    why: "Si c’est un autre appareil, une imprimante par exemple, cela peut le perturber.",
+    why: "Si c’est un autre appareil, une imprimante par exemple, cela peut interrompre ce qu’il fait. LumaSync l’ouvrira ensuite à chaque démarrage.",
     yes: "C’est mon ruban",
   },
   same: {
