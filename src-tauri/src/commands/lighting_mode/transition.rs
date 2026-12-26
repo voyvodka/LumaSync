@@ -519,6 +519,16 @@ fn apply_mode_change_inner(
 
     let mut trace = trace;
 
+    let painted = owner.preview.pattern_live.as_ref();
+    let painted = painted.filter(|_| owner.preview.test_goes_on).map(|live| {
+        let live = live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        live.kind.clone()
+    });
+    let test_pattern = test_pattern.map(|next| TestPatternConfig {
+        kind: painted.unwrap_or_else(|| next.kind.clone()),
+        ..next
+    });
+
     // A running test retunes in place too: its pattern and speed sit in a cell the
     // frame source re-reads each frame, so only the frame geometry forces a rebuild.
     // Without it every colour commit was a full worker teardown.

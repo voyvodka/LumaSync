@@ -326,6 +326,10 @@ fn play_again<R: Runtime>(app: &AppHandle<R>, kind: SceneKind, press: u64) -> Re
     Ok(())
 }
 
+/// Test hook called as a test is about to be drawn anew: a blink can paint into the running one until then.
+#[cfg(test)]
+pub(super) struct RedrawProbe(pub(super) Box<dyn Fn() + Send + Sync>);
+
 /// Starts the test or the scene that has the lights once more, where a light with a thread of its own was
 /// added, placed anew or changed since: its worker draws for the ones there were. A user who places a light
 /// has a test on to see where it is. In the turn at the lights.
@@ -340,12 +344,7 @@ pub(super) fn draw_borrowed_anew<R: Runtime>(app: &AppHandle<R>) -> Result<(), S
             return Ok(());
         }
         let test = preview.test_payload.clone();
-        let mut test = test.filter(|_| preview.active_test_pattern.is_some());
-        if let (Some(test), Some(live)) = (&mut test, &preview.pattern_live) {
-            // A blink paints into the running one.
-            let live = live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            test.pattern = live.kind.clone();
-        }
+        let test = test.filter(|_| preview.active_test_pattern.is_some());
         let scene = preview.scene.map(|kind| (kind, preview.scene_press));
         (scene, test)
     };
@@ -355,7 +354,14 @@ pub(super) fn draw_borrowed_anew<R: Runtime>(app: &AppHandle<R>) -> Result<(), S
     if let Some((kind, press)) = scene {
         play_again(app, kind, press)?;
     } else if let Some(test) = test {
-        let answer = start_led_test_pattern_blocking(app, test)?;
+        state.lock_owner_recovered().preview.test_goes_on = true;
+        #[cfg(test)]
+        if let Some(probe) = app.try_state::<RedrawProbe>() {
+            (probe.0)();
+        }
+        let answer = start_led_test_pattern_blocking(app, test);
+        state.lock_owner_recovered().preview.test_goes_on = false;
+        let answer = answer?;
         if !answer.active {
             log::warn!("[preview] the test was not drawn anew: {:?}", answer.status);
         }

@@ -211,6 +211,12 @@ impl Drop for Blinking {
             let wish = told.next_wish(want, source, false);
             told.sends(at, wish);
         }
+        let is_lit = told.rows[at].want == Some(Want::Lit);
+        drop(told);
+        if is_lit {
+            // A worker whose picture stands still has nothing new for it.
+            self.light.is_shown_anew();
+        }
     }
 }
 
@@ -257,6 +263,8 @@ pub(crate) struct Word {
     pub is_first: bool,
     /// Its word was given to another thread.
     pub is_said_again: bool,
+    /// It has its word once more, over a blink that was cut short.
+    pub ends_a_blink: bool,
 }
 
 #[derive(Default)]
@@ -306,6 +314,12 @@ impl Told {
         })
     }
 
+    /// The user switched the lights off or is away, or an app has them off.
+    fn wants_dark(&self, pausing: bool) -> bool {
+        let is_said = matches!(self.said, Some(Said::Off | Said::Paused));
+        self.run.is_none() && (pausing || is_said)
+    }
+
     fn settle(&mut self, pausing: bool) {
         if self.is_closed {
             return;
@@ -314,9 +328,16 @@ impl Told {
             let row = &self.rows[at];
             let Some(run) = self.shows(&row.light).cloned() else {
                 let want = self.ends(row, pausing);
-                if let Some(want) = want.filter(|_| want != row.want) {
+                let is_news = want != row.want;
+                // Where the room is to be dark a blink is over too, also of a light whose word stays.
+                let is_cut_short = row.blink.is_some() && self.wants_dark(pausing);
+                if let Some(want) = want.filter(|_| is_news || is_cut_short) {
                     self.tell(at, want, false, pausing);
                     self.rows[at].back_to = None;
+                    #[cfg(test)]
+                    if let Some(word) = self.log.last_mut() {
+                        word.ends_a_blink = !is_news;
+                    }
                 }
                 continue;
             };
@@ -370,6 +391,7 @@ impl Told {
             owed_an_off: row.back_to == Some(Want::Left(End::Dark)),
             is_first,
             is_said_again: false,
+            ends_a_blink: false,
         });
     }
 }

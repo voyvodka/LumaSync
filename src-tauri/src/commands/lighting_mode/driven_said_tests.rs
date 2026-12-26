@@ -460,8 +460,10 @@ fn a_blink_leaves_a_light_the_word_it_had() {
             assert_eq!((lit.want, lit.pressed), (Want::Lit, true), "{name}");
             assert_ne!(lit.source, was.source);
             assert!(blink.shows(false));
-            // The end of a turn is nothing to it.
-            driven.turn_is_over(false, true);
+            // The end of a turn is nothing to it, but for one that is paused: with no pause it is put back.
+            if is != Want::Paused {
+                driven.turn_is_over(false, false);
+            }
             assert!(blink.shows(true));
             drop(blink);
             let now = wish(&driven);
@@ -473,6 +475,29 @@ fn a_blink_leaves_a_light_the_word_it_had() {
                 "{name}, {heard}"
             );
             assert!(now.turn > lit.turn);
+        }
+    }
+}
+
+/// Its word stays, and it would shine on into the locked room.
+#[test]
+fn a_room_that_is_to_be_dark_ends_a_blink_over_a_light_that_was_dark_already() {
+    let ends: [(&str, fn(&Driven)); 3] = [
+        ("a lock", |driven| driven.turn_is_over(false, true)),
+        ("a pause", |driven| driven.ends(Said::Paused, BY)),
+        ("an Off", |driven| driven.ends(Said::Off, BY)),
+    ];
+    for (name, before, _) in [PAUSED, PUT_BACK, SWITCHED_OFF] {
+        for (what, ends) in ends {
+            let driven = Arc::new(self::driven());
+            before(&driven);
+            let blink = driven.blink("lamp").unwrap();
+            ends(&driven);
+            assert!(!blink.shows(true), "{name}, {what}");
+            assert_ne!(want(&driven), Want::Lit, "{name}, {what}");
+            let told = wish(&driven);
+            drop(blink);
+            assert_eq!(wish(&driven), told);
         }
     }
 }

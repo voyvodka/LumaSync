@@ -12,7 +12,9 @@ use log::{info, warn};
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::commands::displays::{user_is_back, watch as display_watch};
-use crate::commands::lighting_mode::outputs::{end_borrowed_while_away, prepare_away, AwayEdge};
+use crate::commands::lighting_mode::outputs::{
+    end_borrowed_while_away, once_the_lights_are_told, prepare_away, AwayEdge,
+};
 use crate::commands::lighting_mode::{later, LightingRuntimeState};
 
 // Linux reports none of these yet.
@@ -82,6 +84,9 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
         return;
     };
     let Some(edge) = watch.note(reason, active) else {
+        if reason == Reason::Asleep && active {
+            wait_for_the_lights(app);
+        }
         return;
     };
     info!(
@@ -142,6 +147,28 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
             // They follow on threads of their own, once the turn has told them.
             warn!("[away] a light of a brand was still going off when the system went to sleep");
         }
+    }
+}
+
+/// Going to sleep behind a lock, whose turn at the lights may still be under way and whose lamps may not be dark
+/// yet. The strips and Hue go out in a turn that was waited for only by a sleep that came first.
+fn wait_for_the_lights<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<LightingRuntimeState>() else {
+        return;
+    };
+    if state.outputs.driven.is_empty() {
+        return;
+    }
+    let until = Instant::now() + SLEEP_GRACE;
+    let (done, wait) = mpsc::channel();
+    let of = app.clone();
+    later(app, async move {
+        once_the_lights_are_told(&of).await;
+        let _ = done.send(());
+    });
+    let is_over = wait.recv_timeout(SLEEP_GRACE).is_ok();
+    if !is_over || !state.outputs.driven.is_dark_by(until) {
+        warn!("[away] a light of a brand was still going off when the system went to sleep");
     }
 }
 
