@@ -86,7 +86,7 @@ export default {
       none: "No light by that name",
       onOf: "{{on}} of {{total}} lights on · {{percent}}%",
       ownColour: "in its own colour",
-      likeTheOthers: "Same as the others",
+      likeTheOthers: "Match the others",
       colourElsewhere: "{{mode}} is on. Colours show in Solid.",
       colourWhileOff: "The lights are off. Colours show in Solid.",
       toSolid: "Go to Solid",
