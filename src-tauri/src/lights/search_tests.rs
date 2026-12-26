@@ -598,7 +598,8 @@ fn every_wled_device_is_found_however_many_there_are() {
     let mut search = Search::default();
     let turn = search.begin(Instant::now()).unwrap();
     let lamps = (1..=70).map(|n| sighting("yeelight", &format!("10.0.0.{n}"), None));
-    lamps.for_each(|lamp| drop(search.sighted(turn, lamp)));
+    let kept = lamps.filter(|lamp| search.sighted(turn, lamp.clone()));
+    assert_eq!(kept.count(), MOST_FOUND);
     let ips: Vec<String> = (1..=100).map(|n| format!("192.168.1.{n}")).collect();
     let ips: Vec<&str> = ips.iter().map(String::as_str).collect();
     assert!(search.heard(turn, round(&ips)));
