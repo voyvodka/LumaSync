@@ -499,6 +499,7 @@ fn add_in(
             ..StripHardware::default()
         },
         layout: None,
+        tape: None,
         color_correction: None,
     };
     edit_rows(state, |state| add_strip(state, &strip));

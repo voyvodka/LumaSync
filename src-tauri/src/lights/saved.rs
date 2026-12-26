@@ -13,8 +13,9 @@ use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_calibration::LedCalibrationConfig;
 use crate::commands::led_output::{FirmwareProfile, SERIAL_BAUD_RATES};
 use crate::models::led_strips::{
-    strips_chosen, strips_with_unknown_kinds, SavedStrip, StripTransport,
+    strips_chosen, strips_with_unknown_kinds, tape_of, SavedStrip, StripTransport,
 };
+use crate::models::strip_tape::StripTape;
 
 /// What a strip is behind.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +53,7 @@ pub(super) struct Strip {
     pub layout: Option<Value>,
     /// The layout says how many LEDs there are.
     pub laid_out: bool,
+    pub tape: Option<StripTape>,
     pub hardware: LightHardware,
 }
 
@@ -144,6 +146,7 @@ fn strip(saved: SavedStrip, chosen: bool) -> Strip {
                 .find(|rate| Some(f64::from(*rate)) == baud),
             white_tone: known(hardware.white_tone.as_ref()),
         },
+        tape: Some(tape_of(&strip)).filter(|tape| *tape != StripTape::default()),
         layout: strip.layout.filter(|_| layout.is_some()),
         id: strip.id,
         name: strip.name,

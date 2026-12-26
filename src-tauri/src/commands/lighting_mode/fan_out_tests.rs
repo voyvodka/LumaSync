@@ -140,6 +140,7 @@ fn saved_strip(id: &str, port: &str, total: u16, order: Option<&str>) -> LedStri
             ..StripHardware::default()
         },
         layout: Some(serde_json::to_value(calibration(total)).unwrap()),
+        tape: None,
         color_correction: None,
     }
 }

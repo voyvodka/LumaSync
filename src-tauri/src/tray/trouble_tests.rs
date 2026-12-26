@@ -16,6 +16,7 @@ pub(in crate::tray) fn light(id: &str, brand: LightBrand, state: LightState) -> 
         reason: None,
         detail: None,
         layout: None,
+        tape: None,
         hardware: LightHardware::default(),
         device_zones: None,
         after_off: None,

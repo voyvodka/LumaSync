@@ -7,6 +7,7 @@ use crate::commands::device_connection::SerialFirmwareInfo;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_output::{LedChipType, LedColorOrder, LedWhiteTone};
 use crate::commands::status::CommandStatus;
+use crate::models::strip_tape::StripTape;
 
 /// The one light that is no strip. A saved strip with this id is not listed.
 pub const HUE_LIGHT_ID: &str = "hue";
@@ -99,6 +100,8 @@ pub struct LightRow {
     pub detail: Option<String>,
     /// As it is saved, so what this build does not know in it comes back with an edit of the rest.
     pub layout: Option<Value>,
+    /// `None` where nobody has said anything of it that this build can read.
+    pub tape: Option<StripTape>,
     pub hardware: LightHardware,
     pub device_zones: Option<u32>,
     pub after_off: Option<HueLightsAfterStop>,

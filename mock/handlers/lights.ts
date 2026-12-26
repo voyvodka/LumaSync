@@ -66,6 +66,7 @@ function changed(strip: LedStrip, change: LightChange): LedStrip {
   };
   if (change.name !== undefined) next.name = change.name?.trim().slice(0, 40).trimEnd() || undefined;
   if (change.layout !== undefined) next.layout = change.layout ?? undefined;
+  if (change.tape !== undefined) next.tape = merged(strip.tape ?? {}, change.tape);
   return next;
 }
 

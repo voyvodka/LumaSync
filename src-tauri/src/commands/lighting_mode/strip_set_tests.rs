@@ -37,6 +37,7 @@ fn saved(id: &str, transport: Option<StripTransport>, enabled: bool) -> LedStrip
         transport,
         hardware: StripHardware::default(),
         layout: None,
+        tape: None,
         color_correction: None,
     }
 }

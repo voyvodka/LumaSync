@@ -37,6 +37,20 @@ export interface StripHardware {
   whiteTone?: LedWhiteTone;
 }
 
+/**
+ * What the strip itself is, beside how its LEDs are laid out: `layout` says which of them get light, this
+ * says how many there are. What is left over goes dark. Every field is a whole number; one out of its range
+ * is ignored alone and stays in the file.
+ */
+export interface StripTape {
+  /** On the whole strip, lit or not. 1 to 4096. Fewer than the layout uses counts for nothing. */
+  leds?: number;
+  /** 1 to 300. */
+  ledsPerMeter?: number;
+  /** What the layout leaves over is to go round again. Read and kept; one lap is all that is lit yet. */
+  laps?: 2;
+}
+
 export interface LedStrip {
   id: StripId;
   /** The user's name for it. Absent until renamed: the UI names a strip after its device, so the
@@ -47,6 +61,8 @@ export interface LedStrip {
   transport: StripTransport | null;
   hardware: StripHardware;
   layout?: LedCalibrationConfig;
+  /** Absent: the strip is as long as its layout, or as its WLED device says. */
+  tape?: StripTape;
   /** Not read yet: the top-level `colorCorrection` still drives the strip and Hue alike. */
   colorCorrection?: ColorCorrectionConfig;
 }

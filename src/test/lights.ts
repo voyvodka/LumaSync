@@ -33,6 +33,7 @@ const EMPTY: Omit<LightRow, "id" | "brand" | "on" | "state" | "reason"> = {
   detail: null,
   enabled: true,
   layout: null,
+  tape: null,
   hardware: {},
   deviceZones: null,
   afterOff: null,

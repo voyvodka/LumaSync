@@ -103,6 +103,7 @@ fn one_strip() -> Value {
                 "transport": { "kind": "serial", "portName": "COM3", "later": true },
                 "hardware": { "chipType": "sk6812-rgbw", "colorOrder": "grb", "dimmer": 3 },
                 "layout": calibration_for_tests(),
+                "tape": { "leds": 200, "laps": 2, "reel": 7 },
                 "future": { "kept": true },
             },
         ],
@@ -123,6 +124,7 @@ fn a_change_touches_what_it_names_and_keeps_what_this_build_does_not_know() {
             "layout": layout,
             "brand": "adalight",
             "hardware": { "colorOrder": null, "serialBaud": 500_000, "whiteTone": "warm" },
+            "tape": { "leds": 180, "laps": null, "ledsPerMeter": 60 },
         }),
     );
     let mut expected = before.clone();
@@ -134,6 +136,7 @@ fn a_change_touches_what_it_names_and_keeps_what_this_build_does_not_know() {
         "serialBaud": 500_000,
         "whiteTone": "warm",
     });
+    expected["ledStrips"][1]["tape"] = json!({ "leds": 180, "ledsPerMeter": 60, "reel": 7 });
     assert_eq!(after, Ok(expected));
 
     let back = changed(&before, "desk", json!({ "brand": "lumasync" })).unwrap();
@@ -191,6 +194,14 @@ fn a_field_a_light_cannot_have_is_named_and_nothing_is_changed() {
             json!({ "hardware": { "firmwareProfile": "adalight" } }),
             "hardware.firmwareProfile",
         ),
+        ("desk", json!({ "tape": 180 }), "tape"),
+        ("desk", json!({ "tape": { "leds": 0 } }), "tape.leds"),
+        (
+            "desk",
+            json!({ "tape": { "leds": 60, "laps": 3 } }),
+            "tape.laps",
+        ),
+        ("desk", json!({ "tape": { "reel": 7 } }), "tape.reel"),
         ("desk", json!({ "on": false }), "on"),
         ("desk", json!({ "place": "top" }), "place"),
         ("desk", json!({ "afterOff": "restore" }), "afterOff"),
