@@ -214,6 +214,22 @@ describe("SettingsPage", () => {
     });
   });
 
+  describe("the notice that a strip is off", () => {
+    it("reads as off once hidden, and comes back from here", async () => {
+      loadShellStoreMock.mockResolvedValue({ hideStripOffNotice: true });
+      await renderPage("general");
+      const toggle = screen.getByTestId("strip-off-notice-toggle");
+      expect(toggle).toHaveAttribute("aria-checked", "false");
+
+      await act(async () => {
+        toggle.click();
+      });
+
+      expect(saveShellStoreMock).toHaveBeenCalledWith({ hideStripOffNotice: false });
+      expect(toggle).toHaveAttribute("aria-checked", "true");
+    });
+  });
+
   describe("lights when away", () => {
     // On unless turned off, as Rust reads it: only a stored "keep" leaves the lights on.
     it("starts on and stores keep when turned off", async () => {

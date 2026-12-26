@@ -16,6 +16,7 @@ import { aimAt, type AboveMarks } from "../../model/aboveMarks";
 import { type FitInsets, landsBy, metOnTheWay, movesFlat, pieceAt, piecesByHeight } from "../../model/flatRoom";
 import { groupStep } from "../../model/groupMove";
 import { middleOf } from "../../model/carryLanding";
+import type { Aside } from "../../model/makeWay";
 import { furnitureObjectId, parseObjectId } from "../../model/objectId";
 import type { SnapGuide, SnapHold } from "../../model/snapGeometry";
 import { wheelGesture } from "../../model/wheelGesture";
@@ -91,14 +92,16 @@ interface Held {
   /** Of one gone round a corner of the room to the next wall, in degrees. */
   turn: number;
   guides: readonly SnapGuide[];
+  /** Where the pictures it goes over would hang. */
+  aside?: Aside;
 }
 
 const MODIFIERS: ReadonlySet<string> = new Set(["Alt", "Control", "Meta", "Shift"]);
 
 const boxOf = (a: RoomCorner, b: RoomCorner) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
 
-/** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces, lights, windows
- *  and doors move, and nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
+/** The room as a flat picture, where no 3D can be drawn and for high contrast colours: pieces, lights, windows,
+ *  doors and pictures move, and nothing else ever does. It is no second plan: what it leaves out has the cards, the room's panel and the keys. */
 export function FlatRoom(props: FlatRoomProps) {
   const { config, corners, models, hold, marks, zones, nameOf, lost, label, selectedId, group, shaped, gridStep, insets, panning, command, dropRef, children } = props;
   const { t } = useTranslation();
@@ -159,7 +162,7 @@ export function FlatRoom(props: FlatRoomProps) {
     const raw = { dx: at.x - p.at.x, dy: at.y - p.at.y };
     const met = free || !snaps ? { ...raw, guides: [], hold: {} } : metOnTheWay(config, id, raw, { scale: view!.scale, grid: gridStep, hold: guide.current, own: ids });
     guide.current = met.hold;
-    const by = movers.size > 1 ? groupStep(config, ids, null, met.dx, met.dy) : landsBy(config, id, met, riders, p.at);
+    const by = movers.size > 1 ? groupStep(config, ids, null, met.dx, met.dy) : landsBy(config, id, met, riders, p.at, heldRef.current?.aside);
     setHeld({ id, ids, riders, turn: 0, ...by, guides: met.guides });
   };
 
@@ -234,7 +237,10 @@ export function FlatRoom(props: FlatRoomProps) {
       return;
     }
     const from = middleOf(config, p.id);
-    if (from) props.onMovePiece(p.id, from.x + landed.dx - widthMeters / 2, from.y + landed.dy - depthMeters / 2, 0, landed.riders);
+    if (!from) return;
+    const to = [p.id, from.x + landed.dx - widthMeters / 2, from.y + landed.dy - depthMeters / 2, 0, landed.riders] as const;
+    if (landed.aside) props.onMovePiece(...to, undefined, landed.aside);
+    else props.onMovePiece(...to);
   };
 
   // Not React's own wheel, which cannot keep the window from zooming under a pinch.
@@ -281,7 +287,7 @@ export function FlatRoom(props: FlatRoomProps) {
     x: view.x,
     y: view.y,
     height: hostRef.current?.clientHeight,
-    held: held && { ids: [...held.ids], dx: held.dx, dy: held.dy, turn: held.turn, pivot: middleOf(config, held.id) ?? { x: 0, y: 0 } },
+    held: held && { ids: [...held.ids], dx: held.dx, dy: held.dy, turn: held.turn, pictures: held.aside, pivot: middleOf(config, held.id) ?? { x: 0, y: 0 } },
     strip: null,
     squares,
   };

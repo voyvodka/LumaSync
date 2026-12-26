@@ -15,10 +15,11 @@ import { buildViewLights, resolveViewSelection } from "../../model/viewLights";
 import { useCameraCommand } from "../../state/useCameraCommand";
 import { useHoverChip } from "../../state/useHoverChip";
 import { useHueIdentify } from "../../state/useHueIdentify";
+import { useLiveRoom } from "../../state/useLiveRoom";
 import { useRoomMood } from "../../state/useRoomMood";
 import { useStripBlink } from "../../state/useStripBlink";
 import type { RoomMapDocument } from "../../state/useRoomMapDocument";
-import { unlitStrips, useUsbStripStatus } from "../../state/useUsbStripStatus";
+import { useUsbStripStatus } from "../../state/useUsbStripStatus";
 import { CornerControls } from "../CornerControls";
 import { ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
 import { RoomNotice } from "../RoomNotice";
@@ -52,7 +53,7 @@ export function ViewStage({
   const [cameraCommand, sendCamera] = useCameraCommand();
   const { scopedConfig, selectedId, select, selectHueZone, hue, hueAreaId, hueBridgeConfigured, hueBridgeIp } = doc;
   const { stripStatus, hueNow } = useUsbStripStatus(hueReachable);
-  const unlit = useMemo(() => unlitStrips(scopedConfig.usbStrips, stripStatus), [scopedConfig.usbStrips, stripStatus]);
+  const { live, unlit } = useLiveRoom(scopedConfig.usbStrips, stripStatus);
   const identify = useHueIdentify(hueBridgeIp);
   const blink = useStripBlink();
   const mood = useRoomMood();
@@ -130,6 +131,7 @@ export function ViewStage({
         cameraCommand={cameraCommand}
         mood={mood}
         unlit={unlit}
+        live={live}
         onPick={handlePick}
         onHover={handleHover}
         onFail={onFail}

@@ -279,7 +279,7 @@ describe("RoomMapEditor — a press that is not the left button", () => {
 describe("RoomMapEditor — what the flat picture leaves where it is", () => {
   it.each([
     ["a strip", { usbStrips: [{ stripId: "s1", startX: 1, startY: 1, endX: 3, endY: 1, ledCount: 60 }] }, "usb-s1"],
-    ["a picture", { structures: [{ id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }] }, "picture-p"],
+    ["a locked picture", { structures: [{ ...{ id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 }, locked: true }] }, "picture-p"],
     ["a locked window", { structures: [{ ...{ id: "w", kind: "window" as const, x: 3, y: 0, width: 1, sillMeters: 0.9, heightMeters: 1.2 }, locked: true }] }, "window-w"],
     ["a locked piece", { furniture: [{ ...SOFA, locked: true }] }, "furniture-sofa"],
   ])("picks %s on a press, and a drag of it does nothing", async (_what, map, id) => {
@@ -324,6 +324,42 @@ describe("RoomMapEditor — what the flat picture leaves where it is", () => {
     fireEvent.pointerUp(picture(), { ...hand.at(2, 3.9), pointerId: 1, button: 0 });
     await flush();
     expect(lastSave()!.structures).toEqual([{ id: "d", kind: "door", x: 2, y: 4, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }]);
+  });
+
+  it("shows the picture a door is put over where it will hang, and back once the door is past", async () => {
+    const poster = { id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+    stored({ structures: [{ id: "d", kind: "door", x: 1, y: 0, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" }, poster] });
+    await renderEditor();
+    const line = () => drawn("picture-p")!.querySelector("path")!.getAttribute("d");
+    const hung = line();
+    hand.drag([1, 0], [2.8, 0.1], { up: false });
+    const aside = line();
+    expect(aside).not.toBe(hung);
+    fireEvent.pointerMove(picture(), { ...hand.at(4.4, 0.1), pointerId: 1 });
+    expect(line()).toBe(hung);
+    fireEvent.pointerMove(picture(), { ...hand.at(2.8, 0.1), pointerId: 1 });
+    expect(roomMapSaves()).toEqual([]);
+    const shown = line();
+    fireEvent.pointerUp(picture(), { ...hand.at(2.8, 0.1), pointerId: 1, button: 0 });
+    await flush();
+    expect(line()).toBe(shown);
+    expect(lastSave()!.structures).toMatchObject([{ x: 2.8, y: 0 }, { y: 0 }]);
+    expect((lastSave()!.structures![1] as typeof poster).x).not.toBe(3);
+    expect(roomMapSaves()).toHaveLength(1);
+  });
+
+  it("carries a picture along its wall and onto the next, at the height it hung", async () => {
+    const hung = { id: "p", kind: "picture" as const, x: 3, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
+    stored({ structures: [hung] });
+    await renderEditor();
+    hand.drag([3, 0], [3.6, 0.8], { up: false });
+    expect(drawn("picture-p")!.style.transform).toMatch(/^translate\([\d.]+px, 0px\)/);
+    fireEvent.pointerUp(picture(), { ...hand.at(3.6, 0.8), pointerId: 1, button: 0 });
+    await flush();
+    expect(lastSave()!.structures).toEqual([{ ...hung, x: 3.6 }]);
+    hand.drag([3.6, 0], [4.9, 2]);
+    await flush();
+    expect(lastSave()!.structures).toEqual([{ ...hung, x: 5, y: 2 }]);
   });
 
   it("has no handle on a picked piece, no walls to pull and no notch to cut", async () => {

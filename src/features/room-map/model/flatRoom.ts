@@ -6,11 +6,12 @@ import type { FurniturePlacement, RoomCorner, RoomDimensions, RoomMapConfig } fr
 import { clamp } from "@/shared/lib/math";
 
 import { landCarriedWith, middleOf } from "./carryLanding";
+import type { Aside } from "./makeWay";
 import { parseObjectId, type RoomObjectKind } from "./objectId";
 import { sideToGrid } from "./pieceGeometry";
-import { anchorWallItem, wallFacing } from "./roomStructures";
+import { anchorWallItem, pointOn, wallFacing } from "./roomStructures";
 import { computeSnap, getObjectRects, SNAP_ENGAGE_PX, SNAP_RELEASE_PX, type SnapGuide, type SnapHold, snapReach } from "./snapGeometry";
-import { gripOn, pointOn, wallItemOf, wallSpot } from "./wallItems";
+import { gripOn, wallItemOf, wallSpot } from "./wallItems";
 
 /** Pixels a metre, and where the plan's corner stands in the view. */
 export interface FlatView {
@@ -70,9 +71,9 @@ export function pieceAt(lowestFirst: readonly FurniturePlacement[], at: RoomCorn
   return [...lowestFirst].reverse().find(covers) ?? null;
 }
 
-/** Pieces, lights, windows and doors move here, and nothing else ever does: walls, strips, pictures, zones and sizes have
- *  the 3D room, and their cards. */
-const MOVES: ReadonlySet<RoomObjectKind> = new Set<RoomObjectKind>(["furniture", "tv", "hue", "decor", "window", "door"]);
+/** Pieces, lights and what is on a wall move here, and nothing else ever does: walls, strips, zones and sizes have the
+ *  3D room, and their cards. */
+const MOVES: ReadonlySet<RoomObjectKind> = new Set<RoomObjectKind>(["furniture", "tv", "hue", "decor", "window", "door", "picture"]);
 export const movesFlat = (objectId: string): boolean => MOVES.has(parseObjectId(objectId)?.kind as RoomObjectKind);
 
 export interface FlatMeeting {
@@ -108,14 +109,22 @@ export function metOnTheWay(
 }
 
 /** How far it would be from where it stands once let go there, and turned how far for one gone round a corner of the
- *  room: the landing's own answer, so letting go never jumps. `hand` is where it was taken, for what is on a wall. */
-export function landsBy(config: RoomMapConfig, objectId: string, by: { dx: number; dy: number }, riders: readonly string[], hand?: RoomCorner): { dx: number; dy: number; turn?: number } {
+ *  room: the landing's own answer, so letting go never jumps. `hand` is where it was taken, for what is on a wall, and
+ *  `aside` where the pictures go that a window or a door is put over, `shown` where they were a moment ago. */
+export function landsBy(
+  config: RoomMapConfig,
+  objectId: string,
+  by: { dx: number; dy: number },
+  riders: readonly string[],
+  hand?: RoomCorner,
+  shown?: Aside,
+): { dx: number; dy: number; turn?: number; aside?: Aside } {
   const from = middleOf(config, objectId);
   const onWall = hand && wallItemOf(config, objectId);
   const own = onWall && anchorWallItem(onWall, config);
-  const spot = own && wallSpot(config, onWall, hand.x + by.dx, hand.y + by.dy, gripOn(own, hand));
+  const spot = own && wallSpot(config, onWall, hand.x + by.dx, hand.y + by.dy, gripOn(own, hand), shown);
   const at = spot ? pointOn(spot) : from && { x: from.x + by.dx, y: from.y + by.dy };
-  const landed = at && landCarriedWith(config, objectId, at.x, at.y, 0, riders, { hueAreaId: null });
+  const landed = at && landCarriedWith(config, objectId, at.x, at.y, 0, riders, { hueAreaId: null }, undefined, spot?.aside);
   const next = { ...config, ...landed };
   const to = landed && middleOf(next, objectId);
   if (!from || !to) return { dx: 0, dy: 0 };
@@ -125,5 +134,5 @@ export function landsBy(config: RoomMapConfig, objectId: string, by: { dx: numbe
     return on ? (wallFacing(on) * 180) / Math.PI : 0;
   };
   const turn = facing(next) - facing(config);
-  return { dx: to.x - from.x, dy: to.y - from.y, ...(turn !== 0 && { turn }) };
+  return { dx: to.x - from.x, dy: to.y - from.y, ...(turn !== 0 && { turn }), ...(spot && spot.aside.size > 0 && { aside: spot.aside }) };
 }

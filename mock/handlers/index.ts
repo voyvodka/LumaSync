@@ -26,6 +26,7 @@ import { hueAreaHandlers } from "./hueAreas";
 import { hueHealthHandlers } from "./hueHealth";
 import { lightingRuntimeHandlers } from "./lighting";
 import { lightsHandlers } from "./lights";
+import { roomLightsHandlers } from "./roomLights";
 import { pluginHandlers, shellHandlers, windowPluginHandler } from "./shell";
 import { windowlessHandlers } from "./windowless";
 import type { Handler } from "./types";
@@ -83,6 +84,7 @@ const staticHandlers = {
   ...hueHealthHandlers,
   ...lightingRuntimeHandlers,
   ...lightsHandlers,
+  ...roomLightsHandlers,
   ...shellHandlers,
   ...windowlessHandlers,
   ...pluginHandlers,

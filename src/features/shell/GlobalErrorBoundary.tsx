@@ -11,6 +11,9 @@
  * WebView reload as the fallback where the plugin is missing. The fallback may import nothing
  * outside `shared/` and the two Tauri bridges: the feature module that threw might be what it would
  * pull in. Its English copy is used when i18next has not loaded yet.
+ *
+ * On Windows and Linux the main window's own buttons went with the title bar the app draws there, so
+ * the screen brings its own minimise and close, drawn here and not taken from `TitleBar`.
  */
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
@@ -23,6 +26,8 @@ import { buildIssueReportUrl, detectOsName } from "@/shared/lib/issueReport";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 import { StateSwap } from "@/shared/ui/StateSwap/StateSwap";
 import { relaunchApp } from "./launchApi";
+import { closeCurrentWindow, minimizeCurrentWindow } from "./windowApi";
+import { detectPlatform } from "./windowDragApi";
 
 import styles from "./GlobalErrorBoundary.module.css";
 
@@ -36,6 +41,8 @@ interface Props {
   t?: TFunction;
   /** The window's own answer to a crash: the main one is created hidden and may not be up yet. */
   onCaught?: () => void;
+  /** The window's title bar is the app's own: off macOS the screen then draws minimise and close. */
+  ownTitleBar?: boolean;
 }
 
 interface State {
@@ -43,11 +50,12 @@ interface State {
   error: Error | null;
   errorInfo: ErrorInfo | null;
   showDetails: boolean;
-  copied: boolean;
+  /** What became of the last copy, for a moment. */
+  copy: "idle" | "copied" | "failed";
 }
 
-/** How long "Copied" stays before the link reads "Copy error" again. */
-const COPIED_MS = 1800;
+/** How long the link says what became of the copy before it reads "Copy error" again. */
+const SAID_MS = 1800;
 
 const FALLBACK_COPY = {
   title: "Something went wrong",
@@ -57,8 +65,19 @@ const FALLBACK_COPY = {
   showLogs: "Open log folder",
   copyError: "Copy error",
   copied: "Copied",
+  copyFailed: "Couldn't copy",
   details: "Details",
+  minimize: "Minimize",
+  close: "Close",
 } as const;
+
+async function pressWindowControl(name: string, press: () => Promise<void>) {
+  try {
+    await press();
+  } catch (err) {
+    console.error(`[LumaSync] ${name} from the error screen failed:`, err);
+  }
+}
 
 export class GlobalErrorBoundary extends Component<Props, State> {
   state: State = {
@@ -66,7 +85,7 @@ export class GlobalErrorBoundary extends Component<Props, State> {
     error: null,
     errorInfo: null,
     showDetails: false,
-    copied: false,
+    copy: "idle",
   };
 
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -116,6 +135,12 @@ export class GlobalErrorBoundary extends Component<Props, State> {
     }
   };
 
+  private sayCopy(copy: "copied" | "failed") {
+    this.setState({ copy });
+    if (this.copiedTimer) clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout(() => this.setState({ copy: "idle" }), SAID_MS);
+  }
+
   private handleCopyError = async () => {
     const { error, errorInfo } = this.state;
     const payload = [
@@ -133,16 +158,16 @@ export class GlobalErrorBoundary extends Component<Props, State> {
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(payload);
-        this.setState({ copied: true });
-        if (this.copiedTimer) clearTimeout(this.copiedTimer);
-        this.copiedTimer = setTimeout(() => this.setState({ copied: false }), COPIED_MS);
+        this.sayCopy("copied");
       } else {
         // Non-fatal fallback: log the payload so the user can still
         // recover it from devtools or the Tauri log file.
         console.error("[LumaSync] Clipboard API unavailable — dumping error payload:\n", payload);
+        this.sayCopy("failed");
       }
     } catch (clipboardError) {
       console.error("[LumaSync] Failed to copy error payload:", clipboardError);
+      this.sayCopy("failed");
     }
   };
 
@@ -162,10 +187,13 @@ export class GlobalErrorBoundary extends Component<Props, State> {
       showLogs: t ? t("shell:errorBoundary.showLogs") : FALLBACK_COPY.showLogs,
       copyError: t ? t("shell:errorBoundary.copyError") : FALLBACK_COPY.copyError,
       copied: t ? t("shell:errorBoundary.copied") : FALLBACK_COPY.copied,
+      copyFailed: t ? t("shell:errorBoundary.copyFailed") : FALLBACK_COPY.copyFailed,
       details: t ? t("shell:errorBoundary.details") : FALLBACK_COPY.details,
+      minimize: t ? t("shell:titleBar.minimize") : FALLBACK_COPY.minimize,
+      close: t ? t("shell:titleBar.close") : FALLBACK_COPY.close,
     };
 
-    const { error, errorInfo, showDetails, copied } = this.state;
+    const { error, errorInfo, showDetails, copy: copyState } = this.state;
     const reportUrl = buildIssueReportUrl(APP_VERSION, detectOsName(), {
       message: `${error?.name ?? "Error"}: ${error?.message ?? "unknown"}`,
       stack: error?.stack,
@@ -208,7 +236,7 @@ export class GlobalErrorBoundary extends Component<Props, State> {
                 void this.handleCopyError();
               }}
             >
-              <StateSwap fit state={copied ? "copied" : "idle"} faces={{ idle: copy.copyError, copied: copy.copied }} />
+              <StateSwap fit state={copyState} faces={{ idle: copy.copyError, copied: copy.copied, failed: copy.copyFailed }} />
             </button>
           </div>
 
@@ -233,6 +261,32 @@ export class GlobalErrorBoundary extends Component<Props, State> {
             )}
           </Reveal>
         </section>
+        {this.props.ownTitleBar && detectPlatform() !== "macos" && (
+          <div className={styles.controls}>
+            <button
+              type="button"
+              className={styles.control}
+              title={copy.minimize}
+              aria-label={copy.minimize}
+              onClick={() => void pressWindowControl("minimise", minimizeCurrentWindow)}
+            >
+              <svg aria-hidden viewBox="0 0 12 12" className={styles.controlIcon}>
+                <path d="M2 6h8" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={`${styles.control} ${styles.closeControl}`}
+              title={copy.close}
+              aria-label={copy.close}
+              onClick={() => void pressWindowControl("close", closeCurrentWindow)}
+            >
+              <svg aria-hidden viewBox="0 0 12 12" className={styles.controlIcon}>
+                <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -243,10 +297,10 @@ export class GlobalErrorBoundary extends Component<Props, State> {
  * context is ready. Consumers should use this export rather than the
  * raw class so the fallback card respects the user's language.
  */
-export function GlobalErrorBoundaryWithI18n({ children, onCaught }: Pick<Props, "children" | "onCaught">) {
+export function GlobalErrorBoundaryWithI18n({ children, ...rest }: Omit<Props, "t">) {
   const { t } = useTranslation();
   return (
-    <GlobalErrorBoundary t={t} onCaught={onCaught}>
+    <GlobalErrorBoundary t={t} {...rest}>
       {children}
     </GlobalErrorBoundary>
   );

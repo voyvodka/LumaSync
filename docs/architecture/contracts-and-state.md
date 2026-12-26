@@ -116,7 +116,8 @@ only the children its contract value set can produce — so a key whose value le
 orphan instead of hiding under the prefix, and a contract value with no message fails. Neither
 check can see a hardcoded string: an English literal in JSX has no key in either locale, so parity
 and `check:i18n` both pass. Catching it is review's job. Unit glyphs (`LED`, `m`, `°`, `W`) stay
-literal on purpose: they read the same in Turkish.
+literal on purpose: they read the same in every language we have. German and French may lack a key
+and read it in English ([`languages.md`](languages.md)).
 
 **A decimal is shown through `formatNumber`** (`shared/lib/formatNumber.ts`), never `toFixed` or a bare
 `Intl.NumberFormat`: about twenty places wrote a point beside others that wrote Turkish's comma. It reads the

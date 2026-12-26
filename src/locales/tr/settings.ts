@@ -36,6 +36,7 @@ const settings: Catalogue<typeof enSettings> = {
         "Hata bildirimi için uygulama sürümünü, sistemini ve nelerin bağlı olduğunu kopyalar. Adres, cihaz kimliği ya da anahtar içermez; hiçbir şey gönderilmez.",
       action: "Kopyala",
       copied: "Kopyalandı",
+      failed: "Kopyalanamadı",
     },
     issue: {
       label: "Sorun bildir",
@@ -64,6 +65,7 @@ const settings: Catalogue<typeof enSettings> = {
     local: "Ekranın bu bilgisayarda işlenir, hiçbir yere yüklenmez. LumaSync internete yalnızca güncellemeler ve Hue Bridge'i bulmak için bağlanır. Philips Hue'nun üreticisi Signify tarafından yapılmadı ve onaylanmadı.",
     copyVersion: "Sürümü kopyala",
     copied: "Kopyalandı",
+    copyFailed: "Kopyalanamadı",
     site: "Site",
     source: "Kaynak kod",
     notes: "Sürüm notları",
@@ -105,6 +107,10 @@ const settings: Catalogue<typeof enSettings> = {
   notifications: {
     label: "Bildirimler",
     hint: "Sistem bildirimleri; örneğin pencere gizliyken simge menüsünden yapılan bir seçim başarısız olduğunda.",
+  },
+  stripOffNotice: {
+    label: "Şerit kapalıysa haber ver",
+    hint: "Şerit ya da WLED cihazı, çıkışı kapalıyken bağlanınca kısa bir uyarı.",
   },
   apps: {
     hint: "Uygulama öne gelince seçtiğin ışık başlar. Uygulama kapanınca önceki ışık, kendi parlaklığı ve görünümüyle geri gelir. Yalnızca bu listedeki uygulamalar saklanır, bu bilgisayarda; hiçbir yere bir şey gönderilmez.",

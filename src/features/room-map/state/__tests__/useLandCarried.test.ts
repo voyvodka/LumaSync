@@ -20,7 +20,7 @@ describe("useLandCarried", () => {
   // The 3D room puts a piece back where it was picked up when it is told the landing was refused.
   it("says whether the piece was put down, and writes only when it was", () => {
     const apply = vi.fn<RoomMapDocument["apply"]>();
-    const { result } = renderHook(() => useLandCarried({ apply, config, hueAreaId: null, scopedConfig: config }));
+    const { result } = renderHook(() => useLandCarried({ apply, config, hueAreaId: null, hueBridgeConfigured: false, scopedConfig: config }));
     expect(result.current(furnitureObjectId("bed"), 0, 0, 0)).toBe(false);
     expect(apply).not.toHaveBeenCalled();
     expect(result.current(furnitureObjectId("sofa"), 0.5, 0, 0)).toBe(true);
@@ -34,7 +34,7 @@ describe("useLandCarried — a light let go", () => {
   it("is offered to `dropInto` where it landed, and written only when that declines it", () => {
     const apply = vi.fn<RoomMapDocument["apply"]>();
     const dropInto = vi.fn((_: unknown) => true);
-    const { result, rerender } = renderHook(({ take }) => useLandCarried({ apply, config: lit, hueAreaId: null, scopedConfig: lit }, (ch) => (dropInto(ch) ? take : null)), {
+    const { result, rerender } = renderHook(({ take }) => useLandCarried({ apply, config: lit, hueAreaId: null, hueBridgeConfigured: false, scopedConfig: lit }, (ch) => (dropInto(ch) ? take : null)), {
       initialProps: { take: true as boolean | null },
     });
     expect(result.current(hueChannelObjectId(2), 1, 0, 0)).toBe(true);

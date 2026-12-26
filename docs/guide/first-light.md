@@ -1,7 +1,8 @@
 # First light
 
-LumaSync opens as a small window and shows one step at a time at the top. A new install starts in Turkish on a
-Turkish system and in English everywhere else. To change that, press the **Full window** button in the title bar, then **Settings → General →
+LumaSync opens as a small window and shows one step at a time at the top. A new install starts in the
+system's language when that is English, German, French or Turkish, and in English everywhere else. To
+change that, press the **Full window** button in the title bar, then **Settings → General →
 Interface language**.
 
 ## 1. Add a light

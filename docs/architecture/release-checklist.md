@@ -45,7 +45,8 @@ on the commit that will be tagged.
 
 ## Each release
 
-1. `main` is green, and every device check that a merged change left open is done.
+1. `main` is green, and every device check that a merged change left open is done. `check:i18n` lists no German
+   or French text as missing or outdated ([`languages.md`](languages.md)).
 2. Bump the four versions and `Cargo.lock`. A candidate reads `X.Y.Z-rc.N` in three of them and `X.Y.Z` in
    `bundle.windows.wix.version`; **a stable release has no suffix left anywhere**. In `SECURITY.md` the range
    beside the version has to hold it: `2.0.x (current: 2.0.0)`.

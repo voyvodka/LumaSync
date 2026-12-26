@@ -118,6 +118,12 @@ import type {
   TwinSubscribeResult,
 } from "./preview";
 import type {
+  ROOM_LIGHTS_COMMANDS,
+  RoomLightsSubscribeResult,
+  RoomLightsUnsubscribeResult,
+  SubscribeRoomLightsArgs,
+} from "./roomLights";
+import type {
   HueChannelPlacement,
   ROOM_MAP_COMMANDS,
 } from "./roomMap";
@@ -289,6 +295,10 @@ export interface CommandMap {
   set_preview_scene_black_borders: Command<{ payload: SetPreviewSceneBlackBordersPayload }, PreviewSessionResult>;
   subscribe_twin_frames: Command<{ onFrame: TwinFrameChannel }, TwinSubscribeResult>;
 
+  // --- the 3D room's own colours --------------------------------------------
+  subscribe_room_lights: Command<SubscribeRoomLightsArgs, RoomLightsSubscribeResult>;
+  unsubscribe_room_lights: Command<{ subscription: number }, RoomLightsUnsubscribeResult>;
+
   // --- shell --------------------------------------------------------------
   update_tray_labels: Command<{ labels: TrayLabels }, null>;
   update_tray_scenes: Command<{ scenes: TrayScene[] }, null>;
@@ -349,6 +359,7 @@ export type ContractCommandName =
   | ValuesOf<typeof LIGHTS_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
   | ValuesOf<typeof PREVIEW_COMMANDS>
+  | ValuesOf<typeof ROOM_LIGHTS_COMMANDS>
   | ValuesOf<typeof ROOM_MAP_COMMANDS>
   | ValuesOf<typeof SHELL_COMMANDS>
   | ValuesOf<typeof UPDATER_COMMANDS>;

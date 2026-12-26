@@ -255,7 +255,8 @@ either locale, so the parity test and `check:i18n` both pass while a Turkish use
 inside Turkish chrome — the room-map rename dialog and the status-bar key hints shipped that way.
 Catching it is review's job; no gate can.
 
-**One word per thing, in both languages.** A first-time audit found the same act called Flash,
+**One word per thing, in every language.** The German and French words are in
+[`languages.md`](languages.md). A first-time audit found the same act called Flash,
 Identify, Tanıt and Tanımla on four screens, and "output", "calibration" and "frames" in sentences
 a user reads. The words, settled 2026-10:
 
@@ -308,7 +309,9 @@ marked 0 with or without Shift, which French needs for a digit.
 amber; Report opens a prefilled issue in the browser with the version, the OS and the error cut
 short (nothing is sent — the user reads and submits it, or closes the tab), and the log folder and
 a copy of the error sit beside it as quiet links, with the raw stack behind "Details". It was a
-card of four buttons and a paragraph naming each of them.
+card of four buttons and a paragraph naming each of them. On Windows and Linux the main window's own
+minimise and close are gone with the title bar that crashed, so the screen draws the two itself, from
+nothing the crashed tree could have broken; the bar over the preview has no such permission and gets none.
 
 ## Gotchas
 

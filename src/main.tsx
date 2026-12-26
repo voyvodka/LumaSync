@@ -188,7 +188,10 @@ function renderRoot(Root: ComponentType) {
         <Root />
       </TwinErrorBoundary>
     ) : (
-      <GlobalErrorBoundaryWithI18n onCaught={windowKind === WINDOW_KIND.MAIN ? showCrashedMainWindow : undefined}>
+      <GlobalErrorBoundaryWithI18n
+        onCaught={windowKind === WINDOW_KIND.MAIN ? showCrashedMainWindow : undefined}
+        ownTitleBar={windowKind === WINDOW_KIND.MAIN}
+      >
         <Root />
       </GlobalErrorBoundaryWithI18n>
     );

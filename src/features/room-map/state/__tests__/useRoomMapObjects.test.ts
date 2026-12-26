@@ -40,6 +40,7 @@ function renderObjects(
     useRoomMapObjects({
       config,
       hueAreaId,
+      hueBridgeConfigured: hueAreaId !== null,
       apply,
       selectedId,
       select,

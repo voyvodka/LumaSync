@@ -37,6 +37,11 @@ impl HueOutputFollower {
         self.live.wakes(slot);
     }
 
+    /// The stream `context` is of, as `HueOutputLive` counts it.
+    pub(super) fn seen(&self) -> u64 {
+        self.seen
+    }
+
     /// One relaxed load per frame when nothing moved. `true` when the context
     /// was swapped.
     pub(in super::super) fn refresh(&mut self) -> bool {
@@ -76,6 +81,7 @@ impl WorkerLoop {
             return;
         }
         log_hue_output(follower.context.as_ref());
+        self.room_cut.hue = Some(follower.seen);
         if follower.context.is_none() {
             self.twin.hue_colors.clear();
         }

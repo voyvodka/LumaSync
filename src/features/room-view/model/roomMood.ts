@@ -1,4 +1,4 @@
-// Ambilight and an effect's motion are placeholders here until the live colours reach the view.
+// Of Ambilight and an effect's motion these are placeholders: a strip's own colours are drawn over them.
 import { DEFAULT_EFFECT, type LightingModeConfig, LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import { ROOM_AMBIENT_DEFAULT } from "@/shared/contracts/shell";
 import { kelvinToRgb } from "@/shared/lib/color";

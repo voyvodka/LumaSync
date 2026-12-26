@@ -21,6 +21,7 @@ mod commands {
     pub mod led_calibration;
     pub mod led_output;
     pub mod led_sink;
+    pub mod light_frames;
     pub mod lighting_mode;
     pub mod local_outputs;
     pub mod local_reconnect;
@@ -31,6 +32,7 @@ mod commands {
     mod port_gate;
     pub mod preview;
     pub mod room_affinity;
+    pub mod room_feed;
     pub mod room_map;
     pub mod runtime_quality;
     pub mod runtime_telemetry;
@@ -127,6 +129,7 @@ use commands::preview::scene::{
 use commands::preview::session::{
     close_preview, get_preview_session, hold_preview, open_preview, PreviewSessionState,
 };
+use commands::room_feed::{subscribe_room_lights, unsubscribe_room_lights};
 use commands::room_map::save_load::{copy_background_image, update_hue_channel_positions};
 use commands::runtime_telemetry::{
     get_runtime_telemetry, get_runtime_telemetry_history, register_runtime_health_sink,
@@ -242,6 +245,13 @@ fn hide_to_tray<R: Runtime>(window: &tauri::Window<R>) {
             log::warn!("[shell] the closed window was not put away: {error}");
         }
     });
+}
+
+/// The page that held these went without a word.
+fn main_page_loads_anew<R: Runtime>(app: &AppHandle<R>) {
+    tray::page_leaves(app);
+    app_light::page_leaves(app);
+    commands::room_feed::page_leaves(app, "the page is loaded anew");
 }
 
 /// Hides the window behind its tray icon, or minimises it where there is none to bring it back.
@@ -644,8 +654,7 @@ pub fn run() {
             }
             match payload.event() {
                 tauri::webview::PageLoadEvent::Started => {
-                    tray::page_leaves(webview.app_handle());
-                    app_light::page_leaves(webview.app_handle());
+                    main_page_loads_anew(webview.app_handle());
                 }
                 tauri::webview::PageLoadEvent::Finished => startup_timing::mark_page_loaded(),
             }
@@ -791,6 +800,8 @@ pub fn run() {
             get_local_outputs,
             disconnect_serial_port,
             get_lights,
+            subscribe_room_lights,
+            unsubscribe_room_lights,
             update_light,
             blink_light,
             retry_light,

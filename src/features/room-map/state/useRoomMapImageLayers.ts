@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ROOM_MAP_BACKGROUND_ERROR,
   type RoomMapBackgroundErrorCode,
@@ -14,11 +14,13 @@ import type { ApplyOptions } from "./useRoomMapState";
 export interface UseRoomMapImageLayersArgs {
   apply: (patch: RoomMapPatch, options?: ApplyOptions) => void;
   select: (objectId: string | null) => void;
+  /** Counts up as another room opens. */
+  roomSeq: number;
 }
 
 export interface UseRoomMapImageLayersReturn {
   handleAddImage: () => Promise<void>;
-  /** Set when the last import attempt failed; cleared when a new one starts. */
+  /** Set when the last import attempt failed; cleared when a new one starts or another room opens. */
   imageError: string | null;
   /** The coded reason for `imageError`, when the backend gave one the UI words differently. */
   imageErrorCode: RoomMapBackgroundErrorCode | null;
@@ -28,13 +30,21 @@ export interface UseRoomMapImageLayersReturn {
 export function useRoomMapImageLayers({
   apply,
   select,
+  roomSeq,
 }: UseRoomMapImageLayersArgs): UseRoomMapImageLayersReturn {
   const [imageError, setImageError] = useState<string | null>(null);
   const [imageErrorCode, setImageErrorCode] = useState<RoomMapBackgroundErrorCode | null>(null);
 
-  const handleAddImage = useCallback(async () => {
+  const clear = useCallback(() => {
     setImageError(null);
     setImageErrorCode(null);
+  }, []);
+  // What failed was an image for the room left.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another room is the trigger.
+  useEffect(clear, [roomSeq]);
+
+  const handleAddImage = useCallback(async () => {
+    clear();
     try {
       const selected = await pickRoomMapImage();
       if (selected && typeof selected === "string") {
@@ -52,7 +62,7 @@ export function useRoomMapImageLayers({
       setImageError(parsed.message);
       setImageErrorCode(parsed.code === ROOM_MAP_BACKGROUND_ERROR.TOO_LARGE ? parsed.code : null);
     }
-  }, [apply, select]);
+  }, [apply, select, clear]);
 
   return {
     handleAddImage,

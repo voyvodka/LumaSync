@@ -788,7 +788,8 @@ fn apply_mode_change_inner(
                 &telemetry,
                 (effect.is_none() && !is_test).then(|| Arc::clone(&owner.capture_watch)),
             );
-            let preview_ctx = build_preview_emit_context(preview_gate);
+            let preview_ctx = build_preview_emit_context(preview_gate)
+                .map(|ctx| ctx.with_room(Arc::clone(&owner.room)));
             let room_geometry_live = RoomGeometryLive::new(normalized_next.room_geometry.clone());
 
             // The mode's strip first — the one the "usb" channel drives, or a layout sampled for
@@ -1267,6 +1268,7 @@ pub(super) fn note_applied_mode<R: Runtime>(app: &AppHandle<R>, mode: &LightingM
     // Every apply passes here with the runtime lock released, which is the
     // order the feed takes its locks in.
     crate::commands::preview::feed::refresh(app);
+    crate::commands::room_feed::refresh(app);
 }
 
 /// Whether a test or a picture has the lights now, for the rule for apps, which waits for its end.

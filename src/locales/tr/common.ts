@@ -5,6 +5,11 @@ const common: Catalogue<typeof enCommon> = {
   percent: "%{{value}}",
   hintFor: "Bilgi: {{label}}",
   opensInBrowser: "tarayıcında açılır",
+  // As the keyboard of the language prints them.
+  keys: {
+    ctrl: "Ctrl",
+    shift: "Shift",
+  },
   mode: {
     title: "LED modu",
     options: {

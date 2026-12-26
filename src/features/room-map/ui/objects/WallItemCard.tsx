@@ -5,7 +5,8 @@ import type { TranslationKey } from "@/features/i18n/catalogue";
 import { CURTAIN_STYLES, CURTAIN_TONES, type CurtainStyle, type DoorStructure, PICTURE_TONES, type PictureStructure, type WindowStructure } from "@/shared/contracts/roomMap";
 import { formatNumber } from "@/shared/lib/formatNumber";
 
-import { LEAST_OPENING_M, type Opening, widenedOpening, widestOpening } from "../../model/openings";
+import { widestMakingWay } from "../../model/makeWay";
+import { LEAST_OPENING_M, type Opening, widenedOpening } from "../../model/openings";
 import { pictureBottom, picturesUpTo, type WallItem, type WallItemPatch, wallItemNames, wallItemObjectId } from "../../model/wallItems";
 import { useDragStart } from "../../state/useDragStart";
 import type { Card, CardRender, Field } from "../dock/card";
@@ -73,7 +74,7 @@ function useMeasures(t: TFunction, item: Opening, { config, actions }: CardSourc
   });
   const off = item.kind === "window" ? item.sillMeters : 0;
   const size = [
-    metres("width", t("roomMap:inspector.widthLabel"), item.width, LEAST_OPENING_M, widestOpening(config, item), (width, held) => widenedOpening(config, drag.from(held), width)),
+    metres("width", t("roomMap:inspector.widthLabel"), item.width, LEAST_OPENING_M, widestMakingWay(config, item), (width, held) => widenedOpening(config, drag.from(held), width)),
     metres("heightMeters", t("roomMap:wallItem.tall"), item.heightMeters, LEAST_OPENING_M, tall - off, (heightMeters) => ({ heightMeters })),
   ];
   return { size, sill: metres("sillMeters", t("roomMap:wallItem.sill"), off, 0, tall - item.heightMeters, (sillMeters) => ({ sillMeters })) };
@@ -106,7 +107,8 @@ function DoorCard({ item, source, children }: { item: DoorStructure; source: Car
         label: t("roomMap:wallItem.opening"),
         hint: t("roomMap:wallItem.openingHint"),
         kind: "pick",
-        span: 3,
+        span: 4,
+        narrow: 3,
         rank: 1,
         value: `${item.swing}-${item.hinge}`,
         disabled: !!item.locked,

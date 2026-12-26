@@ -40,7 +40,7 @@ describe("a window taken along the walls", () => {
       expect(x, kind).toBeCloseTo(4 - other.width / 2 - 0.1 - 0.6);
     }
     expect(at(landCarried(room([win()]), windowObjectId("w"), 4.9, 0.02, 0, ctx))).toEqual([4.4, 0]);
-    // A picture may hang over one, as before.
+    // A picture there makes way (`makeWay.test.ts`).
     const picture: RoomStructure = { id: "p", kind: "picture", x: 4, y: 0, width: 0.8, bottomMeters: 1.2, heightMeters: 0.6 };
     expect(at(landCarried(room([win(), picture]), windowObjectId("w"), 4, 0.1, 0, ctx))).toEqual([4, 0]);
   });
