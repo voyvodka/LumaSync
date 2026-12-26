@@ -6,6 +6,7 @@ import { addRoom, renameRoom, type RoomLayoutsWrite, switchRoom } from "@/featur
 import { BLANK_TEMPLATE_ID, keepRoomNumbers, removedRoomName, roomNames } from "@/features/room-map/model/roomNames";
 import { applyRoomTemplate } from "@/features/room-map/model/roomTemplate";
 import { roomVersion, shortHash } from "@/features/room-map/model/roomVersion";
+import { roomBeforeOutside } from "@/features/room-map/state/roomWriter";
 import type { SavedStrip } from "@/features/strips/model/placementStrip";
 import { REMOVED_ROOMS_MAX } from "@/shared/contracts/roomCopies";
 import { ROOM_LAYOUTS_MAX, type StoredRoomLayouts } from "@/shared/contracts/roomLayouts";
@@ -63,11 +64,12 @@ const SHAPES = {
   rename: { room: id, name, trial: yesOrNo },
   set_aside: { room: id, seen, trial: yesOrNo },
   put_back: { room: id, seen, trial: yesOrNo },
+  undo: { room: id, trial: yesOrNo },
 };
 
 type Doing = keyof typeof SHAPES;
 type Asked<D extends Doing> = { do: D; room: string; trial: boolean } & Omit<Fields<(typeof SHAPES)[D]>, "room" | "trial">;
-export type ListChange = { do: "open"; room: string; trial: boolean } | (Asked<"copy"> & { once: string }) | (Asked<"rename"> & { name: string }) | ((Asked<"set_aside"> | Asked<"put_back">) & { seen: string });
+export type ListChange = { do: "open" | "undo"; room: string; trial: boolean } | (Asked<"copy"> & { once: string }) | (Asked<"rename"> & { name: string }) | ((Asked<"set_aside"> | Asked<"put_back">) & { seen: string });
 
 export function readListChange(value: unknown): ListChange {
   const what = oneOf(...(Object.keys(SHAPES) as Doing[]))(record(value, "with").do, "do");
@@ -125,17 +127,29 @@ export function listAfter(rooms: RoomsNow, change: ListChange, strips: readonly 
       if (typeof write === "string") return refuseRemoval(write, change.room);
       return { layouts: write.roomLayouts, open: write.roomMap, copies: write.roomCopies };
     }
+    case "undo": {
+      roomIn(rooms, change.room);
+      const before = roomBeforeOutside(rooms, change.room);
+      return typeof before === "string" ? refuseUndo(before, change.room) : withRoomAs(rooms, change.room, before);
+    }
     case "put_back": {
       const now = roomIn(rooms, change.room);
       seenAs(now, change.seen, change.room);
       const copy = copies.changed.find((one) => one.roomId === change.room) ?? refuse("not_found", { about: change.room });
       if (roomVersion(now) !== copy.left) refuse("changed", { about: change.room });
-      const config = putBackKept(now, copy.config);
-      if (change.room === layouts.activeId) return { ...rooms, open: config };
-      return { ...rooms, layouts: { ...layouts, rooms: layouts.rooms.map((room) => (room.id === change.room ? { ...room, config } : room)) } };
+      return withRoomAs(rooms, change.room, putBackKept(now, copy.config));
     }
   }
 }
+
+function withRoomAs(rooms: RoomsNow, roomId: string, config: RoomMapConfig): RoomsNow {
+  const { layouts } = rooms;
+  if (roomId === layouts.activeId) return { ...rooms, open: config };
+  return { ...rooms, layouts: { ...layouts, rooms: layouts.rooms.map((room) => (room.id === roomId ? { ...room, config } : room)) } };
+}
+
+/** `none`: nothing was changed from outside since the app began, or it was undone. */
+export const refuseUndo = (why: "none" | "edited", roomId: string): never => refuse(why === "none" ? "not_found" : "edited", { about: roomId });
 
 export function refuseRemoval(why: "gone" | "last" | "full", roomId: string): never {
   if (why === "full") return refuse("full", { most: REMOVED_ROOMS_MAX });

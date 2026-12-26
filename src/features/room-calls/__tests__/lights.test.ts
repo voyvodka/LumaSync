@@ -177,6 +177,24 @@ describe("lamps the bridge has given other numbers", () => {
     expect(room.lamps.map(({ id, at }) => [id, at]).sort()).toEqual([[lamp, [1, 3]], [added, [2, 3]]].sort());
   });
 
+  it("keep them when a change is undone after the bridge gave out new ones", async () => {
+    const place = (await readRoom()).lamps.find(({ name }) => name === "Corner lamp")!;
+    for (const roomId of ["room-1", "room-2"]) {
+      const before = await readRoom(roomId);
+      okOf(await change(roomId, [{ do: "lamp", light: place.id, looks: "go", at: [2, 1.4], height: 0.5 }], { seen: before.seen }));
+    }
+    renumbered();
+    for (const roomId of ["room-1", "room-2"]) {
+      const trial = await ask("list", { do: "undo", room: roomId, trial: true });
+      expect(await ask("list", { do: "undo", room: roomId })).toEqual(trial);
+      expect(trial).toHaveProperty("ok");
+    }
+    const { lamps } = await readRoom();
+    expect(lamps.find(({ id }) => id === place.id)).toEqual(place);
+    expect(lampsOf("room-1").find(({ lightKey }) => lightKey === LAMP_KEY)?.channelIndex).toBe(1);
+    expect((await readRoom("room-2")).lamps).toEqual([]);
+  });
+
   it("are asked of the bridge anew before a change, and a refused one writes no numbers", async () => {
     await readRoom();
     renumbered();

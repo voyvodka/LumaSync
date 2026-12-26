@@ -12,6 +12,7 @@ import {
   putRoomBack,
   readRoomsNow,
   removeFromOutside,
+  undoFromOutside,
   writeFromOutside,
 } from "@/features/room-map/state/roomWriter";
 import { stripsOf } from "@/features/strips/model/stripSelectors";
@@ -35,6 +36,7 @@ import {
   opened,
   readListChange,
   refuseRemoval,
+  refuseUndo,
   renamed,
   roomIdOf,
   roomIn,
@@ -237,6 +239,11 @@ async function writeList(asked: ListChange, turn: Turn): Promise<void> {
       if (said === "last" || said === "full") refuseRemoval(said, room);
       return notDone(said, room);
     }
+    case "undo": {
+      const said = await undoFromOutside({ roomId: room, until });
+      if (said === "none" || said === "edited") refuseUndo(said, room);
+      return notDone(said, room);
+    }
     case "put_back": {
       const said = await putRoomBack({ roomId: room, until, unlessEdited: true, allow: isSeen });
       if (said === "none") refuse("not_found", { about: room });
@@ -252,7 +259,7 @@ async function list(given: unknown, turn: Turn): Promise<CalledRooms> {
   let rooms = listAfter(now.rooms, asked, stripsOf(now.stored), words());
   if (!asked.trial) {
     // A room is told by what it was read as, and it was read with the lamps under their numbers of now.
-    if ("seen" in asked) await numbersTaken(now);
+    if ("seen" in asked || asked.do === "undo") await numbersTaken(now);
     await writeList(asked, turn);
     rooms = (await readRoomsNow())?.rooms ?? rooms;
   }

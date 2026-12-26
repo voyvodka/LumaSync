@@ -89,7 +89,8 @@
        "back": true,
        "shapes": ["straight", "curved", "cornerLeft", "cornerRight"],
        "legs": ["frame", "wood", "lift", "drawers", "wall"],
-       "legs_colours": ["white", "black"]
+       "legs_colours": ["white", "black"],
+       "shapes_least": {"straight": [0.1, 0.1], "curved": [0.9, 0.55], "cornerLeft": [1.2, 1], "cornerRight": [1.2, 1]}
       },
       {
        "kind": "dining_table",
@@ -201,7 +202,8 @@
        "size": {"usual": [2, 1.4, 0.012], "least": [0.1, 0.1, 0.012], "most": [30, 30, 0.012]},
        "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
        "stands": ["floor"],
-       "back": false
+       "back": false,
+       "fixed": ["height"]
       },
       {
        "kind": "round_rug",
@@ -209,7 +211,8 @@
        "size": {"usual": [1.6, 1.6, 0.012], "least": [0.1, 0.1, 0.012], "most": [30, 30, 0.012]},
        "colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
        "stands": ["floor"],
-       "back": false
+       "back": false,
+       "fixed": ["height"]
       },
       {
        "kind": "plant_round",
@@ -259,7 +262,8 @@
        "stands": ["floor", "on"],
        "back": true,
        "shapes": ["16:9", "16:10", "21:9", "32:9", "4:3", "9:16"],
-       "legs": ["column", "disc", "arm"]
+       "legs": ["column", "disc", "arm"],
+       "fixed": ["depth"]
       },
       {
        "kind": "box",
@@ -272,11 +276,12 @@
       {
        "kind": "column",
        "name": "Column",
-       "size": {"usual": [0.4, 0.4, 2.5], "least": [0.1, 0.1, 1.5], "most": [6, 6, 8]},
+       "size": {"usual": [0.4, 0.4, 2.5], "least": [0.1, 0.1, 2.5], "most": [6, 6, 2.5]},
        "colours": [],
        "stands": ["floor"],
        "back": false,
-       "shapes": ["square", "round"]
+       "shapes": ["square", "round"],
+       "fixed": ["height"]
       },
       {
        "kind": "beam",
@@ -288,6 +293,12 @@
       }
      ],
      "openings": ["window", "door", "picture", "niche"],
+     "opening_sizes": {
+      "window": {"usual": [1.2, 1.3], "least": [0.3, 0.3], "most": [30, 8], "bottom": 0.9},
+      "door": {"usual": [0.85, 2.05], "least": [0.3, 0.3], "most": [30, 8], "bottom": 0},
+      "picture": {"usual": [0.8, 0.6], "least": [0.2, 0.2], "most": [3, 6.56], "bottom": 1.2},
+      "niche": {"usual": [1, 0.8], "least": [0.2, 0.2], "most": [30, 8], "bottom": 0.9}
+     },
      "floors": ["oak", "walnut", "ash", "herringbone", "carpet", "tileLight", "tileDark", "checker", "terracotta", "concrete"],
      "walls": ["warmWhite", "coolWhite", "greige", "blush", "sage", "clay", "ochre", "forest", "navy", "charcoal"],
      "lamps": ["floor_lamp", "signe", "play_bar", "table_lamp", "go", "iris", "bloom", "pendant", "ceiling", "spot", "wall", "lightstrip", "tube", "bulb"],
@@ -296,7 +307,14 @@
      "aspects": ["16:9", "16:10", "21:9", "32:9", "4:3", "9:16"],
      "curtain_colours": ["slate", "caramel", "sage", "charcoal", "cream", "brick"],
      "picture_colours": ["oak", "walnut", "white", "black"],
-     "limits": {"rooms": 12, "removed": 6, "changes": 100, "things": 300}
+     "limits": {
+      "rooms": 12,
+      "removed": 6,
+      "changes": 100,
+      "things": 300,
+      "between_openings": 0.1,
+      "room": {"side": [1, 30], "height": [1.5, 8], "corners": [4, 8]}
+     }
     }
    }
   }

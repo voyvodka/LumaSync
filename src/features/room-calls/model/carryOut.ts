@@ -2,11 +2,11 @@
 import type { RoomMapConfig } from "@/shared/contracts/roomMap";
 import { withReadableScreenAngle } from "@/shared/contracts/roomMap";
 
-import { OPENING_KINDS } from "./catalogue";
 import type { Change } from "./changes";
 import { describeRoom, wholeRoom } from "./describe";
 import { Hands, roomAfter } from "./hands";
 import { BEAM, COLUMN, PIECE_KINDS } from "./kinds";
+import { OPENING_KINDS } from "./openingSizes";
 import type { Pace } from "./pace";
 import { putBuild, setBuild } from "./putBuild";
 import { putOpening, setOpening } from "./putOpening";

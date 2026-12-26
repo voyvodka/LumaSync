@@ -2,6 +2,7 @@
 import { planMetresToHue } from "@/features/room-map/model/hueChannelPosition";
 import { atHeightMetres } from "@/features/room-map/model/lightSeat";
 import { widthForDiagonal } from "@/features/room-map/model/screenSize";
+import { suggestedScene } from "@/features/scenes/model/sceneLibrary";
 import { DEFAULT_ROOM_MAP, type FurniturePlacement, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
 import type { LedStrip } from "@/shared/contracts/strips";
@@ -89,4 +90,5 @@ export const stored = (): Partial<ShellState> => ({
   lastHueAreaId: AREA,
   lastHueBridge: { id: "bridge", ip: "10.0.0.2", name: "Philips Hue" },
   hueAppKey: "key",
+  scenes: [suggestedScene("movie", "movie"), suggestedScene("warmEvening", "warmEvening")],
 } as Partial<ShellState>);

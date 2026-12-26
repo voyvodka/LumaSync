@@ -6,13 +6,24 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { initI18n } from "@/features/i18n/i18n";
+import { runtimeSnapshot } from "@/test/lightingRuntime";
+import { hueRow, lightsNow, stripRow } from "@/test/lights";
 import { put } from "@/test/storedFile";
 
 import { answerCall } from "../answerCall";
-import { stored } from "./fixtures/rooms";
+import { AREA, LAMP_KEY, stored } from "./fixtures/rooms";
 
 vi.mock("@/features/persistence/shellStore", async () => ({ shellStore: (await import("@/test/storedFile")).shellStore }));
-vi.mock("@/features/hue/hueOnboardingApi", async (load) => ({ ...(await load<object>()), getHueAreaChannels: () => Promise.reject(new Error("no bridge here")) }));
+vi.mock("@/features/hue/hueOnboardingApi", async (load) => ({
+  ...(await load<object>()),
+  getHueAreaChannels: async () => ({ status: { code: "HUE_AREA_CHANNELS_OK", message: "", details: null }, areaId: AREA, channels: [{ index: 0, channelId: 0, lightKey: LAMP_KEY, lightIds: ["light-1"], positionX: 0, positionY: 0, positionZ: 0 }] }),
+  getHueLightNames: async () => ({ status: { code: "HUE_LIGHT_NAMES_OK", message: "", details: null }, lights: [{ id: "light-1", name: "Hue floor", archetype: "floor_shade" }] }),
+}));
+vi.mock("@/features/lights/lightsApi", async (load) => ({
+  ...(await load<object>()),
+  getLights: async () => lightsNow(stripRow("lit", { id: "strip-a41", name: "Behind the TV" }), hueRow("lit"), stripRow("unreachable", { id: "strip-c90", name: "Shelf", brand: "wled" })),
+}));
+vi.mock("@/features/mode/modeApi", async (load) => ({ ...(await load<object>()), getLightingRuntime: async () => runtimeSnapshot({ mode: { kind: "ambilight" }, brightness: 0.8 }) }));
 
 interface Example {
   about: string;

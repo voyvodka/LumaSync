@@ -1,6 +1,6 @@
 // What is set in a wall or hangs on one, by where it runs along it.
 import { hungAside, NOTHING_ASIDE, openingPlaced } from "@/features/room-map/model/makeWay";
-import { BETWEEN_OPENINGS, freeParts, LEAST_OPENING_M, type Opening, wallOf } from "@/features/room-map/model/openings";
+import { BETWEEN_OPENINGS, freeParts, type Opening, wallOf } from "@/features/room-map/model/openings";
 import { DOOR, PICTURE, WINDOW } from "@/features/room-map/model/placeExtras";
 import { anchorWallItem } from "@/features/room-map/model/roomStructures";
 import { editStructure } from "@/features/room-map/model/storedStructures";
@@ -9,15 +9,13 @@ import { CURTAIN_TONES, type CurtainStyle, type FurnitureTone, PICTURE_TONES, ty
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 
 import type { ChangeOf, ThingFields } from "./changes";
-import type { OPENING_KINDS } from "./catalogue";
 import { mm, wallsOfRoom } from "./describe";
 import type { Hands } from "./hands";
+import { NICHE, OPENING_SIZES, type OpeningKind } from "./openingSizes";
 import { known, only } from "./putPiece";
 import { needed } from "./shape";
 import type { ThingOf } from "./things";
 import { refuse } from "./wire";
-
-type OpeningKind = (typeof OPENING_KINDS)[number];
 
 const RUN = ["wall", "from", "to", "bottom", "top"] as const;
 const FIELDS: Record<OpeningKind, ReadonlySet<string>> = {
@@ -27,8 +25,6 @@ const FIELDS: Record<OpeningKind, ReadonlySet<string>> = {
   niche: new Set<keyof ThingFields>(RUN),
 };
 
-/** Not in the library: one as deep as a shelf, at a height to see into. */
-const NICHE = { kind: "niche", bottomMeters: 0.9, heightMeters: 0.8, depth: 0.2 } as const;
 const HAIR = 0.0015;
 
 interface Run {
@@ -42,7 +38,7 @@ interface Run {
 /** The heights it is stored at: a door stands on the floor, and a picture hangs no higher than the walls are drawn. */
 function heightsOf(kind: OpeningKind, { bottom, top }: Run, ceiling: number) {
   const tall = mm(top - bottom);
-  if (bottom < -HAIR || tall < (kind === "window" || kind === "door" ? LEAST_OPENING_M : PICTURE_SIDE_M[0]) - HAIR) refuse("does_not_fit");
+  if (bottom < -HAIR || tall < OPENING_SIZES[kind].least[1] - HAIR) refuse("does_not_fit");
   if (top > ceiling + HAIR) refuse("does_not_fit", { most: ceiling });
   const low = mm(Math.max(bottom, 0));
   switch (kind) {
@@ -70,7 +66,7 @@ function heightOf(item: WallStructure): [number, number] {
 function lay(h: Hands, item: WallStructure, run: Run): void {
   const wall = wallsOfRoom(h.room)[run.wall] ?? refuse("does_not_fit");
   const [from, to, width] = [run.from, run.to, mm(run.to - run.from)];
-  const least = item.kind === "window" || item.kind === "door" ? LEAST_OPENING_M : PICTURE_SIDE_M[0];
+  const least = OPENING_SIZES[item.kind].least[0];
   if (width < least - HAIR || from < -HAIR) refuse("does_not_fit");
   if (to > wall.length + HAIR) refuse("does_not_fit", { most: mm(wall.length) });
   if (item.kind === "picture" && width > PICTURE_SIDE_M[1] + HAIR) refuse("does_not_fit", { most: PICTURE_SIDE_M[1] });
@@ -130,9 +126,9 @@ export function putOpening(h: Hands, change: ChangeOf<"put">, kind: OpeningKind)
   const [wall, from, to] = [needed(change.wall, `${where}.wall`), needed(change.from, `${where}.from`), needed(change.to, `${where}.to`)];
   h.roomForOne();
   const ceiling = h.room.dimensions.heightMeters;
-  const usual = { window: [WINDOW.sillMeters, WINDOW.heightMeters], door: [0, DOOR.heightMeters], picture: [PICTURE.bottomMeters, PICTURE.heightMeters], niche: [NICHE.bottomMeters, NICHE.heightMeters] }[kind];
-  const bottom = change.bottom ?? usual[0]!;
-  const top = change.top ?? Math.min(bottom + usual[1]!, ceiling);
+  const { usual, bottom: from0 } = OPENING_SIZES[kind];
+  const bottom = change.bottom ?? from0;
+  const top = change.top ?? Math.min(bottom + usual[1], ceiling);
   const base = { id: h.newId(), x: 0, y: 0, width: 0 };
   const made = { window: { ...WINDOW, curtains: undefined }, door: DOOR, picture: PICTURE, niche: NICHE }[kind];
   lay(h, { ...made, ...base, ...looks(change), ...colourOf(kind, change.colour) } as WallStructure, { wall, from, to, bottom, top });

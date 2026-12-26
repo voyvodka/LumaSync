@@ -1,13 +1,14 @@
+import { BETWEEN_OPENINGS } from "@/features/room-map/model/openings";
+import { ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M, ROOM_SIDE_MAX_M, ROOM_SIDE_MIN_M } from "@/features/room-map/model/roomResize";
 import { REMOVED_ROOMS_MAX } from "@/shared/contracts/roomCopies";
 import { ROOM_LAYOUTS_MAX } from "@/shared/contracts/roomLayouts";
-import { CURTAIN_TONES, FLOOR_FINISHES, PICTURE_TONES, SCREEN_ASPECTS, SCREEN_STYLES_OF, STRUCTURE_KINDS, WALL_COLORS } from "@/shared/contracts/roomMap";
+import { CURTAIN_TONES, FLOOR_FINISHES, PICTURE_TONES, SCREEN_ASPECTS, SCREEN_STYLES_OF, WALL_COLORS } from "@/shared/contracts/roomMap";
 
-import { BEAM, BUILD_SIZES, COLUMN, COLUMN_SHAPES, coloursOf, legColoursOf, legsOf, PIECE_KINDS, shapesOf, sizesOf, standsOf } from "./kinds";
+import { BEAM, BUILD_SIZES, COLUMN, COLUMN_SHAPES, coloursOf, fixedOf, leastByShapeOf, legColoursOf, legsOf, PIECE_KINDS, shapesOf, sizesOf, standsOf } from "./kinds";
 import { HOUSE_LIGHT_WORDS, LAMP_WORDS } from "./lampWords";
-import { CHANGES_MAX, THINGS_MAX } from "./limits";
+import { CHANGES_MAX, ROOM_CORNERS, THINGS_MAX } from "./limits";
+import { OPENING_KINDS, OPENING_SIZES } from "./openingSizes";
 import type { Size } from "./wire";
-
-export const OPENING_KINDS = [STRUCTURE_KINDS.WINDOW, STRUCTURE_KINDS.DOOR, STRUCTURE_KINDS.PICTURE, STRUCTURE_KINDS.NICHE] as const;
 
 export interface CalledKind {
   kind: string;
@@ -19,6 +20,10 @@ export interface CalledKind {
   shapes?: readonly string[];
   legs?: readonly string[];
   legs_colours?: readonly string[];
+  /** The least width and depth of each of its shapes, where they differ. */
+  shapes_least?: Readonly<Record<string, readonly [number, number]>>;
+  /** The sides that nothing sets. */
+  fixed?: readonly string[];
 }
 
 const sized = ({ usual, least, most }: { usual: Readonly<Size>; least: Readonly<Size>; most: Readonly<Size> }) => ({ usual: [...usual] as Size, least: [...least] as Size, most: [...most] as Size });
@@ -26,7 +31,7 @@ const sized = ({ usual, least, most }: { usual: Readonly<Size>; least: Readonly<
 /** All there is to put in a room, and between what. */
 export function catalogue() {
   const kinds = PIECE_KINDS.map((piece): CalledKind => {
-    const [shapes, legs, legColours] = [shapesOf(piece), legsOf(piece), legColoursOf(piece)];
+    const [shapes, legs, legColours, least, fixed] = [shapesOf(piece), legsOf(piece), legColoursOf(piece), leastByShapeOf(piece), fixedOf(piece.kind)];
     return {
       kind: piece.kind,
       name: piece.name,
@@ -37,12 +42,15 @@ export function catalogue() {
       ...(shapes && { shapes }),
       ...(legs && { legs }),
       ...(legColours && { legs_colours: legColours }),
+      ...(least && { shapes_least: least }),
+      ...(fixed && { fixed }),
     };
   });
   const built = (kind: typeof COLUMN | typeof BEAM, name: string): CalledKind => ({ kind, name, size: sized(BUILD_SIZES[kind]), colours: [], stands: ["floor"], back: false });
   return {
-    kinds: [...kinds, { ...built(COLUMN, "Column"), shapes: COLUMN_SHAPES }, built(BEAM, "Beam")],
+    kinds: [...kinds, { ...built(COLUMN, "Column"), shapes: COLUMN_SHAPES, fixed: fixedOf(COLUMN) }, built(BEAM, "Beam")],
     openings: OPENING_KINDS,
+    opening_sizes: OPENING_SIZES,
     floors: Object.values(FLOOR_FINISHES),
     walls: Object.values(WALL_COLORS),
     lamps: LAMP_WORDS,
@@ -51,6 +59,6 @@ export function catalogue() {
     aspects: Object.values(SCREEN_ASPECTS),
     curtain_colours: CURTAIN_TONES,
     picture_colours: PICTURE_TONES,
-    limits: { rooms: ROOM_LAYOUTS_MAX, removed: REMOVED_ROOMS_MAX, changes: CHANGES_MAX, things: THINGS_MAX },
+    limits: { rooms: ROOM_LAYOUTS_MAX, removed: REMOVED_ROOMS_MAX, changes: CHANGES_MAX, things: THINGS_MAX, between_openings: BETWEEN_OPENINGS, room: { side: [ROOM_SIDE_MIN_M, ROOM_SIDE_MAX_M], height: [ROOM_HEIGHT_MIN_M, ROOM_HEIGHT_MAX_M], corners: ROOM_CORNERS } },
   };
 }

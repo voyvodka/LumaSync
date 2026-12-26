@@ -1,5 +1,5 @@
 // The changes a call can ask for, as they come in. Which field goes for which thing is for that thing to say.
-import { CHANGES_MAX } from "./limits";
+import { CHANGES_MAX, ROOM_CORNERS } from "./limits";
 import { degrees, type Fields, fields, id, list, metres, name, needed, oneOf, place, point, type Read, record, size, whole, word } from "./shape";
 import { refuse } from "./wire";
 
@@ -27,7 +27,7 @@ const THING = {
 
 const does = (what: string) => ({ do: oneOf(what) });
 const SHAPES = {
-  size: { ...does("size"), corners: list(point, 4, 8), height: metres },
+  size: { ...does("size"), corners: list(point, ...ROOM_CORNERS), height: metres },
   finish: { ...does("finish"), floor: word, walls: word },
   clear: does("clear"),
   put: { ...does("put"), kind: word, as: id, ...THING },

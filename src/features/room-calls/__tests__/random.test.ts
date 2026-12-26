@@ -181,6 +181,13 @@ describe("any call in any room", () => {
       expect(numbersIn(done.ok).every(Number.isFinite), said).toBe(true);
       expect(outsideNow(was, onFile()), said).toEqual([]);
       expect(roomAfter(onFile(), {}), said).toEqual(onFile());
+      // One that changed nothing leaves the change before it the last.
+      if (okOf(done).room.seen === seen || d.next() < 0.7) continue;
+      const undone = await ask("list", { do: "undo", room: "room-1", trial: true });
+      expect(await ask("list", { do: "undo", room: "room-1" }), said).toEqual(undone);
+      // A strip that an older build left beside its screen is behind it from the first write on: read alike, stored other.
+      const now = await readRoom();
+      expect(now, said).toEqual({ ...room, seen: now.seen });
     }
     expect(errors).not.toHaveBeenCalled();
     vi.restoreAllMocks();

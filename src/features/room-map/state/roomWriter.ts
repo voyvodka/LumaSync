@@ -28,7 +28,7 @@ import {
   takeRoomIn,
   withCopy,
 } from "../model/roomCopies";
-import { type HueAreaRead, lightReader, type NumberedLights, readLightsInRooms } from "../model/hueLightNumbers";
+import { type HueAreaRead, lightReader, numberedAs, type NumberedLights, readLightsInRooms } from "../model/hueLightNumbers";
 import { imageLabel } from "../model/imageLabel";
 import { underArea } from "../model/movedArea";
 import { normalizeRoomLayouts, type RoomLayoutsWrite, writeIntoRoom } from "../model/roomLayouts";
@@ -126,6 +126,8 @@ interface OnScreen {
   putBack: (stored: ShellState, asked: Pick<PutBack, "unlessEdited" | "allow">) => Promise<PutBackResult>;
   /** The lights as the bridge has them, into every room and what is shown here. */
   takeLights: (read: HueAreaRead) => Promise<boolean>;
+  /** The last change from outside in this room undone. */
+  undoOutside: () => Promise<OutsideUndoResult>;
   /** Another room opens in this turn of the queue. */
   changeRoom: (change: CopiesChange) => Promise<RoomChangeResult>;
   /** What was done from outside stays: no copy of the room is written later. */
@@ -312,6 +314,72 @@ export function takeLightsFromOutside(read: HueAreaRead): Promise<boolean> {
   });
 }
 
+/** The last change from outside in a room: what it found, how it left the room, and the copy there was before it. For as
+ *  long as the app runs; the copy is the way back after that. */
+interface OutsideChange {
+  was: RoomMapConfig;
+  left: string;
+  copy: StoredRoomCopy | undefined;
+}
+const lastOutside = new Map<string, OutsideChange>();
+
+/** That change, while nobody has edited the room since. The room's copy knows it too, and goes along where the bridge
+ *  or an opening changed the room and no person did. */
+function changeToUndo(roomId: string, room: RoomMapConfig, copy: StoredRoomCopy | undefined): OutsideChange | "none" | "edited" {
+  const last = lastOutside.get(roomId);
+  const now = roomVersion(room);
+  return !last ? "none" : last.left === now || copy?.left === now ? last : "edited";
+}
+
+/** The copy the room has once that change is undone: the one from before it, as others have written it since. */
+const copyBefore = ({ was, copy }: OutsideChange, found: StoredRoomCopy | undefined, now: RoomMapConfig): StoredRoomCopy | undefined =>
+  copy && { ...(found?.at === copy.at ? found : copy), left: copy.left === roomVersion(was) ? roomVersion(now) : copy.left };
+
+/** The room with that change undone: where it is no step of the screen, as a step would have done it. Not as `putBackOpen`
+ *  has it: that one keeps a strip the change itself put there. */
+function withoutChange({ was }: OutsideChange, room: RoomMapConfig, isOpen: boolean): RoomMapConfig {
+  const before = putBackKept(room, numberedAs(was, room));
+  return isOpen ? roomMapReducer({ ...initialRoomMapState(), config: room, past: [before] }, { type: "undo" }).config : before;
+}
+
+/** The room as `undoFromOutside` would leave it, for one that is only asked. */
+export function roomBeforeOutside({ layouts, open, copies }: RoomsNow, roomId: string): RoomMapConfig | "none" | "edited" {
+  const room = roomId === layouts.activeId ? open : layouts.rooms.find((one) => one.id === roomId)?.config;
+  if (!room) return "none";
+  const change = changeToUndo(roomId, room, copies.changed.find((one) => one.roomId === roomId));
+  return typeof change === "string" ? change : withoutChange(change, room, roomId === layouts.activeId);
+}
+
+export type OutsideUndoResult = Exclude<PutBackResult, "refused">;
+
+/** One step back: the last change from outside in the room, while nobody has edited it since. In the room on screen it
+ *  is the user's own undo, whose redo brings it back. */
+export function undoFromOutside({ roomId, until }: { roomId: string; until: number }): Promise<OutsideUndoResult> {
+  return inTurn<OutsideUndoResult>(roomId, "failed", async (open) => {
+    if (Date.now() > until) return "late";
+    if (open) return open.undoOutside();
+    let said: OutsideUndoResult = "none";
+    const made: { change?: OutsideChange } = {};
+    const { write } = await storeEdit({
+      roomId,
+      copy: (found, _was, now) => made.change && copyBefore(made.change, found, now),
+      edit: (room, stored) => {
+        const change = changeToUndo(roomId, room, normalizeRoomCopies(stored.roomCopies).changed.find((one) => one.roomId === roomId));
+        said = Date.now() > until ? "late" : typeof change === "string" ? change : "back";
+        if (said !== "back" || typeof change === "string") return null;
+        made.change = change;
+        const patch = withoutChange(change, room, normalizeRoomLayouts(stored.roomLayouts).activeId === roomId);
+        return editedRoom(roomId, room, { type: "apply", patch, replace: true });
+      },
+    });
+    if (write) {
+      lastOutside.delete(roomId);
+      screen?.wroteElsewhere(write.roomLayouts);
+    }
+    return said;
+  });
+}
+
 /** A write from outside the editor, into any room, whether the map is open or not. In the room on screen it
  *  waits until the user lets go of what they hold, and is an undo step of its own after theirs. The first one
  *  leaves a copy of the room as it was, in the same write. */
@@ -320,9 +388,13 @@ export function writeFromOutside({ roomId, edit, until }: OutsideWrite): Promise
   return inTurn<OutsideWriteResult>(roomId, "failed", async (open) => {
     if (open) return isLate() ? "late" : open.writeOutside(edit);
     let said: OutsideWriteResult = "written";
+    const made: { change?: OutsideChange } = {};
     const { write, dropped } = await storeEdit({
       roomId,
-      copy: (found, was, now) => copyAfterOutside(found, was, now, Date.now()),
+      copy: (found, was, now) => {
+        made.change = { was, left: roomVersion(now), copy: found };
+        return copyAfterOutside(found, was, now, Date.now());
+      },
       edit: (room) => {
         // Here and not before the file's turn, which can be long in coming.
         if (isLate()) {
@@ -335,6 +407,7 @@ export function writeFromOutside({ roomId, edit, until }: OutsideWrite): Promise
         return next === room ? null : next;
       },
     });
+    if (write && made.change) lastOutside.set(roomId, made.change);
     if (write) screen?.wroteElsewhere(write.roomLayouts);
     return write || dropped ? said : "gone";
   });
@@ -359,7 +432,13 @@ export interface PutBack {
 /** The room as it was before the first change from outside, whatever was done since. */
 export function putRoomBack({ roomId, unlessEdited = false, allow, until = Infinity }: PutBack): Promise<PutBackResult> {
   const putBack = async (open: OnScreen | null, now: ShellState): Promise<PutBackResult> => {
-    if (open) return Date.now() > until ? "late" : open.putBack(now, { unlessEdited, allow });
+    if (Date.now() > until) return "late";
+    const said = await (open ? open.putBack(now, { unlessEdited, allow }) : putBackOnFile());
+    // All of it is taken back, and no single change is left to undo.
+    if (said === "back" || said === "unsaved") lastOutside.delete(roomId);
+    return said;
+  };
+  const putBackOnFile = async (): Promise<PutBackResult> => {
     let said: PutBackResult = "none";
     const { write } = await storeEdit({
       roomId,
@@ -497,6 +576,7 @@ export const keepRoom = (roomId: string): Promise<boolean> => {
   return inTurn(null, false, async () => {
     await storeRooms(({ copies }) => ({ roomCopies: { ...copies, changed: copies.changed.filter((copy) => copy.roomId !== roomId) } }));
     if (screen?.roomId() === roomId) screen.keepAsIs();
+    lastOutside.delete(roomId);
     return true;
   });
 };
@@ -711,7 +791,11 @@ export function createRoomMap(): RoomMap {
       const patch = edit(before.config);
       if (patch === null) return "refused";
       const map = roomMapReducer(before, { type: "apply", patch });
-      if (map.config !== before.config) setCopy(map.config, copyAfterOutside(copyAt.get(before.config), before.config, map.config, Date.now()));
+      if (map.config !== before.config) {
+        const copy = copyAt.get(before.config);
+        setCopy(map.config, copyAfterOutside(copy, before.config, map.config, Date.now()));
+        lastOutside.set(before.roomId, { was: before.config, left: roomVersion(map.config), copy });
+      }
       set({ map });
       // One that an earlier save could not write is still to be saved, though nothing changes now.
       if (map.saveSeq === before.saveSeq && unsaved === null) return "written";
@@ -731,6 +815,22 @@ export function createRoomMap(): RoomMap {
       const patch = openedRoom(putBackOpen(room, (kept ?? copy).config, stripsOf(stored), newStripId));
       const map = roomMapReducer(view.map, { type: "apply", patch, replace: true });
       setCopy(map.config, undefined);
+      set({ map });
+      return (await writeRoom(roomId, map.config)) ? "back" : "unsaved";
+    },
+    undoOutside: async () => {
+      const before = view.map;
+      const { roomId, config, past } = before;
+      const change = changeToUndo(roomId, config, copyAt.get(config));
+      if (typeof change === "string") return change;
+      const step = past[past.length - 1];
+      const isStep = step !== undefined && roomVersion(step) === roomVersion(change.was);
+      // Made while the map was closed it is no step here, and becomes one.
+      const action: RoomMapAction = isStep ? { type: "undo" } : { type: "apply", patch: openedRoom(withoutChange(change, config, true)), replace: true };
+      const map = roomMapReducer(before, action);
+      if (isStep) carryCopies(before, action, map);
+      else setCopy(map.config, copyBefore(change, copyAt.get(config), map.config));
+      lastOutside.delete(roomId);
       set({ map });
       return (await writeRoom(roomId, map.config)) ? "back" : "unsaved";
     },

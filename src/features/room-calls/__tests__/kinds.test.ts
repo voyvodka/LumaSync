@@ -55,6 +55,30 @@ describe("the kinds a call names", () => {
   });
 });
 
+describe("the limits a caller is told", () => {
+  const all = catalogue();
+  const size = (kind: string) => all.kinds.find((one) => one.kind === kind)!;
+
+  it("say which sides nothing sets, and give those one size", () => {
+    expect(all.kinds.filter(({ fixed }) => fixed).map(({ kind, fixed }) => [kind, fixed])).toEqual([["rug", ["height"]], ["round_rug", ["height"]], ["monitor", ["depth"]], ["column", ["height"]]]);
+    for (const { fixed, size: is } of all.kinds) {
+      ["width", "depth", "height"].forEach((side, i) => expect(is.least[i] === is.most[i]).toBe(fixed?.includes(side) ?? false));
+    }
+  });
+
+  it("give each shape of a desk its least, and no kind else", () => {
+    expect(size("desk").shapes_least).toEqual({ straight: [0.1, 0.1], curved: [0.9, 0.55], cornerLeft: [1.2, 1], cornerRight: [1.2, 1] });
+    expect(Object.keys(size("desk").shapes_least!)).toEqual(expect.arrayContaining([...size("desk").shapes!]));
+    expect(all.kinds.filter(({ shapes_least }) => shapes_least)).toHaveLength(1);
+  });
+
+  it("have every opening, its usual size between the least and the most", () => {
+    expect(Object.keys(all.opening_sizes).sort()).toEqual([...all.openings].sort());
+    for (const { usual, least, most } of Object.values(all.opening_sizes)) usual.forEach((side, i) => expect(side >= least[i]! && side <= most[i]!).toBe(true));
+    expect(all.limits.room).toEqual({ side: [1, 30], height: [1.5, 8], corners: [4, 8] });
+  });
+});
+
 describe("the lamps a call names", () => {
   it("are every one the picker has, each by one word", () => {
     expect(LAMP_WORDS).toHaveLength(FIXTURE_ORDER.length);

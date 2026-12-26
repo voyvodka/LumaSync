@@ -138,6 +138,7 @@ export interface CalledLights {
 export type RefusalCode =
   | "not_found"
   | "changed"
+  | "edited"
   | "locked"
   | "does_not_fit"
   | "full"

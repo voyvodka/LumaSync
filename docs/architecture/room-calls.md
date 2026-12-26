@@ -46,7 +46,11 @@ to call it loads it with `import()`, so that neither the start of the app nor th
 
 - **Texts** are cut and cleaned as they come in (`shape.ts`): half a character is refused in an id and taken out of a name,
   and a name of which nothing would be seen is none. The other side could not read an answer with half a character in it.
-- **Whoever brings the calls counts them.** A trial writes nothing and works as much as the change does, so it counts too.
+- **Whoever brings the calls counts the changes.** A trial writes nothing and is not counted. It works as much as the
+  change does, so what bounds it is the time one call may work.
+- **There are two ways back.** `put_back` is all that was done from outside, and lasts until the user decides. `undo` is
+  the last change alone (`undoFromOutside`), for as long as the app runs and nobody has edited the room since. In the room
+  on screen it is the user's own undo, with its redo; made while the map was closed, the way back is a step there.
 
 ## Where a call and the editor differ
 

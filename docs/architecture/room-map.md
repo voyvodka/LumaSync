@@ -239,6 +239,9 @@ room's panel.
   `openFromOutside` opens another room or a new one, and `editListFromOutside` names or copies one and leaves the open one
   open. Both wait for the hand, whatever room it is in. `readRoomsNow` reads what such a write would find: the file with
   what is still owed to it, and the open room as it is on screen. What calls all of these is in `room-calls.md`.
+- **The last change from outside can be undone alone** (`undoFromOutside`), once, while nobody edited the room since and
+  the app runs. On screen it is the undo step that change made. With the map closed it is worked out as that step would
+  have been, and not as a copy is put back: that keeps every strip there is, also one the change itself had put there.
 - **What was done from outside can be taken back, for as long as the user has not decided** (`ShellState.roomCopies`,
   `contracts/roomCopies.ts`; rules in `model/roomCopies.ts`). Undo is not enough: it is gone when the map closes, and
   a room that was not on screen never had one.

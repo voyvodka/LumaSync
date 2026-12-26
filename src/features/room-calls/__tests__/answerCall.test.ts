@@ -240,6 +240,117 @@ describe.each([["on screen", true], ["with the editor closed", false]])("a chang
   });
 });
 
+describe.each([["on screen", true], ["with the editor closed", false]])("the last change undone, %s", (_how, isOpen) => {
+  const undo = (room = "room-1", trial = false) => ask<CalledRooms>("list", { do: "undo", room, ...(trial && { trial }) });
+  const gone = [{ do: "take_out", id: "p-3" }];
+  beforeEach(async () => {
+    if (isOpen) await openMap();
+  });
+
+  it.each(["room-1", "room-2"])("is that one alone, once, and all of them can be put back after it: %s", async (room) => {
+    const first = room === "room-1" ? moved : [{ do: "set", id: "p-3", at: [4, 1.5] }];
+    const before = await readRoom(room);
+    const one = okOf(await change(room, first)).room;
+    okOf(await change(room, gone.map((take) => ({ ...take, id: "p-1" }))));
+    const [writes, now] = [file.writes, await readRoom(room)];
+    const trial = okOf(await undo(room, true));
+    expect([file.writes, await readRoom(room)]).toEqual([writes, now]);
+
+    expect(okOf(await undo(room))).toEqual(trial);
+    expect(await readRoom(room)).toEqual(one);
+    expect(await undo(room)).toEqual({ no: { code: "not_found", about: room } });
+    okOf(await ask("list", { do: "put_back", room, seen: seenOf(room) }));
+    expect((await readRoom(room)).pieces).toEqual(before.pieces);
+  });
+
+  it("leaves nothing to put back when it was the only one, and nothing to undo once all was put back", async () => {
+    okOf(await change("room-1", moved));
+    okOf(await undo());
+    expect(file.state.roomCopies?.changed ?? []).toEqual([]);
+    expect(await ask("list", { do: "put_back", room: "room-1", seen: seenOf() })).toEqual({ no: { code: "not_found", about: "room-1" } });
+    okOf(await change("room-1", moved));
+    okOf(await ask("list", { do: "put_back", room: "room-1", seen: seenOf() }));
+    expect(await undo()).toEqual({ no: { code: "not_found", about: "room-1" } });
+  });
+
+  it("is not done over an edit by hand, nor where nothing was changed", async () => {
+    expect(await undo("room-2")).toEqual({ no: { code: "not_found", about: "room-2" } });
+    expect(await undo("room-9")).toEqual({ no: { code: "not_found", about: "room-9" } });
+    okOf(await change("room-1", moved));
+    if (map) map.apply("room-1", { furniture: [] });
+    else file.state.roomMap = { ...file.state.roomMap!, furniture: [] };
+    await settle();
+    expect(await undo("room-1", true)).toEqual({ no: { code: "edited", about: "room-1" } });
+    expect(await undo()).toEqual({ no: { code: "edited", about: "room-1" } });
+    expect(onFile().furniture).toEqual([]);
+  });
+
+  it("takes a strip out again that the change itself put there", async () => {
+    file.state.roomMap = { ...file.state.roomMap!, usbStrips: [], tvAnchor: { ...file.state.roomMap!.tvAnchor!, backlightStripId: undefined } };
+    if (isOpen) {
+      close();
+      await settle();
+      await openMap();
+    }
+    okOf(await change("room-1", [{ do: "strip", light: "strip-a41", behind: "screen" }]));
+    expect((await readRoom()).strips).toHaveLength(1);
+    okOf(await undo());
+    expect((await readRoom()).strips).toEqual([]);
+  });
+
+  it("can be asked for again when the disk was full", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    okOf(await change("room-2", [{ do: "clear" }]));
+    file.full = true;
+    expect(await undo("room-2")).toEqual({ no: { code: "failed" } });
+    file.full = false;
+    okOf(await undo("room-2"));
+    expect((await readRoom("room-2")).pieces).toHaveLength(3);
+  });
+});
+
+describe("the last change undone in the room on screen", () => {
+  const undo = () => ask<CalledRooms>("list", { do: "undo", room: "room-1" });
+
+  it("is the user's own undo, and theirs to redo", async () => {
+    const open = await openMap();
+    const before = open.view().map;
+    okOf(await change("room-1", moved));
+    const after = open.view().map.config;
+    okOf(await undo());
+    expect(open.view().map.config).toBe(before.config);
+    expect(open.view().map.past).toHaveLength(0);
+    open.redo();
+    expect(open.view().map.config).toEqual(after);
+  });
+
+  it("was undone by the user already: then it is not undone again over them", async () => {
+    const open = await openMap();
+    okOf(await change("room-1", moved));
+    open.undo();
+    await settle();
+    expect(await undo()).toEqual({ no: { code: "edited", about: "room-1" } });
+  });
+
+  it("is a step of its own when the change was made before the editor opened", async () => {
+    okOf(await change("room-1", moved));
+    const open = await openMap();
+    okOf(await undo());
+    expect(sofa(open.view().map.config).x).toBeCloseTo(0.35);
+    expect(open.view().map.past).toHaveLength(1);
+    open.undo();
+    expect(sofa(open.view().map.config).x).toBeCloseTo(0.05);
+  });
+
+  it("waits until they let go of what they hold", async () => {
+    const open = await openMap();
+    okOf(await change("room-1", moved));
+    open.apply("room-1", (now) => ({ furniture: now.furniture.map((one) => (one.id === "3" ? { ...one, x: one.x + 0.2 } : one)) }), { gesture: "drag" });
+    expect(await undo()).toEqual({ no: { code: "edited", about: "room-1" } });
+    expect(sofa().x).toBeCloseTo(0.05);
+  });
+});
+
 describe("with a person in the room", () => {
   const drag = () => map!.apply("room-1", (now) => ({ furniture: now.furniture.map((one) => (one.id === "3" ? { ...one, x: one.x + 0.2 } : one)) }), { gesture: "drag" });
 

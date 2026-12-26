@@ -1,9 +1,10 @@
 // The library's pieces by one word each. Sizes, tones and what a piece can stand on are the library's own.
+import { DESK_MIN } from "@/features/room-view/model/deskPlan";
 import { autoVariant, COMPUTER_HEIGHT, CORNER_LEAST, type FurnitureModel, modelTop } from "@/features/room-view/model/furnitureModel";
 import { isExtra, modelSize, standsOnTop } from "@/features/room-map/model/furnitureKinds";
 import { furnitureTile } from "@/features/room-map/model/paletteTiles";
 import { LEAST_TYPED_M } from "@/features/room-map/model/pieceSizing";
-import { ROOM_HEIGHT_MAX_M, ROOM_HEIGHT_MIN_M, ROOM_SIDE_MAX_M } from "@/features/room-map/model/roomResize";
+import { ROOM_SIDE_MAX_M } from "@/features/room-map/model/roomResize";
 import { SIZE_UNITS, widthForDiagonal } from "@/features/room-map/model/screenSize";
 import {
   DEFAULT_ROOM_DIMENSIONS,
@@ -120,6 +121,13 @@ export const shapesOf = ({ kind }: PieceKind): readonly string[] | undefined => 
 export const legsOf = ({ kind }: PieceKind): readonly string[] | undefined => (kind === "desk" ? Object.values(DESK_LEGS) : kind === "monitor" ? SCREEN_STYLES_OF.monitor : undefined);
 export const legColoursOf = ({ kind }: PieceKind): readonly string[] | undefined => (kind === "desk" ? DESK_LEG_TONES : undefined);
 
+type Side = "width" | "depth" | "height";
+/** What nothing sets: a size that says it is taken, and the thing keeps its own. */
+export const fixedOf = (kind: string): readonly Side[] | undefined => (kind === "monitor" ? ["depth"] : kind === COLUMN || kind === "rug" || kind === "round_rug" ? ["height"] : undefined);
+
+/** The least a desk of each shape is made, along its back and away from it. */
+export const leastByShapeOf = ({ kind }: PieceKind): Readonly<Record<string, readonly [number, number]>> | undefined => (kind === "desk" ? DESK_MIN : undefined);
+
 export const COLUMN = "column";
 export const BEAM = "beam";
 export const COLUMN_SHAPES = ["square", "round"] as const;
@@ -128,6 +136,6 @@ const TALL = DEFAULT_ROOM_DIMENSIONS.heightMeters;
 /** What a room is built with, as pieces: a column goes from the floor to the ceiling, whatever that is, and a beam hangs
  *  under it, its length first and as far down as it is high. */
 export const BUILD_SIZES = {
-  [COLUMN]: { usual: [0.4, 0.4, TALL], least: [LEAST_TYPED_M, LEAST_TYPED_M, ROOM_HEIGHT_MIN_M], most: [6, 6, ROOM_HEIGHT_MAX_M] },
+  [COLUMN]: { usual: [0.4, 0.4, TALL], least: [LEAST_TYPED_M, LEAST_TYPED_M, TALL], most: [6, 6, TALL] },
   [BEAM]: { usual: [2, 0.3, 0.3], least: [0.2, LEAST_TYPED_M, LEAST_TYPED_M], most: [ROOM_SIDE_MAX_M, 2, 1] },
 } as const satisfies Record<string, { usual: Readonly<Size>; least: Readonly<Size>; most: Readonly<Size> }>;
