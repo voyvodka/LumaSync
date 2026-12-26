@@ -288,8 +288,8 @@ export const DELETE_HUE_AREA_STATUS = {
   ASK_FIRST: "HUE_AREA_ASK_FIRST",
   CHANGED_ELSEWHERE: "HUE_AREA_CHANGED_ELSEWHERE",
   IN_USE: "HUE_AREA_IN_USE",
-  /** Hue would not leave the running mode, its stream did not end, or the bridge still reports one after
-   *  our stop. The area stands. */
+  /** Hue would not leave the running mode, was switched on again meanwhile, its stream did not end, or the
+   *  bridge still reports one after our stop. The area stands. */
   STILL_LIT: "HUE_AREA_STILL_LIT",
   /** It was gone already. If it was the chosen one, none is chosen now. */
   GONE: "HUE_AREA_GONE",

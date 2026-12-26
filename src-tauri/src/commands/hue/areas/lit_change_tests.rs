@@ -889,6 +889,8 @@ fn an_area_stays_for_a_hue_that_was_switched_on_again_and_has_not_started_yet() 
             assert_eq!(deleted.status.code, "HUE_AREA_STILL_LIT", "{case}");
             assert!(rig.hue.streaming(), "{case}");
             assert_eq!(rig.hue.live_area().as_deref(), Some("area-1"), "{case}");
+            let again = block_on(deleting(&house)).unwrap().status.code;
+            assert_eq!(again, "HUE_AREA_DELETED", "{case}: the way on");
         }
     }
 }
