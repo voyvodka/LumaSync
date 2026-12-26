@@ -80,7 +80,7 @@ export function TapeFields({ entry, onChange, invalid, large = false, ledsId, on
           value={entry.density === undefined ? null : String(entry.density)}
           onChange={(density) => pick(Number(density))}
         />
-        {onDensity && <OtherDensity density={other ? entry.density : undefined} onPick={pick} />}
+        {onDensity && <OtherDensity density={other ? entry.density : undefined} onPick={pick} onCancel={onCancel} />}
         <InfoTip label={t("calibration:setup.lengthHelp")}>{t("calibration:setup.countHint")}</InfoTip>
       </div>
     </div>
@@ -88,12 +88,15 @@ export function TapeFields({ entry, onChange, invalid, large = false, ledsId, on
 }
 
 /** One that no chip has, taken as the field is left. */
-function OtherDensity({ density, onPick }: { density: number | undefined; onPick: (density: number) => void }) {
+function OtherDensity({ density, onPick, onCancel }: { density: number | undefined; onPick: (density: number) => void; onCancel?: () => void }) {
   const { t } = useTranslation();
+  const back = (input: HTMLInputElement) => {
+    input.value = density === undefined ? "" : String(density);
+  };
   const take = (input: HTMLInputElement) => {
     const typed = Number.parseInt(input.value, 10);
     if (Number.isFinite(typed) && typed > 0 && typed !== density) onPick(typed);
-    else input.value = density === undefined ? "" : String(density);
+    else back(input);
   };
   return (
     <input
@@ -113,9 +116,13 @@ function OtherDensity({ density, onPick }: { density: number | undefined; onPick
       }}
       onBlur={(e) => take(e.target)}
       onKeyDown={(e) => {
-        if (e.key !== "Enter") return;
-        e.preventDefault();
-        take(e.currentTarget);
+        if (e.key === "Escape") {
+          back(e.currentTarget);
+          onCancel?.();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          take(e.currentTarget);
+        }
       }}
     />
   );

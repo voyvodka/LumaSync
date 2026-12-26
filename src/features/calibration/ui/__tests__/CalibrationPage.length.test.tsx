@@ -1,7 +1,7 @@
 // The strip's own length in LED Setup: asked for in LEDs or metres, shown in the dock, and what of it
 // does not fit round the screen set aside. Whoever sets nothing aside edits and saves as before.
 
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -226,6 +226,17 @@ describe("the strip's length in the dock", () => {
     await user.keyboard("{Escape}");
     await save(user);
     expect(changes[0]!.change).toEqual({ layout: expect.objectContaining({ totalLeds: 150 }), tape: { leds: null, ledsPerMeter: 74 } });
+  });
+
+  it.each(["45", ""])("leaves the density as it was for an Escape in its own field, with %j typed", async (typed) => {
+    const { user } = await open({ layout: layoutOf(20, 10), tape: { ledsPerMeter: 74 } });
+    const other = (await lengthFields(user)).getByRole<HTMLInputElement>("textbox", { name: "calibration:setup.densityOther" });
+    await user.clear(other);
+    if (typed) await user.type(other, typed);
+    await user.keyboard("{Escape}");
+    fireEvent.blur(other);
+    expect(other.value).toBe("74");
+    expect(screen.getByTestId("strip-length")).toHaveTextContent("74/m");
   });
 
   it("takes a number left for a density, and the density with the same press", async () => {
