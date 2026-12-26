@@ -74,7 +74,7 @@ export default {
       stopFailed: "{{targets}} didn't stop — it is still lit",
       stopFailedUsb: "{{targets}} didn't stop — switch the mode Off to stop the strip",
       onScreen: {
-        noLight: "Can't set this on screen — no light can show it",
+        noLight: "No light to show it — connect one or turn one on first",
         noHue: "Can't set this on screen — Hue isn't lit",
         noRoom: "Can't set this on screen — the saved room can't be read",
         noDisplay: "Can't set this on screen — no display is connected",

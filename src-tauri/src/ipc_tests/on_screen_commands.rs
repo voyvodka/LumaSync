@@ -219,7 +219,11 @@ fn the_overlays_controls_with_no_session_never_reject() {
     let told = invoke(&webview, "set_on_screen_delay", delay).expect("a delay must resolve");
     assert_eq!(told["code"], "ON_SCREEN_NOT_OPEN");
 
-    let picture = invoke(&webview, "set_on_screen_picture", json!({ "shown": true }));
+    let picture = invoke(
+        &webview,
+        "set_on_screen_picture",
+        json!({ "scene": "spiral" }),
+    );
     let picture = picture.expect("the picture must resolve");
     assert_eq!(status_code(&picture), "ON_SCREEN_NOT_OPEN");
 

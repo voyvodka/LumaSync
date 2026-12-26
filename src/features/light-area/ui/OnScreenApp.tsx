@@ -9,7 +9,7 @@ import type { TranslationKey } from "@/features/i18n/catalogue";
 import { usePreference } from "@/features/persistence/preferences";
 import { shellStore } from "@/features/persistence/shellStore";
 import { OUTPUT_DELAY_RANGE_MS } from "@/shared/contracts/mode";
-import { type AreaSession, ON_SCREEN_STATUS, type OnScreenLamp, type OpenSession, type SetOnScreenDelayPayload, type SetOnScreenLookPayload } from "@/shared/contracts/onScreen";
+import { type AreaSession, ON_SCREEN_STATUS, type OnScreenLamp, type OpenSession, type SetOnScreenDelayPayload, type SetOnScreenLookPayload, TEST_SCENES, type TestScene } from "@/shared/contracts/onScreen";
 import type { HueLookAt } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
@@ -31,6 +31,8 @@ const LET_GO_MS = 400;
 const TOUCH_MS = 1000;
 /** How much wider one line of a wheel makes it. */
 const WHEEL_WIDER = 0.0012;
+/** The bar over a test scene goes this long after the last move. */
+const STILL_MS = 3000;
 /** Below this the bar stands at the top, or it would lie on the area. */
 const LOW = 0.68;
 
@@ -39,7 +41,8 @@ export function OnScreenApp() {
   useTouches();
   // The window outlives its session, hidden, and is there before the first answer.
   if (session?.state !== "open") return null;
-  return session.show === "delay" ? <Delay session={session} /> : <Area session={session} />;
+  if (session.show === "area") return <Area session={session} />;
+  return session.show === "delay" ? <Delay session={session} /> : <Scenes session={session} />;
 }
 
 function useTouches() {
@@ -195,9 +198,11 @@ function Area({ session }: { session: AreaSession }) {
     const { areaId, lamps } = session;
     void openOnScreen({ show: "area", areaId, channelId, lamps, lights });
   };
-  const showPicture = () => {
+  const [isChoosing, setIsChoosing] = useState(false);
+  const showPicture = (scene: TestScene | null) => {
     setTrouble(null);
-    void setOnScreenPicture(!session.picture).then(({ status }) => setTrouble(SAID[status.code] ?? null));
+    setIsChoosing(false);
+    void setOnScreenPicture(scene).then(({ status }) => setTrouble(SAID[status.code] ?? null));
   };
 
   const middleY = parts.length > 0 && areas ? middleOf(looksWith(parts, step, areas.shareByHand)).y : 0;
@@ -220,16 +225,98 @@ function Area({ session }: { session: AreaSession }) {
           />
         ) : null}
       </Picture>
-      <Bar at={barY < LOW ? "bottom" : "top"} label={t("hue:look.title")} explains={hasMoved ? null : t("hue:look.explain")} line={trouble ? t(trouble) : session.starting ? t("hue:look.starting") : null} isTrouble={trouble !== null}>
+      <Bar at={barY < LOW ? "bottom" : "top"} label={t("hue:look.title")} explains={hasMoved ? null : t("hue:look.explain")} line={trouble ? t(trouble) : session.starting ? t("hue:look.starting") : null} isTrouble={trouble !== null}
+        above={
+          isChoosing ? (
+            <SceneButtons scenes={lastFirst(session.testScene)} shown={session.picture ? session.testScene : null} onOwn={session.picture ? () => showPicture(null) : null} onPick={showPicture} />
+          ) : null
+        }
+      >
         <Lamps lamps={session.lamps} picked={lamp} listen={listen} onPick={pick} />
         <span className={styles.rule} aria-hidden />
-        <button type="button" className={styles.button} aria-pressed={session.picture} disabled={session.starting} onClick={showPicture} data-testid="on-screen-picture">
+        <button type="button" className={styles.button} aria-pressed={session.picture} aria-expanded={isChoosing} disabled={session.starting} onClick={() => setIsChoosing(!isChoosing)} data-testid="on-screen-picture">
           {t("hue:look.picture")}
         </button>
         <button type="button" className={styles.button} disabled={step === null} onClick={() => change(null, true)} data-testid="on-screen-reset">
           {t("hue:look.reset")}
         </button>
         <Done onDone={done} />
+      </Bar>
+    </div>
+  );
+}
+
+const SCENE_NAME = {
+  edgeTour: "lights:testScenes.names.edgeTour",
+  spiral: "lights:testScenes.names.spiral",
+  sunset: "lights:testScenes.names.sunset",
+  colorFields: "lights:testScenes.names.colorFields",
+  letterbox: "lights:testScenes.names.letterbox",
+} as const satisfies Record<TestScene, TranslationKey>;
+
+const lastFirst = (last: TestScene): TestScene[] => [last, ...TEST_SCENES.filter((scene) => scene !== last)];
+
+/** `onOwn`: back to what the user has on the screen. */
+function SceneButtons({ scenes, shown, onOwn = null, onPick }: { scenes: readonly TestScene[]; shown: TestScene | null; onOwn?: (() => void) | null; onPick: (scene: TestScene) => void }) {
+  const { t } = useTranslation();
+  const row = useRef<HTMLDivElement>(null);
+  // The keys go on from here as it opens.
+  useEffect(() => {
+    const buttons = row.current;
+    (buttons?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? buttons?.querySelector("button"))?.focus();
+  }, []);
+  return (
+    <div ref={row} className={styles.lamps} role="group" aria-label={t("lights:testScenes.open")}>
+      {onOwn && (
+        <button type="button" className={styles.button} onClick={onOwn} data-testid="on-screen-own">
+          {t("lights:testScenes.own")}
+        </button>
+      )}
+      {scenes.map((scene) => (
+        <button key={scene} type="button" className={styles.button} aria-pressed={scene === shown} onClick={() => onPick(scene)} data-testid={`on-screen-scene-${scene}`}>
+          {t(SCENE_NAME[scene])}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Nobody has moved the pointer or pressed a key for a while: there is only the picture to look at. */
+function useIsStill(): boolean {
+  const [isStill, setIsStill] = useState(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stir = () => {
+      clearTimeout(timer);
+      setIsStill(false);
+      timer = setTimeout(() => setIsStill(true), STILL_MS);
+    };
+    stir();
+    const events = ["pointermove", "pointerdown", "keydown", "wheel", "focus"] as const;
+    for (const event of events) window.addEventListener(event, stir);
+    return () => {
+      clearTimeout(timer);
+      for (const event of events) window.removeEventListener(event, stir);
+    };
+  }, []);
+  return isStill;
+}
+
+/** The app's own pictures, one at a time, with nothing of the lights drawn on them. */
+function Scenes({ session }: { session: OpenSession }) {
+  const { t } = useTranslation();
+  const isStill = useIsStill();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && void closeOnScreen();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <div className={styles.window} data-still={isStill || undefined}>
+      <Bar at="bottom" label={t("lights:testScenes.open")} line={session.starting ? t("hue:look.starting") : null}>
+        <SceneButtons scenes={TEST_SCENES} shown={session.testScene} onPick={(scene) => void openOnScreen({ show: "scenes", scene })} />
+        <span className={styles.rule} aria-hidden />
+        <Done onDone={() => void closeOnScreen()} />
       </Bar>
     </div>
   );
@@ -365,7 +452,7 @@ function Delay({ session }: { session: OpenSession }) {
   );
 }
 
-function Bar({ at, label, explains = null, line, isTrouble = false, children }: { at: "top" | "bottom"; label: string; explains?: string | null; line: string | null; isTrouble?: boolean; children: ReactNode }) {
+function Bar({ at, label, explains = null, line, isTrouble = false, above = null, children }: { at: "top" | "bottom"; label: string; explains?: string | null; line: string | null; isTrouble?: boolean; above?: ReactNode; children: ReactNode }) {
   const zoom = usePreference("uiZoom") / 100;
   const explainsId = useId();
   return (
@@ -380,6 +467,7 @@ function Bar({ at, label, explains = null, line, isTrouble = false, children }: 
           {line}
         </p>
       ) : null}
+      {above ? <div className={cx(styles.controls, styles.above)}>{above}</div> : null}
       <div className={styles.controls}>{children}</div>
     </div>
   );

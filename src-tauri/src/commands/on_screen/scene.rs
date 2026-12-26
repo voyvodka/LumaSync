@@ -8,6 +8,7 @@
 //! once it is on screen, since ScreenCaptureKit lists no window that is not. Its page draws black until the
 //! session says what plays, which happens after both.
 
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 use super::session::{
@@ -46,6 +47,19 @@ pub enum SceneKind {
     Colour,
     /// A flashing one, for the delay to be seen and measured.
     Delay,
+}
+
+/// `TEST_SCENES` in `src/shared/contracts/onScreen.ts`: what the app's own picture draws. The page draws it, and the
+/// lights are the same for each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TestScene {
+    #[default]
+    EdgeTour,
+    Spiral,
+    Sunset,
+    ColorFields,
+    Letterbox,
 }
 
 impl SceneKind {
@@ -490,20 +504,29 @@ pub(super) fn lights_follow<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The app's own colour picture under the overlay, for a screen that has no colours, or the user's again.
+/// One of the app's own pictures under the overlay, for a screen that has nothing to follow, or the user's again.
 #[tauri::command]
 pub async fn set_on_screen_picture<R: Runtime>(
     app: AppHandle<R>,
-    shown: bool,
+    scene: Option<TestScene>,
 ) -> Result<OnScreenResult, String> {
     let state = app.state::<OnScreenState>();
     if !state.touch() || state.area_id().is_none() {
         return Ok(not_open());
     }
-    let kind = if shown {
-        SceneKind::Colour
-    } else {
-        SceneKind::Screen
+    let kind = match scene {
+        Some(scene) => {
+            if state.choose_test_scene(scene) {
+                emit_session(&app);
+                return Ok(answer(
+                    state.session(),
+                    ON_SCREEN_UPDATED,
+                    "Another picture is drawn.",
+                ));
+            }
+            SceneKind::Colour
+        }
+        None => SceneKind::Screen,
     };
     start_scene(app.clone(), kind).await
 }

@@ -1,5 +1,8 @@
 /** The film the mock's Ambilight follows: one maths for what the lamps show and for what is drawn under the overlay. */
 
+import { PICTURES } from "../src/features/light-area/model/pictures";
+import type { TestScene } from "../src/shared/contracts/onScreen";
+
 type Rgb = readonly [number, number, number];
 
 const byte = (value: number) => Math.round(255 * Math.min(Math.max(value, 0), 1));
@@ -22,8 +25,8 @@ export function filmColour(x: number, y: number, seconds: number): Rgb {
 const COLS = 64;
 const ROWS = 36;
 
-/** Under the page of a window that is clear. */
-export function playFilm(): void {
+/** Under the page of a window that is clear, or the test scene that is on the screen. */
+export function playFilm(sceneOnScreen: () => TestScene | null): void {
   const canvas = document.createElement("canvas");
   canvas.width = COLS;
   canvas.height = ROWS;
@@ -32,6 +35,12 @@ export function playFilm(): void {
   const context = canvas.getContext("2d");
   if (!context) return;
   const draw = () => {
+    const scene = sceneOnScreen();
+    if (scene) {
+      PICTURES[scene](context, COLS, ROWS, performance.now());
+      requestAnimationFrame(draw);
+      return;
+    }
     const image = context.createImageData(COLS, ROWS);
     const seconds = performance.now() / 1000;
     for (let at = 0; at < COLS * ROWS; at += 1) {

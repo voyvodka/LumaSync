@@ -1,6 +1,6 @@
 /**
- * What the app sets on the real screen: which part of the picture a lamp takes its colour from, and how late the
- * lights are.
+ * What the app sets on the real screen: which part of the picture a lamp takes its colour from, how late the lights
+ * are, and pictures of its own to try them with.
  *
  * One session, opened by a press and by nothing else, with Ambilight running for it on the user's settings. It
  * has an overlay that takes the clicks and the keys, and under it, for a picture of the app's own, a second
@@ -30,7 +30,7 @@ export const ON_SCREEN_COMMANDS = {
   /** Holds the lights back so long at once, and with `keep` for good: `outputDelayMs`, as its slider in the main
    *  window sets it. */
   SET_DELAY: "set_on_screen_delay",
-  /** The app's own colour picture in place of what is on the screen, or that again. */
+  /** One of {@link TEST_SCENES} in place of what is on the screen, or with `null` that again. */
   SET_PICTURE: "set_on_screen_picture",
   /** The lamps' colours, as {@link lampColours} reads them. */
   SUBSCRIBE_COLORS: "subscribe_on_screen_colors",
@@ -59,7 +59,13 @@ export interface OnScreenArea {
   lights: LightAreaAsk[];
 }
 
-export type OpenOnScreenPayload = ({ show: "area" } & OnScreenArea) | { show: "delay" };
+/** The app's own pictures, for the lights to follow. */
+export const TEST_SCENES = ["edgeTour", "spiral", "sunset", "colorFields", "letterbox"] as const;
+
+export type TestScene = (typeof TEST_SCENES)[number];
+
+/** `scenes` with none named goes on with the one that was chosen last. */
+export type OpenOnScreenPayload = ({ show: "area" } & OnScreenArea) | { show: "delay" } | { show: "scenes"; scene?: TestScene };
 
 /** Where the picture lies on the screen, inside its black bars, as shares of the screen. */
 export interface PictureContent {
@@ -75,12 +81,14 @@ interface OpenSessionFields {
   /** Its lights are still on their way. */
   starting: boolean;
   content: PictureContent;
+  /** Of the app's own pictures the one that was chosen last. */
+  testScene: TestScene;
 }
 
 /** Why a session ended. */
 export const ON_SCREEN_END = [
   "done",
-  /** Nobody touched it for a minute. */
+  /** Nobody touched it for a minute, or for a quarter of an hour where one only watches. */
   "untouched",
   "modeChosen",
   /** The light comes from another screen now, or this one is unplugged. */
@@ -102,11 +110,11 @@ export type OnScreenSession =
   | ({
       state: "open";
       show: "area";
-      /** The app's own colour picture lies under the overlay. */
+      /** `testScene` lies under the overlay. */
       picture: boolean;
     } & OpenSessionFields &
       OnScreenArea)
-  | ({ state: "open"; show: "delay" } & OpenSessionFields);
+  | ({ state: "open"; show: "delay" | "scenes" } & OpenSessionFields);
 
 export type OpenSession = Extract<OnScreenSession, { state: "open" }>;
 export type AreaSession = Extract<OnScreenSession, { show: "area" }>;

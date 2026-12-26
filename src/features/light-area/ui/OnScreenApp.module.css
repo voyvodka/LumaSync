@@ -17,6 +17,11 @@
   .bar[data-at="bottom"] { bottom: 28px; }
   .bar[data-at="top"] { top: 28px; flex-direction: column-reverse; }
 
+  .bar { transition: opacity var(--lm-dur-quick); }
+  .window[data-still] { cursor: none; }
+  .window[data-still] .bar { opacity: 0; pointer-events: none; }
+  .above { padding-bottom: 0; }
+  .bar[data-at="top"] .above { padding: 0 6px 6px; }
   .controls { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px; }
   .rule { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--lm-line-2); }
   .line { margin: 0; padding: 8px 14px 0; font-size: 12px; line-height: 1.35; color: var(--lm-ink-dim); }
@@ -54,7 +59,7 @@
   .delay { width: 260px; padding: 4px 8px 0 10px; }
   .value { min-width: 150px; padding: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--lm-ink-dim); }
 
-  :global(:root[data-reduced-motion]) .button { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.bar, .button) { transition: none; }
 
   @media (forced-colors: active) {
     .bar { border-color: CanvasText; }

@@ -76,7 +76,7 @@ const shell: Catalogue<typeof enShell> = {
       stopFailed: "{{targets}} durmadı — hâlâ yanıyor",
       stopFailedUsb: "{{targets}} durmadı — şeridi durdurmak için modu Kapalı'ya al",
       onScreen: {
-        noLight: "Ekranda ayarlanamıyor — bunu gösterecek ışık yok",
+        noLight: "Gösterecek ışık yok — önce bir ışık bağla ya da aç",
         noHue: "Ekranda ayarlanamıyor — Hue yanmıyor",
         noRoom: "Ekranda ayarlanamıyor — kayıtlı oda okunamıyor",
         noDisplay: "Ekranda ayarlanamıyor — bağlı ekran yok",

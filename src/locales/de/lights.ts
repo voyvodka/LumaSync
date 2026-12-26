@@ -202,6 +202,19 @@ const lights: AddedCatalogue<typeof enLights> = {
       around: "Rundherum",
     },
   },
+  testScenes: {
+    row: "Die Lichter mit einem Bild testen",
+    open: "Testszenen",
+    noLight: "Zuerst ein Licht einschalten",
+    own: "Eigener Bildschirm",
+    names: {
+      edgeTour: "Kantenlauf",
+      spiral: "Spirale",
+      sunset: "Sonnenuntergang",
+      colorFields: "Farbfelder",
+      letterbox: "Film mit schwarzen Balken",
+    },
+  },
   delay: {
     try: "Testen",
     measuring: "Wird gemessen …",
