@@ -71,6 +71,7 @@ const setup: Catalogue<typeof enSetup> = {
     title: "Hangi marka?",
     which: "{{name}} hangisi?",
     usb: "USB şerit",
+    more: "Diğer markalar",
   },
   wish: {
     permit: "Yerel denetime izin ver",

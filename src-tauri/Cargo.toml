@@ -96,6 +96,8 @@ keyring = { version = "4", features = ["apple-native-keyring-store"] }
 mdns-sd = "0.23"
 # Already in the tree through mdns-sd: the masks of this computer's networks (`network::own`).
 if-addrs = "0.15"
+# There too: by which network a multicast question leaves, which std cannot say.
+socket2 = "0.6"
 uuid = { version = "1", features = ["v4"] }
 # The light drivers. docs/architecture/light-brands/README.md
 lights = { path = "crates/lights", version = "0.1.0" }

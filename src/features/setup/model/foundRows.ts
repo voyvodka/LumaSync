@@ -19,9 +19,9 @@ export const isOnComputer = ({ brands }: Pick<FoundLight, "brands">): boolean =>
 
 const STRIP_BRANDS: readonly LightBrand[] = [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT, LIGHT_BRAND.WLED];
 
-/** Nobody can say what is on this cable: a strip's controller has the ids of printers, and several kits share one. */
-export const isUnnamedUsb = (found: Pick<FoundLight, "brands">): boolean =>
-  isUsbFound(found) && (found.brands.length > 1 || found.brands.some((brand) => STRIP_BRANDS.includes(brand)));
+/** Nobody can say what is on this port: its ids are a chip's, which printers and oscilloscopes have too. What is no port
+ *  has its maker's own ids, and no address. */
+export const isUnnamedUsb = (found: Pick<FoundLight, "brands" | "address">): boolean => isUsbFound(found) && found.address !== "";
 
 /** Whether `light` could take this device: a strip any strip's, another light one of its own brand. */
 export function fits({ brands }: Pick<FoundLight, "brands">, { brand }: Pick<LightRow, "brand">): boolean {
@@ -112,7 +112,7 @@ export function rowPlace(row: FoundRow, rows: readonly FoundRow[], arrivals: Arr
     const { deviceName, address } = row.found;
     const isPlugged = isJustPlugged(row, arrivals);
     const plugged = isPlugged ? t("setup:row.justPlugged") : null;
-    if (!isUnnamedUsb(row.found)) return plugged ?? (shortPortName(address) || t("setup:row.onUsb"));
+    if (!isUnnamedUsb(row.found)) return plugged ?? t("setup:row.onUsb");
     const chip = deviceName === null ? null : (CHIP.exec(deviceName)?.[0] ?? deviceName);
     const port = shortPortName(address);
     const isTwin = (other: FoundRow) =>

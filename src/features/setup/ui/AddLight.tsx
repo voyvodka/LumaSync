@@ -25,7 +25,7 @@ import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
 import { HELD, LIST, NOBODY, SEARCHES, type Said, type Step } from "../model/addStep";
-import { FIREWALL_WISH, infoOf, isOfTile, permitWishOf, takesAddress, tileName, tilesFor } from "../model/brandCatalogue";
+import { FIREWALL_WISH, infoOf, isOfTile, NO_TILES, permitWishOf, takesAddress, tileName, tilesFor } from "../model/brandCatalogue";
 import { holdsKeyOf } from "../model/bridgePairing";
 import {
   arrivalKeys,
@@ -123,7 +123,10 @@ export function AddLight({
   const receiver = isAdding ? undefined : lights.find(({ id }) => id === into);
   const brands = useLightBrands(isActive && isAdding);
   // Another device for a light is one of its own kind.
-  const tiles = isAdding ? tilesFor(brands, t) : [];
+  const tiles = isAdding ? tilesFor(brands) : NO_TILES;
+  const hasBrands = tiles.first.length > 0;
+  // Kept on the way back from a brand that stood there.
+  const [allBrands, setAllBrands] = useState(false);
   const hasAddress = receiver === undefined || receiver.brand === null || isStripRow(receiver) || takesAddress(receiver.brand);
   // What comes by itself is lit only under the eyes of whoever waits for it.
   const isSeen = useWindowVisible() && isActive;
@@ -308,7 +311,7 @@ export function AddLight({
   /** WLED first, which says at once that it is something else; then whether a bridge is there. */
   const askAddress = async (address: string): Promise<string | null> => {
     // Of a light of another brand only that brand is asked, and with none to choose from WLED alone.
-    const brand = receiver?.brand && !fits({ brands: [LIGHT_BRAND.WLED] }, receiver) ? receiver.brand : tiles.length > 0 ? undefined : LIGHT_BRAND.WLED;
+    const brand = receiver?.brand && !fits({ brands: [LIGHT_BRAND.WLED] }, receiver) ? receiver.brand : hasBrands ? undefined : LIGHT_BRAND.WLED;
     const outcome = await adding.addAt(address, into ?? null, { brand, asksFirst: (each) => givesWay(each, lights, into) !== null });
     if (outcome === null) return null;
     if (outcome.kind !== "problem") {
@@ -359,7 +362,7 @@ export function AddLight({
       if (hueSetup.editor.busy !== null) return;
       hueSetup.leave();
     }
-    const cameFromBrands = step.at === "brand" || (step.at === "details" && step.foundId === null) || (step.at === "notInList" && tiles.length > 0);
+    const cameFromBrands = step.at === "brand" || (step.at === "details" && step.foundId === null) || (step.at === "notInList" && hasBrands);
     if (cameFromBrands) setStep({ at: "brands", of: null });
     // From the rooms back to what is lit, while there is something.
     else setStep(step.at === "rooms" && hue.selectedAreaId !== null ? { at: "lit" } : LIST);
@@ -415,7 +418,12 @@ export function AddLight({
     const { of } = step;
     body = (
       <>
-        <BrandTiles tiles={of?.tiles ?? tiles} onPick={(tile) => (of === null ? steps.pick(tile, now.order) : steps.pickFor(of.foundId, tile))} />
+        <BrandTiles
+          tiles={of === null ? tiles : { first: of.tiles, rest: [] }}
+          isWhole={allBrands}
+          onWhole={() => setAllBrands(true)}
+          onPick={(tile) => (of === null ? steps.pick(tile, now.order) : steps.pickFor(of.foundId, tile))}
+        />
         {of === null ? linkTo(t("setup:address.type"), openNotInList, "brands-address") : null}
       </>
     );
@@ -497,7 +505,7 @@ export function AddLight({
             {rows.map((row) => item(row))}
           </ul>
         ) : null}
-        {search.waits ? <AskNetwork withBrands={tiles.length > 0} onBegin={search.begin} /> : null}
+        {search.waits ? <AskNetwork withBrands={hasBrands} onBegin={search.begin} /> : null}
         {rows.length + lit.length === 0 && !search.isFirstRound ? <Missing withNetwork={!search.waits} withBridge={isAdding} /> : null}
         {search.trouble !== null && !search.isFirstRound ? (
           <div className={styles.trouble} data-testid="search-trouble">
@@ -509,7 +517,7 @@ export function AddLight({
             ) : null}
           </div>
         ) : null}
-        {hasAddress ? linkTo(t("setup:notInList.open"), tiles.length > 0 ? () => setStep({ at: "brands", of: null }) : openNotInList, "not-in-list") : null}
+        {hasAddress ? linkTo(t("setup:notInList.open"), hasBrands ? () => setStep({ at: "brands", of: null }) : openNotInList, "not-in-list") : null}
         {isStart && lit.length > 0 ? (
           <div className={styles.done}>
             <RowButton onClick={onDone} data-testid="add-light-done">

@@ -71,6 +71,7 @@ const setup: AddedCatalogue<typeof enSetup> = {
     title: "Quelle marque ?",
     which: "Lequel est {{name}} ?",
     usb: "Ruban USB",
+    more: "Autres marques",
   },
   wish: {
     permit: "Autorisez le contrôle local",

@@ -145,7 +145,7 @@ export interface MockBrandDevice {
 
 /** The other brands of the world. */
 export interface MockBrands {
-  offered: LightBrand[];
+  offered: readonly LightBrand[];
   devices: MockBrandDevice[];
   /** Found ones whose button was pressed, until the search ends. */
   paired: string[];

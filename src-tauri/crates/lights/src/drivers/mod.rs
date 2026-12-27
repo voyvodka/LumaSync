@@ -33,7 +33,7 @@ use crate::kit::Serial;
 
 pub struct Brand {
     pub card: Card,
-    /// The app offers it. `false` until it has been reviewed, whatever its driver can do.
+    /// The app offers it.
     pub enabled: bool,
 }
 

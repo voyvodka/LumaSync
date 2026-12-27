@@ -6,8 +6,7 @@ to outlive the app. What a brand says and does is the crate `src-tauri/crates/li
 contract this side keeps.
 
 **The brand lights of the list go through it** (`lights/roster.rs`, [`contracts-and-state.md`](contracts-and-state.md),
-"A brand light has a thread"), and no brand is offered yet, so there is none. USB strips, WLED and Hue run as they did,
-and the host stands beside them.
+"A brand light has a thread"). USB strips, WLED and Hue run as they did, and the host stands beside them.
 
 ```
 worker ──► StripOutput (serial, WLED) ........ the sinks and the writer there have always been
@@ -185,6 +184,21 @@ the lights at the address it came from. Without one an acknowledgement could not
 A question to a group wakes every light of a brand and is seen by everybody in the network, and most starts need
 none. Whether Govee, Yeelight and Twinkly answer when they are asked alone only a real one shows; one that does
 not costs 0.8 s and the one question to its group at each start.
+
+**A question to a group goes into each home network of this computer by itself** (`everybody` in `sockets.rs`). Windows sends
+one to `255.255.255.255` by one network alone, the one with the lowest metric, and with Cloudflare WARP or Tailscale on that is
+the VPN, where nobody has a lamp. So a broadcast also goes to the address
+that reaches everybody in each private network, and a multicast leaves by each of them. mDNS does that by itself.
+
+**What a search costs.** It runs while the list of "Add a light" is on screen, and nothing of it runs before or after. Each round is
+one packet of under 200 bytes to each group and network for each of Govee, WiZ, Twinkly and Yeelight, one mDNS browse for
+Nanoleaf beside those for WLED and Hue, one try to connect to a port of this computer for OpenRGB, and the system's
+list of HID devices, which opens none for writing. The second round comes after a second and the others every five. A launch does
+none of it: a saved light is asked at its own address, on its own thread.
+
+**When Windows asks about the firewall.** At the first UDP socket or mDNS browse of the program, so with the first "Add a
+light", and at the first start that page is the first one. It asks once for each copy of the program, and the brands bring no
+question of their own. A no keeps a Govee dark for sure (below); for the others it has not been tried.
 
 `Finder` needs no `Host`, only the `Sockets`, which are handed to both: two tables would bind a brand's port
 twice. It has a thread for each brand it asks for, each with a slot of its own, so an answer is read by the brand

@@ -3,7 +3,7 @@
 The documented LAN API and the colour stream inside it, which Govee's desktop program uses and does not
 document. The user switches on "LAN Control" in the Govee app first.
 
-**Not switched on in the app yet:** the stream is known from others' tests alone, and most rows of the
+**The least sure of the brands:** the stream is known from others' tests alone, and most rows of the
 model table from one lamp each.
 
 ## The wire

@@ -24,7 +24,28 @@ type Stored = Record<string, unknown>;
 
 export const infoOf = (brand: LightBrand): LightBrandInfo => (lightBrands as Record<LightBrand, unknown>)[brand] as LightBrandInfo;
 
-const NONE: MockBrands = { offered: [], devices: [], paired: [], opened: [], lights: {} };
+/** What the app offers beside USB strips, WLED and Hue (`src-tauri/crates/lights/src/drivers/mod.rs`). */
+export const OFFERED: readonly LightBrand[] = [
+  "asus",
+  "awa",
+  "beelight",
+  "ddp",
+  "gigabyte",
+  "govee",
+  "lamp_array",
+  "nanoleaf",
+  "nanoleaf_usb",
+  "openrgb",
+  "sacn",
+  "skydimo",
+  "sp616e",
+  "tpm2",
+  "twinkly",
+  "wiz",
+  "yeelight",
+];
+
+const NONE: MockBrands = { offered: OFFERED, devices: [], paired: [], opened: [], lights: {} };
 export const brandsOf = (): MockBrands => getWorld().brands ?? NONE;
 export const isOffered = (brand: LightBrand | null): boolean => brand !== null && brandsOf().offered.includes(brand);
 

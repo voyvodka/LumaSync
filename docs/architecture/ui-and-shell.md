@@ -708,7 +708,8 @@ setup, turn on), with one page for strips and another for the bridge; the first 
   `hasCompletedOnboarding` not set, which older builds wrote at the end of their guide. An update has one of the three,
   so nobody who is set up sees it. Both are saved once the window shows, and the full window stays until the user
   chooses the other. Compact does no step of setup: a strip needs LED Setup, which only the full window has.
-- *A USB row is a "USB device" until it has lit.* A CH340 is on printers too, and opening a port can reset such a board.
+- *A USB row is a "USB device" until it has lit*, whatever brand its ids allow. A CH340 is on printers too, the ids of a
+  Lytmi strip are on oscilloscopes, and opening a port can reset such a board.
   So one that was there before is never the amber row; one plugged in while the page looks on is, and else the first
   on the network. Rows keep their place, and one that turns up later stands last (`model/foundRows.ts`).
 - *A press that takes something away asks first*, beside the button: of two WLED devices one runs,
@@ -724,8 +725,8 @@ setup, turn on), with one page for strips and another for the bridge; the first 
 - *What a light needs first is a step of the same page* (`model/addStep.ts`, `state/useBrandSteps.ts`): a drawing, one
   sentence, one thing to do (`StepPage`). Its button (`pair_light`, let go of with the step), a switch in its maker's app, a
   number it cannot say, or its address where it never answers. What answers the step goes on by itself.
-- *"Not in the list?" opens the brands* once this build offers one beside USB, WLED and Hue, and is the address page while
-  it does not. A brand that is picked says what it wants, and the search goes on: a light of it that comes while the page
+- *"Not in the list?" opens the brands*: the eight that most people have, and the rest behind "More brands" (`FIRST`,
+  `brandCatalogue.ts`). With one that no order names it stands last. A brand that is picked says what it wants, and the search goes on: a light of it that comes while the page
   looks on is lit without a press, after 1.5 s in which no second one came. One that was there already waits for a press.
 - *A light that can never say that it is lit* (`confirmed: false`) blinks, and the user is asked once whether it lit up.
   "No" takes it out of the list and brings back what was typed, its count alone where the light was found. The first

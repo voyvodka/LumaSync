@@ -26,14 +26,20 @@ impl Network {
         networks.collect()
     }
 
-    /// The network's own address, or the one that reaches everybody in it.
-    pub(crate) fn is_no_device(&self, ip: Ipv4Addr) -> bool {
-        let (at, mask, ip) = (self.at.to_bits(), self.mask.to_bits(), ip.to_bits());
-        // Two addresses or one: both are devices there (RFC 3021).
-        if mask.leading_ones() >= 31 {
-            return false;
-        }
+    /// Its own address, and the one that reaches everybody in it. None with two addresses or one, as in a
+    /// tunnel: both are devices there (RFC 3021).
+    fn ends(&self) -> Option<(Ipv4Addr, Ipv4Addr)> {
+        let (at, mask) = (self.at.to_bits(), self.mask.to_bits());
         let first = at & mask;
-        ip == first || ip == first | !mask
+        (mask.leading_ones() < 31).then(|| (first.into(), (first | !mask).into()))
+    }
+
+    pub(crate) fn everybody(&self) -> Option<Ipv4Addr> {
+        self.ends().map(|(_, everybody)| everybody)
+    }
+
+    pub(crate) fn is_no_device(&self, ip: Ipv4Addr) -> bool {
+        self.ends()
+            .is_some_and(|(first, everybody)| ip == first || ip == everybody)
     }
 }

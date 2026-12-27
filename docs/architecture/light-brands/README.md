@@ -2,7 +2,7 @@
 
 The crate `src-tauri/crates/lights`: one driver per brand, the machinery they share, and the checks
 each has to pass. The app's side of it, the threads and the connections, is
-[`light-host.md`](../light-host.md). **The app drives no light with it yet.** USB strips, WLED and Hue still run through the code
+[`light-host.md`](../light-host.md). USB strips on Adalight or LumaSync firmware, WLED and Hue still run through the code
 described in [`device-output.md`](../device-output.md) and [`hue.md`](../hue.md). Three things those take
 from here already, so that they exist once: the rounding (`src/rounding.rs`), what a cable and a board need
 for a frame, and the USB ids a serial port may have (`BOARDS`).
@@ -323,7 +323,7 @@ byte alone. After a wanted change `cargo test --lib write_the_drivers_frames -- 
 | [`artnet`](artnet.md) | UDP | found by search. Offered only once its credit is shown, see the note |
 | [`skydimo`](skydimo.md) | serial | says its model, which brings the count |
 | [`awa`](awa.md), [`tpm2`](tpm2.md) | serial | |
-| [`sp616e`](sp616e.md) | serial | not offered until somebody has tried one |
+| [`sp616e`](sp616e.md) | serial | never answers, so the user says whether it lit |
 | [`govee`](govee.md) | UDP | ten models in its table bring their count; another one asks for it |
 | [`lifx`](lifx.md) | UDP | bulbs, strips and matrices |
 | [`nanoleaf`](nanoleaf.md) | UDP, HTTP | panels, the 4D strip and Essentials |
@@ -340,10 +340,12 @@ byte alone. After a wanted change `cargo test --lib write_the_drivers_frames -- 
 | [`openrgb`](openrgb.md) | TCP | one light per controller |
 | [`lamp_array`](lamp_array.md), [`lg_monitor`](lg_monitor.md) | HID | |
 
-All of them are written and pass the checks. Which ones the app offers stands in `src/drivers/mod.rs`: the
-first three.
+All of them are written and pass the checks. Which ones the app offers stands in `src/drivers/mod.rs`: all
+but `lifx` and `artnet`, whose makers' conditions are open, and `robobloq`, `robobloq_serial`, `msi` and
+`lg_monitor`.
 
-None of these drivers has been tried on a real light. The first three send the bytes the app sends today.
+No driver but the first three has been tried on a real light. The page does not say so, since nobody could act on it: a light
+that does not do as its driver thinks is mended from the report its owner sends.
 
 ## Left out, and when it would fit
 

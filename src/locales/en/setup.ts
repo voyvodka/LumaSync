@@ -68,6 +68,7 @@ export default {
     title: "Which brand?",
     which: "Which one is {{name}}?",
     usb: "USB strip",
+    more: "More brands",
   },
   wish: {
     permit: "Allow local control",

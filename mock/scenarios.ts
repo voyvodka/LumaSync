@@ -18,6 +18,7 @@ import { readStoredScenes } from "../src/features/scenes/model/sceneLibrary";
 import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
 import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
+import { OFFERED } from "./brandLights";
 import { areaOf, counted, FULL_HALL, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
 import { STRUCTURE_LAMP } from "../src/shared/contracts/roomMap";
 import { furnishedOnly, ROOM_MAP_PRESETS } from "./roomMaps";
@@ -360,12 +361,13 @@ function withLaterLights(w: MockWorld): MockWorld {
     { id: "9d2a", brand: "govee", address: "192.168.1.61", name: "Shelf", on: true },
     { id: "b3e0", brand: "hologram", address: "192.168.1.62", on: true },
   ];
-  return { ...w, shellState: { ...w.shellState, ...{ lights: { took: [], rows } } } };
+  const brands: MockBrands = { offered: [], devices: [], paired: [], opened: [], lights: {} };
+  return { ...w, brands, shellState: { ...w.shellState, ...{ lights: { took: [], rows } } } };
 }
 
 /** One of each way there is to add a light of another brand, as their drivers would tell of them. */
 const BRANDS: MockBrands = {
-  offered: ["govee", "nanoleaf", "twinkly", "wiz", "yeelight", "ddp", "sacn", "openrgb", "skydimo", "awa", "nanoleaf_usb", "asus"],
+  offered: OFFERED,
   devices: [
     { id: "govee:192.168.1.60", brand: "govee", name: "TV Backlight", model: "H6168", address: "192.168.1.60", shape: "chain", zones: 15, counts: [10, 15], hasState: true },
     { id: "nanoleaf:192.168.1.61", brand: "nanoleaf", name: "Shapes 4F2A", model: "NL42", address: "192.168.1.61", shape: "surface", zones: 9, hasState: true },

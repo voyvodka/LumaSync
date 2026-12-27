@@ -17,7 +17,7 @@ copy.
 
 1. Open the installer. If you see "Windows protected your PC", choose **More info**, then **Run anyway**.
 2. Windows Firewall may ask whether LumaSync may communicate on your network. Allow it on private networks if you use
-   WLED or Hue. A USB strip works without it.
+   a light on your network. A USB strip works without it.
 
 **Smart App Control** blocks unsigned apps and makes no exception for a single app. Read Microsoft's
 [Smart App Control page](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003)
@@ -34,7 +34,7 @@ LumaSync needs two permissions, and macOS asks for each when it is first needed:
 | Permission | Without it |
 |---|---|
 | Screen recording, the first time you turn Ambilight on | Ambilight cannot run. Solid colours and effects still work |
-| Local network, on macOS 15 and newer | Hue and WLED are not found. A USB strip still works |
+| Local network, on macOS 15 and newer | Lights on your network are not found. A USB strip still works |
 
 macOS asks for screen recording once. If you said no, turn LumaSync on in **System Settings → Privacy & Security**,
 under **Screen & System Audio Recording** (**Screen Recording** on older versions).

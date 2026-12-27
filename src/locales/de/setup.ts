@@ -71,6 +71,7 @@ const setup: AddedCatalogue<typeof enSetup> = {
     title: "Welche Marke?",
     which: "Welches ist {{name}}?",
     usb: "USB-Streifen",
+    more: "Weitere Marken",
   },
   wish: {
     permit: "Lokale Steuerung erlauben",

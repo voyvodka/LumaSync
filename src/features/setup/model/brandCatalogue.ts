@@ -4,13 +4,16 @@ import type { TranslationKey } from "@/features/i18n/catalogue";
 import lightBrands from "@/shared/contracts/lightBrands.json";
 import { LIGHT_BRAND, type LightBrand, type LightBrandInfo, type LightBrandOffer } from "@/shared/contracts/lights";
 
-import { isUnnamedUsb, type FoundRow } from "./foundRows";
+import type { FoundRow } from "./foundRows";
 
 /** What a tile stands for: a brand, or any strip on a USB cable, whose two framings nobody knows by name. */
 export type BrandTile = LightBrand | "usb";
 
 /** What the app has always taken, whatever else is offered. */
 const ALWAYS: readonly BrandTile[] = ["usb", LIGHT_BRAND.HUE, LIGHT_BRAND.WLED];
+/** What most people have comes first. The rest is behind a press, or the page would be a wall of names. */
+const FIRST: readonly BrandTile[] = ["usb", "hue", "wled", "govee", "nanoleaf", "wiz", "twinkly", "yeelight"];
+const REST: readonly BrandTile[] = ["nanoleaf_usb", "skydimo", "beelight", "lamp_array", "openrgb", "asus", "gigabyte", "ddp", "sp616e", "awa", "sacn", "tpm2"];
 const OWN: readonly LightBrand[] = [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT, LIGHT_BRAND.HUE, LIGHT_BRAND.WLED];
 
 export const infoOf = (brand: LightBrand): LightBrandInfo => (lightBrands as Record<LightBrand, unknown>)[brand] as LightBrandInfo;
@@ -29,15 +32,26 @@ export function tileName(tile: BrandTile, t: TFunction): string {
   return variants ? Object.values(variants).join(", ") : label;
 }
 
-/** Every tile by its name. None while no other brand is offered: there would be nothing to choose. */
-export function tilesFor(offered: readonly LightBrand[], t: TFunction): BrandTile[] {
-  if (offered.length === 0) return [];
-  return [...ALWAYS, ...offered].sort((a, b) => tileName(a, t).localeCompare(tileName(b, t)));
+export interface BrandTileList {
+  first: readonly BrandTile[];
+  rest: readonly BrandTile[];
+}
+
+export const NO_TILES: BrandTileList = { first: [], rest: [] };
+
+/** Every tile there is. None while no other brand is offered: there would be nothing to choose. */
+export function tilesFor(offered: readonly LightBrand[]): BrandTileList {
+  if (offered.length === 0) return NO_TILES;
+  const all = [...ALWAYS, ...offered];
+  const first = FIRST.filter((tile) => all.includes(tile));
+  const later = REST.filter((tile) => all.includes(tile));
+  return { first, rest: [...later, ...all.filter((tile) => !first.includes(tile) && !later.includes(tile))] };
 }
 
 export function isOfTile(row: FoundRow, tile: BrandTile): boolean {
   if (row.kind === "bridge") return tile === LIGHT_BRAND.HUE;
-  return tile === "usb" ? isUnnamedUsb(row.found) : row.found.brands.includes(tile);
+  // A board only another kit can be on is no strip's: that page offers it as one nobody knows.
+  return row.found.brands.includes(tile === "usb" ? LIGHT_BRAND.LUMASYNC : tile);
 }
 
 /** What the picture of a step shows. */

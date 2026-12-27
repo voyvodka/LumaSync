@@ -2,7 +2,7 @@ use crate::driver::{ms, Card, Duration, Seek, Usb, Wire};
 use crate::kit::Kit;
 use crate::light::Rgbx8;
 
-/// Not offered until somebody has tried one. docs/architecture/light-brands/sp616e.md.
+/// Nobody has tried one. docs/architecture/light-brands/sp616e.md.
 pub struct Sp616e;
 
 const END: u8 = 0xFF;
