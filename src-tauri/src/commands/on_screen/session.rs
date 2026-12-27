@@ -14,11 +14,14 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State};
 use super::colours::ColourFeed;
 use super::exclusion;
 use super::scene::{self, SceneKind, TestScene};
+use super::strip::FoundStrip;
 use super::windows::{build_overlay, is_on_screen_window, next_overlay_label, reuse_on_display};
 use crate::commands::displays::{light_display_off_main, DisplayInfoPayload, DisplaySnapshot};
 use crate::commands::hue::hue_config::room_sampling_for;
 use crate::commands::light_areas::LightAreaAsk;
 use crate::commands::lighting_mode::borrowed::{Content, LampGate};
+use crate::commands::lighting_mode::later;
+use crate::commands::lighting_mode::stretch_test::end_stretch;
 use crate::commands::main_thread::on_main;
 use crate::commands::overlay_window::place_on_display;
 use crate::commands::room_affinity::room_geometry_rejection;
@@ -46,6 +49,8 @@ const ON_SCREEN_CLOSE_FAILED: &str = "ON_SCREEN_CLOSE_FAILED";
 const UNTOUCHED: Duration = Duration::from_secs(60);
 /// The pictures are only watched.
 const UNTOUCHED_SCENES: Duration = Duration::from_secs(15 * 60);
+/// Who sets up a strip gets up to look behind the screen.
+const UNTOUCHED_STRIP: Duration = Duration::from_secs(5 * 60);
 /// A page that has not asked for its session by then is a dead one, over the whole screen.
 const PAGE_SILENT: Duration = Duration::from_secs(10);
 /// The focus is nobody's for a moment while it goes from one window to the next.
@@ -94,6 +99,14 @@ pub enum Shown {
     Delay,
     /// The app's own pictures, to see what the lights make of them.
     Scenes,
+    /// A strip that is set up by pressing where its LEDs are. Nothing plays: single LEDs of it are lit
+    /// (`stretch_test`).
+    Strip {
+        /// `None` for one that is connected and not saved.
+        strip_id: Option<String>,
+        /// How many LEDs it has, where that is known.
+        leds: Option<u16>,
+    },
 }
 
 impl Shown {
@@ -118,6 +131,9 @@ impl Shown {
 pub enum OnScreenSession {
     Closed {
         ended_by: Option<EndedBy>,
+        /// What the setup of a strip came to, until the next session.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        found: Option<FoundStrip>,
     },
     Open {
         display_id: String,
@@ -157,6 +173,17 @@ pub enum OpenOnScreenPayload {
         #[serde(default)]
         scene: Option<TestScene>,
     },
+    Strip {
+        strip_id: Option<String>,
+        leds: Option<u16>,
+    },
+}
+
+/// The strip that is set up in the open session.
+pub(super) struct StripAsked {
+    pub number: u64,
+    pub strip_id: Option<String>,
+    pub leds: Option<u16>,
 }
 
 struct OpenSession {
@@ -184,6 +211,8 @@ struct OpenSession {
     hue_came_up: bool,
     /// The overlay had the focus, so that losing it says something.
     had_focus: bool,
+    /// An LED of the strip that is set up is lit, so that a test that is over says something.
+    strip_lit: bool,
 }
 
 /// What a scene start needs from the open session.
@@ -217,6 +246,7 @@ struct Inner {
     /// An end that came while the open was under way.
     close_requested: Option<EndedBy>,
     ended_by: Option<EndedBy>,
+    found: Option<FoundStrip>,
     sessions: u64,
     /// The last session's overlay, hidden for the next one to reuse.
     idle: Option<String>,
@@ -244,6 +274,7 @@ impl Inner {
         self.open.as_ref().map_or(
             OnScreenSession::Closed {
                 ended_by: self.ended_by,
+                found: self.found.clone(),
             },
             |open| open.wire(self.test_scene),
         )
@@ -383,6 +414,7 @@ impl OnScreenState {
         }
         let limit = match open.shown {
             Shown::Scenes => UNTOUCHED_SCENES,
+            Shown::Strip { .. } => UNTOUCHED_STRIP,
             Shown::Area { .. } | Shown::Delay => UNTOUCHED,
         };
         let left = limit.saturating_sub(open.touched.elapsed());
@@ -467,7 +499,39 @@ impl OnScreenState {
     pub(super) fn area_id(&self) -> Option<String> {
         match &self.lock().open.as_ref()?.shown {
             Shown::Area { area_id, .. } => Some(area_id.clone()),
-            Shown::Delay | Shown::Scenes => None,
+            Shown::Delay | Shown::Scenes | Shown::Strip { .. } => None,
+        }
+    }
+
+    pub(super) fn strip_asked(&self) -> Option<StripAsked> {
+        let inner = self.lock();
+        let open = inner.open.as_ref()?;
+        let Shown::Strip { strip_id, leds } = &open.shown else {
+            return None;
+        };
+        Some(StripAsked {
+            number: open.number,
+            strip_id: strip_id.clone(),
+            leds: *leds,
+        })
+    }
+
+    pub(super) fn is_number(&self, number: u64) -> bool {
+        self.number() == Some(number)
+    }
+
+    pub(super) fn strip_was_lit(&self, number: u64, lit: bool) {
+        self.with_open(|open| {
+            if open.number == number {
+                open.strip_lit = lit;
+            }
+        });
+    }
+
+    fn keep_found(&self, found: FoundStrip) {
+        let mut inner = self.lock();
+        if inner.open.is_some() {
+            inner.found = Some(found);
         }
     }
 
@@ -634,6 +698,7 @@ impl OnScreenState {
         inner.open = Some(open);
         inner.opening = false;
         inner.ended_by = None;
+        inner.found = None;
         inner.looks.clear();
         inner.held_back = None;
         (wire, inner.close_requested.take())
@@ -700,6 +765,7 @@ impl OpenSession {
             page_asked: false,
             hue_came_up: false,
             had_focus: false,
+            strip_lit: false,
         }
     }
 }
@@ -736,7 +802,10 @@ pub(super) fn refusal(
 
 pub(super) fn not_open() -> OnScreenResult {
     answer(
-        OnScreenSession::Closed { ended_by: None },
+        OnScreenSession::Closed {
+            ended_by: None,
+            found: None,
+        },
         ON_SCREEN_NOT_OPEN,
         "Nothing is being set on the screen.",
     )
@@ -744,7 +813,10 @@ pub(super) fn not_open() -> OnScreenResult {
 
 fn failure(code: &str, message: &str, details: String) -> OnScreenResult {
     refusal(
-        OnScreenSession::Closed { ended_by: None },
+        OnScreenSession::Closed {
+            ended_by: None,
+            found: None,
+        },
         code,
         message,
         Some(details),
@@ -869,6 +941,7 @@ pub async fn open_on_screen<R: Runtime>(
             }
             Shown::Scenes
         }
+        OpenOnScreenPayload::Strip { strip_id, leds } => Shown::Strip { strip_id, leds },
         OpenOnScreenPayload::Area {
             area_id,
             channel_id,
@@ -904,8 +977,10 @@ pub async fn open_on_screen<R: Runtime>(
         Shown::Area { .. } => SceneKind::Screen,
         Shown::Delay => SceneKind::Delay,
         Shown::Scenes => SceneKind::Colour,
+        Shown::Strip { .. } => return open_for_a_strip(&app, shown).await,
     };
     let state = app.state::<OnScreenState>();
+    end_setup(&app, EndedBy::Done);
     let shown_already = state.reshow(&shown);
     if shown_already.is_some() {
         focus_overlay(&app);
@@ -960,6 +1035,48 @@ pub async fn open_on_screen<R: Runtime>(
     } else {
         started
     })
+}
+
+/// The overlay alone: its page has the LEDs lit, one after the other. Whatever was set on the screen before is over.
+async fn open_for_a_strip<R: Runtime>(
+    app: &AppHandle<R>,
+    shown: Shown,
+) -> Result<OnScreenResult, String> {
+    end_if_on(app, EndedBy::Done);
+    let display = light_display_off_main(app).await;
+    let opened = on_main(app, move |app| open_now(app, display, shown)).await;
+    emit_session(app);
+    Ok(match opened {
+        Ok(Ok(number)) => {
+            watch_over(app, number);
+            answer(
+                app.state::<OnScreenState>().session(),
+                ON_SCREEN_OPENED,
+                "A strip is set up on the screen.",
+            )
+        }
+        Ok(Err(refused)) => *refused,
+        Err(reason) => failure(
+            ON_SCREEN_OPEN_FAILED,
+            "The main thread did not run the open.",
+            reason,
+        ),
+    })
+}
+
+/// Ends the setup of a strip that is open, for whatever takes the lights or the screen from it.
+pub(super) fn end_setup<R: Runtime>(app: &AppHandle<R>, by: EndedBy) {
+    let number = app.state::<OnScreenState>().strip_asked();
+    end_session_of(app, number.map(|asked| asked.number), by);
+}
+
+/// No test lights a strip any more. The setup that lit it is over with it: the strip was unplugged, the user went
+/// away or a mode was chosen.
+pub(crate) fn strip_test_is_over<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.try_state::<OnScreenState>();
+    if state.and_then(|state| state.with_open(|open| open.strip_lit)) == Some(true) {
+        end_setup(app, EndedBy::ModeChosen);
+    }
 }
 
 impl OnScreenState {
@@ -1138,7 +1255,10 @@ pub fn end_session<R: Runtime>(app: &AppHandle<R>, by: EndedBy) -> OnScreenResul
     };
     if state.defer_end_to_open(by) {
         return answer(
-            OnScreenSession::Closed { ended_by: Some(by) },
+            OnScreenSession::Closed {
+                ended_by: Some(by),
+                found: None,
+            },
             ON_SCREEN_CLOSED,
             "It closes as its open finishes.",
         );
@@ -1152,6 +1272,14 @@ pub fn end_session<R: Runtime>(app: &AppHandle<R>, by: EndedBy) -> OnScreenResul
         if let Some(label) = ended.window {
             scene::park_scene_window(app, &state, label);
         }
+    }
+    // Asked of what it is and not of `strip_lit`: a light can be on its way.
+    if open
+        .as_ref()
+        .is_some_and(|open| matches!(open.shown, Shown::Strip { .. }))
+    {
+        let of = app.clone();
+        later(app, async move { end_stretch(&of).await });
     }
     scene::except_no_window_later(app);
     let previously_idle = state.lock().idle.take();
@@ -1211,9 +1339,15 @@ pub(crate) fn hue_is_gone<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Done, or Escape. Answers once the lights are back.
+/// Done, or Escape. Answers once the lights are back. `found`: what the setup of a strip came to, for LED Setup.
 #[tauri::command]
-pub async fn close_on_screen<R: Runtime>(app: AppHandle<R>) -> Result<OnScreenResult, String> {
+pub async fn close_on_screen<R: Runtime>(
+    app: AppHandle<R>,
+    found: Option<FoundStrip>,
+) -> Result<OnScreenResult, String> {
+    if let Some(found) = found {
+        app.state::<OnScreenState>().keep_found(found);
+    }
     scene::stop_scene(app).await
 }
 

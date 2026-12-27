@@ -1068,7 +1068,7 @@ the lights with the session. The main window is hidden for that time where it st
 comes back after it. A second press goes on with the other lamp in the window that is there.
 
 **It ends by itself, whatever the page does,** because the overlay takes every click and has no title bar: Done and
-Escape, a minute without a touch (`UNTOUCHED`; the page reports keys and presses that tell Rust nothing else), a mode
+Escape, a minute without a touch (`UNTOUCHED`, longer where one only watches or sets up a strip; the page reports keys and presses that tell Rust nothing else), a mode
 or an output chosen anywhere, a light test, LED Setup, another program in front, the user away, Hue lost for good, the
 light coming from another screen, "Close Stuck Windows", and a page that has not asked for its session ten seconds
 after its window came (`PAGE_SILENT`). A page that breaks ends it from its error boundary. The window goes first and
@@ -1079,6 +1079,25 @@ the lights change after, since a change of the lights can wait on a slow bridge.
 bars. The bar has them by name and goes three seconds after the last move. One only watches, so a quarter of an hour
 without a touch ends it and not a minute. "Test picture" beside a lamp offers the same ones, the last chosen first; Rust
 keeps which that was (`test_scene`), and another one is only drawn, with the lights as they run.
+
+**A strip is set up on the screen** by "Set up on the screen" in LED Setup: one LED of it is lit, and the user presses on
+the screen's edge where it is. The same session with nothing playing in it (`Shown::Strip`): the overlay has one LED after
+the other lit (`light_on_screen_strip`), and `model/screenPresses.ts` says which, and what the presses come to.
+
+- LED #1 and a second one say where it starts, which way it runs and how far apart its LEDs are. Then the LED that is
+  thought to be at the next corner is lit, and where it really is says to the LED where the corner is. So a strip round
+  the whole screen from a corner takes four presses where its LEDs were counted (a WLED device, a saved layout), and one
+  more where not: the rest is lit and pressed where it ends.
+- The stand's gap is what the lower edge has too few LEDs for. It is asked only where nobody has counted them and the
+  strip ends past the stand, since a hole and a shorter strip look the same in numbers. The layout has a gap in the
+  middle of the edge, and so has this. Two laps and a zigzag stay with counting by hand.
+- The light is a test on that strip alone (`lighting_mode/stretch_test.rs`), over the LEDs on the wire: no layout is
+  known. Each one retunes the test that runs, so the lights come back with the end as they do from any. A test that is over,
+  for an unplugged strip, a mode or a user who left, ends the session (`strip_test_is_over`), and the end of the session
+  ends that test and no other.
+- What was found goes back with the session that is closed (`found`) and is an unsaved edit in LED Setup: the picture
+  there is the check, and Save is the user's. Nobody has to stay near the mouse for five minutes (`UNTOUCHED_STRIP`),
+  since one gets up to look behind the screen. No picture is captured, so it works on Linux too.
 
 **What is dragged is kept as it is let go, by Rust.** Each move goes to the worker's cell alone, over the room as it is
 saved (`set_on_screen_look`), at most one a frame and one on its way (`dragSender.ts`); the one with `keep` is written to

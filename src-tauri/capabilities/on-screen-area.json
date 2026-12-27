@@ -18,6 +18,7 @@
     "allow-set-on-screen-look",
     "allow-set-on-screen-picture",
     "allow-subscribe-on-screen-colors",
+    "allow-light-on-screen-strip",
     "allow-read-light-areas"
   ]
 }

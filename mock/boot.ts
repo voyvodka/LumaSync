@@ -87,7 +87,7 @@ if (!MOCK_HAS_REAL_IPC) {
   });
   // A window over the screen exists only while something is set there, and has nothing to show otherwise.
   const show = query.get("show");
-  if (label !== "main") void setOnThisTab(show === "delay" || show === "scenes" ? show : "area");
+  if (label !== "main") void setOnThisTab(show === "delay" || show === "scenes" || show === "strip" ? show : "area");
   if (label.startsWith(ON_SCREEN_LABEL_PREFIX)) playFilm(sceneOnScreen);
 }
 

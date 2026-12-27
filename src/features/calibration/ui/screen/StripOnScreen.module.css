@@ -1,0 +1,43 @@
+@layer components {
+  /* Dark enough for one LED on the wall behind to be found. */
+  .window { position: fixed; inset: 0; overflow: hidden; background: rgb(0 0 0 / 72%); color: var(--lm-ink); font-family: var(--lm-sans); cursor: crosshair; outline: none; }
+  .drawing { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  /* On the screen's very edge half of a line is seen. */
+  .route { fill: none; stroke: var(--lm-amber); stroke-width: 12px; stroke-linejoin: round; opacity: 0.75; }
+  .pressed { fill: var(--lm-amber); }
+  .pressed[data-first] { fill: var(--lm-ink); }
+  .mark { fill: none; stroke: var(--lm-ink); stroke-width: 3px; }
+
+  .card {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: min(420px, 80%);
+    padding: 22px 20px 14px;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--lm-line-2);
+    border-radius: 16px;
+    background: var(--lm-bg);
+    text-align: center;
+    cursor: default;
+  }
+  .question { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; text-wrap: balance; }
+  /* Kept while it says nothing, so the buttons stay where they are. */
+  .trouble { min-height: 18px; margin: 0; font-size: 13px; line-height: 1.35; color: var(--lm-amber); }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .button { height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--lm-ink-dim); font-size: 13px; font-weight: 500; white-space: nowrap; transition: color var(--lm-dur-quick), background-color var(--lm-dur-quick); }
+  .button:hover:enabled { background: var(--lm-panel-2); color: var(--lm-ink); }
+  .button:disabled { opacity: 0.4; }
+  .button:focus-visible { outline: 2px solid transparent; box-shadow: var(--lm-focus-ring-inset); }
+
+  :global(:root[data-reduced-motion]) .button { transition: none; }
+
+  @media (forced-colors: active) {
+    .card { border-color: CanvasText; }
+    .button:focus-visible { outline-color: Highlight; outline-offset: -3px; }
+  }
+}

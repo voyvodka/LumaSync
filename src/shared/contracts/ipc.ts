@@ -109,7 +109,9 @@ import type { NotificationPayload, NotificationResult, PLATFORM_COMMANDS } from 
 import type { LED_TEST_COMMANDS, LedTestPatternResult, StartLedTestPatternPayload } from "./ledTest";
 import type { LIGHT_AREA_COMMANDS, ReadLightAreasArgs, ReadLightAreasResult } from "./lightAreas";
 import type {
+  FoundStrip,
   LampColoursChannel,
+  LightOnScreenStripStatusCode,
   ON_SCREEN_COMMANDS,
   OnScreenResult,
   OnScreenSession,
@@ -300,7 +302,9 @@ export interface CommandMap {
 
   // --- on the real screen -------------------------------------------------
   open_on_screen: Command<{ payload: OpenOnScreenPayload }, OnScreenResult>;
-  close_on_screen: NoArgs<OnScreenResult>;
+  /** `found` ends the setup of a strip with what it came to. */
+  close_on_screen: Command<{ found?: FoundStrip }, OnScreenResult>;
+  light_on_screen_strip: Command<{ from: number; to: number }, CommandStatusOf<LightOnScreenStripStatusCode>>;
   get_on_screen: NoArgs<OnScreenSession>;
   touch_on_screen: NoArgs<null>;
   set_on_screen_look: Command<{ payload: SetOnScreenLookPayload }, CommandStatusOf<SetOnScreenLookStatusCode>>;

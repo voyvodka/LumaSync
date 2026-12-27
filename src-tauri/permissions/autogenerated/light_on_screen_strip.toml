@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-light-on-screen-strip"
+description = "Enables the light_on_screen_strip command without any pre-configured scope."
+commands.allow = ["light_on_screen_strip"]
+
+[[permission]]
+identifier = "deny-light-on-screen-strip"
+description = "Denies the light_on_screen_strip command without any pre-configured scope."
+commands.deny = ["light_on_screen_strip"]

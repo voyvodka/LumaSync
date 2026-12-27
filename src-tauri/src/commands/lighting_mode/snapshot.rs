@@ -371,7 +371,16 @@ pub(crate) fn publish_running<R: Runtime>(
     let state = app.try_state::<LightingRuntimeState>()?;
     let hue_live = super::hue_driver::hue_is_carried(app);
     let hue_unconfirmed = state.outputs.hue_stop_unconfirmed();
-    let ended_test_run = state.lock_owner_recovered().preview.ended_test_run();
+    let (ended_test_run, is_tested) = {
+        let preview = &state.lock_owner_recovered().preview;
+        (
+            preview.ended_test_run(),
+            preview.active_test_pattern.is_some(),
+        )
+    };
+    if !is_tested {
+        crate::commands::on_screen::strip_test_is_over(app);
+    }
     Some(crate::lights::count_lights(app, |lights| {
         state.snapshot.publish(app, |snapshot| {
             lights.show_in(snapshot);

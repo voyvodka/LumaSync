@@ -40,10 +40,28 @@
   .skip:hover { color: var(--lm-ink); text-decoration: underline; }
   .skip:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
 
+  .onScreen {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 36px;
+    margin-top: 2px;
+    border-radius: 9px;
+    background: var(--lm-panel-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--lm-ink);
+    transition: background var(--lm-dur-quick);
+  }
+  .onScreen:hover { background: var(--lm-line-2); }
+  .onScreen:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  .onScreen svg { width: 16px; height: 16px; }
+
   @keyframes card-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); } }
   @keyframes card-out { to { opacity: 0; transform: translate(-50%, calc(-50% - 6px)); } }
 
-  :global(:root[data-reduced-motion]) .primary { transition: none; }
+  :global(:root[data-reduced-motion]) :is(.primary, .onScreen) { transition: none; }
   :global(:root[data-reduced-motion]) .card,
   :global(:root[data-reduced-motion]) .leaving { animation: none; }
 }

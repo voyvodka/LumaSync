@@ -10,6 +10,11 @@ import { getWorld } from "./state";
 
 /** The first lamp of the area that is chosen, the delay, or a test scene. */
 export async function setOnThisTab(show: OpenOnScreenPayload["show"]): Promise<void> {
+  if (show === "strip") {
+    const leds = new URLSearchParams(window.location.search).get("leds");
+    await dispatch(ON_SCREEN_COMMANDS.OPEN, { payload: { show, stripId: getWorld().shellState.ledStrips?.[0]?.id ?? null, leds: leds === null ? null : Number(leds) } });
+    return;
+  }
   if (show !== "area") {
     await dispatch(ON_SCREEN_COMMANDS.OPEN, { payload: { show } });
     return;

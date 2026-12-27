@@ -11,6 +11,7 @@ import { shellStore } from "@/features/persistence/shellStore";
 import { OUTPUT_DELAY_RANGE_MS } from "@/shared/contracts/mode";
 import { type AreaSession, ON_SCREEN_STATUS, type OnScreenLamp, type OpenSession, type SetOnScreenDelayPayload, type SetOnScreenLookPayload, TEST_SCENES, type TestScene } from "@/shared/contracts/onScreen";
 import type { HueLookAt } from "@/shared/contracts/roomMap";
+import { StripOnScreen } from "@/features/calibration/ui/screen/StripOnScreen";
 import { cx } from "@/shared/lib/cx";
 import { RangeRow } from "@/shared/ui/RangeRow/RangeRow";
 
@@ -42,6 +43,7 @@ export function OnScreenApp() {
   // The window outlives its session, hidden, and is there before the first answer.
   if (session?.state !== "open") return null;
   if (session.show === "area") return <Area session={session} />;
+  if (session.show === "strip") return <StripOnScreen key={session.stripId} session={session} />;
   return session.show === "delay" ? <Delay session={session} /> : <Scenes session={session} />;
 }
 

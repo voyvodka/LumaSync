@@ -4,7 +4,7 @@ import { usePresence } from "@/shared/lib/usePresence";
 import { useTranslation } from "react-i18next";
 
 import type { DisplayInfo } from "@/shared/contracts/display";
-import { IconInfo } from "@/shared/ui/icons";
+import { IconInfo, IconLedScreen } from "@/shared/ui/icons";
 import { Popover } from "@/shared/ui/Popover/Popover";
 import { DisplayMenu } from "@/shared/ui/DisplayMenu/DisplayMenu";
 import type { MissingChoice } from "@/shared/ui/DisplayMenu/missingChoice";
@@ -23,6 +23,8 @@ interface SetupTopBarProps {
   onSelectDisplay: (display: DisplayInfo | null) => void;
   /** Where a running test goes. Null while none runs. */
   testTarget: TestPatternMode | null;
+  /** Sets the strip up on that display itself; `null` with none to do it on. */
+  onScreen: (() => void) | null;
 }
 
 const TEST_TARGET = {
@@ -42,6 +44,7 @@ export function SetupTopBar({
   switching,
   onSelectDisplay,
   testTarget,
+  onScreen,
 }: SetupTopBarProps) {
   const { t } = useTranslation();
   // Kept while the status fades out, so it leaves saying what it said.
@@ -76,6 +79,12 @@ export function SetupTopBar({
         busy={switching}
         onSelect={onSelectDisplay}
       />
+      {onScreen && (
+        <button type="button" onClick={onScreen} disabled={switching} className={styles.button} data-testid="led-setup-on-screen">
+          <IconLedScreen />
+          {t("calibration:screen.open")}
+        </button>
+      )}
       <span className={styles.spacer} />
       {status.mounted && (
         <span
