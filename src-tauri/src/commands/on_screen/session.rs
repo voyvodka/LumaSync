@@ -1078,9 +1078,24 @@ pub(crate) fn strip_test_is_over<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let state = app.try_state::<OnScreenState>();
-    if state.and_then(|state| state.with_open(|open| open.strip_lit)) == Some(true) {
-        end_setup(app, EndedBy::ModeChosen);
+    let of_a_strip = |open: &mut OpenSession| open.strip_lit.then_some(open.number);
+    let number = state
+        .and_then(|state| state.with_open(of_a_strip))
+        .flatten();
+    if number.is_none() {
+        return;
     }
+    // Not in this turn at the lights: the windows need the main thread, which a computer that goes to sleep has wait
+    // for the turn, and the strip is painted black later in it.
+    let of = app.clone();
+    later(app, async move {
+        let ended = tauri::async_runtime::spawn_blocking(move || {
+            end_session_of(&of, number, EndedBy::ModeChosen);
+        });
+        if let Err(error) = ended.await {
+            log::warn!("[on-screen] the setup of a strip did not end: {error}");
+        }
+    });
 }
 
 impl OnScreenState {

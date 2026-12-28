@@ -549,13 +549,15 @@ pub fn send_latency<R: Runtime>(app: &AppHandle<R>, result: &LatencyResult) {
 }
 
 /// A mode, or a test, took the lights of the scene of press `lit`. Run in that change's turn of the
-/// mode-change queue, so a scene start queued behind it finds the session without one.
+/// mode-change queue, so a scene start queued behind it finds the session without one. What is left on the screen
+/// goes behind the turn: the windows need the main thread, which may be waiting for the lights.
 pub(crate) fn scene_superseded<R: Runtime>(app: &AppHandle<R>, lit: u64, by: EndedBy) {
     let state = app.state::<OnScreenState>();
     match state.supersede_scene(lit) {
         Some(ended) => {
             return_hue_later(app, ended.press);
-            clear_screen_blocking(app, ended.window, ended.session, by);
+            let of = app.clone();
+            later(app, async move { clear_screen(&of, ended, by).await });
         }
         None => emit_session(app),
     }
