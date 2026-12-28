@@ -356,6 +356,11 @@ pub(super) fn read_strip(
     out: &mut Vec<[f32; 3]>,
 ) {
     out.clear();
+    if let Some(lit) = &frame.lit_leds {
+        let leds = laps.iter().map(|lap| lap.sequence.len()).sum();
+        out.extend((0..leds).map(|led| [f32::from(u8::from(lit.contains(&led))); 3]));
+        return;
+    }
     for Lap {
         sequence, shape, ..
     } in laps

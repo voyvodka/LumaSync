@@ -34,7 +34,8 @@ interface MainCopy {
 }
 
 /** The main window's copy; Rust owns the session. */
-const store = createStore<MainCopy>({ session: { state: "closed", endedBy: null }, isRefused: false });
+export const onScreenStore = createStore<MainCopy>({ session: { state: "closed", endedBy: null }, isRefused: false });
+const store = onScreenStore;
 
 const listeners = new Set<(trouble: OnScreenTrouble) => void>();
 

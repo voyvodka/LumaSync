@@ -125,6 +125,11 @@ pub enum TestPatternKind {
     ChannelProbe {
         slot: u8,
     },
+    /// The LEDs `from` to before `to` on the wire in white, and no other: "Set up on the screen" asks where they are.
+    Stretch {
+        from: u16,
+        to: u16,
+    },
     /// LED Setup's guide: LED #1 green, each edge's end LEDs blue, the two
     /// beside the stand gap red, and a white light running in strip order —
     /// the start, the direction, the corners and the gap at a glance.
@@ -324,6 +329,12 @@ impl SyntheticFrameSource {
                     self.phase,
                     self.tail_fraction(),
                 );
+            }
+            TestPatternKind::Stretch { from, to } => {
+                pixels_rgb.resize(w * h, [0; 3]);
+                let mut frame = CapturedFrame::new(self.width, self.height, pixels_rgb);
+                frame.lit_leds = Some(usize::from(from)..usize::from(to));
+                return frame;
             }
             TestPatternKind::ChannelProbe { slot } => {
                 pixels_rgb.resize(w * h, channel_probe_color(slot));

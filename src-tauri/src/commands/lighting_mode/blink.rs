@@ -288,7 +288,7 @@ fn is_ours(owner: &LightingRuntimeOwner, run: u64, shown: &TestPatternKind) -> b
         })
 }
 
-fn along_the_top(leds: u16) -> LedCalibrationConfig {
+pub(super) fn along_the_top(leds: u16) -> LedCalibrationConfig {
     let leds = leds.min(MAX_TOTAL_LEDS as u16);
     LedCalibrationConfig {
         template_id: None,

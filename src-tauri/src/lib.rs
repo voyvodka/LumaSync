@@ -134,6 +134,7 @@ use commands::on_screen::scene::set_on_screen_picture;
 use commands::on_screen::session::{
     close_on_screen, get_on_screen, open_on_screen, touch_on_screen,
 };
+use commands::on_screen::strip::light_on_screen_strip;
 use commands::on_screen::{EndedBy, OnScreenState};
 use commands::overlay_window::{
     close_display_overlay, open_display_overlay, update_display_overlay_preview, OverlayState,
@@ -768,6 +769,7 @@ pub fn run() {
             set_on_screen_look,
             set_on_screen_picture,
             subscribe_on_screen_colors,
+            light_on_screen_strip,
             hold_app_lights,
             list_open_apps,
             get_app_lights,

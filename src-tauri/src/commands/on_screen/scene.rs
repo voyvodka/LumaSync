@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 use super::session::{
-    answer, emit_session, end_session, end_session_of, not_open, refusal, EndedBy, EndedScene,
-    OnScreenResult, OnScreenState, SceneSet, ON_SCREEN_NOT_OPEN, ON_SCREEN_OPEN_FAILED,
+    answer, emit_session, end_session, end_session_of, end_setup, not_open, refusal, EndedBy,
+    EndedScene, OnScreenResult, OnScreenState, SceneSet, ON_SCREEN_NOT_OPEN, ON_SCREEN_OPEN_FAILED,
     ON_SCREEN_UPDATED,
 };
 use super::windows::{
@@ -359,6 +359,7 @@ fn give_lights_back_later<R: Runtime>(app: &AppHandle<R>, press: u64) {
 /// waits for the bridge would start its lights over it.
 pub(crate) fn test_pressed<R: Runtime>(app: &AppHandle<R>) {
     if let Some(state) = app.try_state::<OnScreenState>() {
+        end_setup(app, EndedBy::LedSetup);
         state.press_test();
         wake_bridge_waits(app);
     }
@@ -367,7 +368,9 @@ pub(crate) fn test_pressed<R: Runtime>(app: &AppHandle<R>) {
 /// The user chose the lights: the scene leaves the screen now, where the choice itself can wait on a slow
 /// bridge. Its lights go in the choice's turn. The press, for `choice_answered`, when there was a scene.
 pub(crate) fn choice_pressed<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
-    let ended = app.try_state::<OnScreenState>()?.end_scene_for_choice()?;
+    let state = app.try_state::<OnScreenState>()?;
+    end_setup(app, EndedBy::ModeChosen);
+    let ended = state.end_scene_for_choice()?;
     wake_bridge_waits(app);
     let (of, press) = (app.clone(), ended.press);
     later(app, async move {
@@ -546,13 +549,15 @@ pub fn send_latency<R: Runtime>(app: &AppHandle<R>, result: &LatencyResult) {
 }
 
 /// A mode, or a test, took the lights of the scene of press `lit`. Run in that change's turn of the
-/// mode-change queue, so a scene start queued behind it finds the session without one.
+/// mode-change queue, so a scene start queued behind it finds the session without one. What is left on the screen
+/// goes behind the turn: the windows need the main thread, which may be waiting for the lights.
 pub(crate) fn scene_superseded<R: Runtime>(app: &AppHandle<R>, lit: u64, by: EndedBy) {
     let state = app.state::<OnScreenState>();
     match state.supersede_scene(lit) {
         Some(ended) => {
             return_hue_later(app, ended.press);
-            clear_screen_blocking(app, ended.window, ended.session, by);
+            let of = app.clone();
+            later(app, async move { clear_screen(&of, ended, by).await });
         }
         None => emit_session(app),
     }

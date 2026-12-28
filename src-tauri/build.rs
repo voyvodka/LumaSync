@@ -44,6 +44,7 @@ const APP_COMMANDS: &[&str] = &[
     "set_on_screen_look",
     "set_on_screen_picture",
     "subscribe_on_screen_colors",
+    "light_on_screen_strip",
     "hold_app_lights",
     "list_open_apps",
     "get_app_lights",

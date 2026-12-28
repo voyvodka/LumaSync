@@ -7,7 +7,7 @@ import { ledTestSource, onScreenSource } from "./sources.mjs";
 // What is set on the real screen, and the test patterns LED Setup and Devices use.
 // ---------------------------------------------------------------------------
 
-const rustOnScreen = ["session.rs", "colours.rs", "looks.rs", "scene.rs", "windows.rs"]
+const rustOnScreen = ["session.rs", "colours.rs", "looks.rs", "scene.rs", "strip.rs", "windows.rs"]
   .map((file) =>
     stripComments(readOrEmpty(resolve(ROOT, "src-tauri/src/commands/on_screen", file), `rust on_screen ${file}`))
   )
@@ -18,7 +18,7 @@ checkWireUnion(
   "OnScreenStatusCode",
   [...new Set([...rustOnScreen.matchAll(/const ON_SCREEN_[A-Z_]+: &str = "([A-Z][A-Z0-9_]*)"/g)].map((m) => m[1]))],
   constMembers(onScreenSource, "ON_SCREEN_STATUS"),
-  15
+  17
 );
 
 console.log("\n[ On-screen window labels — Rust ↔ onScreen.ts ]");

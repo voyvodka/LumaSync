@@ -3,6 +3,8 @@
 import { Channel } from "@tauri-apps/api/core";
 
 import {
+  type FoundStrip,
+  type LightOnScreenStripStatusCode,
   ON_SCREEN_COMMANDS,
   ON_SCREEN_STATUS,
   type OnScreenResult,
@@ -35,8 +37,17 @@ async function told(command: string, code: OnScreenStatusCode, ask: () => Promis
 export const openOnScreen = (payload: OpenOnScreenPayload, invoker: CommandInvoker = invokeCommand) =>
   told(ON_SCREEN_COMMANDS.OPEN, ON_SCREEN_STATUS.OPEN_FAILED, () => invoker(ON_SCREEN_COMMANDS.OPEN, { payload }));
 
-export const closeOnScreen = (invoker: CommandInvoker = invokeCommand) =>
-  told(ON_SCREEN_COMMANDS.CLOSE, ON_SCREEN_STATUS.CLOSE_FAILED, () => invoker(ON_SCREEN_COMMANDS.CLOSE));
+export const closeOnScreen = (found?: FoundStrip, invoker: CommandInvoker = invokeCommand) =>
+  told(ON_SCREEN_COMMANDS.CLOSE, ON_SCREEN_STATUS.CLOSE_FAILED, () => invoker(ON_SCREEN_COMMANDS.CLOSE, { found }));
+
+/** One that failed lights nothing either. */
+export async function lightOnScreenStrip(from: number, to: number, invoker: CommandInvoker = invokeCommand): Promise<CommandStatusOf<LightOnScreenStripStatusCode>> {
+  try {
+    return await invoker(ON_SCREEN_COMMANDS.LIGHT_STRIP, { from, to });
+  } catch (error) {
+    return failure(ON_SCREEN_COMMANDS.LIGHT_STRIP, ON_SCREEN_STATUS.STRIP_DARK, error);
+  }
+}
 
 export const setOnScreenPicture = (scene: TestScene | null, invoker: CommandInvoker = invokeCommand) =>
   told(ON_SCREEN_COMMANDS.SET_PICTURE, ON_SCREEN_STATUS.OPEN_FAILED, () => invoker(ON_SCREEN_COMMANDS.SET_PICTURE, { scene }));

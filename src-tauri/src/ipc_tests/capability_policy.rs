@@ -135,6 +135,7 @@ const APP_POLICY: &[(&str, [bool; 4])] = &[
     ("set_on_screen_look", AREA_ONLY),
     ("set_on_screen_picture", AREA_ONLY),
     ("subscribe_on_screen_colors", AREA_ONLY),
+    ("light_on_screen_strip", AREA_ONLY),
     ("read_light_areas", MAIN_AND_AREA),
     // A macOS press on a drag region: the title bar.
     ("start_window_drag", MAIN_ONLY),

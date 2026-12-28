@@ -5,6 +5,7 @@
  */
 import type { HueRuntimeTarget } from "../../src/shared/contracts/hue";
 import {
+  type FoundStrip,
   ON_SCREEN_COMMANDS,
   ON_SCREEN_EVENTS,
   ON_SCREEN_STATUS,
@@ -21,6 +22,7 @@ import { displaySnapshot } from "../displays";
 import { emitMockEvent } from "../events";
 import { filmColour } from "../film";
 import { mockLightAreas } from "../lightAreas";
+import { lightStrip } from "../stripOnScreen";
 import { getWorld, mutate } from "../state";
 import { patchShellStateAsRust } from "./shell";
 import { status } from "./status";
@@ -53,10 +55,11 @@ function letGo(): void {
 }
 
 /** Done, and whatever takes the lights from it: a mode, an output, a test, LED Setup. */
-export function endOnScreen(endedBy: OnScreenEnd = "modeChosen"): void {
+export function endOnScreen(endedBy: OnScreenEnd = "modeChosen", found?: FoundStrip): void {
   if (session.state === "closed") return;
   letGo();
-  session = { state: "closed", endedBy };
+  lightStrip(0, 0);
+  session = { state: "closed", endedBy, found };
   announce();
 }
 
@@ -88,10 +91,10 @@ function open(payload: OpenOnScreenPayload): OnScreenResult {
   const was = session;
   makeWay();
   if (payload.show === "scenes") testScene = payload.scene ?? testScene;
-  session = { state: "open", displayId: displaySnapshot().capture.displayId ?? "display-1", starting: false, content: WHOLE, testScene, ...(payload.show === "area" ? { ...payload, picture: false } : { show: payload.show }) };
+  session = { state: "open", displayId: displaySnapshot().capture.displayId ?? "display-1", starting: false, content: WHOLE, testScene, ...(payload.show === "area" ? { ...payload, picture: false } : payload.show === "strip" ? payload : { show: payload.show }) };
   const targets = onScreenTargets() ?? [];
   const isOthers = payload.show === "area" && payload.lights.some((light) => light.channelId === payload.channelId && light.lightId !== undefined);
-  const refused = isOthers ? null : targets.length === 0 ? ON_SCREEN_STATUS.NO_OUTPUT : payload.show === "area" && !targets.includes("hue") ? ON_SCREEN_STATUS.NO_LIGHT : null;
+  const refused = isOthers || payload.show === "strip" ? null : targets.length === 0 ? ON_SCREEN_STATUS.NO_OUTPUT : payload.show === "area" && !targets.includes("hue") ? ON_SCREEN_STATUS.NO_LIGHT : null;
   if (refused) {
     session = CLOSED;
     announce();
@@ -123,13 +126,21 @@ function sendColours(channel: Pick<LampColoursChannel, "onmessage">): void {
 
 export const onScreenHandlers = {
   [ON_SCREEN_COMMANDS.OPEN]: ({ payload }) => open(payload),
-  [ON_SCREEN_COMMANDS.CLOSE]: () => {
+  [ON_SCREEN_COMMANDS.CLOSE]: ({ found }) => {
     if (session.state === "closed") return answer(ON_SCREEN_STATUS.CLOSED, "Nothing was open.");
-    endOnScreen("done");
+    endOnScreen("done", found);
     return answer(ON_SCREEN_STATUS.CLOSED, "The screen is free again.");
   },
   [ON_SCREEN_COMMANDS.GET]: () => session,
   [ON_SCREEN_COMMANDS.TOUCH]: () => null,
+  [ON_SCREEN_COMMANDS.LIGHT_STRIP]: ({ from, to }) => {
+    if (session.state !== "open" || session.show !== "strip") return status(ON_SCREEN_STATUS.NOT_OPEN, "No strip is being set up.");
+    const { serial, wled, shellState } = getWorld();
+    const { stripId } = session;
+    if ((shellState.ledStrips ?? []).some(({ id, enabled }) => id === stripId && !enabled)) return status(ON_SCREEN_STATUS.STRIP_OFF, "The strip is switched off.");
+    lightStrip(from, to);
+    return serial.connectedPort !== null || wled.connectedHost !== null ? status(ON_SCREEN_STATUS.UPDATED, "They are lit.") : status(ON_SCREEN_STATUS.STRIP_DARK, "No strip takes the light.");
+  },
   [ON_SCREEN_COMMANDS.SET_PICTURE]: ({ scene }) => {
     if (session.state !== "open" || session.show !== "area") return answer(ON_SCREEN_STATUS.NOT_OPEN, "No area is being set.");
     testScene = scene ?? testScene;

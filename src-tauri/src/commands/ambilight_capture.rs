@@ -10,6 +10,7 @@
 //! - `slot` — where a callback leaves its newest frame
 //! - `borders`, `picture_black` — what a picture shows
 
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -83,6 +84,9 @@ pub struct CapturedFrame {
     /// Shown in place of a capture that has nothing to show, so it counts as no capture: not in the
     /// frame rate, not in the history, not as a picture that reads black.
     pub held: bool,
+    /// The LEDs a strip has lit by their place on the wire, white, in place of anything it would read of the pixels:
+    /// a test that asks for one LED lights no other.
+    pub lit_leds: Option<Range<usize>>,
 }
 
 impl CapturedFrame {
@@ -94,6 +98,7 @@ impl CapturedFrame {
             seq: NEXT_FRAME_SEQ.fetch_add(1, Ordering::Relaxed),
             captured_at: Instant::now(),
             held: false,
+            lit_leds: None,
         }
     }
 

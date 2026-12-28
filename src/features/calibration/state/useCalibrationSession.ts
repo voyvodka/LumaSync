@@ -86,6 +86,8 @@ import {
   isTestPatternFailure,
   type TestPatternSnapshot,
 } from "./testPatternFlow";
+import { useFoundOnScreen } from "@/features/light-area/state/useFoundOnScreen";
+import { setOnScreen } from "@/features/light-area/state/onScreenStore";
 import { createDisplayTargetState, type DisplayTargetSnapshot, type DisplayTargetState } from "./displayTargetState";
 import { editedStripFacts, noteDisplays, peekLedSetupSource, readLedSetupSource, roomScreen, type LedSetupSource } from "./ledSetupSource";
 import { missingChoice, type MissingChoice } from "@/shared/ui/DisplayMenu/missingChoice";
@@ -107,6 +109,9 @@ import type { StripTape } from "@/shared/contracts/strips";
 /** Quiet time after the last edit before a running test picks the layout up.
  * Each restart rebuilds the output worker, so a run of clicks is one restart. */
 const TEST_PATTERN_RETUNE_DELAY_MS = 400;
+
+/** Fewer is a layout nobody has counted, as one LED for each edge. */
+const LEAST_COUNTED = 10;
 
 function reclaimFocus() {
   void focusCurrentWindow();
@@ -753,6 +758,23 @@ export function useCalibrationSession({
     setFirstRun(false);
   }, [edit]);
 
+  /** Set up on the screen itself: the presses there come back as an edit, for the user to look at and save. */
+  const handleOnScreen = useCallback(async () => {
+    if (previewToggleRunningRef.current) return;
+    if (flowRef.current.getSnapshot().isEnabled) await handlePreviewToggle();
+    const said = saidLeds(sumSegmentCounts(editorState.current.counts), editorState.tape);
+    const leds = knownTotal ?? (savedOnce && said >= LEAST_COUNTED ? said : null);
+    await setOnScreen({ show: "strip", stripId: stripId ?? null, leds });
+  }, [handlePreviewToggle, editorState, knownTotal, savedOnce, stripId]);
+  useFoundOnScreen(stripId, ({ layout, leds }) => {
+    edit(() => {
+      const { laps: _laps, rows: _rows, leds: _leds, ...tape } = editorState.tape;
+      const draft = draftFromCounts(layout.counts, layout.bottomMissing);
+      return { draft, rule: { kind: "set", start: startOf(layout) }, tape: leds > layout.totalLeds ? { ...tape, leds } : tape };
+    });
+    setFirstRun(false);
+  });
+
   const handlePickLed = useCallback((led: LedRef) => {
     edit((draft, start) => ({ rule: { kind: "set", start: pickLed(draft, led, start) } }));
   }, [edit]);
@@ -894,6 +916,7 @@ export function useCalibrationSession({
     handleLaid,
     handleRows,
     handleSkipTotal,
+    handleOnScreen,
     handlePickLed,
     handlePickCorner,
     handlePickEnd,
