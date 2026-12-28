@@ -59,6 +59,15 @@ export function placeOf(at: number, { width, height }: PressedScreen): { x: numb
   return { x: 0, y: 2 * (width + height) - on };
 }
 
+/** The same presses on the window as it is now: each stays at its share of the edge it is on. */
+export function rescaled(answers: readonly Answer[], from: PressedScreen, to: PressedScreen): readonly Answer[] {
+  return answers.map(({ question, at }) => {
+    if (at === null) return { question, at };
+    const { x, y } = placeOf(at, from);
+    return { question, at: edgeAt({ x: (x * to.width) / from.width, y: (y * to.height) / from.height }, to) };
+  });
+}
+
 const cornersOf = ({ width, height }: PressedScreen) => [0, width, width + height, 2 * width + height];
 const edgeUnder = (at: number, screen: PressedScreen): LedSegmentKey => {
   const [, tr, br, bl] = cornersOf(screen) as [number, number, number, number];

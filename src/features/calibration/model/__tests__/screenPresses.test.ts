@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type Answer, edgeAt, layoutOf, nextQuestion, placeOf, type Question } from "../screenPresses";
+import { type Answer, edgeAt, layoutOf, nextQuestion, placeOf, type Question, rescaled } from "../screenPresses";
 
 const SCREEN = { width: 1920, height: 1080 };
 const [W, H] = [SCREEN.width, SCREEN.height];
@@ -90,6 +90,12 @@ describe("a strip set up by pressing where its LEDs are", () => {
     expect(walk(strip, 200)).toMatchObject({ counts: [64, 36, 64, 36] });
     expect(walk(strip, null)).toMatchObject({ counts: [64, 36, 64, 36] });
   });
+});
+
+it("keeps what was pressed where it is as the window changes", () => {
+  const led = (at: number, led: number): Answer => ({ question: { ask: "led", led }, at });
+  const before = [led(BOTTOM_LEFT + 30, 0), led(W + H / 2, 50), led(W / 4, 90)];
+  expect(rescaled(before, SCREEN, { width: 960, height: 1080 }).map(({ at }) => at)).toEqual([W + H + 30, W / 2 + H / 2, W / 8]);
 });
 
 it("reads a press as the nearest place on the edge", () => {

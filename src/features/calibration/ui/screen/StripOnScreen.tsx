@@ -1,11 +1,11 @@
-import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { closeOnScreen, lightOnScreenStrip, touchOnScreen } from "@/features/light-area/onScreenApi";
 import { ON_SCREEN_STATUS, type StripSession } from "@/shared/contracts/onScreen";
 
-import { type Answer, edgeAt, layoutOf, nextQuestion, placeOf, type PressedScreen, type Question, routeOf } from "../../model/screenPresses";
+import { type Answer, edgeAt, layoutOf, nextQuestion, placeOf, type PressedScreen, type Question, rescaled, routeOf } from "../../model/screenPresses";
 import styles from "./StripOnScreen.module.css";
 
 const ASKED = {
@@ -39,18 +39,24 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
   /** What is lit now. Pressed before that, the place would be the one before. */
   const [lit, setLit] = useState<Question | null>(null);
   /** The strip shows nothing, as Rust or the user says: nothing is pressed until it is lit again. */
-  const [isUnlit, setIsUnlit] = useState(false);
+  const [unlit, setUnlit] = useState<TranslationKey | null>(null);
   const [tries, setTries] = useState(0);
   const [doesNotFit, setDoesNotFit] = useState(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   const question = nextQuestion(answers, leds, screen);
   const asked = JSON.stringify(question);
 
   useEffect(() => {
-    const onSize = () => setScreen(windowNow());
+    let from = windowNow();
+    const onSize = () => {
+      const [before, now] = [from, windowNow()];
+      from = now;
+      setAnswers((given) => rescaled(given, before, now));
+      setScreen(now);
+      setAt(null);
+    };
     window.addEventListener("resize", onSize);
-    rootRef.current?.focus();
     return () => window.removeEventListener("resize", onSize);
   }, []);
 
@@ -63,7 +69,7 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
     void lightOnScreenStrip(from, to).then(({ code }) => {
       if (isOver) return;
       setLit(next);
-      setIsUnlit(code === ON_SCREEN_STATUS.STRIP_DARK);
+      setUnlit(code === ON_SCREEN_STATUS.STRIP_OFF ? "calibration:screen.off" : code === ON_SCREEN_STATUS.STRIP_DARK ? "calibration:screen.dark" : null);
     });
     return () => {
       isOver = true;
@@ -72,9 +78,9 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
 
   const isAsked = question !== null && JSON.stringify(lit) === asked;
   const answer = (place: number | null) => {
-    if (question === null || !isAsked || isUnlit) return;
+    if (question === null || !isAsked || unlit !== null) return;
     if (place === null && question.ask === "led" && question.led === 0) {
-      setIsUnlit(true);
+      setUnlit("calibration:screen.dark");
       return;
     }
     const next = [...answers, { question, at: place }];
@@ -91,6 +97,24 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
     setAnswers(answers.slice(0, -1));
     setDoesNotFit(false);
   };
+
+  // On the window: a button that goes, or is disabled, takes the focus with it.
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const isOnButton = event.target instanceof Element && event.target.closest("button") !== null;
+    if (event.key === "Escape") void closeOnScreen();
+    else if (event.key === "Backspace" && answers.length > 0) back();
+    else if (event.key === "Enter" && at !== null && !isOnButton) answer(at);
+    else if (event.key.startsWith("Arrow")) {
+      event.preventDefault();
+      const way = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+      setAt((at ?? 0) + way * (event.shiftKey ? FINE_PX : STEP_PX));
+    }
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => onKey(event);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
 
   const touched = useRef(0);
   const follow = useCallback(
@@ -109,25 +133,13 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
 
   return (
     <div
-      ref={rootRef}
       className={styles.window}
-      tabIndex={-1}
       role="application"
       aria-label={t("calibration:screen.title")}
       onPointerMove={follow}
       onPointerDown={(event) => {
-        if (event.button !== 0 || (event.target as Element).closest("button")) return;
+        if (event.button !== 0 || cardRef.current?.contains(event.target as Node)) return;
         answer(edgeAt({ x: event.clientX, y: event.clientY }, screen));
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") void closeOnScreen();
-        else if (event.key === "Backspace" && answers.length > 0) back();
-        else if (event.key === "Enter" && at !== null && !(event.target as Element).closest("button")) answer(at);
-        else if (event.key.startsWith("Arrow")) {
-          event.preventDefault();
-          const way = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-          setAt((at ?? 0) + way * (event.shiftKey ? FINE_PX : STEP_PX));
-        }
       }}
       data-testid="strip-on-screen"
     >
@@ -138,11 +150,11 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
           const { x, y } = placeOf(place, screen);
           return <circle key={i} className={styles.pressed} data-first={i === 0 || undefined} cx={x} cy={y} r={i === 0 ? 11 : 7} />;
         })}
-        {mark && isAsked && !isUnlit && <circle className={styles.mark} cx={mark.x} cy={mark.y} r={16} />}
+        {mark && isAsked && unlit === null && <circle className={styles.mark} cx={mark.x} cy={mark.y} r={16} />}
       </svg>
-      <div className={styles.card}>
+      <div ref={cardRef} className={styles.card}>
         <p className={styles.question} role="status" data-testid="strip-on-screen-question">
-          {isUnlit ? t("calibration:screen.dark") : question && t(wordsOf(question))}
+          {unlit !== null ? t(unlit) : question && t(wordsOf(question))}
         </p>
         <p className={styles.trouble} role="alert">
           {doesNotFit && t("calibration:screen.again")}
@@ -151,7 +163,7 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
           <button type="button" className={styles.button} disabled={answers.length === 0} onClick={back}>
             {t("calibration:screen.back")}
           </button>
-          {isUnlit ? (
+          {unlit !== null ? (
             <button type="button" className={styles.button} onClick={() => setTries(tries + 1)} data-testid="strip-on-screen-retry">
               {t("calibration:screen.retry")}
             </button>

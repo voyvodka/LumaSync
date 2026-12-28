@@ -147,6 +147,8 @@ export default {
     back: "Back",
     leave: "Cancel (Esc)",
     dark: "The strip shows nothing. Is it connected and powered?",
+    off: "The strip is switched off. Turn it on under Lights first.",
+    onceOnly: "Only for a strip that goes once round.",
     again: "That does not fit. Go back one step.",
   },
   overlay: {

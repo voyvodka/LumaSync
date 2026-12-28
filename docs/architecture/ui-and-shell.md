@@ -1090,10 +1090,13 @@ the other lit (`light_on_screen_strip`), and `model/screenPresses.ts` says which
   more where not: the rest is lit and pressed where it ends.
 - The stand's gap is what the lower edge has too few LEDs for. It is asked only where nobody has counted them and the
   strip ends past the stand, since a hole and a shorter strip look the same in numbers. The layout has a gap in the
-  middle of the edge, and so has this. Two laps and a zigzag stay with counting by hand.
+  middle of the edge, and so has this. Two laps and a zigzag stay with counting by
+  hand, and the button says so.
 - The light is a test on that strip alone (`lighting_mode/stretch_test.rs`), over the LEDs on the wire: no layout is
-  known. Each one retunes the test that runs, so the lights come back with the end as they do from any. A test that is over,
-  for an unplugged strip, a mode or a user who left, ends the session (`strip_test_is_over`), and the end of the session
+  known, and nothing is painted and sampled, where neighbours and the two ends of a ring share a corner. The frame names
+  the LEDs itself (`CapturedFrame::lit_leds`). Each one retunes the test that runs, so the lights come back with the end as they do from any. A test that is over,
+  for an unplugged strip, a mode or a user who left, ends the session (`strip_test_is_over`), behind the turn
+  at the lights: its windows need the main thread, which a computer going to sleep has wait for that turn. And the end of the session
   ends that test and no other.
 - What was found goes back with the session that is closed (`found`) and is an unsaved edit in LED Setup: the picture
   there is the check, and Save is the user's. Nobody has to stay near the mouse for five minutes (`UNTOUCHED_STRIP`),

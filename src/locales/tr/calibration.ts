@@ -150,6 +150,8 @@ const calibration: Catalogue<typeof enCalibration> = {
     back: "Geri",
     leave: "Vazgeç (Esc)",
     dark: "Şerit yanmıyor. Bağlı mı, elektriği var mı?",
+    off: "Şerit kapalı. Önce Işıklar’da aç.",
+    onceOnly: "Yalnız tek tur dönen şerit için.",
     again: "Bu yerler uyuşmuyor. Bir adım geri dön.",
   },
   overlay: {

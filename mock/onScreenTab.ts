@@ -12,7 +12,7 @@ import { getWorld } from "./state";
 export async function setOnThisTab(show: OpenOnScreenPayload["show"]): Promise<void> {
   if (show === "strip") {
     const leds = new URLSearchParams(window.location.search).get("leds");
-    await dispatch(ON_SCREEN_COMMANDS.OPEN, { payload: { show, stripId: getWorld().shellState.ledStrips?.[0]?.id ?? null, leds: leds === null ? null : Number(leds) } });
+    await dispatch(ON_SCREEN_COMMANDS.OPEN, { payload: { show, stripId: getWorld().shellState.ledStrips?.[new URLSearchParams(window.location.search).has("off") ? 1 : 0]?.id ?? null, leds: leds === null ? null : Number(leds) } });
     return;
   }
   if (show !== "area") {

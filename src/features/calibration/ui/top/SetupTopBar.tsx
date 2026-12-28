@@ -25,6 +25,8 @@ interface SetupTopBarProps {
   testTarget: TestPatternMode | null;
   /** Sets the strip up on that display itself; `null` with none to do it on. */
   onScreen: (() => void) | null;
+  /** Why it cannot be, for a strip that lies another way than once round. */
+  onScreenWhyNot: string | null;
 }
 
 const TEST_TARGET = {
@@ -45,6 +47,7 @@ export function SetupTopBar({
   onSelectDisplay,
   testTarget,
   onScreen,
+  onScreenWhyNot,
 }: SetupTopBarProps) {
   const { t } = useTranslation();
   // Kept while the status fades out, so it leaves saying what it said.
@@ -80,7 +83,7 @@ export function SetupTopBar({
         onSelect={onSelectDisplay}
       />
       {onScreen && (
-        <button type="button" onClick={onScreen} disabled={switching} className={styles.button} data-testid="led-setup-on-screen">
+        <button type="button" onClick={onScreen} disabled={switching || onScreenWhyNot !== null} title={onScreenWhyNot ?? undefined} className={styles.button} data-testid="led-setup-on-screen">
           <IconLedScreen />
           {t("calibration:screen.open")}
         </button>

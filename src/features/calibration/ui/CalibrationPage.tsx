@@ -175,6 +175,7 @@ export function CalibrationPage({
         testTarget={testPattern.isEnabled ? testPattern.mode : null}
         // The first card offers it itself.
         onScreen={!firstRun && missing === null && displayTarget.displays.length > 0 ? () => void session.handleOnScreen() : null}
+        onScreenWhyNot={laidOf(tape) === "once" ? null : t("calibration:screen.onceOnly")}
       />
 
       <Reveal open={notices.length > 0 || testStale} className={styles.notices}>

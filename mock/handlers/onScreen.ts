@@ -135,7 +135,9 @@ export const onScreenHandlers = {
   [ON_SCREEN_COMMANDS.TOUCH]: () => null,
   [ON_SCREEN_COMMANDS.LIGHT_STRIP]: ({ from, to }) => {
     if (session.state !== "open" || session.show !== "strip") return status(ON_SCREEN_STATUS.NOT_OPEN, "No strip is being set up.");
-    const { serial, wled } = getWorld();
+    const { serial, wled, shellState } = getWorld();
+    const { stripId } = session;
+    if ((shellState.ledStrips ?? []).some(({ id, enabled }) => id === stripId && !enabled)) return status(ON_SCREEN_STATUS.STRIP_OFF, "The strip is switched off.");
     lightStrip(from, to);
     return serial.connectedPort !== null || wled.connectedHost !== null ? status(ON_SCREEN_STATUS.UPDATED, "They are lit.") : status(ON_SCREEN_STATUS.STRIP_DARK, "No strip takes the light.");
   },

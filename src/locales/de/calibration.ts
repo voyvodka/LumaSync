@@ -150,6 +150,8 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
     back: "Zurück",
     leave: "Abbrechen (Esc)",
     dark: "Der Streifen zeigt nichts. Ist er verbunden und hat er Strom?",
+    off: "Der Streifen ist aus. Zuerst unter „Lichter“ einschalten.",
+    onceOnly: "Nur für einen Streifen, der einmal herumläuft.",
     again: "Das passt nicht zusammen. Einen Schritt zurückgehen.",
   },
   overlay: {

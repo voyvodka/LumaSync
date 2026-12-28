@@ -18,7 +18,7 @@ checkWireUnion(
   "OnScreenStatusCode",
   [...new Set([...rustOnScreen.matchAll(/const ON_SCREEN_[A-Z_]+: &str = "([A-Z][A-Z0-9_]*)"/g)].map((m) => m[1]))],
   constMembers(onScreenSource, "ON_SCREEN_STATUS"),
-  16
+  17
 );
 
 console.log("\n[ On-screen window labels — Rust ↔ onScreen.ts ]");

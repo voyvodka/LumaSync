@@ -199,6 +199,8 @@ export const ON_SCREEN_STATUS = {
   SUBSCRIBED: "ON_SCREEN_SUBSCRIBED",
   /** The strip that is set up takes no light: it is not connected, or its test did not start. */
   STRIP_DARK: "ON_SCREEN_STRIP_DARK",
+  /** It is switched off, so no test lights it. */
+  STRIP_OFF: "ON_SCREEN_STRIP_OFF",
   /** Neither a strip nor Hue can be lit. */
   NO_OUTPUT: "ON_SCREEN_NO_OUTPUT",
   /** Hue does not light, so there is no lamp to set. */
@@ -222,9 +224,9 @@ export const ON_SCREEN_STATUS = {
 
 type Code<T extends Record<string, string>> = T[keyof T];
 
-export type OnScreenStatusCode = Exclude<Code<typeof ON_SCREEN_STATUS>, typeof ON_SCREEN_STATUS.SUBSCRIBED | typeof ON_SCREEN_STATUS.SAVE_FAILED | typeof ON_SCREEN_STATUS.STRIP_DARK>;
+export type OnScreenStatusCode = Exclude<Code<typeof ON_SCREEN_STATUS>, typeof ON_SCREEN_STATUS.SUBSCRIBED | typeof ON_SCREEN_STATUS.SAVE_FAILED | typeof ON_SCREEN_STATUS.STRIP_DARK | typeof ON_SCREEN_STATUS.STRIP_OFF>;
 
-export type LightOnScreenStripStatusCode = typeof ON_SCREEN_STATUS.UPDATED | typeof ON_SCREEN_STATUS.STRIP_DARK | typeof ON_SCREEN_STATUS.NOT_OPEN;
+export type LightOnScreenStripStatusCode = typeof ON_SCREEN_STATUS.UPDATED | typeof ON_SCREEN_STATUS.STRIP_DARK | typeof ON_SCREEN_STATUS.STRIP_OFF | typeof ON_SCREEN_STATUS.NOT_OPEN;
 
 /** Of a look and of a delay. */
 export type SetOnScreenLookStatusCode = typeof ON_SCREEN_STATUS.UPDATED | typeof ON_SCREEN_STATUS.NOT_OPEN | typeof ON_SCREEN_STATUS.SAVE_FAILED;

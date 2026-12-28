@@ -150,6 +150,8 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
     back: "Retour",
     leave: "Annuler (Échap)",
     dark: "Le ruban n’affiche rien. Est-il connecté et alimenté ?",
+    off: "Le ruban est éteint. Allumez-le d’abord dans « Lumières ».",
+    onceOnly: "Seulement pour un ruban qui fait un seul tour.",
     again: "Ces endroits ne concordent pas. Revenez d’une étape.",
   },
   overlay: {
