@@ -5,8 +5,10 @@ import { LIGHT_AREA_STATUS, type LightArea, type LightAreaAsk } from "@/shared/c
 
 import { readLightAreas } from "../lightAreasApi";
 
+const KNOWN: ReadonlySet<string> = new Set([LIGHT_AREA_STATUS.READ, LIGHT_AREA_STATUS.NO_ROOM]);
+
 export interface LightAreas {
-  /** By the bridge's channel id. */
+  /** By the bridge's channel id. None where the saved room cannot be read: the lights go by where the bridge has them. */
   byChannel: ReadonlyMap<number, LightArea>;
   aspect: number;
   /** How much of a light the area is that a hand has set. */
@@ -14,7 +16,7 @@ export interface LightAreas {
 }
 
 /** Where each light of the area looks, read anew with every change of the room or the followed screen. `null` until
- *  it is known, and where there is nothing to draw. */
+ *  it is known. */
 export function useLightAreas(areaId: string | undefined, lights: LightAreaAsk[]): LightAreas | null {
   const [areas, setAreas] = useState<LightAreas | null>(null);
 
@@ -27,7 +29,7 @@ export function useLightAreas(areaId: string | undefined, lights: LightAreaAsk[]
       const mine = asked;
       void readLightAreas({ areaId, lights }).then((answer) => {
         if (!alive || mine !== asked) return;
-        setAreas(answer?.status.code === LIGHT_AREA_STATUS.READ ? { byChannel: new Map(answer.areas.map((area) => [area.channelId, area])), aspect: answer.aspect, shareByHand: answer.shareByHand } : null);
+        setAreas(answer && KNOWN.has(answer.status.code) ? { byChannel: new Map(answer.areas.map((area) => [area.channelId, area])), aspect: answer.aspect, shareByHand: answer.shareByHand } : null);
       });
     };
     read();

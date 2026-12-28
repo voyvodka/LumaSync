@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { HueIdentifyStatus } from "@/shared/contracts/hue";
@@ -22,10 +22,12 @@ export const USUAL_LIGHT_LIMIT = 10;
 interface HueAreaLightsProps {
   editor: HueAreaEditor;
   onIdentify: (lightIds: string[]) => Promise<HueIdentifyStatus>;
+  /** Under the lights, once they are read. */
+  children?: ReactNode;
 }
 
 /** The lights that can be in the open area: a tick for each that is, and where it stands. */
-export function HueAreaLights({ editor, onIdentify }: HueAreaLightsProps) {
+export function HueAreaLights({ editor, onIdentify, children }: HueAreaLightsProps) {
   const { t } = useTranslation();
   const { open } = editor;
   const removeRef = useRef<HTMLButtonElement | null>(null);
@@ -49,6 +51,7 @@ export function HueAreaLights({ editor, onIdentify }: HueAreaLightsProps) {
         }
       />
       {read && draft ? <Lights key={area?.id ?? "new"} read={read} draft={draft} editor={editor} onIdentify={onIdentify} /> : null}
+      {read && draft ? children : null}
       {area ? (
         <div className={styles.foot}>
           <HueActionButton
@@ -87,7 +90,7 @@ export function HueAreaLights({ editor, onIdentify }: HueAreaLightsProps) {
   );
 }
 
-interface LightsProps extends HueAreaLightsProps {
+interface LightsProps extends Omit<HueAreaLightsProps, "children"> {
   read: HueAreaReadResult;
   draft: AreaDraft;
 }

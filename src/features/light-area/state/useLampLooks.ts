@@ -15,7 +15,7 @@ export interface LampLooks {
   areas: LightAreas | null;
   /** The lamps' colours as they are now, while they have any. */
   listen: ListenLampColours;
-  /** On the real screen; `null` where that is not to be had, and the drawing on the page is dragged instead. */
+  /** On the real screen; `null` where that is not to be had, on Linux and on an older Windows. */
   setOnScreen: ((lamp: number, lamps: OnScreenLamp[]) => Promise<void>) | null;
 }
 

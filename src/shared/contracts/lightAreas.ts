@@ -1,5 +1,5 @@
 /**
- * Which part of the picture each Hue light takes its colour from, for the drawing on its page and the area on
+ * Which part of the picture each Hue light takes its colour from, for its row on the Hue page and the area on
  * the screen. Rust answers it, by the room as it is saved and the way the running mode reads the picture, so
  * where a light looks is worked out in one place. The weight round a point is `lookAt.ts`'s, held to the
  * sampler by one case file. docs/architecture/picture-quality.md, "A light judges its side as a whole".

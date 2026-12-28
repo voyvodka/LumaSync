@@ -20,7 +20,7 @@ export type HueSyncState = (typeof HUE_SYNC_STATE)[keyof typeof HUE_SYNC_STATE];
 
 /** Wide enough to absorb a zone-relative round-trip, tight enough that a real
  *  nudge still counts as a change. */
-const POSITION_EPSILON = 0.005;
+export const SAME_POSITION = 0.005;
 
 /** The wire shape of what a push sends, so the snapshot and the payload cannot
  *  drift. A placement with no bridge id is omitted — the write-back refuses it
@@ -103,15 +103,15 @@ function differs(
   pushed: HueChannelPlacementOverride,
 ): boolean {
   if (
-    Math.abs(current.positionX - pushed.positionX) > POSITION_EPSILON ||
-    Math.abs(current.positionY - pushed.positionY) > POSITION_EPSILON
+    Math.abs(current.positionX - pushed.positionX) > SAME_POSITION ||
+    Math.abs(current.positionY - pushed.positionY) > SAME_POSITION
   ) {
     return true;
   }
   return (
     current.positionZ != null &&
     pushed.positionZ != null &&
-    Math.abs(current.positionZ - pushed.positionZ) > POSITION_EPSILON
+    Math.abs(current.positionZ - pushed.positionZ) > SAME_POSITION
   );
 }
 

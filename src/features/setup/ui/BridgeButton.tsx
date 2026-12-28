@@ -51,7 +51,7 @@ export function BridgeButton({ hue, bridge, onPaired, onGone }: BridgeButtonProp
     const timedOut = code === HUE_STATUS.PAIRING_LINK_BUTTON_NOT_PRESSED;
     const described = huePairingErrorDescriptionKey(code);
     says = t(timedOut ? "hue:state.pairingTimedOut" : "hue:state.pairingFailed");
-    if (!timedOut) why = described === null ? t("hue:channelMap.state.unreachableBody") : t(described);
+    if (!timedOut) why = described === null ? t("hue:channelMap.state.unreachable") : t(described);
   }
   return (
     <div className={styles.bridge} data-testid="bridge-button" data-over={isOver || undefined}>

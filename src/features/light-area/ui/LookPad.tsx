@@ -1,36 +1,30 @@
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useMemo, useRef } from "react";
+import { type PointerEvent, useMemo, useRef } from "react";
 
 import type { LightArea } from "@/shared/contracts/lightAreas";
 import type { HueLookAt } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { clamp } from "@/shared/lib/math";
 
-import { looksWith, middleOf, type Point, reachTo, stepAfterKey, stepTo } from "../model/lookStep";
+import { looksWith, middleOf, type Point, reachTo, stepTo } from "../model/lookStep";
 import { AreaVeil } from "./AreaVeil";
 import styles from "./LookPad.module.css";
 
-export interface LampHeld {
+interface Props {
   /** Of its parts, never none. */
   areas: readonly LightArea[];
   step: HueLookAt | null;
-}
-
-interface Props extends LampHeld {
   aspect: number;
   shareByHand: number;
   label: string;
   /** `isLetGo` once the hand is off it. */
   onStep: (step: HueLookAt, isLetGo: boolean) => void;
-  /** The pad is one control of a page and takes the keys while it has the focus. */
-  isControl?: boolean;
-  children?: ReactNode;
 }
 
 /** How near a press comes to the middle to take hold of it: further off, the area comes to the press. */
 const NEAR_PX = 24;
 
 /** A picture that is bright where a lamp takes its colour from, dragged to where it should. */
-export function LookPad({ areas, step, aspect, shareByHand, label, onStep, isControl = false, children }: Props) {
+export function LookPad({ areas, step, aspect, shareByHand, label, onStep }: Props) {
   const pad = useRef<HTMLDivElement>(null);
   const looks = useMemo(() => looksWith(areas, step, shareByHand), [areas, step, shareByHand]);
   const middle = middleOf(looks);
@@ -77,12 +71,6 @@ export function LookPad({ areas, step, aspect, shareByHand, label, onStep, isCon
     event.stopPropagation();
     if (held.current) say(reachTo(step, 2 * Math.abs(at(event).x - middle.x)));
   };
-  const key = (event: KeyboardEvent) => {
-    const next = stepAfterKey(event, areas, step);
-    if (!next) return;
-    event.preventDefault();
-    onStep(next, true);
-  };
 
   return (
     <div
@@ -92,13 +80,10 @@ export function LookPad({ areas, step, aspect, shareByHand, label, onStep, isCon
       onPointerMove={move}
       onPointerUp={letGo}
       onPointerCancel={letGo}
-      onKeyDown={isControl ? key : undefined}
-      role={isControl ? "application" : "group"}
-      tabIndex={isControl ? 0 : undefined}
+      role="group"
       aria-label={label}
       data-testid="look-pad"
     >
-      {children}
       <AreaVeil looks={looks} aspect={aspect} />
       <span
         className={cx(styles.handle, styles.move)}

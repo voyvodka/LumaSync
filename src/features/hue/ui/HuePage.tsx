@@ -19,15 +19,18 @@ import { buildHueRuntimeStatusCard } from "@/features/hue/model/hueRuntimeStatus
 import { HUE_ONBOARDING_TRANSPORT_CODES } from "@/features/hue/model/onboardingStatusCodes";
 import { useHueAreaEditor } from "@/features/hue/state/useHueAreaEditor";
 import type { UseHueOnboardingResult } from "@/features/hue/useHueOnboarding";
-import { HueChannels } from "@/features/hue/ui/HueChannels";
+import { useBridgePlaces } from "@/features/hue/state/useBridgePlaces";
 import { useLampLooks } from "@/features/light-area/state/useLampLooks";
 import { LIGHT_VIEW, type LightView } from "@/features/lights/model/lightState";
+import { pickAtOpening } from "@/features/room-map/state/pickAtOpening";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import { HueAddressRow } from "./HueAddressRow";
 import { HueAreaLights } from "./HueAreaLights";
 import { HueAreaRow } from "./HueAreaRow";
+import { HueBridgePlaces } from "./HueBridgePlaces";
 import { HueBridgeRow, HueNoteLine } from "./HueBridgeRow";
+import { HueLamps } from "./HueLamps";
 import { HueOffBehaviorRow } from "./HueOffBehaviorRow";
 import { HUE_ACTIONS, HUE_STATE_VIEW, hueWordOf, resolveActions, type HueContext } from "./hueStateView";
 import { useHueAreaChoice } from "./useHueAreaChoice";
@@ -48,8 +51,7 @@ export interface HuePageProps {
   onNavigateToRoomMap?: () => void;
   onSyncedPositionsChange?: (snapshot: HueChannelPlacementOverride[]) => Promise<void>;
   persistError: boolean;
-  /** Room-map zones, so the channel map can project through a bound channel's zone instead of
-   *  writing the absolute pair the runtime ignores. */
+  /** Room-map zones: a lamp bound to one stands where its zone has it, not where its own pair says. */
   zones: readonly HueZone[];
   /** Stop retrying and Stop Hue: its switch, off. A running mode lets go of it before the stream stops. */
   onStopHue: () => Promise<void>;
@@ -122,6 +124,20 @@ export function HuePage({
   const { state, isRestarting, failed: restartFailed, restart } = useHueRestart(derivedState, light, onRestartHue, hue.refreshRuntimeStatus);
   const isStreaming = runtimeStatus?.state === "Running";
   const lampLooks = useLampLooks(selectedAreaId ?? undefined, hue.areaChannels, isActive && isStreaming);
+  const places = useBridgePlaces({
+    channels: hue.areaChannels,
+    channelsStatus: hue.channelsStatus,
+    channelsFromBridge: hue.channelsFromBridge,
+    placements: channelPlacements,
+    zones,
+    onPositionChange,
+    bridgeIp: selectedBridge?.ip,
+    username: credentials?.username,
+    areaId: selectedArea?.id,
+    syncedPositions,
+    onSyncedPositionsChange,
+    onRefreshChannels: hue.refreshChannels,
+  });
 
   const areaChoice = useHueAreaChoice(hue, state !== null && HUE_STATE_VIEW[state].area === "change");
   const isChoosing = state === "areaSelect";
@@ -235,7 +251,23 @@ export function HuePage({
               primary={view.primary === "changeArea"}
             />
           </Reveal>
-          <Reveal open={isEditing}>{isEditing ? <HueAreaLights editor={editor} onIdentify={hue.identifyLights} /> : null}</Reveal>
+          <Reveal open={isEditing}>{isEditing ? (
+              <HueAreaLights editor={editor} onIdentify={hue.identifyLights}>
+                {places.canSave && editor.open?.areaId === selectedAreaId ? (
+                  <HueBridgePlaces
+                    places={places}
+                    bridgeIp={selectedBridge.ip}
+                    isStreaming={isStreaming}
+                    isBusy={editor.busy !== null}
+                    persistError={persistError}
+                    onChanged={editor.refresh}
+                    onRepair={() => void hue.pair()}
+                    onNavigateToRoomMap={onNavigateToRoomMap}
+                  />
+                ) : null}
+              </HueAreaLights>
+            ) : null}
+          </Reveal>
           <Reveal open={shownState === "offline"}>
             {shownState === "offline" ? <HueAddressRow hue={hue} hint={t("hue:manualIp.movedDescription")} /> : null}
           </Reveal>
@@ -248,32 +280,26 @@ export function HuePage({
         </div>
 
         {selectedAreaId && credentialState === "valid" && !isEditing ? (
-          <HueChannels
+          <HueLamps
             lampLooks={lampLooks}
             canLight={light === null || (light.word !== LIGHT_VIEW.off.word && (light.tone === "lit" || light.tone === "rest"))}
             channels={hue.areaChannels}
             isLoading={hue.isLoadingChannels}
             channelsStatus={hue.channelsStatus}
-            channelsFromBridge={hue.channelsFromBridge}
-            syncedPositions={syncedPositions}
-            onSyncedPositionsChange={(snapshot) => {
-              void onSyncedPositionsChange?.(snapshot);
-            }}
-            onRefreshChannels={hue.refreshChannels}
-            onRepair={() => {
-              void hue.pair();
-            }}
-            onNavigateToRoomMap={onNavigateToRoomMap}
             placements={channelPlacements}
+            zones={zones}
             onPositionChange={onPositionChange}
             persistError={persistError}
-            bridgeIp={selectedBridge.ip}
-            username={credentials?.username}
-            areaId={selectedArea?.id}
-            isStreaming={isStreaming}
-            zones={zones}
             lightNames={hue.lightNames}
             onIdentify={hue.identifyLights}
+            onRepair={() => void hue.pair()}
+            onShowInRoom={
+              onNavigateToRoomMap &&
+              ((channelId) => {
+                pickAtOpening({ areaId: selectedAreaId, channelId });
+                onNavigateToRoomMap();
+              })
+            }
           />
         ) : null}
       </>

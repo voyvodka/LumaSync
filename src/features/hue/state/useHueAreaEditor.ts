@@ -114,6 +114,8 @@ export interface HueAreaEditor {
   edit: (areaId: string) => void;
   close: () => void;
   readAgain: () => void;
+  /** Reads the open area again and keeps what was changed in it. */
+  refresh: () => void;
   rename: (name: string) => void;
   tick: (serviceId: string, isIn: boolean) => void;
   place: (serviceId: string, spot: HueAreaSpot) => void;
@@ -693,6 +695,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     edit: useCallback((areaId: string) => openArea(areaId, false), [openArea]),
     close,
     readAgain: useStableCallback(() => open && openArea(open.areaId, open.isFirst)),
+    refresh: useStableCallback(() => void (open && readArea(open.areaId, open.draft))),
     rename: useCallback((name: string) => editDraft((draft) => ({ ...draft, name })), [editDraft]),
     tick: useCallback(
       (serviceId: string, isIn: boolean) =>
