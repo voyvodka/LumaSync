@@ -61,20 +61,29 @@ export interface BrandWish {
   picture: StepPicture;
   says: TranslationKey;
   why: TranslationKey | null;
-  /** After a minute in which nothing came. */
+  /** Once a look found none: why, in a sentence. */
   late: TranslationKey;
+  /** One look at this computer settles it. */
+  isLocal?: true;
+  /** What the user has to do for it stands beside the reason. */
+  staysSaid?: true;
+  /** Another brand can have it. */
+  through?: LightBrand;
 }
 
 const ON_NETWORK: BrandWish = { picture: "plug", says: "setup:wish.power", why: "setup:missing.sameNetwork", late: "setup:wish.powerLate" };
-const ON_CABLE: BrandWish = { picture: "cable", says: "setup:missing.usb.title", why: null, late: "setup:missing.usb.text" };
-const IN_COMPUTER: BrandWish = { picture: "computer", says: "setup:wish.computer", why: null, late: "setup:wish.computerLate" };
+const ON_CABLE: BrandWish = { picture: "cable", says: "setup:missing.usb.title", why: null, late: "setup:wish.cable", isLocal: true };
+const IN_COMPUTER: BrandWish = { picture: "computer", says: "setup:wish.computer", why: null, late: "setup:wish.computerLate", isLocal: true };
 
 /** Where a brand asks for more than its cable or its plug. */
 const WISHES: Partial<Record<BrandTile, BrandWish>> = {
-  govee: { picture: "phone", says: "setup:wish.lanControl", why: "setup:wish.inGovee", late: "setup:wish.settingLate" },
-  yeelight: { picture: "phone", says: "setup:wish.lanControl", why: "setup:wish.inYeelight", late: "setup:wish.settingLate" },
-  openrgb: { picture: "program", says: "setup:wish.openrgb", why: "setup:wish.openrgbTab", late: "setup:wish.openrgbLate" },
-  sp616e: { ...ON_CABLE, why: "setup:wish.sp616e" },
+  govee: { picture: "phone", says: "setup:wish.lanControl", why: "setup:wish.inGovee", late: "setup:wish.settingLate", staysSaid: true },
+  yeelight: { picture: "phone", says: "setup:wish.lanControl", why: "setup:wish.inYeelight", late: "setup:wish.settingLate", staysSaid: true },
+  openrgb: { picture: "program", says: "setup:wish.openrgb", why: "setup:wish.openrgbTab", late: "setup:wish.openrgbLate", isLocal: true, staysSaid: true },
+  asus: { ...IN_COMPUTER, late: "setup:wish.asus", through: "openrgb" },
+  gigabyte: { ...IN_COMPUTER, late: "setup:wish.gigabyte", through: "openrgb" },
+  lamp_array: { ...IN_COMPUTER, late: "setup:wish.dynamic" },
+  sp616e: { ...ON_CABLE, why: "setup:wish.sp616e", staysSaid: true },
   hue: { ...ON_NETWORK, says: "setup:missing.hue" },
   wled: { ...ON_NETWORK, says: "setup:missing.wled" },
 };

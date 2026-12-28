@@ -4,11 +4,13 @@ import { useTranslation } from "react-i18next";
 import { useLateFlag } from "@/shared/lib/useHeldFlag";
 import { RowButton } from "@/shared/ui/SettingRow/SettingRow";
 
-import { wishOf, type BrandTile } from "../model/brandCatalogue";
+import { tileName, wishOf, type BrandTile } from "../model/brandCatalogue";
+import styles from "./AddLight.module.css";
 import { SearchDots } from "./SearchDots";
 import { StepPage } from "./StepPage";
 
-const LATE_AFTER_MS = 60_000;
+/** The first rounds of a search in the network. It goes on after that. */
+const LATE_AFTER_MS = 12_000;
 /** A second one of the brand may be on its heels, and then the user picks. */
 const TAKEN_AFTER_MS = 1_500;
 
@@ -18,7 +20,13 @@ interface WaitForBrandProps {
   came: string | null;
   /** Several are there, so the page asks which, and not for one more. */
   isAsked: boolean;
+  /** One is there and has its button. */
+  hasRow: boolean;
+  /** This computer was looked through. */
+  hasLooked: boolean;
   onCame: (key: string) => void;
+  /** To the brand that may have it. */
+  onOther?: (tile: BrandTile) => void;
   /** To its address, for a brand that has one. */
   onAddress?: () => void;
   /** What is there of this brand, each with its button. */
@@ -26,10 +34,11 @@ interface WaitForBrandProps {
 }
 
 /** What a brand wants before it shows up. The search goes on, and what comes is lit by itself. */
-export function WaitForBrand({ tile, came, isAsked, onCame, onAddress, children }: WaitForBrandProps) {
+export function WaitForBrand({ tile, came, isAsked, hasRow, hasLooked, onCame, onOther, onAddress, children }: WaitForBrandProps) {
   const { t } = useTranslation();
   const wish = wishOf(tile);
-  const isLate = useLateFlag(came === null, LATE_AFTER_MS);
+  const hasWaited = useLateFlag(came === null, LATE_AFTER_MS);
+  const isNone = wish.isLocal ? hasLooked : hasWaited;
   const take = useRef(onCame);
   take.current = onCame;
   useEffect(() => {
@@ -38,18 +47,30 @@ export function WaitForBrand({ tile, came, isAsked, onCame, onAddress, children 
     return () => clearTimeout(timer);
   }, [came]);
   const isDone = came !== null;
-  if (isAsked && !isDone) return children;
+  if (!isDone && (isAsked || (hasRow && isNone))) return children;
+  const { through } = wish;
+  const other = isNone && !isDone && through !== undefined && onOther !== undefined ? through : null;
   return (
     <>
       {children}
       <StepPage
         picture={wish.picture}
-        look={isDone ? "done" : isLate ? "over" : "waits"}
-        says={t(isDone ? "setup:wish.came" : isLate ? "setup:wish.stillNot" : wish.says)}
-        why={isDone ? null : isLate ? t(wish.late) : wish.why && t(wish.why)}
+        look={isDone ? "done" : isNone ? "over" : "waits"}
+        says={t(isDone ? "setup:wish.came" : isNone ? (wish.isLocal ? "setup:wish.none" : "setup:wish.stillNot") : wish.says)}
+        why={isDone ? null : isNone && !wish.staysSaid ? t(wish.late) : wish.why && t(wish.why)}
+        or={isDone || !isNone ? null : other !== null ? t("setup:wish.viaOpenrgb") : wish.staysSaid ? t(wish.late) : null}
       >
-        {isDone ? null : <SearchDots isMoving />}
-        {isLate && onAddress ? (
+        {isDone || isNone ? null : (
+          <span className={styles.searching}>
+            {t("setup:searching")} <SearchDots isMoving />
+          </span>
+        )}
+        {other !== null ? (
+          <RowButton onClick={() => onOther?.(other)} data-testid="wait-other">
+            {tileName(other, t)} <span aria-hidden="true">›</span>
+          </RowButton>
+        ) : null}
+        {isNone && onAddress ? (
           <RowButton onClick={onAddress} data-testid="wait-address">
             {t("setup:address.type")}
           </RowButton>

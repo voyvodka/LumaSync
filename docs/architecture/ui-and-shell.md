@@ -729,6 +729,9 @@ setup, turn on), with one page for strips and another for the bridge; the first 
 - *"Not in the list?" opens the brands*: the eight that most people have, and the rest behind "More brands" (`FIRST`,
   `brandCatalogue.ts`). A brand in neither list stands last. A brand that is picked says what it wants, and the search
   goes on: a light of it that comes while the page looks on is lit without a press, after 1.5 s in which no second one came. One that was there already waits for a press.
+- *A search that found nothing says so*, and goes on without moving dots. For what is on USB or in this computer one look
+  settles it (`isLocal`): the page says at once that there is none, why in a sentence, and for a mainboard that OpenRGB may have
+  it. In the network it says so after 12 s, with what the light needs still beside it.
 - *A light that can never say that it is lit* (`confirmed: false`) blinks, and the user is asked once whether it lit up.
   "No" takes it out of the list and brings back what was typed, its count alone where the light was found. The first
   start's page goes as soon as there is a light and no step holds it, so the light is out before the step changes.
