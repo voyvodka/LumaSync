@@ -381,6 +381,7 @@ const BRANDS: MockBrands = {
     { id: "usb:COM21", brand: "skydimo", name: "Skydimo", model: null, address: "COM21", shape: "chain", zones: null },
     { id: "usb:COM22", brand: "awa", name: "HyperSerialPico", model: null, address: "COM22", shape: "chain", zones: null },
     { id: "nanoleaf_usb:hid", brand: "nanoleaf_usb", name: "Screen Mirror", model: "NL82K1", address: "", shape: "chain", zones: 48, hasState: true },
+    { id: "lamp_array:hid", brand: "lamp_array", name: "Logitech G733 Gaming Headset", model: null, address: "", shape: "chain", zones: 2 },
     { id: "asus:hid", brand: "asus", name: "AURA LED Controller", model: null, address: "", shape: "chain", zones: null, parts: ["Header 1", "Header 2"] },
   ],
   paired: [],
