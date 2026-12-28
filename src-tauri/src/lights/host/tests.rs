@@ -1,6 +1,8 @@
 //! The host over made-up lights: its real threads, on a clock that goes on when all of them wait.
 
 use lights::driver::{secs, End, Setup};
+use lights::drivers::sp616e::Sp616e;
+use lights::kit::Serial;
 use lights::life::{State, Want};
 use std::sync::Mutex;
 
@@ -71,6 +73,27 @@ fn an_off_sends_black_before_it_leaves() {
     assert_eq!(last, [0; 3], "a lost one must not leave it lit");
     assert_eq!(lamp.got.last().unwrap().1, [b'L', 0]);
     assert!(home.journal.owed("lamp").is_none());
+}
+
+#[test]
+fn a_strip_that_holds_its_picture_is_dark_once_it_is_out_of_the_list() {
+    let home = Home::new();
+    let port = Place::Port("COM9".into());
+    let strip = home.net.lamp(port.clone(), Lamp::new("a", 9));
+    let setup = Setup {
+        zones: Some(2),
+        ..Setup::default()
+    };
+    let light = home.add::<Serial<Sp616e>>("strip", port, setup);
+    home.wishes(&["strip"], Want::Lit);
+    light.slot.put(1, &mut picture(200, 2));
+    home.clock.run_for(secs(5));
+    let shows = || strip.lock().unwrap().got.last().unwrap().1.clone();
+    assert_ne!(shows()[..6], [0; 6]);
+    home.host.remove("strip");
+    home.clock.run_for(secs(5));
+    assert_eq!(shows()[..6], [0; 6]);
+    assert!(light.is_over());
 }
 
 #[test]

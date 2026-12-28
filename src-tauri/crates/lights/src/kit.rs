@@ -79,6 +79,7 @@ pub fn board_time(leds: usize, baud: u32) -> Duration {
 
 impl<K: Kit> Driver for Serial<K> {
     const CARD: Card = K::CARD;
+    const HOLDS: bool = true;
     type Light = Rgbx8;
     /// How long the board is deaf after a frame.
     type Session = Duration;

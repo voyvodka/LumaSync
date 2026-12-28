@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lights::driver::{
-    probe, Card, Driver, Link, Look, Met, Outcome, Part, Probed, Seek, Trouble, UserStep, SCRIPT,
+    probe, Card, Driver, End, Link, Look, Met, Outcome, Part, Probed, Seek, Trouble, UserStep,
+    SCRIPT,
 };
 use lights::drivers::{self, Visit};
 use lights::shape::CountFrom;
@@ -164,7 +165,7 @@ impl Host {
         let mut pairing = self.pairing();
         pairing.turn += 1;
         if let Some(slot) = pairing.slot.take() {
-            slot.close(Duration::ZERO, true);
+            slot.close(Duration::ZERO, Some(End::PutBack));
         }
         pairing.turn
     }
@@ -304,7 +305,7 @@ impl Ask for Pairs {
     fn run<D: Driver>(self, alone: &mut Alone) -> Outcome<Secret> {
         let last = alone.time.now() + PAIRING;
         // It ends the script that runs then. Whoever stops the pairing names an earlier time.
-        alone.slot.close(last, true);
+        alone.slot.close(last, Some(End::PutBack));
         let mut way = None;
         // What the light said, for when the minute is over in the middle of a question.
         let mut said = None;

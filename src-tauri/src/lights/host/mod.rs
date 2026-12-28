@@ -25,7 +25,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use lights::driver::{Driver, Met, Pace, Setup, Trouble, UserStep};
+use lights::driver::{Driver, End, Met, Pace, Setup, Trouble, UserStep};
 use lights::drivers::{self, Visit};
 use lights::life;
 use lights::shape::{CountFrom, Shape};
@@ -409,6 +409,8 @@ struct Running {
     hosted: Arc<Hosted>,
     target: Target,
     identity: Option<String>,
+    /// How it ends once it is out of the list.
+    forgotten: End,
     thread: JoinHandle<()>,
 }
 
@@ -527,7 +529,7 @@ impl Host {
                 // One of another id is given all of its time: nobody takes over what it owes.
                 if id == spec.id {
                     let until = self.time.now() + REPLACED;
-                    light.hosted.slot.close(until, false);
+                    light.hosted.slot.close(until, None);
                 }
                 light.thread
             })
@@ -552,6 +554,7 @@ impl Host {
             hosted: Arc::clone(&hosted),
             target,
             identity,
+            forgotten: if D::HOLDS { End::Dark } else { End::PutBack },
             thread,
         };
         lights.insert(id, running);
@@ -575,7 +578,8 @@ impl Host {
         let Some(light) = lights.remove(id) else {
             return;
         };
-        light.hosted.slot.close(self.time.now() + FORGETTING, true);
+        let until = self.time.now() + FORGETTING;
+        light.hosted.slot.close(until, Some(light.forgotten));
         let mut leaving = self.leaving();
         leaving.retain(|(_, light)| !light.thread.is_finished());
         leaving.push((id.to_string(), light));
@@ -588,7 +592,7 @@ impl Host {
         let until = self.time.now() + within;
         let lights = std::mem::take(&mut *self.lock());
         for light in lights.values() {
-            light.hosted.slot.close(until, false);
+            light.hosted.slot.close(until, None);
         }
         let leaving = std::mem::take(&mut *self.leaving());
         let leaving = leaving.into_iter().map(|(_, light)| light);

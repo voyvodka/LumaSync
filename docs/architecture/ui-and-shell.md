@@ -726,8 +726,8 @@ setup, turn on), with one page for strips and another for the bridge; the first 
   sentence, one thing to do (`StepPage`). Its button (`pair_light`, let go of with the step), a switch in its maker's app, a
   number it cannot say, or its address where it never answers. What answers the step goes on by itself.
 - *"Not in the list?" opens the brands*: the eight that most people have, and the rest behind "More brands" (`FIRST`,
-  `brandCatalogue.ts`). With one that no order names it stands last. A brand that is picked says what it wants, and the search goes on: a light of it that comes while the page
-  looks on is lit without a press, after 1.5 s in which no second one came. One that was there already waits for a press.
+  `brandCatalogue.ts`). A brand in neither list stands last. A brand that is picked says what it wants, and the search
+  goes on: a light of it that comes while the page looks on is lit without a press, after 1.5 s in which no second one came. One that was there already waits for a press.
 - *A light that can never say that it is lit* (`confirmed: false`) blinks, and the user is asked once whether it lit up.
   "No" takes it out of the list and brings back what was typed, its count alone where the light was found. The first
   start's page goes as soon as there is a light and no step holds it, so the light is out before the step changes.

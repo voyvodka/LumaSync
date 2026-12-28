@@ -694,6 +694,9 @@ pub trait Driver: Send + Sync + 'static {
     /// It has no [`Before`] and still remembers without power what `enter` sets, so an unplugged one is owed
     /// its end when it comes back.
     const KEEPS_OURS: bool = false;
+    /// It shows its last picture for as long as nothing comes, and has nothing of its own to go back to. Out of the
+    /// list it is made dark, or it would stay lit with nobody left to switch it off.
+    const HOLDS: bool = false;
     /// `look` signs in, and that ends the session of whoever was: the brand's own app, or another program.
     /// Then nobody looks only to see how the light is: [`probe`].
     const SIGNS_IN: bool = false;
