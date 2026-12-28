@@ -292,7 +292,11 @@ pub fn rerun_tray_lighting<R: Runtime>(app: &AppHandle<R>, kind: LightingModeKin
     later(app, async move {
         let app = of;
         let gone = blocking(&app, |app| {
-            Ok(picture_takes_lights(app) || worker_dead(app)?)
+            // The setup of a strip has the lights and no picture.
+            let is_set = app
+                .try_state::<OnScreenState>()
+                .is_some_and(|session| session.is_on());
+            Ok(is_set || picture_takes_lights(app) || worker_dead(app)?)
         });
         if gone.await.unwrap_or(false) {
             run_tray_lighting(&app, kind);

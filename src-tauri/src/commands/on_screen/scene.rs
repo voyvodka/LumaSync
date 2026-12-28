@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime};
 
 use super::session::{
-    answer, emit_session, end_session, end_session_of, end_setup, not_open, refusal, EndedBy, EndedScene,
-    OnScreenResult, OnScreenState, SceneSet, ON_SCREEN_NOT_OPEN, ON_SCREEN_OPEN_FAILED,
+    answer, emit_session, end_session, end_session_of, end_setup, not_open, refusal, EndedBy,
+    EndedScene, OnScreenResult, OnScreenState, SceneSet, ON_SCREEN_NOT_OPEN, ON_SCREEN_OPEN_FAILED,
     ON_SCREEN_UPDATED,
 };
 use super::windows::{

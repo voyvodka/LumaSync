@@ -1071,8 +1071,12 @@ pub(super) fn end_setup<R: Runtime>(app: &AppHandle<R>, by: EndedBy) {
 }
 
 /// No test lights a strip any more. The setup that lit it is over with it: the strip was unplugged, the user went
-/// away or a mode was chosen.
+/// away or a mode was chosen. Skipped while quitting: the windows go with the app, and a call to one could wait for the
+/// main thread before the strip is dark.
 pub(crate) fn strip_test_is_over<R: Runtime>(app: &AppHandle<R>) {
+    if crate::shutdown::in_progress() {
+        return;
+    }
     let state = app.try_state::<OnScreenState>();
     if state.and_then(|state| state.with_open(|open| open.strip_lit)) == Some(true) {
         end_setup(app, EndedBy::ModeChosen);
