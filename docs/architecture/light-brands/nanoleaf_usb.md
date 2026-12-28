@@ -44,6 +44,8 @@ measured on both. No other product id of this kind is known.
 - **What it shows when we stop is not settled.** The vendor and one owner say the last picture stays; two
   others saw its own scene come back after a while. Perhaps it shows the scene last chosen with the button,
   and the last picture where none ever was. A frame a second keeps it ours either way.
+  **So one that is forgotten is switched off** (`HOLDS`): its button brings its scene back, and a picture nobody can change
+  would be worse.
 - Off is a black picture and then the power. At the end of the app it keeps the last picture, like every
   strip, or goes to its scene.
 - A cable pulled while it is lit leaves its brightness at full. What it was before is kept until it is plugged

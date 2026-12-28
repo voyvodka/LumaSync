@@ -1,9 +1,11 @@
 //! The host over made-up lights: its real threads, on a clock that goes on when all of them wait.
 
-use lights::driver::{secs, End, Setup};
+use lights::driver::{secs, End, Seek, Setup};
 use lights::drivers::sp616e::Sp616e;
+use lights::drivers::BRANDS;
 use lights::kit::Serial;
 use lights::life::{State, Want};
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 use super::*;
@@ -94,6 +96,59 @@ fn a_strip_that_holds_its_picture_is_dark_once_it_is_out_of_the_list() {
     home.clock.run_for(secs(5));
     assert_eq!(shows()[..6], [0; 6]);
     assert!(light.is_over());
+}
+
+#[test]
+fn a_strip_that_holds_its_picture_leaves_none_past_a_lower_count_or_on_the_device_it_had() {
+    let home = Home::new();
+    let [first, second] = ["COM9", "COM10"].map(|port| Place::Port(port.into()));
+    let old = home.net.lamp(first.clone(), Lamp::new("a", 9));
+    home.net.lamp(second.clone(), Lamp::new("b", 9));
+    let goes_on = |place: &Place, zones: u16| {
+        let setup = Setup {
+            zones: Some(zones),
+            ..Setup::default()
+        };
+        let light = home.add::<Serial<Sp616e>>("strip", place.clone(), setup);
+        home.wishes(&["strip"], Want::Lit);
+        light.slot.put(1, &mut picture(200, zones.into()));
+        home.clock.run_for(secs(8));
+    };
+    // The last frame of each length: the colours, and what ends them.
+    let is_dark = |zones: usize| {
+        let old = old.lock().unwrap();
+        let mut frames = old.got.iter().rev().map(|(_, bytes)| bytes);
+        let last = frames.find(|bytes| bytes.len() == 3 * zones + 1).unwrap();
+        last[..3 * zones].iter().all(|byte| *byte == 0)
+    };
+    goes_on(&first, 3);
+    assert!(!is_dark(3));
+    goes_on(&first, 2);
+    assert!(is_dark(3), "the third would stay lit");
+    assert!(!is_dark(2));
+    goes_on(&second, 2);
+    assert!(is_dark(2));
+}
+
+#[test]
+fn linux_opens_the_devices_of_the_lights_that_are_switched_on_and_no_other() {
+    let ids = BRANDS.iter().filter(|brand| brand.enabled);
+    let ids = ids.filter_map(|brand| match brand.card.seek {
+        Seek::Hid(ids) => Some(ids),
+        _ => None,
+    });
+    // One that is known by its usage alone has no line: it would open every device.
+    let ids = ids.flatten().filter_map(|id| id.vid.zip(id.pid));
+    let rules: BTreeSet<String> = ids
+        .map(|(vid, pid)| {
+            format!(
+                r#"KERNEL=="hidraw*", ATTRS{{idVendor}}=="{vid:04x}", ATTRS{{idProduct}}=="{pid:04x}", TAG+="uaccess""#
+            )
+        })
+        .collect();
+    let lines = include_str!("../../../udev/60-lumasync.rules").lines();
+    let lines = lines.filter(|line| !line.is_empty() && !line.starts_with('#'));
+    assert_eq!(lines.map(str::to_string).collect::<BTreeSet<_>>(), rules);
 }
 
 #[test]

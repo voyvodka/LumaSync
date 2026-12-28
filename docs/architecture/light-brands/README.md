@@ -237,8 +237,9 @@ only the files of that brand:**
    returns it as `Before`, no more than `leave` puts back, and `leave` works from that alone: after a
    crash there is no session. `leave` says `Ok` only when the light has answered: then nothing is owed.
    One that remembers something of ours without power and cannot say what it was sets `KEEPS_OURS`.
-   One that shows its last picture for as long as nothing comes, and has nothing of its own to go back to, sets `HOLDS`:
-   a serial kit, an ASUS header. Taken out of the list it is made dark, as a USB strip is; at the end of the app it is not.
+   One that shows its last picture for as long as nothing comes, and that nothing brings back to its own, sets `HOLDS`: a
+   serial kit, an ASUS header, Nanoleaf on USB. It is made dark when it leaves the list, when its row is given another
+   device, and before a new count where it has nothing saved. At the end of the app it is not.
    A `look` that has to sign in and so ends somebody else's session sets `SIGNS_IN`: the light is then not looked at
    only to see how it is.
    Where several lights share a device, `Link::held` says which of them we hold: only the last one puts back
