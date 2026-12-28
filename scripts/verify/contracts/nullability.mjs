@@ -220,7 +220,8 @@ const checkedPairs = nullabilityPairs.filter(
 // 122 → 119: `PreviewSessionResult`, `PreviewBar`, `LedPreviewBarPlace`, `PreviewLights`, `TwinLayout`, `TwinLamp` and
 // `TwinSubscribeResult` left; `OnScreenLamp`, `OnScreenResult` came.
 // 119 → 120: `Stretch`.
-// 120 → 126: `LightPlaceSide`, `SavedLightSettings`, `LightDevice`, `LightBrandOffer`, `LightReportResult`.
+// 120 → 125: `LightPlaceSide`, `SavedLightSettings`, `LightDevice`, `LightBrandOffer`, `LightReportResult`.
+// 125 → 126: `FoundStrip`.
 const EXPECTED_NULLABILITY_PAIR_COUNT = 126;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
