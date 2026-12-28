@@ -140,7 +140,8 @@ export interface HueLookAt {
 /** The narrowest and the widest a light can be set to look. */
 export const HUE_LOOK_REACH = { MIN: 0.1, MAX: 1 } as const;
 
-/** The fixtures the 3D room draws a Hue light as. */
+/** What a light is and looks like, a Hue lamp or another: the one word every list and the room draws it by. `deskDevice`
+ *  claims least. */
 export const HUE_FIXTURES = {
   PLAY_BAR: "playBar",
   LIGHTSTRIP: "lightstrip",
@@ -164,6 +165,23 @@ export const HUE_FIXTURES = {
   GLOW_COLUMN: "glowColumn",
   CEILING_PANEL: "ceilingPanel",
   WALL_WASHER: "wallWasher",
+  // What stands on a desk or beside it. An older build keeps a word it does not know, and draws what it would without it.
+  HEADSET: "headset",
+  HEADSET_STAND: "headsetStand",
+  KEYBOARD: "keyboard",
+  KEYBOARD_COMPACT: "keyboardCompact",
+  KEYPAD: "keypad",
+  MOUSE: "mouse",
+  MOUSE_PAD: "mousePad",
+  GAMEPAD: "gamepad",
+  WHEEL: "wheel",
+  SPEAKERS: "speakers",
+  MICROPHONE: "microphone",
+  LAPTOP: "laptop",
+  PC_TOWER: "pcTower",
+  PC_SHOWCASE: "pcShowcase",
+  GAMING_CHAIR: "gamingChair",
+  DESK_DEVICE: "deskDevice",
 } as const;
 
 export type HueFixture = (typeof HUE_FIXTURES)[keyof typeof HUE_FIXTURES];

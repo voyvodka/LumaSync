@@ -76,7 +76,8 @@ export const CEILING_MOUNT_M = 0.1;
 /** Fixtures that light one side only, so the room turns them to a wall or to the stored facing. */
 export const ONE_SIDED: ReadonlySet<LampFamily> = new Set<LampFamily>(["playBar", "signe", "iris", "bloom", "spot", "wall", "wallWasher"]);
 
-/** Every fixture in the order a picker lists them: standing, on surfaces, overhead, on the wall, strips, bulbs. */
+/** Every fixture in the order a picker lists them: standing, on surfaces, overhead, on the wall, strips, bulbs, and what
+ *  stands on a desk or beside it. */
 export const FIXTURE_ORDER: readonly LampFamily[] = [
   "floorLamp",
   "signe",
@@ -100,6 +101,22 @@ export const FIXTURE_ORDER: readonly LampFamily[] = [
   "lightstrip",
   "tube",
   "bulb",
+  "headset",
+  "headsetStand",
+  "keyboard",
+  "keyboardCompact",
+  "keypad",
+  "mouse",
+  "mousePad",
+  "gamepad",
+  "wheel",
+  "speakers",
+  "microphone",
+  "laptop",
+  "pcTower",
+  "pcShowcase",
+  "gamingChair",
+  "deskDevice",
 ];
 
 /** `zones` is how many colours it shows at once: one of several is no bulb, unless the bridge says that it is. */

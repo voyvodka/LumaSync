@@ -29,6 +29,22 @@ export const FAMILY_KEY = {
   glowColumn: "roomMap:view.family.glowColumn",
   ceilingPanel: "roomMap:view.family.ceilingPanel",
   wallWasher: "roomMap:view.family.wallWasher",
+  headset: "roomMap:view.family.headset",
+  headsetStand: "roomMap:view.family.headsetStand",
+  keyboard: "roomMap:view.family.keyboard",
+  keyboardCompact: "roomMap:view.family.keyboardCompact",
+  keypad: "roomMap:view.family.keypad",
+  mouse: "roomMap:view.family.mouse",
+  mousePad: "roomMap:view.family.mousePad",
+  gamepad: "roomMap:view.family.gamepad",
+  wheel: "roomMap:view.family.wheel",
+  speakers: "roomMap:view.family.speakers",
+  microphone: "roomMap:view.family.microphone",
+  laptop: "roomMap:view.family.laptop",
+  pcTower: "roomMap:view.family.pcTower",
+  pcShowcase: "roomMap:view.family.pcShowcase",
+  gamingChair: "roomMap:view.family.gamingChair",
+  deskDevice: "roomMap:view.family.deskDevice",
 } as const satisfies Record<LampFamily, string>;
 
 /** A light's facts in reading order — zone, fixture, how many lights — each left out when it is not

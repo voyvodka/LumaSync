@@ -61,7 +61,7 @@ import { ridersOf } from "../model/riders";
 import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, type WallGap, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, drawnTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
-import { isLook, NEAREST } from "../model/lampLooks";
+import { isLook, modelOf, NEAREST } from "../model/lampLooks";
 import { DUSK_AT, filmShare, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
 import { furnitureParts, groundShade } from "./scene/furniture";
 import { buildGlow, FROST, frostedShade, type Lamp, lampHue, lampLevel, litMaterial, poolTexture, type SentLight, type WallPlane } from "./scene/glow";
@@ -403,7 +403,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const point = hueChannelScenePoint(channel, config.zones, dims, mount);
     const spots = segmentsOf(channel, config).map((one) => hueChannelScenePoint(one, config.zones, dims, mount));
     const stops = channels[index]!;
-    const drawnAs = resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb";
+    const drawnAs = modelOf(resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb");
     const stored = resolveHueFacing(channel);
     const aims = ONE_SIDED.has(drawnAs);
     const toWall = aims && stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);

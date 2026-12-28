@@ -40,6 +40,22 @@ pub enum HueFixture {
     GlowColumn,
     CeilingPanel,
     WallWasher,
+    Headset,
+    HeadsetStand,
+    Keyboard,
+    KeyboardCompact,
+    Keypad,
+    Mouse,
+    MousePad,
+    Gamepad,
+    Wheel,
+    Speakers,
+    Microphone,
+    Laptop,
+    PcTower,
+    PcShowcase,
+    GamingChair,
+    DeskDevice,
 }
 
 impl HueFixture {

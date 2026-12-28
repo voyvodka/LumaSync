@@ -9,6 +9,7 @@ import { usePaletteKeys } from "../../state/usePaletteKeys";
 import { FAMILY_KEY } from "../view/viewLightLabel";
 import { modelGridWidth } from "./ModelGrid";
 import styles from "./LampGrid.module.css";
+import { LampGlyph } from "./LampGlyph";
 import { lampPicture } from "./pictures";
 
 const COLUMNS = 4;
@@ -16,6 +17,13 @@ const AUTO = "auto";
 
 /** The width that has its tiles as wide as the furniture's, the scrollbar beside them. */
 export const LAMP_GRID_PX = modelGridWidth(COLUMNS) + 8;
+
+/** Its model lit, or its drawing until there is one. */
+function LampPicture({ look }: { look: LampFamily }) {
+  const picture = lampPicture(look);
+  if (!picture) return <LampGlyph look={look} />;
+  return <img className={styles.picture} src={picture} alt="" width={72} height={49} draggable={false} />;
+}
 
 /** The looks a lamp can have, each lit in a small picture, with a field that finds one by its name or by the lamp's model. The
  *  first goes back to what the bridge says. */
@@ -56,7 +64,7 @@ export function LampGrid({ picked, said, isSaid = true, onPick }: { picked: Lamp
       <div ref={gridRef} className={styles.grid} data-testid="lamp-grid">
         {hasAuto && (
           <button type="button" {...tileProps(AUTO)} className={cx(styles.tile, styles.auto)} aria-pressed={picked === null} onClick={() => onPick(null)}>
-            {said && <img className={styles.picture} src={lampPicture(said)} alt="" width={72} height={49} draggable={false} />}
+            {said && <LampPicture look={said} />}
             <span className={styles.name}>{said ? t("roomMap:inspector.modelAuto", { model: t(FAMILY_KEY[said]) }) : t("roomMap:inspector.hueModelAutoUnknown")}</span>
           </button>
         )}
@@ -64,7 +72,7 @@ export function LampGrid({ picked, said, isSaid = true, onPick }: { picked: Lamp
           const model = models[0] && `${models[0].brand} ${models[0].name}`;
           return (
             <button key={look} type="button" {...tileProps(look)} className={styles.tile} aria-pressed={picked === look} title={models.map(({ brand, name }) => `${brand} ${name}`).join("\n") || undefined} onClick={() => onPick(look)}>
-              <img className={styles.picture} src={lampPicture(look)} alt="" width={72} height={49} draggable={false} />
+              <LampPicture look={look} />
               <span className={styles.name}>{t(FAMILY_KEY[look])}</span>
               {model && <span className={styles.model}>{model}</span>}
             </button>

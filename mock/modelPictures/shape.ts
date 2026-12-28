@@ -11,7 +11,7 @@ import { lampFixture } from "../../src/features/room-view/ui/scene/lamps";
 import { look } from "../../src/features/room-view/ui/scene/looks";
 import type { Part } from "../../src/features/room-view/ui/scene/parts";
 import type { LampFamily } from "../../src/features/room-view/model/lampFamily";
-import { isLook } from "../../src/features/room-view/model/lampLooks";
+import { isLook, modelOf } from "../../src/features/room-view/model/lampLooks";
 import { FURNITURE_CATALOGUE, FURNITURE_VARIANTS, type FurnitureType, type FurnitureVariant } from "../../src/shared/contracts/roomMap";
 
 export interface Pictured {
@@ -63,10 +63,27 @@ const LAMP_PLACE: Readonly<Record<LampFamily, readonly [height: number, off: num
   lightstrip: [1.3, 0.03],
   tube: [1.3, 0.12],
   bulb: [2.4, 1],
+  headset: [0.07, 0.4],
+  headsetStand: [0.07, 0.4],
+  keyboard: [0.07, 0.4],
+  keyboardCompact: [0.07, 0.4],
+  keypad: [0.07, 0.4],
+  mouse: [0.07, 0.4],
+  mousePad: [0.07, 0.4],
+  gamepad: [0.07, 0.4],
+  wheel: [0.07, 0.4],
+  speakers: [0.07, 0.4],
+  microphone: [0.07, 0.4],
+  laptop: [0.07, 0.4],
+  pcTower: [0.07, 0.4],
+  pcShowcase: [0.07, 0.4],
+  gamingChair: [0.07, 0.4],
+  deskDevice: [0.07, 0.4],
 };
 export const lampPlace = (family: LampFamily) => LAMP_PLACE[family];
 
-function lampParts(family: LampFamily): Part[] {
+function lampParts(kind: LampFamily): Part[] {
+  const family = modelOf(kind);
   const [y, wall] = lampPlace(family);
   const { height: ceiling } = LAMP_ROOM_M;
   if (isLook(family)) {

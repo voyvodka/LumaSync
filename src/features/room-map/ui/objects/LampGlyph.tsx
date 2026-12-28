@@ -137,6 +137,112 @@ const DRAWN: Readonly<Record<LampFamily, ReactNode>> = {
       <path d="M15.5 29h9M17.5 32.5h5" />
     </>
   ),
+  headset: (
+    <>
+      <path d="M9 21v-3a11 11 0 0 1 22 0v3" />
+      <path d="M8 20h5v10H9.5a2.5 2.5 0 0 1-2.5-2.5V21a1 1 0 0 1 1-1zM32 20h-5v10h3.5a2.5 2.5 0 0 0 2.5-2.5V21a1 1 0 0 0-1-1z" {...LIT} />
+    </>
+  ),
+  headsetStand: (
+    <>
+      <path d="M20 9v20M12 9a8 8 0 0 1 16 0M12 9v8M28 9v8" />
+      <rect x="11" y="29" width="18" height="4" rx="2" {...LIT} />
+    </>
+  ),
+  keyboard: (
+    <>
+      <rect x="2.5" y="11" width="35" height="14" rx="2.5" {...LIT} />
+      <path d="M7 15.5h2M12 15.5h2M17 15.5h2M22 15.5h2M27 15.5h6M7 20.5h3M13 20.5h12M28 20.5h5" />
+    </>
+  ),
+  keyboardCompact: (
+    <>
+      <rect x="7" y="11" width="26" height="14" rx="2.5" {...LIT} />
+      <path d="M11 15.5h2M16 15.5h2M21 15.5h2M26 15.5h3M11 20.5h3M17 20.5h7M27 20.5h2" />
+    </>
+  ),
+  keypad: (
+    <>
+      <path d="M10 6h20a2 2 0 0 1 2 2v17a7 7 0 0 1-7 6H12a4 4 0 0 1-4-4V8a2 2 0 0 1 2-2z" {...LIT} />
+      <path d="M13 11h3M19 11h3M25 11h3M13 17h3M19 17h3M25 17h3M13 23h3M19 23h3" />
+    </>
+  ),
+  mouse: (
+    <>
+      <rect x="12" y="5" width="16" height="26" rx="8" />
+      <path d="M20 10v5M15 25c2 3 8 3 10 0" {...BURNS} />
+    </>
+  ),
+  mousePad: (
+    <>
+      <rect x="4" y="8" width="32" height="20" rx="3" {...BURNS} />
+      <rect x="22" y="13" width="7" height="10" rx="3.5" />
+    </>
+  ),
+  gamepad: (
+    <>
+      <path d="M12 10h16c5 0 7 5 7.5 11 .4 5-4 7-7 3.5L26 22H14l-2.5 2.5C8.5 28 4.100 26 4.5 21 5 15 7 10 12 10z" />
+      <path d="M12 14v5M9.5 16.5h5" />
+      <path d="M17.5 13h5M26 15h.01M29 18h.01" {...BURNS} />
+    </>
+  ),
+  wheel: (
+    <>
+      <circle cx="20" cy="18" r="13" />
+      <circle cx="20" cy="18" r="4" {...LIT} />
+      <path d="M7.5 16 16 17M32.5 16 24 17M20 22v9" />
+    </>
+  ),
+  speakers: (
+    <>
+      <rect x="5" y="5" width="12" height="24" rx="2" />
+      <rect x="23" y="5" width="12" height="24" rx="2" />
+      <circle cx="11" cy="20" r="4" {...LIT} />
+      <circle cx="29" cy="20" r="4" {...LIT} />
+      <path d="M11 10.5h.01M29 10.5h.01M6 33h10M24 33h10" {...BURNS} />
+    </>
+  ),
+  microphone: (
+    <>
+      <rect x="14.5" y="3" width="11" height="17" rx="5.5" {...LIT} />
+      <path d="M10 14v2a10 10 0 0 0 20 0v-2M20 26v6M13 32.5h14" />
+    </>
+  ),
+  laptop: (
+    <>
+      <rect x="8" y="6" width="24" height="17" rx="2" />
+      <path d="M8 23h24l4 6H4z" {...LIT} />
+    </>
+  ),
+  pcTower: (
+    <>
+      <rect x="11" y="3" width="18" height="30" rx="2" />
+      <path d="M15 8h10M15 12h10" />
+      <circle cx="20" cy="23" r="5" {...LIT} />
+    </>
+  ),
+  pcShowcase: (
+    <>
+      <path d="M5 6h30v26H5zM26 6v26" />
+      <circle cx="30.5" cy="12" r="3" {...LIT} />
+      <circle cx="30.5" cy="19" r="3" {...LIT} />
+      <circle cx="30.5" cy="26" r="3" {...LIT} />
+      <path d="M9 11h12v10H9zM9 26h12" />
+    </>
+  ),
+  gamingChair: (
+    <>
+      <path d="M14 4h12l2 15H12z" />
+      <path d="M17 7v9M23 7v9" {...BURNS} />
+      <path d="M10 19h20v5H10zM20 24v6M12 33l8-3 8 3" />
+    </>
+  ),
+  deskDevice: (
+    <>
+      <rect x="9" y="8" width="22" height="22" rx="4" />
+      <path d="M14 25h12" {...BURNS} />
+    </>
+  ),
 };
 
 export function LampGlyph({ look }: { look: LampFamily }) {
