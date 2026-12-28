@@ -25,7 +25,8 @@
     text-align: center;
     cursor: default;
   }
-  .question { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; text-wrap: balance; }
+  /* Two lines whatever it asks, or the buttons would move from one question to the next. */
+  .question { display: grid; align-content: center; min-height: 2.7em; margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; text-wrap: balance; }
   /* Kept while it says nothing, so the buttons stay where they are. */
   .trouble { min-height: 18px; margin: 0; font-size: 13px; line-height: 1.35; color: var(--lm-amber); }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }

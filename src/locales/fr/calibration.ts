@@ -145,6 +145,7 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
     gap: "Y a-t-il un espace au niveau du pied ? Cliquez d’un côté.",
     gapOther: "Et de l’autre côté.",
     notLit: "Rien n’est allumé",
+    retry: "Réessayer",
     noGap: "Pas d’espace",
     back: "Retour",
     leave: "Annuler (Échap)",

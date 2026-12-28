@@ -142,6 +142,7 @@ export default {
     gap: "Is there a hole at the stand? Press one side of it.",
     gapOther: "And its other side.",
     notLit: "Nothing is lit",
+    retry: "Try again",
     noGap: "No hole",
     back: "Back",
     leave: "Cancel (Esc)",

@@ -145,6 +145,7 @@ const calibration: AddedCatalogue<typeof enCalibration> = {
     gap: "Gibt es eine Lücke am Standfuß? Auf eine Seite davon klicken.",
     gapOther: "Und auf die andere Seite.",
     notLit: "Nichts leuchtet",
+    retry: "Erneut versuchen",
     noGap: "Keine Lücke",
     back: "Zurück",
     leave: "Abbrechen (Esc)",

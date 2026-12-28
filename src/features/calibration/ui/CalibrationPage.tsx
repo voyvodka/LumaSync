@@ -173,7 +173,8 @@ export function CalibrationPage({
         switching={isSwitching}
         onSelectDisplay={(d) => void session.handleSelectDisplay(d)}
         testTarget={testPattern.isEnabled ? testPattern.mode : null}
-        onScreen={missing === null && displayTarget.displays.length > 0 ? () => void session.handleOnScreen() : null}
+        // The first card offers it itself.
+        onScreen={!firstRun && missing === null && displayTarget.displays.length > 0 ? () => void session.handleOnScreen() : null}
       />
 
       <Reveal open={notices.length > 0 || testStale} className={styles.notices}>

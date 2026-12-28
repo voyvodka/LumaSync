@@ -38,7 +38,10 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
   const [at, setAt] = useState<number | null>(null);
   /** What is lit now. Pressed before that, the place would be the one before. */
   const [lit, setLit] = useState<Question | null>(null);
-  const [trouble, setTrouble] = useState<TranslationKey | null>(null);
+  /** The strip shows nothing, as Rust or the user says: nothing is pressed until it is lit again. */
+  const [isUnlit, setIsUnlit] = useState(false);
+  const [tries, setTries] = useState(0);
+  const [doesNotFit, setDoesNotFit] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   const question = nextQuestion(answers, leds, screen);
@@ -51,6 +54,7 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
     return () => window.removeEventListener("resize", onSize);
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another try lights the same ones again
   useEffect(() => {
     const next = JSON.parse(asked) as Question | null;
     if (next === null) return undefined;
@@ -59,33 +63,33 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
     void lightOnScreenStrip(from, to).then(({ code }) => {
       if (isOver) return;
       setLit(next);
-      setTrouble(code === ON_SCREEN_STATUS.STRIP_DARK ? "calibration:screen.dark" : null);
+      setIsUnlit(code === ON_SCREEN_STATUS.STRIP_DARK);
     });
     return () => {
       isOver = true;
     };
-  }, [asked]);
+  }, [asked, tries]);
 
   const isAsked = question !== null && JSON.stringify(lit) === asked;
   const answer = (place: number | null) => {
-    if (question === null || !isAsked) return;
+    if (question === null || !isAsked || isUnlit) return;
     if (place === null && question.ask === "led" && question.led === 0) {
-      setTrouble("calibration:screen.dark");
+      setIsUnlit(true);
       return;
     }
     const next = [...answers, { question, at: place }];
     if (nextQuestion(next, leds, screen) !== null) {
       setAnswers(next);
-      setTrouble(null);
+      setDoesNotFit(false);
       return;
     }
     const found = layoutOf(next, leds, screen);
-    if (found === null) setTrouble("calibration:screen.again");
+    if (found === null) setDoesNotFit(true);
     else void closeOnScreen({ stripId, ...found });
   };
   const back = () => {
     setAnswers(answers.slice(0, -1));
-    setTrouble(null);
+    setDoesNotFit(false);
   };
 
   const touched = useRef(0);
@@ -102,7 +106,6 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
 
   const mark = at === null ? null : placeOf(at, screen);
   const line = routeOf(answers, screen);
-  const isDark = question?.ask === "led";
 
   return (
     <div
@@ -135,23 +138,31 @@ export function StripOnScreen({ session: { stripId, leds } }: { session: StripSe
           const { x, y } = placeOf(place, screen);
           return <circle key={i} className={styles.pressed} data-first={i === 0 || undefined} cx={x} cy={y} r={i === 0 ? 11 : 7} />;
         })}
-        {mark && isAsked && <circle className={styles.mark} cx={mark.x} cy={mark.y} r={16} />}
+        {mark && isAsked && !isUnlit && <circle className={styles.mark} cx={mark.x} cy={mark.y} r={16} />}
       </svg>
       <div className={styles.card}>
         <p className={styles.question} role="status" data-testid="strip-on-screen-question">
-          {question && t(wordsOf(question))}
+          {isUnlit ? t("calibration:screen.dark") : question && t(wordsOf(question))}
         </p>
         <p className={styles.trouble} role="alert">
-          {trouble && t(trouble)}
+          {doesNotFit && t("calibration:screen.again")}
         </p>
         <div className={styles.row}>
           <button type="button" className={styles.button} disabled={answers.length === 0} onClick={back}>
             {t("calibration:screen.back")}
           </button>
-          {question && question.ask !== "end" && (question.ask === "led" || question.side === 0) && (
-            <button type="button" className={styles.button} onClick={() => answer(null)} data-testid="strip-on-screen-none">
-              {t(isDark ? "calibration:screen.notLit" : "calibration:screen.noGap")}
+          {isUnlit ? (
+            <button type="button" className={styles.button} onClick={() => setTries(tries + 1)} data-testid="strip-on-screen-retry">
+              {t("calibration:screen.retry")}
             </button>
+          ) : (
+            question &&
+            question.ask !== "end" &&
+            (question.ask === "led" || question.side === 0) && (
+              <button type="button" className={styles.button} onClick={() => answer(null)} data-testid="strip-on-screen-none">
+                {t(question.ask === "led" ? "calibration:screen.notLit" : "calibration:screen.noGap")}
+              </button>
+            )
           )}
           <button type="button" className={styles.button} onClick={() => void closeOnScreen()}>
             {t("calibration:screen.leave")}

@@ -145,6 +145,7 @@ const calibration: Catalogue<typeof enCalibration> = {
     gap: "Ayakta boşluk var mı? Bir ucuna bas.",
     gapOther: "Şimdi öbür ucuna.",
     notLit: "Yanan yok",
+    retry: "Tekrar dene",
     noGap: "Boşluk yok",
     back: "Geri",
     leave: "Vazgeç (Esc)",
