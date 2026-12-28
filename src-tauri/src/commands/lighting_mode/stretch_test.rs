@@ -5,6 +5,7 @@
 
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::blink::along_the_top;
 use super::led_test_pattern::{
     start_led_test_pattern_blocking, stop_led_test_pattern_blocking, StartLedTestPatternPayload,
 };
@@ -13,34 +14,10 @@ use super::runtime::LightingRuntimeState;
 use super::strip_set::strips_from;
 use super::transition::run_mode_transition;
 use super::usb_output::UsbOutputPlan;
-use crate::commands::led_calibration::{LedCalibrationConfig, LedSegmentCounts, MAX_TOTAL_LEDS};
 use crate::commands::led_output::white_of_uncounted;
 use crate::commands::local_outputs::LocalOutputRegistry;
 use crate::commands::shell_state;
 use crate::commands::test_pattern::TestPatternKind;
-
-/// `leds` as the strip has them on the wire, wide enough apart in a drawn picture for each to have a colour alone.
-fn round_a_frame(leds: u16) -> LedCalibrationConfig {
-    let leds = leds.clamp(4, MAX_TOTAL_LEDS as u16);
-    let side = (u32::from(leds) * 9 / 50) as u16;
-    let top = (leds - 2 * side) / 2;
-    LedCalibrationConfig {
-        template_id: None,
-        counts: LedSegmentCounts {
-            top,
-            right: side,
-            bottom: leds - 2 * side - top,
-            left: side,
-        },
-        bottom_missing: 0,
-        corner_ownership: "horizontal".to_string(),
-        visual_preset: "subtle".to_string(),
-        start_anchor: "top-start".to_string(),
-        direction: "cw".to_string(),
-        total_leds: leds,
-        start_local_index: None,
-    }
-}
 
 /// Lights the LEDs `from` to before `to` of a strip of `leds`, the rest dark. `None` for the strip that is connected
 /// and not saved. `false` where no strip takes it. `is_wanted` is asked in the turn at the lights: the page that asked
@@ -63,7 +40,7 @@ pub(crate) async fn light_stretch<R: Runtime>(
             speed: None,
             targets: strip.is_none().then(|| vec!["usb".to_string()]),
             lights: strip.map(|id| vec![id]),
-            led_calibration: Some(round_a_frame(leds)),
+            led_calibration: Some(along_the_top(leds)),
             tape: Some(serde_json::json!({})),
         };
         let started = start_led_test_pattern_blocking(app, payload)?;
@@ -116,5 +93,60 @@ pub(crate) async fn end_stretch<R: Runtime>(app: &AppHandle<R>) {
     });
     if let Err(error) = ended.await {
         log::warn!("[on-screen] the lights did not come back after the setup: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::ambilight_capture::BlackBorderInsets;
+    use crate::commands::led_laps::Laid;
+    use crate::commands::lighting_mode::blink::along_the_top;
+    use crate::commands::lighting_mode::sampling::{
+        read_strip, sample_window_for, strip_for_worker, FrameSampler,
+    };
+    use crate::commands::test_pattern::{
+        create_synthetic_frame_source, TestPatternConfig, TestPatternKind, TestPatternSpeed,
+    };
+    use crate::models::strip_tape::StripTape;
+
+    /// The LEDs that get light, of a strip of `leds`.
+    fn lit(leds: u16, from: u16, to: u16) -> Vec<usize> {
+        let layout = along_the_top(leds);
+        let config = TestPatternConfig {
+            kind: TestPatternKind::Stretch { from, to },
+            brightness: 0.5,
+            speed: TestPatternSpeed::Med,
+            display_aspect: 16.0 / 9.0,
+        };
+        let tape = StripTape::default();
+        let mut source =
+            create_synthetic_frame_source(config, Some(layout.clone()), tape, None, None);
+        let frame = source.capture_frame().unwrap();
+        let (Laid::Round(laps), of) = strip_for_worker(Some(&layout), tape, true) else {
+            panic!("it goes along one line");
+        };
+        let mut colours = Vec::new();
+        read_strip(
+            &mut FrameSampler::default(),
+            &frame,
+            &laps,
+            sample_window_for(true, true, true),
+            &BlackBorderInsets::default(),
+            &mut colours,
+        );
+        assert_eq!((colours.len(), of), (usize::from(leds), leds));
+        let is_lit = |led: &usize| colours[*led] != [0.0; 3];
+        (0..colours.len()).filter(is_lit).collect()
+    }
+
+    #[test]
+    fn a_stretch_lights_its_own_leds_and_no_other() {
+        for leds in [68, 100, 400] {
+            for led in 0..leds {
+                assert_eq!(lit(leds, led, led + 1), [usize::from(led)], "of {leds}");
+            }
+            assert_eq!(lit(leds, leds - 3, leds + 9).len(), 3);
+            assert!(lit(leds, leds, leds + 1).is_empty());
+        }
     }
 }

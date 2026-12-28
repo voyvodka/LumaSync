@@ -332,10 +332,9 @@ impl SyntheticFrameSource {
             }
             TestPatternKind::Stretch { from, to } => {
                 pixels_rgb.resize(w * h, [0; 3]);
-                let lit = self.sequence.iter().take(usize::from(to));
-                for item in lit.skip(usize::from(from)) {
-                    paint_led(&mut pixels_rgb, w, h, item, &self.shape, GUIDE_LIGHT);
-                }
+                let mut frame = CapturedFrame::new(self.width, self.height, pixels_rgb);
+                frame.lit_leds = Some(usize::from(from)..usize::from(to));
+                return frame;
             }
             TestPatternKind::ChannelProbe { slot } => {
                 pixels_rgb.resize(w * h, channel_probe_color(slot));
