@@ -30,11 +30,18 @@ fn a_question_to_everybody_goes_into_each_home_network_beside_a_vpn() {
     let network = |at: [u8; 4], bits: u32| Network {
         at: at.into(),
         mask: Ipv4Addr::from_bits(u32::MAX << (32 - bits)),
+        is_home: true,
+    };
+    let tunnel = |at: [u8; 4], bits: u32| Network {
+        is_home: false,
+        ..network(at, bits)
     };
     let own = [
         network([127, 0, 0, 1], 8),
         network([172, 16, 0, 2], 32),
         network([100, 97, 1, 1], 10),
+        tunnel([10, 8, 0, 2], 24),
+        tunnel([169, 254, 83, 107], 16),
         network([192, 168, 1, 7], 24),
         network([10, 0, 4, 9], 23),
     ];
@@ -44,11 +51,10 @@ fn a_question_to_everybody_goes_into_each_home_network_beside_a_vpn() {
     let expected = [
         to(group, Some([192, 168, 1, 7])),
         to(group, Some([10, 0, 4, 9])),
-        to([255; 4], None),
         to([192, 168, 1, 255], None),
         to([10, 0, 5, 255], None),
     ];
     assert_eq!(asked, expected);
-    let nowhere = everybody(&[To::Multicast(group), To::Broadcast], &[]);
+    let nowhere = everybody(&[To::Multicast(group), To::Broadcast], &own[..5]);
     assert_eq!(nowhere, [to(group, None), to([255; 4], None)]);
 }

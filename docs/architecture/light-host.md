@@ -187,8 +187,12 @@ not costs 0.8 s and the one question to its group at each start.
 
 **A question to a group goes into each home network of this computer by itself** (`everybody` in `sockets.rs`). Windows sends
 one to `255.255.255.255` by one network alone, the one with the lowest metric, and with Cloudflare WARP or Tailscale on that is
-the VPN, where nobody has a lamp. So a broadcast also goes to the address
-that reaches everybody in each private network, and a multicast leaves by each of them. mDNS does that by itself.
+the VPN, where nobody has a lamp. So a broadcast goes to the address that reaches
+everybody in each private network, a multicast leaves by each of them, and `255.255.255.255` is asked only where there is no
+such network. Adapters that are down or a tunnel by their type are left out (`Network::is_home`): point-to-point on macOS and
+Linux, and on Windows PPP, tunnels and the virtual type that WireGuard, Tailscale and OpenVPN have. A VPN that shows itself as an
+Ethernet card (a `tap` device on macOS and Linux, some on Windows) cannot be told from one, and is asked too, with the same few
+packets. Where Windows does not say the type, only `is_p2p` counts. mDNS does that by itself.
 
 **What a search costs.** It runs while the list of "Add a light" is on screen, and nothing of it runs before or after. Each round is
 one packet of under 200 bytes to each group and network for each of Govee, WiZ, Twinkly and Yeelight, one mDNS browse for

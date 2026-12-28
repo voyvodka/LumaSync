@@ -149,16 +149,14 @@ type Receiver = (Ipv4Addr, Option<Ipv4Addr>);
 /// Each home network by itself: the system sends a question to everybody by one network alone, and with a VPN
 /// on that is the VPN.
 fn everybody(groups: &[To], own: &[Network]) -> Vec<Receiver> {
-    let home = own.iter().filter(|network| is_local(network.at));
+    let home = own.iter();
+    let home = home.filter(|network| network.is_home && is_local(network.at));
     let home: Vec<_> = home
         .filter_map(|network| Some((network.everybody()?, Some(network.at))))
         .collect();
     let ask = |to: &To| match to {
-        To::Broadcast => {
-            let mut all = vec![(Ipv4Addr::BROADCAST, None)];
-            all.extend(home.iter().map(|(everybody, _)| (*everybody, None)));
-            all
-        }
+        To::Broadcast if home.is_empty() => vec![(Ipv4Addr::BROADCAST, None)],
+        To::Broadcast => home.iter().map(|(all, _)| (*all, None)).collect(),
         To::Multicast(group) if home.is_empty() => vec![(Ipv4Addr::from(*group), None)],
         To::Multicast(group) => {
             let group = Ipv4Addr::from(*group);

@@ -132,6 +132,9 @@ windows-sys = { version = "0.101", features = [
   # `app_light`: whether the desktop hides a window that says it is visible.
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  # Which of this computer's networks is a VPN (`network::own`).
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
   "Win32_Security",
   # `app_light`: the name a program carries, and the package of a Store app.
   "Win32_Storage_FileSystem",
