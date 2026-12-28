@@ -710,6 +710,7 @@ setup, turn on), with one page for strips and another for the bridge; the first 
   chooses the other. Compact does no step of setup: a strip needs LED Setup, which only the full window has.
 - *A USB row is a "USB device" until it has lit*, whatever brand its ids allow. A CH340 is on printers too, the ids of a
   Lytmi strip are on oscilloscopes, and opening a port can reset such a board.
+  One whose ids are only another kit's asks "Is this your strip?" before it is opened, as an unknown one does.
   So one that was there before is never the amber row; one plugged in while the page looks on is, and else the first
   on the network. Rows keep their place, and one that turns up later stands last (`model/foundRows.ts`).
 - *A press that takes something away asks first*, beside the button: of two WLED devices one runs,

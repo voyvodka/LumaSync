@@ -210,7 +210,18 @@ export function AddLight({
     else void steps.lightIt(row.key, said);
   };
 
+  // Only a USB device can be told from a port of the computer's own, and only one can be a strip's controller.
+  const unknown = ports.flatMap((port) => {
+    const board = port.isSupported ? null : boardOf(port);
+    return board === null ? [] : [{ key: `usb:${port.portName}`, port, board }];
+  });
   const no = { label: t("device:strip.firmware.cancel"), testId: "found-no", onAnswer: () => {} };
+  /** Before a board is opened that can be somebody's printer. */
+  const asksIfStrip = (onAnswer: () => void): Question => ({
+    text: t("setup:unknown.question"),
+    why: t("setup:unknown.why"),
+    answers: [no, { label: t("setup:unknown.yes"), testId: "found-yes", onAnswer }],
+  });
   const questionOf = (row: FoundRow, said?: Said): Question | null => {
     if (row.kind === "bridge") {
       if (pairedBridgeId === null) return null;
@@ -244,6 +255,8 @@ export function AddLight({
         answers: [no, isNew, isSame],
       };
     }
+    // Another kit's ids are on it, which say no more than that.
+    if (unknown.some(({ key }) => key === row.key)) return asksIfStrip(() => take(row, said));
     return goesOff(into, () => take(row));
   };
 
@@ -277,11 +290,6 @@ export function AddLight({
     );
   };
 
-  // Only a USB device can be told from a port of the computer's own, and only one can be a strip's controller.
-  const unknown = ports.flatMap((port) => {
-    const board = port.isSupported ? null : boardOf(port);
-    return board === null ? [] : [{ key: `usb:${port.portName}`, port, board }];
-  });
   const unknownItem = ({ key, port, board }: (typeof unknown)[number]) => {
     // A strip that is on this port already, with another board: the yes is for that strip.
     const on = into ?? lights.find((light) => portOf(light) === port.portName)?.id;
@@ -298,11 +306,7 @@ export function AddLight({
         isBusy={adding.busy === key}
         isBlocked={adding.busy !== null}
         problem={problemOf(key)}
-        question={{
-          text: t("setup:unknown.question"),
-          why: t("setup:unknown.why"),
-          answers: [no, { label: t("setup:unknown.yes"), testId: "found-yes", onAnswer: open }],
-        }}
+        question={asksIfStrip(open)}
         onPress={open}
       />
     );
@@ -404,12 +408,14 @@ export function AddLight({
     );
   } else if (step.at === "notInList") {
     const came = rows.filter(({ key }) => !step.since.includes(key));
+    // One that has a row already is a strip's only under "USB strip".
+    const unlistedBoards = unknown.filter(({ key }) => rows.every((row) => row.key !== key));
     body = (
       <NotInList onAsk={askAddress} isBlocked={adding.busy !== null}>
         {came.length > 0 ? <ul className={styles.rows}>{came.map((row) => item(row))}</ul> : null}
-        {unknown.length > 0 ? (
+        {unlistedBoards.length > 0 ? (
           <ul className={styles.rows} data-testid="unknown-usb">
-            {unknown.map(unknownItem)}
+            {unlistedBoards.map(unknownItem)}
           </ul>
         ) : null}
       </NotInList>
