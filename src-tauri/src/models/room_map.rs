@@ -59,6 +59,30 @@ pub enum HueFixture {
 }
 
 impl HueFixture {
+    /// What stands on a desk or beside it. It lights itself and nobody's wall, so where it stands says nothing of the
+    /// picture.
+    pub fn is_device(self) -> bool {
+        matches!(
+            self,
+            Self::Headset
+                | Self::HeadsetStand
+                | Self::Keyboard
+                | Self::KeyboardCompact
+                | Self::Keypad
+                | Self::Mouse
+                | Self::MousePad
+                | Self::Gamepad
+                | Self::Wheel
+                | Self::Speakers
+                | Self::Microphone
+                | Self::Laptop
+                | Self::PcTower
+                | Self::PcShowcase
+                | Self::GamingChair
+                | Self::DeskDevice
+        )
+    }
+
     /// By the bridge's `metadata.archetype`, as `lampFamily.ts` reads it. The set is open, and a word
     /// not known is a bulb.
     pub fn of_archetype(archetype: &str) -> Self {
