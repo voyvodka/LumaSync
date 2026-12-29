@@ -1,11 +1,23 @@
 @layer components {
   .optionMeta { flex: none; margin-left: auto; padding-left: 16px; color: var(--lm-ink-faint); }
 
-  .channels { margin-top: 18px; }
-  /* A channel sits under "Channels": indented, a step quieter than a row of its own,
-     and its value still on the page's column. */
-  .channel { --row-label: 134px; padding-left: 14px; }
-  .channel :global(span:first-child) { padding-top: 0; font-size: 12.5px; line-height: inherit; }
+  .lamps { margin-top: 18px; }
+  .lamp { display: flex; align-items: center; gap: 8px; min-height: 52px; }
+  /* Where its colour is from stands beside the name, and under it where the two have no room. */
+  .said { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; padding: 6px 0; }
+  .lampName {
+    min-width: 126px;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 13px;
+    color: var(--lm-ink);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .from { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; font-size: 12.5px; color: var(--lm-ink-dim); }
+  .place { border-radius: 3px; text-align: left; text-decoration: underline; text-decoration-color: var(--lm-line-2); text-underline-offset: 3px; }
+  .place:hover { color: var(--lm-ink); text-decoration-color: currentcolor; }
+  .place:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
 
   /* The one thing to do about a result, at the end of its line. */
   .inlineAction {
@@ -16,5 +28,4 @@
   }
   .inlineAction:hover { color: var(--lm-ink); }
   .inlineAction:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
-
 }

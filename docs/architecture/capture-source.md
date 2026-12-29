@@ -52,7 +52,7 @@ Ambilight samples, so without this the lights would follow a darkened picture.
   black in the capture, so it is never set there (`RtlGetVersion`; `GetVersionEx` reports what the
   manifest claims).
 - **Linux, and Windows before 2004.** Nothing can exclude a window, so there is none: `open_on_screen` answers
-  `ON_SCREEN_UNSUPPORTED` for a lamp, and it is set in the drawing on the Hue page. "Try" opens all the same, its small
+  `ON_SCREEN_UNSUPPORTED` for a lamp, and there is no button for it. "Try" opens all the same, its small
   bar a part of the flash.
 
 Unverified on hardware: app-level exclusion covering later windows, WDA put on and taken off the main

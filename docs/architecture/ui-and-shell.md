@@ -1039,7 +1039,7 @@ Devices. A Hue-only user has no strip and so no LED Setup, where the tab used to
 **"Set on screen" shows, on the real screen, which part of the picture one lamp takes its colour from.** It is
 pressed at the lamp, on the Hue page and where it is picked in the room, in View and in Edit, and by nothing else: no hover, no launch and no
 line in the tray puts anything over a film. The film runs on under it, as dark as each place counts little for that
-lamp (`AreaVeil`, the same drawing as on the Hue page), so what is bright is what the lamp follows. A drag of the middle
+lamp (`AreaVeil`), so what is bright is what the lamp follows. A drag of the middle
 moves it, the other disc and the wheel make it wider, and the lamp follows while the hand is on it. The other lamps
 stand in a bar by name, each with the colour it has now. No light and no LED is drawn on the picture: they
 follow their places in the room, and a row of dots along the edge said they hung there. The two handles are dark
@@ -1110,7 +1110,8 @@ never seen. An end takes the unsaved ones with it, and the room is read from the
 **Nothing of ours is in what the lights follow, but for the picture that is meant to be.** The overlay is kept out of
 the capture ([`capture-source.md`](capture-source.md)). "Test picture" and "Try" have a window under it that Ambilight
 sees (`PictureApp`), black until its lights are up. Where a window cannot be kept out, on Linux and on Windows before
-2004, there is no button, and the drawing on the Hue page is dragged instead.
+2004, there is no button: a lamp set elsewhere can be put back to its place on the Hue page, and no more. A small picture
+stood on that page to be dragged instead, and every other user read it as one more thing to understand.
 
 **The veil lies on the film and not on its black bars.** The worker says with each frame where the content is
 (`Content`), and the session carries it.

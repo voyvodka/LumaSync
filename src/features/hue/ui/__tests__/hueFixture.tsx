@@ -58,6 +58,7 @@ export function hueState(overrides: Partial<UseHueOnboardingResult> = {}): UseHu
     areaChannels: [],
     isLoadingChannels: false,
     channelsStatus: null,
+    channelsAreaId: null,
     channelsFromBridge: false,
     refreshChannels: async () => null,
     discover: noop,

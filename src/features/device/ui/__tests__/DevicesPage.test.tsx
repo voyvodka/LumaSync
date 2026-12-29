@@ -85,25 +85,6 @@ vi.mock("@/features/persistence/shellStore", () => ({
   },
 }));
 
-// Stand-in for the real panel: surfaces the two props the persist-banner tests
-// care about — the banner it would render, and the save path it would trigger.
-vi.mock("@/features/hue/ui/HueChannels", () => ({
-  HueChannels: ({
-    persistError,
-    onPositionChange,
-  }: {
-    persistError?: boolean;
-    onPositionChange: (updated: unknown[]) => Promise<void>;
-  }) => (
-    <div>
-      <button type="button" onClick={() => { void onPositionChange([]); }}>
-        stub:moveChannel
-      </button>
-      {persistError ? <span>hue:channelMap.saveError</span> : null}
-    </div>
-  ),
-}));
-
 const SERIAL_STRIP = stripRow("ready", { address: "/dev/cu.usbserial-1420" });
 const PAIRED = hueRow("ready");
 

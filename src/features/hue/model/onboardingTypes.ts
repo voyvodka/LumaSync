@@ -49,6 +49,8 @@ export interface HueAreaAnswer {
 
 /** One settled channel read. */
 export interface HueAreaChannelsRead {
+  /** The area that was asked for: another may be chosen by the time it is answered. */
+  areaId: string;
   status: string;
   channels: HueAreaChannelInfo[];
   /** The list is the bridge's own. False unless the runtime was idle on both
@@ -86,6 +88,8 @@ export interface UseHueOnboardingResult {
   /** Channels for the currently selected area (empty while loading or no area selected). */
   areaChannels: HueAreaChannelInfo[];
   isLoadingChannels: boolean;
+  /** The area `areaChannels` was read from, `null` before the chosen one has answered. */
+  channelsAreaId: string | null;
   /** Last channel-fetch code, `null` before the first answer. */
   channelsStatus: string | null;
   /** `areaChannels` was read from the bridge with the runtime idle, so its

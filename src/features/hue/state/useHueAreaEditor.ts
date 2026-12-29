@@ -114,6 +114,8 @@ export interface HueAreaEditor {
   edit: (areaId: string) => void;
   close: () => void;
   readAgain: () => void;
+  /** The places of the open area were taken or written here: reads it again and keeps what was changed in it. */
+  refresh: () => void;
   rename: (name: string) => void;
   tick: (serviceId: string, isIn: boolean) => void;
   place: (serviceId: string, spot: HueAreaSpot) => void;
@@ -195,6 +197,9 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
   const [isReading, setIsReading] = useState(false);
   /** The areas made here as this page last wrote them: another revision is somebody else's. */
   const written = useRef(new Map<string, string>());
+  /** The area whose lights this page moved on the bridge past the open draft, until it is read again: its new
+   *  revision is not somebody else's. */
+  const rewritten = useRef<string | null>(null);
   const readArea = useStableCallback(async (areaId: string | null, keep: AreaDraft | null): Promise<HueAreaReadResult | null> => {
     if (bridge === null) return null;
     const mine = ++readRef.current;
@@ -211,8 +216,10 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     const { code, details } = read.status;
     if (code === READ_HUE_AREA_STATUS.READ) {
       // Every pick is kept: the bridge may have the light there, and the room somewhere else.
-      const draft = keep ? { ...draftAgainst(read, keep), spots: keep.spots } : openDraft(read, nameless);
-      setOpen((now) => (now && now.areaId === areaId ? { ...now, read, draft } : now));
+      const kept = (draft: AreaDraft) => ({ ...draftAgainst(read, draft), spots: draft.spots });
+      // As it is by now: what was changed while the bridge was asked is kept as well.
+      setOpen((now) => (now && now.areaId === areaId ? { ...now, read, draft: keep ? kept(now.draft ?? keep) : openDraft(read, nameless) } : now));
+      if (areaId === rewritten.current) rewritten.current = null;
       return read;
     }
     console.warn(`[LumaSync] Hue area not read (${code}): ${details ?? read.status.message}`);
@@ -531,7 +538,7 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
         closeArea(area.id);
         break;
       case SAVE_HUE_AREA_STATUS.CHANGED_ELSEWHERE:
-        if ((await readArea(area.id, null)) === null) return false;
+        if ((await readArea(area.id, rewritten.current === area.id ? draft : null)) === null) return false;
         break;
       case SAVE_HUE_AREA_STATUS.UNKNOWN: {
         const now = await readArea(area.id, draft);
@@ -693,6 +700,11 @@ export function useHueAreaEditor({ hue, isChoosing, pick, nameless }: HueAreaEdi
     edit: useCallback((areaId: string) => openArea(areaId, false), [openArea]),
     close,
     readAgain: useStableCallback(() => open && openArea(open.areaId, open.isFirst)),
+    refresh: useStableCallback(() => {
+      if (open === null) return;
+      rewritten.current = open.areaId;
+      void readArea(open.areaId, open.draft);
+    }),
     rename: useCallback((name: string) => editDraft((draft) => ({ ...draft, name })), [editDraft]),
     tick: useCallback(
       (serviceId: string, isIn: boolean) =>

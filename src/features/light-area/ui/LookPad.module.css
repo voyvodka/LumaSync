@@ -1,6 +1,5 @@
 @layer components {
   .pad { position: absolute; inset: 0; overflow: hidden; cursor: crosshair; touch-action: none; }
-  .pad:focus-visible { outline: 2px solid transparent; box-shadow: var(--lm-focus-ring-inset); }
 
   /* Dark discs with a word of arrows and no colour: on a film they are controls, never a light. */
   .handle {
