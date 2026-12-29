@@ -25,6 +25,9 @@ import { BrandLightPage, isBrandLight } from "./BrandLightPage";
 import { StripPage } from "./StripPage";
 import { UnknownStripPage } from "./UnknownStripPage";
 import { WledStripPage } from "./WledStripPage";
+import { useListColours } from "@/features/looks/state/liveColours";
+import { useRowLook } from "@/features/looks/state/useLooks";
+import { LookMark } from "@/features/looks/ui/LookMark";
 import { useLightAdding } from "../state/useLightAdding";
 import { useSerialPorts } from "../useSerialPorts";
 import { AddLight } from "@/features/setup/ui/AddLight";
@@ -94,6 +97,11 @@ function LitHuePage({ onSwitchLight, ...props }: Omit<HuePageProps, "lightingOff
   return <HuePage {...props} onRestartHue={restart} lightingOff={lightingOff} leftOutReason={leftOutReason} light={hue?.view ?? null} />;
 }
 
+/** With its state as a dot, as the row would have without the picture. */
+function RailLook({ light }: { light: LightRow }) {
+  return <LookMark look={useRowLook(light).look} colour={light.id} tone={lightViewOf(light).tone} />;
+}
+
 export function DevicesPage({
   onNavigateToRoomMap,
   onNavigateToLedSetup,
@@ -107,6 +115,7 @@ export function DevicesPage({
   onVisibleCategoryChange,
 }: DevicesPageProps) {
   const { t } = useTranslation();
+  useListColours(ledSetup === null);
 
   // Mounted once and handed to the children whole: `useHueOnboarding` composes
   // the polling loops, so a second mount doubles the traffic to the bridge.
@@ -248,7 +257,7 @@ export function DevicesPage({
       ) : (
         <Rail
           label={t("device:page.rail.label")}
-          items={entries.map((entry) => railItem(entry, t))}
+          items={entries.map((entry) => ({ ...railItem(entry, t), mark: entry.kind !== "add" && entry.light ? <RailLook light={entry.light} /> : undefined }))}
           active={activeId}
           onSelect={selectEntry}
         />

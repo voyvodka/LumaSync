@@ -48,11 +48,11 @@ describe("a lamp of another brand in the stored room", () => {
 it("gives a light the one place that waits for its kind, and else a new one: a row as a strip, the rest as a lamp", () => {
   const isThere = (id: string) => id !== "panels";
   const wiz = { id: "wiz", brand: "wiz", device: null, deviceZones: null } as const;
-  const taken = edited(stored, (shown) => lightPlaced(shown, wiz, isThere, () => "new").patch);
+  const taken = edited(stored, (shown) => lightPlaced(shown, wiz, isThere, "bulb", () => "new").patch);
   expect(brandLampsOf(taken)).toEqual([{ ...panels, lightId: "wiz" }]);
-  const beside = edited(stored, (shown) => lightPlaced(shown, wiz, () => true, () => "new").patch);
+  const beside = edited(stored, (shown) => lightPlaced(shown, wiz, () => true, "bulb", () => "new").patch);
   expect(brandLampsOf(beside)[1]).toMatchObject({ id: "new", lightId: "wiz", fixture: "bulb" });
   const row = { ...wiz, id: "row", device: { shape: "chain" } as never, deviceZones: 15 };
-  const { usbStrips } = edited(stored, (shown) => lightPlaced(shown, row, () => true, () => "new").patch);
+  const { usbStrips } = edited(stored, (shown) => lightPlaced(shown, row, () => true, "bulb", () => "new").patch);
   expect(usbStrips).toMatchObject([{ lightId: "row", ledCount: 15, mountHeightMeters: expect.any(Number) }]);
 });

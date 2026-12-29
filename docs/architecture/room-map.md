@@ -1348,6 +1348,9 @@ a strip that names it by `lightId`. What the light says it is decides, and its b
   that takes it along, the 3D room. It is in no zone of the room, is of no area, and can be taken out.
 - *A list of structures an edit writes names no lamp*, because the shown room has none there, and the lamps are put
   back. A light missing from a list of lights is taken out.
+- *What it looks like is said of the light, not of its place* ([`light-looks.md`](light-looks.md)): `withLooks` puts it over
+  the record's `fixture`, which is what it was put there as, and a model picked on its card goes to the light. Such a
+  pick is no step of the room's undo.
 - *Its number is made of the record's id*, above any a bridge gives, so a pick outlives an undo.
 - *The first record that names a light is its place.* A forgotten light leaves its place, and the next of its kind that
   is put into the room takes the one place that waits.

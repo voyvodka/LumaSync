@@ -14,19 +14,7 @@ import { stripStartHeight } from "./stripPath";
 
 type Form = LightBrandInfo["form"];
 
-const LOOK: Readonly<Record<Form, LampFamily>> = {
-  strip: "lightstrip",
-  bars: "playBar",
-  bulb: "bulb",
-  panels: "hexPanels",
-  box: "lightstrip",
-  keyboard: "lightLines",
-  board: "lightLines",
-};
 const formOf = (brand: LightBrand): Form => (lightBrands[brand] as LightBrandInfo).form;
-
-/** What a light of the brand looks like until somebody says. */
-export const brandLook = (brand: LightBrand | null): LampFamily => (brand === null ? "bulb" : LOOK[formOf(brand)]);
 
 /** How high each stands in a room that nobody has said anything of, in metres. One that hangs is under the ceiling. */
 const HEIGHT_M: Readonly<Partial<Record<LampFamily, number>>> = { playBar: 0.5, hexPanels: 1.4, lightLines: 0.75 };
@@ -47,7 +35,7 @@ export interface PlacedLight {
 
 /** The light in the shown room, on a free spot. The one place there that waits for a light of its kind, since its own was
  *  forgotten, is taken as it is. `isThere`: whether a light is still one of the user's. */
-export function lightPlaced(config: RoomMapConfig, light: PlaceableLight, isThere: (id: LightId) => boolean, newId: () => string = () => crypto.randomUUID()): PlacedLight {
+export function lightPlaced(config: RoomMapConfig, light: PlaceableLight, isThere: (id: LightId) => boolean, look: LampFamily, newId: () => string = () => crypto.randomUUID()): PlacedLight {
   if (isRun(light)) {
     const waiting = config.usbStrips.filter(({ lightId, portName }) => lightId !== undefined && !portName && !isThere(lightId));
     if (waiting.length === 1) {
@@ -74,7 +62,6 @@ export function lightPlaced(config: RoomMapConfig, light: PlaceableLight, isTher
     const [lamp] = waiting;
     return { patch: { hueChannels: config.hueChannels.map((one) => (one === lamp ? givenTo(one, light.id) : one)) }, objectId: hueChannelObjectId(lamp!.channelIndex) };
   }
-  const look = brandLook(light.brand);
   const { x, y } = floorSpot(config, LAMP_M, LAMP_M, [...config.furniture.filter((piece) => piece.type !== "rug"), ...(config.tvAnchor ? [config.tvAnchor] : [])]);
   const ceiling = config.dimensions.heightMeters;
   const height = Math.min(HEIGHT_M[look] ?? ceiling, ceiling - AT_CEILING_M / 2);

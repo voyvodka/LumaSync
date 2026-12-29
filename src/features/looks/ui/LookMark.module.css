@@ -1,0 +1,67 @@
+@layer components {
+  /* Grey glass while the light is dark. */
+  .mark {
+    --lm-lit: color-mix(in srgb, var(--lm-ink) 14%, transparent);
+    --lm-burns: color-mix(in srgb, var(--lm-ink) 45%, transparent);
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 27px;
+    opacity: 0.92;
+  }
+  .mark > svg { width: 30px; height: 27px; stroke-width: 1.9; }
+  .tone {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 7px;
+    height: 7px;
+    border: 1.5px solid var(--lm-bg);
+    border-radius: 50%;
+    background: var(--lm-ink-faint);
+    box-sizing: content-box;
+    transition: background var(--lm-dur-quick);
+  }
+  .tone[data-tone="lit"] { background: var(--lm-green); }
+  .tone:is([data-tone="wait"], [data-tone="fault"]) { background: var(--lm-amber); }
+
+  .button {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    padding: 3px;
+    margin: -3px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    cursor: pointer;
+    transition: background var(--lm-dur-quick);
+  }
+  .button:is(:hover, [aria-expanded="true"]) { background: var(--lm-panel-2); }
+  .button:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+  .question { margin-right: 6px; font-size: 12px; color: var(--lm-ink); }
+  .choice {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 34px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--lm-panel-2);
+    cursor: pointer;
+    transition: background var(--lm-dur-quick);
+  }
+  .choice:hover { background: color-mix(in srgb, var(--lm-ink) 12%, var(--lm-panel-2)); }
+  .choice:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  .more { width: auto; padding: 0 10px; font-size: 12px; color: var(--lm-ink-dim); }
+
+  :global(:root[data-reduced-motion]) :is(.tone, .button, .choice) { transition: none; }
+
+  @media (forced-colors: active) {
+    :is(.button, .choice):focus-visible { outline: 2px solid Highlight; }
+  }
+}

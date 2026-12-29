@@ -10,9 +10,9 @@ export async function subscribeRoomLights(
   slow: boolean,
   invoker: CommandInvoker = invokeCommand,
 ): Promise<RoomLightsSubscribeResult | null> {
-  const channel = new Channel<ArrayBuffer>();
-  channel.onmessage = onFrame;
   try {
+    const channel = new Channel<ArrayBuffer>();
+    channel.onmessage = onFrame;
     return await invoker(ROOM_LIGHTS_COMMANDS.SUBSCRIBE, { onFrame: channel, slow });
   } catch (error) {
     console.error("[LumaSync] the room gets no colours from the lights:", error);

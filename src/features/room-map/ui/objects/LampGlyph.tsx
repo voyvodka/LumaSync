@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 
-/** What of it is lit: a face, or a line that shines. */
-const LIT = { fill: "color-mix(in srgb, var(--lm-amber) 55%, transparent)" };
-const BURNS = { stroke: "var(--lm-amber)", strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+/** What of it is lit: a face, or a line that shines. In amber, or in the colour a list gives it (`LookMark`). */
+const LIT = { fill: "var(--lm-lit, color-mix(in srgb, var(--lm-amber) 55%, transparent))" };
+const BURNS = { stroke: "var(--lm-burns, var(--lm-amber))", strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
 /** Each lamp from the front, as large as the others whatever its own size: this is to tell them apart. */
 const DRAWN: Readonly<Record<LampFamily, ReactNode>> = {

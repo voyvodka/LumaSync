@@ -38,16 +38,13 @@ export function SettingRow({ label, hint, lead, pick, value, control, controlFil
       <div className={styles.line}>
         <span className={styles.label}>
           <span className={styles.labelLine}>
+            {lead}
             {pick ? (
               <button type="button" className={styles.pick} aria-pressed={pick.picked} onClick={pick.onPick}>
-                {lead}
                 <span className={styles.name}>{label}</span>
               </button>
             ) : (
-              <>
-                {lead}
-                <span className={styles.name}>{label}</span>
-              </>
+              <span className={styles.name}>{label}</span>
             )}
             {hint && <InfoTip label={t("common:hintFor", { label })}>{hint}</InfoTip>}
           </span>

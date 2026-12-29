@@ -1,4 +1,4 @@
-import { useId, useState, type Ref } from "react";
+import { useId, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 
 import { changeLight } from "@/features/lights/state/lightCommands";
@@ -21,6 +21,8 @@ interface StripNameProps {
   headingId: string;
   /** For a page that puts focus back on its heading. */
   headingRef?: Ref<HTMLHeadingElement>;
+  /** What the light is, before its name. */
+  mark?: ReactNode;
 }
 
 /**
@@ -28,7 +30,7 @@ interface StripNameProps {
  * or leaving the field keeps what was typed, Esc puts the name back. The field holds the heading's
  * size so the row below never moves.
  */
-export function StripName({ stripId, name, renamed, headingId, headingRef }: StripNameProps) {
+export function StripName({ stripId, name, renamed, headingId, headingRef, mark }: StripNameProps) {
   const { t } = useTranslation();
   const hintId = useId();
   const [failed, setFailed] = useState(false);
@@ -46,6 +48,7 @@ export function StripName({ stripId, name, renamed, headingId, headingRef }: Str
   return (
     <div className={styles.nameBlock}>
       <div className={styles.nameLine}>
+        {mark}
         <h1 ref={headingRef} id={headingId} tabIndex={headingRef ? -1 : undefined} className={styles.title}>
           {editing ? (
             <input

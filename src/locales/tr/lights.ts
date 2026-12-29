@@ -30,6 +30,12 @@ const lights: Catalogue<typeof enLights> = {
     openLight: "Sayfasını aç",
     forApp: "Yalnızca açık uygulama için",
   },
+  look: {
+    title: "Ne olduğu",
+    change: "{{name}} için resmi değiştir",
+    ask: "Bu ne?",
+    more: "Diğerleri…",
+  },
   bar: {
     title: "Işıklar",
     count: "{{count}} ışık",

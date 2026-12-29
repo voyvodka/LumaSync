@@ -5,6 +5,7 @@ import { HueOffBehaviorRow } from "@/features/hue/ui/HueOffBehaviorRow";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { isThere, lightWhyOf, needsPlace } from "@/features/lights/model/lightState";
 import { changeLight, retryOneLight, showFirewallSettings } from "@/features/lights/state/lightCommands";
+import { LightLook } from "@/features/looks/ui/LookPicker";
 import { FIREWALL_WISH, permitWishOf } from "@/features/setup/model/brandCatalogue";
 import { PairLight } from "@/features/setup/ui/PairLight";
 import { PermitLight } from "@/features/setup/ui/PermitLight";
@@ -102,7 +103,7 @@ export function BrandLightPage({ isActive, light, name, adding, onSwitch, onShow
   }
   return (
     <section className={pageStyles.page} hidden={!isActive} aria-labelledby={headingId} data-testid="brand-light-page">
-      <StripName stripId={light.id} name={name} renamed={light.name !== null} headingId={headingId} headingRef={headingRef} />
+      <StripName stripId={light.id} name={name} renamed={light.name !== null} headingId={headingId} headingRef={headingRef} mark={<LightLook light={light} name={name} />} />
       <div className={pageStyles.rows}>
         <DeviceRow light={light} name={name} onSwitch={onSwitch} onAside={setAside} onChangeDevice={onChangeDevice} />
         <PlaceRow light={light} onShow={onShowPlace} />

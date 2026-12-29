@@ -2,7 +2,7 @@
 // lamp, so that whatever is done to one is done to the other; `inLamps` and `withSegments` go through here.
 // See docs/architecture/room-map.md, "A light of another brand stands as a Hue lamp does".
 import type { LightId } from "@/shared/contracts/lights";
-import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, type LampStructure, type RoomDimensions, type RoomMapConfig, STRUCTURE_LAMP } from "@/shared/contracts/roomMap";
+import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, type HueFixture, type LampStructure, type RoomDimensions, type RoomMapConfig, STRUCTURE_LAMP } from "@/shared/contracts/roomMap";
 
 import { hueToMetres, hueToPlanMetres, metresToHue, planMetresToHue } from "./hueChannelPosition";
 
@@ -33,6 +33,27 @@ export function brandLampsOf({ structures }: Pick<RoomMapConfig, "structures">):
   if (!Array.isArray(stored)) return [];
   const seen = new Set<string>();
   return stored.filter(isLamp).filter(({ id }) => !seen.has(id) && seen.add(id));
+}
+
+const looking = new WeakMap<LampStructure, LampStructure>();
+
+/** The room with each lamp as what its light is: that is said of the light, and the lamp on file has only what it was
+ *  put there as. */
+export function withLooks<T extends Pick<RoomMapConfig, "structures">>(config: T, lookOf: (light: LightId) => HueFixture | null): T {
+  let isNew = false;
+  const stored: readonly unknown[] = Array.isArray(config.structures) ? config.structures : [];
+  const structures = stored.map((entry) => {
+    if (!isLamp(entry)) return entry;
+    const fixture = entry.lightId === undefined ? null : lookOf(entry.lightId);
+    if (fixture === null || fixture === entry.fixture) return entry;
+    isNew = true;
+    const kept = looking.get(entry);
+    if (kept?.fixture === fixture) return kept;
+    const shown: LampStructure = { ...entry, fixture };
+    looking.set(entry, shown);
+    return shown;
+  });
+  return isNew ? { ...config, structures: structures as RoomMapConfig["structures"] } : config;
 }
 
 const FIRST_NUMBER = 1_000_000;

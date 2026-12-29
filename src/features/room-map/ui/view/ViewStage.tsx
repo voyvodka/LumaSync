@@ -23,6 +23,7 @@ import { canLook } from "../../state/lampsOnScreen";
 import { useCameraCommand } from "../../state/useCameraCommand";
 import { useHoverChip } from "../../state/useHoverChip";
 import { useHueIdentify } from "../../state/useHueIdentify";
+import { useLooksOfLights } from "@/features/looks/state/useLooks";
 import type { HueLamps } from "../../state/useHueLampFamilies";
 import { useLampOnScreen } from "../../state/useLampOnScreen";
 import { useLightNames } from "../../state/useLightNames";
@@ -87,6 +88,7 @@ export function ViewStage({
   const [cameraCommand, sendCamera] = useCameraCommand();
   const { scopedConfig, selectedId, select, selectHueZone, hue, hueAreaId, hueBridgeConfigured, hueBridgeIp } = doc;
   const { stripStatus, hueNow, nowOf } = useUsbStripStatus(hueReachable);
+  const lookOf = useLooksOfLights();
   const { live, unlit } = useLiveRoom(scopedConfig, stripStatus);
   const identify = useHueIdentify(hueBridgeIp);
   const blink = useStripBlink();
@@ -112,8 +114,8 @@ export function ViewStage({
   const viewSelectedId = resolveViewSelection(scopedConfig, selectedId);
   const owned = useLightRows(ownedLights, sameRows);
   const listed = useMemo(
-    () => listLights({ lights, strips: scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf }, t),
-    [lights, scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf, t],
+    () => listLights({ lights, strips: scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf, lookOf }, t),
+    [lights, scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf, lookOf, t],
   );
   const [listOpen, setListOpen] = useState(listWasOpen);
   const { picked, pick, pickAll } = useLightPick({ listed, shownId: viewSelectedId, selectedId, select });

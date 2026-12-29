@@ -12,6 +12,8 @@ export interface RailItem<Id extends string> {
   group?: string;
   /** A state dot before the label, with its meaning read in its place. */
   dot?: { tone: "on" | "off"; label: string };
+  /** A picture of what it is, in the dot's place. */
+  mark?: ReactNode;
   /** Something there to add rather than something already here: drawn faint. */
   ghost?: boolean;
   /** The row is the act of adding, not a thing: a plus stands where the dot goes. */
@@ -139,7 +141,8 @@ function RailButton<Id extends string>({
       }}
       data-testid={item.testId}
     >
-      {item.dot && <span className={cx(styles.dot, item.dot.tone === "on" && styles.dotOn)} aria-hidden="true" />}
+      {item.mark}
+      {item.dot && !item.mark && <span className={cx(styles.dot, item.dot.tone === "on" && styles.dotOn)} aria-hidden="true" />}
       {item.plus && (
         <span className={styles.plus} aria-hidden="true">
           <IconPlus />

@@ -2,9 +2,10 @@
 
 import type { ReactNode } from "react";
 
-import { LIGHT_BRAND, type LightBrand, type LightBrandInfo, type LightPartKind } from "@/shared/contracts/lights";
+import { useFoundLook } from "@/features/looks/state/useLooks";
+import { LookMark } from "@/features/looks/ui/LookMark";
+import type { FoundLight } from "@/shared/contracts/lights";
 
-import { infoOf } from "../model/brandCatalogue";
 import { isUnnamedUsb, type FoundRow } from "../model/foundRows";
 
 const mark = (children: ReactNode) => (
@@ -26,89 +27,6 @@ const BULB = mark(
     <path d="M6.6 13.7h2.8" />
   </>,
 );
-const WIFI = mark(
-  <>
-    <path d="M1.8 6.6a8.8 8.8 0 0 1 12.4 0M4.2 9a5.4 5.4 0 0 1 7.6 0" />
-    <circle cx="8" cy="11.8" r=".9" fill="currentColor" stroke="none" />
-  </>,
-);
-
-const STRIP = mark(
-  <>
-    <path d="M1.4 10.6c2.6-4.6 5-4.4 6.6-2.2s4 2.4 6.6-2.4" />
-    <path strokeWidth="2.7" d="M3.2 8.4h.01M6.4 7h.01M9.6 9.4h.01M12.8 8.4h.01" />
-  </>,
-);
-const PANELS = mark(<path d="M5.3 1.9l3 1.75v3.5L5.3 8.9l-3-1.75v-3.5zM10.7 7.1l3 1.75v3.5l-3 1.75-3-1.75v-3.5z" />);
-const KEYBOARD = mark(
-  <>
-    <rect x="1.5" y="4.3" width="13" height="7.6" rx="1.5" />
-    <path d="M4.3 6.9h.01M6.8 6.9h.01M9.3 6.9h.01M11.8 6.9h.01M5.3 9.4h5.4" />
-  </>,
-);
-const BOARD = mark(
-  <>
-    <rect x="2.5" y="2.5" width="11" height="11" rx="1.4" />
-    <rect x="5.3" y="5" width="4" height="4" rx=".6" />
-    <path d="M11.4 5v4M5.3 11.3h5" />
-  </>,
-);
-const BOX = mark(
-  <>
-    <rect x="1.5" y="5" width="7" height="6" rx="1.3" />
-    <path d="M8.5 8h6" />
-    <path strokeWidth="2.7" d="M11 8h.01M14 8h.01" />
-  </>,
-);
-
-const FORM_MARK: Record<LightBrandInfo["form"], ReactNode> = {
-  strip: STRIP,
-  bars: STRIP,
-  bulb: BULB,
-  panels: PANELS,
-  box: BOX,
-  keyboard: KEYBOARD,
-  board: BOARD,
-};
-
-/** `other`: whatever hangs on a header or a hub, most often LEDs in a row. */
-const PART_MARK: Record<LightPartKind | "other", ReactNode> = {
-  other: STRIP,
-  keyboard: KEYBOARD,
-  mouse: mark(
-    <>
-      <rect x="4.6" y="2" width="6.8" height="12" rx="3.4" />
-      <path d="M8 4.7v2" />
-    </>,
-  ),
-  graphicsCard: mark(
-    <>
-      <rect x="1.5" y="4.5" width="13" height="7" rx="1.3" />
-      <circle cx="5.6" cy="8" r="1.7" />
-      <circle cx="10.6" cy="8" r="1.7" />
-    </>,
-  ),
-  memory: mark(
-    <>
-      <rect x="1.5" y="5" width="13" height="5" rx=".9" />
-      <path d="M4.5 10v2M7 10v2M9.5 10v2M12 10v2M4.5 7.5h2M9 7.5h2.5" />
-    </>,
-  ),
-  motherboard: BOARD,
-};
-
-const OWN_MARK: Partial<Record<LightBrand, ReactNode>> = {
-  openrgb: KEYBOARD,
-  twinkly: mark(
-    <>
-      <path d="M1.4 4c4 3.2 9.2 3.2 13.2 0M4 5.7v2.4M8 6.5v2.4M12 5.7v2.4" />
-      <circle cx="4" cy="9.7" r="1.5" />
-      <circle cx="8" cy="10.5" r="1.5" />
-      <circle cx="12" cy="9.7" r="1.5" />
-    </>,
-  ),
-};
-
 export function UsbMark() {
   return USB;
 }
@@ -120,13 +38,14 @@ export function BulbMark() {
 export function RowMark({ row }: { row: FoundRow }) {
   if (row.kind === "bridge") return BULB;
   if (isUnnamedUsb(row.found)) return USB;
-  return <BrandMark brand={row.found.brands[0] ?? LIGHT_BRAND.WLED} part={row.found.part === null ? null : (row.found.partKind ?? "other")} />;
+  return <FoundLook found={row.found} />;
 }
 
-/** `part`: what one of several lights on a device is, which says more than whose it is. */
-export function BrandMark({ brand, part = null }: { brand: LightBrand; part?: LightPartKind | "other" | null }) {
-  if (part !== null) return PART_MARK[part];
-  return brand === LIGHT_BRAND.WLED ? WIFI : (OWN_MARK[brand] ?? FORM_MARK[infoOf(brand).form]);
+function FoundLook({ found }: { found: FoundLight }) {
+  const { look } = useFoundLook(found);
+  // A server of many devices, of which it says none yet, is the computer they are on.
+  const isServer = found.part === null && found.brands[0] === "openrgb";
+  return <LookMark look={isServer ? "pcTower" : look} />;
 }
 
 /** A plug on its cable and the port it goes into. */

@@ -9,7 +9,6 @@ import { HUE_LIGHT_ID, LIGHT_REASON, type LightId } from "@/shared/contracts/lig
 import type { UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { awayWordOf, type LightNow, NO_LIGHT } from "../state/useUsbStripStatus";
-import { brandLook } from "./placeLight";
 import type { ViewLight } from "./viewLights";
 
 /** From this many on the list has a search field, and its groups their heads. */
@@ -42,13 +41,14 @@ export interface LightListSources {
   /** Every light the user has; empty until they are read. */
   owned: readonly Light[];
   nowOf: (id: LightId) => LightNow;
+  lookOf: (id: LightId) => LampFamily | null;
 }
 
 export const unplacedId = (light: LightId): string => `light-${light}`;
 
 const UNKNOWN = { zone: null, family: null, lightCount: null, lightIds: [], ghost: false, unread: false, unmatched: false, stripId: null, zones: 1, paintKey: null };
 
-export function listLights({ lights, strips, stripStatus, hueNow, owned, nowOf }: LightListSources, t: TFunction): ListedLight[] {
+export function listLights({ lights, strips, stripStatus, hueNow, owned, nowOf, lookOf }: LightListSources, t: TFunction): ListedLight[] {
   const placed = new Set<LightId | null>();
   const inRoom = lights.flatMap((light): ListedLight[] => {
     if (light.kind === "hue") {
@@ -74,7 +74,7 @@ export function listLights({ lights, strips, stripStatus, hueNow, owned, nowOf }
     .filter(({ id, kind, reason }) => kind !== "hue" && reason !== LIGHT_REASON.NO_DEVICE && !placed.has(id))
     .map((own): ListedLight => {
       const [id, now] = [unplacedId(own.id), nowOf(own.id)];
-      return { id, light: { ...UNKNOWN, id, kind: "usb", name: lightName(own, t) }, lightId: own.id, paintKey: own.id, group: "apart", look: brandLook(own.brand), now, word: awayWordOf(now) };
+      return { id, light: { ...UNKNOWN, id, kind: "usb", name: lightName(own, t) }, lightId: own.id, paintKey: own.id, group: "apart", look: lookOf(own.id) ?? "deskDevice", now, word: awayWordOf(now) };
     });
   return [...inRoom, ...apart];
 }

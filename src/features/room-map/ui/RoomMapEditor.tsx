@@ -91,6 +91,7 @@ import {
 } from "../model/roomFootprint";
 import { backlightOf } from "../model/backlight";
 import { brandOf } from "../model/brandLamps";
+import { setLook } from "@/features/looks/state/setLook";
 import { lampTurnedTo, screenEdited } from "../model/carryLanding";
 import { hangsAsTv, staysOnKey } from "../model/screenTurned";
 import { keepStripInside, roomBoxOf } from "../model/pieceGeometry";
@@ -1040,7 +1041,11 @@ export function RoomMapEditor({
       // The shown area's channel: the same index names another light in every other area.
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
       if (!target) return;
-      const next = { ...target, ...patch };
+      const light = "fixture" in patch ? brandOf(target)?.lightId : undefined;
+      // What a light of another brand is, is said of the light and not of its place.
+      if (light !== undefined) setLook(light, patch.fixture ?? null);
+      const next = light === undefined ? { ...target, ...patch } : target;
+      if (next === target && worldZ === undefined) return;
       apply(
         { hueChannels: replaceHueChannel(docConfig.hueChannels, worldZ === undefined ? next : setHueChannelWorldZ(next, docConfig.zones, worldZ)) },
         fieldGesture(`hue:${channelIndex}`, patch, held),

@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from "react";
 
+import { listenToList } from "@/features/looks/state/liveColours";
 import { useHueLampFamilies } from "@/features/room-map/state/useHueLampFamilies";
-import { useRoomLights } from "@/features/room-view/state/useRoomLights";
-import { useWindowPresence } from "@/features/shell/windowVisibility";
 import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
+import type { HueFixture } from "@/shared/contracts/roomMap";
 import type { OnScreenLamp } from "@/shared/contracts/onScreen";
 
 import { asksOf } from "../model/lampParts";
@@ -13,6 +13,8 @@ import { type LightAreas, useLightAreas } from "./useLightAreas";
 
 export interface LampLooks {
   areas: LightAreas | null;
+  /** What the bridge says each channel's lamp is, by its index. */
+  families: ReadonlyMap<number, HueFixture>;
   /** The lamps' colours as they are now, while they have any. */
   listen: ListenLampColours;
   /** On the real screen; `null` where that is not to be had, and the drawing on the page is dragged instead. */
@@ -24,8 +26,7 @@ export function useLampLooks(areaId: string | undefined, channels: readonly HueA
   const { families: fixtures } = useHueLampFamilies(channels);
   const lights = useMemo(() => asksOf(channels, fixtures), [channels, fixtures]);
   const areas = useLightAreas(areaId, lights);
-  const isSeen = useWindowPresence() === "visible";
-  const { listen } = useRoomLights(isLit && isSeen && channels.length > 0);
+  const listen = useCallback<ListenLampColours>((draw) => (isLit ? listenToList(draw) : () => {}), [isLit]);
   const canSet = useCanSetOnScreen();
   const open = useCallback(
     async (channelId: number, lamps: OnScreenLamp[]) => {
@@ -33,5 +34,5 @@ export function useLampLooks(areaId: string | undefined, channels: readonly HueA
     },
     [areaId, lights],
   );
-  return { areas, listen, setOnScreen: canSet ? open : null };
+  return { areas, families: fixtures, listen, setOnScreen: canSet ? open : null };
 }

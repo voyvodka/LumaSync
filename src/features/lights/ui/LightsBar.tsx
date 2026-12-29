@@ -12,10 +12,13 @@ import { Popover } from "@/shared/ui/Popover/Popover";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
 
+import { useListColours } from "@/features/looks/state/liveColours";
+
 import { isNotDriven, leadsOn, needsLeds, type LightTone } from "../model/lightState";
 import { hasOwnLight, isInTrouble, lightName, lightSwitch, type Light } from "../model/lights";
 import { useLights, useOpenLight } from "../state/lights";
 import styles from "./LightsBar.module.css";
+import { OwnLook } from "./OwnLook";
 import { LiveStats } from "./LiveStats";
 
 /** One more and their names no longer fit beside each other at the compact window's width. */
@@ -38,6 +41,7 @@ const selectBusy = (state: LightingControlState) => state.isModeTransitioning;
 export function LightsBar() {
   const { t } = useTranslation();
   const lights = useLights();
+  useListColours(lights.length > 0);
   const [open, setOpen] = useState(false);
   const barRef = useRef<HTMLButtonElement | null>(null);
   const listId = useId();
@@ -162,6 +166,7 @@ function LightCell({ light, lights, rated, onLeave }: LightCellProps) {
   );
   return (
     <div {...focus} className={cx(styles.cell, leads && styles.leads)} data-state={light.state} data-tone={light.tone} data-testid={`light-${light.id}`}>
+      <OwnLook light={light} />
       {leads ? (
         <button
           type="button"

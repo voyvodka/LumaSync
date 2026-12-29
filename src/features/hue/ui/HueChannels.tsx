@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { HueAreaChannelInfo } from "@/features/hue/hueOnboardingApi";
 import { lampsOf } from "@/features/light-area/model/lampParts";
 import type { LampLooks } from "@/features/light-area/state/useLampLooks";
-import { LampDot } from "@/features/light-area/ui/LampDot";
+import { HueLampLook, useRoomLamps } from "@/features/looks/ui/HueLampLook";
 import { ScreenDrawing } from "@/features/light-area/ui/ScreenDrawing";
 import { stepOf } from "@/features/light-area/model/lookStep";
 import type { HueAreaChannelsRead } from "@/features/hue/model/onboardingTypes";
@@ -224,6 +224,7 @@ export function HueChannels({
     );
   }, [channels]);
 
+  const roomLamps = useRoomLamps();
   const areas = lampLooks?.areas ?? null;
   const [pickedId, setPickedId] = useState<number | null>(null);
   const lamps = useMemo(() => lampsOf(channels).map((parts) => ({ parts, first: parts[0], channelIds: parts.map((ch) => ch.channelId) })), [channels]);
@@ -576,7 +577,7 @@ export function HueChannels({
               >
                 <SettingRow
                   label={labelOf(lamp.parts)}
-                  lead={lampLooks ? <LampDot channelIds={channelIds} listen={lampLooks.listen} /> : null}
+                  lead={lampLooks ? <HueLampLook service={ch.lightKey?.split(":")[0] ?? null} said={lampLooks.families.get(ch.index) ?? "bulb"} areaId={areaId ?? null} name={labelOf(lamp.parts)} lamps={roomLamps} /> : null}
                   pick={areas ? { picked: lamp === picked, onPick: () => setPickedId(ch.channelId) } : undefined}
                   value={
                     said.length > 0

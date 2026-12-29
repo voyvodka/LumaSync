@@ -13,6 +13,8 @@ import { LampGlyph } from "./LampGlyph";
 import { lampPicture } from "./pictures";
 
 const COLUMNS = 4;
+const DEVICES_FROM = FIXTURE_ORDER.indexOf("headset");
+const DEVICES_FIRST = [...FIXTURE_ORDER.slice(DEVICES_FROM), ...FIXTURE_ORDER.slice(0, DEVICES_FROM)];
 const AUTO = "auto";
 
 /** The width that has its tiles as wide as the furniture's, the scrollbar beside them. */
@@ -27,12 +29,12 @@ function LampPicture({ look }: { look: LampFamily }) {
 
 /** The looks a lamp can have, each lit in a small picture, with a field that finds one by its name or by the lamp's model. The
  *  first goes back to what the bridge says. */
-export function LampGrid({ picked, said, isSaid = true, onPick }: { picked: LampFamily | null; said: LampFamily | null; /** Something else than the user can say what it is. */ isSaid?: boolean; onPick: (look: LampFamily | null) => void }) {
+export function LampGrid({ picked, said, isSaid = true, isDevice = false, onPick }: { picked: LampFamily | null; said: LampFamily | null; /** Something else than the user can say what it is. */ isSaid?: boolean; /** Of a light that is most often no lamp: what stands on a desk comes first. */ isDevice?: boolean; onPick: (look: LampFamily | null) => void }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const gridRef = useRef<HTMLDivElement | null>(null);
   const noneId = useId();
-  const found = findLooks(query, FIXTURE_ORDER, (look) => t(FAMILY_KEY[look]));
+  const found = findLooks(query, isDevice ? DEVICES_FIRST : FIXTURE_ORDER, (look) => t(FAMILY_KEY[look]));
   const hasAuto = isSaid && query.trim() === "";
   const looks = found.map(({ look }) => look);
   const rows = [...(hasAuto ? [[AUTO]] : []), ...Array.from({ length: Math.ceil(looks.length / COLUMNS) }, (_, i) => looks.slice(i * COLUMNS, (i + 1) * COLUMNS))];
