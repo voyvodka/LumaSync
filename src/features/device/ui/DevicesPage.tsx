@@ -212,6 +212,18 @@ export function DevicesPage({
     const main = mainScrollRef.current;
     if (main) main.scrollTop = 0;
   }, [activeId]);
+  // The page that had the focus can be gone or changed for another: a light was forgotten, or its device.
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const shownPage = activeEntry && `${activeEntry.id}:${activeEntry.kind === "strip" && activeEntry.light.reason === LIGHT_REASON.NO_DEVICE}`;
+  const lastPage = useRef(shownPage);
+  useEffect(() => {
+    const last = lastPage.current;
+    lastPage.current = shownPage;
+    if (last === null || last === shownPage) return;
+    const focused = document.activeElement;
+    if (focused !== null && focused !== document.body && focused.closest("[hidden]") === null) return;
+    pageRef.current?.querySelector<HTMLElement>('nav [aria-current="page"]')?.focus();
+  }, [shownPage]);
   const primary = lights && primaryStripRow(lights);
   const showsHue = activeEntry?.kind === "hue";
 
@@ -250,7 +262,7 @@ export function DevicesPage({
   return (
     <>
     {editor !== null ? <div className={styles.editor}>{editor}</div> : null}
-    <div className={styles.page} hidden={editor !== null}>
+    <div className={styles.page} hidden={editor !== null} ref={pageRef}>
       {entries === null || activeId === null ? (
         // The rail keeps its place empty until the lights are known.
         <nav className={styles.railPlaceholder} aria-label={t("device:page.rail.label")} />

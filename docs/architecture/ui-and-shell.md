@@ -323,7 +323,8 @@ status bar is gone from every page.
   `outputAvailability`), which is no fault and offers no link, nor the button that turns a mode on: it could not be
   pressed, and the switches stand beside it. Switched on again a strip takes two seconds to open;
   until then it is `"checking"`, or the only light would read "No lights connected yet · Add a light" beside its own
-  "Connecting…".
+  "Connecting…". A light of another brand has no port and no session the page could ask, so its own row answers for it
+  (`canLight`), and what the session went without (`usb` on every fresh install) never switches it off.
 - **What goes off with a press on another light is said in one line** (`switchedOffBeside`, `SWITCHED_OFF`): of two
   WLED devices one runs, and a row that went off by itself read as a fault. The line starts with the
   light's name, since compact shows only its beginning. `useLightSwitches` reads the list during the press, so the
@@ -1029,7 +1030,9 @@ strip's settings were spread over tabs — hardware in Devices, layout and scree
 "Edit ›" on a strip jumped to another tab that always edited the primary strip, whichever strip it
 came from. LED Setup now opens over Devices on the strip it was asked for (`navigationStore`'s
 `ledSetup`), full width as its canvas needs, with "‹ <strip>" back to that strip's page; the page
-stays mounted under it, and any other way to a section leaves it, through its leave guard. Every
+stays mounted under it, and any other way to a section leaves it, through its leave guard; so does an update, whose
+installer starts the app anew. Quit in the tray does not ask. A notice about the screen leads here only with a strip in
+the list, else to Lights: a layout saved without one makes a strip nobody has. Every
 other way in — the "set up next" notice, "Light it" on a new strip — opens it on the strip a layout with no strip named applies to. It saves to the
 strip by id (`update_light`). Test names the strip it is for and carries the layout as it is drawn, unsaved
 edits and all: with several strips it lit whichever was connected, with this one's layout. A

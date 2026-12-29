@@ -429,7 +429,7 @@ function Shell() {
   const isModeKindDisabled = (kind: LightingModeKind) =>
     kind !== LIGHTING_MODE_KIND.OFF &&
     (isModeTransitioning || availability !== "ready");
-  useTrayFailureNotification(mode.lastOutcome, localSink?.transport ?? null);
+  useTrayFailureNotification(mode.lastOutcome);
   // Read at press time through the hook's ref, so fresh closures cost nothing.
   const keybindHandlers: KeybindHandlers = {
     // ⌘, / Ctrl+, is the canonical open-settings shortcut on all three

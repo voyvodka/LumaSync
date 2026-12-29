@@ -2,8 +2,6 @@ import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { useOptionalLightingState } from "@/features/mode/state/lightingControl";
-import type { LocalSink } from "@/features/device/localSink";
 import { choiceFailureReason } from "@/features/shell/notices/choiceFailureMessage";
 import { useScenes } from "@/features/scenes/state/scenesStore";
 import type { AppLight, RefusedAppLight } from "@/shared/contracts/appLight";
@@ -32,8 +30,8 @@ interface AppRowProps {
 }
 
 /** In the words of a choice by hand, and in the row's own where a choice has none. */
-function refusalReason(why: RefusedAppLight["why"], t: TFunction, transport: LocalSink["transport"] | null): string {
-  return choiceFailureReason(why, t, transport) ?? t("settings:apps.notStarted");
+function refusalReason(why: RefusedAppLight["why"], t: TFunction): string {
+  return choiceFailureReason(why, t) ?? t("settings:apps.notStarted");
 }
 
 /** One row: the app, how its light is, and which light it is. */
@@ -42,7 +40,6 @@ export function AppRow({ row, name, hint, light, optional = false, onPick, onRem
   const scenes = useScenes();
   const on = useRowIsOn(row);
   const refusal = useRowRefusal(row);
-  const transport = useOptionalLightingState((state) => state?.localSink?.transport ?? null);
 
   const found = optional && light === null ? null : findLight(light, scenes);
   let word: ReactNode = null;
@@ -51,7 +48,7 @@ export function AppRow({ row, name, hint, light, optional = false, onPick, onRem
   else if (on) word = <StateWord tone="live">{t("settings:apps.on")}</StateWord>;
   // The row says it in its own word where the light itself is what is wrong.
   const says = found !== null && (found.is === "mode" || found.is === "scene");
-  const reason = refusal && says ? refusalReason(refusal.why, t, transport) : null;
+  const reason = refusal && says ? refusalReason(refusal.why, t) : null;
 
   return (
     <div className={styles.app} data-testid={`app-${row}`}>

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import type { Light } from "@/features/lights/model/lights";
+import { isStrip, type Light } from "@/features/lights/model/lights";
 import { openLight } from "@/features/lights/state/lights";
 import { SECTION_IDS, type TrayPlace } from "@/shared/contracts/shell";
 import { useStableCallback } from "@/shared/lib/useStableCallback";
@@ -18,7 +18,8 @@ export function goToTrayPlace(place: TrayPlace, actions: Actions, lights: readon
       return light ? openLight(actions, light) : actions.goToSection(SECTION_IDS.DEVICES);
     }
     case "ledSetup":
-      return actions.openLedSetup(null);
+      // Asked for a screen to be chosen. What is saved in LED Setup makes a strip where there is none.
+      return lights.some(isStrip) ? actions.openLedSetup(null) : actions.goToSection(SECTION_IDS.LIGHTS);
     case "lights":
       return actions.goToSection(SECTION_IDS.LIGHTS);
     case "addLight":
