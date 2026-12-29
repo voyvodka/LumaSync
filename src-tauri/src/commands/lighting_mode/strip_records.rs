@@ -61,11 +61,17 @@ pub(super) struct StripRecords(Vec<StripRecord>);
 impl StripRecords {
     /// An apply is about to stop what runs and start the next mode, or none. What ran becomes the
     /// last run, for the Off that may follow; what an earlier run left is only its session, so
-    /// neither an Off nor a release paints a strip this run did not light. Over Off nothing moves: what
-    /// is still in the record then was left lit by a run that ended by itself or could not be replaced.
-    pub(super) fn begin_apply(&mut self, was_lit: bool) {
+    /// neither an Off nor a release paints a strip this run did not light. Over Off a strip on
+    /// a cable stays in the record: a run that ended by itself or could not be replaced left it lit, and the next
+    /// Off or release paints it. A WLED device is dropped by a start: it went back to its own light, and may be
+    /// one the app no longer has.
+    pub(super) fn begin_apply(&mut self, was_lit: bool, will_light: bool) {
         if was_lit {
             self.settle(StripState::Ended);
+        } else if will_light {
+            self.0.retain(|record| {
+                record.state != StripState::Ended || record.serial_port().is_some()
+            });
         }
         self.0.retain(|record| record.state != StripState::Refused);
         for record in &mut self.0 {
@@ -205,6 +211,26 @@ impl StripRecords {
         let ended = self.in_state(StripState::Ended).cloned().collect();
         self.settle(StripState::Ended);
         ended
+    }
+
+    /// `plan` was painted black outside an apply: only its session is left.
+    pub(super) fn painted(&mut self, plan: &UsbOutputPlan) {
+        self.0.retain_mut(|record| {
+            if record.state != StripState::Ended || !record.strip.plan.is_same_output(plan) {
+                return true;
+            }
+            record.state = StripState::Idle;
+            record.serial_port().is_some()
+        });
+    }
+
+    /// A start broke off midway, so any port that was opened may show a frame that no record tells of.
+    pub(super) fn may_all_be_lit(&mut self) {
+        for record in &mut self.0 {
+            if record.state == StripState::Idle && !record.unplugged {
+                record.state = StripState::Ended;
+            }
+        }
     }
 
     /// The WLED devices a run on other lights kept black. For when that run is over and has not handed them

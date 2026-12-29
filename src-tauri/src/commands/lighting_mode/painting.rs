@@ -158,7 +158,6 @@ impl Painted {
         Some(Self(kept))
     }
 
-    /// One that is no painting is none, as one that is absent, and never fails what it is a part of.
     /// Neither the file nor a snapshot says that nothing is painted.
     pub(super) fn says_nothing(painted: &Option<Self>) -> bool {
         painted.as_ref().is_none_or(|painted| painted.0.is_empty())

@@ -672,9 +672,10 @@ fn apply_mode_change_inner(
         }
     }
 
-    owner
-        .strips
-        .begin_apply(owner.active_mode.kind != LightingModeKind::Off);
+    owner.strips.begin_apply(
+        owner.active_mode.kind != LightingModeKind::Off,
+        normalized_next.kind != LightingModeKind::Off,
+    );
     let continues_a_test = owner.preview.active_test_pattern.is_some();
     stop_previous(owner, &mut trace);
     if normalized_next.kind != LightingModeKind::Off {
@@ -800,6 +801,8 @@ fn apply_mode_change_inner(
                             hold(&strip, output)
                         };
                         owner.solid_holds.extend(held);
+                        // For an Off, if this start breaks off before `started`.
+                        owner.strips.opened(&strip);
                     }
                     run.push(Beside { strip, refusal });
                 }
@@ -1248,6 +1251,7 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
     let was_an_apps = runtime_state.outputs.note_shown(false);
     let (result, superseded_scene, ended, darken) = {
         // An Off and a quit put the lights out whatever broke before them.
+        let is_broken = runtime_state.is_broken();
         let mut owner = runtime_state.lock_owner_recovered();
         let darken = (darken || owner.preview.has_the_lights()) && !hands_back;
         let ended = owner.active_mode.clone();
@@ -1257,6 +1261,9 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
         // Stopping all lighting supersedes any active test; dropped under the
         // same lock so a late Stop cannot revive the pre-test mode.
         owner.preview.test_prior = None;
+        if is_broken {
+            owner.strips.may_all_be_lit();
+        }
         (result, superseded_scene, ended, darken)
     };
     // Nothing runs, so what the broken change left half done is over: a mode can start again.
@@ -1380,7 +1387,12 @@ fn blank_plan<R: Runtime>(
 ) -> Result<(), String> {
     let recorded = recorded_strip(app, &plan);
     let strip = recorded.unwrap_or_else(|| ActiveStrip::of_mode(plan, ended));
-    blank_strips(app, &[strip]).pop().unwrap_or(Ok(()))
+    let painted = blank_strips(app, std::slice::from_ref(&strip));
+    app.state::<LightingRuntimeState>()
+        .lock_owner_recovered()
+        .strips
+        .painted(&strip.plan);
+    painted.into_iter().next().unwrap_or(Ok(()))
 }
 
 /// Paints them black, all at once, and answers for each.

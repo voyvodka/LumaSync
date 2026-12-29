@@ -741,7 +741,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // targets. See docs/architecture/hue.md.
         let mut wled = None;
         let ends_a_mode = blocking(self.app, read_users_mode).await?.kind != LightingModeKind::Off;
-        if running.kind != LightingModeKind::Off {
+        // A start from Off that panicked runs by no name, and may have left a colour that is sent again and again.
+        if running.kind != LightingModeKind::Off || self.state.is_broken() {
             info!("[outputs] #{} stop lighting", self.ticket);
             match end_run(self.app, user_off).await {
                 Ok(left) => wled = left,

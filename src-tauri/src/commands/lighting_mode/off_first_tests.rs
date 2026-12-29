@@ -119,6 +119,35 @@ fn a_start_that_fails_leaves_no_strip_lit_and_an_off_puts_out_whatever_is() {
     assert!(strip_is_black(&rig), "the Off did not reach it");
 }
 
+/// No mode runs by name, and the colour the start sent is sent again and again.
+#[test]
+fn an_off_puts_out_what_a_start_from_off_lit_before_it_panicked() {
+    let solid = LightingModeConfig {
+        kind: LightingModeKind::Solid,
+        ..LightingModeConfig::default()
+    };
+    let rig = running(solid.clone(), &[Usb]);
+    let _ = std::thread::scope(|scope| {
+        let state = rig.state();
+        let broken = scope.spawn(move || {
+            let mut owner = state.runtime.lock().unwrap();
+            let strip = owner.strips.running().next().unwrap().clone();
+            owner.strips = Default::default();
+            owner.strips.opened(&strip);
+            owner.active_mode = off();
+            panic!("a start that breaks off");
+        });
+        broken.join()
+    });
+
+    answer(send(&rig, user(Some(off()), None)));
+
+    assert!(rig.state().lock_owner_recovered().solid_holds.is_empty());
+    assert!(strip_is_black(&rig));
+    let again = answer(send(&rig, user(Some(solid), None)));
+    assert_eq!(again.status.code, "OUTPUTS_APPLIED");
+}
+
 // ---------------------------------------------------------------------------
 // The turn held by a call to the bridge
 // ---------------------------------------------------------------------------
