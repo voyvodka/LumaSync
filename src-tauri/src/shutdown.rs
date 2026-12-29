@@ -44,6 +44,11 @@ pub(crate) enum ShutdownTrigger {
     // The Ctrl+C hook is dev-only and unix-only.
     #[cfg_attr(not(all(unix, debug_assertions)), allow(dead_code))]
     Sigint,
+    /// A Linux session or a service manager ends the app.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Sigterm,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Sighup,
     ExitRequested,
     RestartRequested,
     AppExit,
@@ -56,6 +61,8 @@ impl ShutdownTrigger {
         match self {
             Self::TrayQuit => "tray-quit",
             Self::Sigint => "sigint",
+            Self::Sigterm => "sigterm",
+            Self::Sighup => "sighup",
             Self::ExitRequested => "exit-requested",
             Self::RestartRequested => "restart-requested",
             Self::AppExit => "app-exit",
