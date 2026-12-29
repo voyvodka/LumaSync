@@ -120,12 +120,15 @@ fn run(entry: &Value, base: f64) -> Option<Stands> {
 /// was laid out as one once.
 pub fn with_looks(mut places: Vec<LightPlace>, looks: &BTreeMap<String, Look>) -> Vec<LightPlace> {
     for place in &mut places {
-        let Some(Look { is, is_guess }) = looks.get(&place.light_id) else {
-            continue;
-        };
-        if let Some(before) = place.before.take().filter(|_| *is_guess || !is.is_device()) {
+        let look = looks.get(&place.light_id);
+        // Nothing but its brand says what it is once the user's pick is taken back: that is no device either.
+        let is_none = look.is_none_or(|look| look.is_guess || !look.is.is_device());
+        if let Some(before) = place.before.take().filter(|_| is_none) {
             *place = *before;
         }
+        let Some(Look { is, is_guess }) = look else {
+            continue;
+        };
         match &mut place.stands {
             Stands::Lamp { fixture, .. } => *fixture = Some(*is),
             // One that only its brand says something of is what it was laid out as.
@@ -315,6 +318,7 @@ mod tests {
             { "id": "e", "brand": "lamp_array", "on": true, "known": { "name": "LED Controller" } },
             { "id": "f", "brand": "lamp_array", "on": true, "known": { "partKind": "headset" } },
             { "id": "g", "brand": "lamp_array", "on": true, "look": "lightstrip" },
+            { "id": "i", "brand": "twinkly", "on": true, "known": { "name": "Tree" } },
             { "id": "h", "brand": "asus", "on": true, "known": { "name": "Header 1" } },
         ] } });
         let looks = crate::lights::looks::looks_in(state.as_object().unwrap());
@@ -322,8 +326,10 @@ mod tests {
         let strip = |id: &str, locked: bool| json!({ "stripId": id, "lightId": id, "startX": 0.0, "startY": 0.0, "endX": 2.0, "endY": 0.0, "mountHeightMeters": 1.0, "locked": locked });
         let mut was_a_strip = lamp("g");
         was_a_strip["strip"] = strip("g", false);
+        let mut is_automatic = lamp("i");
+        is_automatic["strip"] = strip("i", false);
         let room = json!({
-            "structures": [lamp("a"), lamp("c"), lamp("d"), was_a_strip],
+            "structures": [lamp("a"), lamp("c"), lamp("d"), was_a_strip, is_automatic],
             "usbStrips": [strip("b", false), strip("e", false), strip("f", true), strip("h", false)],
         });
         let is: BTreeMap<String, Option<HueFixture>> = with_looks(places(room), &looks)
@@ -334,12 +340,13 @@ mod tests {
             })
             .collect();
         let headset = Some(HueFixture::Headset);
-        // The last four are strips: guessed, locked, one again, and a header.
+        // The last five are strips: guessed, locked, one again, a header, and one whose pick was taken back.
         let as_they_are = [
             headset,
             headset,
             Some(HueFixture::Bulb),
             Some(HueFixture::Signe),
+            None,
             None,
             None,
             None,

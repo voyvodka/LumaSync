@@ -3,9 +3,10 @@
 import type { Resolved } from "@/features/looks/model/lookFacts";
 import { isDevice } from "@/features/room-view/model/deviceLooks";
 import type { LightId } from "@/shared/contracts/lights";
-import { type LampStructure, type RoomMapConfig, STRUCTURE_LAMP, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import type { LampStructure, RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { brandLampsOf, brandOf, withLooks } from "./brandLamps";
+import { withLamp, withStripBack } from "./carriedStrip";
 import { putInPlace } from "./deviceSpot";
 import { inLamps, withSegments } from "./hueLamps";
 import { lightPlaced } from "./placeLight";
@@ -16,14 +17,6 @@ function laidAs({ laidAs: said, fixture }: LampStructure): "lamp" | "device" | n
   if (said == null) return fixture && isDevice(fixture) ? "device" : "lamp";
   return said === "lamp" || said === "device" ? said : null;
 }
-
-const withLamp = (room: RoomMapConfig, id: string, change: (lamp: LampStructure) => LampStructure | null): RoomMapConfig => ({
-  ...room,
-  structures: (room.structures as readonly unknown[]).flatMap((entry) => {
-    const lamp = entry as LampStructure;
-    return lamp?.id === id && lamp.kind === STRUCTURE_LAMP ? (change(lamp) ?? []) : [entry];
-  }) as RoomMapConfig["structures"],
-});
 
 const withStrip = (room: RoomMapConfig, stripId: string, change: (strip: UsbStripPlacement) => UsbStripPlacement): RoomMapConfig => ({
   ...room,
@@ -47,10 +40,9 @@ export function settledLights(room: RoomMapConfig, looks: (light: LightId) => Re
       const patch = withSegments(now, { hueChannels: shown.hueChannels.map((light) => (brandOf(light)?.structureId === id ? putInPlace(shown, light) : light)) });
       now = { ...now, ...patch };
     }
-    if (!locked && is === "lamp" && strip && strip.lightId === lightId && !now.usbStrips.some((one) => one.stripId === strip.stripId || one.lightId === lightId)) {
-      const { tvAnchor } = now;
-      const isBehind = lamp.isStripBacklight && tvAnchor && tvAnchor.backlightStripId === undefined;
-      now = { ...withLamp(now, id, () => null), usbStrips: [...now.usbStrips, strip], ...(isBehind && { tvAnchor: { ...tvAnchor, backlightStripId: strip.stripId } }) };
+    const back = is === "lamp" ? withStripBack(now, lamp) : null;
+    if (back) {
+      now = back;
       continue;
     }
     now = withLamp(now, id, (one) => ({ ...one, laidAs: is }));

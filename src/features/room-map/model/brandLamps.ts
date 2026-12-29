@@ -2,7 +2,7 @@
 // lamp, so that whatever is done to one is done to the other; `inLamps` and `withSegments` go through here.
 // See docs/architecture/room-map.md, "A light of another brand stands as a Hue lamp does".
 import type { LightId } from "@/shared/contracts/lights";
-import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, type HueFixture, type LampStructure, type RoomDimensions, type RoomMapConfig, STRUCTURE_LAMP } from "@/shared/contracts/roomMap";
+import { HUE_CHANNEL_HEIGHT_ORIGIN, type HueChannelPlacement, type HueFixture, type LampStructure, type RoomDimensions, type RoomMapConfig, STRUCTURE_LAMP, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { hueToMetres, hueToPlanMetres, metresToHue, planMetresToHue } from "./hueChannelPosition";
 
@@ -11,6 +11,8 @@ export interface BrandLamp {
   structureId: string;
   /** Absent for one whose light was never said. */
   lightId?: LightId;
+  /** The strip it carries (`carriedStrip.ts`). */
+  strip?: UsbStripPlacement;
 }
 
 /** A symbol, so that no write to the file can carry it, while a light spread into its changed self keeps it. */
@@ -70,7 +72,7 @@ const shownFor = new WeakMap<LampStructure, { dimensions: RoomDimensions; light:
 function shownLamp(lamp: LampStructure, dimensions: RoomDimensions): HueChannelPlacement {
   const kept = shownFor.get(lamp);
   if (kept?.dimensions === dimensions) return kept.light;
-  const { id, lightId, label, locked, facing, lying, fixture, lookAt } = lamp;
+  const { id, lightId, strip, label, locked, facing, lying, fixture, lookAt } = lamp;
   const { widthMeters, depthMeters, heightMeters } = dimensions;
   const within = (metres: number, side: number) => Math.min(Math.max(metres, 0), side);
   const light: Shown = {
@@ -84,7 +86,7 @@ function shownLamp(lamp: LampStructure, dimensions: RoomDimensions): HueChannelP
     ...(lying && { lying }),
     ...(fixture && { fixture }),
     ...(lookAt && { lookAt }),
-    [OF]: { structureId: id, ...(lightId && { lightId }) },
+    [OF]: { structureId: id, ...(lightId && { lightId }), ...(strip && { strip }) },
   };
   shownFor.set(lamp, { dimensions, light });
   return light;
@@ -110,6 +112,9 @@ export function buildOf(structures: RoomMapConfig["structures"]): RoomMapConfig[
 export function newBrandLamp(structureId: string, lightId: LightId, at: { x: number; y: number; height: number }, dimensions: RoomDimensions, fixture?: LampStructure["fixture"]): HueChannelPlacement {
   return shownLamp({ id: structureId, kind: STRUCTURE_LAMP, lightId, x: at.x, y: at.y, mountHeightMeters: at.height, ...(fixture && { fixture }) }, dimensions);
 }
+
+/** With the strip it carries changed. */
+export const carrying = (light: HueChannelPlacement, strip: UsbStripPlacement): HueChannelPlacement => ({ ...light, [OF]: { ...brandOf(light)!, strip } }) as Shown;
 
 /** The same place for another light. */
 export const givenTo = (light: HueChannelPlacement, lightId: LightId): HueChannelPlacement => {
@@ -140,6 +145,8 @@ function written(stored: LampStructure, was: HueChannelPlacement, now: HueChanne
     else next[field] = now[field];
   }
   if (lightId !== undefined && lightId !== stored.lightId) next.lightId = lightId;
+  const strip = brandOf(now)?.strip;
+  if (strip && strip !== stored.strip) next.strip = strip;
   return next as unknown as LampStructure;
 }
 

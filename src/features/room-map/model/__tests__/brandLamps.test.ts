@@ -7,6 +7,8 @@ import { inLamps, withSegments } from "../hueLamps";
 import { hueChannelObjectId, parseObjectId } from "../objectId";
 import { lightPlaced } from "../placeLight";
 import { mergeEditorSave } from "../roomMapMerge";
+import { reconcileRoomSwitch } from "../roomLayouts";
+import { resizeRoom } from "../roomResize";
 import { roomObjectAdapter } from "../roomObjectKinds";
 import { settledLights } from "../settledLights";
 
@@ -101,5 +103,23 @@ describe("a light that is a device now", () => {
     expect(kept.usbStrips).toEqual([{ ...strip, locked: true, laidAs: "device" }]);
     const unlocked = { ...kept, usbStrips: [{ ...kept.usbStrips[0]!, locked: undefined }] };
     expect(settledLights(unlocked, headset)).toBe(unlocked);
+  });
+
+  it("keeps the strip of each room, and in it, through another room and through a smaller one", () => {
+    const strip = { stripId: "s", startX: 1, startY: 3, endX: 4.5, endY: 3, ledCount: 40, mountHeightMeters: 0.4, lightId: "panels" } as UsbStripPlacement;
+    const room = { ...stored, hueChannels: [], structures: [door], usbStrips: [strip] } as unknown as RoomMapConfig;
+    const other = { ...room, usbStrips: [{ ...strip, startX: 0, startY: 0, endX: 0, endY: 2 }] };
+    const saved = [{ id: "panels", transport: null }] as never;
+    const laid = settledLights(room, as("keyboard"));
+    const back = reconcileRoomSwitch(other, laid, saved, () => "new");
+    expect(back.usbStrips).toEqual([strip]);
+    expect(brandLampsOf(back)).toEqual([]);
+
+    const small = { ...laid.dimensions, widthMeters: 3 };
+    for (const change of [edited(laid, (shown) => resizeRoom(shown, small, 100)), { ...laid, ...resizeRoom(laid, small, 100) }]) {
+      const [now] = settledLights(change, as("lightstrip")).usbStrips;
+      expect(now).toMatchObject({ stripId: "s", ledCount: 40, mountHeightMeters: 0.4 });
+      expect(Math.max(now!.startX, now!.endX)).toBeLessThanOrEqual(3);
+    }
   });
 });

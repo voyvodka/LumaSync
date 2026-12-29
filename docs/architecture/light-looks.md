@@ -40,7 +40,7 @@ headset was once saved as lines of light on the wall.
 - The room shows each lamp as what its light is (`withLooks`), so whatever asks about a shown light asks that.
 - `settledLights` moves one whose place was found for a lamp (`laidAs`, else `fixture`) to where a device lies, once. One
   that was laid out as a strip becomes a lamp there and carries its strip (`strip`), which comes back as it was once the
-  light is none. Only a pick, a stated kind or a match in the catalogue does that, never a guess: what hangs on a board's
+  light is none. It goes along with the room's size (`alsoCarried`), and counts as the room's own when rooms are changed. Only a pick, a stated kind or a match in the catalogue does that, never a guess: what hangs on a board's
   header says nothing of itself and is a strip. It runs as the room opens and at every change of it or of
   the lights, so a pick made in a list with the room closed is followed at the next opening. It is nobody's edit and no
   step to undo. A place that is locked stays, and stays

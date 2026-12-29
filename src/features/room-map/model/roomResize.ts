@@ -3,6 +3,7 @@ import { type HueChannelPlacement, type RoomCorner, type RoomDimensions, type Ro
 import { classifyFurniture } from "@/features/room-view/model/furnitureModel";
 
 import { brandLampsOf, shownLampIn } from "./brandLamps";
+import { alsoCarried } from "./carriedStrip";
 import { hueToMetres, isOutsideRoom } from "./hueChannelPosition";
 import { inLamps, segmentsOf, segmentSpots, withSegments } from "./hueLamps";
 import { lightInside } from "./innerStop";
@@ -67,13 +68,10 @@ export function resizeRoomFromSide(
  *  in the bridge's [-1, 1] cube, which spans the room, so they follow its size without a shift; a
  *  zone is then made a cube in metres again, its lights kept where they are on the bridge. Image
  *  layers are placed in canvas pixels, so their shift needs `pxPerMeter`. */
-export function shiftedContents(
-  from: RoomMapConfig,
-  dxM: number,
-  dyM: number,
-  to: Pick<RoomMapConfig, "dimensions" | "footprint">,
-  pxPerMeter: number,
-): Partial<RoomMapConfig> {
+export const shiftedContents = (room: RoomMapConfig, dxM: number, dyM: number, to: Pick<RoomMapConfig, "dimensions" | "footprint">, pxPerMeter: number): Partial<RoomMapConfig> =>
+  alsoCarried(room, (from) => shifted(from, dxM, dyM, to, pxPerMeter));
+
+function shifted(from: RoomMapConfig, dxM: number, dyM: number, to: Pick<RoomMapConfig, "dimensions" | "footprint">, pxPerMeter: number): Partial<RoomMapConfig> {
   const patch: Partial<RoomMapConfig> = {};
   // A wall pulled in past a piece pushes it along; Rust refuses a TV outside the room.
   const room = roomBoxOf(to);
@@ -98,7 +96,9 @@ export function shiftedContents(
 }
 
 /** The patch for another outline in the same box; what hangs on its walls goes with them. */
-export function reshaped(from: RoomMapConfig, footprint: RoomCorner[] | undefined): Partial<RoomMapConfig> {
+export const reshaped = (room: RoomMapConfig, footprint: RoomCorner[] | undefined): Partial<RoomMapConfig> => alsoCarried(room, (from) => inOutline(from, footprint));
+
+function inOutline(from: RoomMapConfig, footprint: RoomCorner[] | undefined): Partial<RoomMapConfig> {
   const to = { dimensions: from.dimensions, footprint };
   const structures = moveStructures(from.structures, { x: 0, y: 0 }, from, to) as typeof from.structures;
   if (!structures?.length) return { footprint };
@@ -108,7 +108,9 @@ export function reshaped(from: RoomMapConfig, footprint: RoomCorner[] | undefine
 
 /** The patch for the room's size typed in the dock: every piece keeps its walls and its group (`sizedContents`),
  *  and a floor plan its place from the room's middle. */
-export function resizeRoom(config: RoomMapConfig, d: RoomDimensions, pxPerMeter: number): Partial<RoomMapConfig> {
+export const resizeRoom = (room: RoomMapConfig, d: RoomDimensions, pxPerMeter: number): Partial<RoomMapConfig> => alsoCarried(room, (config) => resized(config, d, pxPerMeter));
+
+function resized(config: RoomMapConfig, d: RoomDimensions, pxPerMeter: number): Partial<RoomMapConfig> {
   const { widthMeters: savedWidth, depthMeters: savedDepth } = config.dimensions;
   const dx = ((d.widthMeters - savedWidth) / 2) * pxPerMeter;
   const dy = ((d.depthMeters - savedDepth) / 2) * pxPerMeter;
