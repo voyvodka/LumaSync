@@ -211,8 +211,9 @@ export function reconcileRoomSwitch(
   saved: readonly SavedStrip[],
   newStripId: () => string,
 ): RoomMapConfig {
-  // A light that was a device when this room was last open, and is a strip in the other: as it was laid out here.
-  const isStrip = (lamp: LampStructure) => current.usbStrips?.some(({ lightId }) => lightId !== undefined && lightId === lamp.lightId);
+  // A light that was a device when this room was last open, and is a strip in the other: as it was laid out here. A locked
+  // one stays drawn as a strip there while its light is a device, which `laidAs` says.
+  const isStrip = (lamp: LampStructure) => current.usbStrips?.some(({ lightId, laidAs }) => lightId !== undefined && lightId === lamp.lightId && laidAs == null);
   const room = brandLampsOf(target).filter(isStrip).reduce((now, lamp) => withStripBack(now, lamp) ?? now, target);
   // A kept room an older build wrote can hold zones that are not cubes.
   return cubeZones({ ...room, ...reconcileStrips(current, room, saved, newStripId), ...reconcileLights(current, room) });
