@@ -131,6 +131,7 @@ const shell: Catalogue<typeof enShell> = {
       ledSetupNext: "Şerit bağlandı — sırada LED kurulumu var",
       updateCheckFailed: "Güncellemeler kontrol edilemedi",
       settingsNotSaved: "Ayarlar kaydedilemiyor — bazı değişiklikler geri alınır",
+      settingsUnread: "Ayar dosyası okunamadı — ayarların geri gelmesi için yeniden başlat",
     },
     actions: {
       devices: "Cihazlar",

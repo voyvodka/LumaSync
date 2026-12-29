@@ -128,6 +128,8 @@ export interface ShellNoticeInput {
   localTransport: LocalSink["transport"] | null;
   /** This window's last shell-state write failed; the next one that lands clears it. */
   settingsWriteFailing: boolean;
+  /** The settings file was not read at the launch; nothing is saved until the next one. */
+  settingsUnread: boolean;
   /** The startup update check failed; a check the user starts reports through the modal instead. */
   updateCheckFailed: UpdateCheckFailure | null;
   updateChecking: boolean;
@@ -137,6 +139,7 @@ export interface ShellNoticeHandlers {
   openCaptureSettings: () => void;
   /** The running mode once more, as pressing its button does: a capture or worker that stopped starts. */
   restartLighting: () => void;
+  restartApp: () => void;
   useDisplay: (id: DisplayId) => void;
   openDevices: (category?: DeviceCategory) => void;
   /** Where this very light is put right. */
@@ -856,9 +859,26 @@ export function buildShellNotices(
   }
 
   // ── Settings ─────────────────────────────────────────────────────────
+  if (input.settingsUnread) {
+    notices.push({
+      id: SHELL_NOTICE_IDS.SETTINGS_UNREAD,
+      tier: NOTICE_TIER.ERROR_CONDITION,
+      severity: NOTICE_SEVERITY.ERROR,
+      kind: "condition",
+      message: t("shell:notices.messages.settingsUnread"),
+      action: {
+        label: t("shell:notices.actions.restart"),
+        onClick: handlers.restartApp,
+        testId: "settings-unread-restart",
+      },
+      dismissible: false,
+      source: true,
+      testId: "settings-unread-notice",
+    });
+  }
   // A condition, but dismissible: once read there is nothing the user can do
   // about it, and every write that lands clears it anyway.
-  if (input.settingsWriteFailing) {
+  if (input.settingsWriteFailing && !input.settingsUnread) {
     notices.push({
       id: SHELL_NOTICE_IDS.SETTINGS_NOT_SAVED,
       tier: NOTICE_TIER.WARNING,

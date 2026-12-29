@@ -71,6 +71,7 @@ export const SHELL_NOTICE_IDS = {
   LED_SETUP_NEXT: "led-setup-next",
   UPDATE_CHECK_FAILED: "update-check-failed",
   SETTINGS_NOT_SAVED: "settings-not-saved",
+  SETTINGS_UNREAD: "settings-unread",
 } as const;
 
 /** One light in trouble: each has a line and an occurrence of its own. */

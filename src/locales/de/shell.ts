@@ -132,6 +132,7 @@ const shell: AddedCatalogue<typeof enShell> = {
       ledSetupNext: "Streifen verbunden – als Nächstes die LED-Einrichtung",
       updateCheckFailed: "Suche nach Updates fehlgeschlagen",
       settingsNotSaved: "Einstellungen lassen sich nicht speichern – manche Änderungen gehen verloren",
+      settingsUnread: "Die Einstellungsdatei war nicht lesbar – nach einem Neustart sind deine Einstellungen zurück",
     },
     actions: {
       devices: "Geräte",

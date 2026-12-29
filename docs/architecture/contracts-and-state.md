@@ -243,10 +243,11 @@ starts empty and an error is logged.
 
 A file that is there and cannot be read (a scanner or a backup has it) is tried again for two seconds. After
 that the run begins from `.bak` or empty, and nothing is written over the file: on the first launch after an
-update from 1.5.4 there is no `.bak`, and the first save would replace the only copy. When the file can be read
-by the time of a save, the save is refused with `SHELL_STATE_WRITE_FAILED` and the next launch has the settings
-back; it is not taken over midway, since the windows already hold the state of an empty start. One that is closed
-to this user for good is renamed to `shell-state.json.unread` first.
+update from 1.5.4 there is no `.bak`, and the first save would replace the only copy. Every save of that run is
+refused with `SHELL_STATE_WRITE_FAILED`, also once the file can be read, and the next launch has the settings
+back; it is not taken over midway, since the windows already hold the state of an empty start. The snapshot says
+`isUnread`, and the shell asks for a restart in a notice that stays. The file is not moved aside to let the app
+save: under another name nothing would read it again, and the settings begun meanwhile would hide that it is there.
 
 **One bad number costs that number.** Inside `lightingMode` each payload reads field by field, as the
 normalisers in `mode.ts` do, and one that is no object is absent. The kind and the other payloads stay.

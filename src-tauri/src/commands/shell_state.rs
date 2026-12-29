@@ -638,6 +638,7 @@ pub fn persisted<R: Runtime>(app: &AppHandle<R>) -> Option<PersistedShellState> 
 pub struct ShellStateSnapshot {
     pub state: Option<StateMap>,
     pub revision: u64,
+    pub is_unread: bool,
 }
 
 #[derive(Serialize)]
@@ -753,6 +754,7 @@ impl ShellStateStore {
         self.with_loaded(|loaded| ShellStateSnapshot {
             state: state_of(&loaded.root).cloned(),
             revision: loaded.revision,
+            is_unread: loaded.is_unread,
         })
     }
 
@@ -891,13 +893,16 @@ impl ShellStateStore {
         let raises_version = schema_version(&root) > schema_version(&loaded.root);
         if let Some(path) = &self.path {
             if loaded.is_unread {
-                set_unread_aside(path).map_err(|error| {
+                // Readable by now or not, it is the user's; the next launch reads it again.
+                if !matches!(path.try_exists(), Ok(false)) {
                     error!(
-                        "[shell-state] {} was not read, so it is not written over: {error}",
+                        "[shell-state] {} was not read at the launch, so it is not written over",
                         path.display()
                     );
-                    format!("{SHELL_STATE_WRITE_FAILED}: {error}")
-                })?;
+                    return Err(format!(
+                        "{SHELL_STATE_WRITE_FAILED}: the settings file was not read at the launch"
+                    ));
+                }
                 loaded.is_unread = false;
             }
             if let Some(found) = loaded.as_found.as_ref().filter(|_| raises_version) {
@@ -1090,29 +1095,6 @@ fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
             }
             read => return read,
         }
-    }
-}
-
-/// Makes way for a write over a file that was not read at the launch. One that can be read by now is good, and
-/// what this run began with instead must not take its place: the next launch reads it. One that is closed to
-/// this user stays closed, and is kept under another name.
-fn set_unread_aside(path: &Path) -> std::io::Result<()> {
-    match fs::read(path) {
-        Ok(_) => Err(std::io::Error::other(
-            "it can be read again; restart the app to have its settings back",
-        )),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-            let aside = sibling(path, ".unread");
-            fs::rename(path, &aside)?;
-            warn!(
-                "[shell-state] {} is closed to this user ({error}); kept as {}",
-                path.display(),
-                aside.display()
-            );
-            Ok(())
-        }
-        Err(error) => Err(error),
     }
 }
 
@@ -1743,7 +1725,12 @@ mod tests {
         fs::create_dir(dir.file()).unwrap();
         let store = dir.store();
         assert_eq!(store.snapshot().state, None);
-        assert!(store.is_recovered());
+        assert!(store.is_recovered() && store.snapshot().is_unread);
+        // Still closed: it stays where it is, since only there the next launch finds it.
+        let early = map(json!({ "language": "tr" }));
+        assert!(store.replace(early, 0, None, |_, _| {}).is_err());
+        assert!(dir.file().is_dir());
+
         fs::remove_dir(dir.file()).unwrap();
         dir.write_raw(&dir.file(), FROM_1_5_4);
 

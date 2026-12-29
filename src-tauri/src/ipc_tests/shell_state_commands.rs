@@ -135,7 +135,10 @@ fn a_window_cannot_write_the_brand_lights() {
         assert!(why.starts_with("SHELL_STATE_KEY_REFUSED: "), "{why}");
     }
     let nothing = invoke(&main, "get_shell_state", json!({})).unwrap();
-    assert_eq!(nothing, json!({ "state": null, "revision": 0 }));
+    assert_eq!(
+        nothing,
+        json!({ "state": null, "revision": 0, "isUnread": false })
+    );
     assert!(changes.lock().unwrap().is_empty());
 }
 
@@ -170,7 +173,7 @@ fn no_window_over_the_screen_writes_the_settings() {
     let main = main_webview(&app);
     assert_eq!(
         invoke(&main, "get_shell_state", json!({})).unwrap(),
-        json!({ "state": null, "revision": 0 }),
+        json!({ "state": null, "revision": 0, "isUnread": false }),
         "a refused write must not have landed"
     );
 }

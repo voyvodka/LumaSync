@@ -129,6 +129,7 @@ export default {
       ledSetupNext: "Strip connected — LED setup is next",
       updateCheckFailed: "Couldn't check for updates",
       settingsNotSaved: "Settings can't be saved — some changes won't stick",
+      settingsUnread: "The settings file couldn't be read — restart to get your settings back",
     },
     actions: {
       devices: "Devices",

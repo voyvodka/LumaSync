@@ -132,6 +132,7 @@ const shell: AddedCatalogue<typeof enShell> = {
       ledSetupNext: "Ruban connecté – passez à la configuration des LED",
       updateCheckFailed: "Échec de la recherche de mises à jour",
       settingsNotSaved: "Les paramètres ne peuvent pas être enregistrés – certains changements seront perdus",
+      settingsUnread: "Le fichier des paramètres n’a pas pu être lu – redémarrez pour retrouver vos paramètres",
     },
     actions: {
       devices: "Appareils",
