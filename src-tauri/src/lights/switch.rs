@@ -103,6 +103,17 @@ pub(crate) fn switch_lights(
     }))
 }
 
+/// The lights that have a switch and can light: what "every light" stands for in a choice.
+pub(crate) fn switchable(state: &Map<String, Value>, offered: &[LightBrand]) -> Vec<String> {
+    let saved = saved::read(state);
+    let strips = saved.strips.iter().filter(|strip| has_a_switch(strip));
+    let hue = saved.hue.iter().filter(|hue| hue.has_key && hue.has_area);
+    let mut ids: Vec<String> = strips.map(|strip| strip.id.clone()).collect();
+    ids.extend(saved.driven_rows(offered).map(|row| row.id.clone()));
+    ids.extend(hue.map(|_| HUE_LIGHT_ID.to_string()));
+    ids
+}
+
 /// The registry holds one WLED device (docs/architecture/device-output.md, "One WLED device at a time"), so one
 /// that comes on switches another off, and of two in one choice the first stays. Nothing is taken out of the
 /// list for it.

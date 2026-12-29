@@ -21,6 +21,7 @@
  */
 
 import type { APP_LIGHT_COMMANDS, AppLightsHold, AppLightsSnapshot, OpenAppList } from "./appLight";
+import type { LIGHT_SCHEDULE_COMMANDS, LightScheduleSnapshot } from "./lightSchedule";
 import type {
   CAPTURE_COMMANDS,
   ScreenCapturePermissionResult,
@@ -291,6 +292,9 @@ export interface CommandMap {
   list_open_apps: NoArgs<OpenAppList>;
   get_app_lights: NoArgs<AppLightsSnapshot>;
 
+  // --- the schedule of the lights -----------------------------------------
+  get_light_schedule: NoArgs<LightScheduleSnapshot>;
+
   // --- platform -----------------------------------------------------------
   show_notification: Command<{ payload: NotificationPayload }, NotificationResult>;
   request_notification_permission: NoArgs<NotificationResult>;
@@ -376,6 +380,7 @@ export type ContractCommandName =
   | ValuesOf<typeof HUE_HEALTH_COMMANDS>
   | ValuesOf<typeof LIGHTING_RUNTIME_COMMANDS>
   | ValuesOf<typeof LIGHT_AREA_COMMANDS>
+  | ValuesOf<typeof LIGHT_SCHEDULE_COMMANDS>
   | ValuesOf<typeof LIGHTS_COMMANDS>
   | ValuesOf<typeof PLATFORM_COMMANDS>
   | ValuesOf<typeof LED_TEST_COMMANDS>

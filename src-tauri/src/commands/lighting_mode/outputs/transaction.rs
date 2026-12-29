@@ -1973,11 +1973,22 @@ pub(super) enum AskedBy {
     Hand { adjusts: bool },
     /// A program outside the app, which asked when `since` was the newest ticket.
     Outside { since: u64 },
+    /// The schedule, whose time came when `since` was the newest ticket. It gives way as a program does.
+    Schedule { since: u64 },
 }
 
 impl AskedBy {
     pub(super) fn hand(adjusts: bool) -> Self {
         Self::Hand { adjusts }
+    }
+
+    /// For the log.
+    pub(super) fn said(self) -> &'static str {
+        match self {
+            Self::Hand { .. } => "asked by hand",
+            Self::Outside { .. } => "asked from outside",
+            Self::Schedule { .. } => "asked by the schedule",
+        }
     }
 }
 
@@ -2052,7 +2063,7 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
     let running_kind = running.kind;
     let saved_now = || shell_state::persisted(app);
     let outside = match by {
-        AskedBy::Outside { since } if request.mode.is_some() => {
+        AskedBy::Outside { since } | AskedBy::Schedule { since } if request.mode.is_some() => {
             let arrived = state.outputs.record_from_outside(
                 since,
                 &request,
@@ -2119,6 +2130,9 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
     let running = match taken {
         Some(taken) => {
             state.tuning.take_looks(taken.looks);
+            if taken.lights_owed {
+                crate::schedule::forget_owed_lights(app);
+            }
             // What runs is the app's, which nothing of the user's is read off.
             LightingModeConfig::default()
         }

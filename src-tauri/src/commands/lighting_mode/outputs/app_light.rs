@@ -13,18 +13,18 @@ pub(crate) struct AppLighting<R: Runtime>(pub(crate) AppHandle<R>);
 
 /// What an app's light plays.
 #[derive(Clone, Debug, PartialEq)]
-struct AppPlay {
+pub(super) struct AppPlay {
     /// Its payload where it is a scene; a mode alone runs as the user last set it.
-    mode: LightingModeConfig,
-    level: Option<f32>,
+    pub(super) mode: LightingModeConfig,
+    pub(super) level: Option<f32>,
     /// A scene's own response, in place of the saved one.
-    smoothing: Option<LightingSmoothingPreset>,
+    pub(super) smoothing: Option<LightingSmoothingPreset>,
 }
 
 impl AppPlay {
     /// `None` for a scene that is not there, or that this build cannot play. Read from the tray's copy of
     /// the scenes, whose level the frontend has worked out.
-    fn of<R: Runtime>(app: &AppHandle<R>, light: &AppLight) -> Option<Self> {
+    pub(super) fn of<R: Runtime>(app: &AppHandle<R>, light: &AppLight) -> Option<Self> {
         match light {
             AppLight::Kind(kind) => Some(Self {
                 mode: LightingModeConfig {
@@ -66,6 +66,10 @@ pub(super) struct Before {
     chosen_from: Option<LightingOrigin>,
     /// A window changed the response, which was kept out of the file: the windows show it as the setting.
     response_shown: bool,
+    /// The schedule put the lights out meanwhile: they end off, and are not handed back.
+    put_out: bool,
+    /// What the schedule switches as this comes back; until then the app's light keeps its lights.
+    lights: Option<LightChoice>,
 }
 
 /// The app's light that runs.
@@ -94,6 +98,8 @@ pub(super) struct AppLightState {
 pub(super) struct TakenOver {
     pub(super) looks: StoredTuning,
     pub(super) response_shown: bool,
+    /// Lights the schedule was still to switch, which the choice drops.
+    pub(super) lights_owed: bool,
 }
 
 /// Why nothing was begun in this turn.
@@ -146,6 +152,7 @@ impl OutputsState {
         let taken = TakenOver {
             looks: before.looks.clone(),
             response_shown: before.response_shown,
+            lights_owed: before.lights.is_some(),
         };
         state.chosen_over = Some(before);
         Some(taken)
@@ -321,7 +328,36 @@ impl OutputsState {
             intent.launch(before.kind);
         } else {
             intent.run(before.kind);
+            if before.put_out {
+                intent.switch_off = true;
+                intent.persist_mode = true;
+            }
         }
+    }
+
+    /// The schedule's time came under an app's light: what that gives back is the entry's from here on. What is
+    /// to be saved of it, or `None` without such a light.
+    pub(super) fn schedule_under_app_light(
+        &self,
+        play: &AppPlay,
+        lights: Option<&LightChoice>,
+        users_brightness: f32,
+    ) -> Option<StoredTuning> {
+        let _intent = locked(&self.intent);
+        let mut state = locked(&self.app_light);
+        let before = &mut state.run.as_mut()?.before;
+        let kind = play.mode.kind;
+        let is_off = kind == LightingModeKind::Off;
+        before.looks.brightness.get_or_insert(users_brightness);
+        before.looks.choose(&play.mode, play.level, before.kind);
+        before.put_out = is_off && !before.dark;
+        before.dark &= is_off;
+        before.kind = kind;
+        before.launching &= !is_off;
+        before.hue_waited &= !is_off;
+        before.chosen_from = None;
+        before.lights = lights.cloned();
+        Some(before.looks.clone())
     }
 
     /// What the outputs show is an app's light, and neither that app nor a choice still to be answered has
@@ -637,6 +673,8 @@ async fn begin<R: Runtime>(
         left_out: OutputTargets::new(),
         chosen_from: None,
         response_shown: false,
+        put_out: false,
+        lights: None,
     };
     let ticket = outputs.admit_app_light(turn, light, play, held.clone())?;
     if !lit || puts_out {
@@ -807,6 +845,10 @@ async fn bring_back<R: Runtime>(app: &AppHandle<R>, given: Option<(Before, Optio
         persist_delay_of_the_run(app);
     }
     state.tuning.take_looks(before.looks.clone());
+    if let Some(lights) = before.lights.clone() {
+        // Before the plan for it: a lamp it is not for would flash up in it.
+        settle_owed_lights(app, lights).await;
+    }
     tell_the_response(app, before.response_shown).await;
     let Some(ticket) = ticket else {
         tell_whose_light(app);
@@ -866,6 +908,15 @@ pub(super) fn note_end_of_app_light<R: Runtime>(app: &AppHandle<R>) {
     state.tuning.take_looks(before.looks);
     tell_whose_light(app);
     crate::app_light::light_ended(app);
+    if let Some(lights) = before.lights {
+        let of = app.clone();
+        later(app, async move {
+            let state = of.state::<LightingRuntimeState>();
+            let turn = state.take_turn().await;
+            settle_owed_lights(&of, lights).await;
+            drop(turn);
+        });
+    }
     if before.response_shown {
         let of = app.clone();
         later(app, async move { tell_the_response(&of, true).await });
@@ -1122,6 +1173,9 @@ async fn retune_the_users_own<R: Runtime>(
     let response_shown = taken.as_ref().is_some_and(|taken| taken.response_shown);
     if let Some(taken) = taken {
         state.tuning.take_looks(taken.looks);
+        if taken.lights_owed {
+            crate::schedule::forget_owed_lights(app);
+        }
     }
     if let Some(effect) = tuning.effect.as_mut() {
         state.tuning.inherit_sunrise_start(effect);

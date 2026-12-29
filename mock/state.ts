@@ -25,6 +25,7 @@ import type { LightBrand, LightPartKind, LightReason, LightRow, LightSearchState
 import type { LightingModeConfig } from "../src/shared/contracts/mode";
 import type { CaptureRecovery, TelemetryQueueHealth } from "../src/shared/contracts/telemetry";
 import type { ShellState } from "../src/shared/contracts/shell";
+import type { RefusedScheduleEntry } from "../src/shared/contracts/lightSchedule";
 import type { MockApps } from "./apps";
 import type { ScenarioId } from "./scenarios";
 
@@ -246,6 +247,8 @@ export interface MockWorld {
   searchComesTo?: "unsupported" | "failed";
   /** The apps open now and whose light is on. Absent, none is. */
   apps?: MockApps;
+  /** The entry of the schedule that ran last and did not do what it says. */
+  scheduleRefused?: RefusedScheduleEntry;
   /** The lights a running test named; it lights these and no other. */
   testLights?: string[] | null;
   /**

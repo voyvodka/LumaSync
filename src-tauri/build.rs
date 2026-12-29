@@ -48,6 +48,7 @@ const APP_COMMANDS: &[&str] = &[
     "hold_app_lights",
     "list_open_apps",
     "get_app_lights",
+    "get_light_schedule",
     "check_for_update",
     "download_and_install_update",
     "get_launch_context",

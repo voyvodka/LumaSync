@@ -198,14 +198,16 @@ async function bootstrap() {
 
   const root = await windowRoot;
   markStartup("root module in");
-  // The scenes row and the list of apps open on what is stored, not on a default sliding to it.
+  // The scenes row, the list of apps and the schedule open on what is stored, not on a default sliding to it.
   if (windowKind === WINDOW_KIND.MAIN) {
-    const [{ hydrateScenes }, { hydrateAppRules }] = await Promise.all([
+    const [{ hydrateScenes }, { hydrateAppRules }, { hydrateSchedule }] = await Promise.all([
       import("./features/scenes/state/scenesStore"),
       import("./features/app-light/state/appRulesStore"),
+      import("./features/schedule/state/scheduleStore"),
     ]);
     await state.then(hydrateScenes, () => hydrateScenes());
     await state.then(hydrateAppRules, () => hydrateAppRules({}));
+    await state.then(hydrateSchedule, () => hydrateSchedule({}));
   }
   renderRoot(root);
 }

@@ -312,6 +312,10 @@ What differs is who comes first:
 - Its origin is `user`, since what it leads to is the user's light from then on, and no notice is raised: who asked is
   told by the answer.
 
+**The schedule asks in the same way** (`AskedBy::Schedule`, `outputs/scheduled.rs`), and gives way as a program does.
+Behind a lock and under an app's light it asks nothing: it is saved and written into what comes back
+([`light-schedule.md`](light-schedule.md)).
+
 **A reconnect that finds another app on the area stops under its own code.** The reconnect monitor
 re-reads readiness before each attempt and must not take over a foreign session; when the active
 streamer is the only blocker it used to spend the whole retry budget on it and end

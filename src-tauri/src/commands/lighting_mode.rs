@@ -141,6 +141,8 @@ mod picture_press_tests;
 mod app_light_life_tests;
 #[cfg(test)]
 mod app_light_tests;
+#[cfg(test)]
+mod schedule_tests;
 
 #[cfg(test)]
 mod led_test_pattern_tests;

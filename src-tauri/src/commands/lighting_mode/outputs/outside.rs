@@ -185,17 +185,28 @@ impl Look {
 /// The body of `set_lights_from_outside`.
 pub(crate) async fn set_from_outside<R: Runtime>(
     app: &AppHandle<R>,
+    request: OutsideRequest,
+) -> Result<ApplyOutputsResult, String> {
+    set_for(app, request, |since| AskedBy::Outside { since }).await
+}
+
+/// `by` is made with the newest ticket there was as it asked.
+pub(super) async fn set_for<R: Runtime>(
+    app: &AppHandle<R>,
     mut request: OutsideRequest,
+    by: impl Fn(u64) -> AskedBy,
 ) -> Result<ApplyOutputsResult, String> {
     let state = app.state::<LightingRuntimeState>();
     let outputs = &state.outputs;
     let since = outputs.latest_ticket.load(Ordering::SeqCst);
+    let by = by(since);
+    let asked = by.said();
     let looks = Look::of(app);
     // A drag takes no ticket.
     let is_overtaken = || outputs.is_overtaken(&outputs.intent(), since) || Look::of(app) != looks;
-    if let Some(by) = wait_until_free(app, &request).await {
-        info!("[outputs] asked from outside: held ({})", by.as_str());
-        return Ok(untouched(app, held_status(by)));
+    if let Some(holder) = wait_until_free(app, &request).await {
+        info!("[outputs] {asked}: held ({})", holder.as_str());
+        return Ok(untouched(app, held_status(holder)));
     }
     request.brightness = request
         .brightness
@@ -215,12 +226,12 @@ pub(crate) async fn set_from_outside<R: Runtime>(
             return Ok(untouched(app, status));
         }
         let (mode, scene) = coming_up(app, &request);
-        choose(app, since, mode, scene, request.lights).await
+        choose(app, by, mode, scene, request.lights).await
     } else {
         let lights = request.lights.take().filter(|lights| !lights.is_empty());
         let has_switched = lights.is_some();
         let switched = match lights {
-            Some(lights) => choose(app, since, None, None, Some(lights)).await?,
+            Some(lights) => choose(app, by, None, None, Some(lights)).await?,
             None => untouched(app, unchanged_status()),
         };
         if is_overtaken() {
@@ -232,7 +243,7 @@ pub(crate) async fn set_from_outside<R: Runtime>(
             match make_ready(app, &request, &is_overtaken).await {
                 Ok(()) => change_what_runs(app, request).await?,
                 Err(status) if has_switched && status.code == "OUTPUTS_HELD" => {
-                    info!("[outputs] asked from outside: held after a switch");
+                    info!("[outputs] {asked}: held after a switch");
                 }
                 Err(status) => return Ok(untouched(app, status)),
             }
@@ -240,7 +251,7 @@ pub(crate) async fn set_from_outside<R: Runtime>(
         Ok(switched)
     };
     let mut result = result?;
-    info!("[outputs] asked from outside: {}", result.status.code);
+    info!("[outputs] {asked}: {}", result.status.code);
     result.snapshot = state.snapshot.read();
     Ok(result)
 }
@@ -275,7 +286,7 @@ async fn make_ready<R: Runtime>(
 
 async fn choose<R: Runtime>(
     app: &AppHandle<R>,
-    since: u64,
+    by: AskedBy,
     mode: Option<LightingModeConfig>,
     scene: Option<ScenePlay>,
     lights: Option<LightChoice>,
@@ -287,7 +298,6 @@ async fn choose<R: Runtime>(
         origin: LightingOrigin::User,
         scene,
     };
-    let by = AskedBy::Outside { since };
     apply_outputs_saving(app, request, SaveTargets::Changes, by, None).await
 }
 

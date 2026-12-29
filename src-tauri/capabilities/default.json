@@ -143,6 +143,7 @@
     "allow-hold-app-lights",
     "allow-list-open-apps",
     "allow-get-app-lights",
+    "allow-get-light-schedule",
     "allow-check-for-update",
     "allow-download-and-install-update",
     "allow-get-launch-context",

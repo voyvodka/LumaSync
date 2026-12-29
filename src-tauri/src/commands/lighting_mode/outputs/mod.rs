@@ -67,6 +67,7 @@ mod lease;
 mod outside;
 #[cfg(test)]
 pub(crate) mod park_tests;
+mod scheduled;
 mod switch;
 mod transaction;
 mod wled_off;
@@ -87,6 +88,7 @@ pub(crate) use lease::{
 pub(crate) use outside::set_from_outside;
 use outside::HeldBy;
 pub use outside::OutsideRequest;
+pub(crate) use scheduled::*;
 #[cfg(test)]
 pub(crate) use switch::has_something_to_light;
 use switch::*;

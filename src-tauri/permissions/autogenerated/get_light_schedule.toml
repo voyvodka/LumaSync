@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-light-schedule"
+description = "Enables the get_light_schedule command without any pre-configured scope."
+commands.allow = ["get_light_schedule"]
+
+[[permission]]
+identifier = "deny-get-light-schedule"
+description = "Denies the get_light_schedule command without any pre-configured scope."
+commands.deny = ["get_light_schedule"]

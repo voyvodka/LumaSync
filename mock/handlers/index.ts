@@ -20,6 +20,7 @@ import type { ContractCommandName } from "../../src/shared/contracts/ipc";
 import { ROOM_MAP_COMMANDS } from "../../src/shared/contracts/roomMap";
 
 import { appHandlers } from "./apps";
+import { scheduleHandlers } from "./schedule";
 import { deviceHandlers } from "./device";
 import { hueHandlers } from "./hue";
 import { hueAreaHandlers } from "./hueAreas";
@@ -88,6 +89,7 @@ const staticHandlers = {
   ...lightsHandlers,
   ...lightAreaHandlers,
   ...onScreenHandlers,
+  ...scheduleHandlers,
   ...roomLightsHandlers,
   ...shellHandlers,
   ...windowlessHandlers,

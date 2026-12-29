@@ -93,6 +93,9 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
         "[away] {reason:?} {}: {edge:?}",
         if active { "on" } else { "off" }
     );
+    if edge == AwayEdge::Leave {
+        crate::schedule::left(app);
+    }
     match edge {
         AwayEdge::Leave => crate::app_light::away(app),
         AwayEdge::Return => crate::app_light::back(app),
@@ -115,6 +118,10 @@ pub fn note<R: Runtime>(app: &AppHandle<R>, reason: Reason, active: bool) {
                 capture.come_back();
             }
         }
+    }
+    if edge == AwayEdge::Return {
+        // What came due since the user left is part of what comes back.
+        crate::schedule::before_the_return(app);
     }
     // Prepared here, in the order the reports arrive; only the lights wait.
     let turn = prepare_away(app, edge);

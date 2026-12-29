@@ -16,6 +16,7 @@ import { SHELL_STATE_SCHEMA_VERSION } from "../src/shared/contracts/shell";
 import type { LedStrip } from "../src/shared/contracts/strips";
 import { readStoredScenes } from "../src/features/scenes/model/sceneLibrary";
 import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
+import type { StoredScheduleEntry } from "../src/shared/contracts/lightSchedule";
 import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
 import { OFFERED } from "./brandLights";
@@ -72,6 +73,7 @@ export const SCENARIO_IDS = [
   "apps",
   "apps-in-trouble",
   "apps-unsupported",
+  "schedule",
 ] as const;
 
 export type ScenarioId = (typeof SCENARIO_IDS)[number];
@@ -617,6 +619,23 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     label: "Apps: on Wayland",
     summary: "The desktop does not say which app is in front, so there is one line and nothing to add.",
     build: () => ({ ...furnished(), apps: { ...NO_APPS, supported: false }, scenario: "apps-unsupported" }),
+  },
+  schedule: {
+    id: "schedule",
+    label: "Schedule: five times",
+    summary: "An evening scene, off at night on all lights and on one, one switched off, one whose lights are gone.",
+    build: () => {
+      const w = withHue(strips([usbStrip("desk", "COM10", "Desk"), wledStrip("panel", "192.168.1.42")], { panel: LIT }));
+      const lightSchedule: StoredScheduleEntry[] = [
+        { id: "evening", on: true, time: "19:30", days: [1, 2, 3, 4, 5], sceneId: "seed-movie" },
+        { id: "late", on: true, time: "22:00", days: [1, 3, 5], lights: ["desk"], sceneId: "seed-game" },
+        { id: "night", on: true, time: "23:30", days: [1, 2, 3, 4, 5, 6, 7], kind: "off" },
+        { id: "morning", on: false, time: "07:15", days: [6, 7], lights: ["desk", "hue"], kind: "ambilight" },
+        { id: "gone", on: true, time: "18:00", days: [2, 4], lights: ["sold"], sceneId: "seed-movie" },
+      ];
+      w.shellState = { ...w.shellState, scenes: readStoredScenes(undefined), lightSchedule };
+      return { ...w, scheduleRefused: { id: "gone", why: null }, scenario: "schedule" };
+    },
   },
   "one-strip": {
     id: "one-strip",
