@@ -18,9 +18,11 @@ import type { AboveHeld } from "@/features/room-view/ui/aboveView";
 import { editTools } from "@/features/room-view/ui/editTools";
 import { RoomView3DHost } from "@/features/room-view/ui/RoomView3DHost";
 import type { CardTarget, GroupMembers, RoomDropTarget } from "@/features/room-view/ui/RoomView3D";
+import type { LightId } from "@/shared/contracts/lights";
 import type {
   FurniturePlacement,
   HueChannelPlacement,
+  HueFixture,
   RoomCorner,
   RoomDimensions,
   RoomMapConfig,
@@ -92,6 +94,7 @@ import {
 } from "../model/roomFootprint";
 import { backlightOf } from "../model/backlight";
 import { brandOf } from "../model/brandLamps";
+import { lightsStore } from "@/features/lights/state/lightsStore";
 import { setLook } from "@/features/looks/state/setLook";
 import { lampTurnedTo, screenEdited } from "../model/carryLanding";
 import { hangsAsTv, staysOnKey } from "../model/screenTurned";
@@ -144,7 +147,8 @@ import { FLAT_ROOM_ATTR, FlatRoom } from "./flat/FlatRoom";
 import { IS_MAC } from "./keyCaps";
 import { useEscapeCancels } from "./objects/dragIntent";
 import styles from "./RoomMapEditor.module.css";
-import { RoomNotice } from "./RoomNotice";
+import { NotSaved, RoomNotice } from "./RoomNotice";
+import noticeStyles from "./RoomNotice.module.css";
 
 const NO_FAMILIES: ReadonlyMap<number, LampFamily> = new Map();
 const NO_NAMES: ReadonlyMap<number, string> = new Map();
@@ -475,6 +479,16 @@ export function RoomMapEditor({
   const { show: say } = notice;
   const sayNoWall = useCallback(() => say({ text: t("roomMap:notice.noRoomOnWall") }), [say, t]);
   const sayNoMonitorPlace = useCallback(() => say({ text: t("roomMap:notice.noRoomForMonitor") }), [say, t]);
+  // Kept with the light and not in the room, so the room's undo knows nothing of it.
+  const changeLook = (light: LightId, look: HueFixture | null) => {
+    const was = lightsStore.store.get().snapshot?.lights.find(({ id }) => id === light)?.device?.look ?? null;
+    if (was === look) return;
+    const failed = () => say({ text: t("device:light.notSaved"), failed: true });
+    const back = () => void setLook(light, was).then((isKept) => isKept || failed());
+    void setLook(light, look).then((isKept) =>
+      isKept ? say({ text: t("roomMap:notice.lookChanged"), action: { label: t("roomMap:rooms.undo"), onPress: back }, undo: back }) : failed(),
+    );
+  };
   const sayTookOver = useCallback(() => say({ text: t("roomMap:notice.monitorTookOver"), action: { label: t("roomMap:rooms.undo"), onPress: undo } }), [say, t, undo]);
   const {
     handleAddTv,
@@ -1003,7 +1017,7 @@ export function RoomMapEditor({
       // The room does not know which display its screen is, so the line says where that is chosen.
       const lit = (backlightOf({ ...docConfig, ...patch }) ?? backlightOf(docConfig))?.strip;
       const strip = (lit && placementStrip(lit, doc.savedStrips)?.id) ?? null;
-      say({ text: t("roomMap:notice.followsMonitor"), action: onOpenLedSetup && { label: t("roomMap:inspector.usbLedSetup"), onPress: () => onOpenLedSetup(strip) } });
+      say({ text: t("roomMap:notice.followsMonitor"), action: onOpenLedSetup && doc.savedStrips.length > 0 ? { label: t("roomMap:inspector.usbLedSetup"), onPress: () => onOpenLedSetup(strip) } : undefined });
     },
     onUpdateFurniture: (id, patch, held) => editFurniture(id, patch, fieldGesture(`furniture:${id}`, patch, held)),
     onUpdateStands: (patch) => apply(patch),
@@ -1045,7 +1059,7 @@ export function RoomMapEditor({
       if (!target) return;
       const light = "fixture" in patch ? brandOf(target)?.lightId : undefined;
       // What a light of another brand is, is said of the light and not of its place, which follows it (`settledLights`).
-      if (light !== undefined) setLook(light, patch.fixture ?? null);
+      if (light !== undefined) changeLook(light, patch.fixture ?? null);
       const next = light === undefined ? { ...target, ...patch } : target;
       if (next === target && worldZ === undefined) return;
       apply(
@@ -1329,9 +1343,9 @@ export function RoomMapEditor({
         />
 
         <RoomNotice notice={notice} hidden={preview !== null} onLeave={focusEditor}>
-          <Reveal open={Boolean(error || imageError || hueZoneRejection || blinkFailure || roomFailure)} className={styles.alerts}>
+          <Reveal open={Boolean(error || imageError || hueZoneRejection || blinkFailure || roomFailure)} className={noticeStyles.alerts}>
             {error || imageError || hueZoneRejection || blinkFailure || roomFailure ? (
-              <div className={styles.alertList}>
+              <div className={noticeStyles.alertList}>
                 {roomFailure && (
                   <div className={styles.dismissable}>
                     <Callout
@@ -1356,11 +1370,7 @@ export function RoomMapEditor({
                     />
                   </div>
                 )}
-                {error && (
-                  <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: retrySave }}>
-                    {t("roomMap:persistError")}
-                  </Callout>
-                )}
+                {error && <NotSaved onRetry={retrySave} />}
                 {imageError && (
                   <Callout tone="error">
                     {imageErrorCode === ROOM_MAP_BACKGROUND_ERROR.TOO_LARGE

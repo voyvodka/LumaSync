@@ -64,9 +64,15 @@ export function HueLampLook({ service, said, areaId, channelIds, name, lamps }: 
       colour={colour}
       picked={picked}
       said={said}
-      onPick={(look) =>
-        void import("../state/setHueLook").then(({ setHueLook }) => setHueLook(areaId, service, look)).catch((error: unknown) => console.error("[LumaSync] what the lamp is was not kept:", error))
-      }
+      onPick={async (look) => {
+        try {
+          const { setHueLook } = await import("../state/setHueLook");
+          return await setHueLook(areaId, service, look);
+        } catch (error) {
+          console.error("[LumaSync] what the lamp is was not kept:", error);
+          return false;
+        }
+      }}
     />
   );
 }

@@ -636,6 +636,7 @@ const roomMap: AddedCatalogue<typeof enRoomMap> = {
     free: "frei bewegen",
   },
   notice: {
+    lookChanged: "Art des Lichts geändert",
     outside_one: "{{count}} Objekt steht außerhalb des Raums",
     outside_other: "{{count}} Objekte stehen außerhalb des Raums",
     overlap_one: "{{count}} Objekt überschneidet ein anderes",

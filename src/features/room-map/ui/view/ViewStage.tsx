@@ -19,6 +19,8 @@ import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "../../model
 import type { RoomAwareStatus } from "../../model/roomAware";
 import { stripFaces } from "../../model/stripFaces";
 import { buildViewLights, resolveViewSelection } from "../../model/viewLights";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
+import noticeStyles from "../RoomNotice.module.css";
 import { canLook } from "../../state/lampsOnScreen";
 import { useCameraCommand } from "../../state/useCameraCommand";
 import { useHoverChip } from "../../state/useHoverChip";
@@ -36,7 +38,7 @@ import type { RoomMapDocument } from "../../state/useRoomMapDocument";
 import { useUsbStripStatus } from "../../state/useUsbStripStatus";
 import { CornerControls } from "../CornerControls";
 import { LIGHTS_PANEL_INSET_PX, ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
-import { RoomNotice } from "../RoomNotice";
+import { NotSaved, RoomNotice } from "../RoomNotice";
 import { HoverChip } from "./HoverChip";
 import { createRoomSight } from "./roomSight";
 import { RoomViewDock } from "./RoomViewDock";
@@ -256,7 +258,15 @@ export function ViewStage({
           level={hovered.kind === "decor" ? undefined : mood.brightness}
         />
       )}
-      <RoomNotice notice={doc.notice} onLeave={focusStage} />
+      <RoomNotice notice={doc.notice} onLeave={focusStage}>
+        <Reveal open={doc.error !== null} className={noticeStyles.alerts}>
+          {doc.error === null ? null : (
+            <div className={noticeStyles.alertList}>
+              <NotSaved onRetry={doc.retrySave} />
+            </div>
+          )}
+        </Reveal>
+      </RoomNotice>
       <Suspense fallback={null}>
         {listOpen && (
           <RoomLightsPanel

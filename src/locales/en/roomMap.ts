@@ -633,6 +633,7 @@ export default {
     free: "move freely",
   },
   notice: {
+    lookChanged: "The light is another kind now",
     outside_one: "{{count}} piece is outside the room",
     outside_other: "{{count}} pieces are outside the room",
     overlap_one: "{{count}} piece overlaps another",

@@ -1,5 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 
+import { Callout } from "@/shared/ui/Callout/Callout";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
 
 import type { RoomNoticeControls } from "../state/useRoomNotice";
@@ -7,6 +9,16 @@ import { DOCK_BOTTOM_PX, DOCK_HEIGHT_PX } from "./dock/dockGeometry";
 import styles from "./RoomNotice.module.css";
 
 const SLOT = { "--room-notice-bottom": `${DOCK_BOTTOM_PX + DOCK_HEIGHT_PX + 8}px` } as CSSProperties;
+
+/** The room as it is now did not reach the file. */
+export function NotSaved({ onRetry }: { onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Callout tone="error" action={{ label: t("roomMap:persistRetry"), onClick: onRetry }}>
+      {t("roomMap:persistError")}
+    </Callout>
+  );
+}
 
 /** What just happened, over the dock where the key hints stand, with at most one press. Read out by the
  *  surface, whose live region outlives the face this one is in. `children` is what goes wrong, under it. */

@@ -6,6 +6,7 @@ import type { LightRow } from "@/shared/contracts/lights";
 import type { HueFixture } from "@/shared/contracts/roomMap";
 import { cx } from "@/shared/lib/cx";
 import { Popover } from "@/shared/ui/Popover/Popover";
+import { RowNote } from "@/shared/ui/SettingRow/SettingRow";
 
 import { factsOf, lookOf, type Resolved } from "../model/lookFacts";
 import { useKnownLooks } from "../state/knownLooks";
@@ -28,13 +29,21 @@ interface LookPopoverProps {
   said: HueFixture | null;
   /** What stands on a desk comes first. */
   isDevice?: boolean;
-  onPick: (look: HueFixture | null) => void;
+  /** Whether it was kept. The pictures stay up until it is, and say so when it is not. */
+  onPick: (look: HueFixture | null) => Promise<boolean>;
 }
 
 /** The pictures the room has for its lamps. */
 function LookPopover({ open, onClose, anchorRef, label, picked, said, isDevice, onPick }: LookPopoverProps) {
+  const { t } = useTranslation();
+  const [isFailed, setIsFailed] = useState(false);
+  const close = () => {
+    setIsFailed(false);
+    onClose();
+  };
   return (
-    <Popover open={open} onClose={onClose} anchorRef={anchorRef} side="below" width={GRID_PX} label={label} role="dialog">
+    <Popover open={open} onClose={close} anchorRef={anchorRef} side="below" width={GRID_PX} label={label} role="dialog">
+      {isFailed ? <RowNote tone="error">{t("device:light.notSaved")}</RowNote> : null}
       <Suspense fallback={<div style={{ height: "min(420px, 50vh)" }} />}>
         <LampGrid
           picked={picked}
@@ -42,8 +51,8 @@ function LookPopover({ open, onClose, anchorRef, label, picked, said, isDevice, 
           isSaid={said !== null}
           isDevice={isDevice}
           onPick={(look) => {
-            onClose();
-            onPick(look);
+            setIsFailed(false);
+            void onPick(look).then((isKept) => (isKept ? close() : setIsFailed(true)));
           }}
         />
       </Suspense>
@@ -97,15 +106,16 @@ export function LookQuestion({ light, name }: { light: LightRow; name: string })
   const { t } = useTranslation();
   const { look, isGuess } = useRowLook(light);
   const [open, setOpen] = useState(false);
+  const [isFailed, setIsFailed] = useState(false);
   const moreRef = useRef<HTMLButtonElement | null>(null);
   if (!isGuess) return null;
   const pick = (next: HueFixture | null) => setLook(light.id, next);
   const label = t("lights:look.change", { name });
   return (
     <span className={styles.ask} role="group" aria-label={`${t("lights:look.ask")} ${name}`} data-testid="look-ask">
-      <span className={styles.question}>{t("lights:look.ask")}</span>
+      <span className={styles.question} role={isFailed ? "alert" : undefined}>{t(isFailed ? "device:light.notSaved" : "lights:look.ask")}</span>
       {(ofDesk(light) ? LIKELY : LIKELY_LAMP).map((one) => (
-        <button key={one} type="button" className={styles.choice} title={t(FAMILY_KEY[one])} aria-label={t(FAMILY_KEY[one])} onClick={() => pick(one)}>
+        <button key={one} type="button" className={styles.choice} title={t(FAMILY_KEY[one])} aria-label={t(FAMILY_KEY[one])} onClick={() => void pick(one).then((isKept) => setIsFailed(!isKept))}>
           <LookMark look={one} />
         </button>
       ))}
