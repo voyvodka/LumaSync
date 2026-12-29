@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use log::{error, info, warn};
 use serde::de::DeserializeOwned;
@@ -688,6 +689,9 @@ struct Loaded {
     disk_is_good: bool,
     /// The file could not be read, so this began from what stood in its place: `.bak`, or nothing.
     is_recovered: bool,
+    /// The file is there and could not be read: another program had it, or it is closed to this user. It
+    /// holds the user's settings, so nothing is written over it.
+    is_unread: bool,
     /// The state as an earlier run left it, until this run raises its version: Rust writes before
     /// the window that upgrades it has loaded. `None` for what this run began, since a new install's
     /// first writes carry no version and its first load raises one without anything being upgraded.
@@ -886,6 +890,16 @@ impl ShellStateStore {
     fn commit(&self, loaded: &mut Loaded, root: StateMap) -> Result<StateMap, String> {
         let raises_version = schema_version(&root) > schema_version(&loaded.root);
         if let Some(path) = &self.path {
+            if loaded.is_unread {
+                set_unread_aside(path).map_err(|error| {
+                    error!(
+                        "[shell-state] {} was not read, so it is not written over: {error}",
+                        path.display()
+                    );
+                    format!("{SHELL_STATE_WRITE_FAILED}: {error}")
+                })?;
+                loaded.is_unread = false;
+            }
             if let Some(found) = loaded.as_found.as_ref().filter(|_| raises_version) {
                 keep_pre_upgrade_copy(path, found);
             }
@@ -1012,6 +1026,7 @@ fn load(path: Option<&Path>) -> Loaded {
             revision: 0,
             disk_is_good,
             is_recovered: false,
+            is_unread: false,
         }
     };
     let recovered = |path: &Path| Loaded {
@@ -1022,7 +1037,7 @@ fn load(path: Option<&Path>) -> Loaded {
         return fresh(Map::new(), false);
     };
 
-    let bytes = match fs::read(path) {
+    let bytes = match read_patiently(path) {
         Ok(bytes) => bytes,
         // Deleting the file is how a user resets, so `.bak` is not consulted.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1033,7 +1048,10 @@ fn load(path: Option<&Path>) -> Loaded {
                 "[shell-state] could not read {} ({error}); trying the backup",
                 path.display()
             );
-            return recovered(path);
+            return Loaded {
+                is_unread: true,
+                ..recovered(path)
+            };
         }
     };
 
@@ -1054,6 +1072,47 @@ fn load(path: Option<&Path>) -> Loaded {
             }
             recovered(path)
         }
+    }
+}
+
+/// An update is when a virus scanner or a backup has the file for a moment. The app does not open without its
+/// settings, so it waits here for as long as that takes, up to two seconds.
+const READ_TRIES: u32 = 20;
+const READ_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 100 });
+
+fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut tries = 1;
+    loop {
+        match fs::read(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound && tries < READ_TRIES => {
+                tries += 1;
+                std::thread::sleep(READ_AGAIN);
+            }
+            read => return read,
+        }
+    }
+}
+
+/// Makes way for a write over a file that was not read at the launch. One that can be read by now is good, and
+/// what this run began with instead must not take its place: the next launch reads it. One that is closed to
+/// this user stays closed, and is kept under another name.
+fn set_unread_aside(path: &Path) -> std::io::Result<()> {
+    match fs::read(path) {
+        Ok(_) => Err(std::io::Error::other(
+            "it can be read again; restart the app to have its settings back",
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            let aside = sibling(path, ".unread");
+            fs::rename(path, &aside)?;
+            warn!(
+                "[shell-state] {} is closed to this user ({error}); kept as {}",
+                path.display(),
+                aside.display()
+            );
+            Ok(())
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -1674,6 +1733,25 @@ mod tests {
             assert_eq!(snapshot.state, None, "main={main:?} backup={backup:?}");
             assert_eq!(snapshot.revision, 0);
         }
+    }
+
+    /// The first launch after an update: no backup yet, and a scanner has the only copy.
+    #[test]
+    fn a_file_that_could_not_be_read_is_never_written_over() {
+        let dir = TempDir::new();
+        // A folder is there and cannot be read as a file.
+        fs::create_dir(dir.file()).unwrap();
+        let store = dir.store();
+        assert_eq!(store.snapshot().state, None);
+        assert!(store.is_recovered());
+        fs::remove_dir(dir.file()).unwrap();
+        dir.write_raw(&dir.file(), FROM_1_5_4);
+
+        let wanted = map(json!({ "schemaVersion": 12 }));
+        assert!(store.replace(wanted, 0, None, |_, _| {}).is_err());
+
+        assert_eq!(fs::read_to_string(dir.file()).unwrap(), FROM_1_5_4);
+        assert_eq!(state(&dir.store())["schemaVersion"], 3);
     }
 
     const FROM_1_5_4: &str =
