@@ -1,6 +1,6 @@
 import { hueUnavailableReason } from "@/features/hue/model/hueAvailability";
 import type { HueProbeVerdict } from "@/features/hue/state/useHueBridgeReachability";
-import { isStripOnItsWay, noneIsOn, type Light } from "@/features/lights/model/lights";
+import { canLight, isStripOnItsWay, noneIsOn, type Light } from "@/features/lights/model/lights";
 
 /** Whether a lighting mode has somewhere to send frames. `checking` is a paired
  * bridge whose first probe has not answered yet, or a strip whose port is still
@@ -30,6 +30,8 @@ export function outputAvailability({
 }: OutputAvailabilityInput): OutputAvailability {
   if (noneIsOn(lights)) return "off";
   if (localOutputConnected) return "ready";
+  // One of another brand has no port and no session here: its own row says whether it takes light.
+  if (lights.some((light) => light.kind === "brand" && light.on && canLight(light))) return "ready";
   if (!bootstrapDone) return "checking";
   // A bridge that answers lights nothing while its light is off.
   const hueIsOff = lights.some(({ kind, on }) => kind === "hue" && !on);

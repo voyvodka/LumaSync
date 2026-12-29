@@ -142,6 +142,8 @@ interface TelemetrySectionProps {
   localOutputConnected: boolean;
   /** The app owns a Hue session. A Hue-only setup has numbers too — Lights showed its FPS while this stayed empty. */
   hueActive?: boolean;
+  /** A light of another brand is lit: the screen is read for it, and it has no numbers of its own. */
+  brandLit?: boolean;
 }
 
 /**
@@ -150,7 +152,7 @@ interface TelemetrySectionProps {
  * a loading line, then tiles, then a Hue table arriving one after another was the page changing on
  * its own as it opened. Nothing polls while it is closed; closing keeps polling until it has gone.
  */
-export function TelemetrySection({ open, localOutputConnected, hueActive = false }: TelemetrySectionProps) {
+export function TelemetrySection({ open, localOutputConnected, hueActive = false, brandLit = false }: TelemetrySectionProps) {
   const { t } = useTranslation();
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
@@ -166,7 +168,7 @@ export function TelemetrySection({ open, localOutputConnected, hueActive = false
   }, [closing]);
 
   const rendered = open || closing;
-  const running = localOutputConnected || hueActive;
+  const running = localOutputConnected || hueActive || brandLit;
   // Read with nothing running too: the history outlives the lights, and a gap up to now is the answer.
   const { snapshot, history, historyReadAtMs, error } = useFullTelemetryPoll(rendered, POLL_INTERVAL_MS, {
     history: true,

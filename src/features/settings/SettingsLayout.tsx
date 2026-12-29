@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { SECTION_IDS, SECTION_ORDER, type SectionId, type UIMode } from "@/shared/contracts/shell";
 import { preloadableComponent } from "@/shared/lib/preloadableComponent";
 import { shallowEqual } from "@/shared/lib/store";
-import { isHueOn } from "@/features/lights/model/lights";
+import { isHueOn, kindOf } from "@/features/lights/model/lights";
+import { lightViewOf } from "@/features/lights/model/lightState";
 import { primaryStripRow } from "@/features/lights/model/stripRows";
 import { lightsStore } from "@/features/lights/state/lightsStore";
 import { useLights, useLightsReader, useOpenLight } from "@/features/lights/state/lights";
@@ -166,6 +167,7 @@ const DevicesPanel = memo(function DevicesPanel() {
 
 const selectLocalOutputConnected = (state: LightingControlState) => state.localSink !== null;
 const selectHueSessionActive = (status: HueShellStatus) => status.streaming || status.reconnecting;
+const selectBrandLit = (rows: readonly LightRow[] | null) => (rows ?? []).some((row) => kindOf(row) === "brand" && lightViewOf(row).tone === "lit");
 const selectCheckingForUpdates = (snapshot: UpdaterSnapshot) => snapshot.state.status === "checking";
 const selectUpToDateAt = (snapshot: UpdaterSnapshot) => snapshot.upToDateAt;
 const selectCheckedAt = (snapshot: UpdaterSnapshot) => snapshot.checkedAt;
@@ -174,6 +176,7 @@ const SystemPanel = memo(function SystemPanel() {
   const { i18n } = useTranslation();
   const localOutputConnected = useLightingControlState(selectLocalOutputConnected);
   const hueActive = useHueShellStatus(selectHueSessionActive);
+  const brandLit = useLightRows(selectBrandLit);
   // Read at the press, not subscribed to: the panel must not re-render for state it never draws.
   const readLighting = useLightingControlReader();
   const readHue = useHueShellStatusReader();
@@ -212,6 +215,7 @@ const SystemPanel = memo(function SystemPanel() {
         devSetUpdaterState={devSetState}
         localOutputConnected={localOutputConnected}
         hueActive={hueActive}
+        brandLit={brandLit}
         readDiagnostics={readDiagnostics}
       />
     </div>

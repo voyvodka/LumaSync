@@ -12,6 +12,8 @@ export interface SettingsEnv {
   localOutputConnected: boolean;
   /** The app owns a Hue session, which has telemetry of its own. */
   hueActive?: boolean;
+  /** A light of another brand is lit, which has no telemetry of its own. */
+  brandLit?: boolean;
   /** The install's state as text for a bug report, read when called. Absent outside the shell. */
   readDiagnostics?: () => string;
 }
