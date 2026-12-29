@@ -8,7 +8,6 @@ import type { ScheduledLight, StoredScheduleEntry } from "@/shared/contracts/lig
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
 import { hasDevice } from "@/features/lights/model/lights";
 import { useLights } from "@/features/lights/state/lights";
-import { useOptionalLightingState } from "@/features/mode/state/lightingControl";
 import { useScenes } from "@/features/scenes/state/scenesStore";
 import { choiceFailureReason } from "@/features/shell/notices/choiceFailureMessage";
 import { IconButton } from "@/shared/ui/IconButton/IconButton";
@@ -62,7 +61,6 @@ export function ScheduleRow({ entry, onEdit, onLights, onLight, onRemove }: Sche
   const { t } = useTranslation();
   const scenes = useScenes();
   const refusal = useEntryRefusal(entry.id);
-  const transport = useOptionalLightingState((state) => state?.localSink?.transport ?? null);
   const there = useLights().filter(hasDevice);
   const { id, on, time, days, lights } = entry;
 
@@ -71,7 +69,7 @@ export function ScheduleRow({ entry, onEdit, onLights, onLight, onRemove }: Sche
   let wrong: string | null = null;
   if (found.is === "gone") wrong = t("settings:apps.sceneGone");
   else if (found.is === "newer") wrong = t("lights:state.needsUpdate");
-  else if (refusal) wrong = refusal.why === null ? t("settings:schedule.lightsGone") : (choiceFailureReason(refusal.why, t, transport) ?? t("settings:apps.notStarted"));
+  else if (refusal) wrong = refusal.why === null ? t("settings:schedule.lightsGone") : (choiceFailureReason(refusal.why, t) ?? t("settings:apps.notStarted"));
   const isOff = found.is === "mode" && found.kind === LIGHTING_MODE_KIND.OFF;
 
   const pick = (next: ScheduledLight) => {
