@@ -5,6 +5,8 @@ import { stripLedCount, withStripForPort } from "@/features/device/model/usbStri
 import { hasDevice, kindOf, lightName, lightsOf } from "@/features/lights/model/lights";
 import { isStripRow, portOf, savedStripsOf } from "@/features/lights/model/stripRows";
 import { lightsStore, sameRows, useLightRows } from "@/features/lights/state/lightsStore";
+import { lookWithoutPick } from "@/features/looks/model/lookFacts";
+import { useKnownLooks } from "@/features/looks/state/knownLooks";
 import { useLooksOfLights } from "@/features/looks/state/useLooks";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { placementStrip } from "@/features/strips/model/placementStrip";
@@ -41,6 +43,7 @@ export function useUnplacedLights(config: Pick<RoomMapConfig, "usbStrips" | "hue
 /** Puts a light into the room and picks it there; `false` for one that is no more. */
 export function usePlaceLight({ config, apply, select }: Pick<RoomMapDocument, "config" | "apply" | "select">): (id: LightId | null) => boolean {
   const lookOf = useLooksOfLights();
+  const known = useKnownLooks(true);
   return useCallback(
     (id) => {
       const rows = lightsStore.store.get().snapshot?.lights ?? [];
@@ -48,7 +51,7 @@ export function usePlaceLight({ config, apply, select }: Pick<RoomMapDocument, "
       if (!row) return false;
       const port = portOf(row);
       if (port === null) {
-        const { patch, objectId } = lightPlaced(config, row, (other) => rows.some((one) => one.id === other), lookOf(row.id) ?? "deskDevice");
+        const { patch, objectId } = lightPlaced(config, row, (other) => rows.some((one) => one.id === other), { look: lookOf(row.id) ?? "deskDevice", said: lookWithoutPick(row, known) });
         apply(patch);
         select(objectId);
         return true;
@@ -61,6 +64,6 @@ export function usePlaceLight({ config, apply, select }: Pick<RoomMapDocument, "
       if (placed) select(usbStripObjectId(placed.stripId));
       return true;
     },
-    [config, apply, select, lookOf],
+    [config, apply, select, lookOf, known],
   );
 }

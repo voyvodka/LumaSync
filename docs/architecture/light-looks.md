@@ -14,8 +14,10 @@ The first that says something counts (`src/features/looks/model/lookFacts.ts`):
    That is one word, so a model may say it closer, a keyboard without a number block or a wheel among the controllers,
    and never something else.
 3. **The catalogue**, `src/shared/contracts/deviceModels.json`: the USB product, then a maker's code (a Govee SKU, a
-   Nanoleaf `NL42`), then a model's name, the longest first since a "K70 TKL" is no "K70", and last a plain word such as
+   Nanoleaf `NL42`, a LIFX product number), then a model's name, the longest first since a "K70 TKL" is no "K70", and last a plain word such as
    "headset". A short name without a number counts only beside its maker: "Viper" is a mouse of one and memory of another.
+   Peripherals are looked for in what a LampArray or OpenRGB says alone: elsewhere the name is the user's, and "Speaker
+   left" on a string of lights says where it hangs. A dock or a stand is not the thing it holds.
 4. **The brand**, where all its lights are one thing.
 5. Else it is a small device, and the page that added it asks "What is this?" with pictures. Passing it over is fine.
 
@@ -24,8 +26,10 @@ share stays out.
 
 A strip and the Hue area have one look each and no picker. **A Hue lamp keeps its look where it stands**, as `fixture` of
 its records in the open room, since the bridge knows the lamp and not the room; the lists read it from there and a pick in
-a list is written there. For a light of another brand the room reads the row, and so does Rust (`with_looks` in
-`models/light_places.rs`), because how far a lamp reaches goes by what it is.
+a list is written there, as an edit by hand (`editByHand`), so that no program's undo takes it back. For a light of another brand the room reads the row, and so does Rust (`with_looks` in
+`models/light_places.rs`), because how far a lamp reaches goes by what it is. The
+place on file keeps what the light was without a pick as it was put there, and no edit of the room writes that anew: a
+pick written there would stay after the user went back to automatic.
 
 ## The catalogue's facts
 

@@ -33,9 +33,15 @@ export interface PlacedLight {
   objectId: string;
 }
 
+/** As it is shown, and as it is without the user's pick, which is kept with the light alone. */
+export interface PlacedLook {
+  look: LampFamily;
+  said: LampFamily;
+}
+
 /** The light in the shown room, on a free spot. The one place there that waits for a light of its kind, since its own was
  *  forgotten, is taken as it is. `isThere`: whether a light is still one of the user's. */
-export function lightPlaced(config: RoomMapConfig, light: PlaceableLight, isThere: (id: LightId) => boolean, look: LampFamily, newId: () => string = () => crypto.randomUUID()): PlacedLight {
+export function lightPlaced(config: RoomMapConfig, light: PlaceableLight, isThere: (id: LightId) => boolean, { look, said }: PlacedLook, newId: () => string = () => crypto.randomUUID()): PlacedLight {
   if (isRun(light)) {
     const waiting = config.usbStrips.filter(({ lightId, portName }) => lightId !== undefined && !portName && !isThere(lightId));
     if (waiting.length === 1) {
@@ -60,11 +66,11 @@ export function lightPlaced(config: RoomMapConfig, light: PlaceableLight, isTher
   });
   if (waiting.length === 1) {
     const [lamp] = waiting;
-    return { patch: { hueChannels: config.hueChannels.map((one) => (one === lamp ? givenTo(one, light.id) : one)) }, objectId: hueChannelObjectId(lamp!.channelIndex) };
+    return { patch: { hueChannels: config.hueChannels.map((one) => (one === lamp ? { ...givenTo(one, light.id), fixture: said } : one)) }, objectId: hueChannelObjectId(lamp!.channelIndex) };
   }
   const { x, y } = floorSpot(config, LAMP_M, LAMP_M, [...config.furniture.filter((piece) => piece.type !== "rug"), ...(config.tvAnchor ? [config.tvAnchor] : [])]);
   const ceiling = config.dimensions.heightMeters;
   const height = Math.min(HEIGHT_M[look] ?? ceiling, ceiling - AT_CEILING_M / 2);
-  const lamp = newBrandLamp(newId(), light.id, { x: x + LAMP_M / 2, y: y + LAMP_M / 2, height }, config.dimensions, look);
+  const lamp = newBrandLamp(newId(), light.id, { x: x + LAMP_M / 2, y: y + LAMP_M / 2, height }, config.dimensions, said);
   return { patch: { hueChannels: [...config.hueChannels, lamp] }, objectId: hueChannelObjectId(lamp.channelIndex) };
 }

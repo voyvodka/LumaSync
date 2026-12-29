@@ -416,6 +416,20 @@ export function writeFromOutside({ roomId, edit, until }: OutsideWrite): Promise
   });
 }
 
+/** An edit the user makes on a page that has no room open: an edit by hand, so what came from outside before it stays
+ *  what it was, and is no longer the last. False when it did not reach the file. */
+export function editByHand(roomId: string, edit: (room: RoomMapConfig) => Partial<RoomMapConfig>): Promise<boolean> {
+  return inTurn(roomId, false, async (open) => {
+    if (open) {
+      open.dispatch({ type: "apply", patch: edit(open.room()) });
+      return true;
+    }
+    const { write } = await storeEdit({ roomId, edit: (room) => editedRoom(roomId, room, { type: "apply", patch: edit(room) }) });
+    if (write) screen?.wroteElsewhere(write.roomLayouts);
+    return write !== null;
+  });
+}
+
 /**
  * - `back`: on file. `unsaved`: back on screen, and saved with the editor's own retry.
  * - `none`: nothing was changed from outside. `edited`: the user has edited the room since. `late`: `until` was past.

@@ -130,12 +130,15 @@ function written(stored: LampStructure, was: HueChannelPlacement, now: HueChanne
     Object.assign(next, { x: mm(x), y: mm(y) });
   }
   if (Math.abs(now.z - was.z) > STILL) next.mountHeightMeters = mm(hueToMetres(now.z, heightMeters));
+  const lightId = brandOf(now)?.lightId;
+  // Shown is what its light is, which may be the user's pick or known since: written here it would outlive both.
+  const isSameLight = lightId !== undefined && lightId === stored.lightId;
   for (const field of SAID) {
+    if (field === "fixture" && isSameLight) continue;
     if ((was[field] ?? null) === (now[field] ?? null)) continue;
     if (now[field] == null || now[field] === false) delete next[field];
     else next[field] = now[field];
   }
-  const lightId = brandOf(now)?.lightId;
   if (lightId !== undefined && lightId !== stored.lightId) next.lightId = lightId;
   return next as unknown as LampStructure;
 }

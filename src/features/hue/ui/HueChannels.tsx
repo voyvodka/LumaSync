@@ -577,7 +577,7 @@ export function HueChannels({
               >
                 <SettingRow
                   label={labelOf(lamp.parts)}
-                  lead={lampLooks ? <HueLampLook service={ch.lightKey?.split(":")[0] ?? null} said={lampLooks.families.get(ch.index) ?? "bulb"} areaId={areaId ?? null} name={labelOf(lamp.parts)} lamps={roomLamps} /> : null}
+                  lead={lampLooks ? <HueLampLook service={ch.lightKey?.split(":")[0] ?? null} said={lampLooks.families.get(ch.index) ?? "bulb"} areaId={areaId ?? null} channelIds={channelIds} name={labelOf(lamp.parts)} lamps={roomLamps} /> : null}
                   pick={areas ? { picked: lamp === picked, onPick: () => setPickedId(ch.channelId) } : undefined}
                   value={
                     said.length > 0

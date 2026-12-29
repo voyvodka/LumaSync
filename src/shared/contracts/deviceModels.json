@@ -36,7 +36,6 @@
     "046d:c33a": "keyboard",
     "1532:0228": "keyboard",
     "1532:0226": "keyboard",
-    "046d:c345": "keyboardCompact",
     "0951:16d2": "keyboardCompact",
     "1532:0243": "keyboardCompact",
     "046d:c07d": "mouse",
@@ -56,8 +55,7 @@
     "046d:c26e": "wheel",
     "044f:b677": "wheel",
     "1532:0517": "speakers",
-    "0951:16df": "microphone",
-    "1532:0511": "microphone"
+    "0951:16df": "microphone"
   },
   "codes": {
     "govee": {
@@ -99,12 +97,15 @@
       "squarePanels": ["TWQ064STW"]
     },
     "lifx": {
-      "lightstrip": ["LIFX Z", "LIFX Everyday Lightstrip"],
-      "lightLines": ["LIFX Beam"],
-      "squarePanels": ["LIFX Tile"],
-      "neonRope": ["LIFX Neon", "LIFX Neon Outdoor"],
-      "ceiling": ["LIFX Ceiling", "LIFX Ceiling 33cm"],
-      "tube": ["LIFX Tube"]
+      "lightstrip": ["31", "32", "117", "118", "143", "144", "203", "204", "207", "208"],
+      "lightLines": ["38", "56", "119", "120"],
+      "squarePanels": ["55"],
+      "neonRope": ["141", "142", "151", "152", "161", "162", "205", "206"],
+      "ceiling": ["176", "177", "265", "266"],
+      "ceilingPanel": ["201", "202"],
+      "tube": ["217", "218"],
+      "floorLamp": ["263", "264"],
+      "spot": ["33", "36", "37", "39", "40", "121", "122", "167", "168", "171", "172", "178", "179", "180", "221", "223", "224", "261", "262"]
     }
   },
   "devices": {

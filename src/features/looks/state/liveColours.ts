@@ -6,9 +6,9 @@ import { useRoomLights } from "@/features/room-view/state/useRoomLights";
 import { useWindowPresence } from "@/features/shell/windowVisibility";
 import { HUE_LIGHT_ID } from "@/shared/contracts/lights";
 
-/** A light's id, or `lamp:` and the number of a Hue channel. */
+/** A light's id, or `lamps:` and the numbers of a Hue lamp's channels. */
 export type ColourOf = string;
-export const lampColourOf = (channelId: number): ColourOf => `lamp:${channelId}`;
+export const lampColourOf = (channelIds: readonly number[]): ColourOf => `lamps:${channelIds.join()}`;
 
 type Paint = (colour: string | null) => void;
 const pictures = new Map<Paint, ColourOf>();
@@ -30,8 +30,10 @@ function mean(colours: Iterable<Uint8Array>): string | null {
 function colourOf(id: ColourOf): string | null {
   if (now === null) return null;
   if (id === HUE_LIGHT_ID) return mean(now.lamps.values());
-  const lamp = id.startsWith("lamp:") ? now.lamps.get(Number(id.slice(5))) : now.strips.get(id);
-  return lamp ? mean([lamp]) : null;
+  const { lamps, strips } = now;
+  if (id.startsWith("lamps:")) return mean(id.slice(6).split(",").flatMap((channel) => lamps.get(Number(channel)) ?? []));
+  const strip = strips.get(id);
+  return strip ? mean([strip]) : null;
 }
 
 export function paintsColour(id: ColourOf, paint: Paint): () => void {

@@ -24,12 +24,19 @@ describe("what a light is", () => {
     // A name that is an everyday word is only its maker's.
     expect(said({ names: ["Viper RGB"] }).isGuess).toBe(true);
     expect(said({ names: ["Razer Viper Ultimate"] }).look).toBe("mouse");
+    expect(said({ names: ["Virtuoso"] }).isGuess).toBe(true);
+    // What charges a mouse is none.
+    expect(said({ names: ["Razer Mouse Dock Pro"] }).isGuess).toBe(true);
   });
 
   it("knows a lamp by its maker's code and leaves the rest to its brand", () => {
     expect(said({ brand: "govee", model: "H6076" }).look).toBe("signe");
     expect(said({ brand: "govee", model: "H9999" }).isGuess).toBe(true);
     expect(said({ brand: "nanoleaf", model: "NL29" }).look).toBe("squarePanels");
+    expect(said({ brand: "lifx", model: "31" }).look).toBe("lightstrip");
+    expect(said({ brand: "lifx", model: "317" }).look).toBe("bulb");
+    // The user named it by where it hangs.
+    expect(said({ brand: "twinkly", names: ["Speaker left"] }).look).toBe("lightstrip");
     expect(said({ brand: "wiz", model: "ESP01_SHRGB1C_31", names: ["Kitchen"] })).toEqual({ look: "bulb", isGuess: false });
   });
 

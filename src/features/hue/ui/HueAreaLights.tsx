@@ -113,7 +113,7 @@ function Lights({ read, draft, editor, onIdentify }: LightsProps) {
     const placeText = t(place === "asInRoom" ? "hue:areaEdit.asInRoom" : `hue:areaEdit.spots.${place}`);
     return (
       <li key={serviceId} className={styles.light} data-in={isIn || undefined}>
-        <HueLampLook service={serviceId} said={lampFamily(light.archetype, light.points.length)} areaId={read.area?.id ?? null} name={nameOf(light)} lamps={lamps} />
+        <HueLampLook service={serviceId} said={lampFamily(light.archetype, light.points.length)} areaId={read.area?.id ?? null} channelIds={(read.area?.channels ?? []).flatMap(({ lightKey, channelId }) => (lightKey?.startsWith(`${serviceId}:`) ? channelId : []))} name={nameOf(light)} lamps={lamps} />
         <label className={styles.pick}>
           <input
             type="checkbox"

@@ -35,6 +35,7 @@ use crate::commands::secret_store::SecretStore;
 use crate::commands::shell_state::{
     update_from_rust, ShellStateStore, LIGHTS_KEY, LIGHTS_UNREAD_KEY,
 };
+use crate::models::room_map::HueFixture;
 
 /// A light that counts its zones anew in every answer costs no more than this many writes.
 const LEARNS_EVERY: Duration = Duration::from_secs(5);
@@ -118,6 +119,8 @@ struct Driven<'a> {
 struct Kept {
     drive: Drive,
     area: Area,
+    /// How far it reaches goes by it, which the running mode reads with the room.
+    look: Option<HueFixture>,
     light: Arc<Hosted>,
     cable: Cable,
 }
@@ -386,8 +389,9 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
         let id = &light.row.id;
         let hosted = match kept.get_mut(id).filter(|kept| kept.drives(&light.drive)) {
             Some(kept) => {
-                is_other |= kept.area != light.area;
+                is_other |= kept.area != light.area || kept.look != light.row.look;
                 (kept.drive, kept.area) = (light.drive, light.area.clone());
+                kept.look = light.row.look;
                 Arc::clone(&kept.light)
             }
             None => {
@@ -404,6 +408,7 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
                 let started = Kept {
                     drive: light.drive,
                     area: light.area.clone(),
+                    look: light.row.look,
                     light: Arc::clone(&hosted),
                     cable: Cable::default(),
                 };

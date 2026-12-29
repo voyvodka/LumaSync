@@ -1,5 +1,5 @@
 // The things of a room by the ids they are called by, which say nothing of ports, addresses or the bridge's own ids.
-import { brandOf } from "@/features/room-map/model/brandLamps";
+import { brandOf, withLooks } from "@/features/room-map/model/brandLamps";
 import { lightsOnShow } from "@/features/room-map/model/hueChannelScope";
 import { inLamps, segmentOf } from "@/features/room-map/model/hueLamps";
 import type { HueAreaRead } from "@/features/room-map/model/hueLightNumbers";
@@ -18,6 +18,8 @@ import {
   type UsbStripPlacement,
   type WallStructure,
 } from "@/shared/contracts/roomMap";
+import type { LightId } from "@/shared/contracts/lights";
+import type { HueFixture } from "@/shared/contracts/roomMap";
 import { isWallStructure, resolveRoomStructures } from "@/shared/contracts/roomStructureResolver";
 import type { LedStrip } from "@/shared/contracts/strips";
 
@@ -48,6 +50,8 @@ export interface LightFacts {
   read: HueAreaRead | null;
   lamps: readonly LampFact[];
   strips: readonly LedStrip[];
+  /** What each light of another brand is, as the lists show it. */
+  looks?: ReadonlyMap<LightId, HueFixture>;
 }
 
 const named = (prefix: string, stored: string): string => {
@@ -120,7 +124,7 @@ export function thingsIn(config: RoomMapConfig, facts: LightFacts): Thing[] {
     ...structures,
     ...config.furniture.filter(readable).map((item): Thing => ({ sort: "piece", id: pieceId(item.id), item })),
     ...(config.tvAnchor ? [{ sort: "screen" as const, id: SCREEN_ID, item: config.tvAnchor }] : []),
-    ...lightsOnShow(inLamps(config).hueChannels, facts.areaId, facts.bridgeConfigured).map((item): Thing => {
+    ...lightsOnShow(inLamps(withLooks(config, (light) => facts.looks?.get(light) ?? null)).hueChannels, facts.areaId, facts.bridgeConfigured).map((item): Thing => {
       const own = brandOf(item);
       if (own) return { sort: "lamp", id: `lamp-${shortHash(own.lightId ?? own.structureId)}`, item, fact: undefined };
       const fact = lampFactOf(item, facts);

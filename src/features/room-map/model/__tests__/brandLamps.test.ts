@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ROOM_MAP, type LampStructure, type RoomMapConfig, STRUCTURE_LAMP } from "@/shared/contracts/roomMap";
 
-import { brandLampsOf, brandOf } from "../brandLamps";
+import { brandLampsOf, brandOf, withLooks } from "../brandLamps";
 import { inLamps, withSegments } from "../hueLamps";
 import { hueChannelObjectId, parseObjectId } from "../objectId";
 import { lightPlaced } from "../placeLight";
@@ -37,6 +37,14 @@ describe("a lamp of another brand in the stored room", () => {
     expect(without.hueChannels).toEqual([hue]);
   });
 
+  it("keeps what it was put there as, whatever its light is shown as while it is moved", () => {
+    const ref = refOf(stored);
+    const shown = inLamps(withLooks(stored, () => "keyboard"));
+    expect(shown.hueChannels.find(brandOf)?.fixture).toBe("keyboard");
+    const moved = withSegments(stored, roomObjectAdapter(ref).moveTo(shown, ref, 0, 0, { hueAreaId: "a" })!);
+    expect(brandLampsOf({ structures: moved.structures })[0]).toMatchObject({ fixture: "hexPanels", lightId: "panels" });
+  });
+
   it("keeps the look that was set on the screen while the editor held an older room", () => {
     const lookAt = { dx: 0.2, dy: 0 };
     const onFile = { ...stored, structures: [unread, { ...panels, lookAt }, door] } as unknown as RoomMapConfig;
@@ -48,11 +56,11 @@ describe("a lamp of another brand in the stored room", () => {
 it("gives a light the one place that waits for its kind, and else a new one: a row as a strip, the rest as a lamp", () => {
   const isThere = (id: string) => id !== "panels";
   const wiz = { id: "wiz", brand: "wiz", device: null, deviceZones: null } as const;
-  const taken = edited(stored, (shown) => lightPlaced(shown, wiz, isThere, "bulb", () => "new").patch);
-  expect(brandLampsOf(taken)).toEqual([{ ...panels, lightId: "wiz" }]);
-  const beside = edited(stored, (shown) => lightPlaced(shown, wiz, () => true, "bulb", () => "new").patch);
+  const taken = edited(stored, (shown) => lightPlaced(shown, wiz, isThere, { look: "bulb", said: "bulb" }, () => "new").patch);
+  expect(brandLampsOf(taken)).toEqual([{ ...panels, lightId: "wiz", fixture: "bulb" }]);
+  const beside = edited(stored, (shown) => lightPlaced(shown, wiz, () => true, { look: "bulb", said: "bulb" }, () => "new").patch);
   expect(brandLampsOf(beside)[1]).toMatchObject({ id: "new", lightId: "wiz", fixture: "bulb" });
   const row = { ...wiz, id: "row", device: { shape: "chain" } as never, deviceZones: 15 };
-  const { usbStrips } = edited(stored, (shown) => lightPlaced(shown, row, () => true, "bulb", () => "new").patch);
+  const { usbStrips } = edited(stored, (shown) => lightPlaced(shown, row, () => true, { look: "bulb", said: "bulb" }, () => "new").patch);
   expect(usbStrips).toMatchObject([{ lightId: "row", ledCount: 15, mountHeightMeters: expect.any(Number) }]);
 });

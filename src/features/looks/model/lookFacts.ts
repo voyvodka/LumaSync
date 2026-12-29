@@ -80,3 +80,6 @@ export function lookOf(facts: LookFacts, known: KnownLook | undefined): Resolved
   const usual = ANYTHING.has(brand) ? undefined : OF_FORM[(lightBrands[brand] as LightBrandInfo).form];
   return usual ? { look: usual, isGuess: false } : { look: "deskDevice", isGuess: true };
 }
+
+/** What it is while the user says nothing. */
+export const lookWithoutPick = (row: Parameters<typeof factsOf>[0], known: KnownLook | undefined): HueFixture => lookOf({ ...factsOf(row), look: null }, known).look ?? "deskDevice";
