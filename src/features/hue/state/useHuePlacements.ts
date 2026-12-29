@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { shellStore } from "@/features/persistence/shellStore";
 import type { HueChannelPlacementOverride } from "@/shared/contracts/hue";
@@ -13,6 +13,9 @@ export function useHuePlacements(selectedAreaId: string | null) {
   const [syncedPositions, setSyncedPositions] = useState<HueChannelPlacementOverride[] | undefined>();
   const [hueZones, setHueZones] = useState<HueZone[]>([]);
   const hueChannelPersistError = useTransientFlag();
+  // What was sent for one area can land with another one chosen.
+  const shownAreaRef = useRef(selectedAreaId);
+  shownAreaRef.current = selectedAreaId;
 
   // Load placements from shellStore on mount and when selectedAreaId changes
   useEffect(() => {
@@ -55,7 +58,7 @@ export function useHuePlacements(selectedAreaId: string | null) {
     const scoped = selectedAreaId
       ? updated.map((p) => ({ ...p, entertainmentAreaId: selectedAreaId }))
       : updated;
-    setChannelPlacements(scoped);
+    if (shownAreaRef.current === selectedAreaId) setChannelPlacements(scoped);
     try {
       // Through `update`, not load-then-save: a save replaces the whole
       // `roomMap` key, so a USB strip or LED count written between the read
@@ -80,7 +83,7 @@ export function useHuePlacements(selectedAreaId: string | null) {
     async (snapshot: HueChannelPlacementOverride[]) => {
       if (!selectedAreaId) return;
       const areaId = selectedAreaId;
-      setSyncedPositions(snapshot);
+      if (shownAreaRef.current === areaId) setSyncedPositions(snapshot);
       try {
         await shellStore.update((current) => ({
           hueBridgeSyncedPositions: {

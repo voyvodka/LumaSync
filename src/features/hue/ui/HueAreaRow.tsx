@@ -30,13 +30,15 @@ interface HueAreaRowProps {
   choice: HueAreaChoice;
   /** `null` when the state only shows the area. */
   change: HueActionSpec | null;
+  /** The open area is being read or its places written: nothing in it is changed or sent. */
+  isHeld: boolean;
   /** The page's amber action is choosing an area. */
   primary: boolean;
 }
 
 /** The entertainment area: the one in use with a list to choose another from, or the one being made or
  *  changed, in the same place. What came of the last press stands under it. */
-export function HueAreaRow({ hue, editor, choice, change, primary }: HueAreaRowProps) {
+export function HueAreaRow({ hue, editor, choice, change, isHeld, primary }: HueAreaRowProps) {
   const { t } = useTranslation();
   const isEditing = editor.open !== null;
 
@@ -70,7 +72,7 @@ export function HueAreaRow({ hue, editor, choice, change, primary }: HueAreaRowP
         value={isEditing || change !== null ? undefined : areaText(hue, t)}
         testId="hue-area-row"
         controlFills={isEditing}
-        control={isEditing ? <EditedArea editor={editor} /> : change === null ? null : <ChosenArea hue={hue} editor={editor} choice={choice} change={change} primary={primary} />}
+        control={isEditing ? <EditedArea editor={editor} isHeld={isHeld} /> : change === null ? null : <ChosenArea hue={hue} editor={editor} choice={choice} change={change} primary={primary} />}
       >
         <AreaLines hue={hue} editor={editor} onSwitch={choice.pick} />
       </SettingRow>
@@ -156,7 +158,7 @@ function ChosenArea({ hue, editor, choice, change, primary }: { change: HueActio
   );
 }
 
-function EditedArea({ editor }: { editor: HueAreaEditor }) {
+function EditedArea({ editor, isHeld }: Pick<HueAreaRowProps, "editor" | "isHeld">) {
   const { t } = useTranslation();
   const saveRef = useRef<HTMLButtonElement | null>(null);
   const { open, busy } = editor;
@@ -164,7 +166,7 @@ function EditedArea({ editor }: { editor: HueAreaEditor }) {
   if (open === null) return null;
   const { draft, areaId, isFirst, read } = open;
   const isNew = areaId === null;
-  const canSend = draft !== null && read !== null && missingIn(draft) === null && busy === null;
+  const canSend = draft !== null && read !== null && missingIn(draft) === null && busy === null && !isHeld;
   const send = isNew ? editor.create : editor.save;
 
   return (
@@ -174,7 +176,7 @@ function EditedArea({ editor }: { editor: HueAreaEditor }) {
         className={styles.name}
         value={draft?.name ?? ""}
         // Not disabled: that would let go of the focus while the bridge is asked.
-        readOnly={draft === null || busy !== null}
+        readOnly={draft === null || busy !== null || isHeld}
         aria-label={t("hue:areaEdit.name")}
         autoComplete="off"
         spellCheck={false}
@@ -203,7 +205,7 @@ function EditedArea({ editor }: { editor: HueAreaEditor }) {
         }}
       />
       <ConfirmPopover
-        open={editor.asking === "save"}
+        open={editor.asking === "save" && !isHeld}
         anchorRef={saveRef}
         label={t("hue:areaEdit.save")}
         title={t("hue:areaEdit.ask.title")}

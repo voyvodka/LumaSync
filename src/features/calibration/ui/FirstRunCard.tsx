@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { IconLedScreen } from "@/shared/ui/icons";
 import { entryLeds, entryOf, type TapeEntry } from "../model/tapeEntry";
 import styles from "./FirstRunCard.module.css";
 import { TapeFields } from "./TapeFields";
@@ -14,6 +15,7 @@ export function FirstRunCard({
   ceiling,
   onPlace,
   onSkip,
+  onScreen,
 }: {
   /** Answered: it plays its exit, and takes no more input. */
   leaving?: boolean;
@@ -25,6 +27,8 @@ export function FirstRunCard({
   ceiling: number;
   onPlace: (leds: number, ledsPerMeter: number | undefined) => void;
   onSkip: () => void;
+  /** Without counting: set up on the screen itself. `null` with no screen to do it on. */
+  onScreen: (() => void) | null;
 }) {
   const { t } = useTranslation();
   const ledsId = useId();
@@ -76,6 +80,12 @@ export function FirstRunCard({
           {t("calibration:setup.distribute")}
         </button>
       </div>
+      {onScreen && (
+        <button type="button" onClick={onScreen} className={styles.onScreen} data-testid="led-setup-on-screen-first">
+          <IconLedScreen />
+          {t("calibration:screen.open")}
+        </button>
+      )}
     </form>
   );
 }

@@ -10,10 +10,6 @@ interface SettingRowProps {
   label: string;
   /** What the setting does, behind an ⓘ beside its name. */
   hint?: string;
-  /** Before the name. */
-  lead?: ReactNode;
-  /** The row is one of several to choose from, by its name. */
-  pick?: { picked: boolean; onPick: () => void };
   /** What it is set to, beside the name, when the control on the right does not show it. */
   value?: ReactNode;
   control?: ReactNode;
@@ -31,21 +27,14 @@ function titleWhenCut({ currentTarget: value }: PointerEvent<HTMLElement>) {
 }
 
 /** One setting: its name, its control on the right, and whatever it has to say under it. */
-export function SettingRow({ label, hint, lead, pick, value, control, controlFills = false, children, testId }: SettingRowProps) {
+export function SettingRow({ label, hint, value, control, controlFills = false, children, testId }: SettingRowProps) {
   const { t } = useTranslation();
   return (
     <div className={styles.row} data-testid={testId}>
       <div className={styles.line}>
         <span className={styles.label}>
           <span className={styles.labelLine}>
-            {lead}
-            {pick ? (
-              <button type="button" className={styles.pick} aria-pressed={pick.picked} onClick={pick.onPick}>
-                <span className={styles.name}>{label}</span>
-              </button>
-            ) : (
-              <span className={styles.name}>{label}</span>
-            )}
+            <span className={styles.name}>{label}</span>
             {hint && <InfoTip label={t("common:hintFor", { label })}>{hint}</InfoTip>}
           </span>
         </span>

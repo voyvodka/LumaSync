@@ -46,6 +46,13 @@ export function useHueOnboarding(): UseHueOnboardingResult {
     void refreshChannels();
   }, [runtimeState, refreshChannels]);
 
+  // The list read while the bridge was away says so until it is read again.
+  const wasUnreachable = useRef(state.bridgeUnreachable);
+  useEffect(() => {
+    if (wasUnreachable.current && !state.bridgeUnreachable) void refreshChannels();
+    wasUnreachable.current = state.bridgeUnreachable;
+  }, [state.bridgeUnreachable, refreshChannels]);
+
   // "Validate again" is where a user goes after changing the area in the Hue
   // app, so it re-reads the channel positions along with the readiness.
   const { revalidateArea: revalidateReadiness } = core;
@@ -90,6 +97,7 @@ export function useHueOnboarding(): UseHueOnboardingResult {
     runtimeStatus: runtime.runtimeStatus,
     runtimeStatusReadFailure: runtime.runtimeStatusReadFailure,
     areaChannels: channels.areaChannels,
+    channelsAreaId: channels.channelsAreaId,
     isLoadingChannels: channels.isLoadingChannels,
     channelsStatus: channels.channelsStatus,
     channelsFromBridge: channels.channelsFromBridge,

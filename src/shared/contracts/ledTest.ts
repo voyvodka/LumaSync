@@ -26,12 +26,15 @@ export const LED_TEST_COMMANDS = {
  *   `ledColorOrder` is, so the user can report which colour each slot shows.
  *   Chip type, firmware profile and colour correction still apply. A slot
  *   above 2 is refused with `LED_TEST_PATTERN_INVALID_PARAMS`.
+ * - `stretch` is the LEDs `from` to before `to` on the wire in white and no other: Rust has it lit while a strip is
+ *   set up on the screen.
  * - `guide` is LED Setup's: LED #1 green, each edge's end LEDs blue, the two
  *   beside the stand gap red, and a white light running in strip order.
  */
 export type LedTestPattern =
   | { kind: "solid"; r: number; g: number; b: number }
   | { kind: "channelProbe"; slot: 0 | 1 | 2 }
+  | { kind: "stretch"; from: number; to: number }
   | { kind: "guide" };
 
 /** How fast the guide's light runs. */

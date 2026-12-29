@@ -12,7 +12,6 @@ export const lampColourOf = (channelIds: readonly number[]): ColourOf => `lamps:
 
 type Paint = (colour: string | null) => void;
 const pictures = new Map<Paint, ColourOf>();
-const readers = new Set<(colours: RoomColours | null) => void>();
 let now: RoomColours | null = null;
 
 function mean(colours: Iterable<Uint8Array>): string | null {
@@ -42,13 +41,6 @@ export function paintsColour(id: ColourOf, paint: Paint): () => void {
   return () => void pictures.delete(paint);
 }
 
-/** The same colours for what a page shows beside its list: a feed of its own would end the list's. */
-export function listenToList(read: (colours: RoomColours | null) => void): () => void {
-  readers.add(read);
-  if (now) read(now);
-  return () => void readers.delete(read);
-}
-
 /** Asks for the colours while a list of lights is on screen. One list at a time has them, as Rust sends them to one. */
 export function useListColours(isShown: boolean): void {
   const isSeen = useWindowPresence() === "visible";
@@ -57,7 +49,6 @@ export function useListColours(isShown: boolean): void {
     const stop = listen((colours) => {
       now = colours;
       for (const [paint, id] of pictures) paint(colourOf(id));
-      for (const read of readers) read(now);
     });
     return () => {
       stop();

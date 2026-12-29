@@ -8,6 +8,7 @@ import { shownNumber } from "../model/hueLamps";
 import { hueChannelObjectId, parseObjectId } from "../model/objectId";
 import { withStripTapes } from "../model/stripTapes";
 import { isAreaRead, type RoomMapHueArea } from "../model/roomHueArea";
+import { usePickAtOpening } from "./pickAtOpening";
 import { useLamps } from "./useLamps";
 import { useRoomMapHueArea } from "./useRoomMapHueArea";
 import { type UseRoomMapHueChannelsReturn, useRoomMapHueChannels } from "./useRoomMapHueChannels";
@@ -74,6 +75,7 @@ export function useRoomMapDocument(): RoomMapDocument {
   );
   // What was picked elsewhere, or before the bridge joined them, may name one of a lamp's zones.
   const { selectedId } = state;
+  usePickAtOpening(!state.loading, state.config.hueChannels, state.select);
   const picked = useMemo(() => {
     const ref = selectedId === null ? null : parseObjectId(selectedId);
     return ref?.kind === "hue" ? hueChannelObjectId(shownNumber(visibleHueChannels, ref.channelIndex)) : selectedId;

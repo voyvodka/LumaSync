@@ -1,6 +1,6 @@
 /**
  * What the app sets on the real screen: which part of the picture a lamp takes its colour from, how late the lights
- * are, and pictures of its own to try them with.
+ * are, pictures of its own to try them with, and how a strip lies round it.
  *
  * One session, opened by a press and by nothing else, with Ambilight running for it on the user's settings. It
  * has an overlay that takes the clicks and the keys, and under it, for a picture of the app's own, a second
@@ -10,8 +10,10 @@
  * Rust handoff: `src-tauri/src/commands/on_screen/`. docs/architecture/ui-and-shell.md, "Set on the screen".
  */
 
+import type { LedCalibrationConfig } from "./calibration";
 import type { DisplayId } from "./display";
 import type { LightAreaAsk } from "./lightAreas";
+import type { LightId } from "./lights";
 import type { HueLookAt } from "./roomMap";
 import type { CommandStatusOf } from "./status";
 
@@ -34,6 +36,8 @@ export const ON_SCREEN_COMMANDS = {
   SET_PICTURE: "set_on_screen_picture",
   /** The lamps' colours, as {@link lampColours} reads them. */
   SUBSCRIBE_COLORS: "subscribe_on_screen_colors",
+  /** Of the strip that is set up, the LEDs `from` to before `to` on the wire, and no other. */
+  LIGHT_STRIP: "light_on_screen_strip",
 } as const;
 
 export const ON_SCREEN_EVENTS = {
@@ -65,7 +69,23 @@ export const TEST_SCENES = ["edgeTour", "spiral", "sunset", "colorFields", "lett
 export type TestScene = (typeof TEST_SCENES)[number];
 
 /** `scenes` with none named goes on with the one that was chosen last. */
-export type OpenOnScreenPayload = ({ show: "area" } & OnScreenArea) | { show: "delay" } | { show: "scenes"; scene?: TestScene };
+export type OpenOnScreenPayload = ({ show: "area" } & OnScreenArea) | { show: "delay" } | { show: "scenes"; scene?: TestScene } | ({ show: "strip" } & StripOnScreen);
+
+/** A strip that is set up by pressing on the screen where its LEDs are. No picture is followed meanwhile. */
+export interface StripOnScreen {
+  /** `null` for one that is connected and not saved. */
+  stripId: LightId | null;
+  /** How many LEDs it has, where that is known. */
+  leds: number | null;
+}
+
+/** What the presses came to. LED Setup has it as a draft: the user looks at it there and saves it. */
+export interface FoundStrip {
+  stripId: LightId | null;
+  layout: LedCalibrationConfig;
+  /** All the LEDs the strip has, more than the layout lights where some are left over. */
+  leds: number;
+}
 
 /** Where the picture lies on the screen, inside its black bars, as shares of the screen. */
 export interface PictureContent {
@@ -88,7 +108,7 @@ interface OpenSessionFields {
 /** Why a session ended. */
 export const ON_SCREEN_END = [
   "done",
-  /** Nobody touched it for a minute, or for a quarter of an hour where one only watches. */
+  /** Nobody touched it for a minute, five while a strip is set up, or a quarter of an hour where one only watches. */
   "untouched",
   "modeChosen",
   /** The light comes from another screen now, or this one is unplugged. */
@@ -106,7 +126,7 @@ export type OnScreenEnd = (typeof ON_SCREEN_END)[number];
 /** The session as Rust holds it. Never stored: nothing opens on its own. */
 export type OnScreenSession =
   /** `null` when none was open since the app started. */
-  | { state: "closed"; endedBy: OnScreenEnd | null }
+  | { state: "closed"; endedBy: OnScreenEnd | null; found?: FoundStrip }
   | ({
       state: "open";
       show: "area";
@@ -114,10 +134,12 @@ export type OnScreenSession =
       picture: boolean;
     } & OpenSessionFields &
       OnScreenArea)
-  | ({ state: "open"; show: "delay" | "scenes" } & OpenSessionFields);
+  | ({ state: "open"; show: "delay" | "scenes" } & OpenSessionFields)
+  | ({ state: "open"; show: "strip" } & OpenSessionFields & StripOnScreen);
 
 export type OpenSession = Extract<OnScreenSession, { state: "open" }>;
 export type AreaSession = Extract<OnScreenSession, { show: "area" }>;
+export type StripSession = Extract<OnScreenSession, { show: "strip" }>;
 
 export interface SetOnScreenLookPayload {
   /** Every part of one lamp. */
@@ -175,6 +197,10 @@ export const ON_SCREEN_STATUS = {
   /** Nothing to change or to close, or it ended before its lights were there. */
   NOT_OPEN: "ON_SCREEN_NOT_OPEN",
   SUBSCRIBED: "ON_SCREEN_SUBSCRIBED",
+  /** The strip that is set up takes no light: it is not connected, or its test did not start. */
+  STRIP_DARK: "ON_SCREEN_STRIP_DARK",
+  /** It is switched off, so no test lights it. */
+  STRIP_OFF: "ON_SCREEN_STRIP_OFF",
   /** Neither a strip nor Hue can be lit. */
   NO_OUTPUT: "ON_SCREEN_NO_OUTPUT",
   /** Hue does not light, so there is no lamp to set. */
@@ -198,7 +224,9 @@ export const ON_SCREEN_STATUS = {
 
 type Code<T extends Record<string, string>> = T[keyof T];
 
-export type OnScreenStatusCode = Exclude<Code<typeof ON_SCREEN_STATUS>, typeof ON_SCREEN_STATUS.SUBSCRIBED | typeof ON_SCREEN_STATUS.SAVE_FAILED>;
+export type OnScreenStatusCode = Exclude<Code<typeof ON_SCREEN_STATUS>, typeof ON_SCREEN_STATUS.SUBSCRIBED | typeof ON_SCREEN_STATUS.SAVE_FAILED | typeof ON_SCREEN_STATUS.STRIP_DARK | typeof ON_SCREEN_STATUS.STRIP_OFF>;
+
+export type LightOnScreenStripStatusCode = typeof ON_SCREEN_STATUS.UPDATED | typeof ON_SCREEN_STATUS.STRIP_DARK | typeof ON_SCREEN_STATUS.STRIP_OFF | typeof ON_SCREEN_STATUS.NOT_OPEN;
 
 /** Of a look and of a delay. */
 export type SetOnScreenLookStatusCode = typeof ON_SCREEN_STATUS.UPDATED | typeof ON_SCREEN_STATUS.NOT_OPEN | typeof ON_SCREEN_STATUS.SAVE_FAILED;

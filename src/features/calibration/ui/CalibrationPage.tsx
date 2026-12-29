@@ -173,6 +173,9 @@ export function CalibrationPage({
         switching={isSwitching}
         onSelectDisplay={(d) => void session.handleSelectDisplay(d)}
         testTarget={testPattern.isEnabled ? testPattern.mode : null}
+        // The first card offers it itself.
+        onScreen={!firstRun && missing === null && displayTarget.displays.length > 0 ? () => void session.handleOnScreen() : null}
+        onScreenWhyNot={laidOf(tape) === "once" ? null : t("calibration:screen.onceOnly")}
       />
 
       <Reveal open={notices.length > 0 || testStale} className={styles.notices}>
@@ -212,6 +215,7 @@ export function CalibrationPage({
             ceiling={maxTotal(draft, display)}
             onPlace={session.handleStripLeds}
             onSkip={session.handleSkipTotal}
+            onScreen={missing === null && displayTarget.displays.length > 0 ? () => void session.handleOnScreen() : null}
           />
         )}
       </SetupStage>
