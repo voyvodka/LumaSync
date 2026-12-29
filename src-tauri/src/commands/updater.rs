@@ -344,6 +344,7 @@ pub async fn download_and_install_update<R: Runtime>(
         }
         Err(e) => {
             log::error!("[updater] install failed: {e}");
+            crate::shutdown::relaunch_after_failed_installer(&app);
             Ok(UpdateInstallResponse {
                 status: CommandStatus::new(
                     "UPDATER_INSTALL_FAILED",

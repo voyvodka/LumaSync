@@ -384,6 +384,9 @@ impl ShutdownCoordinator {
 
 static COORDINATOR: ShutdownCoordinator = ShutdownCoordinator::new();
 
+/// The update installer's hook ran the cleanup, and the process is to end with the installer's start.
+static INSTALLER_CLEANED_UP: AtomicBool = AtomicBool::new(false);
+
 /// Whether a shutdown has started. Windows closing from here on are the app
 /// going away, not the user closing them.
 pub(crate) fn in_progress() -> bool {
@@ -427,10 +430,34 @@ pub(crate) fn cleanup_before_installer<R: Runtime>(app: &AppHandle<R>) {
         "[shutdown] kicked off trigger={} restart=false (inline)",
         ShutdownTrigger::UpdateInstaller.label()
     );
+    INSTALLER_CLEANED_UP.store(true, Ordering::SeqCst);
     run_cleanup(app_cleanup_steps(app), &PRODUCTION_BUDGET);
     COORDINATOR.mark_cleanup_done();
     // What the plugin's default hook did, which ours replaces.
     app.cleanup_before_exit();
+}
+
+/// The installer did not start after all. If its hook had run, the windows and the lights are gone and nothing
+/// but a relaunch brings the app back: through `RunEvent::Exit`, as every relaunch, with the watchdog
+/// behind it.
+pub(crate) fn relaunch_after_failed_installer<R: Runtime>(app: &AppHandle<R>) {
+    if !INSTALLER_CLEANED_UP.load(Ordering::SeqCst) {
+        return;
+    }
+    log::warn!("[shutdown] the installer did not start after the cleanup — relaunching");
+    COORDINATOR.restart.store(true, Ordering::SeqCst);
+    let exit_app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("lumasync-shutdown-watchdog".into())
+        .spawn(move || {
+            std::thread::sleep(SHUTDOWN_WATCHDOG);
+            COORDINATOR.finish(&|restart| exit_process(&exit_app, restart));
+        });
+    if let Err(error) = spawned {
+        log::error!("[shutdown] could not spawn the shutdown watchdog: {error}");
+        COORDINATOR.finish(&|restart| exit_process(app, restart));
+    }
+    app.request_restart();
 }
 
 /// Whether `RunEvent::ExitRequested` carries Tauri's restart code, which

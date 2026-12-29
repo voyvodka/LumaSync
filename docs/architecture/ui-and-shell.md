@@ -772,8 +772,8 @@ per-edge placement tuned to their room, and the defaults work without it. First 
 working ambient lighting without ever mentioning it.
 
 **Every shutdown path converges on one watchdog-guaranteed cleanup.** `src-tauri/src/shutdown.rs`
-owns it: the tray Quit item, Ctrl+C in dev, Cmd+Q, a programmatic exit or restart, and the Windows
-update installer all go through the same `ShutdownCoordinator`. The first trigger wins and later ones
+owns it: the tray Quit item, Ctrl+C in dev, SIGTERM and SIGHUP on Linux (a logout, a service
+manager), Cmd+Q, a programmatic exit or restart, and the Windows update installer all go through the same `ShutdownCoordinator`. The first trigger wins and later ones
 are logged and ignored. Cleanup runs on a worker thread (never the macOS main thread — running it
 inline from a tray callback was the v1.5.1 deadlock) in three bounded steps (lighting 1.5 s, Hue by
 3.3 s, sink), and a separate watchdog thread forces the exit after 4 seconds regardless of what
@@ -797,7 +797,10 @@ parks.
   never relaunches on its own. A relaunch drops `--tray`, since it is always one the user asked for.
 - *The Windows installer runs the cleanup inline.* The updater plugin launches the installer and
   calls `process::exit` itself, so `on_before_exit` runs the same three steps synchronously, without
-  a watchdog to race it. The installer relaunches the app.
+  a watchdog to race it. The installer relaunches the app. With a shutdown already under way the hook waits for
+  that cleanup, since the process ends as soon as it returns. An installer that does not start after the hook
+  has run leaves an app without windows and lights, and every later quit would be ignored as a second one:
+  `relaunch_after_failed_installer` restarts it, with a watchdog of its own.
 
 **An update restarts the app on macOS and Linux.** There the plugin replaces the bundle (or
 AppImage) in place and returns, and nothing used to restart it: the modal sat on "Installing". The
