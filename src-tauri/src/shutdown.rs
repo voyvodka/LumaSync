@@ -430,7 +430,9 @@ pub(crate) fn hold_main_thread_until_exit<R: Runtime>(app: &AppHandle<R>) -> ! {
 /// cleanup runs inline, with its per-step bounds and no watchdog to race it.
 pub(crate) fn cleanup_before_installer<R: Runtime>(app: &AppHandle<R>) {
     if !COORDINATOR.try_begin(false) {
-        log::info!("[shutdown] update-installer ignored — a shutdown is already in progress");
+        // The plugin ends the process once this returns, and that cleanup may still be putting lights out.
+        log::info!("[shutdown] update-installer waits — a shutdown is already in progress");
+        COORDINATOR.wait_for_cleanup(SHUTDOWN_WATCHDOG);
         return;
     }
     log::info!(
