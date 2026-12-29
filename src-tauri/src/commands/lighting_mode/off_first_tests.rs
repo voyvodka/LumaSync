@@ -95,6 +95,30 @@ fn black_frame() -> Vec<u8> {
     )
 }
 
+/// The colour that ran has ended by then, and the strip would hold its last frame for good.
+#[test]
+fn a_start_that_fails_leaves_no_strip_lit_and_an_off_puts_out_whatever_is() {
+    let solid = LightingModeConfig {
+        kind: LightingModeKind::Solid,
+        solid: Some(super::config::DEFAULT_SOLID),
+        ..LightingModeConfig::default()
+    };
+    let rig = running(solid.clone(), &[Usb]);
+    rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
+
+    let failed = answer(send(&rig, user(Some(ambilight()), None)));
+
+    assert_eq!(failed.snapshot.mode.kind, LightingModeKind::Off);
+    assert!(strip_is_black(&rig), "the strip kept the colour");
+
+    // A mode that ends without anybody's Off leaves its strip as it is.
+    answer(send(&rig, user(Some(solid), None)));
+    super::transition::end_lighting_blocking(&rig.handle(), false).unwrap();
+    assert!(!strip_is_black(&rig), "setup");
+    answer(send(&rig, user(Some(off()), None)));
+    assert!(strip_is_black(&rig), "the Off did not reach it");
+}
+
 // ---------------------------------------------------------------------------
 // The turn held by a call to the bridge
 // ---------------------------------------------------------------------------

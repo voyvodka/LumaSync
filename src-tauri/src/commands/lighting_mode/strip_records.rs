@@ -61,10 +61,10 @@ pub(super) struct StripRecords(Vec<StripRecord>);
 impl StripRecords {
     /// An apply is about to stop what runs and start the next mode, or none. What ran becomes the
     /// last run, for the Off that may follow; what an earlier run left is only its session, so
-    /// neither an Off nor a release paints a strip this run did not light. An Off after an Off
-    /// moves nothing and keeps the record.
-    pub(super) fn begin_apply(&mut self, was_lit: bool, will_light: bool) {
-        if was_lit || will_light {
+    /// neither an Off nor a release paints a strip this run did not light. Over Off nothing moves: what
+    /// is still in the record then was left lit by a run that ended by itself or could not be replaced.
+    pub(super) fn begin_apply(&mut self, was_lit: bool) {
+        if was_lit {
             self.settle(StripState::Ended);
         }
         self.0.retain(|record| record.state != StripState::Refused);

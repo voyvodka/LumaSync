@@ -750,6 +750,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     self.outcome.stop_failed.push(OutputTarget::Usb);
                 }
             }
+        } else if user_off && !hands_back {
+            // A mode that ended by itself has left them lit, and this is the only way to put them out.
+            wled = blank_what_ended(self.app, running.clone()).await?;
         }
         // Before the bridge is waited for, and whether or not the run could be stopped.
         if let Some((said, by)) = end {
@@ -1341,6 +1344,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             had_config,
             ..
         } = attempt;
+        // The old run ended before the new one could not start, and its strips show its last frame.
+        if running_after.kind == LightingModeKind::Off && running.kind != LightingModeKind::Off {
+            darken_what_ended(self.app, running.clone()).await;
+        }
         let deselected = running_targets(&running_after)
             .iter()
             .any(|target| !intent.targets.contains(target));
