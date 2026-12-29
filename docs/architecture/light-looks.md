@@ -36,8 +36,9 @@ pick written there would stay after the user went back to automatic.
 Gathered in December 2026 from makers' and shops' pages (Logitech, Razer, Corsair, SteelSeries, HyperX, ASUS, MSI, NZXT,
 Lian Li, Keychron, Govee), Govee's product pages for its SKUs, the
 [Yeelight documentation](https://yeelight.readthedocs.io), openHAB's binding pages, Twinkly's help pages and LIFX's
-[product list](https://github.com/LIFX/products). The product numbers are from the
-[USB ID list](http://www.linux-usb.org/usb.ids). Some model names are common knowledge and have no page of their own here.
+own [product list](https://github.com/LIFX/products). The product numbers are from the
+[USB ID list](http://www.linux-usb.org/usb.ids). Each model name was found on a
+public page or in a search result for it, not all of them opened; one that comes in two sizes is left out.
 Nothing is copied from a GPL or unlicensed project. WiZ names its module and not the lamp, so it has no codes.
 
 ## Cost

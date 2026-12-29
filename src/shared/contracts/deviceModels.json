@@ -4,9 +4,7 @@
     "054c:09cc": "gamepad",
     "054c:0ce6": "gamepad",
     "054c:0df2": "gamepad",
-    "054c:0ba0": "gamepad",
     "045e:028e": "gamepad",
-    "045e:0291": "gamepad",
     "045e:02d1": "gamepad",
     "045e:02dd": "gamepad",
     "045e:02e0": "gamepad",
@@ -126,7 +124,7 @@
       "headset": ["Razer Kraken", "BlackShark", "Barracuda", "Razer Nari", "Tiamat"],
       "speakers": ["Nommo", "Leviathan"],
       "microphone": ["Seiren"],
-      "mousePad": ["Goliathus", "Firefly", "Gigantus", "Razer Strider", "Hyperflux", "Sphex"],
+      "mousePad": ["Goliathus", "Firefly", "Gigantus", "Razer Strider", "Sphex"],
       "headsetStand": ["Base Station V2", "Base Station Chroma"],
       "keypad": ["Tartarus", "Orbweaver"],
       "gamepad": ["Wolverine", "Raiju", "Kishi"],
@@ -231,8 +229,7 @@
     },
     "Glorious": {
       "keyboardCompact": ["GMMK Pro"],
-      "mouse": ["Glorious Model O", "Glorious Model D", "Model I"],
-      "keyboard": ["GMMK 2"]
+      "mouse": ["Glorious Model O", "Glorious Model D", "Model I"]
     },
     "Wooting": {
       "keyboard": ["Wooting Two"],
@@ -240,7 +237,7 @@
     },
     "Redragon": {
       "keyboard": ["K556", "K582", "K580"],
-      "keyboardCompact": ["K552", "K617", "K551", "K530"],
+      "keyboardCompact": ["K552", "K617", "K530"],
       "mouse": ["M711", "M601", "M602", "M612", "M686", "M908", "M913"],
       "headset": ["H510 Zeus"],
       "speakers": ["GS560"]
