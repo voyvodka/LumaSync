@@ -128,6 +128,8 @@ webview2-com = "0.39"
 windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Devices_DeviceAndDriverInstallation",
+  # What a device is called by itself, where its driver put another name on it (`lights/host/hid/hardware.rs`).
+  "Win32_Devices_Properties",
   "Win32_Devices_Display",
   # `app_light`: whether the desktop hides a window that says it is visible.
   "Win32_Graphics_Dwm",

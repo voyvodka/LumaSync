@@ -384,6 +384,7 @@ const BRANDS: MockBrands = {
     { id: "nanoleaf_usb:hid", brand: "nanoleaf_usb", name: "Screen Mirror", model: "NL82K1", address: "", shape: "chain", zones: 48, hasState: true },
     { id: "lamp_array:pad", brand: "lamp_array", name: "Razer Firefly V2", model: null, address: "", shape: "surface", zones: 19, hasState: true },
     { id: "lamp_array:unknown", brand: "lamp_array", name: "USB Lighting Controller", model: null, address: "", shape: "surface", zones: 8, hasState: true },
+    { id: "lamp_array:hid", brand: "lamp_array", name: "Logitech G733 Gaming Headset", model: null, address: "", shape: "chain", zones: 2 },
     { id: "asus:hid", brand: "asus", name: "AURA LED Controller", model: null, address: "", shape: "chain", zones: null, parts: ["Header 1", "Header 2"] },
   ],
   paired: [],

@@ -164,6 +164,9 @@ const KIND_NAME = {
   hue: "lights:light.hue",
 } as const satisfies Record<Exclude<LightKind, "brand">, string>;
 
+/** Windows' name for lights of any maker, which say themselves what they are. */
+export const isOfAnyMaker = (brand: LightBrand): boolean => brand === "lamp_array";
+
 /** Whose it is: a brand, or what the user said it runs. */
 export function makerName(brand: LightBrand, variant?: LightVariant | null): string {
   const { label, variants }: Pick<LightBrandInfo, "label" | "variants"> = lightBrands[brand];

@@ -132,6 +132,35 @@ impl Lists {
     }
 }
 
+/// Whose a device with colours of its own is, by the vendor's number in USB.
+const MAKERS: &[(u16, &str)] = &[
+    (0x03F0, "HP"),
+    (0x045E, "Microsoft"),
+    (0x046A, "Cherry"),
+    (0x046D, "Logitech"),
+    (0x0B05, "ASUS"),
+    (0x1038, "SteelSeries"),
+    (0x1462, "MSI"),
+    (0x1532, "Razer"),
+    (0x17EF, "Lenovo"),
+    (0x1B1C, "Corsair"),
+    (0x1E7D, "Roccat"),
+    (0x31E3, "Wooting"),
+    (0x3434, "Keychron"),
+    (0x413C, "Dell"),
+];
+
+fn with_its_maker(vid: u16, name: Option<&str>) -> Option<String> {
+    let maker = MAKERS.iter().find(|(of, _)| *of == vid);
+    let maker = maker.map(|(_, maker)| *maker);
+    match (maker, name) {
+        (Some(maker), Some(name)) if !name.to_lowercase().contains(&maker.to_lowercase()) => {
+            Some(format!("{maker} {name}"))
+        }
+        (maker, name) => name.or(maker).map(str::to_string),
+    }
+}
+
 /// Of a list the devices this brand may open, each once.
 fn of_the_brand<'a>(ids: &[Hid], listed: &'a [Listed]) -> Vec<&'a Listed> {
     let mut ours: Vec<&Listed> = Vec::new();
@@ -235,7 +264,11 @@ impl HidDevices {
             brand: card.brand,
             place: Place::Hid(on.path.clone()),
             plug: on.plug.clone(),
-            name: on.name.clone(),
+            name: match ids.iter().all(|id| id.vid.is_some()) {
+                true => on.name.clone(),
+                // Of any maker, and the brand says nothing of which.
+                false => with_its_maker(on.plug.vid, on.name.as_deref()),
+            },
         });
         Ok(ours.collect())
     }

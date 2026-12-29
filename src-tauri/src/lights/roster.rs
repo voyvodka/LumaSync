@@ -17,8 +17,8 @@ use tauri::{AppHandle, Manager, Runtime};
 use super::brand_rows::{self, BrandRow, Known, KnownShape, SavedBrand, Settings};
 use super::found_blink::BLINKS;
 use super::host::{
-    found_again, is_plugged, strips_of, Cables, Facts, Found, Host, Hosted, Journal, Key,
-    LightSpec, Looked, Place, Plug, Report, Secret, JOURNAL_FILE,
+    found_again, is_plugged, plugged_at, strips_of, Cables, Facts, Found, Host, Hosted, Journal,
+    Key, LightSpec, Looked, Place, Plug, Plugged, Report, Secret, JOURNAL_FILE,
 };
 use super::keys;
 use super::list::{locked, note_changed, LightsState, SAVED_KEYS};
@@ -123,6 +123,8 @@ struct Kept {
     look: Option<HueFixture>,
     light: Arc<Hosted>,
     cable: Cable,
+    /// What the system calls it by now, for a HID device.
+    called: Option<String>,
 }
 
 /// What the port listing says of a light on a cable. Its thread does not look again by itself once the plug is
@@ -411,6 +413,7 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
                     look: light.row.look,
                     light: Arc::clone(&hosted),
                     cable: Cable::default(),
+                    called: None,
                 };
                 kept.insert(id.clone(), started);
                 hosted
@@ -491,9 +494,38 @@ fn hids_are<R: Runtime>(app: &AppHandle<R>, brand: &str) {
         }
         _ => None,
     });
+    roster.hids_are_called(app, brand, &plugged);
 }
 
 impl Roster {
+    /// One that was saved under its driver's name gets its own.
+    fn hids_are_called<R: Runtime>(&self, app: &AppHandle<R>, brand: &str, plugged: &[Plugged]) {
+        let mut is_news = false;
+        let mut lights = locked(&self.kept);
+        for kept in lights.values_mut() {
+            let Place::Hid(path) = &kept.drive.place else {
+                continue;
+            };
+            if kept.drive.brand.name() != brand {
+                continue;
+            }
+            let Some(at) = plugged_at(plugged, path, kept.drive.plug.as_ref()) else {
+                continue;
+            };
+            let at = Place::Hid(at.to_string());
+            let on = plugged.iter().find(|on| on.place == at);
+            let called = on.and_then(|on| on.name.clone());
+            if called.is_some() && called != kept.called {
+                kept.called = called;
+                is_news = true;
+            }
+        }
+        drop(lights);
+        if is_news {
+            note_changed(app);
+        }
+    }
+
     /// `is_there`: whether that light is plugged in; `None` where this listing does not say.
     fn plugs_are<R: Runtime>(&self, app: &AppHandle<R>, is_there: impl Fn(&Drive) -> Option<bool>) {
         let mut is_news = false;
@@ -551,6 +583,8 @@ impl Learned {
         if kept.drive.brand.has_parts() {
             // It says the name of the whole device, and its row has the one of its part.
             known.name = None;
+        } else if known.name.is_none() {
+            known.name.clone_from(&kept.called);
         }
         Self {
             of: kept.drive.clone(),

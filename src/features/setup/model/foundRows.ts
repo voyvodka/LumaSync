@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
 import { isUsbFound, shortPortName } from "@/features/device/model/deviceRail";
-import { makerName } from "@/features/lights/model/lights";
+import { isOfAnyMaker, makerName } from "@/features/lights/model/lights";
 import type { HueBridgeSummary } from "@/shared/contracts/hue";
 import lightBrands from "@/shared/contracts/lightBrands.json";
 import { LIGHT_BRAND, type FoundLight, type LightBrand, type LightId, type LightRow } from "@/shared/contracts/lights";
@@ -94,6 +94,7 @@ function brandedName({ brands, deviceName, model, variant }: FoundLight): string
   const [brand = LIGHT_BRAND.WLED] = brands;
   const label = makerName(brand, variant);
   const own = deviceName?.trim() || (brand === SAYS_MODEL && model) || "";
+  if (own !== "" && isOfAnyMaker(brand)) return own;
   if (own === "" || own.toLowerCase() === label.toLowerCase()) return label;
   return own.toLowerCase().startsWith(label.toLowerCase()) ? own : `${label} · ${own}`;
 }
@@ -122,7 +123,9 @@ export function rowPlace(row: FoundRow, rows: readonly FoundRow[], arrivals: Arr
   }
   if (row.kind === "light" && isOnComputer(row.found)) {
     const here = t("setup:row.onComputer");
-    return row.found.part === null ? here : `${lightBrands[row.found.brands[0]!].label} · ${here}`;
+    const brand = row.found.brands[0]!;
+    const isSaid = row.found.part !== null || (isOfAnyMaker(brand) && row.found.deviceName !== null);
+    return isSaid ? `${lightBrands[brand].label} · ${here}` : here;
   }
   const name = rowName(row, t);
   const isAlone = rows.every((other) => other.key === row.key || rowName(other, t) !== name);

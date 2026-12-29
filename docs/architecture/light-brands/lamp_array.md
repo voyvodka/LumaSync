@@ -28,6 +28,14 @@ at 50 a second this way. No code is taken from either.
 - **Lamps have true places**, so the device is a surface. A device that puts all lamps in one spot is a
   chain.
 
+## What it is called
+
+Its brand is Windows' name for lights of any maker, so the device's own name comes first and "Dynamic Lighting" under it. A
+Logitech G733 has its lamps on a device that Windows' Virtual HID Framework makes up, and that says "HID VHF Driver" for every
+such device. Then the name is what the USB device above it reports, found by the same vendor and product id
+(`hid/hardware.rs`). The maker comes from the vendor id where `MAKERS` has it (`hid.rs`). A light saved under the driver's
+name gets the real one when the device is listed next; a name the user gave stays.
+
 ## Windows
 
 While Windows lights the device, two writers would fight. The app reads Windows' switch and hands it over;

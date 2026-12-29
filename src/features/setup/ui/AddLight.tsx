@@ -25,7 +25,7 @@ import { RowButton, RowNote } from "@/shared/ui/SettingRow/SettingRow";
 import pageStyles from "@/shared/ui/SettingRow/SettingPage.module.css";
 
 import { HELD, LIST, NOBODY, SEARCHES, type Said, type Step } from "../model/addStep";
-import { FIREWALL_WISH, infoOf, isOfTile, NO_TILES, permitWishOf, takesAddress, tileName, tilesFor } from "../model/brandCatalogue";
+import { FIREWALL_WISH, infoOf, isOfTile, NO_TILES, permitWishOf, takesAddress, tileName, tilesFor, type BrandTile } from "../model/brandCatalogue";
 import { holdsKeyOf } from "../model/bridgePairing";
 import {
   arrivalKeys,
@@ -215,6 +215,11 @@ export function AddLight({
     const board = port.isSupported ? null : boardOf(port);
     return board === null ? [] : [{ key: `usb:${port.portName}`, port, board }];
   });
+  // What it is for was just said, so macOS may ask about the network now.
+  const pick = (tile: BrandTile) => {
+    search.begin();
+    steps.pick(tile, now.order);
+  };
   const no = { label: t("device:strip.firmware.cancel"), testId: "found-no", onAnswer: () => {} };
   /** Before a board is opened that can be somebody's printer. */
   const asksIfStrip = (onAnswer: () => void): Question => ({
@@ -428,7 +433,7 @@ export function AddLight({
           tiles={of === null ? tiles : { first: of.tiles, rest: [] }}
           isWhole={allBrands}
           onWhole={() => setAllBrands(true)}
-          onPick={(tile) => (of === null ? steps.pick(tile, now.order) : steps.pickFor(of.foundId, tile))}
+          onPick={(tile) => (of === null ? pick(tile) : steps.pickFor(of.foundId, tile))}
         />
         {of === null ? linkTo(t("setup:address.type"), openNotInList, "brands-address") : null}
       </>
@@ -448,6 +453,9 @@ export function AddLight({
         tile={tile}
         came={isSeen ? (came?.key ?? null) : null}
         isAsked={ofTile.length > 1}
+        hasRow={others.length > 0 || (tile === "usb" && unknown.length > 0)}
+        hasLooked={tile === "usb" || hasLooked}
+        onOther={brands.includes("openrgb") ? (other) => steps.pick(other, now.order) : undefined}
         onCame={() => came && take(came, said)}
         onAddress={
           tile === LIGHT_BRAND.HUE || tile === LIGHT_BRAND.WLED

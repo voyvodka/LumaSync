@@ -71,6 +71,11 @@ impl LightBrand {
         named.map_or(self.label(), |name| name)
     }
 
+    /// Windows' name for lights of any maker, which say themselves what they are.
+    pub(super) fn is_of_any_maker(self) -> bool {
+        self.0 == "lamp_array"
+    }
+
     pub fn name(self) -> &'static str {
         self.0
     }
