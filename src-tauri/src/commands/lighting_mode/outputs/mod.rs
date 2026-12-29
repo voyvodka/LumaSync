@@ -1951,7 +1951,7 @@ where
         .unwrap_or_else(|error| Err(format!("LIGHTING_TRANSITION_WORKER_FAILED: {error}")))
 }
 
-/// A poisoned lock still says what runs; the stop that follows reports it.
+/// A poisoned lock still says what runs, and an Off ends it.
 fn read_running<R: Runtime>(app: &AppHandle<R>) -> Result<LightingModeConfig, String> {
     let state = app.state::<LightingRuntimeState>();
     let owner = state.lock_owner_recovered();

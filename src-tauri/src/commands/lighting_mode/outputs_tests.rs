@@ -249,10 +249,9 @@ fn off_stops_the_worker_and_clears_the_outputs() {
     assert_eq!(rig.saved("lightingMode").unwrap()["kind"], json!("off"));
 }
 
-/// "still asks the other target to stop" and "drops the target that stopped
-/// and keeps the one that did not"
+/// The panic is the bug; lights that nothing can put out would be a second one.
 #[test]
-fn off_still_stops_hue_when_the_strip_stop_fails() {
+fn an_off_puts_the_lights_out_after_a_panic_and_a_mode_starts_again() {
     let rig = Rig::new(RigSetup::default());
     running(&rig, solid(1), &[Usb, Hue]);
     poison(&rig.state().runtime);
@@ -260,10 +259,10 @@ fn off_still_stops_hue_when_the_strip_stop_fails() {
     let result = apply(&rig, user(Some(off()), None));
 
     assert!(has(&rig, "hue:stop:mode_control"), "{:?}", events(&rig));
-    assert_eq!(result.status.code, "OUTPUTS_APPLIED_PARTIAL");
-    assert_eq!(result.outcome.stop_failed, vec![Usb]);
-    assert_eq!(result.snapshot.active_targets, vec![Usb]);
-    assert_eq!(result.snapshot.phase, LightingPhase::Idle);
+    assert_eq!(result.status.code, "OUTPUTS_APPLIED");
+    let last = rig.log.packets().pop().map(|(_, packet)| packet);
+    assert_eq!(last, Some(black_frame()));
+    running(&rig, solid(1), &[Usb]);
 }
 
 // ---------------------------------------------------------------------------

@@ -1247,7 +1247,8 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
     let hands_back = runtime_state.outputs.hands_back();
     let was_an_apps = runtime_state.outputs.note_shown(false);
     let (result, superseded_scene, ended, darken) = {
-        let mut owner = runtime_state.lock_owner()?;
+        // An Off and a quit put the lights out whatever broke before them.
+        let mut owner = runtime_state.lock_owner_recovered();
         let darken = (darken || owner.preview.has_the_lights()) && !hands_back;
         let ended = owner.active_mode.clone();
         let superseded_scene = owner.preview.end_scene();
@@ -1258,6 +1259,8 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
         owner.preview.test_prior = None;
         (result, superseded_scene, ended, darken)
     };
+    // Nothing runs, so what the broken change left half done is over: a mode can start again.
+    runtime_state.runtime.clear_poison();
     note_applied_mode(app, &result.mode);
     snapshot::publish_running(app, &result.mode);
     if let Some(scene) = superseded_scene {
