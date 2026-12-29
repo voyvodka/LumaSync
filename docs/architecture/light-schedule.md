@@ -40,9 +40,9 @@ rest. No listener is needed for any of it, and with no entry on there is no thre
   at no clock, so the return asks first (`before_the_return`), on the thread that heard of it and before
   `prepare_away`: otherwise what ran before would come up for a moment ahead of an Off.
 - *A save runs nothing of the past.* The old list is asked up to now, then the new one counts from now.
-- *Nothing runs twice.* `lightScheduleNote` holds when the list was last looked at, and the entry that ran last with its
-  day. A restart takes only what is later, so an Off that the user pressed a minute after an entry stays; a clock that is
-  set back meets the entry and its day. A time in the future, from a clock that ran ahead, is taken for now.
+- *Nothing runs twice.* `lightScheduleNote` holds when the list was last looked at, and of each entry the day and the
+  time it last came round. A restart takes only what is later, so an Off that the user pressed a minute after an entry
+  stays; a clock that is set back meets them all. An entry that is given a later time the same evening runs again. A time in the future, from a clock that ran ahead, is taken for now.
 
 ## When the lights are not free
 
@@ -54,7 +54,7 @@ would have been refused, and kept beside the return in memory it would be lost w
 **Under an app's light it changes what the app gives back** (`Before`). The app's light stays, on the lights it has. An Off
 put there is a real one at the end (`Before::put_out`): the lamps go off, where lights that were off before the app are
 only handed back. The lights the entry switches wait for that end too. They are in the note as well, and a launch switches
-them if LumaSync ended under the app.
+them if LumaSync ended under the app. A light that is forgotten meanwhile is passed over.
 
 **A test, a picture, LED Setup, an edit of a scene or a start under way is waited for.** One entry waits, whatever its age,
 and is tried again as the hold ends and each round. A newer one takes its place. A light the user chooses meanwhile drops it

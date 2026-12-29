@@ -145,7 +145,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
     onlyLight: "Nur {{name}}",
     othersOff: "Nicht markierte Lichter gehen aus.",
     hasToRun: "LumaSync muss zu diesen Zeiten laufen.",
-    noLockOnLinux: "Unter Linux erkennt es nicht, ob der Bildschirm gesperrt ist.",
+    noLockOnLinux: "Unter Linux erkennt es nicht, ob der Bildschirm gesperrt ist, und eine im Ruhezustand verpasste Zeit entfällt nach fünf Minuten.",
   },
   uiZoom: {
     label: "Größe der Oberfläche",

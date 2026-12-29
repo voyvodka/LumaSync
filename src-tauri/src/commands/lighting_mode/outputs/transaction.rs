@@ -2062,6 +2062,7 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
     let running = state.snapshot.read().mode;
     let running_kind = running.kind;
     let saved_now = || shell_state::persisted(app);
+    let mut untold = None;
     let outside = match by {
         AskedBy::Outside { since } | AskedBy::Schedule { since } if request.mode.is_some() => {
             let arrived = state.outputs.record_from_outside(
@@ -2075,8 +2076,9 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
                 Err(status) if request.lights.is_none() => {
                     return Ok(untouched(app, status));
                 }
-                Err(_) => {
+                Err(status) => {
                     // The lights are switched by now, and what runs follows them.
+                    untold = matches!(by, AskedBy::Schedule { .. }).then_some(status);
                     request.mode = None;
                     request.scene = None;
                     None
@@ -2325,6 +2327,10 @@ pub(super) async fn apply_outputs_saving<R: Runtime>(
     choice_answered(app, picture);
     if request.origin == LightingOrigin::Boot {
         crate::app_light::ready(app);
+    }
+    if let (Some(status), Ok(result)) = (untold, result.as_mut()) {
+        // An entry is the whole light, so one that only switched is not done.
+        result.status = status;
     }
     result
 }

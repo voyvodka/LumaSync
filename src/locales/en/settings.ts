@@ -142,7 +142,7 @@ export default {
     onlyLight: "Only {{name}}",
     othersOff: "Lights you don’t tick go off.",
     hasToRun: "LumaSync has to be running at these times.",
-    noLockOnLinux: "On Linux it can’t tell that the screen is locked.",
+    noLockOnLinux: "On Linux it can’t tell that the screen is locked, and a time that passes while the computer sleeps is left out after five minutes.",
   },
   uiZoom: {
     label: "Interface size",

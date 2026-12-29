@@ -1,5 +1,6 @@
 //! Which entry is due, by a clock that is handed in. Nothing here waits, reads the time or touches a light.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
@@ -18,6 +19,15 @@ pub(super) struct Due {
     pub entry: Entry,
     pub date: NaiveDate,
     pub at: DateTime<Utc>,
+}
+
+impl Due {
+    fn ran(&self) -> Ran {
+        Ran {
+            date: self.date,
+            time: self.entry.time,
+        }
+    }
 }
 
 /// When `time` comes on `date`: right after the gap where the clock is put forward over it, and the first of the two
@@ -54,13 +64,13 @@ fn latest<Z: TimeZone>(
     list: &[Entry],
     after: DateTime<Utc>,
     now: DateTime<Utc>,
-    ran: Option<&Ran>,
+    ran: &BTreeMap<String, Ran>,
 ) -> Option<Due> {
     let today = now.with_timezone(zone).date_naive();
     let since = after.with_timezone(zone).date_naive();
     // An entry has a day in every week, so nothing older can be the last one.
     let from = since.max(today - Days::new(7)) - Days::new(1);
-    let has_run = |due: &Due| ran.is_some_and(|ran| ran.id == due.entry.id && ran.date == due.date);
+    let has_run = |due: &Due| ran.get(&due.entry.id) == Some(&due.ran());
     times(zone, list, from, today)
         .into_iter()
         .filter(|due| due.at > after && due.at <= now && !has_run(due))
@@ -71,7 +81,8 @@ fn latest<Z: TimeZone>(
 pub(super) struct Table {
     list: Vec<Entry>,
     looked_at: DateTime<Utc>,
-    ran: Option<Ran>,
+    /// By the entry's id.
+    ran: BTreeMap<String, Ran>,
     /// The user has the lights in hand: tried again until they are free, whatever its age.
     waiting: Option<Due>,
     /// The user is away since. What comes due is for the return, at any age.
@@ -90,6 +101,8 @@ impl Table {
     /// Another list, once the old one was asked up to `now`: nothing of the past is due by it.
     pub(super) fn replace(&mut self, list: Vec<Entry>, now: DateTime<Utc>) {
         self.waiting.take_if(|due| !list.contains(&due.entry));
+        self.ran
+            .retain(|id, _| list.iter().any(|entry| entry.id == *id));
         self.list = list;
         self.looked_at = now;
     }
@@ -107,16 +120,13 @@ impl Table {
     /// The entry to do now, which is out of the table from here on.
     pub(super) fn claim<Z: TimeZone>(&mut self, zone: &Z, now: DateTime<Utc>) -> Option<Due> {
         let after = self.looked_at.min(now);
-        let due = latest(zone, &self.list, after, now, self.ran.as_ref());
+        let due = latest(zone, &self.list, after, now, &self.ran);
         self.looked_at = now;
         let Some(due) = due else {
             return self.waiting.take();
         };
         self.waiting = None;
-        self.ran = Some(Ran {
-            id: due.entry.id.clone(),
-            date: due.date,
-        });
+        self.ran.insert(due.entry.id.clone(), due.ran());
         if !self.is_away && now - due.at > LATE {
             log::info!("[schedule] an entry is left out: its time was missed");
             return None;
@@ -135,9 +145,13 @@ impl Table {
 
     /// What is to be saved. One that waits is not done: a launch a moment later does it.
     pub(super) fn note(&self) -> Note {
-        let (looked_at, ran) = match &self.waiting {
-            Some(due) => (due.at - TimeDelta::milliseconds(1), None),
-            None => (self.looked_at, self.ran.clone()),
+        let mut ran = self.ran.clone();
+        let looked_at = match &self.waiting {
+            Some(due) => {
+                ran.remove(&due.entry.id);
+                due.at - TimeDelta::milliseconds(1)
+            }
+            None => self.looked_at,
         };
         Note {
             looked_at: Some(looked_at),

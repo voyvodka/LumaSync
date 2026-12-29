@@ -21,7 +21,7 @@ use crate::commands::lighting_mode::outputs::{
     keep_scheduled, run_scheduled, LightingOutcome, Went,
 };
 use crate::commands::shell_state::{self, ShellStateChanged};
-use crate::lights::switch::{switch_lights, LightChoice};
+use crate::lights::switch::{switch_those_there, LightChoice};
 
 /// `LightScheduleSnapshot` in `src/shared/contracts/lightSchedule.ts`.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -266,9 +266,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
     };
     let offered = crate::lights::offers(app);
     let written = shell_state::update_from_rust(app, |state| {
-        if let Err(gone) = switch_lights(state, &lights, &offered) {
-            log::warn!("[schedule] a light it was to switch is gone: {gone}");
-        }
+        switch_those_there(state, &lights, &offered);
         let mut note = Note::read(state);
         note.lights = None;
         note.write(state);

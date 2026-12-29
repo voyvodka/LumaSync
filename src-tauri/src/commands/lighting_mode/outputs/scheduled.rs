@@ -8,7 +8,7 @@ use super::switch::{connect_missing, leave, let_go_later, Leaving, NamedLights};
 use super::*;
 use crate::app_light::saved::AppLight;
 use crate::lights::offers;
-use crate::lights::switch::{switch_lights, switchable, LightChoice, Switched};
+use crate::lights::switch::{switch_those_there, switchable, LightChoice, Switched};
 
 /// What an entry came to.
 #[derive(Debug)]
@@ -159,7 +159,8 @@ pub(crate) async fn run_scheduled<R: Runtime>(
     };
     match result.status.code.as_str() {
         "OUTPUTS_SUPERSEDED" => Went::Overtaken,
-        "OUTPUTS_HELD" => Went::Waits,
+        // One that comes as LumaSync ends is for the next launch.
+        "OUTPUTS_HELD" | "OUTPUTS_SHUTTING_DOWN" => Went::Waits,
         code if code.starts_with("OUTPUTS_APPLIED") => Went::Done,
         _ => refused(kind, result),
     }
@@ -197,22 +198,16 @@ impl OutputsState {
 /// after that turn. `None` where it could not be saved.
 fn switch_now<R: Runtime>(app: &AppHandle<R>, choice: &LightChoice) -> Option<Leaving> {
     let offered = offers(app);
-    let mut switched = Err(String::new());
+    let mut switched = Switched::default();
     let saved = shell_state::update_from_rust(app, |state| {
-        switched = switch_lights(state, choice, &offered);
-        switched.is_ok()
+        switched = switch_those_there(state, choice, &offered);
+        true
     });
-    let Switched { on, off } = match (switched, saved) {
-        (Ok(switched), Ok(_)) => switched,
-        (Err(id), Ok(_)) => {
-            warn!("[outputs] the schedule names a light that is gone: {id}");
-            return None;
-        }
-        (_, Err(error)) => {
-            warn!("[outputs] the schedule could not switch the lights: {error}");
-            return None;
-        }
-    };
+    if let Err(error) = saved {
+        warn!("[outputs] the schedule could not switch the lights: {error}");
+        return None;
+    }
+    let Switched { on, off } = switched;
     let state = app.state::<LightingRuntimeState>();
     let saved = shell_state::persisted(app);
     let strips = saved

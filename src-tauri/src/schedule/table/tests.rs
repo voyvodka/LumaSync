@@ -262,3 +262,43 @@ fn one_that_waits_is_tried_again_until_the_user_chooses() {
     assert!(table.drop_waiting());
     assert!(table.claim(&Europe, local("2026-06-01 23:41")).is_none());
 }
+
+/// It ran, or was left out, and then the user gives it a later time the same evening.
+#[test]
+fn an_entry_that_ran_runs_again_at_the_later_time_it_is_given() {
+    for looked in ["2026-06-01 23:00", "2026-06-01 23:10"] {
+        let mut table = table(
+            vec![entry("night", "23:00", &EVERY_DAY)],
+            local("2026-06-01 22:59"),
+        );
+        let _ = table.claim(&Europe, local(looked));
+
+        table.replace(
+            vec![entry("night", "23:30", &EVERY_DAY)],
+            local("2026-06-01 23:15"),
+        );
+
+        assert!(table.claim(&Europe, local("2026-06-01 23:30")).is_some());
+    }
+}
+
+#[test]
+fn a_clock_that_is_set_back_past_two_entries_runs_neither_again() {
+    let list = vec![
+        entry("evening", "22:00", &EVERY_DAY),
+        entry("night", "23:00", &EVERY_DAY),
+    ];
+    let mut before = table(list.clone(), local("2026-06-01 21:59"));
+    assert!(before.claim(&Europe, local("2026-06-01 22:00")).is_some());
+    assert!(before.claim(&Europe, local("2026-06-01 23:00")).is_some());
+
+    let mut table = Table::default();
+    table.begin(list, before.note(), local("2026-06-01 21:30"));
+
+    let ran = runs(
+        &mut table,
+        local("2026-06-01 21:30"),
+        local("2026-06-01 23:30"),
+    );
+    assert!(ran.is_empty(), "{ran:?}");
+}

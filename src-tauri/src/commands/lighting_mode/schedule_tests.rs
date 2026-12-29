@@ -241,3 +241,15 @@ fn with_the_lights_free_it_runs_on_the_lights_it_names_and_is_saved() {
     look(&rig);
     assert_eq!(runs(&rig), Ambilight, "it ran once");
 }
+
+#[test]
+fn a_light_that_is_forgotten_under_an_apps_light_holds_the_others_up_neither_then_nor_at_a_launch()
+{
+    let owed = json!({ "hue": false, "sold": true, "strip-1": true });
+    let rig = rig(1, json!({ "kind": "off" }));
+    rig.seed(json!({ "lightScheduleNote": { "lights": owed } }));
+
+    schedule::install(&rig.handle());
+
+    assert_eq!(rig.saved("lastOutputTargets").unwrap(), json!(["usb"]));
+}

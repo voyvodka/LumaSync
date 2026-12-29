@@ -145,7 +145,7 @@ const settings: AddedCatalogue<typeof enSettings> = {
     onlyLight: "{{name}} seulement",
     othersOff: "Les lumières non cochées s’éteignent.",
     hasToRun: "LumaSync doit être ouvert à ces heures.",
-    noLockOnLinux: "Sous Linux, il ne peut pas savoir si l’écran est verrouillé.",
+    noLockOnLinux: "Sous Linux, il ne peut pas savoir si l’écran est verrouillé, et une heure passée pendant la veille est ignorée après cinq minutes.",
   },
   uiZoom: {
     label: "Taille de l’interface",

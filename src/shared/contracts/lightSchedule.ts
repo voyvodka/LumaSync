@@ -61,8 +61,8 @@ export interface RefusedScheduleEntry {
 export interface LightScheduleNote {
   /** Epoch ms. Everything up to then was done or left out. */
   lookedAt?: number;
-  /** The entry that ran last and the local day it was for, `YYYY-MM-DD`. */
-  ran?: { id: string; date: string };
+  /** By `StoredScheduleEntry.id`, when it last came round: the local day, `YYYY-MM-DD`, and the time it had then. */
+  ran?: Record<string, { date: string; time: string }>;
   /** What is still to be switched as an app gives the lights back. */
   lights?: Record<LightId, boolean>;
 }

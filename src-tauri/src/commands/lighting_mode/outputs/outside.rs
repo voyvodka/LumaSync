@@ -242,7 +242,11 @@ pub(super) async fn set_for<R: Runtime>(
             // Somebody can have come during the switch's turn, which is done all the same.
             match make_ready(app, &request, &is_overtaken).await {
                 Ok(()) => change_what_runs(app, request).await?,
-                Err(status) if has_switched && status.code == "OUTPUTS_HELD" => {
+                Err(status)
+                    if has_switched
+                        && status.code == "OUTPUTS_HELD"
+                        && !matches!(by, AskedBy::Schedule { .. }) =>
+                {
                     info!("[outputs] {asked}: held after a switch");
                 }
                 Err(status) => return Ok(untouched(app, status)),

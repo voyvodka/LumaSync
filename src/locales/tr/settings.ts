@@ -145,7 +145,7 @@ const settings: Catalogue<typeof enSettings> = {
     onlyLight: "Yalnızca {{name}}",
     othersOff: "İşaretlemediğin ışıklar kapanır.",
     hasToRun: "Bu saatlerde LumaSync çalışıyor olmalı.",
-    noLockOnLinux: "Linux’ta ekranın kilitli olduğunu anlayamaz.",
+    noLockOnLinux: "Linux’ta ekranın kilitli olduğunu anlayamaz; bilgisayar uyurken geçen saat de beş dakikadan sonra atlanır.",
   },
   uiZoom: {
     label: "Arayüz boyutu",
