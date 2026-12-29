@@ -1,17 +1,23 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
 import { useLooksOfLights } from "@/features/looks/state/useLooks";
 
 import { brandLampsOf, withLooks } from "../model/brandLamps";
 import { inLamps, withSegments } from "../model/hueLamps";
+import { settledLights } from "../model/settledLights";
 import type { RoomMapPatch } from "./roomMapReducer";
 import type { UseRoomMapStateReturn } from "./useRoomMapState";
 
 type State = Pick<UseRoomMapStateReturn, "config" | "apply">;
+type Stored = State & Pick<UseRoomMapStateReturn, "settle" | "loading">;
 
 /** The stored room as it is shown and edited, with one light for each Hue lamp and for each lamp of another brand. */
-export function useLamps({ config: records, apply: applyToRecords }: State): State & { applyToRecords: State["apply"] } {
-  const lookOf = useLooksOfLights(brandLampsOf(records).length > 0);
+export function useLamps({ config: records, apply: applyToRecords, settle, loading }: Stored): State & { applyToRecords: State["apply"] } {
+  const lookOf = useLooksOfLights(brandLampsOf(records).length > 0 || records.usbStrips.some(({ lightId }) => lightId !== undefined));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: records are the trigger, since an undo brings back a room from before
+  useEffect(() => {
+    if (!loading) settle((room) => settledLights(room, lookOf));
+  }, [records, lookOf, loading, settle]);
   const config = useMemo(() => inLamps(withLooks(records, lookOf)), [records, lookOf]);
   const apply = useCallback<State["apply"]>(
     (patch: RoomMapPatch, ...options) => {

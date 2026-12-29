@@ -31,7 +31,7 @@ describe("what a light is", () => {
 
   it("knows a lamp by its maker's code and leaves the rest to its brand", () => {
     expect(said({ brand: "govee", model: "H6076" }).look).toBe("signe");
-    expect(said({ brand: "govee", model: "H9999" }).isGuess).toBe(true);
+    expect(said({ brand: "govee", model: "H9999" })).toEqual({ look: "lightstrip", isGuess: true });
     expect(said({ brand: "nanoleaf", model: "NL29" }).look).toBe("squarePanels");
     expect(said({ brand: "lifx", model: "31" }).look).toBe("lightstrip");
     expect(said({ brand: "lifx", model: "317" }).look).toBe("bulb");

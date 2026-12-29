@@ -35,6 +35,9 @@ import {
 
 import { decorLightObjectId, furnitureObjectId, hueChannelObjectId, TV_ANCHOR_OBJECT_ID, usbStripObjectId } from "@/features/room-map/model/objectId";
 import { backlightOf } from "@/features/room-map/model/backlight";
+import { brandOf } from "@/features/room-map/model/brandLamps";
+import { hasOwnKeys } from "@/features/room-map/model/deskKeys";
+import { lampsOn } from "@/features/room-map/model/lightSeat";
 import { channelStops, segmentsOf } from "@/features/room-map/model/hueLamps";
 import { facesAfter } from "@/features/room-map/model/screenTurned";
 import { isOverhead } from "@/features/room-map/model/hueHang";
@@ -61,7 +64,8 @@ import { ridersOf } from "../model/riders";
 import { contactShadow, FLOOR_NAME, floorFinish, floorParts, NOT_FLOOR, roomLights, WALL_THICKNESS, wallFootShade, type WallGap, wallGeometry } from "./scene/environment";
 import { baseOf, classifyFurniture, drawnTop, placedSurfaceTop } from "../model/furnitureModel";
 import { type LampFamily, ONE_SIDED } from "../model/lampFamily";
-import { isLook, modelOf, NEAREST } from "../model/lampLooks";
+import { isDevice, variantOf } from "../model/deviceLooks";
+import { hasOwnModel, nearestTo } from "../model/lampLooks";
 import { DUSK_AT, filmShare, type MoodLevels, paletteColour, pastDusk } from "../model/roomMood";
 import { furnitureParts, groundShade } from "./scene/furniture";
 import { buildGlow, FROST, frostedShade, type Lamp, lampHue, lampLevel, litMaterial, poolTexture, type SentLight, type WallPlane } from "./scene/glow";
@@ -71,9 +75,10 @@ import { noteRun, type Painted, recolour } from "./scene/recolour";
 import { joined, mergeParts, type Part, transformParts } from "./scene/parts";
 import { type LampFixture, lampFixture, type LampGlow } from "./scene/lamps";
 import { lampLights } from "./scene/lampLights";
+import type * as Devices from "./scene/devices";
 import type * as Looks from "./scene/lookRoom";
 import { astray, cutAlong, liesAt, stripThrough } from "./scene/lampZones";
-import { BLOOM_LAYER, OVERLAY } from "./scene/bloom";
+import { BLOOM_LAYER, OVERLAY, glowPass } from "./scene/bloom";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
 import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
@@ -157,6 +162,8 @@ export interface RoomSceneOptions {
   accents?: typeof Accents;
   /** The lamps `needsLooks` asks for; without them each is drawn as the nearest there is. */
   looks?: typeof Looks;
+  /** The devices `needsDevices` asks for, by the same rule. */
+  devices?: typeof Devices;
   /** The saved strips, whose layouts give the one behind the screen its shape. */
   strips?: readonly SavedStrip[];
 }
@@ -345,7 +352,9 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const place = new Matrix4()
       .makeTranslation(centre.x, base, centre.z)
       .multiply(new Matrix4().makeRotationY(-((item.rotation ?? 0) * Math.PI) / 180));
-    const parts = furnitureParts(item, model.kind === "monitor" ? { ...model, pole: stands.get(item.id) } : model, options.accents);
+    // A keyboard of the user's own lies where the desk has one drawn.
+    const bare = model.kind === "desk" && (model.screenX !== null || model.keys !== undefined) && hasOwnKeys(config, item);
+    const parts = furnitureParts(item, model.kind === "monitor" ? { ...model, pole: stands.get(item.id) } : bare ? { ...model, bare } : model, options.accents);
     transformParts(parts, place);
     const id = furnitureObjectId(item.id);
     liftable(id, centre.x, centre.z).turn = -((item.rotation ?? 0) * Math.PI) / 180;
@@ -395,7 +404,9 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const lamps: Lamp[] = [];
   const strays: number[] = [];
   const channels = channelStops(config.hueChannels);
-  const looks = options.looks?.lookRoom({ kit: KIT, Box3, Color, Matrix4, Quaternion, Vector3, BLOOM_LAYER, FROST, lampHue, lampLevel, litMaterial, mergeParts });
+  const looks = options.looks?.lookRoom({ kit: KIT, Box3, Color, Matrix4, Quaternion, Vector3, BLOOM_LAYER, FROST, glowPass, lampHue, lampLevel, litMaterial, mergeParts, devices: options.devices });
+  /** A pair of speakers goes to both sides of the screen, however wide it is. */
+  const apart = Math.max((config.tvAnchor?.width ?? 0) / 2 + 0.1, 0.42);
   const piecesOf = new Map<Lamp, Lamp[]>();
   /** The boxes of the looks on each wall, by edge index. */
   const looksOn = new Map<number, Pickable[]>();
@@ -403,7 +414,8 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const point = hueChannelScenePoint(channel, config.zones, dims, mount);
     const spots = segmentsOf(channel, config).map((one) => hueChannelScenePoint(one, config.zones, dims, mount));
     const stops = channels[index]!;
-    const drawnAs = modelOf(resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb");
+    const brand = brandOf(channel);
+    const drawnAs = resolveHueFixture(channel) ?? options.lampFamilies?.get(channel.channelIndex) ?? "bulb";
     const stored = resolveHueFacing(channel);
     const aims = ONE_SIDED.has(drawnAs);
     const toWall = aims && stored !== undefined ? (stored * Math.PI) / 180 : nearestWallFacing(point.x, point.z, edges);
@@ -414,7 +426,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     const edge = away.indexOf(wall);
     const drawnApart =
       looks &&
-      isLook(drawnAs) &&
+      hasOwnModel(drawnAs) &&
       looks.stand(drawnAs, point, {
         spots,
         stops,
@@ -424,12 +436,18 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
         edge,
         facing: toWall,
         colourOf: lampColour,
-        outside: corners !== null && outsideOutline(point.x + W / 2, point.z + D / 2, corners),
+        // A device lights itself and the top it stands on: no wall, no ceiling and nobody's face.
+        outside: isDevice(drawnAs) || (corners !== null && outsideOutline(point.x + W / 2, point.z + D / 2, corners)),
+        id,
+        variant: brand ? variantOf(brand.lightId ?? brand.structureId) : 0,
+        apart: Math.min(apart, 0.7),
       });
     if (drawnApart) {
       const { parts, pick, held, lamp, onWall } = drawnApart;
       if (onWall && !liftables.has(wallLooksId(edge))) liftable(wallLooksId(edge), 0, 0);
-      if (!overhead(drawnAs, point.y)) sort(parts, onWall ? wallLooksId(edge) : null);
+      // In the hand it is itself, as a piece of furniture is.
+      if (isDevice(drawnAs)) liftable(id, point.x, point.z).turn = -toWall;
+      if (!overhead(drawnAs, point.y)) sort(parts, onWall ? wallLooksId(edge) : isDevice(drawnAs) ? id : null);
       fixtures.set(id, held);
       const pickable: Pickable = { id, kind: "light", ...pick, aims, rises: true, stored: point };
       pickables.push(pickable);
@@ -437,7 +455,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       lamps.push(lamp);
       return lamp;
     }
-    const family = isLook(drawnAs) ? NEAREST[drawnAs] : drawnAs;
+    const family = nearestTo(drawnAs);
     const facing = ONE_SIDED.has(family) ? toWall : liesAt(spots);
     const fixture = stand(id, family, point, facing, channel.lying === true);
     const run = family === "lightstrip" && spots.length > 1 ? stripThrough(spots.map((at) => ({ ...at, y: Math.max(at.y, surfaceUnder(at.x, at.z, at.y, surfaces) + 0.05) })), fixture.glow) : null;
@@ -636,8 +654,12 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   // cut. A wall along x wraps each corner the room bulges out at, so the walls meet there; at a
   // corner it turns in at, the next wall already covers the joint from outside, and a wrap would
   // poke into the room.
-  const lookGlow = options.calm ? null : looks?.glow();
-  if (lookGlow) scene.add(lookGlow.mesh);
+  const lookGlows = (options.calm ? undefined : looks?.glow()) ?? [];
+  for (const lit of lookGlows) {
+    scene.add(lit.mesh);
+    for (const [id, entry] of liftables) entry.spans.push(...lit.of(id));
+  }
+  const looksOnWall = (edge: number) => lookGlows.flatMap((lit) => lit.onWall(edge));
   const wallMaterial = solid(0.95);
   const walls = edges.map((e, i) => {
     const alongX = e.outwardZ !== 0;
@@ -656,7 +678,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     mesh.receiveShadow = true;
     scene.add(mesh);
     const hangings = build.hangings.get(i)?.map(({ pick }) => pick) ?? [];
-    const spans = [...[wallItemsId(i), wallLooksId(i), ...hangings.map(({ id }) => id)].flatMap((id) => liftables.get(id)?.spans ?? []), ...(lookGlow?.onWall(i) ?? [])];
+    const spans = [...[wallItemsId(i), wallLooksId(i), ...hangings.map(({ id }) => id)].flatMap((id) => liftables.get(id)?.spans ?? []), ...looksOnWall(i)];
     return {
       mesh,
       shaped,
@@ -722,11 +744,12 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   /** The object each channel is sent under, by its place in the room's list. */
   const sentAs: string[] = [];
   config.hueChannels.forEach((lamp, i) => segmentsOf(lamp, config).forEach((zone, k) => (sentAs[channels[i]![k]!] = hueChannelObjectId(zone.channelIndex))));
-  const sent: SentLight = { light: new Float32Array(sentAs.length * 3), has: new Uint8Array(sentAs.length), share: 0, gain: 1 };
+  const zonesSent = new Map<number, Float32Array>();
+  const sent: SentLight = { light: new Float32Array(sentAs.length * 3), has: new Uint8Array(sentAs.length), share: 0, gain: 1, zones: zonesSent };
   let painted: Parameters<Beams["paint"]> = [null, 1, undefined, 0, sent];
   const paintLamps = () => {
     const [lampColour, level, palette] = painted;
-    for (const each of [real, glow, lookGlow]) each?.paint(lampColour, level, palette, sent);
+    for (const each of [real, glow, ...lookGlows]) each?.paint(lampColour, level, palette, sent);
     throws?.paint(...painted);
   };
   if (glow) scene.add(...glow.objects);
@@ -826,11 +849,31 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       const bytes = of?.get(id);
       changed ||= sent.has[i] !== Number(bytes !== undefined);
       sent.has[i] = Number(bytes !== undefined);
+      const count = bytes ? Math.floor(bytes.length / 3) : 0;
+      if (count < 2) zonesSent.delete(i);
       if (!bytes) return;
-      const [r, g, b] = asSeen(bytes);
-      zoneLight.setRGB(r! / 255, g! / 255, b! / 255, SRGBColorSpace).toArray(one);
-      changed ||= one.some((part, c) => Math.fround(part) !== sent.light[i * 3 + c]);
-      sent.light.set(one, i * 3);
+      if (count < 2) {
+        const [r, g, b] = asSeen(bytes);
+        zoneLight.setRGB(r! / 255, g! / 255, b! / 255, SRGBColorSpace).toArray(one);
+        changed ||= one.some((part, c) => Math.fround(part) !== sent.light[i * 3 + c]);
+        sent.light.set(one, i * 3);
+        return;
+      }
+      const last = zonesSent.get(i);
+      const all = last?.length === count * 3 ? last : new Float32Array(count * 3);
+      changed ||= all !== last;
+      const mean = [0, 0, 0];
+      for (let zone = 0; zone < count; zone++) {
+        const [zr, zg, zb] = asSeen(bytes.subarray(zone * 3, zone * 3 + 3));
+        zoneLight.setRGB(zr! / 255, zg! / 255, zb! / 255, SRGBColorSpace).toArray(one);
+        for (let c = 0; c < 3; c++) {
+          changed ||= Math.abs(all[zone * 3 + c]! - one[c]!) > 1e-4;
+          all[zone * 3 + c] = one[c]!;
+          mean[c]! += one[c]! / count;
+        }
+      }
+      sent.light.set(mean, i * 3);
+      zonesSent.set(i, all);
     });
     changed ||= sent.has.includes(1) && (sent.share !== share || sent.gain !== gain);
     [sent.share, sent.gain] = [share, gain];
@@ -917,7 +960,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
           spanHider(liftables.get(pick.id)!.spans)(true);
         }
         const rest = [wallItemsId(edge), wallLooksId(edge), ...build.hangings.get(edge)!.map(({ pick }) => pick.id).filter((id) => !at.ids.has(id))];
-        wall.items = spanHider([...rest.flatMap((id) => liftables.get(id)?.spans ?? []), ...(lookGlow?.onWall(edge) ?? [])]);
+        wall.items = spanHider([...rest.flatMap((id) => liftables.get(id)?.spans ?? []), ...looksOnWall(edge)]);
         wall.items(wall.lowered);
       }
       freeObjects(at.group, [...materials.values()]);
@@ -1096,7 +1139,9 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
       // A lamp has nothing to lift, and still takes its group along.
       const piece = liftables.get(objectId) ?? (riders.size > 0 ? { spans: [], extras: [], pivot: { x, z } } : null);
       if (!piece || (piece.spans.length === 0 && piece.extras.length === 0 && riders.size === 0)) return null;
-      for (const id of withRiders ? ridersOf(config, new Set([objectId, ...group]), models) : []) {
+      const taken = new Set([objectId, ...group]);
+      const devices = () => lampsOn(config, taken, models).map(({ channelIndex }) => hueChannelObjectId(channelIndex));
+      for (const id of withRiders ? [...ridersOf(config, taken, models), ...devices()] : []) {
         const rider = liftables.get(id);
         if (rider) riders.set(id, rider);
       }

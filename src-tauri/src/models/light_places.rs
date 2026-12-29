@@ -2,6 +2,8 @@
 //! strip that is drawn (`src/shared/contracts/roomMap.ts`). What each takes of the picture goes by it, as a Hue lamp's
 //! does. docs/architecture/room-map.md, "A light of another brand stands as a Hue lamp does".
 
+use std::collections::BTreeMap;
+
 use lights::shape::Shape;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -108,20 +110,30 @@ fn run(entry: &Value, base: f64) -> Option<Stands> {
     Some(Stands::Run(points.collect()))
 }
 
-/// What the user says each light is, whatever the room was told as it was put there.
-pub fn with_looks(mut places: Vec<LightPlace>, lights: Option<&Value>) -> Vec<LightPlace> {
-    let rows = lights.and_then(|lights| lights.get("rows")?.as_array());
-    for row in rows.into_iter().flatten() {
-        let Ok(said) = HueFixture::deserialize(&row["look"]) else {
+/// Each light as what it is now, whatever the room was told as it was put there. A device is no run of zones, though it
+/// was laid out as one once.
+pub fn with_looks(
+    mut places: Vec<LightPlace>,
+    looks: &BTreeMap<String, HueFixture>,
+) -> Vec<LightPlace> {
+    for place in &mut places {
+        let Some(is) = looks.get(&place.light_id) else {
             continue;
         };
-        for place in places
-            .iter_mut()
-            .filter(|place| row["id"] == *place.light_id)
-        {
-            if let Stands::Lamp { fixture, .. } = &mut place.stands {
-                *fixture = Some(said);
+        match &mut place.stands {
+            Stands::Lamp { fixture, .. } => *fixture = Some(*is),
+            Stands::Run(points) if is.is_device() => {
+                let at = points.first().copied().unwrap_or_default();
+                place.is_backlight = false;
+                place.stands = Stands::Lamp {
+                    at,
+                    facing: None,
+                    lies: false,
+                    fixture: Some(*is),
+                    look: None,
+                };
             }
+            Stands::Run(_) => {}
         }
     }
     places
@@ -267,6 +279,38 @@ mod tests {
 
     fn places(room: Value) -> Vec<LightPlace> {
         light_places(room.as_object().unwrap(), None, 1.0)
+    }
+
+    /// Wrong light: a headset put on the wall as lines of light, or as a strip, by a build that knew no device.
+    #[test]
+    fn a_light_that_is_a_device_is_one_whatever_the_room_was_told() {
+        let state = json!({ "lights": { "rows": [
+            { "id": "a", "brand": "lamp_array", "on": true, "known": { "name": "Logitech G733 Gaming Headset" } },
+            { "id": "b", "brand": "lamp_array", "on": true, "known": { "name": "G733", "partKind": "headset" } },
+            { "id": "c", "brand": "lamp_array", "on": true, "look": "bulb", "known": { "partKind": "headset" } },
+            { "id": "d", "brand": "govee", "on": true, "known": { "model": "H6076" } },
+        ] } });
+        let looks = crate::lights::looks::looks_in(state.as_object().unwrap());
+        let lamp = |id: &str| json!({ "id": id, "kind": "lamp", "lightId": id, "x": 1.0, "y": 0.0, "mountHeightMeters": 1.4, "fixture": "lightLines" });
+        let room = json!({
+            "structures": [lamp("a"), lamp("c"), lamp("d")],
+            "usbStrips": [{ "stripId": "s", "lightId": "b", "startX": 0.0, "startY": 0.0, "endX": 2.0, "endY": 0.0, "mountHeightMeters": 1.0 }],
+        });
+        let is: BTreeMap<String, Option<HueFixture>> = with_looks(places(room), &looks)
+            .into_iter()
+            .map(|place| match place.stands {
+                Stands::Lamp { fixture, .. } => (place.light_id, fixture),
+                Stands::Run(_) => (place.light_id, None),
+            })
+            .collect();
+        let headset = Some(HueFixture::Headset);
+        let as_they_are = [
+            headset,
+            headset,
+            Some(HueFixture::Bulb),
+            Some(HueFixture::Signe),
+        ];
+        assert_eq!(is.into_values().collect::<Vec<_>>(), as_they_are);
     }
 
     #[test]

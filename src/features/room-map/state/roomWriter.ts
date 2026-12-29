@@ -104,6 +104,8 @@ export interface RoomMap {
   changeRoom: (change: RoomChange) => Promise<RoomChangeResult>;
   editLayouts: (edit: RoomListEdit) => Promise<boolean>;
   takeLights: (read: HueAreaRead) => Promise<boolean>;
+  /** What follows from what the lights are, and is no edit of anybody's: no step to undo. */
+  settle: (edit: (room: RoomMapConfig) => RoomMapConfig) => void;
   reload: () => void;
   retrySave: () => void;
 }
@@ -1139,6 +1141,13 @@ export function createRoomMap(): RoomMap {
     changeRoom,
     editLayouts,
     takeLights,
+    settle: (edit) => {
+      const run = () => {
+        if (!hasRead || !isOnScreen(view.map.roomId) || edit(view.map.config) === view.map.config) return;
+        dispatch({ type: "readLights", read: (room) => ({ room: edit(room), moved: false }), resave: true });
+      };
+      if (!self.waitForHand(run)) run();
+    },
     reload: () => {
       if (show === null) return;
       set({ loadFailed: false, loading: true });

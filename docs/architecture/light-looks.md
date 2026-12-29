@@ -19,7 +19,7 @@ The first that says something counts (`src/features/looks/model/lookFacts.ts`):
    Peripherals are looked for in what a LampArray or OpenRGB says alone: elsewhere the name is the user's, and "Speaker
    left" on a string of lights says where it hangs. A dock or a stand is not the thing it holds.
 4. **The brand**, where all its lights are one thing.
-5. Else it is a small device, and the page that added it asks "What is this?" with pictures. Passing it over is fine.
+5. Else it is a small device, or a strip for a Govee, which makes lamps alone, and the page that added it asks "What is this?" with pictures. Passing it over is fine.
 
 A wrong guess is worse than none, so a model goes into the catalogue only where its kind is certain. A name that two kinds
 share stays out.
@@ -30,6 +30,21 @@ a list is written there, as an edit by hand (`editByHand`), so that no program's
 `models/light_places.rs`), because how far a lamp reaches goes by what it is. The
 place on file keeps what the light was without a pick as it was put there, and no edit of the room writes that anew: a
 pick written there would stay after the user went back to automatic.
+
+## Whether it is a device
+
+A keyboard or a headset lies in a place of its own and takes the whole picture (`room-map.md`, "A device with lights in it").
+**That goes by the look the light has, never by the `fixture` in the room**, which may be from before anybody knew: a
+headset was once saved as lines of light on the wall.
+
+- The room shows each lamp as what its light is (`withLooks`), so whatever asks about a shown light asks that.
+- `settledLights` moves one whose place was found for a lamp (`laidAs`, else `fixture`) to where a device lies, once, and
+  a device that was laid out as a strip becomes a lamp there. It runs as the room opens and at every change of it or of
+  the lights, so a pick made in a list with the room closed is followed at the next opening. It is nobody's edit and no
+  step to undo. A place that is locked stays.
+- Rust works the look out for itself (`lights/looks.rs`), from the same catalogue: it samples with no window open. It leaves
+  out the models of peripherals, since every device takes the same. Where only the brand says something, the look in the
+  room stands.
 
 ## The catalogue's facts
 

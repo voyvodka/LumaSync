@@ -22,6 +22,7 @@ use super::host::{
 };
 use super::keys;
 use super::list::{locked, note_changed, LightsState, SAVED_KEYS};
+use super::looks::look_of;
 use super::saved::{self, trimmed, Saved};
 use super::search::{offers, plugged};
 use super::wire::{LightBrand, LightHardware, LightPartKind, LightVariant};
@@ -391,9 +392,9 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
         let id = &light.row.id;
         let hosted = match kept.get_mut(id).filter(|kept| kept.drives(&light.drive)) {
             Some(kept) => {
-                is_other |= kept.area != light.area || kept.look != light.row.look;
+                is_other |= kept.area != light.area || kept.look != look_of(light.row);
                 (kept.drive, kept.area) = (light.drive, light.area.clone());
-                kept.look = light.row.look;
+                kept.look = look_of(light.row);
                 Arc::clone(&kept.light)
             }
             None => {
@@ -410,7 +411,7 @@ fn follow<R: Runtime>(app: &AppHandle<R>, state: &Map<String, Value>) -> bool {
                 let started = Kept {
                     drive: light.drive,
                     area: light.area.clone(),
-                    look: light.row.look,
+                    look: look_of(light.row),
                     light: Arc::clone(&hosted),
                     cable: Cable::default(),
                     called: None,

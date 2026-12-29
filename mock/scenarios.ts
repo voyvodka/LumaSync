@@ -58,6 +58,7 @@ export const SCENARIO_IDS = [
   "brands-added",
   "brands-in-room",
   "desk-devices",
+  "old-headset",
   "room-strips",
   "room-two-lights",
   "room-many-lights",
@@ -429,6 +430,16 @@ function withDeskDevices(w: MockWorld): MockWorld {
   return { ...withBrands(w), shellState: { ...w.shellState, ...{ lights: { took: [], me: "0".repeat(32), rows } } } };
 }
 
+/** The room of a build that knew no device yet: a headset as lines of light on the wall. */
+function withOldHeadset(w: MockWorld): MockWorld {
+  const old = withDeskDevices(w);
+  const { lights } = old.shellState as unknown as { lights: { rows: object[] } };
+  const row = { id: "headset", brand: "lamp_array", on: true, known: { zones: 2, shape: "chain", name: "Logitech G733 Gaming Headset", hasState: true } };
+  const map = ROOM_MAP_PRESETS["two-monitors"].build()!;
+  const place = { id: "headset-place", kind: STRUCTURE_LAMP, lightId: "headset", x: 0.6, y: 0.05, mountHeightMeters: 1.4, fixture: "lightLines" };
+  return { ...old, shellState: { ...old.shellState, ...{ lights: { ...lights, rows: [row] } }, roomMap: { ...map, structures: [...(map.structures ?? []), place as never] } } };
+}
+
 const LIT: MockLightStanding = { state: "lit", reason: null, detail: null };
 const blockedFor = (reason: MockLightStanding["reason"], detail: string | null = null): MockLightStanding => ({
   state: "blocked",
@@ -695,6 +706,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     label: "Lights: what stands on a desk",
     summary: "A keyboard, a mouse, a headset, a case the user said it of, one that nobody knows, a floor lamp, a strip and Hue.",
     build: () => ({ ...withDeskDevices(withHue(strips([usbStrip("desk", "COM10", "Desk")]))), scenario: "desk-devices" }),
+  },
+  "old-headset": {
+    id: "old-headset",
+    label: "Room: a headset saved as lines of light",
+    summary: "Put on the wall by a build that knew no devices. It lies on the desk once the room is open.",
+    build: () => ({ ...withOldHeadset(strips([usbStrip("tv", "COM10", "TV")])), scenario: "old-headset" }),
   },
   "brands-in-room": {
     id: "brands-in-room",

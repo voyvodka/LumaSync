@@ -1493,6 +1493,9 @@ export interface LampStructure extends StructureBase {
   lying?: boolean;
   fixture?: HueFixture;
   lookAt?: HueLookAt | null;
+  /** What its place was last found for: something hung or stood as a lamp, or a device lying where one does. Absent ⇒
+   *  by `fixture`. Once its light is the other, it moves. */
+  laidAs?: "lamp" | "device";
 }
 
 export type RoomStructure = ColumnStructure | BeamStructure | WindowStructure | DoorStructure | NicheStructure | LightStructure | PictureStructure;

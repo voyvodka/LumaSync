@@ -8,10 +8,12 @@ import { KIT } from "../../src/features/room-view/ui/scene/accentKit";
 import { furnitureParts } from "../../src/features/room-view/ui/scene/furniture";
 import { frostedShade } from "../../src/features/room-view/ui/scene/glow";
 import { lampFixture } from "../../src/features/room-view/ui/scene/lamps";
+import { device } from "../../src/features/room-view/ui/scene/devices";
 import { look } from "../../src/features/room-view/ui/scene/looks";
 import type { Part } from "../../src/features/room-view/ui/scene/parts";
 import type { LampFamily } from "../../src/features/room-view/model/lampFamily";
-import { isLook, modelOf } from "../../src/features/room-view/model/lampLooks";
+import { isDevice } from "../../src/features/room-view/model/deviceLooks";
+import { isLook } from "../../src/features/room-view/model/lampLooks";
 import { FURNITURE_CATALOGUE, FURNITURE_VARIANTS, type FurnitureType, type FurnitureVariant } from "../../src/shared/contracts/roomMap";
 
 export interface Pictured {
@@ -72,22 +74,21 @@ const LAMP_PLACE: Readonly<Record<LampFamily, readonly [height: number, off: num
   mousePad: [0.07, 0.4],
   gamepad: [0.07, 0.4],
   wheel: [0.07, 0.4],
-  speakers: [0.07, 0.4],
+  speakers: [0.07, 0.25],
   microphone: [0.07, 0.4],
   laptop: [0.07, 0.4],
   pcTower: [0.07, 0.4],
   pcShowcase: [0.07, 0.4],
-  gamingChair: [0.07, 0.4],
+  gamingChair: [0.07, 0.6, 205],
   deskDevice: [0.07, 0.4],
 };
 export const lampPlace = (family: LampFamily) => LAMP_PLACE[family];
 
-function lampParts(kind: LampFamily): Part[] {
-  const family = modelOf(kind);
+function lampParts(family: LampFamily): Part[] {
   const [y, wall] = lampPlace(family);
   const { height: ceiling } = LAMP_ROOM_M;
-  if (isLook(family)) {
-    const { body, zones } = look(KIT, family, { y, surface: 0, ceiling, wall });
+  if (isLook(family) || isDevice(family)) {
+    const { body, zones } = isDevice(family) ? device(KIT, family, { surface: 0, variant: 0 }) : look(KIT, family, { y, surface: 0, ceiling, wall });
     return [...body, ...zones.flat()];
   }
   const { body, glow } = lampFixture(family, { x: 0, y, z: 0 }, 0, ceiling);

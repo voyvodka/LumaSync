@@ -51,6 +51,8 @@ export interface Lamp {
   /** The channels it shines by, each by its place in the room's list: it is their colours' mean. Absent ⇒ the one
    *  with its own index. */
   stops?: readonly number[];
+  /** The part of its light's own zones that this one shows, from 0 to 1, where all of them are sent. */
+  part?: readonly [from: number, to: number];
   /** Its part of the light its lamp throws on the floor; absent ⇒ all of it. */
   share?: number;
   /** One of the house's own lights: its own white at its own level, whatever mode runs. */
@@ -205,6 +207,8 @@ export interface SentLight {
   /** How far they lie over the mode's, and how lit they are, as a strip's (`LiveRow`). */
   share: number;
   gain: number;
+  /** Every zone of a light of several, three parts each, by its place in the list. */
+  zones?: ReadonlyMap<number, Float32Array>;
 }
 
 const one = new Color();
@@ -215,6 +219,15 @@ function sentTo(lamp: Lamp, index: number, sent: SentLight | undefined): number 
   const stops = (lamp.stops ?? [index]).filter((stop) => sent.has[stop]);
   if (stops.length === 0) return null;
   own.setRGB(0, 0, 0);
+  const all = lamp.part && stops.length === 1 ? sent.zones?.get(stops[0]!) : undefined;
+  if (all && lamp.part) {
+    const count = all.length / 3;
+    const from = Math.min(Math.floor(lamp.part[0] * count), count - 1);
+    const to = Math.max(Math.ceil(lamp.part[1] * count - 1e-6), from + 1);
+    for (let zone = from; zone < to; zone++) own.add(one.fromArray(all, zone * 3));
+    own.multiplyScalar(1 / (to - from));
+    return Math.max(own.r, own.g, own.b);
+  }
   for (const stop of stops) own.add(one.fromArray(sent.light, stop * 3));
   own.multiplyScalar(1 / stops.length);
   return Math.max(own.r, own.g, own.b);

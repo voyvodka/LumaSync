@@ -34,7 +34,7 @@ export const factsOfFound = ({ brands, deviceName, model, partKind, usb }: Pick<
 
 /** Every brand's lights stand for one look unless something says otherwise; those of the rest can be anything. */
 const OF_FORM: Readonly<Partial<Record<LightBrandInfo["form"], HueFixture>>> = { strip: "lightstrip", box: "lightstrip", bulb: "bulb", panels: "hexPanels", board: "pcTower" };
-const ANYTHING: ReadonlySet<LightBrand> = new Set<LightBrand>(["openrgb", "lamp_array", "govee"]);
+const ANYTHING: ReadonlySet<LightBrand> = new Set<LightBrand>(["openrgb", "lamp_array"]);
 
 const OF_KIND: Readonly<Record<LightPartKind, HueFixture>> = {
   keyboard: "keyboard",
@@ -78,7 +78,9 @@ export function lookOf(facts: LookFacts, known: KnownLook | undefined): Resolved
   if (model) return { look: model, isGuess: false };
   if (!known) return { look: null, isGuess: false };
   const usual = ANYTHING.has(brand) ? undefined : OF_FORM[(lightBrands[brand] as LightBrandInfo).form];
-  return usual ? { look: usual, isGuess: false } : { look: "deskDevice", isGuess: true };
+  if (usual) return { look: usual, isGuess: false };
+  // All of Govee's are lamps, most of them strips, and none stands for the rest.
+  return ANYTHING.has(brand) ? { look: "deskDevice", isGuess: true } : { look: "lightstrip", isGuess: true };
 }
 
 /** What it is while the user says nothing. */

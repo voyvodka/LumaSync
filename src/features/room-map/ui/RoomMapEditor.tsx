@@ -6,6 +6,7 @@ import { shortPortName } from "@/features/device/model/deviceRail";
 import { placementStrip } from "@/features/strips/model/placementStrip";
 import { usePreference } from "@/features/persistence/preferences";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { isDevice } from "@/features/room-view/model/deviceLooks";
 import { outlineCorners } from "@/features/room-view/model/roomOutline";
 import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
@@ -511,7 +512,8 @@ export function RoomMapEditor({
       const ref = parseObjectId(id);
       if (!ref || ref.kind !== "hue") return ref !== null && roomObjectAdapter(ref).rotateBy !== null;
       const lamp = visibleHueChannels.find((ch) => ch.channelIndex === ref.channelIndex);
-      return lamp !== undefined && turnAngle(lamp, resolveHueFixture(lamp) ?? lampFamilies.get(ref.channelIndex) ?? "bulb", docConfig) !== null;
+      const look = lamp && (resolveHueFixture(lamp) ?? lampFamilies.get(ref.channelIndex) ?? "bulb");
+      return look !== undefined && (isDevice(look) || turnAngle(lamp!, look, docConfig) !== null);
     },
     [visibleHueChannels, lampFamilies, docConfig],
   );
@@ -1042,7 +1044,7 @@ export function RoomMapEditor({
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
       if (!target) return;
       const light = "fixture" in patch ? brandOf(target)?.lightId : undefined;
-      // What a light of another brand is, is said of the light and not of its place.
+      // What a light of another brand is, is said of the light and not of its place, which follows it (`settledLights`).
       if (light !== undefined) setLook(light, patch.fixture ?? null);
       const next = light === undefined ? { ...target, ...patch } : target;
       if (next === target && worldZ === undefined) return;

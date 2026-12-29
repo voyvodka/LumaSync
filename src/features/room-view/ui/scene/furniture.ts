@@ -70,7 +70,7 @@ export function furnitureParts(item: FurniturePlacement, model: FurnitureModel, 
       : model.kind === "monitor"
       ? (accents?.monitor(KIT, monitorHold(model), screenBend("monitor", model.aspect, w, model.curve)) ?? [block(w, model.tall, 0.02, 0, model.mount - model.tall / 2, 0, PALETTE.bezel, 0.004)])
       : model.kind === "desk" && model.look
-        ? shapedDesk(w, d, model.screenX ?? model.keys?.x ?? null, model.look, f, top ?? DESK_TOP, accents)
+        ? shapedDesk(w, d, model.screenX ?? model.keys?.x ?? null, model.look, f, top ?? DESK_TOP, accents, model.bare)
         : build(w, d, model, f, rand, top, Math.cos(((item.rotation ?? 0) * Math.PI) / 180) < -1e-6);
   tagFinishes(parts, f);
   // A stored height scales the model upright; the shelving kinds and a desk of a picked look take it as a
@@ -152,7 +152,7 @@ function build(w: number, d: number, model: Exclude<FurnitureModel, { kind: "com
     case "bench":
       return bench(w, d, f);
     case "desk":
-      return desk(w, d, model.screenX ?? model.keys?.x ?? null, model.keys?.turned ?? model.turned ?? turned, f);
+      return desk(w, d, model.screenX ?? model.keys?.x ?? null, model.keys?.turned ?? model.turned ?? turned, f, model.bare);
     case "coffeeTable":
       return coffeeTable(w, d, f);
     case "sideTable":
@@ -422,7 +422,7 @@ function bench(w: number, d: number, f: Finish): Part[] {
 }
 
 /** A U of steel under each end, a drawer hung at one side, and what a desk with a screen has on it. */
-function desk(w: number, d: number, screenX: number | null, turned: boolean, f: Finish): Part[] {
+function desk(w: number, d: number, screenX: number | null, turned: boolean, f: Finish, bare = false): Part[] {
   const topY = DESK_TOP - 0.03;
   const frameZ = Math.max(d / 2 - 0.05, 0.02);
   const post = Math.min(0.03, frameZ / 2);
@@ -439,7 +439,7 @@ function desk(w: number, d: number, screenX: number | null, turned: boolean, f: 
   if (screenX === null) return parts;
   if (w >= 1.1 && d >= 0.45) parts.push(...deskDrawer(w, d, 0, 1, sitter, topY, f));
   // In the middle: clear of the screen's foot whichever way the desk is turned under it.
-  return [...parts, ...deskTop(w, d, screenX, DESK_TOP, 0)];
+  return bare ? parts : [...parts, ...deskTop(w, d, screenX, DESK_TOP, 0)];
 }
 
 /** A drawer hung under one `end` of a desk's run, whose middle is at `z`, its face to the `sitter`. */
@@ -469,11 +469,11 @@ function deskTop(w: number, d: number, screenX: number, top: number, kz: number)
 
 /** One whose shape, legs or leg colour was picked. Until its models are read, or where they cannot be, the
  *  steel desk of old as deep as its run: over the whole box it was a slab across an L's open corner. */
-function shapedDesk(w: number, d: number, screenX: number | null, look: DeskLook, f: Finish, top: number, accents?: typeof Accents): Part[] {
+function shapedDesk(w: number, d: number, screenX: number | null, look: DeskLook, f: Finish, top: number, accents?: typeof Accents, bare = false): Part[] {
   const plan = deskPlan(w, d, look.shape);
   const back = (plan.runD - d) / 2;
   if (!accents) {
-    const parts = desk(w, plan.runD, screenX, false, f);
+    const parts = desk(w, plan.runD, screenX, false, f, bare);
     for (const { geometry } of parts) geometry.scale(1, top / DESK_TOP, 1).translate(0, 0, back);
     return parts;
   }
@@ -482,6 +482,7 @@ function shapedDesk(w: number, d: number, screenX: number | null, look: DeskLook
   // The drawer goes with the frame, at the end with no wing; a curved front has no straight one to hang it behind.
   const hung = look.legs === "frame" && plan.shape !== "curved" && w >= 1.1 && plan.runD >= 0.45;
   if (hung) parts.push(...deskDrawer(w, plan.runD, back, plan.wing > 0 ? -1 : 1, look.flipped ? -1 : 1, top - 0.03, f));
+  if (bare) return parts;
   // Laid from the sitter's side, the mouse at their right hand.
   const laid = deskTop(w, plan.runD, look.flipped ? -screenX : screenX, top, plan.shape === "curved" ? -0.03 : back);
   if (look.flipped) for (const { geometry } of laid) geometry.rotateY(Math.PI);

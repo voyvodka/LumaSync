@@ -16,6 +16,7 @@ mod found_blink;
 pub(crate) mod host;
 mod keys;
 pub(crate) mod list;
+pub(crate) mod looks;
 pub(crate) mod pairing;
 pub(crate) mod reporting;
 mod roster;

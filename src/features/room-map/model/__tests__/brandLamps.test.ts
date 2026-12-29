@@ -8,6 +8,7 @@ import { hueChannelObjectId, parseObjectId } from "../objectId";
 import { lightPlaced } from "../placeLight";
 import { mergeEditorSave } from "../roomMapMerge";
 import { roomObjectAdapter } from "../roomObjectKinds";
+import { settledLights } from "../settledLights";
 
 const panels = { id: "p", kind: STRUCTURE_LAMP, lightId: "panels", x: 1, y: 0.5, mountHeightMeters: 1.5, fixture: "hexPanels", later: { kept: true } } as unknown as LampStructure;
 const door = { id: "d", kind: "door", x: 2, y: 0, width: 0.9, heightMeters: 2, hinge: "left", swing: "in" };
@@ -61,6 +62,20 @@ it("gives a light the one place that waits for its kind, and else a new one: a r
   const beside = edited(stored, (shown) => lightPlaced(shown, wiz, () => true, { look: "bulb", said: "bulb" }, () => "new").patch);
   expect(brandLampsOf(beside)[1]).toMatchObject({ id: "new", lightId: "wiz", fixture: "bulb" });
   const row = { ...wiz, id: "row", device: { shape: "chain" } as never, deviceZones: 15 };
-  const { usbStrips } = edited(stored, (shown) => lightPlaced(shown, row, () => true, { look: "bulb", said: "bulb" }, () => "new").patch);
+  const { usbStrips } = edited(stored, (shown) => lightPlaced(shown, row, () => true, { look: "lightstrip", said: "lightstrip" }, () => "new").patch);
   expect(usbStrips).toMatchObject([{ lightId: "row", ledCount: 15, mountHeightMeters: expect.any(Number) }]);
+});
+
+it("lays a lamp's light on the desk once it is a device, and leaves it where the user puts it after", () => {
+  const isHeadset = (id: string) => (id === "panels" ? ("headset" as const) : null);
+  expect(settledLights(stored, () => null)).toBe(stored);
+  const laid = settledLights(stored, isHeadset);
+  const [lamp] = brandLampsOf(laid);
+  expect(lamp).toMatchObject({ id: "p", fixture: "hexPanels", laidAs: "device", later: { kept: true } });
+  expect(lamp!.mountHeightMeters).toBeLessThan(0.1);
+  const moved = { ...laid, structures: laid.structures!.map((entry) => (entry.id === "p" ? { ...entry, x: 3 } : entry)) } as RoomMapConfig;
+  expect(settledLights(moved, isHeadset)).toBe(moved);
+  const row = { ...stored, structures: [], usbStrips: [{ stripId: "s", startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 2, lightId: "panels" }] } as RoomMapConfig;
+  const { usbStrips, structures } = settledLights(row, isHeadset);
+  expect([usbStrips, structures]).toMatchObject([[], [{ lightId: "panels", fixture: "headset" }]]);
 });

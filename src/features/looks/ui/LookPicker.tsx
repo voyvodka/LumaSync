@@ -37,7 +37,7 @@ function LookPopover({ open, onClose, anchorRef, label, picked, said, isDevice, 
     <Popover open={open} onClose={onClose} anchorRef={anchorRef} side="below" width={GRID_PX} label={label} role="dialog">
       <Suspense fallback={<div style={{ height: "min(420px, 50vh)" }} />}>
         <LampGrid
-          picked={picked ?? (said === null ? "deskDevice" : null)}
+          picked={picked}
           said={said}
           isSaid={said !== null}
           isDevice={isDevice}
@@ -72,7 +72,7 @@ const saidOf = ({ look, isGuess }: Resolved) => (isGuess ? null : look);
 
 /** The picture of a light: a button where the user can say what it is, which is every light but a strip and the Hue area. */
 export function LightLook({ light, name, tone }: { light: LightRow; name: string; tone?: LookMarkProps["tone"] }) {
-  const { look } = useRowLook(light);
+  const { look, isGuess } = useRowLook(light);
   const known = useKnownLooks(light.device !== null);
   if (light.device === null) return <LookMark look={look} colour={light.id} tone={tone} />;
   return (
@@ -81,7 +81,7 @@ export function LightLook({ light, name, tone }: { light: LightRow; name: string
       look={look}
       colour={light.id}
       tone={tone}
-      picked={light.device.look}
+      picked={light.device.look ?? (isGuess ? look : null)}
       said={saidOf(lookOf({ ...factsOf(light), look: null }, known))}
       isDevice={ofDesk(light)}
       onPick={(next) => setLook(light.id, next)}
@@ -90,28 +90,29 @@ export function LightLook({ light, name, tone }: { light: LightRow; name: string
 }
 
 const LIKELY: readonly HueFixture[] = ["keyboard", "mouse", "headset", "mousePad", "speakers", "pcTower"];
+const LIKELY_LAMP: readonly HueFixture[] = ["lightstrip", "playBar", "signe", "tableLamp", "ceiling", "bulb"];
 
 /** Asked of a light that nothing says it of, as it was added. Passed over, it stays a small device. */
 export function LookQuestion({ light, name }: { light: LightRow; name: string }) {
   const { t } = useTranslation();
-  const { isGuess } = useRowLook(light);
+  const { look, isGuess } = useRowLook(light);
   const [open, setOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement | null>(null);
   if (!isGuess) return null;
-  const pick = (look: HueFixture | null) => setLook(light.id, look);
+  const pick = (next: HueFixture | null) => setLook(light.id, next);
   const label = t("lights:look.change", { name });
   return (
     <span className={styles.ask} role="group" aria-label={`${t("lights:look.ask")} ${name}`} data-testid="look-ask">
       <span className={styles.question}>{t("lights:look.ask")}</span>
-      {LIKELY.map((look) => (
-        <button key={look} type="button" className={styles.choice} title={t(FAMILY_KEY[look])} aria-label={t(FAMILY_KEY[look])} onClick={() => pick(look)}>
-          <LookMark look={look} />
+      {(ofDesk(light) ? LIKELY : LIKELY_LAMP).map((one) => (
+        <button key={one} type="button" className={styles.choice} title={t(FAMILY_KEY[one])} aria-label={t(FAMILY_KEY[one])} onClick={() => pick(one)}>
+          <LookMark look={one} />
         </button>
       ))}
       <button ref={moreRef} type="button" className={cx(styles.choice, styles.more)} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
         {t("lights:look.more")}
       </button>
-      <LookPopover open={open} onClose={() => setOpen(false)} anchorRef={moreRef} label={label} picked={null} said={null} isDevice={ofDesk(light)} onPick={pick} />
+      <LookPopover open={open} onClose={() => setOpen(false)} anchorRef={moreRef} label={label} picked={look} said={null} isDevice={ofDesk(light)} onPick={pick} />
     </span>
   );
 }
