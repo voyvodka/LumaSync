@@ -46,6 +46,7 @@ export const SCENARIO_IDS = [
   "usb-unsupported-only",
   "capture-denied",
   "persist-failing",
+  "settings-unread",
   "one-strip",
   "two-strips",
   "strip-did-not-start",
@@ -133,6 +134,7 @@ function base(): MockWorld {
       workerStopped: false,
     },
     persistFails: false,
+    settingsUnread: false,
     forcedCodes: {},
     forcedThrows: [],
     extraLatencyMs: 0,
@@ -1099,6 +1101,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     label: "Saving fails",
     summary: "Every write to the store is refused. Exercises the persist banners.",
     build: () => ({ ...furnished(), persistFails: true, scenario: "persist-failing" }),
+  },
+  "settings-unread": {
+    id: "settings-unread",
+    label: "Settings not read",
+    summary: "The settings file is there and could not be read: an empty start that saves nothing and asks for a restart.",
+    build: () => ({ ...base(), shellState: {}, persistFails: true, settingsUnread: true, scenario: "settings-unread" }),
   },
 };
 

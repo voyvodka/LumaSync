@@ -164,6 +164,7 @@ export const shellHandlers = {
     return {
       state: shellStateBacking ? ({ ...shellStateBacking } as Partial<ShellState>) : null,
       revision: shellStateRevision,
+      isUnread: getWorld().settingsUnread,
     };
   },
   [SHELL_COMMANDS.PATCH_SHELL_STATE]: ({ patch }) => {

@@ -103,6 +103,34 @@ pub(super) async fn end_run<R: Runtime>(
     Ok(ended.wled)
 }
 
+/// The strips `ended` left lit, black. The WLED device among them is still to be switched off.
+pub(super) async fn blank_what_ended<R: Runtime>(
+    app: &AppHandle<R>,
+    ended: LightingModeConfig,
+) -> Result<Option<LeftWled>, String> {
+    blocking(app, move |app| Ok(blank_usb_after_off(app, &ended))).await
+}
+
+/// `blank_what_ended` with the WLED device switched off, as an Off leaves it, or handed back where an app's
+/// light goes that had come over lights that were off.
+pub(super) async fn darken_what_ended<R: Runtime>(app: &AppHandle<R>, ended: LightingModeConfig) {
+    let outputs = &app.state::<LightingRuntimeState>().outputs;
+    let left = if outputs.hands_back() {
+        blocking(app, move |app| {
+            hand_back_strips(app, &ended);
+            Ok(None)
+        })
+        .await
+    } else {
+        blank_what_ended(app, ended).await
+    };
+    match left {
+        Ok(Some(wled)) => wled.switch_off(app).await,
+        Ok(None) => {}
+        Err(error) => warn!("[outputs] the strips of the mode that ended stay lit: {error}"),
+    }
+}
+
 /// Asked by the bridge work of the turn that holds `ticket`, so it can stop short: a newer request
 /// wants the lights off, or Hue out of them.
 pub(super) fn hue_unwanted<R: Runtime>(app: &AppHandle<R>, ticket: u64) -> GiveUp {

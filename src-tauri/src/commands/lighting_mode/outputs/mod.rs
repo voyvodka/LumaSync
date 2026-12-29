@@ -29,8 +29,8 @@ use super::snapshot::{
 };
 use super::strip_set::{strip_to_drive, strip_to_drive_without, strips_among, strips_from};
 use super::transition::{
-    apply_config_blocking, code_of, drives_strips_of, end_lighting_blocking, no_device_status,
-    worker_start_failed,
+    apply_config_blocking, blank_usb_after_off, code_of, drives_strips_of, end_lighting_blocking,
+    hand_back_strips, no_device_status, worker_start_failed,
 };
 use super::tuning::{
     accepting_for_running, retune_lighting, LightingTuning, RunLook, ScenePlay, StoredTuning,
@@ -1953,7 +1953,7 @@ where
         .unwrap_or_else(|error| Err(format!("LIGHTING_TRANSITION_WORKER_FAILED: {error}")))
 }
 
-/// A poisoned lock still says what runs; the stop that follows reports it.
+/// A poisoned lock still says what runs, and an Off ends it.
 fn read_running<R: Runtime>(app: &AppHandle<R>) -> Result<LightingModeConfig, String> {
     let state = app.state::<LightingRuntimeState>();
     let owner = state.lock_owner_recovered();

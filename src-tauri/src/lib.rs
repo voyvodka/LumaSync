@@ -641,6 +641,30 @@ pub fn run() {
                 });
             }
 
+            // A logout or a service manager asks with these, and by default they end the process with the
+            // lights as they are.
+            #[cfg(target_os = "linux")]
+            {
+                use tokio::signal::unix::{signal, SignalKind};
+                let asked = [
+                    (SignalKind::terminate(), shutdown::ShutdownTrigger::Sigterm),
+                    (SignalKind::hangup(), shutdown::ShutdownTrigger::Sighup),
+                ];
+                for (kind, trigger) in asked {
+                    let app_for_signal = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        match signal(kind) {
+                            Ok(mut stream) => {
+                                if stream.recv().await.is_some() {
+                                    shutdown::begin(&app_for_signal, trigger, false);
+                                }
+                            }
+                            Err(error) => log::warn!("[shutdown] {trigger:?} is not heard: {error}"),
+                        }
+                    });
+                }
+            }
+
             startup_timing::mark("setup done");
             Ok(())
         })

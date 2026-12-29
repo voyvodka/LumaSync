@@ -1,5 +1,7 @@
 import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
 
+import { useLeaveRequester } from "@/features/shell/navigationStore";
+import type { UpdateMetadata } from "@/shared/contracts/updater";
 import { usePresence } from "@/shared/lib/usePresence";
 import { useMirroredStore, useStoreSelector, type Store } from "@/shared/lib/store";
 import { useStableHandlers } from "@/shared/lib/useStableCallback";
@@ -102,6 +104,13 @@ export function UpdateModalHost() {
   const isModalOpen = useUpdaterState(selectModalOpen);
   const state = useUpdaterState(selectState);
   const { downloadAndInstall, dismiss, checkForUpdates, devSetState } = useUpdaterActions();
+  const requestLeave = useLeaveRequester();
+  // The installer starts the app anew, and an unsaved layout would go with it. The question is under this card, so the
+  // card is put away for it; with nothing to ask, the download has it up again before anything is drawn.
+  const install = (update: UpdateMetadata) => {
+    dismiss();
+    requestLeave(() => void downloadAndInstall(update));
+  };
   const open = isModalOpen && isUpdateModalStatus(state);
   // Closing leaves the card as it was while it fades, not blank or reset to idle.
   const lastShownRef = useRef(state);
@@ -112,7 +121,7 @@ export function UpdateModalHost() {
     <UpdateModal
       state={open ? state : lastShownRef.current}
       leaving={leaving}
-      onInstall={downloadAndInstall}
+      onInstall={install}
       onDismiss={dismiss}
       onRetry={() => void checkForUpdates()}
       onDevClose={() => devSetState({ status: "idle" })}

@@ -323,7 +323,8 @@ status bar is gone from every page.
   `outputAvailability`), which is no fault and offers no link, nor the button that turns a mode on: it could not be
   pressed, and the switches stand beside it. Switched on again a strip takes two seconds to open;
   until then it is `"checking"`, or the only light would read "No lights connected yet · Add a light" beside its own
-  "Connecting…".
+  "Connecting…". A light of another brand has no port and no session the page could ask, so its own row answers for it
+  (`canLight`), and what the session went without (`usb` on every fresh install) never switches it off.
 - **What goes off with a press on another light is said in one line** (`switchedOffBeside`, `SWITCHED_OFF`): of two
   WLED devices one runs, and a row that went off by itself read as a fault. The line starts with the
   light's name, since compact shows only its beginning. `useLightSwitches` reads the list during the press, so the
@@ -772,8 +773,8 @@ per-edge placement tuned to their room, and the defaults work without it. First 
 working ambient lighting without ever mentioning it.
 
 **Every shutdown path converges on one watchdog-guaranteed cleanup.** `src-tauri/src/shutdown.rs`
-owns it: the tray Quit item, Ctrl+C in dev, Cmd+Q, a programmatic exit or restart, and the Windows
-update installer all go through the same `ShutdownCoordinator`. The first trigger wins and later ones
+owns it: the tray Quit item, Ctrl+C in dev, SIGTERM and SIGHUP on Linux (a logout, a service
+manager), Cmd+Q, a programmatic exit or restart, and the Windows update installer all go through the same `ShutdownCoordinator`. The first trigger wins and later ones
 are logged and ignored. Cleanup runs on a worker thread (never the macOS main thread — running it
 inline from a tray callback was the v1.5.1 deadlock) in three bounded steps (lighting 1.5 s, Hue by
 3.3 s, sink), and a separate watchdog thread forces the exit after 4 seconds regardless of what
@@ -797,7 +798,10 @@ parks.
   never relaunches on its own. A relaunch drops `--tray`, since it is always one the user asked for.
 - *The Windows installer runs the cleanup inline.* The updater plugin launches the installer and
   calls `process::exit` itself, so `on_before_exit` runs the same three steps synchronously, without
-  a watchdog to race it. The installer relaunches the app.
+  a watchdog to race it. The installer relaunches the app. With a shutdown already under way the hook waits for
+  that cleanup, since the process ends as soon as it returns. An installer that does not start after the hook
+  has run leaves an app without windows and lights, and every later quit would be ignored as a second one:
+  `relaunch_after_failed_installer` restarts it, with a watchdog of its own.
 
 **An update restarts the app on macOS and Linux.** There the plugin replaces the bundle (or
 AppImage) in place and returns, and nothing used to restart it: the modal sat on "Installing". The
@@ -1029,7 +1033,9 @@ strip's settings were spread over tabs — hardware in Devices, layout and scree
 "Edit ›" on a strip jumped to another tab that always edited the primary strip, whichever strip it
 came from. LED Setup now opens over Devices on the strip it was asked for (`navigationStore`'s
 `ledSetup`), full width as its canvas needs, with "‹ <strip>" back to that strip's page; the page
-stays mounted under it, and any other way to a section leaves it, through its leave guard. Every
+stays mounted under it, and any other way to a section leaves it, through its leave guard; so does an update, whose
+installer starts the app anew. Quit in the tray does not ask. A notice about the screen leads here only with a strip in
+the list, else to Lights: a layout saved without one makes a strip nobody has. Every
 other way in — the "set up next" notice, "Light it" on a new strip — opens it on the strip a layout with no strip named applies to. It saves to the
 strip by id (`update_light`). Test names the strip it is for and carries the layout as it is drawn, unsaved
 edits and all: with several strips it lit whichever was connected, with this one's layout. A

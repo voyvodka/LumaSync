@@ -753,6 +753,8 @@ export interface ShellStateSnapshot {
   state: Partial<ShellState> | null;
   /** Accepted writes since the process started; the token `replace_shell_state` compares. */
   revision: number;
+  /** The settings file is there and could not be read: every write is refused until the app starts again. */
+  isUnread: boolean;
 }
 
 /** Argument of `patch_shell_state`, sent as `{ patch }`. */

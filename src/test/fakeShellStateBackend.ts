@@ -116,6 +116,7 @@ export function createFakeShellStateBackend(initial: StateObject | null = null):
           return settle().then<ShellStateSnapshot>(() => ({
             state: state ? { ...state } : null,
             revision,
+            isUnread: false,
           }));
         case SHELL_COMMANDS.PATCH_SHELL_STATE:
           // JSON, as `invoke` sends it: an `undefined` value never arrives.

@@ -274,6 +274,8 @@ export interface MockWorld {
   };
   /** Every shell-state write fails, reproducing the persist banners. */
   persistFails: boolean;
+  /** `isUnread` of the shell-state snapshot. */
+  settingsUnread: boolean;
   /**
    * Command → the status code it should answer with, overriding the fixture's
    * own verdict. This is what a real failure looks like here: a coded status

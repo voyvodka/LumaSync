@@ -356,8 +356,33 @@ impl From<EffectPayloadWire> for EffectPayload {
     }
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct SolidPayloadWire {
+    r: Option<Value>,
+    g: Option<Value>,
+    b: Option<Value>,
+    brightness: Option<Value>,
+    kelvin: Option<Value>,
+    painted: Option<Value>,
+}
+
+impl From<SolidPayloadWire> for SolidColorPayload {
+    fn from(wire: SolidPayloadWire) -> Self {
+        Self {
+            r: wire_channel(wire.r.as_ref()),
+            g: wire_channel(wire.g.as_ref()),
+            b: wire_channel(wire.b.as_ref()),
+            brightness: wire_unit(wire.brightness.as_ref()).unwrap_or(DEFAULT_SOLID.brightness),
+            kelvin: rounded_into(wire.kelvin.as_ref(), SOLID_KELVIN_RANGE),
+            painted: wire.painted.as_ref().and_then(Painted::read),
+        }
+    }
+}
+
+/// Read field by field, as `normalizeSolidColorPayload` reads it: one that is no number is the default's.
 #[derive(Clone, Deserialize, Serialize, PartialEq, Debug)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "SolidPayloadWire")]
 pub struct SolidColorPayload {
     pub r: u8,
     pub g: u8,
@@ -366,33 +391,18 @@ pub struct SolidColorPayload {
     /// Solid's White tab: present ⇒ `r/g/b` are derived from it
     /// (`SolidColorPayload::resolved`). It stacks with the colour correction's
     /// own white point, deliberately: one is a choice, the other calibration.
-    #[serde(
-        default,
-        deserialize_with = "lenient_kelvin",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub kelvin: Option<u16>,
     /// Lights in colours of their own over that. Absent in a request, what is stored stays (`inherit_painted`),
     /// and `{}` takes it back; the file and the snapshot name it only where something is painted.
-    #[serde(
-        default,
-        deserialize_with = "Painted::read_leniently",
-        skip_serializing_if = "Painted::says_nothing"
-    )]
+    #[serde(skip_serializing_if = "Painted::says_nothing")]
     pub painted: Option<Painted>,
 }
 
 /// `SOLID_KELVIN_RANGE` in `src/shared/contracts/mode.ts`.
 pub(crate) const SOLID_KELVIN_RANGE: (u16, u16) = (2000, 6500);
 
-/// A kelvin that is not a number is no kelvin; one out of range is clamped.
-fn lenient_kelvin<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<u16>, D::Error> {
-    let value = Option::<Value>::deserialize(deserializer)?;
-    Ok(rounded_into(value.as_ref(), SOLID_KELVIN_RANGE))
-}
-
+/// What is not a number is none; one out of range is clamped.
 pub(super) fn rounded_into(value: Option<&Value>, (min, max): (u16, u16)) -> Option<u16> {
     value
         .and_then(Value::as_f64)
@@ -472,56 +482,85 @@ pub(crate) const DEFAULT_SOLID: SolidColorPayload = SolidColorPayload {
     painted: None,
 };
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct AmbilightPayloadWire {
+    brightness: Option<Value>,
+    black_border_detection: Option<Value>,
+    smoothing_alpha: Option<Value>,
+    saturation: Option<Value>,
+    lighting_smoothing_preset: Option<Value>,
+    hue_intensity_preset: Option<Value>,
+    output_delay_ms: Option<Value>,
+}
+
+impl From<AmbilightPayloadWire> for AmbilightPayload {
+    fn from(wire: AmbilightPayloadWire) -> Self {
+        let number = |value: Option<Value>| {
+            let number = value?.as_f64()? as f32;
+            number.is_finite().then_some(number)
+        };
+        let preset = |value: Option<Value>| LightingSmoothingPreset::deserialize(value?).ok();
+        Self {
+            brightness: wire_unit(wire.brightness.as_ref()).unwrap_or(1.0),
+            black_border_detection: wire
+                .black_border_detection
+                .and_then(|value| value.as_bool())
+                .unwrap_or_default(),
+            smoothing_alpha: number(wire.smoothing_alpha),
+            saturation: number(wire.saturation),
+            lighting_smoothing_preset: preset(wire.lighting_smoothing_preset),
+            hue_intensity_preset: preset(wire.hue_intensity_preset),
+            output_delay_ms: rounded_into(wire.output_delay_ms.as_ref(), OUTPUT_DELAY_RANGE_MS),
+        }
+    }
+}
+
 /// Tunables for `LightingModeKind::Ambilight` — brightness plus the
-/// sampling/smoothing knobs applied on top of raw screen capture.
+/// sampling/smoothing knobs applied on top of raw screen capture. Read field by field, as Solid's.
 #[derive(Clone, Deserialize, Serialize, PartialEq, Debug, Default)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "AmbilightPayloadWire")]
 pub struct AmbilightPayload {
     pub brightness: f32,
     /// Enable automatic letterbox / pillarbox detection.
     /// When true, black borders are detected every 0.5 s and excluded from sampling.
+    // Tells `verify:shell-contracts` that a request may leave it out; the wire struct reads it.
     #[serde(default)]
     pub black_border_detection: bool,
     /// EWMAalpha for per-frame color smoothing. Range [0.05, 1.0].
     /// 1.0 = instant (no smoothing); lower values = slower, smoother transitions.
     /// Defaults to 0.35 when absent.
-    #[serde(default)]
     pub smoothing_alpha: Option<f32>,
     /// Post-sampling color saturation factor. Range [0.5, 2.0].
     /// 1.0 = identity (no change); 0.5 ≈ half-saturated; 2.0 ≈ vivid.
     /// Defaults to 1.0 when absent.
-    #[serde(default)]
     pub saturation: Option<f32>,
     /// Unified smoothing preset (v1.4 unification). When present, governs
     /// the EWMA coefficient for both USB and Hue output sinks. Takes
     /// priority over the deprecated `smoothing_alpha` continuous slider
     /// and `hue_intensity_preset`.
-    #[serde(default)]
     pub lighting_smoothing_preset: Option<LightingSmoothingPreset>,
     /// Deprecated — use `lighting_smoothing_preset`. Kept for backward
     /// compatibility with pre-v1.4 payloads that still carry this field.
     /// Will be removed in v1.5.
-    #[serde(default)]
     pub hue_intensity_preset: Option<LightingSmoothingPreset>,
     /// Holds every light back, for a screen that shows the picture late, in whole milliseconds.
     /// Absent in a request, the one stored stays (`inherit_delay`): 0 turns it off.
-    #[serde(
-        default,
-        deserialize_with = "lenient_delay",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output_delay_ms: Option<u16>,
 }
 
 /// `OUTPUT_DELAY_RANGE_MS` in `src/shared/contracts/mode.ts`.
 pub(crate) const OUTPUT_DELAY_RANGE_MS: (u16, u16) = (0, 300);
 
-/// A delay that is not a number is no delay; one out of range is clamped.
-fn lenient_delay<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<u16>, D::Error> {
+/// One payload that is no payload at all leaves the mode and the others as they are.
+fn payload_or_none<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
     let value = Option::<Value>::deserialize(deserializer)?;
-    Ok(rounded_into(value.as_ref(), OUTPUT_DELAY_RANGE_MS))
+    Ok(value.and_then(|value| T::deserialize(value).ok()))
 }
 
 impl AmbilightPayload {
@@ -549,12 +588,16 @@ impl AmbilightPayload {
 pub struct LightingModeConfig {
     #[serde(default)]
     pub kind: LightingModeKind,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "payload_or_none")]
     pub solid: Option<SolidColorPayload>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "payload_or_none")]
     pub ambilight: Option<AmbilightPayload>,
     /// Skipped when absent so a mode that never ran an effect echoes exactly as before.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "payload_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub effect: Option<EffectPayload>,
     /// The level of the scene that runs, where it has one of its own: the mode runs at it and the
     /// user's brightness is another. Stamped by `payload_for`; a request says it in `scene`.

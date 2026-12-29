@@ -801,6 +801,8 @@ fn apply_mode_change_inner(
                             hold(&strip, output)
                         };
                         owner.solid_holds.extend(held);
+                        // For an Off, if this start breaks off before `started`.
+                        owner.strips.opened(&strip);
                     }
                     run.push(Beside { strip, refusal });
                 }
@@ -1248,7 +1250,9 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
     let hands_back = runtime_state.outputs.hands_back();
     let was_an_apps = runtime_state.outputs.note_shown(false);
     let (result, superseded_scene, ended, darken) = {
-        let mut owner = runtime_state.lock_owner()?;
+        // An Off and a quit put the lights out whatever broke before them.
+        let is_broken = runtime_state.is_broken();
+        let mut owner = runtime_state.lock_owner_recovered();
         let darken = (darken || owner.preview.has_the_lights()) && !hands_back;
         let ended = owner.active_mode.clone();
         let superseded_scene = owner.preview.end_scene();
@@ -1257,8 +1261,13 @@ pub(crate) fn end_lighting_blocking<R: Runtime>(
         // Stopping all lighting supersedes any active test; dropped under the
         // same lock so a late Stop cannot revive the pre-test mode.
         owner.preview.test_prior = None;
+        if is_broken {
+            owner.strips.may_all_be_lit();
+        }
         (result, superseded_scene, ended, darken)
     };
+    // Nothing runs, so what the broken change left half done is over: a mode can start again.
+    runtime_state.runtime.clear_poison();
     note_applied_mode(app, &result.mode);
     snapshot::publish_running(app, &result.mode);
     if let Some(scene) = superseded_scene {
@@ -1281,7 +1290,7 @@ pub(super) fn switch_off_left_strips<R: Runtime>(app: &AppHandle<R>, ended: &Lig
 /// The strips an app's light leaves: one black frame, since a strip holds the last one it was sent. A WLED
 /// device goes back to its own light by itself once nothing is sent, and a switch-off would keep it from
 /// that.
-fn hand_back_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
+pub(super) fn hand_back_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) {
     let mut strips = ended_strips(app, ended);
     strips.retain(|strip| matches!(strip.plan, UsbOutputPlan::Serial(_)));
     blank_strips(app, &strips);
@@ -1323,7 +1332,14 @@ fn ended_strips<R: Runtime>(app: &AppHandle<R>, ended: &LightingModeConfig) -> V
         return Vec::new();
     };
     if ended.kind == LightingModeKind::Off {
-        return Vec::new();
+        // Lit by a run that ended by itself. A WLED device may have been forgotten or switched off since.
+        let bound = app.state::<LocalOutputRegistry>().wled_config();
+        let mut strips = state.lock_owner_recovered().strips.take_ended();
+        strips.retain(|strip| match &strip.plan {
+            UsbOutputPlan::Wled(config) => bound.is_some_and(|bound| bound.ip == config.ip),
+            UsbOutputPlan::Serial(_) => true,
+        });
+        return strips;
     }
     let mut owner = state.lock_owner_recovered();
     let mut strips = Vec::new();
@@ -1371,7 +1387,12 @@ fn blank_plan<R: Runtime>(
 ) -> Result<(), String> {
     let recorded = recorded_strip(app, &plan);
     let strip = recorded.unwrap_or_else(|| ActiveStrip::of_mode(plan, ended));
-    blank_strips(app, &[strip]).pop().unwrap_or(Ok(()))
+    let painted = blank_strips(app, std::slice::from_ref(&strip));
+    app.state::<LightingRuntimeState>()
+        .lock_owner_recovered()
+        .strips
+        .painted(&strip.plan);
+    painted.into_iter().next().unwrap_or(Ok(()))
 }
 
 /// Paints them black, all at once, and answers for each.

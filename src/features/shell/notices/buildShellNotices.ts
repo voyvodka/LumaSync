@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 
 import { LIGHT_VIEW, needsLeds } from "@/features/lights/model/lightState";
 import type { MissingHueArea } from "@/features/hue/state/missingHueArea";
-import { isInTrouble, isWithoutArea, lightName, lightToFix, savedStripId, type Light } from "@/features/lights/model/lights";
+import { isInTrouble, isStrip, isWithoutArea, type Light, lightName, lightToFix, savedStripId } from "@/features/lights/model/lights";
 import type { LocalSink } from "@/features/device/localSink";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { USB_HELD_OUT_REASON, type BootHueRetryState } from "@/shared/contracts/lightingRuntime";
@@ -128,6 +128,8 @@ export interface ShellNoticeInput {
   localTransport: LocalSink["transport"] | null;
   /** This window's last shell-state write failed; the next one that lands clears it. */
   settingsWriteFailing: boolean;
+  /** The settings file was not read at the launch; nothing is saved until the next one. */
+  settingsUnread: boolean;
   /** The startup update check failed; a check the user starts reports through the modal instead. */
   updateCheckFailed: UpdateCheckFailure | null;
   updateChecking: boolean;
@@ -137,6 +139,7 @@ export interface ShellNoticeHandlers {
   openCaptureSettings: () => void;
   /** The running mode once more, as pressing its button does: a capture or worker that stopped starts. */
   restartLighting: () => void;
+  restartApp: () => void;
   useDisplay: (id: DisplayId) => void;
   openDevices: (category?: DeviceCategory) => void;
   /** Where this very light is put right. */
@@ -301,6 +304,10 @@ export function buildShellNotices(
     navigates: true,
   };
 
+  // LED Setup makes a strip of what is saved in it, so without one the screen is chosen in Lights.
+  const hasStrip = input.lights.some(isStrip);
+  const screenAction = hasStrip ? ledSetupAction : { label: t("shell:notices.actions.lights"), onClick: handlers.openLights, navigates: true };
+
   const lightAction = (light: Light): NoticeAction => ({
     label: t(needsLeds(light) ? "shell:notices.actions.ledSetup" : "shell:notices.actions.devices"),
     onClick: () => handlers.openLight(light),
@@ -324,7 +331,7 @@ export function buildShellNotices(
   const permission =
     input.startFailure?.bucket === CAPTURE_FAILURE_BUCKET.PERMISSION ? input.startFailure : null;
   const startFailure = permission === null ? input.startFailure : null;
-  const strips = input.lights.filter(({ kind }) => kind === "usb" || kind === "wled");
+  const strips = input.lights.filter(isStrip);
   const unreached = strips.filter(({ state }) => state === LIGHT_STATE.SILENT);
   // A stopped worker sends nothing, so it also explains any failing output. The code names no light: of
   // several strips the one that is not reached has a line of its own, with its name.
@@ -374,7 +381,7 @@ export function buildShellNotices(
       action: hasSettingsPage
         ? captureSettingsAction
         : stalled.bucket === CAPTURE_FAILURE_BUCKET.DISPLAY && stalled.recovery === null
-          ? ledSetupAction
+          ? screenAction
           : restartAction("capture-stalled-restart"),
       secondaryAction: hasSettingsPage ? restartAction("capture-stalled-restart") : undefined,
       dismissible: false,
@@ -389,7 +396,7 @@ export function buildShellNotices(
     const usable = only ?? (state === CAPTURE_DISPLAY_STATE.MISSING ? main : null);
     // Two of a model: "X isn't connected" beside "Use X" would read as a contradiction.
     const unnamed = only === null ? t("shell:notices.actions.useMainScreen") : t("shell:notices.actions.useConnectedScreen");
-    const choose = { label: t("shell:notices.actions.chooseScreen"), onClick: handlers.openLedSetup, navigates: true };
+    const choose = { label: t("shell:notices.actions.chooseScreen"), onClick: screenAction.onClick, navigates: true };
     notices.push({
       id: SHELL_NOTICE_IDS.CAPTURE_DISPLAY,
       tier: NOTICE_TIER.WARNING,
@@ -475,7 +482,7 @@ export function buildShellNotices(
       message: startFailureMessage(startFailure, t),
       action:
         startFailure.bucket === CAPTURE_FAILURE_BUCKET.DISPLAY
-          ? ledSetupAction
+          ? screenAction
           : startFailure.bucket === CAPTURE_FAILURE_BUCKET.OUTPUT
             ? devicesAction("strips")
             : startFailure.bucket === CAPTURE_FAILURE_BUCKET.REFUSED
@@ -554,7 +561,7 @@ export function buildShellNotices(
       tier: NOTICE_TIER.WARNING,
       severity: NOTICE_SEVERITY.WARNING,
       kind: waiting ? "condition" : "event",
-      message: t(HUE_LEFT_OUT_MESSAGE[input.hueLeftOut], { output: localOutputLabel }),
+      message: t(HUE_LEFT_OUT_MESSAGE[input.hueLeftOut]),
       action: opensDevices ? devicesAction("hue") : undefined,
       dismissible: !waiting,
       source: input.hueLeftOut,
@@ -852,9 +859,26 @@ export function buildShellNotices(
   }
 
   // ── Settings ─────────────────────────────────────────────────────────
+  if (input.settingsUnread) {
+    notices.push({
+      id: SHELL_NOTICE_IDS.SETTINGS_UNREAD,
+      tier: NOTICE_TIER.ERROR_CONDITION,
+      severity: NOTICE_SEVERITY.ERROR,
+      kind: "condition",
+      message: t("shell:notices.messages.settingsUnread"),
+      action: {
+        label: t("shell:notices.actions.restart"),
+        onClick: handlers.restartApp,
+        testId: "settings-unread-restart",
+      },
+      dismissible: false,
+      source: true,
+      testId: "settings-unread-notice",
+    });
+  }
   // A condition, but dismissible: once read there is nothing the user can do
   // about it, and every write that lands clears it anyway.
-  if (input.settingsWriteFailing) {
+  if (input.settingsWriteFailing && !input.settingsUnread) {
     notices.push({
       id: SHELL_NOTICE_IDS.SETTINGS_NOT_SAVED,
       tier: NOTICE_TIER.WARNING,

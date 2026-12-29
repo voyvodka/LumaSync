@@ -350,6 +350,16 @@ than letting go and leaving them as the last frame or the device's own state had
   payload, so a change made in any window after the mode started counts. Absent is `turnOff`.
   What Hue does with it is in `hue.md` ("Off turns the lights off").
 
+A start that fails after the mode before it has ended leaves the lights as an Off does (`refuse`,
+`darken_what_ended`): the app says Off by then, and the strip kept the old mode's last frame. The old mode is
+not started again: it was given up for another, its start could fail too, on the same port say, and lights
+that come back as if nothing had happened hide that the choice did not run. An Off over Off paints whatever strip
+a run that ended by itself left lit, a WLED device only while it is still the one in use. A start over Off keeps
+such a strip on a cable for the next Off and forgets such a WLED device: it is back at its own light, and a test
+would else keep one black, and switch it off, that the app no longer has. A poisoned runtime lock stops neither
+an Off nor the quit. A start from Off that panicked runs under no name, so an Off stops the runtime then too,
+ends its resends and paints every port that is open. After that the lock is whole again and a mode can start.
+
 Every other way output ends puts the lights back or leaves them: Hue taken out of a running mode,
 the Hue page's stop, a change of the area's lights, every light switched off, a strip unplugged, the
 test lease giving back what it opened, a boot restore that is refused, and the quit — none of them

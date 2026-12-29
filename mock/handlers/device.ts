@@ -198,7 +198,8 @@ export const deviceHandlers = {
  * in Rust, which no command reaches on its own any more. `apply_outputs` in
  * `./lighting.ts` builds on it.
  */
-export function applyLightingMode(payload: LightingModeConfig): LightingModeCommandResult {
+/** `withLights`: one of another brand is on, which no target names. */
+export function applyLightingMode(payload: LightingModeConfig, withLights = false): LightingModeCommandResult {
   const { kind, targets } = payload;
   const w = getWorld();
 
@@ -210,7 +211,7 @@ export function applyLightingMode(payload: LightingModeConfig): LightingModeComm
   // request needing both with neither available reports DEVICE_NOT_CONNECTED,
   // not HUE_NOT_READY.
   const requestedTargets = targets ?? [];
-  const needsUsb = requestedTargets.length === 0 || requestedTargets.includes("usb");
+  const needsUsb = (requestedTargets.length === 0 && !withLights) || requestedTargets.includes("usb");
   const needsHue = requestedTargets.includes("hue");
 
   // USB gate. A registered WLED sink satisfies it the same way

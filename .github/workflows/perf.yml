@@ -93,6 +93,8 @@ jobs:
         shell: bash
         env:
           ARGS: ${{ steps.base.outputs.args }}
+          # `shell: bash` puts Git's perl first on Windows, and the vendored OpenSSL needs a full one.
+          OPENSSL_SRC_PERL: ${{ runner.os == 'Windows' && 'C:\Strawberry\perl\bin\perl.exe' || 'perl' }}
         # The X11 grab needs a screen; the others need none.
         run: |
           run=()
@@ -105,6 +107,7 @@ jobs:
         shell: bash
         env:
           ARGS: ${{ steps.base.outputs.args }}
+          OPENSSL_SRC_PERL: ${{ runner.os == 'Windows' && 'C:\Strawberry\perl\bin\perl.exe' || 'perl' }}
         run: node scripts/perf/bench.mjs --only live --rounds 10 $ARGS --out perf-report/live
 
       - name: Upload the report
