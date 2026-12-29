@@ -1,9 +1,10 @@
 // Where one more monitor fits on a desk: beside those that stand there, clear of what else does.
 import { coveredPieces, coveredRects } from "@/features/room-view/model/deskPlan";
 import { baseOf, classifyFurniture, drawnTop, type FurnitureModel, type MonitorModel } from "@/features/room-view/model/furnitureModel";
+import { DEVICE_SIZE, type DeviceLook, isDevice } from "@/features/room-view/model/deviceLooks";
 import { MONITOR_SETBACK, screenHold, standsIn } from "@/features/room-view/model/screenHold";
 import { FOLLOWED } from "@/features/room-view/model/sharedStand";
-import { type FurniturePlacement, resolveFurnitureType, resolveRoomFootprint, resolveScreenRotation, type RoomCorner, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { type FurniturePlacement, resolveFurnitureType, resolveHueFacing, resolveHueFixture, resolveRoomFootprint, resolveScreenRotation, type RoomCorner, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { MONITOR_SIZE, type NewPiece } from "./furnitureKinds";
 import { hueToPlanMetres, resolveHueChannelWorld } from "./hueChannelPosition";
@@ -34,12 +35,16 @@ interface Stood extends RoomCorner {
 }
 
 /** Something in the way, `low` to `high` over the floor. */
-interface Taken extends RoomCorner {
+export interface Taken extends RoomCorner {
   hw: number;
   hd: number;
   rotation: number;
   low: number;
   high: number;
+  /** A light that is one of the things on a desk, by its look. */
+  device?: DeviceLook;
+  /** A monitor's foot, which stands on a mat as well as beside it. */
+  foot?: true;
 }
 
 /** Toward the right hand of who looks at a screen turned so. */
@@ -53,7 +58,7 @@ function beside(by: Stood, side: 1 | -1, width: number): Stood {
   return { x: by.x + out.x * far + along.x * half, y: by.y + out.y * far + along.y * half, width, rotation };
 }
 
-const over = (at: RoomCorner, taken: Taken, by: number): boolean => {
+export const over = (at: RoomCorner, taken: Taken, by: number): boolean => {
   const a = radians(taken.rotation);
   const [dx, dy] = [at.x - taken.x, at.y - taken.y];
   return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) < taken.hw + by && Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) < taken.hd + by;
@@ -70,13 +75,13 @@ const foot = ({ x, y, width, rotation }: Stood): RoomCorner[] => {
 /** A monitor as what is in the way: its foot, and its panel over it. */
 const monitorTaken = (at: Stood, base: number, mount: number, tall: number): Taken[] => [
   { ...at, hw: at.width / 2, hd: 0.03, low: mount - tall / 2, high: mount + tall / 2 },
-  { ...at, hw: Math.min(FOOT[0], at.width * 0.21), hd: FOOT[1], low: base, high: mount },
+  { ...at, hw: Math.min(FOOT[0], at.width * 0.21), hd: FOOT[1], low: base, high: mount, foot: true },
 ];
 
 const middleOf = (f: { x: number; y: number; width: number; height: number }): RoomCorner => ({ x: f.x + f.width / 2, y: f.y + f.height / 2 });
 const stoodAs = (f: FurniturePlacement): Stood => ({ ...middleOf(f), width: f.width, rotation: f.rotation ?? 0 });
 
-function takenIn(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, desk: FurniturePlacement | null): Taken[] {
+export function takenIn(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureModel>, desk: FurniturePlacement | null): Taken[] {
   const { widthMeters, depthMeters } = config.dimensions;
   const screen = screenHold(config, models);
   return [
@@ -89,6 +94,12 @@ function takenIn(config: RoomMapConfig, models: ReadonlyMap<string, FurnitureMod
     ...(screen ? monitorTaken({ x: screen.x, y: screen.y, width: screen.width, rotation: resolveScreenRotation(config.tvAnchor!) }, screen.support, screen.mount, screen.height) : []),
     ...everySegment(config).map((channel): Taken => {
       const height = lightHeightMetres(channel, config);
+      const look = resolveHueFixture(channel);
+      if (look && isDevice(look)) {
+        const size = DEVICE_SIZE[look];
+        // Its foot is what it stands on, a few centimetres under the height it is kept at.
+        return { ...hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters), hw: size.width / 2, hd: size.depth / 2, rotation: resolveHueFacing(channel) ?? 0, low: height - 0.03, high: height - 0.03 + size.height, device: look };
+      }
       return { ...hueToPlanMetres(resolveHueChannelWorld(channel, config.zones), widthMeters, depthMeters), hw: LAMP, hd: LAMP, rotation: 0, low: height - LAMP, high: height + LAMP };
     }),
   ];

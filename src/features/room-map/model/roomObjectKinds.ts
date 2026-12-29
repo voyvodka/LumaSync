@@ -1,5 +1,7 @@
 import { unbound } from "@/features/strips/model/placementStrip";
-import type { HueChannelPlacement, RoomMapConfig } from "@/shared/contracts/roomMap";
+import { type HueChannelPlacement, resolveHueFacing, resolveHueFixture, type RoomMapConfig } from "@/shared/contracts/roomMap";
+import { isDevice } from "@/features/room-view/model/deviceLooks";
+import { autoHueFacing } from "./hueFacing";
 import { findHueChannel, FURNITURE_VARIANTS, replaceHueChannel, resolveFurnitureVariant, resolveRoomFootprint, resolveStripWrap, translateStrip } from "@/shared/contracts/roomMap";
 
 import { backlightOf, tvEdited } from "./backlight";
@@ -278,6 +280,8 @@ export const ROOM_OBJECT_KINDS = {
     // A lamp that lies along its zones. One on a spot faces a way by its own field.
     rotateBy: (config, ref, degrees, ctx?: RoomObjectContext) => ({
       hueChannels: updateScopedHueChannel(config.hueChannels, ctx?.hueAreaId ?? null, ref.channelIndex, (ch) => {
+        const look = resolveHueFixture(ch);
+        if (look && isDevice(look)) return { ...ch, facing: ((((resolveHueFacing(ch) ?? autoHueFacing(ch, config)) + degrees) % 360) + 360) % 360 };
         if (lampAngle(ch, config) === null) return ch;
         const turned = turnedLamp(ch, degrees, config);
         if (turned === ch) return ch;

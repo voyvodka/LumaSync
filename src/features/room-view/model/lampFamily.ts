@@ -2,6 +2,8 @@
 
 import type { HueFixture } from "@/shared/contracts/roomMap";
 
+import { DEVICE_LOOKS } from "./deviceLooks";
+
 /** The shapes the room draws a light as: the contract's fixtures, which the map can also store. */
 export type LampFamily = HueFixture;
 
@@ -73,8 +75,9 @@ const FAMILY_OF: Readonly<Record<string, LampFamily>> = {
 /** Within this of the ceiling, a spot or a bulb is drawn mounted on it rather than standing. */
 export const CEILING_MOUNT_M = 0.1;
 
-/** Fixtures that light one side only, so the room turns them to a wall or to the stored facing. */
-export const ONE_SIDED: ReadonlySet<LampFamily> = new Set<LampFamily>(["playBar", "signe", "iris", "bloom", "spot", "wall", "wallWasher"]);
+/** What has a front and a back: the fixtures that light one side only, and the devices. The room turns them to a wall or
+ *  to the stored facing. */
+export const ONE_SIDED: ReadonlySet<LampFamily> = new Set<LampFamily>(["playBar", "signe", "iris", "bloom", "spot", "wall", "wallWasher", ...DEVICE_LOOKS]);
 
 /** Every fixture in the order a picker lists them: standing, on surfaces, overhead, on the wall, strips, bulbs, and what
  *  stands on a desk or beside it. */

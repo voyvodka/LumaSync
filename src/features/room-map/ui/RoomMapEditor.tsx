@@ -6,11 +6,13 @@ import { shortPortName } from "@/features/device/model/deviceRail";
 import { placementStrip } from "@/features/strips/model/placementStrip";
 import { usePreference } from "@/features/persistence/preferences";
 import { screenKindOf } from "@/features/room-view/model/furnitureModel";
+import { isDevice } from "@/features/room-view/model/deviceLooks";
 import { outlineCorners } from "@/features/room-view/model/roomOutline";
 import { hexCss, stripStops } from "@/features/room-view/model/roomMood";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { screenHold } from "@/features/room-view/model/screenHold";
 import { hueOverhead } from "../model/hueHang";
+import { putInPlace } from "../model/deviceSpot";
 import { inLamps, storedRoom, turnAngle } from "../model/hueLamps";
 import { broughtTogether } from "../model/lampTogether";
 import type { AboveHeld } from "@/features/room-view/ui/aboveView";
@@ -510,7 +512,8 @@ export function RoomMapEditor({
       const ref = parseObjectId(id);
       if (!ref || ref.kind !== "hue") return ref !== null && roomObjectAdapter(ref).rotateBy !== null;
       const lamp = visibleHueChannels.find((ch) => ch.channelIndex === ref.channelIndex);
-      return lamp !== undefined && turnAngle(lamp, resolveHueFixture(lamp) ?? lampFamilies.get(ref.channelIndex) ?? "bulb", docConfig) !== null;
+      const look = lamp && (resolveHueFixture(lamp) ?? lampFamilies.get(ref.channelIndex) ?? "bulb");
+      return look !== undefined && (isDevice(look) || turnAngle(lamp!, look, docConfig) !== null);
     },
     [visibleHueChannels, lampFamilies, docConfig],
   );
@@ -1040,7 +1043,10 @@ export function RoomMapEditor({
       // The shown area's channel: the same index names another light in every other area.
       const target = visibleHueChannels.find((ch) => ch.channelIndex === channelIndex);
       if (!target) return;
-      const next = { ...target, ...patch };
+      const given = { ...target, ...patch };
+      // Made a device it goes where one lies, off the wall or the ceiling a lamp hung on.
+      const isMoved = patch.fixture && isDevice(patch.fixture) && !isDevice(target.fixture ?? "") && brandOf(target) !== null;
+      const next = isMoved ? putInPlace(docConfig, given) : given;
       apply(
         { hueChannels: replaceHueChannel(docConfig.hueChannels, worldZ === undefined ? next : setHueChannelWorldZ(next, docConfig.zones, worldZ)) },
         fieldGesture(`hue:${channelIndex}`, patch, held),

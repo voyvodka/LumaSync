@@ -14,6 +14,8 @@ export interface LitZone {
   gain: number;
   /** The wall it lies on, by edge; absent for one that stands or hangs. */
   wall?: number;
+  /** What is lifted out with it, by object id. */
+  owner?: string;
 }
 
 export interface LookGlow {
@@ -21,6 +23,8 @@ export interface LookGlow {
   paint(lampColour: number | null, level: number, palette?: readonly number[], sent?: SentLight): void;
   /** What of it lies on that wall, to go out of sight with it. */
   onWall(edge: number): Span[];
+  /** What of it is that light's. */
+  of(owner: string): Span[];
 }
 
 export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, lampLevel, litMaterial, mergeParts }: LookTools, zones: readonly LitZone[]): LookGlow | null {
@@ -42,6 +46,7 @@ export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, lampLevel, litMater
   return {
     mesh,
     onWall: (edge) => zones.flatMap(({ wall }, i) => (wall === edge ? [{ mesh, start: starts[i]!, count: counts[i]! }] : [])),
+    of: (id) => zones.flatMap(({ owner }, i) => (owner === id ? [{ mesh, start: starts[i]!, count: counts[i]! }] : [])),
     paint(lampColour, level, palette, sent) {
       mesh.visible = false;
       zones.forEach(({ lamp, gain }, i) => {
