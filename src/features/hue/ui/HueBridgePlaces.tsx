@@ -17,7 +17,7 @@ interface HueBridgePlacesProps {
   bridgeIp: string;
   /** Both are off, and the row says why. */
   isStreaming: boolean;
-  /** The area is being saved or deleted. */
+  /** The area is being read, saved or deleted. */
   isBusy: boolean;
   persistError: boolean;
   /** The bridge or the room is another one now, and the open area with it. */
@@ -50,7 +50,7 @@ export function HueBridgePlaces({ places, bridgeIp, isStreaming, isBusy, persist
   const run = (work: () => Promise<boolean>) => void work().then((hasChanged) => hasChanged && onChanged());
   const question = { cancelLabel: t("hue:page.cancel"), testId: "hue-channel-map-confirm", confirmTestId: "hue-channel-map-confirm-yes" };
   // A solid colour holds a channel list with our placements applied as well.
-  const isOff = isStreaming || isAway || isBusy;
+  const isOff = isStreaming || isAway || isBusy || places.isUnread;
 
   return (
     <SettingRow

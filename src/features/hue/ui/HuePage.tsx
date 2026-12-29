@@ -124,20 +124,6 @@ export function HuePage({
   const { state, isRestarting, failed: restartFailed, restart } = useHueRestart(derivedState, light, onRestartHue, hue.refreshRuntimeStatus);
   const isStreaming = runtimeStatus?.state === "Running";
   const lampLooks = useLampLooks(selectedAreaId ?? undefined, hue.areaChannels, isActive && isStreaming);
-  const places = useBridgePlaces({
-    channels: hue.areaChannels,
-    channelsStatus: hue.channelsStatus,
-    channelsFromBridge: hue.channelsFromBridge,
-    placements: channelPlacements,
-    zones,
-    onPositionChange,
-    bridgeIp: selectedBridge?.ip,
-    username: credentials?.username,
-    areaId: selectedArea?.id,
-    syncedPositions,
-    onSyncedPositionsChange,
-    onRefreshChannels: hue.refreshChannels,
-  });
 
   const areaChoice = useHueAreaChoice(hue, state !== null && HUE_STATE_VIEW[state].area === "change");
   const isChoosing = state === "areaSelect";
@@ -151,6 +137,27 @@ export function HuePage({
   const isEditing =
     editor.open !== null &&
     (isPausing || (credentialState === "valid" && !hue.bridgeUnreachable && (isChoosing || !editor.open.isFirst)));
+
+  /** The open area is the chosen one, whose lamps are read. */
+  const showsPlaces = isEditing && selectedAreaId !== null && editor.open?.areaId === selectedAreaId;
+  const places = useBridgePlaces({
+    channels: hue.areaChannels,
+    channelsAreaId: hue.channelsAreaId,
+    isLoading: hue.isLoadingChannels,
+    isOpen: showsPlaces,
+    channelsStatus: hue.channelsStatus,
+    channelsFromBridge: hue.channelsFromBridge,
+    placements: channelPlacements,
+    zones,
+    onPositionChange,
+    bridgeIp: selectedBridge?.ip,
+    username: credentials?.username,
+    areaId: selectedArea?.id,
+    syncedPositions,
+    onSyncedPositionsChange,
+    onRefreshChannels: hue.refreshChannels,
+  });
+  const isHeld = places.isSaving || places.isPulling || editor.isReading;
 
   const [isForgetting, setIsForgetting] = useState(false);
   const [forgetFailure, setForgetFailure] = useState<HueForgetStatus | null>(null);
@@ -248,17 +255,18 @@ export function HuePage({
               editor={editor}
               choice={areaChoice}
               change={change}
+              isHeld={isHeld}
               primary={view.primary === "changeArea"}
             />
           </Reveal>
           <Reveal open={isEditing}>{isEditing ? (
-              <HueAreaLights editor={editor} onIdentify={hue.identifyLights}>
-                {places.canSave && editor.open?.areaId === selectedAreaId ? (
+              <HueAreaLights editor={editor} isHeld={isHeld} onIdentify={hue.identifyLights}>
+                {places.canSave && showsPlaces ? (
                   <HueBridgePlaces
                     places={places}
                     bridgeIp={selectedBridge.ip}
                     isStreaming={isStreaming}
-                    isBusy={editor.busy !== null}
+                    isBusy={editor.busy !== null || editor.isReading}
                     persistError={persistError}
                     onChanged={editor.refresh}
                     onRepair={() => void hue.pair()}
@@ -287,11 +295,13 @@ export function HuePage({
             isLoading={hue.isLoadingChannels}
             channelsStatus={hue.channelsStatus}
             placements={channelPlacements}
+            syncedPositions={syncedPositions}
             zones={zones}
             onPositionChange={onPositionChange}
             persistError={persistError}
             lightNames={hue.lightNames}
             onIdentify={hue.identifyLights}
+            onRefresh={() => void hue.refreshChannels()}
             onRepair={() => void hue.pair()}
             onShowInRoom={
               onNavigateToRoomMap &&

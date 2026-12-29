@@ -33,6 +33,11 @@ export type BridgePlacesResult =
 
 interface BridgePlacesInput {
   channels: HueAreaChannelInfo[];
+  /** The area `channels` was read from. */
+  channelsAreaId: string | null;
+  isLoading: boolean;
+  /** Its row is on the page. What came of a press goes with it. */
+  isOpen: boolean;
   /** The last fetch's status code, `null` before the first answer. */
   channelsStatus: string | null;
   /** `channels` was read from the bridge with the runtime idle, so its positions
@@ -60,10 +65,12 @@ export interface BridgePlaces {
   /** Different only because a zone holds lamps inside it: taking the bridge's arrangement again would change nothing. */
   isHeldByZone: boolean;
   canSave: boolean;
+  /** The bridge has not said where the lamps of this area are, or not lately: there is nothing to go by. */
+  isUnread: boolean;
   isSaving: boolean;
   isPulling: boolean;
   result: BridgePlacesResult | null;
-  /** Both say whether the bridge or the room is another one now. */
+  /** Both say whether the bridge or the room may be another one now. */
   save: () => Promise<boolean>;
   pull: () => Promise<boolean>;
 }
@@ -83,6 +90,9 @@ function takeBridgeArrangement(
 /** The area's places as the bridge keeps them beside the room's: whether they are the same, and either taken for the other. */
 export function useBridgePlaces({
   channels,
+  channelsAreaId,
+  isLoading,
+  isOpen,
   channelsStatus,
   channelsFromBridge,
   placements,
@@ -98,6 +108,15 @@ export function useBridgePlaces({
   const [isSaving, setIsSaving] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
   const [result, showResult] = useBriefResult<BridgePlacesResult>();
+  // A press is about the area it was made in: with another one there, or its row gone, it has nothing to say.
+  const shownIn = isOpen ? areaId : undefined;
+  const opening = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another area, or none, is what clears it
+  useEffect(() => {
+    opening.current += 1;
+    showResult(null);
+  }, [shownIn, showResult]);
+  const isUnread = isLoading || channelsAreaId !== areaId || channelsStatus === HUE_AREA_CHANNELS_STATUS.UNREACHABLE;
   const inRoom = useMemo(() => channels.map((ch) => resolveChannelPlacement(ch, placements, zones)), [channels, placements, zones]);
 
   // A pull reads the bridge first, and works on the room as it is by then.
@@ -122,44 +141,50 @@ export function useBridgePlaces({
   const bridgeArrangement = bridgeRead ?? syncedPositions;
 
   const save = useCallback(async () => {
-    if (!bridgeIp || username === undefined || !areaId) return false;
+    // Under another area's id its lamps would be put where these stand.
+    if (!bridgeIp || username === undefined || !areaId || isUnread) return false;
+    const mine = opening.current;
+    const say = (...said: Parameters<typeof showResult>) => mine === opening.current && showResult(...said);
     setIsSaving(true);
     showResult(null);
     try {
       const response = await updateHueChannelPositions({ channels: inRoom, bridgeIp, username, areaId });
       if (response.code !== HUE_RUNTIME_STATUS.CHANNEL_POSITIONS_UPDATED) {
-        showResult({ kind: "saveFailed", code: response.code });
-        return false;
+        say({ kind: "saveFailed", code: response.code });
+        return true;
       }
       // `details` is set only when the bridge skipped something.
       const skippedIds = parseSkippedChannelIds(response.details);
       void onSyncedPositionsChange?.(snapshotAfterPush(inRoom, bridgeArrangement, skippedIds));
-      if (response.details) showResult({ kind: "savedPartial", skippedIds }, DETAIL_DISMISS_MS);
-      else showResult({ kind: "saved" }, DISMISS_MS);
+      if (response.details) say({ kind: "savedPartial", skippedIds }, DETAIL_DISMISS_MS);
+      else say({ kind: "saved" }, DISMISS_MS);
       // The bridge re-derives what it stored; read back what it actually holds.
       void onRefreshChannels();
       return true;
     } catch (err) {
       console.error("[LumaSync] Hue channel-position write-back failed:", err);
-      showResult({ kind: "saveFailed", code: CHANNEL_WRITEBACK_STATUS.NETWORK_ERROR });
-      return false;
+      say({ kind: "saveFailed", code: CHANNEL_WRITEBACK_STATUS.NETWORK_ERROR });
+      return true;
     } finally {
       setIsSaving(false);
     }
-  }, [bridgeIp, username, areaId, inRoom, bridgeArrangement, onSyncedPositionsChange, onRefreshChannels, showResult]);
+  }, [bridgeIp, username, areaId, isUnread, inRoom, bridgeArrangement, onSyncedPositionsChange, onRefreshChannels, showResult]);
 
   /** Take the bridge's arrangement. Destructive — it replaces local placement —
    *  so it asks first. Gated on the runtime being off for the same reason the
    *  push is, and adopts only a fresh read that is the bridge's own: while a
    *  stream runs, the channel list carries our own placements. */
   const pull = useCallback(async () => {
+    if (isUnread) return false;
+    const mine = opening.current;
+    const say = (...said: Parameters<typeof showResult>) => mine === opening.current && showResult(...said);
     setIsPulling(true);
     showResult(null);
     try {
       const read = await onRefreshChannels();
-      if (!read?.fromBridge || read.channels.length === 0) {
+      if (!read?.fromBridge || read.areaId !== areaId || read.channels.length === 0) {
         console.warn(`[LumaSync] Hue pull skipped: no bridge-owned channel list (status ${read?.status ?? "none"})`);
-        showResult({ kind: "pullFailed" });
+        say({ kind: "pullFailed" });
         return false;
       }
       // `resolved` is what the room map will make of it, which is where a zone that cannot reach the
@@ -169,17 +194,17 @@ export function useBridgePlaces({
       const kept = onPositionChange(adopted);
       void onSyncedPositionsChange?.(snapshot);
       const clampedIds = differingChannelIds(resolved, snapshot);
-      showResult({ kind: "pulled", clampedIds }, clampedIds.length > 0 ? DETAIL_DISMISS_MS : DISMISS_MS);
+      say({ kind: "pulled", clampedIds }, clampedIds.length > 0 ? DETAIL_DISMISS_MS : DISMISS_MS);
       await kept;
       return true;
     } catch (err) {
       console.error("[LumaSync] Hue channel-position pull failed:", err);
-      showResult({ kind: "pullFailed" });
+      say({ kind: "pullFailed" });
       return false;
     } finally {
       setIsPulling(false);
     }
-  }, [onPositionChange, onSyncedPositionsChange, onRefreshChannels, showResult]);
+  }, [areaId, isUnread, onPositionChange, onSyncedPositionsChange, onRefreshChannels, showResult]);
 
   const syncState = deriveHueSyncState(inRoom, bridgeArrangement);
   const isHeldByZone =
@@ -190,6 +215,7 @@ export function useBridgePlaces({
     syncState,
     isHeldByZone,
     canSave: Boolean(bridgeIp && areaId) && username !== undefined && channels.length > 0,
+    isUnread,
     isSaving,
     isPulling,
     result,

@@ -14,6 +14,7 @@ import {
   HUE_IDENTIFY_SIGNAL_MS,
   HUE_IDENTIFY_STATUS,
   HUE_RUNTIME_STATUS,
+  type HueChannelPlacementOverride,
   type HueIdentifyStatus,
 } from "@/shared/contracts/hue";
 import type { HueChannelPlacement, HueZone } from "@/shared/contracts/roomMap";
@@ -34,6 +35,8 @@ interface HueLampsProps {
   channelsStatus: string | null;
   /** The room's lamps, of this area. */
   placements: HueChannelPlacement[];
+  /** The bridge's arrangement as last known, where its list has the room's places over it. */
+  syncedPositions: readonly HueChannelPlacementOverride[] | undefined;
   zones: readonly HueZone[];
   onPositionChange: (updated: HueChannelPlacement[]) => Promise<void>;
   persistError: boolean;
@@ -41,6 +44,8 @@ interface HueLampsProps {
   lightNames: Readonly<Record<string, string>>;
   /** Blinks a lamp, while Hue streams too. */
   onIdentify: (lightIds: string[]) => Promise<HueIdentifyStatus>;
+  /** Reads the lamps again. */
+  onRefresh: () => void;
   /** The bridge rejected our key; start the existing re-pair flow. */
   onRepair: () => void;
   /** Opens the room with the lamp of this channel picked. */
@@ -82,11 +87,13 @@ export function HueLamps({
   isLoading,
   channelsStatus,
   placements,
+  syncedPositions,
   zones,
   onPositionChange,
   persistError,
   lightNames,
   onIdentify,
+  onRefresh,
   onRepair,
   onShowInRoom,
 }: HueLampsProps) {
@@ -94,6 +101,7 @@ export function HueLamps({
   const { areas, listen, setOnScreen } = lampLooks;
   const [blinking, setBlinking] = useState<number | null>(null);
   const [failure, showFailure] = useBriefResult<string>();
+  const isAway = channelsStatus === HUE_AREA_CHANNELS_STATUS.UNREACHABLE;
   const lamps = useMemo(
     () =>
       lampsOf(channels).map((parts) => ({
@@ -138,6 +146,8 @@ export function HueLamps({
       // The answer comes as the blink begins, and in a stream that may be a second after the
       // press. The button says it is blinking for as long as the light does.
       if (code === HUE_IDENTIFY_STATUS.OK || code === HUE_IDENTIFY_STATUS.PARTIAL) {
+        // It answers again, so the list it did not give can be had.
+        if (isAway) onRefresh();
         await new Promise((resolve) => setTimeout(resolve, HUE_IDENTIFY_SIGNAL_MS));
       }
     } finally {
@@ -146,7 +156,6 @@ export function HueLamps({
   };
 
   const line = lineOf({ channels, isLoading, channelsStatus });
-  const isAway = channelsStatus === HUE_AREA_CHANNELS_STATUS.UNREACHABLE;
   if (channels.length === 0 && line === null) return null;
 
   return (
@@ -175,7 +184,7 @@ export function HueLamps({
           const { first, channelIds, parts } = lamp;
           const { channelId } = first;
           const name = nameOf(lamp);
-          const place = areas && lampPlaceOf(parts, areas.byChannel);
+          const place = areas && lampPlaceOf(parts, areas.byChannel, syncedPositions);
           const isBlinking = blinking === channelId;
           return (
             <Reveal key={channelId} open>
@@ -215,7 +224,7 @@ export function HueLamps({
                 ) : null}
                 {first.lightIds.length > 0 ? (
                   <RowButton
-                    disabled={blinking !== null || isAway}
+                    disabled={blinking !== null}
                     aria-busy={isBlinking || undefined}
                     aria-label={`${t("hue:channelMap.identify")}, ${name}`}
                     onClick={() => void blink(first)}

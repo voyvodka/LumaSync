@@ -21,13 +21,15 @@ export const USUAL_LIGHT_LIMIT = 10;
 
 interface HueAreaLightsProps {
   editor: HueAreaEditor;
+  /** The area is being read or its places written: nothing in it is changed or sent. */
+  isHeld: boolean;
   onIdentify: (lightIds: string[]) => Promise<HueIdentifyStatus>;
   /** Under the lights, once they are read. */
   children?: ReactNode;
 }
 
 /** The lights that can be in the open area: a tick for each that is, and where it stands. */
-export function HueAreaLights({ editor, onIdentify, children }: HueAreaLightsProps) {
+export function HueAreaLights({ editor, isHeld, onIdentify, children }: HueAreaLightsProps) {
   const { t } = useTranslation();
   const { open } = editor;
   const removeRef = useRef<HTMLButtonElement | null>(null);
@@ -50,7 +52,7 @@ export function HueAreaLights({ editor, onIdentify, children }: HueAreaLightsPro
               : t("hue:areaEdit.count", { count: draft.ticked.size, max: USUAL_LIGHT_LIMIT })
         }
       />
-      {read && draft ? <Lights key={area?.id ?? "new"} read={read} draft={draft} editor={editor} onIdentify={onIdentify} /> : null}
+      {read && draft ? <Lights key={area?.id ?? "new"} read={read} draft={draft} editor={editor} isHeld={isHeld} onIdentify={onIdentify} /> : null}
       {read && draft ? children : null}
       {area ? (
         <div className={styles.foot}>
@@ -62,12 +64,12 @@ export function HueAreaLights({ editor, onIdentify, children }: HueAreaLightsPro
               label: t("hue:areaEdit.remove"),
               busyLabel: t("hue:areaEdit.removing"),
               busy: editor.busy === "delete",
-              disabled: editor.busy !== null,
+              disabled: editor.busy !== null || isHeld,
               onClick: editor.askToDelete,
             }}
           />
           <ConfirmPopover
-            open={editor.asking === "delete"}
+            open={editor.asking === "delete" && !isHeld}
             anchorRef={removeRef}
             label={t("hue:areaEdit.remove")}
             title={t("hue:areaEdit.askDelete.title", { name: area.name })}
@@ -95,7 +97,7 @@ interface LightsProps extends Omit<HueAreaLightsProps, "children"> {
   draft: AreaDraft;
 }
 
-function Lights({ read, draft, editor, onIdentify }: LightsProps) {
+function Lights({ read, draft, editor, isHeld, onIdentify }: LightsProps) {
   const { t } = useTranslation();
   const [showsFar, setShowsFar] = useState(false);
   const { near, far } = useMemo(() => lightGroups(read), [read]);
@@ -104,7 +106,7 @@ function Lights({ read, draft, editor, onIdentify }: LightsProps) {
   const [placed, setPlaced] = useState<HueAreaLight | null>(null);
   const placeRef = useRef<HTMLButtonElement | null>(null);
   const nameOf = (light: HueAreaLight) => light.name ?? t("hue:areaEdit.unnamed");
-  const isBusy = editor.busy !== null;
+  const isBusy = editor.busy !== null || isHeld;
 
   const row = (light: HueAreaLight, isFar = false) => {
     const { serviceId } = light;
@@ -181,7 +183,7 @@ function Lights({ read, draft, editor, onIdentify }: LightsProps) {
         onPick={(spot) => {
           setPlacing(null);
           placeRef.current?.focus();
-          if (placed) editor.place(placed.serviceId, spot);
+          if (placed && !isBusy) editor.place(placed.serviceId, spot);
         }}
         onIdentify={onIdentify}
       />

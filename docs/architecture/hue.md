@@ -9,9 +9,12 @@ Its `ui/` holds the bridge page the Devices rail opens (`HuePage.tsx`), and
 `HueLamps.tsx` lists the area's lamps, each with where its colour is from: "From its place in the room" (which opens
 the room with it picked), "From its place in Hue", or "Set by you" with the way back. Which one it is comes from what the
 lights read (`model/lampPlace.ts`): the step Rust answers with (`read_light_areas`), then the room's record against the
-bridge's own position. A record alone says nothing, since every lamp gets one as it is first read; after "Save to
+bridge's own position, height included where both are known. Where Rust cannot read the room there is no word. A record alone says nothing, since every lamp gets one as it is first read; after "Save to
 bridge" the two are the same again, and it is Hue's place. The bridge sync is in the area's Edit
-(`HueBridgePlaces.tsx`). Neither places a channel; that is the room map's. The one exception is the nine spots of an area being edited ("Areas are
+(`HueBridgePlaces.tsx`); while it writes, and until the area is read again, the open draft is held, since the
+positions are part of the revision a save is checked against. A list of lamps carries the area it was read from and is
+never shown, saved or taken under another: with the next area's bridge silent, the lamps of the one before went out
+under its id. Neither places a channel; that is the room map's. The one exception is the nine spots of an area being edited ("Areas are
 changed from here").
 
 ## Decisions
