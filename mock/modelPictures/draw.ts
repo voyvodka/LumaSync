@@ -122,7 +122,7 @@ function drawLamp(family: LampFamily, lying = false): string {
     ceiling.position.y = height + 0.002;
     room.scene.add(ceiling);
   }
-  room.setMood(WARM, isDevice(family) ? { level: 0.6, ambient: 1, strip: 1, daylight: 0.8 } : { level: 0.7, ambient: 0.6, strip: 1, daylight: overhead ? 0.7 : 0.4 });
+  room.setMood(WARM, isDevice(family) ? { level: 0.9, ambient: 1.6, strip: 1, daylight: 1.2 } : { level: 0.7, ambient: 0.6, strip: 1, daylight: overhead ? 0.7 : 0.4 });
   const lamp = room.pickables.find(({ kind }) => kind === "light")!;
   const centre = new Vector3(lamp.centre.x, lamp.centre.y, lamp.centre.z);
   const box = new Box3(centre.clone().sub(new Vector3(...lamp.half)), centre.clone().add(new Vector3(...lamp.half)));
@@ -132,10 +132,10 @@ function drawLamp(family: LampFamily, lying = false): string {
   const middle = box.getCenter(new Vector3());
   const size = box.getSize(new Vector3());
   const camera = new PerspectiveCamera(24, WIDTH / HEIGHT, 0.05, 30);
-  const half = Math.max(size.y / 2, size.x / 2 / camera.aspect, size.z / 2, isDevice(family) ? 0.03 : AT_LEAST_M / 2) * (isDevice(family) ? (DEVICE_SIZE[family].height < 0.1 ? 1.12 : 1.32) : ROUND);
+  const half = Math.max(size.y / 2, size.x / 2 / camera.aspect, size.z / 2, isDevice(family) ? 0.03 : AT_LEAST_M / 2) * (isDevice(family) ? (DEVICE_SIZE[family].height < 0.13 ? 1.12 : 1.32) : ROUND);
   const yaw = 0.4;
   // What lies flat is looked down on, as it is by who sits before it.
-  const rise = isDevice(family) ? (DEVICE_SIZE[family].height < 0.1 ? 0.85 : 0.42) : overhead ? -0.22 : up > 1 ? 0.12 : 0.3;
+  const rise = isDevice(family) ? (DEVICE_SIZE[family].height < 0.13 ? 0.85 : 0.42) : overhead ? -0.22 : up > 1 ? 0.12 : 0.3;
   camera.position.set(Math.sin(yaw) * Math.cos(rise), Math.sin(rise), Math.cos(yaw) * Math.cos(rise)).multiplyScalar(half / Math.tan((camera.fov * Math.PI) / 360)).add(middle);
   camera.lookAt(middle);
   camera.updateMatrixWorld();

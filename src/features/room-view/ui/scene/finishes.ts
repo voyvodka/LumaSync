@@ -4,7 +4,7 @@
 // needs no UVs or texture files and keeps its scale on a piece of any size.
 import { DoubleSide, FrontSide, type Material, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial } from "three";
 
-export type FinishKind = "fabric" | "wood" | "metal" | "satin" | "matte" | "leaf" | "plank" | "slab" | "pane" | "glass";
+export type FinishKind = "fabric" | "wood" | "metal" | "satin" | "matte" | "leaf" | "plank" | "slab" | "pane" | "glass" | "clear";
 
 /** Roughness and metalness per kind, and how strong the shader's detail is. */
 const FINISH: Record<FinishKind, { roughness: number; metalness: number; detail: number }> = {
@@ -18,9 +18,10 @@ const FINISH: Record<FinishKind, { roughness: number; metalness: number; detail:
   slab: { roughness: 0.5, metalness: 0, detail: 1 },
   pane: { roughness: 1, metalness: 0, detail: 0 },
   glass: { roughness: 1, metalness: 0, detail: 0 },
+  clear: { roughness: 0.12, metalness: 0.1, detail: 0 },
 };
 
-const KIND_INDEX: Record<FinishKind, number> = { fabric: 1, wood: 2, metal: 3, leaf: 4, plank: 5, slab: 6, satin: 0, matte: 0, pane: 0, glass: 0 };
+const KIND_INDEX: Record<FinishKind, number> = { fabric: 1, wood: 2, metal: 3, leaf: 4, plank: 5, slab: 6, satin: 0, matte: 0, pane: 0, glass: 0, clear: 0 };
 
 // Value noise from a cheap hash. The frequencies stay at centimetres and up: a millimetre weave
 // aliases into moiré at the view's distance and reads as noise, not cloth.
@@ -150,6 +151,8 @@ export function finishMaterial(kind: FinishKind, options: { lambert: boolean; de
   const look = { vertexColors: true, side: kind === "leaf" ? DoubleSide : FrontSide };
   const { lambert } = options;
   const material = lambert ? new MeshLambertMaterial(look) : new MeshStandardMaterial({ ...look, roughness: spec.roughness, metalness: spec.metalness });
+  // A pane to see through: what is behind it stays, and the room's light lies on it.
+  if (kind === "clear") Object.assign(material, { transparent: true, opacity: 0.13, depthWrite: false });
   material.defines = { ...material.defines, ...options.defines, LM_FINISH: KIND_INDEX[kind], LM_DETAIL: lambert ? "0.0" : spec.detail.toFixed(1), LM_REFLECT: 0.36, LM_SEAM: (options.seam ?? 1).toFixed(2) };
   // Lambert keeps the plain colours, and the lines of a floor, which nothing else draws.
   if (lambert && !floor) return material;

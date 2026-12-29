@@ -29,22 +29,22 @@ export const isDevice = (look: string): look is DeviceLook => NAMES.has(look);
 
 /** What each covers on the plan as it faces the wall behind it, and how high it is, in metres. */
 export const DEVICE_SIZE: Readonly<Record<DeviceLook, { width: number; depth: number; height: number }>> = {
-  keyboard: { width: 0.44, depth: 0.14, height: 0.035 },
-  keyboardCompact: { width: 0.31, depth: 0.12, height: 0.035 },
-  keypad: { width: 0.1, depth: 0.12, height: 0.035 },
-  mouse: { width: 0.068, depth: 0.125, height: 0.04 },
+  keyboard: { width: 0.445, depth: 0.15, height: 0.042 },
+  keyboardCompact: { width: 0.325, depth: 0.115, height: 0.04 },
+  keypad: { width: 0.09, depth: 0.11, height: 0.04 },
+  mouse: { width: 0.068, depth: 0.125, height: 0.041 },
   mousePad: { width: 0.8, depth: 0.33, height: 0.004 },
-  headset: { width: 0.27, depth: 0.2, height: 0.06 },
-  headsetStand: { width: 0.24, depth: 0.13, height: 0.29 },
-  speakers: { width: 0.97, depth: 0.14, height: 0.2 },
-  microphone: { width: 0.11, depth: 0.11, height: 0.28 },
-  gamepad: { width: 0.155, depth: 0.11, height: 0.055 },
-  wheel: { width: 0.31, depth: 0.32, height: 0.33 },
-  laptop: { width: 0.36, depth: 0.32, height: 0.24 },
-  pcTower: { width: 0.22, depth: 0.46, height: 0.47 },
-  pcShowcase: { width: 0.29, depth: 0.44, height: 0.46 },
-  gamingChair: { width: 0.69, depth: 0.66, height: 1.3 },
-  deskDevice: { width: 0.1, depth: 0.1, height: 0.05 },
+  headset: { width: 0.215, depth: 0.29, height: 0.12 },
+  headsetStand: { width: 0.215, depth: 0.17, height: 0.28 },
+  speakers: { width: 0.975, depth: 0.155, height: 0.2 },
+  microphone: { width: 0.118, depth: 0.118, height: 0.26 },
+  gamepad: { width: 0.16, depth: 0.117, height: 0.051 },
+  wheel: { width: 0.31, depth: 0.31, height: 0.325 },
+  laptop: { width: 0.315, depth: 0.295, height: 0.22 },
+  pcTower: { width: 0.22, depth: 0.43, height: 0.467 },
+  pcShowcase: { width: 0.285, depth: 0.435, height: 0.463 },
+  gamingChair: { width: 0.735, depth: 0.68, height: 1.32 },
+  deskDevice: { width: 0.096, depth: 0.096, height: 0.04 },
 };
 
 /** Which of its few shapes a light has: by its id, so that it keeps it. */

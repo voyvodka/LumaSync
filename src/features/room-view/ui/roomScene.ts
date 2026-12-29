@@ -78,7 +78,7 @@ import { lampLights } from "./scene/lampLights";
 import type * as Devices from "./scene/devices";
 import type * as Looks from "./scene/lookRoom";
 import { astray, cutAlong, liesAt, stripThrough } from "./scene/lampZones";
-import { BLOOM_LAYER, OVERLAY } from "./scene/bloom";
+import { BLOOM_LAYER, OVERLAY, glowPass } from "./scene/bloom";
 import { type Liftable, type LiftedPiece, liftPiece, spanHider, spansOf } from "./scene/lift";
 import { beamGeometry, columnFoot, columnGeometry, decorLights, doorGaps, gappedWallGeometry, openingsTop, planStructures, thresholds } from "./scene/structures";
 import { type SavedStrip, placementTape } from "@/features/strips/model/placementStrip";
@@ -404,7 +404,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   const lamps: Lamp[] = [];
   const strays: number[] = [];
   const channels = channelStops(config.hueChannels);
-  const looks = options.looks?.lookRoom({ kit: KIT, Box3, Color, Matrix4, Quaternion, Vector3, BLOOM_LAYER, FROST, lampHue, lampLevel, litMaterial, mergeParts, devices: options.devices });
+  const looks = options.looks?.lookRoom({ kit: KIT, Box3, Color, Matrix4, Quaternion, Vector3, BLOOM_LAYER, FROST, glowPass, lampHue, lampLevel, litMaterial, mergeParts, devices: options.devices });
   /** A pair of speakers goes to both sides of the screen, however wide it is. */
   const apart = Math.max((config.tvAnchor?.width ?? 0) / 2 + 0.1, 0.42);
   const piecesOf = new Map<Lamp, Lamp[]>();
@@ -654,11 +654,12 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   // cut. A wall along x wraps each corner the room bulges out at, so the walls meet there; at a
   // corner it turns in at, the next wall already covers the joint from outside, and a wrap would
   // poke into the room.
-  const lookGlow = options.calm ? null : looks?.glow();
-  if (lookGlow) {
-    scene.add(lookGlow.mesh);
-    for (const [id, entry] of liftables) entry.spans.push(...lookGlow.of(id));
+  const lookGlows = (options.calm ? undefined : looks?.glow()) ?? [];
+  for (const lit of lookGlows) {
+    scene.add(lit.mesh);
+    for (const [id, entry] of liftables) entry.spans.push(...lit.of(id));
   }
+  const looksOnWall = (edge: number) => lookGlows.flatMap((lit) => lit.onWall(edge));
   const wallMaterial = solid(0.95);
   const walls = edges.map((e, i) => {
     const alongX = e.outwardZ !== 0;
@@ -677,7 +678,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
     mesh.receiveShadow = true;
     scene.add(mesh);
     const hangings = build.hangings.get(i)?.map(({ pick }) => pick) ?? [];
-    const spans = [...[wallItemsId(i), wallLooksId(i), ...hangings.map(({ id }) => id)].flatMap((id) => liftables.get(id)?.spans ?? []), ...(lookGlow?.onWall(i) ?? [])];
+    const spans = [...[wallItemsId(i), wallLooksId(i), ...hangings.map(({ id }) => id)].flatMap((id) => liftables.get(id)?.spans ?? []), ...looksOnWall(i)];
     return {
       mesh,
       shaped,
@@ -748,7 +749,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
   let painted: Parameters<Beams["paint"]> = [null, 1, undefined, 0, sent];
   const paintLamps = () => {
     const [lampColour, level, palette] = painted;
-    for (const each of [real, glow, lookGlow]) each?.paint(lampColour, level, palette, sent);
+    for (const each of [real, glow, ...lookGlows]) each?.paint(lampColour, level, palette, sent);
     throws?.paint(...painted);
   };
   if (glow) scene.add(...glow.objects);
@@ -959,7 +960,7 @@ export function* roomSteps(config: RoomMapConfig, options: RoomSceneOptions): Ge
           spanHider(liftables.get(pick.id)!.spans)(true);
         }
         const rest = [wallItemsId(edge), wallLooksId(edge), ...build.hangings.get(edge)!.map(({ pick }) => pick.id).filter((id) => !at.ids.has(id))];
-        wall.items = spanHider([...rest.flatMap((id) => liftables.get(id)?.spans ?? []), ...(lookGlow?.onWall(edge) ?? [])]);
+        wall.items = spanHider([...rest.flatMap((id) => liftables.get(id)?.spans ?? []), ...looksOnWall(edge)]);
         wall.items(wall.lowered);
       }
       freeObjects(at.group, [...materials.values()]);

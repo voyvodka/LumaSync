@@ -7,9 +7,10 @@ import type { LampLook } from "../../model/lampLooks";
 import type { PickLeg } from "../../model/picking";
 import type { ScenePoint } from "../../model/roomSpace";
 import type { AccentKit } from "./accentKit";
+import type { glowPass } from "./bloom";
 import type * as Devices from "./devices";
 import type { Lamp, lampHue, lampLevel, litMaterial } from "./glow";
-import { buildLookGlow, type LitZone, type LookGlow } from "./lookGlow";
+import { buildLookGlows, type LitZone, type LookGlow } from "./lookGlow";
 import { look } from "./looks";
 import type { LampFixture } from "./lamps";
 import type { mergeParts, Part } from "./parts";
@@ -27,6 +28,7 @@ export interface LookTools {
   lampLevel: typeof lampLevel;
   litMaterial: typeof litMaterial;
   mergeParts: typeof mergeParts;
+  glowPass: typeof glowPass;
   /** The devices' shapes, once a room with one has asked for them. */
   devices?: typeof Devices;
 }
@@ -69,7 +71,7 @@ export interface LookRoom {
   spills: Lamp[];
   /** How high the walls behind them have to stand. */
   top(): number;
-  glow(): LookGlow | null;
+  glow(): LookGlow[];
 }
 
 /** How far a wall goes on over a look that lies on it. */
@@ -79,7 +81,7 @@ const REACH_M = 0.4;
 /** Zones further apart than this say how a rope runs. */
 const LAID_M = 0.05;
 /** The lit part of a device with its light off: a clouded strip in its case, where a lamp's is a pale shade. */
-const OFF = 0x6a6d73;
+const OFF = 0x55585e;
 /** A device this far over what is under it is held there by something, and not put down. */
 const AFLOAT_M = 0.2;
 /** Further off than this it is on no wall, and hangs where it is. */
@@ -88,12 +90,13 @@ const ON_WALL_M = 0.6;
 export function lookRoom(tools: LookTools): LookRoom {
   const { kit, Box3, Matrix4, Quaternion, Vector3, FROST, devices } = tools;
   const zones: LitZone[] = [];
+  const quiet: LitZone[] = [];
   const spills: Lamp[] = [];
   let top = 0;
   return {
     spills,
     top: () => top,
-    glow: () => buildLookGlow(tools, zones),
+    glow: () => buildLookGlows(tools, zones, quiet),
     stand(kind, point, { spots, stops: said, surface, ceiling, wall, edge, facing, colourOf, outside, id, variant, apart }) {
       const [first, last] = [spots[0]!, spots[spots.length - 1]!];
       const [dx, dy, dz] = [last.x - first.x, last.y - first.y, last.z - first.z];
@@ -123,10 +126,11 @@ export function lookRoom(tools: LookTools): LookRoom {
         return { color: colourOf(own[0]!), stops: own };
       };
       const own = { at: point, radii: [0.04, 0.04, 0.04] as Lamp["radii"], shape: "own" as const, outside };
-      drawn.zones.forEach((parts, i) => zones.push({ parts, lamp: { ...own, ...by(i, i + 1), part: [i / n, (i + 1) / n] }, gain: drawn.gain, wall: onWall ? edge : undefined, owner: id }));
+      const into = isDevice(kind) ? quiet : zones;
+      drawn.zones.forEach((parts, i) => into.push({ parts, lamp: { ...own, ...by(i, i + 1), part: [i / n, (i + 1) / n] }, gain: drawn.gain, wall: onWall ? edge : undefined, owner: id }));
       for (const { part, from, to } of drawn.cast ?? []) {
         part.geometry.applyMatrix4(place);
-        zones.push({ parts: [part], lamp: { ...own, ...by(from, to), part: [from / n, to / n] }, gain: drawn.gain, owner: id });
+        into.push({ parts: [part], lamp: { ...own, ...by(from, to), part: [from / n, to / n] }, gain: drawn.gain, owner: id });
       }
       for (const { at: from, radii, from: a, to: b, share } of drawn.spill) {
         spills.push({ ...own, at: at(from), radii: [...radii], rotation: new Quaternion().setFromRotationMatrix(turn), spill: share, ...by(a, b) });

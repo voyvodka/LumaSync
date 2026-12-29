@@ -1371,11 +1371,15 @@ card, moving, groups, undo and the desk that takes it along are the lamps' own. 
   there. The keyboard drawn on every desk with a screen goes once one of the user's own lies there (`deskKeys.ts`).
 - *It lights itself and the top it stands on.* It is handed to the lights as one outside the room, so it has no real light,
   no pool and no wash on a wall; what it leaves beside it is a soft patch among its own lit parts (`cast`). A headset once
-  lit half a room.
+  lit half a room. Its light is a line, a ring or what comes up between keys, and the glow pass gets a tenth of it
+  (`QUIET_GLOW`): with a lamp's halo the keys, the fans and the case itself could not be seen.
 - *It takes the whole picture* until it is told on the screen where to look (`placed_areas` in `light_area.rs`): where it
   lies says nothing of the picture.
 - *Its zones are shown one by one*, where a lamp of another brand has their mean: `useLiveRoom` hands all of them over.
-- *Its shapes are in a chunk of their own* (`scene/devices.ts`, `needsDevices`), beside the looks', by whose rules it stands.
+- *Its shapes are in a chunk of their own* (`scene/devices.ts` and the `device*.ts` beside it, `needsDevices`), next to the
+  looks', by whose rules it stands. They are as fine up close as they are far off: all sixteen are some 125 000 points in the
+  meshes the room has anyway, which costs less a frame than three lamps do. Working them out is what takes time, so each is
+  kept and copied into the next build.
   Some have two or three plain variants, picked by the light's id, so that a light keeps its own.
 - *It has a front and is turned as a piece is*, in the hand too, and is lifted with its desk. `facing` is the way its back is.
 

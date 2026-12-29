@@ -27,7 +27,15 @@ export interface LookGlow {
   of(owner: string): Span[];
 }
 
-export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, lampLevel, litMaterial, mergeParts }: LookTools, zones: readonly LitZone[]): LookGlow | null {
+/** What the glow pass gets of a device's light: a line on a case is no lamp, and a halo hid what it is on. */
+const QUIET_GLOW = 0.1;
+
+/** The lamps' lit parts and the devices', which are apart for the glow pass alone. */
+export function buildLookGlows(tools: LookTools, lamps: readonly LitZone[], devices: readonly LitZone[]): LookGlow[] {
+  return [buildLookGlow(tools, lamps, false), buildLookGlow(tools, devices, true)].filter((each) => each !== null);
+}
+
+function buildLookGlow({ Color, BLOOM_LAYER, glowPass, lampHue, lampLevel, litMaterial, mergeParts }: LookTools, zones: readonly LitZone[], quiet: boolean): LookGlow | null {
   const counts = zones.map(({ parts }) => parts.reduce((sum, { geometry }) => sum + geometry.getAttribute("position").count, 0));
   const material = litMaterial();
   // Over its own frosted shape, vertex on vertex.
@@ -37,6 +45,7 @@ export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, lampLevel, litMater
   if (!mesh) return null;
   mesh.castShadow = mesh.receiveShadow = false;
   mesh.layers.enable(BLOOM_LAYER);
+  if (quiet) mesh.onBeforeRender = () => void material.color.setScalar(glowPass.on ? QUIET_GLOW : 1);
   const colours = mesh.geometry.getAttribute("color") as BufferAttribute;
   const tone = Float32Array.from(colours.array);
   const white = new Color(0xffffff);
