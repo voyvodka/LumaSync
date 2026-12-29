@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ROOM_MAP, type LampStructure, type RoomMapConfig, STRUCTURE_LAMP } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, type HueFixture, type LampStructure, type RoomMapConfig, STRUCTURE_LAMP, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 
 import { brandLampsOf, brandOf, withLooks } from "../brandLamps";
 import { inLamps, withSegments } from "../hueLamps";
@@ -66,16 +66,40 @@ it("gives a light the one place that waits for its kind, and else a new one: a r
   expect(usbStrips).toMatchObject([{ lightId: "row", ledCount: 15, mountHeightMeters: expect.any(Number) }]);
 });
 
-it("lays a lamp's light on the desk once it is a device, and leaves it where the user puts it after", () => {
-  const isHeadset = (id: string) => (id === "panels" ? ("headset" as const) : null);
-  expect(settledLights(stored, () => null)).toBe(stored);
-  const laid = settledLights(stored, isHeadset);
-  const [lamp] = brandLampsOf(laid);
-  expect(lamp).toMatchObject({ id: "p", fixture: "hexPanels", laidAs: "device", later: { kept: true } });
-  expect(lamp!.mountHeightMeters).toBeLessThan(0.1);
-  const moved = { ...laid, structures: laid.structures!.map((entry) => (entry.id === "p" ? { ...entry, x: 3 } : entry)) } as RoomMapConfig;
-  expect(settledLights(moved, isHeadset)).toBe(moved);
-  const row = { ...stored, structures: [], usbStrips: [{ stripId: "s", startX: 0, startY: 0, endX: 1, endY: 0, ledCount: 2, lightId: "panels" }] } as RoomMapConfig;
-  const { usbStrips, structures } = settledLights(row, isHeadset);
-  expect([usbStrips, structures]).toMatchObject([[], [{ lightId: "panels", fixture: "headset" }]]);
+describe("a light that is a device now", () => {
+  const as = (look: HueFixture | null, isGuess = false) => (id: string) => (id === "panels" ? { look, isGuess } : null);
+  const headset = as("headset");
+  const change = (room: RoomMapConfig, more: object) => ({ ...room, structures: room.structures!.map((entry) => (entry.id === "p" ? { ...entry, ...more } : entry)) }) as RoomMapConfig;
+
+  it("goes from the wall to where one lies, once, and never from a locked place or by a word nobody knows", () => {
+    expect(settledLights(stored, as(null))).toBe(stored);
+    const laid = settledLights(stored, headset);
+    const [lamp] = brandLampsOf(laid);
+    expect(lamp).toMatchObject({ id: "p", fixture: "hexPanels", laidAs: "device", later: { kept: true } });
+    expect(lamp!.mountHeightMeters).toBeLessThan(0.1);
+    const moved = change(laid, { x: 3 });
+    expect(settledLights(moved, headset)).toBe(moved);
+    const locked = settledLights(change(stored, { locked: true }), headset);
+    expect(brandLampsOf(locked)).toEqual([{ ...panels, locked: true, laidAs: "device" }]);
+    const unlocked = change(locked, { locked: undefined });
+    expect(settledLights(unlocked, headset)).toBe(unlocked);
+    const later = change(stored, { laidAs: "hologram" });
+    expect(settledLights(later, headset)).toBe(later);
+  });
+
+  it("gives its strip back as it was laid out once it is none, and is guessed out of none", () => {
+    const strip = { stripId: "s", startX: 0, startY: 0, endX: 1, endY: 2, corners: [{ x: 1, y: 0 }], rises: [0, 1], ledCount: 40, mountHeightMeters: 0.4, lightId: "panels" } as UsbStripPlacement;
+    const row = { ...stored, structures: [door], usbStrips: [strip], tvAnchor: { x: 1, y: 0, width: 1, height: 0.1, backlightStripId: "s" } } as unknown as RoomMapConfig;
+    expect(settledLights(row, as("deskDevice", true))).toBe(row);
+    const laid = settledLights(row, as("keyboard"));
+    expect(laid.usbStrips).toEqual([]);
+    expect(brandLampsOf(laid)).toMatchObject([{ lightId: "panels", fixture: "keyboard" }]);
+    expect(settledLights(laid, as("lightstrip"))).toEqual(row);
+    expect(settledLights(laid, as("deskDevice", true))).toEqual(row);
+    const locked = { ...row, usbStrips: [{ ...strip, locked: true }] };
+    const kept = settledLights(locked, headset);
+    expect(kept.usbStrips).toEqual([{ ...strip, locked: true, laidAs: "device" }]);
+    const unlocked = { ...kept, usbStrips: [{ ...kept.usbStrips[0]!, locked: undefined }] };
+    expect(settledLights(unlocked, headset)).toBe(unlocked);
+  });
 });

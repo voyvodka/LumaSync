@@ -8,6 +8,8 @@ use lights::shape::Shape;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::lights::looks::Look;
+
 use super::room_map::{HueFixture, HueLookAt, TvAnchorPlacement};
 
 /// The whole of a lamp whose zones lie in a row, in metres: nobody has said how long it is.
@@ -27,6 +29,10 @@ pub struct LightPlace {
     /// The strip behind the screen, whose LEDs may be laid out round it.
     pub is_backlight: bool,
     pub stands: Stands,
+    /// How a device was laid out as a strip before, which it is again once it is none.
+    before: Option<Box<LightPlace>>,
+    /// A strip that stays one whatever its light is: locked, or found to be a device while it was.
+    is_kept: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -112,17 +118,18 @@ fn run(entry: &Value, base: f64) -> Option<Stands> {
 
 /// Each light as what it is now, whatever the room was told as it was put there. A device is no run of zones, though it
 /// was laid out as one once.
-pub fn with_looks(
-    mut places: Vec<LightPlace>,
-    looks: &BTreeMap<String, HueFixture>,
-) -> Vec<LightPlace> {
+pub fn with_looks(mut places: Vec<LightPlace>, looks: &BTreeMap<String, Look>) -> Vec<LightPlace> {
     for place in &mut places {
-        let Some(is) = looks.get(&place.light_id) else {
+        let Some(Look { is, is_guess }) = looks.get(&place.light_id) else {
             continue;
         };
+        if let Some(before) = place.before.take().filter(|_| *is_guess || !is.is_device()) {
+            *place = *before;
+        }
         match &mut place.stands {
             Stands::Lamp { fixture, .. } => *fixture = Some(*is),
-            Stands::Run(points) if is.is_device() => {
+            // One that only its brand says something of is what it was laid out as.
+            Stands::Run(points) if is.is_device() && !is_guess && !place.is_kept => {
                 let at = points.first().copied().unwrap_or_default();
                 place.is_backlight = false;
                 place.stands = Stands::Lamp {
@@ -156,18 +163,11 @@ pub fn light_places(
         (!id.is_empty()).then(|| id.to_string())
     };
     let lamps = entries("structures").filter(|entry| entry["kind"] == "lamp");
-    let lamps = lamps.filter_map(|entry| {
-        Some(LightPlace {
-            light_id: named(entry)?,
-            is_backlight: false,
-            stands: lamp(entry)?,
-        })
-    });
     // Absent is not `null`, which says that no strip is behind it.
     let binding = room
         .get("tvAnchor")
         .and_then(|tv| tv.get("backlightStripId"));
-    let runs = entries("usbStrips").filter_map(|entry| {
+    let laid_out = |entry: &Value| {
         let height = number(entry, "mountHeightMeters").filter(|height| *height >= 0.0);
         let middle = |from: &str, to: &str| Some((number(entry, from)? + number(entry, to)?) / 2.0);
         let is_near = tv.is_some_and(|tv| {
@@ -183,6 +183,29 @@ pub fn light_places(
             light_id: named(entry)?,
             is_backlight: binding.map_or(is_behind, |id| *id == entry["stripId"]),
             stands: run(entry, base)?,
+            before: None,
+            is_kept: entry["locked"] == true || !entry["laidAs"].is_null(),
+        })
+    };
+    let runs = entries("usbStrips").filter_map(laid_out);
+    let lamps = lamps.filter_map(|entry| {
+        let light_id = named(entry)?;
+        let stays =
+            entry["locked"] == true || !matches!(entry["laidAs"].as_str(), None | Some("device"));
+        let before = entry.get("strip").filter(|_| !stays).and_then(laid_out);
+        let before = before.filter(|before| before.light_id == light_id);
+        let is_backlight = entry["isStripBacklight"] == true;
+        Some(LightPlace {
+            is_backlight: false,
+            stands: lamp(entry)?,
+            before: before.map(|before| {
+                Box::new(LightPlace {
+                    is_backlight: is_backlight || before.is_backlight,
+                    ..before
+                })
+            }),
+            is_kept: false,
+            light_id,
         })
     });
     let mut places: Vec<LightPlace> = Vec::new();
@@ -289,12 +312,19 @@ mod tests {
             { "id": "b", "brand": "lamp_array", "on": true, "known": { "name": "G733", "partKind": "headset" } },
             { "id": "c", "brand": "lamp_array", "on": true, "look": "bulb", "known": { "partKind": "headset" } },
             { "id": "d", "brand": "govee", "on": true, "known": { "model": "H6076" } },
+            { "id": "e", "brand": "lamp_array", "on": true, "known": { "name": "LED Controller" } },
+            { "id": "f", "brand": "lamp_array", "on": true, "known": { "partKind": "headset" } },
+            { "id": "g", "brand": "lamp_array", "on": true, "look": "lightstrip" },
+            { "id": "h", "brand": "asus", "on": true, "known": { "name": "Header 1" } },
         ] } });
         let looks = crate::lights::looks::looks_in(state.as_object().unwrap());
         let lamp = |id: &str| json!({ "id": id, "kind": "lamp", "lightId": id, "x": 1.0, "y": 0.0, "mountHeightMeters": 1.4, "fixture": "lightLines" });
+        let strip = |id: &str, locked: bool| json!({ "stripId": id, "lightId": id, "startX": 0.0, "startY": 0.0, "endX": 2.0, "endY": 0.0, "mountHeightMeters": 1.0, "locked": locked });
+        let mut was_a_strip = lamp("g");
+        was_a_strip["strip"] = strip("g", false);
         let room = json!({
-            "structures": [lamp("a"), lamp("c"), lamp("d")],
-            "usbStrips": [{ "stripId": "s", "lightId": "b", "startX": 0.0, "startY": 0.0, "endX": 2.0, "endY": 0.0, "mountHeightMeters": 1.0 }],
+            "structures": [lamp("a"), lamp("c"), lamp("d"), was_a_strip],
+            "usbStrips": [strip("b", false), strip("e", false), strip("f", true), strip("h", false)],
         });
         let is: BTreeMap<String, Option<HueFixture>> = with_looks(places(room), &looks)
             .into_iter()
@@ -304,11 +334,16 @@ mod tests {
             })
             .collect();
         let headset = Some(HueFixture::Headset);
+        // The last four are strips: guessed, locked, one again, and a header.
         let as_they_are = [
             headset,
             headset,
             Some(HueFixture::Bulb),
             Some(HueFixture::Signe),
+            None,
+            None,
+            None,
+            None,
         ];
         assert_eq!(is.into_values().collect::<Vec<_>>(), as_they_are);
     }

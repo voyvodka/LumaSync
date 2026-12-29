@@ -304,6 +304,8 @@ export interface UsbStripPlacement {
    *  wrote; one that names no light falls back to `portName`, so read it through `placementStrip`. With neither the
    *  strip is a drawing of none. */
   lightId?: LightId;
+  /** Its light was found to be a device while this was locked, so it stays laid out here. */
+  laidAs?: "device";
   /** The port of that strip, for a strip on a cable. Always written beside `lightId`: an older build finds the strip
    *  by it alone. */
   portName?: string;
@@ -1494,8 +1496,12 @@ export interface LampStructure extends StructureBase {
   fixture?: HueFixture;
   lookAt?: HueLookAt | null;
   /** What its place was last found for: something hung or stood as a lamp, or a device lying where one does. Absent ⇒
-   *  by `fixture`. Once its light is the other, it moves. */
+   *  by `fixture`. Once its light is the other, it moves, unless it is locked. A word of a later build moves nothing. */
   laidAs?: "lamp" | "device";
+  /** How its light was laid out as a strip before it was a device, to be put back once it is none. */
+  strip?: UsbStripPlacement;
+  /** That strip was the one behind the screen. */
+  isStripBacklight?: boolean;
 }
 
 export type RoomStructure = ColumnStructure | BeamStructure | WindowStructure | DoorStructure | NicheStructure | LightStructure | PictureStructure;

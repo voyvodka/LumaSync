@@ -13,11 +13,16 @@ export const useFoundLook = (found: FoundLight): Resolved => lookOf(factsOfFound
 const NONE: readonly (readonly [LightId, LookFacts])[] = [];
 const factsById = (rows: readonly LightRow[] | null) => rows?.map((row) => [row.id, factsOf(row)] as const) ?? NONE;
 
-/** Each light's look by its id; `null` for one that is none, and while its model is still looked up. `isAsked`: somebody
- *  shows such a light. */
-export function useLooksOfLights(isAsked = true): (light: LightId) => HueFixture | null {
+/** What each light is by its id; `null` for one that is none. `isAsked`: somebody shows such a light. */
+export function useResolvedLooks(isAsked = true): (light: LightId) => Resolved | null {
   const facts = useLightRows(factsById, sameRows);
   const known = useKnownLooks(isAsked && facts.length > 0);
-  const looks = useMemo(() => new Map(facts.map(([id, about]) => [id, lookOf(about, known).look])), [facts, known]);
+  const looks = useMemo(() => new Map(facts.map(([id, about]) => [id, lookOf(about, known)])), [facts, known]);
   return useCallback((light: LightId) => looks.get(light) ?? null, [looks]);
+}
+
+/** Its look alone; `null` as well while its model is looked up. */
+export function useLooksOfLights(isAsked = true): (light: LightId) => HueFixture | null {
+  const resolved = useResolvedLooks(isAsked);
+  return useCallback((light: LightId) => resolved(light)?.look ?? null, [resolved]);
 }

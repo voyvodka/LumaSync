@@ -32,8 +32,8 @@ export const factsOfFound = ({ brands, deviceName, model, partKind, usb }: Pick<
   names: deviceName ? [deviceName] : [],
 });
 
-/** Every brand's lights stand for one look unless something says otherwise; those of the rest can be anything. */
-const OF_FORM: Readonly<Partial<Record<LightBrandInfo["form"], HueFixture>>> = { strip: "lightstrip", box: "lightstrip", bulb: "bulb", panels: "hexPanels", board: "pcTower" };
+/** What hangs on a header is most often LEDs in a row. Every brand's lights stand for one look unless something says otherwise; those of the rest can be anything. */
+const OF_FORM: Readonly<Partial<Record<LightBrandInfo["form"], HueFixture>>> = { strip: "lightstrip", box: "lightstrip", bulb: "bulb", panels: "hexPanels", board: "lightstrip" };
 const ANYTHING: ReadonlySet<LightBrand> = new Set<LightBrand>(["openrgb", "lamp_array"]);
 
 const OF_KIND: Readonly<Record<LightPartKind, HueFixture>> = {

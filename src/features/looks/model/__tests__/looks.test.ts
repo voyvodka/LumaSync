@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { HUE_FIXTURES } from "@/shared/contracts/roomMap";
+import cases from "@/shared/contracts/__tests__/fixtures/lightLooks.json";
 import deviceModels from "@/shared/contracts/deviceModels.json";
 
 import { knownLook } from "../knownLook";
@@ -38,6 +39,10 @@ describe("what a light is", () => {
     // The user named it by where it hangs.
     expect(said({ brand: "twinkly", names: ["Speaker left"] }).look).toBe("lightstrip");
     expect(said({ brand: "wiz", model: "ESP01_SHRGB1C_31", names: ["Kitchen"] })).toEqual({ look: "bulb", isGuess: false });
+  });
+
+  it.each(cases)("is for $brand $name $model $partKind what Rust has it for", ({ brand, name, model, partKind, look, isGuess }) => {
+    expect(said({ brand, model, partKind, names: name === null ? [] : [name] } as Partial<LookFacts>)).toEqual({ look, isGuess });
   });
 
   it("names only looks there are", () => {

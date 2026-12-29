@@ -22,7 +22,7 @@ use super::host::{
 };
 use super::keys;
 use super::list::{locked, note_changed, LightsState, SAVED_KEYS};
-use super::looks::look_of;
+use super::looks::{look_of, Look};
 use super::saved::{self, trimmed, Saved};
 use super::search::{offers, plugged};
 use super::wire::{LightBrand, LightHardware, LightPartKind, LightVariant};
@@ -36,7 +36,6 @@ use crate::commands::secret_store::SecretStore;
 use crate::commands::shell_state::{
     update_from_rust, ShellStateStore, LIGHTS_KEY, LIGHTS_UNREAD_KEY,
 };
-use crate::models::room_map::HueFixture;
 
 /// A light that counts its zones anew in every answer costs no more than this many writes.
 const LEARNS_EVERY: Duration = Duration::from_secs(5);
@@ -121,7 +120,7 @@ struct Kept {
     drive: Drive,
     area: Area,
     /// How far it reaches goes by it, which the running mode reads with the room.
-    look: Option<HueFixture>,
+    look: Option<Look>,
     light: Arc<Hosted>,
     cable: Cable,
     /// What the system calls it by now, for a HID device.

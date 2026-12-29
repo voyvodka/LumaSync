@@ -38,12 +38,15 @@ A keyboard or a headset lies in a place of its own and takes the whole picture (
 headset was once saved as lines of light on the wall.
 
 - The room shows each lamp as what its light is (`withLooks`), so whatever asks about a shown light asks that.
-- `settledLights` moves one whose place was found for a lamp (`laidAs`, else `fixture`) to where a device lies, once, and
-  a device that was laid out as a strip becomes a lamp there. It runs as the room opens and at every change of it or of
+- `settledLights` moves one whose place was found for a lamp (`laidAs`, else `fixture`) to where a device lies, once. One
+  that was laid out as a strip becomes a lamp there and carries its strip (`strip`), which comes back as it was once the
+  light is none. Only a pick, a stated kind or a match in the catalogue does that, never a guess: what hangs on a board's
+  header says nothing of itself and is a strip. It runs as the room opens and at every change of it or of
   the lights, so a pick made in a list with the room closed is followed at the next opening. It is nobody's edit and no
-  step to undo. A place that is locked stays.
-- Rust works the look out for itself (`lights/looks.rs`), from the same catalogue: it samples with no window open. It leaves
-  out the models of peripherals, since every device takes the same. Where only the brand says something, the look in the
+  step to undo. A place that is locked stays, and stays
+  once it is unlocked (`laidAs`); a word there that this build does not know moves nothing.
+- Rust works the look out for itself (`lights/looks.rs`), from the same catalogue: it samples with no window open. Both are
+  tested on one list of names (`lightLooks.json` among the contracts' fixtures). Where only the brand says something, the look in the
   room stands.
 
 ## The catalogue's facts
