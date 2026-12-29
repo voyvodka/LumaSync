@@ -86,7 +86,7 @@ fn read_rule(entry: &Value, scenes: &HashSet<&str>) -> Option<AppRule> {
     })
 }
 
-fn read_light(entry: &Value, scenes: &HashSet<&str>) -> Option<AppLight> {
+pub(crate) fn read_light(entry: &Value, scenes: &HashSet<&str>) -> Option<AppLight> {
     if let Some(id) = entry.get("sceneId").and_then(Value::as_str) {
         return scenes.contains(id).then(|| AppLight::Scene(id.to_string()));
     }

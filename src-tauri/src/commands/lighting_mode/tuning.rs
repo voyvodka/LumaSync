@@ -334,6 +334,39 @@ impl StoredTuning {
         }
     }
 
+    /// As if the user had chosen `mode` while `was` was on, for a light that comes up later.
+    pub(crate) fn choose(
+        &mut self,
+        mode: &LightingModeConfig,
+        level: Option<f32>,
+        was: LightingModeKind,
+    ) {
+        self.generation += 1;
+        if mode.kind == LightingModeKind::Off {
+            if was != LightingModeKind::Off {
+                self.rests_at = self.level.map(|level| (was, level));
+            }
+            self.level = None;
+            return;
+        }
+        self.rests_at = None;
+        self.level = level;
+        if let Some(solid) = &mode.solid {
+            self.solid = Some(solid.clone().said_in_full());
+        }
+        if let Some(ambilight) = &mode.ambilight {
+            let mut next = ambilight.clone();
+            next.inherit_delay(self.ambilight.as_ref());
+            self.ambilight = Some(next);
+        }
+        if let Some(effect) = &mode.effect {
+            let mut effect = normalize_effect(effect.clone());
+            // A sunrise begins as it comes up.
+            effect.started_at_ms = None;
+            self.effect = Some(effect);
+        }
+    }
+
     /// All of it at once, for the commit's replay.
     fn into_tuning(self) -> LightingTuning {
         LightingTuning {
@@ -470,6 +503,18 @@ impl TuningCell {
     /// and the screen, no part of a look, so the newest of each stays.
     pub(crate) fn take_looks(&self, looks: StoredTuning) {
         self.lock().stored.take_looks(looks);
+    }
+
+    /// `StoredTuning::choose`, for the looks the user has now. What is to be saved of them.
+    pub(crate) fn choose(
+        &self,
+        mode: &LightingModeConfig,
+        level: Option<f32>,
+        was: LightingModeKind,
+    ) -> StoredTuning {
+        let mut inner = self.lock();
+        inner.stored.choose(mode, level, was);
+        inner.stored.clone().stamped()
     }
 
     /// Runs `look` over `users`, which are held elsewhere. `saved` has the delay where the session has none.

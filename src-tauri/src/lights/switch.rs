@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use super::brand_rows;
-use super::saved::{self, Device, Strip};
+use super::saved::{self, Device, Saved, Strip};
 use super::wire::{LightBrand, HUE_LIGHT_ID};
 use crate::models::led_strips::{
     put_strip_back, remove_strip, set_enabled, strips_chosen, RemovedStrip,
@@ -52,15 +52,7 @@ pub(crate) fn switch_lights(
     offered: &[LightBrand],
 ) -> Result<Switched, String> {
     let before = saved::read(state);
-    let is_light = |id: &str| match id {
-        HUE_LIGHT_ID => before.hue.is_some(),
-        _ => {
-            let mut strips = before.strips.iter();
-            strips.any(|strip| strip.id == id && !matches!(strip.device, Device::Unknown(_)))
-                || before.driven_rows(offered).any(|row| row.id == id)
-        }
-    };
-    if let Some(unknown) = choice.keys().find(|id| !is_light(id)) {
+    if let Some(unknown) = choice.keys().find(|id| !is_light(&before, id, offered)) {
         return Err(unknown.clone());
     }
     let of_brands = |id: &String| before.brands.iter().any(|row| row.id == *id);
@@ -101,6 +93,48 @@ pub(crate) fn switch_lights(
     Ok(changes(&before.strips, &saved::read(state).strips, |id| {
         choice.contains_key(id)
     }))
+}
+
+/// The lights that have a switch and can light: what "every light" stands for in a choice.
+pub(crate) fn switchable(state: &Map<String, Value>, offered: &[LightBrand]) -> Vec<String> {
+    let saved = saved::read(state);
+    let strips = saved.strips.iter().filter(|strip| has_a_switch(strip));
+    let hue = saved.hue.iter().filter(|hue| hue.has_key && hue.has_area);
+    let mut ids: Vec<String> = strips.map(|strip| strip.id.clone()).collect();
+    ids.extend(saved.driven_rows(offered).map(|row| row.id.clone()));
+    ids.extend(hue.map(|_| HUE_LIGHT_ID.to_string()));
+    ids
+}
+
+/// `switch_lights` for a choice that was made a while ago: the lights that are gone since are passed over.
+pub(crate) fn switch_those_there(
+    state: &mut Map<String, Value>,
+    choice: &LightChoice,
+    offered: &[LightBrand],
+) -> Switched {
+    let before = saved::read(state);
+    let there = choice
+        .iter()
+        .filter(|(id, _)| is_light(&before, id, offered));
+    let left: LightChoice = there.map(|(id, on)| (id.clone(), *on)).collect();
+    let lights_any = |choice: &LightChoice| choice.values().any(|on| *on);
+    // With every light gone that was to come on, the rest of it would only put the others out.
+    if left.is_empty() || (lights_any(choice) && !lights_any(&left)) {
+        return Switched::default();
+    }
+    switch_lights(state, &left, offered).unwrap_or_default()
+}
+
+/// This build drives a light with this id.
+fn is_light(saved: &Saved, id: &str, offered: &[LightBrand]) -> bool {
+    match id {
+        HUE_LIGHT_ID => saved.hue.is_some(),
+        _ => {
+            let mut strips = saved.strips.iter();
+            strips.any(|strip| strip.id == id && !matches!(strip.device, Device::Unknown(_)))
+                || saved.driven_rows(offered).any(|row| row.id == id)
+        }
+    }
 }
 
 /// The registry holds one WLED device (docs/architecture/device-output.md, "One WLED device at a time"), so one

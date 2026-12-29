@@ -1,0 +1,95 @@
+@layer components {
+  .entry { padding: 10px 0; }
+  /* What happens goes under the time where both do not fit on one line. */
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .what { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+  .time {
+    width: 100px;
+    height: 32px;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--lm-line-2);
+    border-radius: 8px;
+    background: var(--lm-panel);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--lm-ink);
+    transition: border-color var(--lm-dur-quick) linear, background-color var(--lm-dur-quick) linear;
+  }
+  .time:hover { border-color: var(--lm-ink-faint); background: var(--lm-panel-2); }
+  .time:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  .time::-webkit-calendar-picker-indicator { margin-left: 0; opacity: 0.45; }
+  .time:hover::-webkit-calendar-picker-indicator { opacity: 0.8; }
+
+  .days { width: 140px; }
+  .lights { width: 156px; }
+  .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Switched off it steps back, and can still be changed. */
+  .entry[data-off] :is(.time, .days, .lights) { color: var(--lm-ink-faint); }
+
+  /* There while the pointer or the focus is on the row; its place is kept, so nothing moves under either. */
+  .remove {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--lm-ink-faint);
+    opacity: 0;
+    transition: opacity var(--lm-dur-quick), color var(--lm-dur-quick), background var(--lm-dur-quick);
+  }
+  .entry:hover .remove,
+  .entry:focus-within .remove { opacity: 1; }
+  .remove:hover { color: var(--lm-ink); background: var(--lm-panel); }
+  .remove:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  .week { display: flex; gap: 4px; }
+  .day {
+    min-width: 42px;
+    height: 32px;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--lm-ink-dim);
+    transition: color var(--lm-dur-quick), background var(--lm-dur-quick);
+  }
+  .day:hover { color: var(--lm-ink); background: var(--lm-panel); }
+  .day[aria-pressed="true"] { color: var(--lm-amber); background: color-mix(in srgb, var(--lm-amber) 14%, transparent); }
+  .day[aria-disabled] { cursor: default; }
+  .day:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+
+  .lightList { display: flex; flex-direction: column; max-width: 280px; }
+  .lightRow { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 8px; font-size: 12.5px; cursor: pointer; }
+  .lightRow:hover { background: var(--lm-panel); }
+  .lightRow input { flex-shrink: 0; width: 14px; height: 14px; accent-color: var(--lm-amber); }
+  .lightRow input:focus-visible { outline: none; box-shadow: var(--lm-focus-ring); }
+  .lightName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lightNote { margin: 0; padding: 6px 8px 2px; font-size: 11.5px; line-height: 1.4; color: var(--lm-ink-dim); }
+
+  .empty { margin: 0; padding: 10px 0 2px; font-size: 12.5px; color: var(--lm-ink-dim); }
+  .addLine { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; padding: 10px 0; }
+  .add svg { width: 14px; height: 14px; }
+  .undo { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+  .undo:not(:empty) { animation: undo-in var(--lm-dur-base) var(--lm-ease-out); }
+  @keyframes undo-in { from { opacity: 0; transform: translateY(4px); } }
+  .undoText { min-width: 0; overflow: hidden; font-size: 12.5px; color: var(--lm-ink-dim); white-space: nowrap; text-overflow: ellipsis; }
+
+  .running { margin-top: 6px; border-top: 1px solid var(--lm-line); }
+  .runningNote { margin: 0; padding: 12px 0 0; font-size: 12.5px; color: var(--lm-ink-dim); }
+
+  /* Touch has no hover: the button stays. */
+  @media (hover: none) { .remove { opacity: 1; } }
+
+  :global(:root[data-reduced-motion]) :is(.time, .remove, .day) { transition: none; }
+  :global(:root[data-reduced-motion]) .undo:not(:empty) { animation: none; }
+
+  @media (forced-colors: active) {
+    .remove { opacity: 1; }
+    .time { border-color: ButtonText; }
+    .day[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+    :is(.time, .remove, .day, .lightRow input):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+    .undoText, .empty, .lightNote, .runningNote { color: CanvasText; }
+  }
+}

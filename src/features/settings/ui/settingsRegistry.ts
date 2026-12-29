@@ -3,6 +3,7 @@ import type { ComponentType } from "react";
 import { AppLights } from "@/features/app-light/ui/AppLights";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import type { PreferenceKey } from "@/features/persistence/preferences";
+import { Schedule } from "@/features/schedule/ui/Schedule";
 import { detectOsName, type OsName } from "@/shared/lib/issueReport";
 import type { SettingsEnv } from "./settingsEnv";
 import { AboutCard } from "./rows/AboutCard";
@@ -112,11 +113,12 @@ export const SETTING_ROWS = {
   diagnostics: { kind: "custom", Row: DiagnosticsRow },
   about: { kind: "custom", Row: AboutCard },
   apps: { kind: "custom", Row: AppLights },
+  schedule: { kind: "custom", Row: Schedule },
 } satisfies Record<string, SettingRowDef>;
 
 export type SettingRowId = keyof typeof SETTING_ROWS;
 
-export type SettingsPageId = "general" | "apps" | "appearance" | "updates" | "help" | "about";
+export type SettingsPageId = "general" | "apps" | "schedule" | "appearance" | "updates" | "help" | "about";
 
 interface SettingsPageDef {
   labelKey: TranslationKey;
@@ -129,6 +131,7 @@ interface SettingsPageDef {
 export const SETTINGS_PAGES = {
   general: { labelKey: "settings:pages.general", rows: ["language", "launchAtLogin", "launchLights", "awayLights", "closeAction", "notifications", "stripOffNotice"] },
   apps: { labelKey: "settings:pages.apps", hintKey: "settings:apps.hint", rows: ["apps"] },
+  schedule: { labelKey: "settings:pages.schedule", hintKey: "settings:schedule.hint", rows: ["schedule"] },
   appearance: { labelKey: "settings:pages.appearance", rows: ["uiZoom", "reduceMotion", "nerdStats"] },
   updates: { labelKey: "settings:pages.updates", rows: ["updateCheck", "betaChannel"] },
   help: { labelKey: "settings:pages.help", rows: ["guides", "shortcuts", "logFolder", "diagnostics", "reportIssue", "discussions"] },

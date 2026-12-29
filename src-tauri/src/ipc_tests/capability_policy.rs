@@ -184,6 +184,7 @@ const APP_POLICY: &[(&str, [bool; 4])] = &[
     // Settings lists the apps with a light, and offers the ones open now.
     ("list_open_apps", MAIN_ONLY),
     ("get_app_lights", MAIN_ONLY),
+    ("get_light_schedule", MAIN_ONLY),
     ("start_led_test_pattern", MAIN_ONLY),
     ("stop_led_test_pattern", MAIN_ONLY),
     ("show_notification", MAIN_ONLY),

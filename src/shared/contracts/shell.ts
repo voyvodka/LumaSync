@@ -13,6 +13,7 @@ import type {
 } from "./hue";
 import type { LightingSmoothingPreset } from "./lighting";
 import type { LightId } from "./lights";
+import type { LightScheduleNote, StoredScheduleEntry } from "./lightSchedule";
 import type { RoomMapConfig } from "./roomMap";
 import type { StoredRoomCopies } from "./roomCopies";
 import type { StoredRoomLayouts } from "./roomLayouts";
@@ -396,6 +397,13 @@ export interface ShellState {
    * Additive, no schema bump.
    */
   fullScreenRule?: AppLight;
+  /**
+   * The times at which the lights change by themselves, in the order they were added. Written by the window,
+   * read by Rust. Kept out of `DEFAULT_SHELL_STATE`: absent reads as none. Additive, no schema bump.
+   */
+  lightSchedule?: StoredScheduleEntry[];
+  /** Written by Rust alone. Additive, no schema bump. */
+  lightScheduleNote?: LightScheduleNote;
   /**
    * The rooms besides the one the lights follow, which stays `roomMap`. Frontend-owned; Rust reads it
    * only for the image paths its startup prune keeps. Kept out of `DEFAULT_SHELL_STATE`: absent reads

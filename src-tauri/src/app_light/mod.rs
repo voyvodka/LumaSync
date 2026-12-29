@@ -84,11 +84,13 @@ fn told<R: Runtime>(app: &AppHandle<R>, tell: impl FnOnce(&AppLights)) {
 /// The launch is through with its own light.
 pub fn ready<R: Runtime>(app: &AppHandle<R>) {
     told(app, AppLights::ready);
+    crate::schedule::ready(app);
 }
 
 /// The user chose a light, before that choice takes its ticket.
 pub fn hand_choice<R: Runtime>(app: &AppHandle<R>) {
     told(app, AppLights::hand_choice);
+    crate::schedule::hand_choice(app);
     wake_app_light(app);
 }
 
@@ -109,6 +111,9 @@ pub fn hold_while<R: Runtime>(app: &AppHandle<R>, hold: Hold, goes_on: bool) {
             apps.go_on(hold);
         }
     });
+    if !goes_on {
+        crate::schedule::try_again(app);
+    }
 }
 
 /// A test, a picture, LED Setup or an edit of a scene has the lights.
@@ -152,6 +157,7 @@ pub fn light_ended<R: Runtime>(app: &AppHandle<R>) {
 /// Before the quit puts the lights out.
 pub fn quit<R: Runtime>(app: &AppHandle<R>) {
     told(app, AppLights::quit);
+    crate::schedule::quit(app);
     wake_app_light(app);
 }
 

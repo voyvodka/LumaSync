@@ -35,6 +35,7 @@ use crate::models::room_map::{
     DEFAULT_ROOM_HEIGHT_METERS,
 };
 use crate::models::strip_tape::StripTape;
+use crate::schedule::saved::{Entry as ScheduleEntry, Note as ScheduleNote};
 
 pub const SHELL_STATE_FILE: &str = "shell-state.json";
 /// `SavedLightingMode.sceneLevel` in `src/shared/contracts/shell.ts`.
@@ -422,6 +423,14 @@ impl PersistedShellState {
     /// `appRules` and `fullScreenRule`: the apps with a light of their own.
     pub fn app_rules(&self) -> AppRules {
         AppRules::read(&self.0)
+    }
+
+    /// `lightSchedule` and what Rust noted beside it.
+    pub(crate) fn light_schedule(&self) -> (Vec<ScheduleEntry>, ScheduleNote) {
+        (
+            crate::schedule::saved::read_list(&self.0),
+            ScheduleNote::read(&self.0),
+        )
     }
 
     /// Bridge, area and pairing evidence for a Hue start. The legacy keys are
@@ -1342,6 +1351,7 @@ fn emit_changed<R: Runtime>(
     crate::lights::follow_rows(app, keys(), transition.after);
     crate::lights::note_saved(app, keys());
     crate::app_light::note_saved(app, changed, transition.after);
+    crate::schedule::note_saved(app, changed, transition.after);
 }
 
 #[tauri::command]

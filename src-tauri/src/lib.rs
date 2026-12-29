@@ -63,6 +63,7 @@ mod away;
 mod build_identity;
 // The list of lights. The drivers are the crate of the same name, `::lights`.
 mod lights;
+mod schedule;
 mod startup_timing;
 
 // Single source for every Tauri event name — see its module doc.
@@ -158,6 +159,7 @@ use commands::window_visibility::{
     get_main_window_visibility, MainWindowVisibilityState, PageRest,
 };
 use events::SHELL_CLOSE_TO_TRAY_EVENT;
+use schedule::get_light_schedule;
 use tray::beside::{answer_beside, leave_beside, Beside};
 use tray::{update_tray_labels, update_tray_scenes};
 
@@ -567,6 +569,7 @@ pub fn run() {
             app.manage(LightingRuntimeState::default());
             app.manage(away::AwayWatch::default());
             app_light::install(app.handle());
+            schedule::install(app.handle());
             app.manage(OnScreenState::default());
             app.manage(HueRuntimeStateStore::default());
             app.manage(HueAreaChanges::default());
@@ -614,6 +617,7 @@ pub fn run() {
             tray::install(app.handle())?;
             // Last of all: the lights it would start read everything above.
             app_light::begin(app.handle());
+            schedule::begin(app.handle());
 
             // Dev-only: catch SIGINT (Ctrl+C in the terminal that ran
             // `bun run tauri dev`) and run the same orderly shutdown path
@@ -797,6 +801,7 @@ pub fn run() {
             hold_app_lights,
             list_open_apps,
             get_app_lights,
+            get_light_schedule,
             check_for_update,
             download_and_install_update,
             get_launch_context,
