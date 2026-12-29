@@ -172,6 +172,11 @@ fn kind(number: u32) -> Option<PartKind> {
         2 => Some(PartKind::GraphicsCard),
         5 => Some(PartKind::Keyboard),
         6 => Some(PartKind::Mouse),
+        7 => Some(PartKind::MousePad),
+        8 => Some(PartKind::Headset),
+        9 => Some(PartKind::HeadsetStand),
+        10 => Some(PartKind::Gamepad),
+        12 => Some(PartKind::Speakers),
         _ => None,
     }
 }

@@ -48,3 +48,7 @@ At the end the device gets its own effect back. One that has none goes dark.
   a Windows app would send them); whether a keyboard with 100 lamps keeps up at 30 a second; which way
   round the lamps behind a monitor are told.
 - Some laptops take every report and show nothing until their maker's program has run.
+- **It says what it is** (`LampArrayKind`, usage `07` of the attributes). Keyboard, mouse, game controller and chassis
+  are kept, and headset, microphone and speaker, which Windows
+  [lists](https://learn.microsoft.com/uwp/api/windows.devices.lights.lamparraykind) as 11 to 13. A peripheral, a scene, a
+  wearable, furniture and art can each be too many things, so they say nothing ([`light-looks.md`](../light-looks.md)).

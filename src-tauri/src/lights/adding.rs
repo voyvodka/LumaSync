@@ -838,7 +838,7 @@ async fn look_and_save<R: Runtime>(
     let set = saved::hardware(row.get("hardware").unwrap_or(&Value::Null));
     known.color_order = own_order(brand, &set, looked.facts.as_deref());
     let kind = found.part.as_ref().and_then(|part| part.kind);
-    known.part_kind = kind.map(LightPartKind::from);
+    known.part_kind = kind.or(looked.kind).map(LightPartKind::from);
     known.name = match found.part {
         Some(part) => part.name,
         None => known.name.or(found.met.name),
@@ -1262,6 +1262,7 @@ mod tests {
             maybe_light_id: Some("desk".into()),
             part: None,
             part_kind: None,
+            usb: None,
             needs: None,
         };
         let wled = FoundLight {
@@ -1276,6 +1277,7 @@ mod tests {
             maybe_light_id: None,
             part: None,
             part_kind: None,
+            usb: None,
             needs: None,
         };
         let lamp = FoundLight {
@@ -1290,6 +1292,7 @@ mod tests {
             maybe_light_id: None,
             part: None,
             part_kind: None,
+            usb: None,
             needs: None,
         };
         let header = FoundLight {
@@ -1304,6 +1307,7 @@ mod tests {
             maybe_light_id: None,
             part: Some(1),
             part_kind: None,
+            usb: None,
             needs: Some(LightNeeds::Zones),
         };
         assert_eq!(json!([usb, wled, lamp, header]), fixture["found"]);

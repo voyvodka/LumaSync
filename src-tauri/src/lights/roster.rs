@@ -24,7 +24,7 @@ use super::keys;
 use super::list::{locked, note_changed, LightsState, SAVED_KEYS};
 use super::saved::{self, trimmed, Saved};
 use super::search::{offers, plugged};
-use super::wire::{LightBrand, LightHardware, LightVariant};
+use super::wire::{LightBrand, LightHardware, LightPartKind, LightVariant};
 use crate::commands::device_connection::SerialPortDescriptor;
 use crate::commands::led_calibration::LedSegment;
 use crate::commands::led_output::{white_led_light, LedChipType, LedColorOrder};
@@ -537,6 +537,7 @@ impl Learned {
         let report = kept.light.report();
         let shape = report.facts.as_ref().map(|facts| &facts.shape);
         let mut known = Known::of(report.met.as_ref(), shape, report.has_state);
+        known.part_kind = report.kind.map(LightPartKind::from);
         known.color_order = own_order(
             kept.drive.brand,
             &kept.drive.hardware,

@@ -91,7 +91,8 @@ export function foundOfBrands(typed: readonly string[], looks: string): FoundLig
         variant: null,
         address: device.address,
         part,
-        partKind: part === null ? null : (device.kinds?.[part] ?? null),
+        partKind: device.kinds?.[part ?? 0] ?? null,
+        usb: null,
         needs: locked ? "pairing" : asks ? "zones" : null,
         deviceZones: null,
         lightId: lightOn(part),
@@ -138,7 +139,7 @@ function deviceFields({ device, part }: FoundBrand): Stored {
     ...(address === "" ? {} : { address }),
     ...(part === null ? {} : { part }),
     ...(pairs(brand) ? { keyRef: `key-of-${device.id}` } : {}),
-    known: { ...(zones === null ? {} : { zones }), model, shape, hasState: hasState ?? false, name: part === null ? name : parts![part], partKind: part === null ? null : (device.kinds?.[part] ?? null) },
+    known: { ...(zones === null ? {} : { zones }), model, shape, hasState: hasState ?? false, name: part === null ? name : parts![part], partKind: device.kinds?.[part ?? 0] ?? null },
   };
 }
 
@@ -208,6 +209,7 @@ export function changedBrandRow(row: LightRow, change: LightChange): { refused: 
     layout: !noChain || change.layout === null,
     sides: (change.sides?.length ?? 0) <= (noChain ? 1 : (row.deviceZones ?? Number.POSITIVE_INFINITY)),
     afterOff: row.afterOff !== null || change.afterOff === null,
+    look: true,
     hardware: true,
     settings: true,
   };
@@ -258,6 +260,8 @@ export function drivenRow(stored: Stored, bare: LightRow, runs: boolean): LightR
     device: {
       called: (infoOf(bare.brand!).parts && known.name) || makerName(bare.brand!, settings.variant),
       partKind: known.partKind ?? null,
+      look: (stored.look as NonNullable<LightRow["device"]>["look"]) ?? null,
+      usb: null,
       model: known.model ?? null,
       shape: known.shape ?? null,
       sides: (stored.sides as NonNullable<LightRow["device"]>["sides"]) ?? null,

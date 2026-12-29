@@ -27,7 +27,7 @@ use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKin
 use super::room_affinity::DEFAULT_TV_MOUNT_HEIGHT_FRACTION;
 use crate::app_light::saved::AppRules;
 use crate::models::led_strips::{self, tape_of, LedStrip, SavedStrip, StripTransport};
-use crate::models::light_places::light_places;
+use crate::models::light_places::{light_places, with_looks};
 use crate::models::room_map::{
     DrawnScreen, RoomDimensions, StripPlacementRecord, TvAnchorPlacement,
     DEFAULT_ROOM_HEIGHT_METERS,
@@ -466,7 +466,10 @@ impl PersistedShellState {
         let screen = tv_anchor.as_ref().and_then(|tv| tv.mount_height_meters);
         let screen = screen.unwrap_or(ceiling * DEFAULT_TV_MOUNT_HEIGHT_FRACTION);
         Some(RoomPlacementView {
-            light_places: light_places(room, tv_anchor.as_ref(), screen),
+            light_places: with_looks(
+                light_places(room, tv_anchor.as_ref(), screen),
+                self.0.get(LIGHTS_KEY),
+            ),
             hue_channels: lights("hueChannels", "roomMap.hueChannels[]"),
             lights_aside: lights("hueLightsAside", "roomMap.hueLightsAside[]"),
             zones: records("zones")

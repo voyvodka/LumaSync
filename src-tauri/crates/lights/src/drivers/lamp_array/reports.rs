@@ -12,6 +12,7 @@ const RANGE_UPDATE: u16 = 0x60;
 const CONTROL: u16 = 0x70;
 
 pub const LAMP_COUNT: u16 = 0x03;
+pub const KIND: u16 = 0x07;
 pub const MIN_INTERVAL: u16 = 0x08;
 pub const LAMP_ID: u16 = 0x21;
 pub const X: u16 = 0x23;

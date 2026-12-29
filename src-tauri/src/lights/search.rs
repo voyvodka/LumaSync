@@ -16,7 +16,7 @@ use super::host::{Asked as To, Finder, Place, Plug, Plugged, Searching, Secret, 
 use super::list::{locked, note_changed, LightsState};
 use super::pairing::stops_pairing;
 use super::saved::{address, Device, Saved, Strip};
-use super::wire::{FoundLight, LightBrand, LightNeeds, LightSearchState, LightSettings};
+use super::wire::{FoundLight, LightBrand, LightNeeds, LightSearchState, LightSettings, LightUsb};
 use crate::commands::hue::transport::is_valid_bridge_addr;
 use crate::commands::local_outputs::{ListedPort, LocalFacts};
 use crate::commands::local_reconnect::wled_asker;
@@ -269,6 +269,7 @@ impl Search {
             address: port.clone(),
             part: None,
             part_kind: None,
+            usb: listed.usb.as_ref().map(LightUsb::from),
             needs: match &brands_on(listed, offered)[..] {
                 [only] => (only.lacks(LightSettings::default()) == Some("zones"))
                     .then_some(LightNeeds::Zones),
@@ -288,6 +289,7 @@ impl Search {
             address: ip.to_string(),
             part: None,
             part_kind: None,
+            usb: None,
             needs: None,
             device_zones: (device.led_count > 0).then_some(u32::from(device.led_count)),
             light_id: light_on(&seen_as_wled(device)),
@@ -310,6 +312,7 @@ impl Search {
                 variant: found.said.variant,
                 address: on_the_network.unwrap_or_default(),
                 part_kind: part.as_ref().and_then(|part| Some(part.kind?.into())),
+                usb: found.plug.as_ref().map(LightUsb::from),
                 part: part.map(|part| part.part),
                 needs,
                 device_zones: found.said.zones.map(u32::from),

@@ -57,6 +57,7 @@ export const SCENARIO_IDS = [
   "brands-found",
   "brands-added",
   "brands-in-room",
+  "desk-devices",
   "room-strips",
   "room-two-lights",
   "room-many-lights",
@@ -381,6 +382,8 @@ const BRANDS: MockBrands = {
     { id: "usb:COM21", brand: "skydimo", name: "Skydimo", model: null, address: "COM21", shape: "chain", zones: null },
     { id: "usb:COM22", brand: "awa", name: "HyperSerialPico", model: null, address: "COM22", shape: "chain", zones: null },
     { id: "nanoleaf_usb:hid", brand: "nanoleaf_usb", name: "Screen Mirror", model: "NL82K1", address: "", shape: "chain", zones: 48, hasState: true },
+    { id: "lamp_array:pad", brand: "lamp_array", name: "Razer Firefly V2", model: null, address: "", shape: "surface", zones: 19, hasState: true },
+    { id: "lamp_array:unknown", brand: "lamp_array", name: "USB Lighting Controller", model: null, address: "", shape: "surface", zones: 8, hasState: true },
     { id: "asus:hid", brand: "asus", name: "AURA LED Controller", model: null, address: "", shape: "chain", zones: null, parts: ["Header 1", "Header 2"] },
   ],
   paired: [],
@@ -409,6 +412,20 @@ function withBrandLights(w: MockWorld): MockWorld {
     header: { device: "asus:hid", part: 0 },
   };
   return { ...brands, shellState: { ...w.shellState, ...{ lights: { took: [], me: "0".repeat(32), rows } } } };
+}
+
+/** What stands on a desk: known by what each says of itself, one by nothing, and one the user has said it of. */
+function withDeskDevices(w: MockWorld): MockWorld {
+  const device = (id: string, name: string, known: object = {}, rest: object = {}) => ({ id, brand: "lamp_array", on: true, known: { zones: 20, shape: "surface", name, hasState: true, ...known }, ...rest });
+  const rows = [
+    device("keys", "Corsair K70 RGB TKL", { partKind: "keyboard" }, { name: "K70" }),
+    device("mouse", "Razer DeathAdder V2", {}, { name: "DeathAdder" }),
+    device("ears", "Logitech G733", { partKind: "headset" }, { name: "G733" }),
+    device("case", "Lighting Node", {}, { name: "Case", look: "pcShowcase" }),
+    device("small", "USB Lighting Controller"),
+    { id: "floor", brand: "govee", on: true, address: "192.168.1.70", name: "Corner", known: { zones: 15, model: "H6076", shape: "chain", hasState: true } },
+  ];
+  return { ...withBrands(w), shellState: { ...w.shellState, ...{ lights: { took: [], me: "0".repeat(32), rows } } } };
 }
 
 const LIT: MockLightStanding = { state: "lit", reason: null, detail: null };
@@ -671,6 +688,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     label: "Lights: other brands in the list",
     summary: "A strip, a Govee behind the TV, Nanoleaf panels, a WiZ lamp that is off and a header of the board.",
     build: () => ({ ...withBrandLights(strips([usbStrip("desk", "COM10", "Desk")])), scenario: "brands-added" }),
+  },
+  "desk-devices": {
+    id: "desk-devices",
+    label: "Lights: what stands on a desk",
+    summary: "A keyboard, a mouse, a headset, a case the user said it of, one that nobody knows, a floor lamp, a strip and Hue.",
+    build: () => ({ ...withDeskDevices(withHue(strips([usbStrip("desk", "COM10", "Desk")]))), scenario: "desk-devices" }),
   },
   "brands-in-room": {
     id: "brands-in-room",

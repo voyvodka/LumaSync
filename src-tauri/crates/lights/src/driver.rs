@@ -89,7 +89,7 @@ pub struct Part {
     pub kind: Option<PartKind>,
 }
 
-/// What a part is, of those that are told apart at a glance.
+/// What a device or a part of one is, of those that are told apart at a glance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PartKind {
     Keyboard,
@@ -97,6 +97,14 @@ pub enum PartKind {
     GraphicsCard,
     Memory,
     Motherboard,
+    MousePad,
+    Headset,
+    HeadsetStand,
+    Gamepad,
+    Speakers,
+    Microphone,
+    /// Something in the computer, the device does not say what.
+    Case,
 }
 
 /// A part of a connection that the app has taken and not put back: it is lit, or dark after an Off.
@@ -322,6 +330,8 @@ pub struct Look<S> {
     /// Who answers at this address, where its answers say so. An app that expected somebody else
     /// stops here.
     pub met: Option<Met>,
+    /// Only where the device says what it is.
+    pub kind: Option<PartKind>,
     pub shape: Shape,
     /// The places are in metres. `false`: the device has them without a measure, so the user may have to
     /// stretch each axis.
@@ -350,6 +360,7 @@ impl<S> Look<S> {
     pub fn new(shape: Shape, count_from: CountFrom, session: S) -> Self {
         Self {
             met: None,
+            kind: None,
             shape,
             to_scale: true,
             count_from,

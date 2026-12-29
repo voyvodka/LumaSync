@@ -19,7 +19,7 @@ use super::standing::{
 };
 use super::wire::{
     LightBrand, LightCountFrom, LightDevice, LightHardware, LightPlaceSide, LightReason, LightRow,
-    LightSide, LightState, LightsSnapshot, SavedLightSettings, HUE_LIGHT_ID,
+    LightSide, LightState, LightUsb, LightsSnapshot, SavedLightSettings, HUE_LIGHT_ID,
 };
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
@@ -600,6 +600,8 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
     LightDevice {
         called: called(row),
         part_kind: known.part_kind,
+        look: row.look,
+        usb: row.usb.as_ref().map(LightUsb::from),
         model: met
             .and_then(|met| met.model.clone())
             .or(known.model.clone()),

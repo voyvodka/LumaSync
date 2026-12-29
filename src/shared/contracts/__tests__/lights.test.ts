@@ -36,6 +36,7 @@ const FOUND_KEYS: Record<keyof FoundLight, true> = {
   address: true,
   part: true,
   partKind: true,
+  usb: true,
   needs: true,
   deviceZones: true,
   lightId: true,

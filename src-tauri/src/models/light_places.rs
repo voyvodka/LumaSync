@@ -108,6 +108,25 @@ fn run(entry: &Value, base: f64) -> Option<Stands> {
     Some(Stands::Run(points.collect()))
 }
 
+/// What the user says each light is, whatever the room was told as it was put there.
+pub fn with_looks(mut places: Vec<LightPlace>, lights: Option<&Value>) -> Vec<LightPlace> {
+    let rows = lights.and_then(|lights| lights.get("rows")?.as_array());
+    for row in rows.into_iter().flatten() {
+        let Ok(said) = HueFixture::deserialize(&row["look"]) else {
+            continue;
+        };
+        for place in places
+            .iter_mut()
+            .filter(|place| row["id"] == *place.light_id)
+        {
+            if let Stands::Lamp { fixture, .. } = &mut place.stands {
+                *fixture = Some(said);
+            }
+        }
+    }
+    places
+}
+
 /// The first object that names a light is its place. `screen`: how high the middle of the screen is.
 pub fn light_places(
     room: &Map<String, Value>,

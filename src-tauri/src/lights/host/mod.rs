@@ -25,7 +25,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use lights::driver::{Driver, End, Met, Pace, Setup, Trouble, UserStep};
+use lights::driver::{Driver, End, Met, Pace, PartKind, Setup, Trouble, UserStep};
 use lights::drivers::{self, Visit};
 use lights::life;
 use lights::shape::{CountFrom, Shape};
@@ -98,6 +98,7 @@ pub(crate) struct Report {
     pub has_state: Option<bool>,
     pub facts: Option<Arc<Facts>>,
     pub met: Option<Met>,
+    pub kind: Option<PartKind>,
     pub hint: Option<UserStep>,
     pub counts: Vec<u16>,
     pub count_from: Option<CountFrom>,
@@ -120,6 +121,7 @@ impl Default for Report {
             has_state: None,
             facts: None,
             met: None,
+            kind: None,
             hint: None,
             counts: Vec::new(),
             count_from: None,

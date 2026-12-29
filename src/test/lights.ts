@@ -85,6 +85,7 @@ export function foundUsb(port: string, patch: Partial<FoundLight> = {}): FoundLi
     maybeLightId: null,
     part: null,
     partKind: null,
+    usb: null,
     needs: null,
     ...patch,
   };

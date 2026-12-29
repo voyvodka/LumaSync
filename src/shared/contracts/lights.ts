@@ -9,6 +9,7 @@
  * Rust handoff: `src-tauri/src/lights/`.
  */
 
+import type { HueFixture } from "./roomMap";
 import type { LedCalibrationConfig } from "./calibration";
 import type { LedChipType, LedColorOrder, LedWhiteTone, SerialBaud, SerialFirmwareInfo } from "./device";
 import type { HueOffBehavior } from "./hue";
@@ -280,16 +281,30 @@ export const LIGHT_COUNT_FROM = {
 
 export type LightCountFrom = (typeof LIGHT_COUNT_FROM)[keyof typeof LIGHT_COUNT_FROM];
 
-/** What one of several lights on a device is, where that says so: each has a drawing. */
+/** What a device or one of several lights on it is, where that says so. */
 export const LIGHT_PART_KIND = {
   KEYBOARD: "keyboard",
   MOUSE: "mouse",
   GRAPHICS_CARD: "graphicsCard",
   MEMORY: "memory",
   MOTHERBOARD: "motherboard",
+  MOUSE_PAD: "mousePad",
+  HEADSET: "headset",
+  HEADSET_STAND: "headsetStand",
+  GAMEPAD: "gamepad",
+  SPEAKERS: "speakers",
+  MICROPHONE: "microphone",
+  /** Something in the computer, the device does not say what. */
+  CASE: "case",
 } as const;
 
 export type LightPartKind = (typeof LIGHT_PART_KIND)[keyof typeof LIGHT_PART_KIND];
+
+/** Which product is on the cable. */
+export interface LightUsb {
+  vid: number;
+  pid: number;
+}
 
 /** What only a light of another brand has: what it says of itself, now or when it was last open, and what was set on
  *  it. */
@@ -298,6 +313,9 @@ export interface LightDevice {
    *  called the same are told apart by a number. */
   called: string;
   partKind: LightPartKind | null;
+  /** What the user says it is, and looks like everywhere. Nothing else writes it. */
+  look: HueFixture | null;
+  usb: LightUsb | null;
   model: string | null;
   /** One lamp, a row of zones, or panels that know their places. */
   shape: "point" | "chain" | "surface" | null;
@@ -339,6 +357,7 @@ export interface FoundLight {
    *  `LIGHT_HAS_PARTS`, and its lights stand here in its place. */
   part: number | null;
   partKind: LightPartKind | null;
+  usb: LightUsb | null;
   needs: LightNeeds | null;
   /** How many LEDs it says it has, or the user said with its address. */
   deviceZones: number | null;
@@ -380,7 +399,7 @@ type Clearable<T> = { [K in keyof T]?: T[K] | null };
  * What {@link LIGHTS_COMMANDS.UPDATE_LIGHT} changes. Absent leaves a field, `null` clears it.
  * `hardware`, `tape` and `settings` are merged field by field, the rest is replaced whole. A strip takes the first
  * five; the Hue area `afterOff` alone, and a brand this build does not drive the name alone. A light of another brand
- * takes `name`, its places, `afterOff` where it has something to go back to, and what its brand's entry names.
+ * takes `name`, `look`, its places, `afterOff` where it has something to go back to, and what its brand's entry names.
  */
 export interface LightChange {
   /** Trimmed, and cut after 40 characters. */
@@ -393,6 +412,8 @@ export interface LightChange {
   afterOff?: HueOffBehavior | null;
   /** Of `layout` and `sides` one is said, and clears the other. A lamp or panels take one side. */
   sides?: LightPlaceSide[] | null;
+  /** `null` goes back to what the light says it is. */
+  look?: HueFixture | null;
   settings?: Clearable<LightSettings>;
 }
 

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lights::driver::{
-    probe, Card, Driver, End, Link, Look, Met, Outcome, Part, Probed, Seek, Trouble, UserStep,
-    SCRIPT,
+    probe, Card, Driver, End, Link, Look, Met, Outcome, Part, PartKind, Probed, Seek, Trouble,
+    UserStep, SCRIPT,
 };
 use lights::drivers::{self, Visit};
 use lights::shape::CountFrom;
@@ -33,6 +33,7 @@ pub(crate) struct Looked {
     /// Another device than the expected one answered, and the rest is about that one.
     pub stranger: bool,
     pub met: Option<Met>,
+    pub kind: Option<PartKind>,
     /// `None` for a brand that would have to sign somebody out for it (`Driver::SIGNS_IN`). They come with
     /// its first picture.
     pub facts: Option<Arc<Facts>>,
@@ -58,6 +59,7 @@ impl Looked {
         Self {
             stranger: is_other(own, look.met.as_ref()),
             met: look.met.clone(),
+            kind: look.kind,
             facts: Some(Arc::new(Facts {
                 shape: look.shape.clone(),
                 to_scale: look.to_scale,
@@ -92,6 +94,7 @@ impl Looked {
         report.met.clone_from(&self.met);
         report.plug.clone_from(&self.plug);
         if self.facts.is_some() {
+            report.kind = self.kind;
             report.hint = self.hint;
             report.counts.clone_from(&self.counts);
             report.count_from = self.count_from;
