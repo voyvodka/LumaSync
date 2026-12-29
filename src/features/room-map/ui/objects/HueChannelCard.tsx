@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { FIXTURE_ORDER, type LampFamily, ONE_SIDED } from "@/features/room-view/model/lampFamily";
 import { type HueChannelPlacement, resolveHueFacing, resolveHueFixture } from "@/shared/contracts/roomMap";
+import { isDevice } from "@/features/room-view/model/deviceLooks";
 import { formatNumber } from "@/shared/lib/formatNumber";
 import { clamp } from "@/shared/lib/math";
 
@@ -140,7 +141,10 @@ export function HueChannelCard({ channel, source, children }: { channel: HueChan
     at.z <= -0.34 ? t("roomMap:inspector.hueHeightFloor") : at.z >= 0.34 ? t("roomMap:inspector.hueHeightCeiling") : t("roomMap:inspector.hueHeightEye");
 
   const lies = turnAngle(channel, drawnAs, config);
-  const facing: Field = lies !== null
+  const isPiece = isDevice(drawnAs);
+  const facing: Field = isPiece
+    ? angleField(t, wrapDegrees((facingStored ?? autoHueFacing(channel, config)) + 180), locked, (angle, held) => angle !== undefined && actions.onUpdateHueChannel(channelIndex, { facing: wrapDegrees(angle + 180) }, undefined, held), actions.onRotate)
+    : lies !== null
     ? angleField(t, shownAngle(lies), locked, (angle, held) => angle !== undefined && actions.onTurnHueLamp(channelIndex, angle, held))
     : ONE_SIDED.has(drawnAs)
     ? {

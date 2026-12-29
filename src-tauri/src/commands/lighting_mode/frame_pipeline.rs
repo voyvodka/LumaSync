@@ -24,6 +24,7 @@ use crate::commands::led_laps::Lap;
 use crate::commands::led_output::correction::light_of_codes;
 use crate::commands::led_output::correction::oklab::Oklab;
 use crate::commands::led_output::{ColorCorrectionConfig, EncoderPlan};
+use crate::models::room_map::RoomSampling;
 
 mod delay;
 mod stage;
@@ -114,6 +115,8 @@ pub(super) struct AmbilightFramePipeline {
     hue_channels: Option<Vec<HueAreaChannel>>,
     room_geometry: Arc<RoomGeometryLive>,
     room_generation: u64,
+    /// What an effect is laid out by, and the generation it is of.
+    drawn_room: (u64, Option<RoomSampling>),
     /// The one the strips were placed by, which is done before the frame is read.
     strips_generation: u64,
     plan: EncoderPlan,
@@ -161,6 +164,7 @@ impl AmbilightFramePipeline {
             hue_channels: config.hue_channels,
             room_geometry: config.room_geometry,
             room_generation,
+            drawn_room: (room_generation, initial_geometry.clone()),
             strips_generation: room_generation,
             plan: EncoderPlan::new(&config.color_correction)
                 .for_drawn(config.painted || config.effect.is_some()),
@@ -495,12 +499,14 @@ impl AmbilightFramePipeline {
     /// capture-and-pipeline.md, "Effects").
     fn draw_effect(&mut self, now: Instant) {
         self.step_smoothers(now);
-        let (generation, geometry) = self.room_geometry.snapshot();
         let effect = self.effect.as_mut().expect("checked by the caller");
-        if generation != self.room_generation {
-            self.room_generation = generation;
+        // The room is copied whole, and an effect is drawn at every step.
+        if self.room_geometry.generation() != self.drawn_room.0 {
+            self.drawn_room = self.room_geometry.snapshot();
+            self.room_generation = self.drawn_room.0;
             effect.invalidate();
         }
+        let geometry = &self.drawn_room.1;
         let hue = self.hue;
         let channels = self.hue_channels.as_deref().unwrap_or_default();
         let stages = self.stages.iter().enumerate();

@@ -25,7 +25,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use lights::driver::{Driver, Met, Pace, Setup, Trouble, UserStep};
+use lights::driver::{Driver, End, Met, Pace, PartKind, Setup, Trouble, UserStep};
 use lights::drivers::{self, Visit};
 use lights::life;
 use lights::shape::{CountFrom, Shape};
@@ -98,6 +98,7 @@ pub(crate) struct Report {
     pub has_state: Option<bool>,
     pub facts: Option<Arc<Facts>>,
     pub met: Option<Met>,
+    pub kind: Option<PartKind>,
     pub hint: Option<UserStep>,
     pub counts: Vec<u16>,
     pub count_from: Option<CountFrom>,
@@ -120,6 +121,7 @@ impl Default for Report {
             has_state: None,
             facts: None,
             met: None,
+            kind: None,
             hint: None,
             counts: Vec::new(),
             count_from: None,
@@ -409,6 +411,10 @@ struct Running {
     hosted: Arc<Hosted>,
     target: Target,
     identity: Option<String>,
+    /// As its row had it.
+    zones: Option<u16>,
+    /// How it ends once it is out of the list.
+    forgotten: End,
     thread: JoinHandle<()>,
 }
 
@@ -422,6 +428,15 @@ impl Running {
             .or_else(|| self.hosted.report().met?.identity);
         let pair = own.as_deref().zip(identity);
         pair.is_none_or(|(own, identity)| own.eq_ignore_ascii_case(identity))
+    }
+
+    /// How it ends where its row is given to `target` with `zones`. `None`: as at the end of the app, since whoever
+    /// comes next has the same LEDs. Else what it holds would stay lit with nobody left to it: on the device it had, or
+    /// past a shorter count, which a light with something to go back to makes dark by itself.
+    fn gives_way(&self, target: &Target, zones: Option<u16>) -> Option<End> {
+        let has_a_state = self.hosted.report().has_state == Some(true);
+        let leaves_some = !self.drives(target) || (self.zones != zones && !has_a_state);
+        (self.forgotten == End::Dark && leaves_some).then_some(End::Dark)
     }
 
     fn drives(&self, target: &Target) -> bool {
@@ -527,13 +542,15 @@ impl Host {
                 // One of another id is given all of its time: nobody takes over what it owes.
                 if id == spec.id {
                     let until = self.time.now() + REPLACED;
-                    light.hosted.slot.close(until, false);
+                    let end = light.gives_way(&target, spec.setup.zones);
+                    light.hosted.slot.close(until, end);
                 }
                 light.thread
             })
             .collect();
         let hosted = Arc::new(Hosted::telling(Arc::clone(&self.changed)));
         let (id, identity) = (spec.id.clone(), spec.identity.clone());
+        let zones = spec.setup.zones;
         let shown = Arc::clone(&hosted);
         let (time, ways) = (Arc::clone(&self.time), Arc::clone(&self.ways));
         let journal = Arc::clone(&self.journal);
@@ -552,6 +569,8 @@ impl Host {
             hosted: Arc::clone(&hosted),
             target,
             identity,
+            zones,
+            forgotten: if D::HOLDS { End::Dark } else { End::PutBack },
             thread,
         };
         lights.insert(id, running);
@@ -575,7 +594,8 @@ impl Host {
         let Some(light) = lights.remove(id) else {
             return;
         };
-        light.hosted.slot.close(self.time.now() + FORGETTING, true);
+        let until = self.time.now() + FORGETTING;
+        light.hosted.slot.close(until, Some(light.forgotten));
         let mut leaving = self.leaving();
         leaving.retain(|(_, light)| !light.thread.is_finished());
         leaving.push((id.to_string(), light));
@@ -588,7 +608,7 @@ impl Host {
         let until = self.time.now() + within;
         let lights = std::mem::take(&mut *self.lock());
         for light in lights.values() {
-            light.hosted.slot.close(until, false);
+            light.hosted.slot.close(until, None);
         }
         let leaving = std::mem::take(&mut *self.leaving());
         let leaving = leaving.into_iter().map(|(_, light)| light);

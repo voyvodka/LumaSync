@@ -1,4 +1,5 @@
-import type { RoomMapConfig } from "@/shared/contracts/roomMap";
+import { isDevice } from "@/features/room-view/model/deviceLooks";
+import { resolveHueFixture, type RoomMapConfig } from "@/shared/contracts/roomMap";
 
 import { isBacklightStrip } from "./backlight";
 import { isRaisedPiece } from "./furnitureKinds";
@@ -16,8 +17,10 @@ export function carryHint(config: RoomMapConfig, selectedId: string | null, ctx:
       return ROOM_OBJECT_KINDS.furniture.isLocked(config, ref) || !config.furniture.some((f) => f.id === ref.furnitureId) ? null : isRaisedPiece(config.furniture.find((f) => f.id === ref.furnitureId)!) ? "rise" : "turn";
     case "tv":
       return config.tvAnchor && !ROOM_OBJECT_KINDS.tv.isLocked(config) ? "rise" : null;
-    case "hue":
-      return config.hueChannels.some((ch) => ch.channelIndex === ref.channelIndex) && !ROOM_OBJECT_KINDS.hue.isLocked(config, ref, ctx) ? "rise" : null;
+    case "hue": {
+      const light = config.hueChannels.find((ch) => ch.channelIndex === ref.channelIndex);
+      return light && !ROOM_OBJECT_KINDS.hue.isLocked(config, ref, ctx) ? (isDevice(resolveHueFixture(light) ?? "") ? "turn" : "rise") : null;
+    }
     case "usb": {
       // Behind the screen it is the screen that is carried.
       const strip = config.usbStrips.find((s) => s.stripId === ref.stripId);

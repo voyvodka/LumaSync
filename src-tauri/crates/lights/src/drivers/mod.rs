@@ -33,7 +33,7 @@ use crate::kit::Serial;
 
 pub struct Brand {
     pub card: Card,
-    /// The app offers it. `false` until it has been reviewed, whatever its driver can do.
+    /// The app offers it.
     pub enabled: bool,
 }
 
@@ -64,34 +64,34 @@ brands! {
     Serial<lumasync::LumaSync> => true,
     Serial<adalight::Adalight> => true,
     wled::Wled => true,
-    ddp::Ddp => false,
+    ddp::Ddp => true,
 
-    sacn::Sacn => false,
+    sacn::Sacn => true,
     artnet::ArtNet => false,
 
-    Serial<skydimo::Skydimo> => false,
-    Serial<awa::Awa> => false,
-    Serial<tpm2::Tpm2> => false,
-    Serial<sp616e::Sp616e> => false,
+    Serial<skydimo::Skydimo> => true,
+    Serial<awa::Awa> => true,
+    Serial<tpm2::Tpm2> => true,
+    Serial<sp616e::Sp616e> => true,
 
-    govee::Govee => false,
+    govee::Govee => true,
     lifx::Lifx => false,
-    nanoleaf::Nanoleaf => false,
-    wiz::Wiz => false,
+    nanoleaf::Nanoleaf => true,
+    wiz::Wiz => true,
 
     robobloq::Robobloq => false,
     robobloq_serial::RobobloqSerial => false,
-    beelight::Beelight => false,
+    beelight::Beelight => true,
 
-    nanoleaf_usb::NanoleafUsb => false,
-    twinkly::Twinkly => false,
-    yeelight::Yeelight => false,
+    nanoleaf_usb::NanoleafUsb => true,
+    twinkly::Twinkly => true,
+    yeelight::Yeelight => true,
 
-    asus::Asus => false,
-    gigabyte::Gigabyte => false,
+    asus::Asus => true,
+    gigabyte::Gigabyte => true,
     msi::Msi => false,
 
-    openrgb::OpenRgb => false,
-    lamp_array::LampArray => false,
+    openrgb::OpenRgb => true,
+    lamp_array::LampArray => true,
     lg_monitor::LgMonitor => false,
 }

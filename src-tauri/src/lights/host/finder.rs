@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use lights::driver::{Card, Driver, Met, Outcome, Seek, Trouble, SIGHT};
+use lights::driver::{Card, Driver, End, Met, Outcome, Seek, Trouble, SIGHT};
 use lights::drivers::{self, Visit, BRANDS};
 
 use super::hid::{HidDevices, Plugged};
@@ -152,7 +152,7 @@ impl Searching {
 
 impl Drop for Asking {
     fn drop(&mut self) {
-        self.slot.close(Duration::ZERO, true);
+        self.slot.close(Duration::ZERO, Some(End::PutBack));
     }
 }
 

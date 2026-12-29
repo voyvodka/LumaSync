@@ -175,9 +175,19 @@ fn listed(on: &DeviceInfo) -> Listed {
             location: location(&path),
         },
         usage: (on.usage_page(), on.usage()),
-        name: said(on.product_string()),
+        name: name(&path, on, said(on.product_string())),
         path,
     }
+}
+
+#[cfg(target_os = "windows")]
+fn name(path: &str, on: &DeviceInfo, said: Option<String>) -> Option<String> {
+    hardware::name(path, on.vendor_id(), on.product_id(), said)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn name(_: &str, _: &DeviceInfo, said: Option<String>) -> Option<String> {
+    said
 }
 
 /// Windows names a device by the socket it is in.

@@ -2,7 +2,7 @@
 
 The crate `src-tauri/crates/lights`: one driver per brand, the machinery they share, and the checks
 each has to pass. The app's side of it, the threads and the connections, is
-[`light-host.md`](../light-host.md). **The app drives no light with it yet.** USB strips, WLED and Hue still run through the code
+[`light-host.md`](../light-host.md). USB strips on Adalight or LumaSync firmware, WLED and Hue still run through the code
 described in [`device-output.md`](../device-output.md) and [`hue.md`](../hue.md). Three things those take
 from here already, so that they exist once: the rounding (`src/rounding.rs`), what a cable and a board need
 for a frame, and the USB ids a serial port may have (`BOARDS`).
@@ -237,6 +237,9 @@ only the files of that brand:**
    returns it as `Before`, no more than `leave` puts back, and `leave` works from that alone: after a
    crash there is no session. `leave` says `Ok` only when the light has answered: then nothing is owed.
    One that remembers something of ours without power and cannot say what it was sets `KEEPS_OURS`.
+   One that shows its last picture for as long as nothing comes, and that nothing brings back to its own, sets `HOLDS`: a
+   serial kit, an ASUS header, Nanoleaf on USB. It is made dark when it leaves the list, when its row is given another
+   device, and before a new count where it has nothing saved. At the end of the app it is not.
    A `look` that has to sign in and so ends somebody else's session sets `SIGNS_IN`: the light is then not looked at
    only to see how it is.
    Where several lights share a device, `Link::held` says which of them we hold: only the last one puts back
@@ -323,7 +326,7 @@ byte alone. After a wanted change `cargo test --lib write_the_drivers_frames -- 
 | [`artnet`](artnet.md) | UDP | found by search. Offered only once its credit is shown, see the note |
 | [`skydimo`](skydimo.md) | serial | says its model, which brings the count |
 | [`awa`](awa.md), [`tpm2`](tpm2.md) | serial | |
-| [`sp616e`](sp616e.md) | serial | not offered until somebody has tried one |
+| [`sp616e`](sp616e.md) | serial | never answers, so the user says whether it lit |
 | [`govee`](govee.md) | UDP | ten models in its table bring their count; another one asks for it |
 | [`lifx`](lifx.md) | UDP | bulbs, strips and matrices |
 | [`nanoleaf`](nanoleaf.md) | UDP, HTTP | panels, the 4D strip and Essentials |
@@ -340,10 +343,12 @@ byte alone. After a wanted change `cargo test --lib write_the_drivers_frames -- 
 | [`openrgb`](openrgb.md) | TCP | one light per controller |
 | [`lamp_array`](lamp_array.md), [`lg_monitor`](lg_monitor.md) | HID | |
 
-All of them are written and pass the checks. Which ones the app offers stands in `src/drivers/mod.rs`: the
-first three.
+All of them are written and pass the checks. Which ones the app offers stands in `src/drivers/mod.rs`: all
+but `lifx` and `artnet`, whose makers' conditions are open, and `robobloq`, `robobloq_serial`, `msi` and
+`lg_monitor`.
 
-None of these drivers has been tried on a real light. The first three send the bytes the app sends today.
+No driver but the first three has been tried on a real light. The page does not say so, since nobody could act on it: a light
+that does not do as its driver thinks is mended from the report its owner sends.
 
 ## Left out, and when it would fit
 

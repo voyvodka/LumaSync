@@ -13,9 +13,12 @@ import { IconButton } from "@/shared/ui/IconButton/IconButton";
 import { IconPlus } from "@/shared/ui/icons";
 import { TickWord } from "@/shared/ui/TickWord/TickWord";
 import { Toggle } from "@/shared/ui/Toggle/Toggle";
+import { useListColours } from "@/features/looks/state/liveColours";
+
 import { leadsOn, needsLeds } from "../model/lightState";
 import { canLight, lightName, lightSwitch, type Light } from "../model/lights";
 import { FollowedScreen, hasScreenChoice } from "./FollowedScreen";
+import { OwnLook } from "./OwnLook";
 import { LiveStats } from "./LiveStats";
 import styles from "./OutputsRail.module.css";
 
@@ -47,6 +50,7 @@ function OutputRow({ light, on, busy, onSwitch, onOpen, children }: OutputRowPro
   const focus = useKeptFocus<HTMLLIElement>(`${leads}:${on !== null}`);
   return (
     <li {...focus} className={styles.row} data-state={light.state} data-tone={tone} data-testid={`output-row-${light.id}`}>
+      <OwnLook light={light} />
       {leads ? (
         <button
           type="button"
@@ -91,6 +95,7 @@ export function OutputsRail({
   onAddOutput,
 }: OutputsRailProps) {
   const { t, i18n } = useTranslation();
+  useListColours(true);
   const captured = useCapturedDisplays();
   const showNerdStats = usePreference("showNerdStats");
   const ambilight = mode === LIGHTING_MODE_KIND.AMBILIGHT;
@@ -108,7 +113,6 @@ export function OutputsRail({
     const what = light.kind === "hue" ? t("hue:page.title") : light.leds === null ? null : t("lights:dock.rows.leds", { count: light.leds });
     return (
       <>
-        <span className={styles.dot} aria-hidden />
         <span className={styles.text}>
           <span className={styles.name}>
             {lightName(light, t)}

@@ -2,7 +2,7 @@ mod reports;
 
 use crate::driver::{
     ms, secs, Before, Card, Driver, Duration, End, Frame, Hid, Link, Look, Out, Outcome, Pace,
-    Seek, Setup, Trouble, UserStep, Wire,
+    PartKind, Seek, Setup, Trouble, UserStep, Wire,
 };
 use crate::light::Rgb8;
 use crate::shape::{Cell, CountFrom, Shape, MOST_ZONES};
@@ -30,8 +30,24 @@ const PER_REPORT: Duration = ms(2);
 const FARTHEST_RANGE: usize = 254;
 const NARROWEST: f32 = 0.005;
 
+/// `LampArrayKind` of the HID usage tables, and the three that Windows has beyond them. A peripheral can be a mouse pad as
+/// well as a webcam, a wearable a watch and furniture a desk: those say too little.
+fn kind(number: u32) -> Option<PartKind> {
+    match number {
+        1 => Some(PartKind::Keyboard),
+        2 => Some(PartKind::Mouse),
+        3 => Some(PartKind::Gamepad),
+        7 => Some(PartKind::Case),
+        11 => Some(PartKind::Headset),
+        12 => Some(PartKind::Microphone),
+        13 => Some(PartKind::Speakers),
+        _ => None,
+    }
+}
+
 struct Array {
     reports: Reports,
+    kind: Option<PartKind>,
     count: usize,
     /// Between two frames, and between taking the lamps and the first one.
     interval: Duration,
@@ -54,8 +70,10 @@ impl Array {
             None | Some(0) => USUAL,
             Some(micros) => Duration::from_micros(micros.into()).clamp(FASTEST, SLOWEST),
         };
+        let kind = array.get(&bytes, reports::KIND).and_then(kind);
         Ok(Self {
             reports,
+            kind,
             count,
             interval,
         })
@@ -219,6 +237,7 @@ impl Driver for LampArray {
         };
         let reports = array.count.div_ceil(array.reports.slots.len()) as u32;
         let gap = array.interval.max(reports * PER_REPORT);
+        let kind = array.kind;
         let session = Session {
             array,
             lamps,
@@ -233,6 +252,7 @@ impl Driver for LampArray {
                 check: Some(secs(2)),
                 in_flight: None,
             },
+            kind,
             ..Look::new(shape, count_from, session)
         })
     }

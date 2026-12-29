@@ -29,6 +29,8 @@ export interface UseRoomMapStateReturn {
   /** Puts what the bridge says of an area's lights into every room, on file in one write and then on
    *  screen, outside undo history. False when it did not reach the file; the screen is then left as it was. */
   takeLights: (read: HueAreaRead) => Promise<boolean>;
+  /** What follows from what the lights are, outside undo history. */
+  settle: (edit: (room: RoomMapConfig) => RoomMapConfig) => void;
   /** Bumped when a save lands after the file refused lights: whoever read them hands them over again. */
   takeAgain: number;
   replace: (full: RoomMapConfig) => void;
@@ -78,6 +80,7 @@ export function useRoomMapState(): UseRoomMapStateReturn {
     activeHueZoneId: map.selection.hueZoneId,
     apply,
     takeLights: writer.takeLights,
+    settle: writer.settle,
     takeAgain: view.takeAgain,
     replace: writer.replace,
     undo: writer.undo,

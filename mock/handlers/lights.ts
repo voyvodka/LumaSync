@@ -282,6 +282,7 @@ export const lightsHandlers = {
   [LIGHTS_COMMANDS.UPDATE_LIGHT]: ({ id, change }) => {
     const light = row(id);
     if (light === undefined) return answer(UPDATE_LIGHT_STATUS.NOT_FOUND, "There is no such light.");
+    if (getWorld().persistFails) return answer(UPDATE_LIGHT_STATUS.NOT_SAVED, "The change was not saved.");
     const isHue = light.brand === LIGHT_BRAND.HUE;
     if (light.device) {
       const next = changedBrandRow(light, change);

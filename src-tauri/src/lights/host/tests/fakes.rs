@@ -604,7 +604,7 @@ impl Home {
     pub(super) fn ends(&mut self, lights: &[&Arc<Hosted>]) {
         let until = self.clock.now() + secs(3);
         for light in lights {
-            light.slot.close(until, false);
+            light.slot.close(until, None);
         }
         self.clock.run_until(until + ms(1));
         self.host = Host::over(

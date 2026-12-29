@@ -54,7 +54,7 @@ import type { LampFamily } from "../model/lampFamily";
 import { DUSK_AT, MOOD_LEVELS as LEVELS, type RoomMood } from "../model/roomMood";
 import { stepLivePaceDown } from "../state/livePace";
 import { needsAccents } from "../model/accentNeed";
-import { needsLooks } from "../model/lampLooks";
+import { needsDevices, needsLooks } from "../model/lampLooks";
 import { CARRIED_KINDS, draggedFrom, pressStartsCarry } from "../model/carryIntent";
 import { lightPickHalf, type Pickable, type PickKind, pickObject, rayBoxDistance } from "../model/picking";
 import { baseOf, classifyFurniture, type FurnitureModel, isStood } from "../model/furnitureModel";
@@ -73,6 +73,7 @@ import { watchHand } from "@/shared/lib/watchHand";
 import { createLiveFade } from "./liveFade";
 import { buildRoomScene, disposeScene, type LiveLightColours, type RoomScene, roomSteps } from "./roomScene";
 import type * as Accents from "./scene/accents";
+import type * as Devices from "./scene/devices";
 import type * as Looks from "./scene/lookRoom";
 import { type Bloom, createBloom, setRoomCurve } from "./scene/bloom";
 import { compileScene } from "./scene/compile";
@@ -121,6 +122,7 @@ const STICKS: ReadonlySet<PickKind> = new Set<PickKind>(["light", "tv", "picture
 let accents: typeof Accents | null | undefined;
 /** The lamps drawn apart, by the same rule. */
 let looks: typeof Looks | null | undefined;
+let devices: typeof Devices | null | undefined;
 /** One reading of a chunk for all who ask for it. */
 const once = <M,>(read: () => Promise<M>, keep: (module: M | null) => void) => {
   let fetching: Promise<void> | null = null;
@@ -137,6 +139,7 @@ const once = <M,>(read: () => Promise<M>, keep: (module: M | null) => void) => {
 };
 const accentChunk = once(() => import("./scene/accents"), (module) => (accents = module));
 const lookChunk = once(() => import("./scene/lookRoom"), (module) => (looks = module));
+const deviceChunk = once(() => import("./scene/devices"), (module) => (devices = module));
 
 /** How long a lost context may take to come back, as it does after a sleep, before the view gives up. */
 const LOST_WAIT_MS = 1500;
@@ -913,6 +916,8 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
       asked: number;
       angle: number;
       rises: boolean;
+      /** A device among the lights, which is turned in the hand as a piece is. */
+      turns: boolean;
       fromY: number;
       halfY: number;
       rise: number;
@@ -1071,7 +1076,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     // While a piece of furniture or the screen is carried, the wheel or R turns it in 15° steps (⇧R in 90°);
     // the lights keep the axes they have.
     const turnCarry = (by: number, free: boolean) => {
-      if (!carry || (carry.kind !== "furniture" && carry.kind !== "tv") || carry.from) return;
+      if (!carry || (carry.kind !== "furniture" && carry.kind !== "tv" && !carry.turns) || carry.from) return;
       if (!carry.tried) lift(carry);
       carry.asked = (((carry.asked + by) % 360) + 360) % 360;
       carry.turn = carry.asked;
@@ -1254,6 +1259,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
           asked: 0,
           angle: item.angle,
           rises,
+          turns: item.turns === true,
           fromY: item.centre.y,
           halfY: hy,
           rise: 0,
@@ -1805,7 +1811,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
     let making: { config: RoomMapConfig; by: DrawnBy; steps: ReturnType<typeof roomSteps> } | null = null;
     /** The first room's wait for its programs. */
     let opening: Promise<void> | null = null;
-    const optionsOf = (by: DrawnBy) => ({ shadows: shadows && !calm, lambert, calm, ...by, accents: accents ?? undefined, looks: looks ?? undefined });
+    const optionsOf = (by: DrawnBy) => ({ shadows: shadows && !calm, lambert, calm, ...by, accents: accents ?? undefined, looks: looks ?? undefined, devices: devices ?? undefined });
     /** Builds on what is being made for as long as `more` lets it, and shows it once it is done. */
     const makeOn = (more: () => boolean) => {
       const mine = making;
@@ -1933,7 +1939,7 @@ function openRoomView(firstHost: HTMLElement, handlers: Handlers, from: { above:
         return;
       }
       if (morphing) morphNext = true;
-      const missing = [...(accents === undefined && needsAccents(config) ? [accentChunk] : []), ...(looks === undefined && needsLooks(config, by.lampFamilies) ? [lookChunk] : [])];
+      const missing = [...(accents === undefined && needsAccents(config) ? [accentChunk] : []), ...(looks === undefined && needsLooks(config, by.lampFamilies) ? [lookChunk] : []), ...(devices === undefined && needsDevices(config, by.lampFamilies) ? [deviceChunk] : [])];
       if (missing.length > 0) {
         // The room before stays up meanwhile, and a first one waits, so nothing pops into it. A build that waited
         // would put the room up without them, and what comes then would find nothing to change.
@@ -2727,8 +2733,9 @@ export function parkedViewReady(above = false): boolean {
 
 export function __closeParkedRoomViewForTests(): void {
   lean = false;
-  accents = looks = undefined;
+  accents = looks = devices = undefined;
   accentChunk.forget();
+  deviceChunk.forget();
   lookChunk.forget();
   sessionAbove = null;
   closeParked("full");

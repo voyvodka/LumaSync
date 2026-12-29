@@ -3,6 +3,9 @@
 import { getHueAreaChannels, getHueLightNames } from "@/features/hue/hueOnboardingApi";
 import { isHuePaired } from "@/features/hue/model/hueStartConfig";
 import { cachedHueLights, hueLightCacheKey, storeHueLights } from "@/features/hue/state/hueLightCache";
+import { lightsStore } from "@/features/lights/state/lightsStore";
+import { factsOf, lookOf } from "@/features/looks/model/lookFacts";
+import { readKnownLooks } from "@/features/looks/state/knownLooks";
 import { lightsOnShow } from "@/features/room-map/model/hueChannelScope";
 import type { HueAreaRead } from "@/features/room-map/model/hueLightNumbers";
 import type { RoomsRead } from "@/features/room-map/state/roomWriter";
@@ -94,6 +97,18 @@ async function readArea(stored: ShellState, isForWrite: boolean): Promise<Known 
   return known;
 }
 
+async function looksNow(): Promise<LightFacts["looks"]> {
+  const rows = (lightsStore.store.get().snapshot?.lights ?? []).filter(({ device }) => device !== null);
+  if (rows.length === 0) return undefined;
+  const known = await readKnownLooks();
+  return new Map(
+    rows.flatMap((row) => {
+      const { look } = lookOf(factsOf(row), known);
+      return look === null ? [] : [[row.id, look] as const];
+    }),
+  );
+}
+
 /** What of the lights the rooms are read with. `isForWrite`: the numbers in it go into the file, so they are asked for
  *  anew; older ones would put the lamps back under numbers the bridge has given to others since. */
 export async function readLightFacts({ stored, rooms }: RoomsRead, isForWrite = false): Promise<LightFacts> {
@@ -106,5 +121,5 @@ export async function readLightFacts({ stored, rooms }: RoomsRead, isForWrite = 
     );
   const answer = await readArea(stored, isForWrite);
   const read = isForWrite && answer?.isAway ? null : (answer?.area?.read ?? null);
-  return { areaId, bridgeConfigured, read, lamps: answer?.area?.lamps ?? inOpenRoom(), strips: stripsOf(stored) };
+  return { areaId, bridgeConfigured, read, lamps: answer?.area?.lamps ?? inOpenRoom(), strips: stripsOf(stored), looks: await looksNow() };
 }

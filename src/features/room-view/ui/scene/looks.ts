@@ -22,6 +22,10 @@ export interface Look {
   beam?: { aim: At; spread: number };
   /** What it leaves on the wall: a soft patch round `at`, as large as `radii`, in the mean of the zones `from` up to `to`. */
   spill: { at: At; radii: At; from: number; to: number; share: number }[];
+  /** What it leaves on the top under it, drawn with its own lit parts: a small thing lights no wall and no ceiling. */
+  cast?: { part: Part; from: number; to: number }[];
+  /** The boxes it is picked by, where it is more than one thing. */
+  apart?: { at: At; half: At }[];
 }
 
 /** Where it stands: `y` the light's own height, `surface` the top under it, `wall` how far the wall is behind it. */

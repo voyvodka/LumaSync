@@ -1,31 +1,27 @@
 import { useCallback, useMemo } from "react";
 
 import { useHueLampFamilies } from "@/features/room-map/state/useHueLampFamilies";
-import { useRoomLights } from "@/features/room-view/state/useRoomLights";
-import { useWindowPresence } from "@/features/shell/windowVisibility";
 import type { HueAreaChannelInfo } from "@/shared/contracts/hue";
+import type { HueFixture } from "@/shared/contracts/roomMap";
 import type { OnScreenLamp } from "@/shared/contracts/onScreen";
 
 import { asksOf } from "../model/lampParts";
 import { setOnScreen, useCanSetOnScreen } from "./onScreenStore";
-import type { ListenLampColours } from "./useOnScreenColours";
 import { type LightAreas, useLightAreas } from "./useLightAreas";
 
 export interface LampLooks {
   areas: LightAreas | null;
-  /** The lamps' colours as they are now, while they have any. */
-  listen: ListenLampColours;
+  /** What the bridge says each channel's lamp is, by its index. */
+  families: ReadonlyMap<number, HueFixture>;
   /** On the real screen; `null` where that is not to be had, on Linux and on an older Windows. */
   setOnScreen: ((lamp: number, lamps: OnScreenLamp[]) => Promise<void>) | null;
 }
 
-/** Where the area's lamps look and what colour they have. `isLit`: the lamps are lit and their page is on screen. */
-export function useLampLooks(areaId: string | undefined, channels: readonly HueAreaChannelInfo[], isLit: boolean): LampLooks {
+/** What the area's lamps are and where they look. */
+export function useLampLooks(areaId: string | undefined, channels: readonly HueAreaChannelInfo[]): LampLooks {
   const { families: fixtures } = useHueLampFamilies(channels);
   const lights = useMemo(() => asksOf(channels, fixtures), [channels, fixtures]);
   const areas = useLightAreas(areaId, lights);
-  const isSeen = useWindowPresence() === "visible";
-  const { listen } = useRoomLights(isLit && isSeen && channels.length > 0);
   const canSet = useCanSetOnScreen();
   const open = useCallback(
     async (channelId: number, lamps: OnScreenLamp[]) => {
@@ -33,5 +29,5 @@ export function useLampLooks(areaId: string | undefined, channels: readonly HueA
     },
     [areaId, lights],
   );
-  return { areas, listen, setOnScreen: canSet ? open : null };
+  return { areas, families: fixtures, setOnScreen: canSet ? open : null };
 }

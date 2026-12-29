@@ -2,13 +2,12 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { lightViewOf, needsPlace } from "@/features/lights/model/lightState";
-import { LIGHT_BRAND, type LightRow } from "@/shared/contracts/lights";
+import { LightLook, LookQuestion } from "@/features/looks/ui/LookPicker";
+import type { LightRow } from "@/shared/contracts/lights";
 import { IconCheck } from "@/shared/ui/icons";
 import { RowButton } from "@/shared/ui/SettingRow/SettingRow";
 
-import { infoOf } from "../model/brandCatalogue";
 import styles from "./AddLight.module.css";
-import { BrandMark } from "./drawings";
 
 interface LitRowProps {
   light: LightRow;
@@ -30,12 +29,10 @@ export function LitRow({ light, name, isNext, onShowPlace }: LitRowProps) {
   const { word, tone } = lightViewOf({ ...light, device: null });
   const isWell = tone === "lit" || tone === "rest";
   const hasNoPlace = needsPlace(light);
-  const brand = light.brand ?? LIGHT_BRAND.WLED;
-  const part = infoOf(brand).parts ? (light.device?.partKind ?? "other") : null;
   return (
     <li className={styles.row} data-testid="lit-row" data-light={light.id}>
       <span className={styles.mark}>
-        <BrandMark brand={brand} part={part} />
+        <LightLook light={light} name={name} />
       </span>
       <span className={styles.text}>
         <span className={styles.name}>
@@ -46,6 +43,7 @@ export function LitRow({ light, name, isNext, onShowPlace }: LitRowProps) {
           {isWell ? <IconCheck /> : null}
           {t(isWell && hasNoPlace ? "setup:added.oneColour" : word)}
         </span>
+        <LookQuestion light={light} name={name} />
       </span>
       {hasNoPlace && onShowPlace ? (
         <RowButton ref={placeRef} primary={isNext} onClick={onShowPlace} data-testid="lit-show-place">

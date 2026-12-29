@@ -28,6 +28,8 @@ const LIGHTSTRIP: f32 = 0.6;
 pub(in super::super) const SEGMENT: f32 = 0.25;
 /// The whole room.
 const OVERHEAD: f32 = 0.8;
+/// What stands on a desk lights itself, and nothing of the room beside the picture.
+const WHOLE: f32 = 1.0;
 
 pub(in super::super) fn reach_of(fixture: HueFixture) -> f32 {
     match fixture {
@@ -49,6 +51,22 @@ pub(in super::super) fn reach_of(fixture: HueFixture) -> f32 {
         | HueFixture::GlowColumn
         | HueFixture::Go
         | HueFixture::Bulb => BULB,
+        HueFixture::Headset
+        | HueFixture::HeadsetStand
+        | HueFixture::Keyboard
+        | HueFixture::KeyboardCompact
+        | HueFixture::Keypad
+        | HueFixture::Mouse
+        | HueFixture::MousePad
+        | HueFixture::Gamepad
+        | HueFixture::Wheel
+        | HueFixture::Speakers
+        | HueFixture::Microphone
+        | HueFixture::Laptop
+        | HueFixture::PcTower
+        | HueFixture::PcShowcase
+        | HueFixture::GamingChair
+        | HueFixture::DeskDevice => WHOLE,
     }
 }
 

@@ -16,6 +16,7 @@ use super::names;
 use super::slot::Slot;
 use super::way::{Asked, Place, Seeks};
 use crate::network::mdns::MdnsRegistry;
+use crate::network::own::Network;
 
 /// After an error that says nothing about a single datagram.
 const PAUSE_AFTER_ERROR: Duration = Duration::from_millis(200);
@@ -132,19 +133,37 @@ impl Sockets {
         Ok(MdnsRegistry::global())
     }
 
-    /// Where one question goes.
-    fn receivers(&self, groups: &[To], to: &Asked) -> Outcome<Vec<Ipv4Addr>> {
-        let address = |to: &To| match to {
-            To::Broadcast => Ipv4Addr::BROADCAST,
-            To::Multicast(group) => Ipv4Addr::from(*group),
-        };
+    fn receivers(&self, groups: &[To], to: &Asked) -> Outcome<Vec<Receiver>> {
         match to {
-            Asked::Only(place) => Ok(vec![self.address(place)?]),
+            Asked::Only(place) => Ok(vec![(self.address(place)?, None)]),
             // The tests reach nobody but themselves.
             Asked::Everybody if self.loopback => Ok(vec![]),
-            Asked::Everybody => Ok(groups.iter().map(address).collect()),
+            Asked::Everybody => Ok(everybody(groups, &Network::own())),
         }
     }
+}
+
+/// Where one question goes, and by which address of ours where that has to be said.
+type Receiver = (Ipv4Addr, Option<Ipv4Addr>);
+
+/// Each home network by itself: the system sends a question to everybody by one network alone, and with a VPN
+/// on that is the VPN.
+fn everybody(groups: &[To], own: &[Network]) -> Vec<Receiver> {
+    let home = own.iter();
+    let home = home.filter(|network| network.is_home && is_local(network.at));
+    let home: Vec<_> = home
+        .filter_map(|network| Some((network.everybody()?, Some(network.at))))
+        .collect();
+    let ask = |to: &To| match to {
+        To::Broadcast if home.is_empty() => vec![(Ipv4Addr::BROADCAST, None)],
+        To::Broadcast => home.iter().map(|(all, _)| (*all, None)).collect(),
+        To::Multicast(group) if home.is_empty() => vec![(Ipv4Addr::from(*group), None)],
+        To::Multicast(group) => {
+            let group = Ipv4Addr::from(*group);
+            home.iter().map(|(_, by)| (group, *by)).collect()
+        }
+    };
+    groups.iter().flat_map(ask).collect()
 }
 
 impl Seeks for Sockets {
@@ -174,9 +193,9 @@ impl Seeks for Sockets {
             _ear: udp.ears.joins(None, slot),
             udp,
         };
-        for ip in receivers {
+        for (ip, by) in receivers {
             // One that does not leave is one more nobody answers.
-            let _ = searching.udp.send_to(bytes, ip, port);
+            let _ = searching.udp.send_by(by, bytes, ip, port);
         }
         Ok(Box::new(searching))
     }
@@ -243,6 +262,8 @@ pub(super) struct Udp {
     bound: Arc<Bound>,
     pub(super) ears: Arc<Ears>,
     over: Arc<AtomicBool>,
+    /// Held from saying by which network to the send.
+    by: Mutex<()>,
 }
 
 impl Udp {
@@ -256,6 +277,7 @@ impl Udp {
             }),
             ears: Arc::default(),
             over: Arc::default(),
+            by: Mutex::default(),
         };
         let (ears, over) = (Arc::clone(&udp.ears), Arc::clone(&udp.over));
         let bound = Arc::clone(&udp.bound);
@@ -267,6 +289,20 @@ impl Udp {
 
     pub(super) fn send_to(&self, bytes: &[u8], ip: Ipv4Addr, port: u16) -> std::io::Result<usize> {
         self.bound.socket.send_to(bytes, (ip, port))
+    }
+
+    fn send_by(
+        &self,
+        by: Option<Ipv4Addr>,
+        bytes: &[u8],
+        ip: Ipv4Addr,
+        port: u16,
+    ) -> std::io::Result<usize> {
+        let _one = lock(&self.by);
+        if let Some(by) = by {
+            socket2::SockRef::from(&self.bound.socket).set_multicast_if_v4(&by)?;
+        }
+        self.send_to(bytes, ip, port)
     }
 
     pub(super) fn port(&self) -> Option<u16> {

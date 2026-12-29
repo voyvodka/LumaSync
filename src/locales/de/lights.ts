@@ -30,6 +30,12 @@ const lights: AddedCatalogue<typeof enLights> = {
     openLight: "Seite öffnen",
     forApp: "Nur für die offene App",
   },
+  look: {
+    title: "Was es ist",
+    change: "Bild von {{name}} ändern",
+    ask: "Was ist das?",
+    more: "Anderes…",
+  },
   bar: {
     title: "Lichter",
     count: "{{count}} Lichter",

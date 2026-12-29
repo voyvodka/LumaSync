@@ -91,6 +91,7 @@ impl Driver for Asus {
         answers: true,
         apart: ms(0),
     };
+    const HOLDS: bool = true;
     type Light = Rgb8;
     type Session = Session;
 

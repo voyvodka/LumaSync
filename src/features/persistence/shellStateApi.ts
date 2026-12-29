@@ -14,9 +14,12 @@ import {
   type ShellStateSnapshot,
   type ShellStateWriteResult,
 } from "@/shared/contracts/shell";
+import { reportShellStateUnread } from "./writeHealth";
 
-export function getShellState(): Promise<ShellStateSnapshot> {
-  return invokeCommand(SHELL_COMMANDS.GET_SHELL_STATE);
+export async function getShellState(): Promise<ShellStateSnapshot> {
+  const snapshot = await invokeCommand(SHELL_COMMANDS.GET_SHELL_STATE);
+  if (snapshot?.isUnread) reportShellStateUnread();
+  return snapshot;
 }
 
 export function patchShellState(patch: ShellStatePatchRequest): Promise<ShellStateWriteResult> {

@@ -163,6 +163,11 @@ export function useLeaveGuardRegistrar(): NavigationStore["setLeaveGuard"] {
   return useNavigation().store.setLeaveGuard;
 }
 
+/** For what takes the whole window away: asks the open screen first. Identity-stable. */
+export function useLeaveRequester(): NavigationStore["requestLeave"] {
+  return useNavigation().store.requestLeave;
+}
+
 /** Identity-stable for the provider's lifetime. */
 export function useNavigationActions(): NavigationActions {
   return useNavigation().actions;

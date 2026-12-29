@@ -145,7 +145,7 @@ export interface MockBrandDevice {
 
 /** The other brands of the world. */
 export interface MockBrands {
-  offered: LightBrand[];
+  offered: readonly LightBrand[];
   devices: MockBrandDevice[];
   /** Found ones whose button was pressed, until the search ends. */
   paired: string[];
@@ -271,6 +271,8 @@ export interface MockWorld {
   };
   /** Every shell-state write fails, reproducing the persist banners. */
   persistFails: boolean;
+  /** `isUnread` of the shell-state snapshot. */
+  settingsUnread: boolean;
   /**
    * Command → the status code it should answer with, overriding the fixture's
    * own verdict. This is what a real failure looks like here: a coded status

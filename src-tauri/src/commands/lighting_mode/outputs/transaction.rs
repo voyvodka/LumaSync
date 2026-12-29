@@ -741,7 +741,8 @@ impl<'a, R: Runtime> Transaction<'a, R> {
         // targets. See docs/architecture/hue.md.
         let mut wled = None;
         let ends_a_mode = blocking(self.app, read_users_mode).await?.kind != LightingModeKind::Off;
-        if running.kind != LightingModeKind::Off {
+        // A start from Off that panicked runs by no name, and may have left a colour that is sent again and again.
+        if running.kind != LightingModeKind::Off || self.state.is_broken() {
             info!("[outputs] #{} stop lighting", self.ticket);
             match end_run(self.app, user_off).await {
                 Ok(left) => wled = left,
@@ -750,6 +751,9 @@ impl<'a, R: Runtime> Transaction<'a, R> {
                     self.outcome.stop_failed.push(OutputTarget::Usb);
                 }
             }
+        } else if user_off && !hands_back {
+            // A mode that ended by itself has left them lit, and this is the only way to put them out.
+            wled = blank_what_ended(self.app, running.clone()).await?;
         }
         // Before the bridge is waited for, and whether or not the run could be stopped.
         if let Some((said, by)) = end {
@@ -1341,6 +1345,10 @@ impl<'a, R: Runtime> Transaction<'a, R> {
             had_config,
             ..
         } = attempt;
+        // The old run ended before the new one could not start, and its strips show its last frame.
+        if running_after.kind == LightingModeKind::Off && running.kind != LightingModeKind::Off {
+            darken_what_ended(self.app, running.clone()).await;
+        }
         let deselected = running_targets(&running_after)
             .iter()
             .any(|target| !intent.targets.contains(target));

@@ -121,7 +121,9 @@ export function landCarried(
       if (ROOM_OBJECT_KINDS.hue.isLocked(config, ref, ctx)) return null;
       const { widthMeters, depthMeters } = config.dimensions;
       const p = planMetresToHue(cx, cy, widthMeters, depthMeters);
-      const moved = ROOM_OBJECT_KINDS.hue.moveTo(config, ref, clamp(p.x, -1, 1), clamp(p.y, -1, 1), ctx);
+      const slid = ROOM_OBJECT_KINDS.hue.moveTo(config, ref, clamp(p.x, -1, 1), clamp(p.y, -1, 1), ctx);
+      // A device turned in the hand; no lamp is.
+      const moved = turnDeg === 0 || !slid ? slid : ROOM_OBJECT_KINDS.hue.rotateBy!({ ...config, ...slid }, ref, turnDeg, ctx);
       if (!moved?.hueChannels || !raised) return moved;
       const H = config.dimensions.heightMeters;
       const hueChannels = updateScopedHueChannel(moved.hueChannels, ctx.hueAreaId, ref.channelIndex, (ch) => {

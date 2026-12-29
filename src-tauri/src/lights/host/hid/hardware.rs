@@ -6,9 +6,13 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::core::GUID;
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
+    CM_Get_DevNode_PropertyW, CM_Get_Device_IDW, CM_Get_Parent, CM_Locate_DevNodeW,
     SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
-    SetupDiGetDeviceRegistryPropertyW, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SPDRP_HARDWAREID,
-    SP_DEVINFO_DATA,
+    SetupDiGetDeviceRegistryPropertyW, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS, DIGCF_DEVICEINTERFACE,
+    DIGCF_PRESENT, SPDRP_HARDWAREID, SP_DEVINFO_DATA,
+};
+use windows_sys::Win32::Devices::Properties::{
+    DEVPKEY_Device_BusReportedDeviceDesc, DEVPROP_TYPE_STRING,
 };
 use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 
@@ -80,4 +84,73 @@ fn known(ids: &str) -> Option<Known> {
         pid: id("PID")?,
         usage: (hex(page)?, hex(usage)?),
     })
+}
+
+/// Windows' own driver for HID devices that another driver makes up. It says its own name for all of them.
+const MADE_UP: &str = "hid_device_system_vhf";
+/// From the HID device over its driver and its interface to the USB device, and one to spare.
+const HIGHEST: usize = 5;
+
+/// What the USB device behind `path` says it is, where `said` is no name of its own.
+pub(super) fn name(path: &str, vid: u16, pid: u16, said: Option<String>) -> Option<String> {
+    let is_made_up = path.to_ascii_lowercase().contains(MADE_UP);
+    match said.filter(|_| !is_made_up) {
+        Some(said) => Some(said),
+        None => of_the_usb_device(path, &format!("USB\\VID_{vid:04X}&PID_{pid:04X}\\")),
+    }
+}
+
+/// `own`: how the instance of that device begins. An interface of it has `&MI_` there, and a hub other numbers.
+fn of_the_usb_device(path: &str, own: &str) -> Option<String> {
+    let instance = path.strip_prefix(r"\\?\")?.rsplit_once('#')?.0;
+    let instance: Vec<u16> = instance
+        .replace('#', "\\")
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let mut node = 0;
+    // SAFETY: the string ends in a NUL and outlives the call.
+    let found =
+        unsafe { CM_Locate_DevNodeW(&mut node, instance.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) };
+    if found != CR_SUCCESS {
+        return None;
+    }
+    for _ in 0..HIGHEST {
+        // SAFETY: both are plain numbers.
+        if unsafe { CM_Get_Parent(&mut node, node, 0) } != CR_SUCCESS {
+            return None;
+        }
+        let mut id = [0_u16; 201];
+        // SAFETY: the length is that of the buffer.
+        let read = unsafe { CM_Get_Device_IDW(node, id.as_mut_ptr(), id.len() as u32, 0) };
+        let is_it = text(&id).to_uppercase().starts_with(own);
+        if read == CR_SUCCESS && is_it {
+            return says(node);
+        }
+    }
+    None
+}
+
+fn says(node: u32) -> Option<String> {
+    let mut name = [0_u16; 256];
+    let mut bytes = size_of_val(&name) as u32;
+    let mut kind = 0;
+    // SAFETY: `bytes` is the length of the buffer, and all of it outlives the call.
+    let read = unsafe {
+        CM_Get_DevNode_PropertyW(
+            node,
+            &DEVPKEY_Device_BusReportedDeviceDesc,
+            &mut kind,
+            name.as_mut_ptr().cast(),
+            &mut bytes,
+            0,
+        )
+    };
+    let name = text(&name).trim().to_string();
+    (read == CR_SUCCESS && kind == DEVPROP_TYPE_STRING && !name.is_empty()).then_some(name)
+}
+
+fn text(wide: &[u16]) -> String {
+    let end = wide.iter().position(|unit| *unit == 0);
+    String::from_utf16_lossy(&wide[..end.unwrap_or(wide.len())])
 }

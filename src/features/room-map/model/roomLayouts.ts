@@ -4,11 +4,13 @@ import {
   type StoredRoomLayout,
   type StoredRoomLayouts,
 } from "@/shared/contracts/roomLayouts";
-import { DEFAULT_ROOM_MAP, lightsSetAside, resolveHueLookAt, resolveLaidOut, type HueChannelPlacement, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
+import { DEFAULT_ROOM_MAP, lightsSetAside, resolveHueLookAt, resolveLaidOut, type HueChannelPlacement, type LampStructure, type RoomMapConfig, type UsbStripPlacement } from "@/shared/contracts/roomMap";
 import type { ShellState } from "@/shared/contracts/shell";
 import { areBoundAlike, boundAs, isBound, placementsOf, placementStrip, type SavedStrip, placementTape, unbound } from "@/features/strips/model/placementStrip";
 
 import { heldInPlace } from "./backlight";
+import { brandLampsOf } from "./brandLamps";
+import { carriedStrip, withStripBack } from "./carriedStrip";
 import { detachHueChannel } from "./hueChannelPosition";
 import { NO_LIGHTS_KEY, onlySharing } from "./hueLightKey";
 import { newStripPlace } from "./newStripPlace";
@@ -169,7 +171,9 @@ function reconcileStrips(
     return { was: strip.stripId, strip: tape ? { ...strip, ledCount: tape.leds } : strip, device: false };
   });
 
-  const missing = linked.filter((strip) => alike(own, strip).length === 0);
+  // One whose lamp is locked keeps its strip to itself, and has its place with that.
+  const isCarried = ({ lightId }: UsbStripPlacement) => lightId !== undefined && brandLampsOf(target).some((lamp) => lamp.lightId === lightId && carriedStrip(lamp));
+  const missing = linked.filter((strip) => alike(own, strip).length === 0 && !isCarried(strip));
   const drawn = strips.filter((entry) => !isBound(entry.strip));
   const only = drawn.length === strips.length && drawn.length === 1 && linked.length === 1 ? missing[0] : undefined;
   // One that was of a strip until now was laid by a connect or marked as it was moved: only a drawn one needs the word.
@@ -207,8 +211,12 @@ export function reconcileRoomSwitch(
   saved: readonly SavedStrip[],
   newStripId: () => string,
 ): RoomMapConfig {
+  // A light that was a device when this room was last open, and is a strip in the other: as it was laid out here. A locked
+  // one stays drawn as a strip there while its light is a device, which `laidAs` says.
+  const isStrip = (lamp: LampStructure) => current.usbStrips?.some(({ lightId, laidAs }) => lightId !== undefined && lightId === lamp.lightId && laidAs == null);
+  const room = brandLampsOf(target).filter(isStrip).reduce((now, lamp) => withStripBack(now, lamp) ?? now, target);
   // A kept room an older build wrote can hold zones that are not cubes.
-  return cubeZones({ ...target, ...reconcileStrips(current, target, saved, newStripId), ...reconcileLights(current, target) });
+  return cubeZones({ ...room, ...reconcileStrips(current, room, saved, newStripId), ...reconcileLights(current, room) });
 }
 
 export interface RoomLayoutsWrite {

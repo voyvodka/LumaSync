@@ -27,6 +27,12 @@ export default {
     openLight: "Open its page",
     forApp: "Only for the open app",
   },
+  look: {
+    title: "What it is",
+    change: "Change the picture of {{name}}",
+    ask: "What is this?",
+    more: "Other…",
+  },
   bar: {
     title: "Lights",
     count: "{{count}} lights",

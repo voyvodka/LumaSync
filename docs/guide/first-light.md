@@ -11,6 +11,7 @@ Interface language**.
 | USB strip | Plug the controller in and press **Light it** beside it. [Details](usb-strip.md) |
 | WLED | Press **Light it** beside the device. [Details](wled.md) |
 | Philips Hue | Press **Connect**, then the button on the bridge, then **Light it** beside your room. [Details](philips-hue.md) |
+| Another brand | Press **Light it** or **Connect** beside it; the page says what else it needs. [Details](other-lights.md) |
 
 It is not there? Press **Not in the list?** and type its address. On macOS, press **Search** first.
 

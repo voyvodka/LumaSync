@@ -7,7 +7,7 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
-use lights::driver::{Outcome, Trouble};
+use lights::driver::{End, Outcome, Trouble};
 use lights::life::Want;
 use lights::rounding::Rounding;
 use serde_json::Value;
@@ -241,14 +241,14 @@ impl Slot {
     }
 
     /// A lit light goes back to what it was, one that is dark for a pause stays dark for the next run
-    /// to put back. `forgotten`: there is no next run.
-    pub(super) fn close(&self, until: Duration, forgotten: bool) {
+    /// to put back. `forgotten`: there is no next run, and it ends so.
+    pub(super) fn close(&self, until: Duration, forgotten: Option<End>) {
         self.change(|state| {
             state.closing = Some(state.closing.map_or(until, |at| at.min(until)));
             state.wishes += 1;
             if let Some(wish) = &mut state.wish {
-                if wish.want == Want::Lit || (forgotten && wish.want == Want::Paused) {
-                    wish.want = Want::Left(lights::driver::End::PutBack);
+                if wish.want == Want::Lit || (forgotten.is_some() && wish.want == Want::Paused) {
+                    wish.want = Want::Left(forgotten.unwrap_or(End::PutBack));
                 }
             }
             state.fresh = false;

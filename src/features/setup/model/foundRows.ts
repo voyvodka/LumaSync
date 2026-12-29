@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
 import { isUsbFound, shortPortName } from "@/features/device/model/deviceRail";
-import { makerName } from "@/features/lights/model/lights";
+import { isOfAnyMaker, makerName } from "@/features/lights/model/lights";
 import type { HueBridgeSummary } from "@/shared/contracts/hue";
 import lightBrands from "@/shared/contracts/lightBrands.json";
 import { LIGHT_BRAND, type FoundLight, type LightBrand, type LightId, type LightRow } from "@/shared/contracts/lights";
@@ -19,9 +19,9 @@ export const isOnComputer = ({ brands }: Pick<FoundLight, "brands">): boolean =>
 
 const STRIP_BRANDS: readonly LightBrand[] = [LIGHT_BRAND.LUMASYNC, LIGHT_BRAND.ADALIGHT, LIGHT_BRAND.WLED];
 
-/** Nobody can say what is on this cable: a strip's controller has the ids of printers, and several kits share one. */
-export const isUnnamedUsb = (found: Pick<FoundLight, "brands">): boolean =>
-  isUsbFound(found) && (found.brands.length > 1 || found.brands.some((brand) => STRIP_BRANDS.includes(brand)));
+/** Nobody can say what is on this port: its ids are a chip's, which printers and oscilloscopes have too. What is no port
+ *  has its maker's own ids, and no address. */
+export const isUnnamedUsb = (found: Pick<FoundLight, "brands" | "address">): boolean => isUsbFound(found) && found.address !== "";
 
 /** Whether `light` could take this device: a strip any strip's, another light one of its own brand. */
 export function fits({ brands }: Pick<FoundLight, "brands">, { brand }: Pick<LightRow, "brand">): boolean {
@@ -94,6 +94,7 @@ function brandedName({ brands, deviceName, model, variant }: FoundLight): string
   const [brand = LIGHT_BRAND.WLED] = brands;
   const label = makerName(brand, variant);
   const own = deviceName?.trim() || (brand === SAYS_MODEL && model) || "";
+  if (own !== "" && isOfAnyMaker(brand)) return own;
   if (own === "" || own.toLowerCase() === label.toLowerCase()) return label;
   return own.toLowerCase().startsWith(label.toLowerCase()) ? own : `${label} · ${own}`;
 }
@@ -112,7 +113,7 @@ export function rowPlace(row: FoundRow, rows: readonly FoundRow[], arrivals: Arr
     const { deviceName, address } = row.found;
     const isPlugged = isJustPlugged(row, arrivals);
     const plugged = isPlugged ? t("setup:row.justPlugged") : null;
-    if (!isUnnamedUsb(row.found)) return plugged ?? (shortPortName(address) || t("setup:row.onUsb"));
+    if (!isUnnamedUsb(row.found)) return plugged ?? t("setup:row.onUsb");
     const chip = deviceName === null ? null : (CHIP.exec(deviceName)?.[0] ?? deviceName);
     const port = shortPortName(address);
     const isTwin = (other: FoundRow) =>
@@ -122,7 +123,9 @@ export function rowPlace(row: FoundRow, rows: readonly FoundRow[], arrivals: Arr
   }
   if (row.kind === "light" && isOnComputer(row.found)) {
     const here = t("setup:row.onComputer");
-    return row.found.part === null ? here : `${lightBrands[row.found.brands[0]!].label} · ${here}`;
+    const brand = row.found.brands[0]!;
+    const isSaid = row.found.part !== null || (isOfAnyMaker(brand) && row.found.deviceName !== null);
+    return isSaid ? `${lightBrands[brand].label} · ${here}` : here;
   }
   const name = rowName(row, t);
   const isAlone = rows.every((other) => other.key === row.key || rowName(other, t) !== name);

@@ -19,10 +19,13 @@ import { hueChannelObjectId, parseObjectId, usbStripObjectId } from "../../model
 import type { RoomAwareStatus } from "../../model/roomAware";
 import { stripFaces } from "../../model/stripFaces";
 import { buildViewLights, resolveViewSelection } from "../../model/viewLights";
+import { Reveal } from "@/shared/ui/Reveal/Reveal";
+import noticeStyles from "../RoomNotice.module.css";
 import { canLook } from "../../state/lampsOnScreen";
 import { useCameraCommand } from "../../state/useCameraCommand";
 import { useHoverChip } from "../../state/useHoverChip";
 import { useHueIdentify } from "../../state/useHueIdentify";
+import { useLooksOfLights } from "@/features/looks/state/useLooks";
 import type { HueLamps } from "../../state/useHueLampFamilies";
 import { useLampOnScreen } from "../../state/useLampOnScreen";
 import { useLightNames } from "../../state/useLightNames";
@@ -35,7 +38,7 @@ import type { RoomMapDocument } from "../../state/useRoomMapDocument";
 import { useUsbStripStatus } from "../../state/useUsbStripStatus";
 import { CornerControls } from "../CornerControls";
 import { LIGHTS_PANEL_INSET_PX, ROOM_MAP_FIT_INSETS } from "../dock/dockGeometry";
-import { RoomNotice } from "../RoomNotice";
+import { NotSaved, RoomNotice } from "../RoomNotice";
 import { HoverChip } from "./HoverChip";
 import { createRoomSight } from "./roomSight";
 import { RoomViewDock } from "./RoomViewDock";
@@ -87,6 +90,7 @@ export function ViewStage({
   const [cameraCommand, sendCamera] = useCameraCommand();
   const { scopedConfig, selectedId, select, selectHueZone, hue, hueAreaId, hueBridgeConfigured, hueBridgeIp } = doc;
   const { stripStatus, hueNow, nowOf } = useUsbStripStatus(hueReachable);
+  const lookOf = useLooksOfLights();
   const { live, unlit } = useLiveRoom(scopedConfig, stripStatus);
   const identify = useHueIdentify(hueBridgeIp);
   const blink = useStripBlink();
@@ -112,8 +116,8 @@ export function ViewStage({
   const viewSelectedId = resolveViewSelection(scopedConfig, selectedId);
   const owned = useLightRows(ownedLights, sameRows);
   const listed = useMemo(
-    () => listLights({ lights, strips: scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf }, t),
-    [lights, scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf, t],
+    () => listLights({ lights, strips: scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf, lookOf }, t),
+    [lights, scopedConfig.usbStrips, stripStatus, hueNow, owned, nowOf, lookOf, t],
   );
   const [listOpen, setListOpen] = useState(listWasOpen);
   const { picked, pick, pickAll } = useLightPick({ listed, shownId: viewSelectedId, selectedId, select });
@@ -254,7 +258,15 @@ export function ViewStage({
           level={hovered.kind === "decor" ? undefined : mood.brightness}
         />
       )}
-      <RoomNotice notice={doc.notice} onLeave={focusStage} />
+      <RoomNotice notice={doc.notice} onLeave={focusStage}>
+        <Reveal open={doc.error !== null} className={noticeStyles.alerts}>
+          {doc.error === null ? null : (
+            <div className={noticeStyles.alertList}>
+              <NotSaved onRetry={doc.retrySave} />
+            </div>
+          )}
+        </Reveal>
+      </RoomNotice>
       <Suspense fallback={null}>
         {listOpen && (
           <RoomLightsPanel

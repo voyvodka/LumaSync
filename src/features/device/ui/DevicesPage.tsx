@@ -25,6 +25,9 @@ import { BrandLightPage, isBrandLight } from "./BrandLightPage";
 import { StripPage } from "./StripPage";
 import { UnknownStripPage } from "./UnknownStripPage";
 import { WledStripPage } from "./WledStripPage";
+import { useListColours } from "@/features/looks/state/liveColours";
+import { useRowLook } from "@/features/looks/state/useLooks";
+import { LookMark } from "@/features/looks/ui/LookMark";
 import { useLightAdding } from "../state/useLightAdding";
 import { useSerialPorts } from "../useSerialPorts";
 import { AddLight } from "@/features/setup/ui/AddLight";
@@ -94,6 +97,11 @@ function LitHuePage({ onSwitchLight, ...props }: Omit<HuePageProps, "lightingOff
   return <HuePage {...props} onRestartHue={restart} lightingOff={lightingOff} leftOutReason={leftOutReason} light={hue?.view ?? null} />;
 }
 
+/** With its state as a dot, as the row would have without the picture. */
+function RailLook({ light }: { light: LightRow }) {
+  return <LookMark look={useRowLook(light).look} colour={light.id} tone={lightViewOf(light).tone} />;
+}
+
 export function DevicesPage({
   onNavigateToRoomMap,
   onNavigateToLedSetup,
@@ -107,6 +115,7 @@ export function DevicesPage({
   onVisibleCategoryChange,
 }: DevicesPageProps) {
   const { t } = useTranslation();
+  useListColours(ledSetup === null);
 
   // Mounted once and handed to the children whole: `useHueOnboarding` composes
   // the polling loops, so a second mount doubles the traffic to the bridge.
@@ -203,6 +212,18 @@ export function DevicesPage({
     const main = mainScrollRef.current;
     if (main) main.scrollTop = 0;
   }, [activeId]);
+  // The page that had the focus can be gone or changed for another: a light was forgotten, or its device.
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const shownPage = activeEntry && `${activeEntry.id}:${activeEntry.kind === "strip" && activeEntry.light.reason === LIGHT_REASON.NO_DEVICE}`;
+  const lastPage = useRef(shownPage);
+  useEffect(() => {
+    const last = lastPage.current;
+    lastPage.current = shownPage;
+    if (last === null || last === shownPage) return;
+    const focused = document.activeElement;
+    if (focused !== null && focused !== document.body && focused.closest("[hidden]") === null) return;
+    pageRef.current?.querySelector<HTMLElement>('nav [aria-current="page"]')?.focus();
+  }, [shownPage]);
   const primary = lights && primaryStripRow(lights);
   const showsHue = activeEntry?.kind === "hue";
 
@@ -241,14 +262,14 @@ export function DevicesPage({
   return (
     <>
     {editor !== null ? <div className={styles.editor}>{editor}</div> : null}
-    <div className={styles.page} hidden={editor !== null}>
+    <div className={styles.page} hidden={editor !== null} ref={pageRef}>
       {entries === null || activeId === null ? (
         // The rail keeps its place empty until the lights are known.
         <nav className={styles.railPlaceholder} aria-label={t("device:page.rail.label")} />
       ) : (
         <Rail
           label={t("device:page.rail.label")}
-          items={entries.map((entry) => railItem(entry, t))}
+          items={entries.map((entry) => ({ ...railItem(entry, t), mark: entry.kind !== "add" && entry.light ? <RailLook light={entry.light} /> : undefined }))}
           active={activeId}
           onSelect={selectEntry}
         />

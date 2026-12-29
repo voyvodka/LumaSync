@@ -140,7 +140,8 @@ export interface HueLookAt {
 /** The narrowest and the widest a light can be set to look. */
 export const HUE_LOOK_REACH = { MIN: 0.1, MAX: 1 } as const;
 
-/** The fixtures the 3D room draws a Hue light as. */
+/** What a light is and looks like, a Hue lamp or another: the one word every list and the room draws it by. `deskDevice`
+ *  claims least. */
 export const HUE_FIXTURES = {
   PLAY_BAR: "playBar",
   LIGHTSTRIP: "lightstrip",
@@ -164,6 +165,23 @@ export const HUE_FIXTURES = {
   GLOW_COLUMN: "glowColumn",
   CEILING_PANEL: "ceilingPanel",
   WALL_WASHER: "wallWasher",
+  // What stands on a desk or beside it. An older build keeps a word it does not know, and draws what it would without it.
+  HEADSET: "headset",
+  HEADSET_STAND: "headsetStand",
+  KEYBOARD: "keyboard",
+  KEYBOARD_COMPACT: "keyboardCompact",
+  KEYPAD: "keypad",
+  MOUSE: "mouse",
+  MOUSE_PAD: "mousePad",
+  GAMEPAD: "gamepad",
+  WHEEL: "wheel",
+  SPEAKERS: "speakers",
+  MICROPHONE: "microphone",
+  LAPTOP: "laptop",
+  PC_TOWER: "pcTower",
+  PC_SHOWCASE: "pcShowcase",
+  GAMING_CHAIR: "gamingChair",
+  DESK_DEVICE: "deskDevice",
 } as const;
 
 export type HueFixture = (typeof HUE_FIXTURES)[keyof typeof HUE_FIXTURES];
@@ -286,6 +304,8 @@ export interface UsbStripPlacement {
    *  wrote; one that names no light falls back to `portName`, so read it through `placementStrip`. With neither the
    *  strip is a drawing of none. */
   lightId?: LightId;
+  /** Its light was found to be a device while this was locked, so it stays laid out here. */
+  laidAs?: "device";
   /** The port of that strip, for a strip on a cable. Always written beside `lightId`: an older build finds the strip
    *  by it alone. */
   portName?: string;
@@ -1475,6 +1495,13 @@ export interface LampStructure extends StructureBase {
   lying?: boolean;
   fixture?: HueFixture;
   lookAt?: HueLookAt | null;
+  /** What its place was last found for: something hung or stood as a lamp, or a device lying where one does. Absent ⇒
+   *  by `fixture`. Once its light is the other, it moves, unless it is locked. A word of a later build moves nothing. */
+  laidAs?: "lamp" | "device";
+  /** How its light was laid out as a strip before it was a device, to be put back once it is none. */
+  strip?: UsbStripPlacement;
+  /** That strip was the one behind the screen. */
+  isStripBacklight?: boolean;
 }
 
 export type RoomStructure = ColumnStructure | BeamStructure | WindowStructure | DoorStructure | NicheStructure | LightStructure | PictureStructure;

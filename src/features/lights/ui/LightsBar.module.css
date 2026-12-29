@@ -23,8 +23,8 @@
     text-align: left;
   }
   .bar > .cell + .cell { border-left: 1px solid var(--lm-line); }
-  .leads { gap: 0; padding: 0; }
-  .leads > .press { flex: 1; align-self: stretch; }
+  .leads { gap: 0; padding: 0 0 0 14px; }
+  .leads > .press { flex: 1; align-self: stretch; padding-left: 10px; }
   .leads > [role="switch"] { margin-right: 14px; }
   .leads > .press:not(:last-child) { padding-right: 8px; }
   .press { transition: background var(--lm-dur-quick); }
@@ -48,7 +48,7 @@
 
   .list { display: grid; }
   .list .cell { min-height: 46px; padding: 0 6px 0 8px; border-radius: 8px; }
-  .list .leads { padding: 0; }
+  .list .leads { padding: 0 0 0 8px; }
   .list .leads > [role="switch"] { margin-right: 6px; }
 
   :global(:root[data-reduced-motion]) :is(.press, .chevron) { transition: none; }

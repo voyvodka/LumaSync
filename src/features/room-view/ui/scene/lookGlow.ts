@@ -14,6 +14,8 @@ export interface LitZone {
   gain: number;
   /** The wall it lies on, by edge; absent for one that stands or hangs. */
   wall?: number;
+  /** What is lifted out with it, by object id. */
+  owner?: string;
 }
 
 export interface LookGlow {
@@ -21,9 +23,19 @@ export interface LookGlow {
   paint(lampColour: number | null, level: number, palette?: readonly number[], sent?: SentLight): void;
   /** What of it lies on that wall, to go out of sight with it. */
   onWall(edge: number): Span[];
+  /** What of it is that light's. */
+  of(owner: string): Span[];
 }
 
-export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, lampLevel, litMaterial, mergeParts }: LookTools, zones: readonly LitZone[]): LookGlow | null {
+/** What the glow pass gets of a device's light: a line on a case is no lamp, and a halo hid what it is on. */
+const QUIET_GLOW = 0.1;
+
+/** The lamps' lit parts and the devices', which are apart for the glow pass alone. */
+export function buildLookGlows(tools: LookTools, lamps: readonly LitZone[], devices: readonly LitZone[]): LookGlow[] {
+  return [buildLookGlow(tools, lamps, false), buildLookGlow(tools, devices, true)].filter((each) => each !== null);
+}
+
+function buildLookGlow({ Color, BLOOM_LAYER, glowPass, lampHue, lampLevel, litMaterial, mergeParts }: LookTools, zones: readonly LitZone[], quiet: boolean): LookGlow | null {
   const counts = zones.map(({ parts }) => parts.reduce((sum, { geometry }) => sum + geometry.getAttribute("position").count, 0));
   const material = litMaterial();
   // Over its own frosted shape, vertex on vertex.
@@ -33,6 +45,7 @@ export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, lampLevel, litMater
   if (!mesh) return null;
   mesh.castShadow = mesh.receiveShadow = false;
   mesh.layers.enable(BLOOM_LAYER);
+  if (quiet) mesh.onBeforeRender = () => void material.color.setScalar(glowPass.on ? QUIET_GLOW : 1);
   const colours = mesh.geometry.getAttribute("color") as BufferAttribute;
   const tone = Float32Array.from(colours.array);
   const white = new Color(0xffffff);
@@ -42,6 +55,7 @@ export function buildLookGlow({ Color, BLOOM_LAYER, lampHue, lampLevel, litMater
   return {
     mesh,
     onWall: (edge) => zones.flatMap(({ wall }, i) => (wall === edge ? [{ mesh, start: starts[i]!, count: counts[i]! }] : [])),
+    of: (id) => zones.flatMap(({ owner }, i) => (owner === id ? [{ mesh, start: starts[i]!, count: counts[i]! }] : [])),
     paint(lampColour, level, palette, sent) {
       mesh.visible = false;
       zones.forEach(({ lamp, gain }, i) => {

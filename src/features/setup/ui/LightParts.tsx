@@ -25,6 +25,13 @@ const KIND = {
   graphicsCard: "setup:parts.kind.graphicsCard",
   memory: "setup:parts.kind.memory",
   motherboard: "setup:parts.kind.motherboard",
+  mousePad: "roomMap:view.family.mousePad",
+  headset: "roomMap:view.family.headset",
+  headsetStand: "roomMap:view.family.headsetStand",
+  gamepad: "roomMap:view.family.gamepad",
+  speakers: "roomMap:view.family.speakers",
+  microphone: "roomMap:view.family.microphone",
+  case: "roomMap:view.family.pcTower",
 } as const satisfies Record<LightPartKind, TranslationKey>;
 
 export type PartRow = Extract<FoundRow, { kind: "light" }>;

@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use log::{error, info, warn};
 use serde::de::DeserializeOwned;
@@ -26,8 +27,9 @@ use super::led_output::{
 use super::lighting_mode::{AmbilightPayload, LightingModeConfig, LightingModeKind};
 use super::room_affinity::DEFAULT_TV_MOUNT_HEIGHT_FRACTION;
 use crate::app_light::saved::AppRules;
+use crate::lights::looks::looks_in;
 use crate::models::led_strips::{self, tape_of, LedStrip, SavedStrip, StripTransport};
-use crate::models::light_places::light_places;
+use crate::models::light_places::{light_places, with_looks};
 use crate::models::room_map::{
     DrawnScreen, RoomDimensions, StripPlacementRecord, TvAnchorPlacement,
     DEFAULT_ROOM_HEIGHT_METERS,
@@ -466,7 +468,10 @@ impl PersistedShellState {
         let screen = tv_anchor.as_ref().and_then(|tv| tv.mount_height_meters);
         let screen = screen.unwrap_or(ceiling * DEFAULT_TV_MOUNT_HEIGHT_FRACTION);
         Some(RoomPlacementView {
-            light_places: light_places(room, tv_anchor.as_ref(), screen),
+            light_places: with_looks(
+                light_places(room, tv_anchor.as_ref(), screen),
+                &looks_in(&self.0),
+            ),
             hue_channels: lights("hueChannels", "roomMap.hueChannels[]"),
             lights_aside: lights("hueLightsAside", "roomMap.hueLightsAside[]"),
             zones: records("zones")
@@ -633,6 +638,7 @@ pub fn persisted<R: Runtime>(app: &AppHandle<R>) -> Option<PersistedShellState> 
 pub struct ShellStateSnapshot {
     pub state: Option<StateMap>,
     pub revision: u64,
+    pub is_unread: bool,
 }
 
 #[derive(Serialize)]
@@ -684,6 +690,9 @@ struct Loaded {
     disk_is_good: bool,
     /// The file could not be read, so this began from what stood in its place: `.bak`, or nothing.
     is_recovered: bool,
+    /// The file is there and could not be read: another program had it, or it is closed to this user. It
+    /// holds the user's settings, so nothing is written over it.
+    is_unread: bool,
     /// The state as an earlier run left it, until this run raises its version: Rust writes before
     /// the window that upgrades it has loaded. `None` for what this run began, since a new install's
     /// first writes carry no version and its first load raises one without anything being upgraded.
@@ -745,6 +754,7 @@ impl ShellStateStore {
         self.with_loaded(|loaded| ShellStateSnapshot {
             state: state_of(&loaded.root).cloned(),
             revision: loaded.revision,
+            is_unread: loaded.is_unread,
         })
     }
 
@@ -882,6 +892,19 @@ impl ShellStateStore {
     fn commit(&self, loaded: &mut Loaded, root: StateMap) -> Result<StateMap, String> {
         let raises_version = schema_version(&root) > schema_version(&loaded.root);
         if let Some(path) = &self.path {
+            if loaded.is_unread {
+                // Readable by now or not, it is the user's; the next launch reads it again.
+                if !matches!(path.try_exists(), Ok(false)) {
+                    error!(
+                        "[shell-state] {} was not read at the launch, so it is not written over",
+                        path.display()
+                    );
+                    return Err(format!(
+                        "{SHELL_STATE_WRITE_FAILED}: the settings file was not read at the launch"
+                    ));
+                }
+                loaded.is_unread = false;
+            }
             if let Some(found) = loaded.as_found.as_ref().filter(|_| raises_version) {
                 keep_pre_upgrade_copy(path, found);
             }
@@ -1008,6 +1031,7 @@ fn load(path: Option<&Path>) -> Loaded {
             revision: 0,
             disk_is_good,
             is_recovered: false,
+            is_unread: false,
         }
     };
     let recovered = |path: &Path| Loaded {
@@ -1018,7 +1042,7 @@ fn load(path: Option<&Path>) -> Loaded {
         return fresh(Map::new(), false);
     };
 
-    let bytes = match fs::read(path) {
+    let bytes = match read_patiently(path) {
         Ok(bytes) => bytes,
         // Deleting the file is how a user resets, so `.bak` is not consulted.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1029,7 +1053,10 @@ fn load(path: Option<&Path>) -> Loaded {
                 "[shell-state] could not read {} ({error}); trying the backup",
                 path.display()
             );
-            return recovered(path);
+            return Loaded {
+                is_unread: true,
+                ..recovered(path)
+            };
         }
     };
 
@@ -1049,6 +1076,24 @@ fn load(path: Option<&Path>) -> Loaded {
                 ),
             }
             recovered(path)
+        }
+    }
+}
+
+/// An update is when a virus scanner or a backup has the file for a moment. The app does not open without its
+/// settings, so it waits here for as long as that takes, up to two seconds.
+const READ_TRIES: u32 = 20;
+const READ_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 100 });
+
+fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut tries = 1;
+    loop {
+        match fs::read(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound && tries < READ_TRIES => {
+                tries += 1;
+                std::thread::sleep(READ_AGAIN);
+            }
+            read => return read,
         }
     }
 }
@@ -1670,6 +1715,30 @@ mod tests {
             assert_eq!(snapshot.state, None, "main={main:?} backup={backup:?}");
             assert_eq!(snapshot.revision, 0);
         }
+    }
+
+    /// The first launch after an update: no backup yet, and a scanner has the only copy.
+    #[test]
+    fn a_file_that_could_not_be_read_is_never_written_over() {
+        let dir = TempDir::new();
+        // A folder is there and cannot be read as a file.
+        fs::create_dir(dir.file()).unwrap();
+        let store = dir.store();
+        assert_eq!(store.snapshot().state, None);
+        assert!(store.is_recovered() && store.snapshot().is_unread);
+        // Still closed: it stays where it is, since only there the next launch finds it.
+        let early = map(json!({ "language": "tr" }));
+        assert!(store.replace(early, 0, None, |_, _| {}).is_err());
+        assert!(dir.file().is_dir());
+
+        fs::remove_dir(dir.file()).unwrap();
+        dir.write_raw(&dir.file(), FROM_1_5_4);
+
+        let wanted = map(json!({ "schemaVersion": 12 }));
+        assert!(store.replace(wanted, 0, None, |_, _| {}).is_err());
+
+        assert_eq!(fs::read_to_string(dir.file()).unwrap(), FROM_1_5_4);
+        assert_eq!(state(&dir.store())["schemaVersion"], 3);
     }
 
     const FROM_1_5_4: &str =

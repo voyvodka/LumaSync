@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { useLightRows } from "@/features/lights/state/lightsStore";
 import { useRunningLightingMode } from "@/features/mode/state/lightingControl";
+import { isDevice } from "@/features/room-view/model/deviceLooks";
 import { useRoomLights } from "@/features/room-view/state/useRoomLights";
 import type { LiveLights } from "@/features/room-view/ui/RoomView3D";
 import { useWindowPresence } from "@/features/shell/windowVisibility";
 import { LIGHT_STATE, type LightId, type LightRow } from "@/shared/contracts/lights";
 import { LIGHTING_MODE_KIND } from "@/shared/contracts/mode";
-import type { RoomMapConfig } from "@/shared/contracts/roomMap";
+import { resolveHueFixture, type RoomMapConfig } from "@/shared/contracts/roomMap";
 import { prefersReducedMotion } from "@/shared/lib/motion";
 
 import { brandOf } from "../model/brandLamps";
@@ -67,6 +68,11 @@ export function useLiveRoom(config: RoomMapConfig, stripStatus: UsbStripStatus["
     })),
     [config.hueChannels],
   );
+  /** Those drawn zone by zone. */
+  const zoned = useMemo(
+    () => new Set(config.hueChannels.flatMap((lamp) => (isDevice(resolveHueFixture(lamp) ?? "") ? [hueChannelObjectId(lamp.channelIndex)] : []))),
+    [config.hueChannels],
+  );
   const runs = running !== null && running.kind !== LIGHTING_MODE_KIND.OFF;
   const { driven, listen } = useRoomLights(runs && presence === "visible" && lights.size + zones.size + others.size > 0 && !prefersReducedMotion());
 
@@ -105,11 +111,11 @@ export function useLiveRoom(config: RoomMapConfig, stripStatus: UsbStripStatus["
               return objectId === undefined ? [] : [[objectId, own] as const];
             }),
             // One the run leaves out is dark, or it would glow as the rest do.
-            ...[...others].map(([objectId, id]) => [objectId, meanOf(colours.strips.get(id) ?? DARK)] as const),
+            ...[...others].map(([objectId, id]) => [objectId, zoned.has(objectId) ? (colours.strips.get(id) ?? DARK) : meanOf(colours.strips.get(id) ?? DARK)] as const),
           ])),
         ),
     }),
-    [listen, lights, zones, others],
+    [listen, lights, zones, others, zoned],
   );
   return { live, unlit };
 }

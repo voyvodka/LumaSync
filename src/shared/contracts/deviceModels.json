@@ -1,0 +1,322 @@
+{
+  "usb": {
+    "054c:05c4": "gamepad",
+    "054c:09cc": "gamepad",
+    "054c:0ce6": "gamepad",
+    "054c:0df2": "gamepad",
+    "045e:028e": "gamepad",
+    "045e:02d1": "gamepad",
+    "045e:02dd": "gamepad",
+    "045e:02e0": "gamepad",
+    "045e:02e3": "gamepad",
+    "045e:02ea": "gamepad",
+    "045e:02fd": "gamepad",
+    "045e:0b00": "gamepad",
+    "045e:0b12": "gamepad",
+    "057e:2009": "gamepad",
+    "046d:c216": "gamepad",
+    "046d:c21d": "gamepad",
+    "046d:c21f": "gamepad",
+    "046d:0a1f": "headset",
+    "046d:0a4d": "headset",
+    "046d:0a5b": "headset",
+    "046d:0a66": "headset",
+    "046d:0aaa": "headset",
+    "046d:0ac4": "headset",
+    "0951:16c4": "headset",
+    "1038:1260": "headset",
+    "1532:0527": "headset",
+    "046d:c33e": "keyboard",
+    "046d:c33f": "keyboard",
+    "046d:c32b": "keyboard",
+    "046d:c335": "keyboard",
+    "046d:c336": "keyboard",
+    "046d:c33a": "keyboard",
+    "1532:0228": "keyboard",
+    "1532:0226": "keyboard",
+    "0951:16d2": "keyboardCompact",
+    "1532:0243": "keyboardCompact",
+    "046d:c07d": "mouse",
+    "046d:c332": "mouse",
+    "046d:c08b": "mouse",
+    "046d:c084": "mouse",
+    "046d:c092": "mouse",
+    "046d:c088": "mouse",
+    "1532:0084": "mouse",
+    "046d:c21c": "keypad",
+    "1532:022b": "keypad",
+    "1532:0244": "keypad",
+    "046d:c24f": "wheel",
+    "046d:c260": "wheel",
+    "046d:c262": "wheel",
+    "046d:c266": "wheel",
+    "046d:c26e": "wheel",
+    "044f:b677": "wheel",
+    "1532:0517": "speakers",
+    "0951:16df": "microphone"
+  },
+  "codes": {
+    "govee": {
+      "playBar": ["H6046", "H6047", "H6048", "H6056", "H6042", "H6043", "H6054"],
+      "signe": ["H6072", "H6073", "H6078", "H607C", "H6076", "H6079", "H16B0", "H16C0", "H8076"],
+      "floorLamp": ["H60B0", "H60B3", "H60B1", "H1630", "R60B3"],
+      "tableLamp": ["H6052", "H6051", "H1741", "H1771"],
+      "glowColumn": ["H6022", "H6020"],
+      "pendant": ["H60C1"],
+      "ceiling": ["H60A1", "H60A6", "H1250", "H1252", "H1270", "H60A0", "R1250", "H80A1"],
+      "ceilingPanel": ["H60A4"],
+      "spot": ["H7093", "H7094", "H3200", "H7065", "H7066", "H8067"],
+      "wall": ["H6088", "H7076", "H7075", "H6087", "H6038", "H6039"],
+      "bulb": ["H1401", "H14C2", "H600D", "H14A1", "H800B", "H6008", "H6009", "H6003", "H6001"],
+      "hexPanels": ["H606A", "H6061", "H6066"],
+      "trianglePanels": ["H6067"],
+      "squarePanels": ["H6069"],
+      "lightLines": ["H6065", "H6062"],
+      "neonRope": ["H61A8", "H61A9", "H61C3", "H61C5", "H61D3", "H61D5", "H6640", "H6641", "H61A0", "H61A1", "H61A2", "H61A3", "H61A5", "H61C2", "H61D2"],
+      "lightstrip": ["H6173", "H6175", "H6176", "H617F", "H619A", "H619E", "H619C", "H61B3", "H61B5", "H61B6", "H61F2", "H61F5", "H61F6", "H1A42", "H1A43", "H1A44", "H1A45", "H1AA2", "H1AA5", "H1AB1", "H1AB2", "H1AB3", "H70A1", "H70A2", "H70A3", "H6097", "H6099", "H605C", "H2A40", "H2A41", "H66A0", "H66A1", "H6110", "H6117", "H6141", "H6143", "H6144", "H6159", "H615A", "H615B", "H615C", "H615D", "H615E", "H6163", "H6167", "H6168", "H616C", "H616D", "H616E", "H6172", "H6182", "H618A", "H618C", "H618E", "H618F", "H619B", "H619D", "H61B1", "H61BA", "H61BC", "H61BE", "H61E0", "H61E1", "H616B", "H80B5", "R618D", "H6690", "R2A80", "R2A81", "H8098"]
+    },
+    "nanoleaf": {
+      "trianglePanels": ["NL22", "NL47", "NL48"],
+      "hexPanels": ["NL42", "NL52"],
+      "squarePanels": ["NL29"],
+      "lightLines": ["NL59"],
+      "lightstrip": ["NL55"],
+      "bulb": ["NL45"]
+    },
+    "yeelight": {
+      "bulb": ["color", "ct_bulb", "mono", "colorc"],
+      "lightstrip": ["strip"],
+      "ceiling": ["ceil"],
+      "tableLamp": ["bslamp", "desklamp", "lamp"]
+    },
+    "twinkly": {
+      "neonRope": ["TWFL200STW"],
+      "lightstrip": ["TWL100STW"],
+      "squarePanels": ["TWQ064STW"]
+    },
+    "lifx": {
+      "lightstrip": ["31", "32", "117", "118", "143", "144", "203", "204", "207", "208"],
+      "lightLines": ["38", "56", "119", "120"],
+      "squarePanels": ["55"],
+      "neonRope": ["141", "142", "151", "152", "161", "162", "205", "206"],
+      "ceiling": ["176", "177", "265", "266"],
+      "ceilingPanel": ["201", "202"],
+      "tube": ["217", "218"],
+      "floorLamp": ["263", "264"],
+      "spot": ["33", "36", "37", "39", "40", "121", "122", "167", "168", "171", "172", "178", "179", "180", "221", "223", "224", "261", "262"]
+    }
+  },
+  "devices": {
+    "Logitech": {
+      "keyboard": ["G915", "G815", "G213", "G413", "G512", "G910", "G513", "G613", "G810", "G610", "G510", "G110", "G19"],
+      "keyboardCompact": ["G915 TKL", "G915 X LIGHTSPEED TKL", "G915 X TKL", "G515", "PRO X TKL", "G413 TKL", "G715", "G713"],
+      "mouse": ["G502", "PRO X SUPERLIGHT", "G305", "G703", "G903", "G403", "G203", "G102", "G600", "G303", "MX518", "G402", "G700s", "G705", "G309", "G604", "G300s", "G Pro Wireless"],
+      "headset": ["G733", "G933", "G930", "G535", "G533", "G430", "PRO X Gaming Headset", "G432", "G335", "G635", "G935", "G633", "G433", "G231", "G435"],
+      "speakers": ["G560"],
+      "mousePad": ["G440", "G640", "G840", "PowerPlay"],
+      "wheel": ["RS50", "G923", "G29 Driving Force", "G920", "G27 Racing Wheel", "G25 Racing Wheel", "Driving Force GT"],
+      "keypad": ["G13"]
+    },
+    "Razer": {
+      "keyboard": ["BlackWidow", "Huntsman", "DeathStalker", "Ornata", "Cynosa"],
+      "keyboardCompact": ["BlackWidow V4 75%", "BlackWidow V4 Pro 75%", "BlackWidow V3 Mini", "BlackWidow V3 TKL", "BlackWidow V3 Tenkeyless", "BlackWidow Lite", "BlackWidow Tournament", "BlackWidow X Tournament", "Huntsman Mini", "Huntsman TE", "Huntsman Tournament", "Huntsman V2 TKL", "Huntsman V2 Tenkeyless", "Huntsman V3 Pro Mini", "Huntsman V3 Pro TKL", "Huntsman V3 Pro Tenkeyless", "DeathStalker V2 Pro TKL", "DeathStalker V2 Pro Tenkeyless", "Ornata V3 TKL", "Ornata V3 Tenkeyless"],
+      "mouse": ["DeathAdder", "Viper", "Basilisk", "Naga", "Cobra", "Orochi", "Mamba", "Lancehead", "Abyssus", "Atheris"],
+      "headset": ["Razer Kraken", "BlackShark", "Barracuda", "Razer Nari", "Tiamat"],
+      "speakers": ["Nommo", "Leviathan"],
+      "microphone": ["Seiren"],
+      "mousePad": ["Goliathus", "Firefly", "Gigantus", "Razer Strider", "Sphex"],
+      "headsetStand": ["Base Station V2", "Base Station Chroma"],
+      "keypad": ["Tartarus", "Orbweaver"],
+      "gamepad": ["Wolverine", "Raiju", "Kishi"],
+      "gamingChair": ["Iskur", "Razer Enki"],
+      "laptop": ["Razer Blade", "Blade"]
+    },
+    "Corsair": {
+      "keyboard": ["K100", "K95", "K70", "K55", "STRAFE", "K68", "K57", "K60 RGB PRO"],
+      "keyboardCompact": ["K70 TKL", "K70 RGB TKL", "K70 PRO TKL", "K70 PRO MINI", "K65", "K63", "K60 PRO TKL"],
+      "headset": ["HS80", "Virtuoso", "Corsair VOID", "VOID ELITE", "VOID RGB", "HS70", "HS60", "HS65", "HS55", "HS50"],
+      "mouse": ["Scimitar", "M65", "Corsair Sabre", "Corsair Harpoon", "Katar", "Nightsword", "Dark Core", "Ironclaw", "Glaive", "M55", "M75", "Nightsabre"],
+      "mousePad": ["MM700", "MM800", "MM300", "MM350"],
+      "headsetStand": ["ST100"],
+      "pcShowcase": ["Corsair 2500X", "Corsair 6500X", "Corsair 3500X", "2500X", "6500X", "3500X"],
+      "pcTower": ["4000X", "5000X", "5000T", "7000X"]
+    },
+    "SteelSeries": {
+      "keyboard": ["Apex Pro", "Apex 3", "Apex 5", "Apex 7", "Apex M750", "Apex M800"],
+      "keyboardCompact": ["Apex Pro TKL", "Apex Pro Mini", "Apex 9 Mini", "Apex 9 TKL", "Apex 7 TKL", "Apex 3 TKL"],
+      "headset": ["Arctis", "Siberia"],
+      "mouse": ["Aerox", "SteelSeries Rival", "SteelSeries Prime", "SteelSeries Sensei"],
+      "mousePad": ["QcK"],
+      "speakers": ["SteelSeries Arena"],
+      "microphone": ["SteelSeries Alias"],
+      "gamepad": ["Stratus", "SteelSeries Nimbus"]
+    },
+    "HyperX": {
+      "keyboard": ["Alloy Origins", "Alloy Core RGB"],
+      "keyboardCompact": ["Alloy Origins Core", "Alloy Origins 60", "Alloy Origins 65", "Alloy FPS Pro", "Alloy Rise 75"],
+      "headset": ["Cloud Alpha", "Cloud III", "Cloud II", "Cloud Flight", "Cloud Stinger", "Cloud Mix"],
+      "mouse": ["Pulsefire"],
+      "mousePad": ["Pulsefire Mat"],
+      "microphone": ["QuadCast", "SoloCast", "DuoCast"],
+      "gamepad": ["Clutch Gladiate"]
+    },
+    "ASUS": {
+      "keyboard": ["Strix Scope", "TUF Gaming K1", "TUF Gaming K3", "Strix Flare"],
+      "keyboardCompact": ["Strix Scope TKL", "Strix Scope RX TKL", "Falchion", "ROG Azoth", "Strix Scope NX TKL"],
+      "mouse": ["ROG Gladius", "ROG Keris", "ROG Harpe", "Pugio", "Spatha", "Chakram", "Strix Impact", "Strix Evolve", "Strix Carry", "TUF Gaming M3", "TUF Gaming M4", "TUF Gaming M5"],
+      "headset": ["ROG Delta", "Strix Go", "Strix Fusion", "TUF Gaming H3", "TUF Gaming H7"],
+      "mousePad": ["ROG Scabbard", "ROG Sheath", "ROG Balteus"],
+      "headsetStand": ["ROG Throne"],
+      "gamepad": ["Raikiri"],
+      "gamingChair": ["ROG Chariot"],
+      "pcTower": ["Hyperion GR701"],
+      "pcShowcase": ["TUF Gaming GT502"],
+      "microphone": ["ROG Carnyx", "Strix Magnus"],
+      "laptop": ["Zephyrus", "Strix SCAR"]
+    },
+    "MSI": {
+      "keyboard": ["Vigor GK30", "Vigor GK50", "Vigor GK80"],
+      "mouse": ["Clutch GM*"],
+      "headset": ["Immerse GH*"],
+      "mousePad": ["Agility GD*"],
+      "gamepad": ["Force GC*"],
+      "laptop": ["MSI Katana", "MSI Raider", "MSI Vector", "MSI Stealth", "MSI Titan", "Katana 15", "Raider 18", "Stealth 16", "Titan 18"]
+    },
+    "AORUS": {
+      "keyboard": ["AORUS K1", "AORUS K7", "AORUS K9"],
+      "pcTower": ["AORUS C500"],
+      "mouse": ["AORUS M2", "AORUS M3", "AORUS M4", "AORUS M5"],
+      "headset": ["AORUS H1", "AORUS H5"],
+      "laptop": ["AORUS 15", "AORUS 17"]
+    },
+    "Roccat": {
+      "keyboard": ["Vulcan", "ROCCAT Magma", "ROCCAT Pyro", "Ryos", "Isku", "Horde"],
+      "keyboardCompact": ["Vulcan TKL", "Vulcan II Mini"],
+      "mouse": ["ROCCAT Kone", "ROCCAT Burst", "ROCCAT Kova", "ROCCAT Pyra", "Tyon", "Nyth", "Leadr", "Kain"],
+      "headset": ["Khan", "Elo", "Syn", "Renga"],
+      "mousePad": ["Sense AIMO"]
+    },
+    "Turtle Beach": {
+      "gamepad": ["Stealth Ultra"],
+      "headset": ["Ear Force"]
+    },
+    "Cooler Master": {
+      "keyboard": ["CK550", "MK750", "CK552", "MasterKeys Pro L"],
+      "keyboardCompact": ["MK730", "CK530", "SK620", "SK622", "CK721", "MasterKeys Pro S"],
+      "mouse": ["MM711", "MM720", "MM731", "MM712", "MM530", "MM710", "MM830"],
+      "headset": ["MH650", "MH670", "MH752", "MH630", "MH751"],
+      "mousePad": ["MP750"]
+    },
+    "NZXT": {
+      "pcShowcase": ["H9 Flow", "H9 Elite", "NZXT H9", "H6 Flow", "NZXT H6"],
+      "pcTower": ["H5 Flow", "H7 Flow", "NZXT H5", "NZXT H7", "NZXT H510", "NZXT H710"],
+      "keyboard": ["NZXT Function"],
+      "keyboardCompact": ["Function 2 MiniTKL", "Function Elite MiniTKL", "Function MiniTKL", "Function TKL"],
+      "mouse": ["NZXT Lift"],
+      "microphone": ["NZXT Capsule"]
+    },
+    "Lian Li": {
+      "pcShowcase": ["O11 Dynamic", "O11D*", "O11 Vision", "O11 Air", "O11 Mini"],
+      "pcTower": ["LANCOOL 216", "LANCOOL"]
+    },
+    "Keychron": {
+      "keyboard": ["Keychron K4", "Keychron K10", "Keychron Q5", "Keychron Q6", "Keychron V6", "Keychron C2", "Keychron K5", "Keychron V5"],
+      "keyboardCompact": ["Keychron K2", "Keychron K6", "Keychron K8", "Keychron Q1", "Keychron Q3", "Keychron V1", "Keychron C1", "Keychron K1", "Keychron K3", "Keychron K7", "Keychron K12", "Keychron K14", "Keychron Q2", "Keychron Q4", "Keychron Q9", "Keychron V2", "Keychron V3", "Keychron V4"]
+    },
+    "Ducky": {
+      "keyboard": ["Ducky One 3", "Ducky Shine 7", "Ducky One 2"],
+      "keyboardCompact": ["One 3 Mini", "One 3 SF", "One 3 TKL", "One 2 Mini", "One 2 SF", "One 2 TKL"]
+    },
+    "Glorious": {
+      "keyboardCompact": ["GMMK Pro"],
+      "mouse": ["Glorious Model O", "Glorious Model D", "Model I"]
+    },
+    "Wooting": {
+      "keyboard": ["Wooting Two"],
+      "keyboardCompact": ["Wooting 60HE", "Wooting 80HE", "60HE", "80HE", "Wooting One"]
+    },
+    "Redragon": {
+      "keyboard": ["K556", "K582", "K580"],
+      "keyboardCompact": ["K552", "K617", "K530"],
+      "mouse": ["M711", "M601", "M602", "M612", "M686", "M908", "M913"],
+      "headset": ["H510 Zeus"],
+      "speakers": ["GS560"]
+    },
+    "Trust": {
+      "headset": ["GXT 488", "GXT 498"],
+      "microphone": ["GXT 258"]
+    },
+    "Lenovo": {
+      "laptop": ["Legion 5", "Legion 7", "Legion 9", "Legion Pro 5", "Legion Pro 7", "Legion Slim"],
+      "pcTower": ["Legion Tower"],
+      "keyboard": ["Legion K500"],
+      "mouse": ["Legion M300", "Legion M500", "Legion M600"],
+      "headset": ["Legion H300", "Legion H500"]
+    },
+    "HP": {
+      "laptop": ["OMEN 15", "OMEN 16", "OMEN Max 16", "OMEN 17"],
+      "pcTower": ["OMEN 25L", "OMEN 45L", "OMEN 30L", "OMEN 40L"],
+      "keyboard": ["OMEN Sequencer", "OMEN Encoder"],
+      "keyboardCompact": ["OMEN Spacer"],
+      "mouse": ["OMEN Reactor", "OMEN Photon"],
+      "headset": ["OMEN Mindframe"]
+    },
+    "Alienware": {
+      "keyboard": ["AW510K", "AW410K", "AW768"],
+      "headset": ["AW920H", "AW310H", "AW510H", "AW520H", "AW720H", "AW988"],
+      "mouse": ["AW720M", "AW310M", "AW510M", "AW610M", "AW620M", "AW320M", "AW558"],
+      "keyboardCompact": ["AW420K"],
+      "pcTower": ["Alienware Aurora"]
+    },
+    "Acer": {
+      "keyboard": ["Predator Aethon"],
+      "mouse": ["Predator Cestus"],
+      "headset": ["Predator Galea"],
+      "laptop": ["Predator Helios", "Predator Triton"],
+      "pcTower": ["Predator Orion"]
+    },
+    "Xbox": {
+      "gamepad": ["Xbox Wireless Controller", "Xbox Elite", "Xbox One Controller", "Xbox 360 Controller", "Xbox360 Controller", "Xbox Controller"]
+    },
+    "Sony": {
+      "gamepad": ["DualSense", "DualShock 4", "DUALSHOCK4"],
+      "headset": ["INZONE H3", "INZONE H7", "INZONE H9"]
+    },
+    "Nintendo": {
+      "gamepad": ["Switch Pro Controller", "Pro Controller", "Joy-Con"]
+    },
+    "Thrustmaster": {
+      "wheel": ["T300*", "T248*", "T818*", "T598", "T150*", "T500*", "TX Racing Wheel", "TMX Force Feedback"]
+    },
+    "Fanatec": {
+      "wheel": ["ClubSport DD", "CSL DD", "Gran Turismo DD", "Podium DD"]
+    },
+    "Moza": {
+      "wheel": ["MOZA R3", "MOZA R5", "MOZA R9", "MOZA R12", "MOZA R16", "MOZA R21"]
+    }
+  },
+  "words": [
+    ["headsetStand", ["headset stand", "headphone stand"]],
+    ["mousePad", ["mouse pad", "mousepad", "mouse mat", "mousemat", "desk mat", "deskmat"]],
+    ["keypad", ["keypad", "macropad", "macro pad"]],
+    ["keyboardCompact", ["tenkeyless", "tkl"]],
+    ["keyboard", ["keyboard"]],
+    ["mouse", ["mouse"]],
+    ["headset", ["headset", "headphone", "headphones"]],
+    ["wheel", ["racing wheel", "steering wheel", "wheel base"]],
+    ["gamepad", ["gamepad", "game controller", "wireless controller"]],
+    ["speakers", ["speaker", "speakers", "soundbar"]],
+    ["microphone", ["microphone"]],
+    ["gamingChair", ["gaming chair"]],
+    ["laptop", ["laptop", "notebook"]],
+    ["pcTower", ["motherboard", "mainboard", "graphics card", "geforce", "radeon"]],
+    ["floorLamp", ["floor lamp"]],
+    ["tableLamp", ["table lamp", "desk lamp", "bedside lamp"]],
+    ["ceiling", ["ceiling light", "ceiling lamp"]],
+    ["pendant", ["pendant"]],
+    ["playBar", ["light bar", "light bars"]],
+    ["neonRope", ["neon rope", "rope light"]],
+    ["lightstrip", ["lightstrip", "light strip", "led strip", "strip light"]],
+    ["bulb", ["bulb"]]
+  ]
+}

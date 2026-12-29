@@ -123,7 +123,8 @@ function lightOf(
   hueLacks: LightView | null,
 ): Light {
   const kind = kindOf(row);
-  const output = kind === "hue" ? "hue" : "usb";
+  // No output names one of another brand, and `usb` is missing from the first mode on where there is no strip.
+  const output = kind === "hue" ? "hue" : kind === "brand" ? null : "usb";
   return {
     id: row.id,
     kind,
@@ -135,7 +136,7 @@ function lightOf(
     reason: row.reason,
     word: view.word,
     tone: view.tone,
-    on: row.on && !(view.tone === "rest" && missing.includes(output)),
+    on: row.on && !(view.tone === "rest" && output !== null && missing.includes(output)),
     unfinished: kind === "hue" && !row.on ? hueLacks : null,
     page: kind === "hue" ? "hue" : "strips",
     device: deviceOf(row, kind),
@@ -153,6 +154,9 @@ function deviceOf(row: LightFacts, kind: LightKind): string | null {
   return row.name === null && calledOf(row) === maker ? row.deviceName : maker;
 }
 
+/** One LED Setup lays out. */
+export const isStrip = ({ kind }: Pick<Light, "kind">): boolean => kind === "usb" || kind === "wled";
+
 /** What Devices and LED Setup open this light by; `null` for Hue. */
 export function savedStripId(light: Pick<Light, "id" | "kind">): string | null {
   return light.kind === "hue" ? null : light.id;
@@ -163,6 +167,9 @@ const KIND_NAME = {
   wled: "lights:light.wled",
   hue: "lights:light.hue",
 } as const satisfies Record<Exclude<LightKind, "brand">, string>;
+
+/** Windows' name for lights of any maker, which say themselves what they are. */
+export const isOfAnyMaker = (brand: LightBrand): boolean => brand === "lamp_array";
 
 /** Whose it is: a brand, or what the user said it runs. */
 export function makerName(brand: LightBrand, variant?: LightVariant | null): string {

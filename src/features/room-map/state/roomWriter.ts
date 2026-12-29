@@ -104,6 +104,8 @@ export interface RoomMap {
   changeRoom: (change: RoomChange) => Promise<RoomChangeResult>;
   editLayouts: (edit: RoomListEdit) => Promise<boolean>;
   takeLights: (read: HueAreaRead) => Promise<boolean>;
+  /** What follows from what the lights are, and is no edit of anybody's: no step to undo. */
+  settle: (edit: (room: RoomMapConfig) => RoomMapConfig) => void;
   reload: () => void;
   retrySave: () => void;
 }
@@ -413,6 +415,20 @@ export function writeFromOutside({ roomId, edit, until }: OutsideWrite): Promise
     if (write && made.change) lastOutside.set(roomId, made.change);
     if (write) screen?.wroteElsewhere(write.roomLayouts);
     return write || dropped ? said : "gone";
+  });
+}
+
+/** An edit the user makes on a page that has no room open: an edit by hand, so what came from outside before it stays
+ *  what it was, and is no longer the last. False when it did not reach the file. */
+export function editByHand(roomId: string, edit: (room: RoomMapConfig) => Partial<RoomMapConfig>): Promise<boolean> {
+  return inTurn(roomId, false, async (open) => {
+    if (open) {
+      open.dispatch({ type: "apply", patch: edit(open.room()) });
+      return true;
+    }
+    const { write } = await storeEdit({ roomId, edit: (room) => editedRoom(roomId, room, { type: "apply", patch: edit(room) }) });
+    if (write) screen?.wroteElsewhere(write.roomLayouts);
+    return write !== null;
   });
 }
 
@@ -1125,6 +1141,13 @@ export function createRoomMap(): RoomMap {
     changeRoom,
     editLayouts,
     takeLights,
+    settle: (edit) => {
+      const run = () => {
+        if (!hasRead || !isOnScreen(view.map.roomId) || edit(view.map.config) === view.map.config) return;
+        dispatch({ type: "readLights", read: (room) => ({ room: edit(room), moved: false }), resave: true });
+      };
+      if (!self.waitForHand(run)) run();
+    },
     reload: () => {
       if (show === null) return;
       set({ loadFailed: false, loading: true });

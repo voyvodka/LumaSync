@@ -11,8 +11,9 @@ OpenRGB and the published Rust clients are GPL: facts only, no code.
   controller at that number has said who it is; otherwise it could light another device. The notice can be
   lost while a script runs, so `enter` and every check ask who stands there. Two of a kind that share even
   their location are the first and the second of that name.
-- The server says what each controller is, by the numbers of its device types. Five of them have a drawing and are kept
-  (`PartKind`): motherboard, memory, graphics card, keyboard, mouse.
+- The server says what each controller is, by the numbers of its device types. Those `PartKind` has are
+  kept: motherboard, memory, graphics card, keyboard, mouse, mouse pad, headset and its stand, gamepad, speakers. The
+  numbers are those of the list in the document, as published Rust clients name them too.
 - A controller whose description makes no sense is left out, and the others keep their places.
 - **Only a controller with a mode that takes a colour per LED is offered**, and it is put into that mode by
   its number. The server's own order for this (`1100`) would also take a mode with one colour for the whole

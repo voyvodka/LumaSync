@@ -14,6 +14,7 @@ use crate::commands::led_output::{
     FirmwareProfile, LedChipType, LedColorOrder, LedWhiteTone, SERIAL_BAUD_RATES,
 };
 use crate::models::led_strips::edit_strip;
+use crate::models::room_map::HueFixture;
 use crate::models::strip_tape::StripTape;
 
 /// As the name field on a strip's page takes it.
@@ -116,6 +117,9 @@ fn update_brand_row(
             }
             "sides" => {
                 set.insert(field.clone(), sides(value, row)?);
+            }
+            "look" if value.is_null() || reads_as::<HueFixture>(value) => {
+                set.insert(field.clone(), value.clone());
             }
             "afterOff" => {
                 let restores = row.known.has_state == Some(true);

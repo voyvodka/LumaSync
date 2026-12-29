@@ -123,7 +123,7 @@ export function HuePage({
 
   const { state, isRestarting, failed: restartFailed, restart } = useHueRestart(derivedState, light, onRestartHue, hue.refreshRuntimeStatus);
   const isStreaming = runtimeStatus?.state === "Running";
-  const lampLooks = useLampLooks(selectedAreaId ?? undefined, hue.areaChannels, isActive && isStreaming);
+  const lampLooks = useLampLooks(selectedAreaId ?? undefined, hue.areaChannels);
 
   const areaChoice = useHueAreaChoice(hue, state !== null && HUE_STATE_VIEW[state].area === "change");
   const isChoosing = state === "areaSelect";
@@ -290,6 +290,7 @@ export function HuePage({
         {selectedAreaId && credentialState === "valid" && !isEditing ? (
           <HueLamps
             lampLooks={lampLooks}
+            areaId={selectedAreaId}
             canLight={light === null || (light.word !== LIGHT_VIEW.off.word && (light.tone === "lit" || light.tone === "rest"))}
             channels={hue.areaChannels}
             isLoading={hue.isLoadingChannels}

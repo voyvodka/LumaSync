@@ -12,6 +12,8 @@ export interface RailItem<Id extends string> {
   group?: string;
   /** A state dot before the label, with its meaning read in its place. */
   dot?: { tone: "on" | "off"; label: string };
+  /** A picture of what it is, in the dot's place. */
+  mark?: ReactNode;
   /** Something there to add rather than something already here: drawn faint. */
   ghost?: boolean;
   /** The row is the act of adding, not a thing: a plus stands where the dot goes. */
@@ -52,13 +54,16 @@ export function Rail<Id extends string>({ label, items, active, onSelect }: Rail
     const next = { top: row.offsetTop, height: row.offsetHeight };
     setTint((prev) => (prev && prev.top === next.top && prev.height === next.height ? prev : next));
   }, []);
+  /** A row has the focus. One taken out of the page with its group says no goodbye, so it is still set then. */
+  const holdsFocus = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: active and the rows are the trigger — a row added or leaving above the active one moves it
   useLayoutEffect(() => {
     measure();
     // Focus on a row that is leaving would be dropped with it; it goes to the page on view instead.
     const focused = document.activeElement;
-    if (focused instanceof HTMLElement && listRef.current?.contains(focused) && focused.getAttribute("aria-hidden") === "true") {
-      listRef.current.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+    const isLost = focused === document.body && holdsFocus.current;
+    if (isLost || (focused instanceof HTMLElement && listRef.current?.contains(focused) && focused.getAttribute("aria-hidden") === "true")) {
+      listRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
     }
   }, [active, rowsShape, measure]);
   useLayoutEffect(() => {
@@ -68,7 +73,14 @@ export function Rail<Id extends string>({ label, items, active, onSelect }: Rail
   return (
     <nav className={styles.rail} aria-label={label}>
       {/* A row above the active one closes over a moment: the tint follows once it has gone. */}
-      <div className={styles.list} ref={listRef} onAnimationEnd={measure}>
+      <div className={styles.list} ref={listRef} onAnimationEnd={measure}
+        onFocus={() => {
+          holdsFocus.current = true;
+        }}
+        onBlur={() => {
+          holdsFocus.current = false;
+        }}
+      >
         {tint && (
           <span
             className={cx(styles.tint, placed && styles.moving)}
@@ -139,7 +151,8 @@ function RailButton<Id extends string>({
       }}
       data-testid={item.testId}
     >
-      {item.dot && <span className={cx(styles.dot, item.dot.tone === "on" && styles.dotOn)} aria-hidden="true" />}
+      {item.mark}
+      {item.dot && !item.mark && <span className={cx(styles.dot, item.dot.tone === "on" && styles.dotOn)} aria-hidden="true" />}
       {item.plus && (
         <span className={styles.plus} aria-hidden="true">
           <IconPlus />

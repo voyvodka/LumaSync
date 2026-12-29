@@ -7,7 +7,7 @@ import { useBriefResult } from "@/features/hue/state/useBriefResult";
 import type { TranslationKey } from "@/features/i18n/catalogue";
 import { lampsOf } from "@/features/light-area/model/lampParts";
 import type { LampLooks } from "@/features/light-area/state/useLampLooks";
-import { LampDot } from "@/features/light-area/ui/LampDot";
+import { HueLampLook } from "@/features/looks/ui/HueLampLook";
 import { resolveChannelPlacement, seedChannelPlacements } from "@/features/room-map/model/hueChannelSeeding";
 import {
   HUE_AREA_CHANNELS_STATUS,
@@ -26,6 +26,7 @@ import styles from "./HuePage.module.css";
 
 interface HueLampsProps {
   lampLooks: LampLooks;
+  areaId: string | null;
   /** Hue can be lit: with its lamps off or away there is nothing to set by. */
   canLight: boolean;
   channels: HueAreaChannelInfo[];
@@ -82,6 +83,7 @@ const IDENTIFY_FAILURE: Readonly<Record<string, TranslationKey>> = {
 /** The area's lamps, a row for each: its colour now, where that is from, and the ways to set it and to find it. */
 export function HueLamps({
   lampLooks,
+  areaId,
   canLight,
   channels,
   isLoading,
@@ -98,7 +100,7 @@ export function HueLamps({
   onShowInRoom,
 }: HueLampsProps) {
   const { t } = useTranslation();
-  const { areas, listen, setOnScreen } = lampLooks;
+  const { areas, families, setOnScreen } = lampLooks;
   const [blinking, setBlinking] = useState<number | null>(null);
   const [failure, showFailure] = useBriefResult<string>();
   const isAway = channelsStatus === HUE_AREA_CHANNELS_STATUS.UNREACHABLE;
@@ -189,7 +191,7 @@ export function HueLamps({
           return (
             <Reveal key={channelId} open>
               <div className={styles.lamp} role="group" aria-label={name} data-testid={`hue-lamp-${channelId}`}>
-                <LampDot channelIds={channelIds} listen={listen} />
+                <HueLampLook service={first.lightKey?.split(":")[0] ?? null} said={families.get(first.index) ?? "bulb"} areaId={areaId} channelIds={channelIds} name={name} lamps={placements} />
                 <div className={styles.said}>
                   <span className={styles.lampName} title={name}>
                     {name}

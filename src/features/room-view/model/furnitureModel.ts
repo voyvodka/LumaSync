@@ -67,8 +67,9 @@ export type FurnitureModel =
   | { kind: "bench" }
   /** `screenX`: where the screen stands along the desk, in its frame; null on a desk's return. `turned`, for a
    *  screen with an angle alone: whether it faces the desk's back. Without a `look`
-   *  it is the straight one on a steel frame every room had. */
-  | { kind: "desk"; screenX: number | null; turned?: boolean; keys?: DeskKeys; look?: DeskLook }
+   *  it is the straight one on a steel frame every room had. `bare`: nothing is drawn on it, its owner's own keyboard
+   *  being there. */
+  | { kind: "desk"; screenX: number | null; turned?: boolean; keys?: DeskKeys; look?: DeskLook; bare?: boolean }
   | { kind: "coffeeTable" }
   | { kind: "sideTable"; round: boolean }
   | { kind: "diningTable" }

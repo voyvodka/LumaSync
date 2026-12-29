@@ -6,10 +6,12 @@ use serde_json::Value;
 
 pub use super::brand_rows::KnownShape;
 pub use super::brands::{LightBrand, Way as LightWay};
+use super::host::Plug;
 use crate::commands::device_connection::SerialFirmwareInfo;
 use crate::commands::hue::light_restore::HueLightsAfterStop;
 use crate::commands::led_output::{LedChipType, LedColorOrder, LedWhiteTone};
 use crate::commands::status::CommandStatus;
+use crate::models::room_map::HueFixture;
 use crate::models::strip_tape::StripTape;
 
 /// The one light that is no strip. A saved strip with this id is not listed.
@@ -193,7 +195,7 @@ pub struct SavedLightSettings {
     pub blend: Option<bool>,
 }
 
-/// `LIGHT_PART_KIND`: what one of several lights on a device is.
+/// `LIGHT_PART_KIND`: what a device or one of several lights on it is, where that says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LightPartKind {
@@ -202,6 +204,13 @@ pub enum LightPartKind {
     GraphicsCard,
     Memory,
     Motherboard,
+    MousePad,
+    Headset,
+    HeadsetStand,
+    Gamepad,
+    Speakers,
+    Microphone,
+    Case,
 }
 
 impl From<PartKind> for LightPartKind {
@@ -212,6 +221,13 @@ impl From<PartKind> for LightPartKind {
             PartKind::GraphicsCard => Self::GraphicsCard,
             PartKind::Memory => Self::Memory,
             PartKind::Motherboard => Self::Motherboard,
+            PartKind::MousePad => Self::MousePad,
+            PartKind::Headset => Self::Headset,
+            PartKind::HeadsetStand => Self::HeadsetStand,
+            PartKind::Gamepad => Self::Gamepad,
+            PartKind::Speakers => Self::Speakers,
+            PartKind::Microphone => Self::Microphone,
+            PartKind::Case => Self::Case,
         }
     }
 }
@@ -225,14 +241,33 @@ pub enum LightCountFrom {
     User,
 }
 
+/// Which product is on the cable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct LightUsb {
+    pub vid: u16,
+    pub pid: u16,
+}
+
+impl From<&Plug> for LightUsb {
+    fn from(plug: &Plug) -> Self {
+        Self {
+            vid: plug.vid,
+            pid: plug.pid,
+        }
+    }
+}
+
 /// What only a light of another brand has.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LightDevice {
     /// Until the user names it.
     pub called: String,
-    /// What it is, for one of several on a device that says so.
+    /// What it is, where it says so.
     pub part_kind: Option<LightPartKind>,
+    /// What the user says it is and looks like.
+    pub look: Option<HueFixture>,
+    pub usb: Option<LightUsb>,
     pub model: Option<String>,
     pub shape: Option<KnownShape>,
     pub sides: Option<Vec<LightPlaceSide>>,
@@ -294,6 +329,7 @@ pub struct FoundLight {
     /// Which light of its device, for one that has several.
     pub part: Option<u16>,
     pub part_kind: Option<LightPartKind>,
+    pub usb: Option<LightUsb>,
     /// What stands between it and an add.
     pub needs: Option<LightNeeds>,
     pub device_zones: Option<u32>,

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 use super::config::{rounded_into, wire_channel, SolidColorPayload, SOLID_KELVIN_RANGE};
@@ -134,7 +134,7 @@ fn over(list: Vec<Stretch>, next: Stretch) -> Vec<Stretch> {
 }
 
 impl Painted {
-    fn read(value: &Value) -> Option<Self> {
+    pub(super) fn read(value: &Value) -> Option<Self> {
         // Sorted by key, so what goes over a limit is the same light in both languages.
         let lights: BTreeMap<_, _> = value.as_object()?.iter().collect();
         let mut kept = BTreeMap::new();
@@ -156,14 +156,6 @@ impl Painted {
             kept.insert(key.clone(), stretches);
         }
         Some(Self(kept))
-    }
-
-    /// One that is no painting is none, as one that is absent, and never fails what it is a part of.
-    pub(super) fn read_leniently<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<Self>, D::Error> {
-        let value = Option::<Value>::deserialize(deserializer)?;
-        Ok(value.as_ref().and_then(Self::read))
     }
 
     /// Neither the file nor a snapshot says that nothing is painted.

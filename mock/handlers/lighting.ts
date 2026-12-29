@@ -35,6 +35,7 @@ import { readStoredScenes, sceneLevel as levelOf, sceneSmoothing, toModeConfig }
 import { appRows, appsWorld, sayOfApps } from "../apps";
 import { switched } from "../brandLights";
 import { emitMockEvent } from "../events";
+import { kindOf } from "../../src/features/lights/model/lights";
 import { isNotDriven } from "../../src/features/lights/model/lightState";
 import { forgetWhatItSays, isReachable, lightCounts, lightRows } from "../lights";
 import { getWorld, mutate, subscribe } from "../state";
@@ -130,6 +131,9 @@ export const isTesting = (): boolean => runningTest !== null;
 /** One the app drives. */
 const isLight = (id: string) => lightRows().some((row) => row.id === id && !isNotDriven(row));
 
+/** `driven.any_on` in Rust: one of another brand is on, so a mode has something to run on without any target. */
+const brandIsOn = () => lightRows().some((row) => kindOf(row) === "brand" && row.on && !isNotDriven(row));
+
 const CHOICES: readonly LightingOrigin[] = [LIGHTING_ORIGIN.USER, LIGHTING_ORIGIN.TRAY, LIGHTING_ORIGIN.POPUP];
 
 /** `exactly`: none saved is none, where the lights themselves are asked for. */
@@ -141,7 +145,7 @@ function savedTargets(exactly = false): HueRuntimeTarget[] {
 function snapshot(): LightingRuntimeSnapshot {
   const { lighting, hue } = getWorld();
   const mode = lighting.mode;
-  const targets: HueRuntimeTarget[] = mode.targets?.length ? mode.targets : ["usb"];
+  const targets: HueRuntimeTarget[] = mode.targets?.length || brandIsOn() ? (mode.targets ?? []) : ["usb"];
   revision += 1;
   return {
     revision,
@@ -544,7 +548,7 @@ export const lightingRuntimeHandlers = {
       if (choice && request.mode) stopHueIfStreaming();
     } else {
       let run = selection ?? savedTargets();
-      if (run.length === 0) {
+      if (run.length === 0 && !brandIsOn()) {
         const ended = current.kind !== "off";
         endTest();
         if (ended) stopLightingMode();
@@ -576,26 +580,26 @@ export const lightingRuntimeHandlers = {
         effect,
         targets,
       });
-      let applied = applyLightingMode(payload(run));
-      if (applied.status.code === "HUE_NOT_READY" && run.includes("usb") && run.length > 1) {
+      let applied = applyLightingMode(payload(run), brandIsOn());
+      if (applied.status.code === "HUE_NOT_READY" && (run.length > 1 || brandIsOn())) {
         if (outcome.hueStartCode === HUE_RUNTIME_STATUS.TRANSIENT_RETRY_SCHEDULED) stopHueIfStreaming();
-        run = ["usb"];
+        run = run.filter((target) => target !== "hue");
         heldOut = hueRefusal();
         outcome.hueLeftOut = heldOut;
         outcome.droppedTargets = ["hue"];
         selection = run;
         miss("hue");
-        applied = applyLightingMode(payload(run));
+        applied = applyLightingMode(payload(run), brandIsOn());
       }
-      // As Rust's device gate: the mode runs on Hue, and only a strip that was ever added is missing.
-      if (applied.status.code === "DEVICE_NOT_CONNECTED" && run.includes("hue") && run.length > 1) {
-        run = ["hue"];
+      // As Rust's device gate: the mode runs on the rest, and only a strip that was ever added is missing.
+      if (applied.status.code === "DEVICE_NOT_CONNECTED" && (run.length > 1 || brandIsOn())) {
+        run = run.filter((target) => target !== "usb");
         selection = run;
         miss("usb");
         if (stripsOf(getWorld().shellState as ShellState).some((strip) => strip.transport !== null)) {
           outcome.droppedTargets = ["usb"];
         }
-        applied = applyLightingMode(payload(run));
+        applied = applyLightingMode(payload(run), brandIsOn());
       }
       outcome.applyStatus = applied.status;
       if (applied.status.code === "HUE_NOT_READY" && choice && run.length === 1 && run[0] === "hue") {

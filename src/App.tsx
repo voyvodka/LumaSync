@@ -90,10 +90,11 @@ import {
 } from "./features/shell/useUIMode";
 import { useGlobalKeybinds, type KeybindHandlers } from "./features/shell/useGlobalKeybinds";
 import { useUiZoom } from "./features/shell/useUiZoom";
+import { relaunchApp } from "./features/shell/launchApi";
 import { modeKeybindHandlers } from "./features/shell/modeKeybinds";
 import { MODE_KIND_ORDER, modeKind } from "./features/mode/model/modeKinds";
 import { useWindowVisible } from "./features/shell/windowVisibility";
-import { useShellStateWriteFailing } from "./features/persistence/writeHealth";
+import { useShellStateUnread, useShellStateWriteFailing } from "./features/persistence/writeHealth";
 import {
   createNavigationStore,
   NavigationProvider,
@@ -429,7 +430,7 @@ function Shell() {
   const isModeKindDisabled = (kind: LightingModeKind) =>
     kind !== LIGHTING_MODE_KIND.OFF &&
     (isModeTransitioning || availability !== "ready");
-  useTrayFailureNotification(mode.lastOutcome, localSink?.transport ?? null);
+  useTrayFailureNotification(mode.lastOutcome);
   // Read at press time through the hook's ref, so fresh closures cost nothing.
   const keybindHandlers: KeybindHandlers = {
     // ⌘, / Ctrl+, is the canonical open-settings shortcut on all three
@@ -451,6 +452,10 @@ function Shell() {
     openCaptureSettings: () => void openScreenCaptureSettings(),
     // What runs can be an app's light: chosen, its mode would be saved as the user's.
     restartLighting: () => void handleLightingModeChange({ kind: lightingMode.kind }, { level: null, adjusts: true }),
+    restartApp: () =>
+      void relaunchApp().catch((err: unknown) => {
+        console.error("[LumaSync] the app could not restart itself:", err);
+      }),
     useDisplay: (id) =>
       void chooseCaptureDisplay(id).catch((err) => {
         console.error("[LumaSync] the notice could not choose the capture display:", err);
@@ -469,6 +474,7 @@ function Shell() {
   });
   const localTransport = localSink?.transport ?? null;
   const settingsWriteFailing = useShellStateWriteFailing();
+  const settingsUnread = useShellStateUnread();
   const stripOffHidden = usePreference("hideStripOffNotice");
   const offStrips = useLightRows(selectOffStrips, sameRows);
   // Rust says that such a port is there, and not which light it is. One left unnamed is no news.
@@ -525,6 +531,7 @@ function Shell() {
           ledSetupNext,
           localTransport,
           settingsWriteFailing,
+          settingsUnread,
           updateCheckFailed: updateCheckFailedNotice,
           updateChecking: updaterStatus === "checking",
         },
@@ -568,6 +575,7 @@ function Shell() {
       ledSetupNext,
       localTransport,
       settingsWriteFailing,
+      settingsUnread,
       updateCheckFailedNotice,
       updaterStatus,
       noticeHandlers,

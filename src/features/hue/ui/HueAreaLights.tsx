@@ -5,6 +5,8 @@ import type { HueIdentifyStatus } from "@/shared/contracts/hue";
 import type { HueAreaLight, HueAreaReadResult } from "@/shared/contracts/hueAreas";
 import { isGuess, lightGroups, placeOf, type AreaDraft } from "@/features/hue/model/hueAreaDraft";
 import type { HueAreaEditor } from "@/features/hue/state/useHueAreaEditor";
+import { HueLampLook, useRoomLamps } from "@/features/looks/ui/HueLampLook";
+import { lampFamily } from "@/features/room-view/model/lampFamily";
 import { ConfirmPopover } from "@/shared/ui/ConfirmPopover/ConfirmPopover";
 import { IconChevronDown } from "@/shared/ui/icons";
 import { Reveal } from "@/shared/ui/Reveal/Reveal";
@@ -99,6 +101,7 @@ interface LightsProps extends Omit<HueAreaLightsProps, "children"> {
 
 function Lights({ read, draft, editor, isHeld, onIdentify }: LightsProps) {
   const { t } = useTranslation();
+  const lamps = useRoomLamps();
   const [showsFar, setShowsFar] = useState(false);
   const { near, far } = useMemo(() => lightGroups(read), [read]);
   const [placing, setPlacing] = useState<string | null>(null);
@@ -115,6 +118,7 @@ function Lights({ read, draft, editor, isHeld, onIdentify }: LightsProps) {
     const placeText = t(place === "asInRoom" ? "hue:areaEdit.asInRoom" : `hue:areaEdit.spots.${place}`);
     return (
       <li key={serviceId} className={styles.light} data-in={isIn || undefined}>
+        <HueLampLook service={serviceId} said={lampFamily(light.archetype, light.points.length)} areaId={read.area?.id ?? null} channelIds={(read.area?.channels ?? []).flatMap(({ lightKey, channelId }) => (lightKey?.startsWith(`${serviceId}:`) ? channelId : []))} name={nameOf(light)} lamps={lamps} />
         <label className={styles.pick}>
           <input
             type="checkbox"

@@ -95,6 +95,59 @@ fn black_frame() -> Vec<u8> {
     )
 }
 
+/// The colour that ran has ended by then, and the strip would hold its last frame for good.
+#[test]
+fn a_start_that_fails_leaves_no_strip_lit_and_an_off_puts_out_whatever_is() {
+    let solid = LightingModeConfig {
+        kind: LightingModeKind::Solid,
+        solid: Some(super::config::DEFAULT_SOLID),
+        ..LightingModeConfig::default()
+    };
+    let rig = running(solid.clone(), &[Usb]);
+    rig.fail_capture(Some("AMBILIGHT_CAPTURE_PERMISSION_DENIED"));
+
+    let failed = answer(send(&rig, user(Some(ambilight()), None)));
+
+    assert_eq!(failed.snapshot.mode.kind, LightingModeKind::Off);
+    assert!(strip_is_black(&rig), "the strip kept the colour");
+
+    // A mode that ends without anybody's Off leaves its strip as it is.
+    answer(send(&rig, user(Some(solid), None)));
+    super::transition::end_lighting_blocking(&rig.handle(), false).unwrap();
+    assert!(!strip_is_black(&rig), "setup");
+    answer(send(&rig, user(Some(off()), None)));
+    assert!(strip_is_black(&rig), "the Off did not reach it");
+}
+
+/// No mode runs by name, and the colour the start sent is sent again and again.
+#[test]
+fn an_off_puts_out_what_a_start_from_off_lit_before_it_panicked() {
+    let solid = LightingModeConfig {
+        kind: LightingModeKind::Solid,
+        ..LightingModeConfig::default()
+    };
+    let rig = running(solid.clone(), &[Usb]);
+    let _ = std::thread::scope(|scope| {
+        let state = rig.state();
+        let broken = scope.spawn(move || {
+            let mut owner = state.runtime.lock().unwrap();
+            let strip = owner.strips.running().next().unwrap().clone();
+            owner.strips = Default::default();
+            owner.strips.opened(&strip);
+            owner.active_mode = off();
+            panic!("a start that breaks off");
+        });
+        broken.join()
+    });
+
+    answer(send(&rig, user(Some(off()), None)));
+
+    assert!(rig.state().lock_owner_recovered().solid_holds.is_empty());
+    assert!(strip_is_black(&rig));
+    let again = answer(send(&rig, user(Some(solid), None)));
+    assert_eq!(again.status.code, "OUTPUTS_APPLIED");
+}
+
 // ---------------------------------------------------------------------------
 // The turn held by a call to the bridge
 // ---------------------------------------------------------------------------

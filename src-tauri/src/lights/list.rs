@@ -19,7 +19,7 @@ use super::standing::{
 };
 use super::wire::{
     LightBrand, LightCountFrom, LightDevice, LightHardware, LightPlaceSide, LightReason, LightRow,
-    LightSide, LightState, LightsSnapshot, SavedLightSettings, HUE_LIGHT_ID,
+    LightSide, LightState, LightUsb, LightsSnapshot, SavedLightSettings, HUE_LIGHT_ID,
 };
 use crate::commands::hue::health::{HueBridgeVerdict, HueHealthMonitor, HueHealthSnapshot};
 use crate::commands::hue::light_restore::HueLightsAfterStop;
@@ -571,10 +571,11 @@ fn brand_row(row: &BrandRow, driven: Option<&Option<Said>>) -> LightRow {
     }
 }
 
-/// What such a light is called until the user names it: one of several on a device by its own name, any other by its
-/// maker.
+/// What such a light is called until the user names it: one of several on a device, or of a maker its brand does not
+/// name, by its own name, any other by its maker.
 fn called(row: &BrandRow) -> String {
-    let own = row.known.name.as_ref().filter(|_| row.is_a_part());
+    let is_of_any = matches!(row.brand, SavedBrand::Known(brand) if brand.is_of_any_maker());
+    let own = (row.known.name.as_ref()).filter(|_| row.is_a_part() || is_of_any);
     match (own, &row.brand) {
         (Some(name), _) => name.clone(),
         (None, SavedBrand::Known(brand)) => brand.maker(row.settings.variant).to_string(),
@@ -600,6 +601,8 @@ fn device(row: &BrandRow, report: Option<&Report>) -> LightDevice {
     LightDevice {
         called: called(row),
         part_kind: known.part_kind,
+        look: row.look,
+        usb: row.usb.as_ref().map(LightUsb::from),
         model: met
             .and_then(|met| met.model.clone())
             .or(known.model.clone()),

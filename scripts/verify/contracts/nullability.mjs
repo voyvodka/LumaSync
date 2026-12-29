@@ -221,8 +221,9 @@ const checkedPairs = nullabilityPairs.filter(
 // `TwinSubscribeResult` left; `OnScreenLamp`, `OnScreenResult` came.
 // 119 → 120: `Stretch`.
 // 120 → 125: `LightPlaceSide`, `SavedLightSettings`, `LightDevice`, `LightBrandOffer`, `LightReportResult`.
-// 125 → 126: `FoundStrip`.
-const EXPECTED_NULLABILITY_PAIR_COUNT = 126;
+// 125 → 126: `LightUsb`.
+// 126 → 127: `FoundStrip`.
+const EXPECTED_NULLABILITY_PAIR_COUNT = 127;
 check(
   nullabilityPairs.length === EXPECTED_NULLABILITY_PAIR_COUNT,
   `harvested exactly ${EXPECTED_NULLABILITY_PAIR_COUNT} Rust↔contract struct pairs`,

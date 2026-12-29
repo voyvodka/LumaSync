@@ -24,7 +24,8 @@ export interface RoomLights {
   listen: (draw: Draw) => () => void;
 }
 
-export function useRoomLights(on: boolean): RoomLights {
+/** `isSlow`: 5 a second do, for small pictures in a list. */
+export function useRoomLights(on: boolean, isSlow = false): RoomLights {
   const pace = useLivePace();
   const asks = on && pace !== "still";
   const [driven, setDriven] = useState<ReadonlySet<LightId> | null>(null);
@@ -71,7 +72,7 @@ export function useRoomLights(on: boolean): RoomLights {
               if (!alive) return;
               if (layout && (frameRevision(frame) ?? 0) <= layout.layoutRevision) draw(frame, layout);
               else held = frame;
-            }, pace === "slow")
+            }, isSlow || pace === "slow")
           : null,
       );
     void asked.then((answer) => {
@@ -85,7 +86,7 @@ export function useRoomLights(on: boolean): RoomLights {
         if (answer && answer.subscription !== null) void unsubscribeRoomLights(answer.subscription);
       });
     };
-  }, [asks, pace, listeners]);
+  }, [asks, pace, isSlow, listeners]);
 
   // Its own effect, so that a slower pace asks anew without the colours going meanwhile.
   useEffect(() => {

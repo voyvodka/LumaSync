@@ -6,8 +6,8 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#platform-support)
 
-LumaSync makes the lights behind your screen follow the picture. It drives USB LED strips, WLED devices and Philips Hue
-lights from Windows, macOS and Linux. Your screen is processed on your computer: no account, no cloud, no telemetry. It goes
+LumaSync makes the lights behind your screen follow the picture. It drives USB LED strips, WLED, Philips Hue, Govee,
+Nanoleaf, WiZ, Twinkly, Yeelight and more from Windows, macOS and Linux. Your screen is processed on your computer: no account, no cloud, no telemetry. It goes
 online only for updates and to find a Hue Bridge.
 
 **Website:** [lumasync.app](https://lumasync.app) · **Guides:** [docs/guide](docs/guide/README.md)
@@ -52,6 +52,10 @@ online only for updates and to find a Hue Bridge.
 | USB strip | A WS2812B or WS2811 strip on a controller with one of the chips below, running Adalight firmware, at 115200 baud or the faster speed its sketch was built for. SK6812 RGBW needs LumaSync v1 firmware, which you write yourself. [More](docs/guide/usb-strip.md) |
 | WLED | Any WLED device on your network. [More](docs/guide/wled.md) |
 | Philips Hue | A square Hue Bridge or a Bridge Pro, and colour lights that can be in an entertainment area. [More](docs/guide/philips-hue.md) |
+| Govee, Nanoleaf, WiZ, Twinkly, Yeelight | A colour light on your Wi-Fi. Some have to allow it in their maker's app first. [More](docs/guide/other-lights.md#on-your-network) |
+| Nanoleaf, Skydimo, Lytmi and other USB kits | The strip on a USB port, with its maker's program closed. [More](docs/guide/other-lights.md#on-usb) |
+| Lights in your computer | A strip on an ASUS or Gigabyte mainboard, devices for Windows' Dynamic Lighting, and what [OpenRGB](https://openrgb.org) lights. [More](docs/guide/other-lights.md#in-your-computer) |
+| ESPHome, Tasmota, DDP, sACN | A controller whose address and number of LEDs you type. [More](docs/guide/other-lights.md#on-your-network) |
 
 | USB chip | USB ID |
 |------|--------|
@@ -65,7 +69,8 @@ online only for updates and to find a Hue Bridge.
 | Arduino Uno R3 | `2341:0043` |
 | Arduino Uno (original) | `2341:0001` |
 
-LumaSync works with Philips Hue. It is not made or approved by Signify, the maker of Philips Hue.
+LumaSync works with Philips Hue. It is not made or approved by Signify, the maker of Philips Hue, or by
+any other maker named here.
 
 > **Flashing light:** a film, a game or an effect can make the lights change fast. That can cause discomfort and, in people
 > with photosensitive epilepsy, seizures. If you feel unwell, turn the lights off at once.

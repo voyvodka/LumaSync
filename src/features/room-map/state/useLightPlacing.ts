@@ -5,6 +5,9 @@ import { stripLedCount, withStripForPort } from "@/features/device/model/usbStri
 import { hasDevice, kindOf, lightName, lightsOf } from "@/features/lights/model/lights";
 import { isStripRow, portOf, savedStripsOf } from "@/features/lights/model/stripRows";
 import { lightsStore, sameRows, useLightRows } from "@/features/lights/state/lightsStore";
+import { lookWithoutPick } from "@/features/looks/model/lookFacts";
+import { useKnownLooks } from "@/features/looks/state/knownLooks";
+import { useLooksOfLights } from "@/features/looks/state/useLooks";
 import type { LampFamily } from "@/features/room-view/model/lampFamily";
 import { placementStrip } from "@/features/strips/model/placementStrip";
 import type { LightId, LightRow } from "@/shared/contracts/lights";
@@ -12,7 +15,7 @@ import type { RoomMapConfig, UsbStripPlacement } from "@/shared/contracts/roomMa
 
 import { brandOf } from "../model/brandLamps";
 import { usbStripObjectId } from "../model/objectId";
-import { brandLook, lightPlaced } from "../model/placeLight";
+import { lightPlaced } from "../model/placeLight";
 import type { RoomMapDocument } from "./useRoomMapDocument";
 import type { LightNow } from "./useUsbStripStatus";
 
@@ -30,14 +33,17 @@ const placeable = (rows: readonly LightRow[] | null) =>
 export function useUnplacedLights(config: Pick<RoomMapConfig, "usbStrips" | "hueChannels">, stripStatus: (strip: UsbStripPlacement) => LightNow): readonly UnplacedLight[] {
   const { t } = useTranslation();
   const lights = useLightRows(placeable, sameRows);
+  const lookOf = useLooksOfLights();
   return useMemo(() => {
     const placed = new Set([...config.usbStrips.map((strip) => stripStatus(strip).id), ...config.hueChannels.map((lamp) => brandOf(lamp)?.lightId)]);
-    return lights.filter(({ id }) => !placed.has(id)).map((light) => ({ id: light.id, name: lightName(light, t), look: brandLook(light.brand) }));
-  }, [config.usbStrips, config.hueChannels, lights, stripStatus, t]);
+    return lights.filter(({ id }) => !placed.has(id)).map((light) => ({ id: light.id, name: lightName(light, t), look: lookOf(light.id) ?? "deskDevice" }));
+  }, [config.usbStrips, config.hueChannels, lights, stripStatus, t, lookOf]);
 }
 
 /** Puts a light into the room and picks it there; `false` for one that is no more. */
 export function usePlaceLight({ config, apply, select }: Pick<RoomMapDocument, "config" | "apply" | "select">): (id: LightId | null) => boolean {
+  const lookOf = useLooksOfLights();
+  const known = useKnownLooks(true);
   return useCallback(
     (id) => {
       const rows = lightsStore.store.get().snapshot?.lights ?? [];
@@ -45,7 +51,7 @@ export function usePlaceLight({ config, apply, select }: Pick<RoomMapDocument, "
       if (!row) return false;
       const port = portOf(row);
       if (port === null) {
-        const { patch, objectId } = lightPlaced(config, row, (other) => rows.some((one) => one.id === other));
+        const { patch, objectId } = lightPlaced(config, row, (other) => rows.some((one) => one.id === other), { look: lookOf(row.id) ?? "deskDevice", said: lookWithoutPick(row, known) });
         apply(patch);
         select(objectId);
         return true;
@@ -58,6 +64,6 @@ export function usePlaceLight({ config, apply, select }: Pick<RoomMapDocument, "
       if (placed) select(usbStripObjectId(placed.stripId));
       return true;
     },
-    [config, apply, select],
+    [config, apply, select, lookOf, known],
   );
 }

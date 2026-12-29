@@ -96,6 +96,8 @@ keyring = { version = "4", features = ["apple-native-keyring-store"] }
 mdns-sd = "0.23"
 # Already in the tree through mdns-sd: the masks of this computer's networks (`network::own`).
 if-addrs = "0.15"
+# There too: by which network a multicast question leaves, which std cannot say.
+socket2 = "0.6"
 uuid = { version = "1", features = ["v4"] }
 # The light drivers. docs/architecture/light-brands/README.md
 lights = { path = "crates/lights", version = "0.1.0" }
@@ -126,10 +128,15 @@ webview2-com = "0.39"
 windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Devices_DeviceAndDriverInstallation",
+  # What a device is called by itself, where its driver put another name on it (`lights/host/hid/hardware.rs`).
+  "Win32_Devices_Properties",
   "Win32_Devices_Display",
   # `app_light`: whether the desktop hides a window that says it is visible.
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  # Which of this computer's networks is a VPN (`network::own`).
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
   "Win32_Security",
   # `app_light`: the name a program carries, and the package of a Store app.
   "Win32_Storage_FileSystem",

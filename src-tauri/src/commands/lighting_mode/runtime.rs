@@ -393,6 +393,11 @@ impl LightingRuntimeState {
             .map_err(|error| format!("LIGHTING_RUNTIME_STATE_LOCK_FAILED: {error}"))
     }
 
+    /// A change panicked under the runtime lock, and nothing has cleared up after it yet.
+    pub(super) fn is_broken(&self) -> bool {
+        self.runtime.is_poisoned()
+    }
+
     /// The runtime lock, a poisoned one recovered: for readers that must still
     /// learn what runs.
     pub(super) fn lock_owner_recovered(&self) -> MutexGuard<'_, LightingRuntimeOwner> {

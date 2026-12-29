@@ -18,6 +18,7 @@ import { readStoredScenes } from "../src/features/scenes/model/sceneLibrary";
 import type { OpenApp, StoredAppRule } from "../src/shared/contracts/appLight";
 import type { StoredScene } from "../src/shared/contracts/scenes";
 import { NO_APPS } from "./apps";
+import { OFFERED } from "./brandLights";
 import { areaOf, counted, FULL_HALL, GRADIENT_LAMPS, HOUSEHOLD } from "./hueAreas";
 import { STRUCTURE_LAMP } from "../src/shared/contracts/roomMap";
 import { furnishedOnly, ROOM_MAP_PRESETS } from "./roomMaps";
@@ -44,6 +45,7 @@ export const SCENARIO_IDS = [
   "usb-unsupported-only",
   "capture-denied",
   "persist-failing",
+  "settings-unread",
   "one-strip",
   "two-strips",
   "strip-did-not-start",
@@ -56,6 +58,8 @@ export const SCENARIO_IDS = [
   "brands-found",
   "brands-added",
   "brands-in-room",
+  "desk-devices",
+  "old-headset",
   "room-strips",
   "room-two-lights",
   "room-many-lights",
@@ -128,6 +132,7 @@ function base(): MockWorld {
       workerStopped: false,
     },
     persistFails: false,
+    settingsUnread: false,
     forcedCodes: {},
     forcedThrows: [],
     extraLatencyMs: 0,
@@ -360,12 +365,13 @@ function withLaterLights(w: MockWorld): MockWorld {
     { id: "9d2a", brand: "govee", address: "192.168.1.61", name: "Shelf", on: true },
     { id: "b3e0", brand: "hologram", address: "192.168.1.62", on: true },
   ];
-  return { ...w, shellState: { ...w.shellState, ...{ lights: { took: [], rows } } } };
+  const brands: MockBrands = { offered: [], devices: [], paired: [], opened: [], lights: {} };
+  return { ...w, brands, shellState: { ...w.shellState, ...{ lights: { took: [], rows } } } };
 }
 
 /** One of each way there is to add a light of another brand, as their drivers would tell of them. */
 const BRANDS: MockBrands = {
-  offered: ["govee", "nanoleaf", "twinkly", "wiz", "yeelight", "ddp", "sacn", "openrgb", "skydimo", "awa", "nanoleaf_usb", "asus"],
+  offered: OFFERED,
   devices: [
     { id: "govee:192.168.1.60", brand: "govee", name: "TV Backlight", model: "H6168", address: "192.168.1.60", shape: "chain", zones: 15, counts: [10, 15], hasState: true },
     { id: "nanoleaf:192.168.1.61", brand: "nanoleaf", name: "Shapes 4F2A", model: "NL42", address: "192.168.1.61", shape: "surface", zones: 9, hasState: true },
@@ -379,6 +385,9 @@ const BRANDS: MockBrands = {
     { id: "usb:COM21", brand: "skydimo", name: "Skydimo", model: null, address: "COM21", shape: "chain", zones: null },
     { id: "usb:COM22", brand: "awa", name: "HyperSerialPico", model: null, address: "COM22", shape: "chain", zones: null },
     { id: "nanoleaf_usb:hid", brand: "nanoleaf_usb", name: "Screen Mirror", model: "NL82K1", address: "", shape: "chain", zones: 48, hasState: true },
+    { id: "lamp_array:pad", brand: "lamp_array", name: "Razer Firefly V2", model: null, address: "", shape: "surface", zones: 19, hasState: true },
+    { id: "lamp_array:unknown", brand: "lamp_array", name: "USB Lighting Controller", model: null, address: "", shape: "surface", zones: 8, hasState: true },
+    { id: "lamp_array:hid", brand: "lamp_array", name: "Logitech G733 Gaming Headset", model: null, address: "", shape: "chain", zones: 2 },
     { id: "asus:hid", brand: "asus", name: "AURA LED Controller", model: null, address: "", shape: "chain", zones: null, parts: ["Header 1", "Header 2"] },
   ],
   paired: [],
@@ -407,6 +416,30 @@ function withBrandLights(w: MockWorld): MockWorld {
     header: { device: "asus:hid", part: 0 },
   };
   return { ...brands, shellState: { ...w.shellState, ...{ lights: { took: [], me: "0".repeat(32), rows } } } };
+}
+
+/** What stands on a desk: known by what each says of itself, one by nothing, and one the user has said it of. */
+function withDeskDevices(w: MockWorld): MockWorld {
+  const device = (id: string, name: string, known: object = {}, rest: object = {}) => ({ id, brand: "lamp_array", on: true, known: { zones: 20, shape: "surface", name, hasState: true, ...known }, ...rest });
+  const rows = [
+    device("keys", "Corsair K70 RGB TKL", { partKind: "keyboard" }, { name: "K70" }),
+    device("mouse", "Razer DeathAdder V2", {}, { name: "DeathAdder" }),
+    device("ears", "Logitech G733", { partKind: "headset" }, { name: "G733" }),
+    device("case", "Lighting Node", {}, { name: "Case", look: "pcShowcase" }),
+    device("small", "USB Lighting Controller"),
+    { id: "floor", brand: "govee", on: true, address: "192.168.1.70", name: "Corner", known: { zones: 15, model: "H6076", shape: "chain", hasState: true } },
+  ];
+  return { ...withBrands(w), shellState: { ...w.shellState, ...{ lights: { took: [], me: "0".repeat(32), rows } } } };
+}
+
+/** The room of a build that knew no device yet: a headset as lines of light on the wall. */
+function withOldHeadset(w: MockWorld): MockWorld {
+  const old = withDeskDevices(w);
+  const { lights } = old.shellState as unknown as { lights: { rows: object[] } };
+  const row = { id: "headset", brand: "lamp_array", on: true, known: { zones: 2, shape: "chain", name: "Logitech G733 Gaming Headset", hasState: true } };
+  const map = ROOM_MAP_PRESETS["two-monitors"].build()!;
+  const place = { id: "headset-place", kind: STRUCTURE_LAMP, lightId: "headset", x: 0.6, y: 0.05, mountHeightMeters: 1.4, fixture: "lightLines" };
+  return { ...old, shellState: { ...old.shellState, ...{ lights: { ...lights, rows: [row] } }, roomMap: { ...map, structures: [...(map.structures ?? []), place as never] } } };
 }
 
 const LIT: MockLightStanding = { state: "lit", reason: null, detail: null };
@@ -669,6 +702,18 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     label: "Lights: other brands in the list",
     summary: "A strip, a Govee behind the TV, Nanoleaf panels, a WiZ lamp that is off and a header of the board.",
     build: () => ({ ...withBrandLights(strips([usbStrip("desk", "COM10", "Desk")])), scenario: "brands-added" }),
+  },
+  "desk-devices": {
+    id: "desk-devices",
+    label: "Lights: what stands on a desk",
+    summary: "A keyboard, a mouse, a headset, a case the user said it of, one that nobody knows, a floor lamp, a strip and Hue.",
+    build: () => ({ ...withDeskDevices(withHue(strips([usbStrip("desk", "COM10", "Desk")]))), scenario: "desk-devices" }),
+  },
+  "old-headset": {
+    id: "old-headset",
+    label: "Room: a headset saved as lines of light",
+    summary: "Put on the wall by a build that knew no devices. It lies on the desk once the room is open.",
+    build: () => ({ ...withOldHeadset(strips([usbStrip("tv", "COM10", "TV")])), scenario: "old-headset" }),
   },
   "brands-in-room": {
     id: "brands-in-room",
@@ -1037,6 +1082,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     label: "Saving fails",
     summary: "Every write to the store is refused. Exercises the persist banners.",
     build: () => ({ ...furnished(), persistFails: true, scenario: "persist-failing" }),
+  },
+  "settings-unread": {
+    id: "settings-unread",
+    label: "Settings not read",
+    summary: "The settings file is there and could not be read: an empty start that saves nothing and asks for a restart.",
+    build: () => ({ ...base(), shellState: {}, persistFails: true, settingsUnread: true, scenario: "settings-unread" }),
   },
 };
 

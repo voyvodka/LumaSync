@@ -28,6 +28,14 @@ at 50 a second this way. No code is taken from either.
 - **Lamps have true places**, so the device is a surface. A device that puts all lamps in one spot is a
   chain.
 
+## What it is called
+
+Its brand is Windows' name for lights of any maker, so the device's own name comes first and "Dynamic Lighting" under it. A
+Logitech G733 has its lamps on a device that Windows' Virtual HID Framework makes up, and that says "HID VHF Driver" for every
+such device. Then the name is what the USB device above it reports, found by the same vendor and product id
+(`hid/hardware.rs`). The maker comes from the vendor id where `MAKERS` has it (`hid.rs`). A light saved under the driver's
+name gets the real one when the device is listed next; a name the user gave stays.
+
 ## Windows
 
 While Windows lights the device, two writers would fight. The app reads Windows' switch and hands it over;
@@ -48,3 +56,7 @@ At the end the device gets its own effect back. One that has none goes dark.
   a Windows app would send them); whether a keyboard with 100 lamps keeps up at 30 a second; which way
   round the lamps behind a monitor are told.
 - Some laptops take every report and show nothing until their maker's program has run.
+- **It says what it is** (`LampArrayKind`, usage `07` of the attributes). Keyboard, mouse, game controller and chassis
+  are kept, and headset, microphone and speaker, which Windows
+  [lists](https://learn.microsoft.com/uwp/api/windows.devices.lights.lamparraykind) as 11 to 13. A peripheral, a scene, a
+  wearable, furniture and art can each be too many things, so they say nothing ([`light-looks.md`](../light-looks.md)).

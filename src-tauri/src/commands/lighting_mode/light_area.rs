@@ -88,6 +88,15 @@ pub(crate) fn placed_areas(
         Stands::Lamp { fixture, look, .. } => (*fixture, *look),
         Stands::Run(_) => (None, None),
     };
+    // A device takes the whole picture, all its zones alike, until it is told on the screen where to look.
+    if let Some(device) = fixture.filter(|fixture| fixture.is_device()) {
+        let whole = HueRoomSample {
+            sample_x: 0.0,
+            sample_y: 0.0,
+            affinity: 0.0,
+        };
+        return Some(vec![area_of(&whole, reach_of(device), look); spots.len()]);
+    }
     let own_reach = if spots.len() > 1 {
         SEGMENT
     } else {
@@ -106,6 +115,38 @@ mod tests {
     use super::*;
     use crate::commands::hue::frame::HueScreenRegion;
     use crate::models::room_map::{HueFixture, RoomSampling};
+
+    #[test]
+    fn a_device_takes_the_whole_picture_wherever_it_stands_until_it_is_told_where_to_look() {
+        let room = RoomSampling::without_tv(None, Vec::new(), Vec::new());
+        let lamp = |at, look| Stands::Lamp {
+            at,
+            facing: Some(0.0),
+            lies: false,
+            fixture: Some(HueFixture::Keyboard),
+            look,
+        };
+        let areas = |at, look| {
+            placed_areas(
+                &lamp(at, look),
+                &Shape::Chain { zones: 3 },
+                room.sampled_by(),
+            )
+            .unwrap()
+        };
+        let whole = areas([0.2, 0.3, 0.75], None);
+        assert_eq!(whole, areas([4.8, 3.9, 0.0], None));
+        assert!(whole
+            .iter()
+            .all(|area| area.point == (0.0, 0.0) && area.affinity == 0.0 && area.reach == 1.0));
+        let look = HueLookAt {
+            dx: 0.25,
+            dy: 0.0,
+            reach: Some(0.4),
+        };
+        let told = areas([0.2, 0.3, 0.75], Some(look))[0];
+        assert!(told.point.0 > 0.0 && told.reach == 0.4 && told.affinity == AFFINITY_BY_HAND);
+    }
 
     #[test]
     fn a_light_of_another_brand_takes_what_a_hue_lamp_at_its_place_takes_and_each_of_its_zones_its_own(

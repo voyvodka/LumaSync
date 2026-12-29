@@ -17,6 +17,7 @@ use crate::commands::led_output::LedColorOrder;
 use crate::commands::lighting_mode::PlaceSide;
 use crate::commands::local_outputs::LocalFacts;
 use crate::commands::shell_state::{LIGHTS_KEY, LIGHTS_UNREAD_KEY};
+use crate::models::room_map::HueFixture;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum SavedBrand {
@@ -47,6 +48,8 @@ pub(super) struct BrandRow {
     pub sides: Vec<PlaceSide>,
     /// Off puts it back to what it was, where it has something to go back to.
     pub restores: bool,
+    /// What the user says it is, `HUE_FIXTURES`. Nothing but a change of theirs writes it.
+    pub look: Option<HueFixture>,
     pub known: Known,
 }
 
@@ -270,6 +273,7 @@ pub(super) fn read(state: &Map<String, Value>, is_taken: impl Fn(&str) -> bool) 
                     .filter(|layout| layout.validate().is_ok()),
                 sides: sides(&row["sides"]),
                 restores: row["afterOff"] == "restore",
+                look: HueFixture::deserialize(&row["look"]).ok(),
                 known: known(&row["known"]),
             });
         }

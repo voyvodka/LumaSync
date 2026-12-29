@@ -78,6 +78,8 @@ impl Driver for NanoleafUsb {
         answers: true,
         apart: ms(0),
     };
+    /// Nobody knows for sure: two owners saw its scene come back, the vendor and another the last picture.
+    const HOLDS: bool = true;
     type Light = Rgb8;
     type Session = Session;
 
