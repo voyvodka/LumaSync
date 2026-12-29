@@ -44,6 +44,11 @@ pub(crate) enum ShutdownTrigger {
     // The Ctrl+C hook is dev-only and unix-only.
     #[cfg_attr(not(all(unix, debug_assertions)), allow(dead_code))]
     Sigint,
+    /// A Linux session or a service manager ends the app.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Sigterm,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Sighup,
     ExitRequested,
     RestartRequested,
     AppExit,
@@ -56,6 +61,8 @@ impl ShutdownTrigger {
         match self {
             Self::TrayQuit => "tray-quit",
             Self::Sigint => "sigint",
+            Self::Sigterm => "sigterm",
+            Self::Sighup => "sighup",
             Self::ExitRequested => "exit-requested",
             Self::RestartRequested => "restart-requested",
             Self::AppExit => "app-exit",
@@ -384,6 +391,9 @@ impl ShutdownCoordinator {
 
 static COORDINATOR: ShutdownCoordinator = ShutdownCoordinator::new();
 
+/// The update installer's hook ran the cleanup, and the process is to end with the installer's start.
+static INSTALLER_CLEANED_UP: AtomicBool = AtomicBool::new(false);
+
 /// Whether a shutdown has started. Windows closing from here on are the app
 /// going away, not the user closing them.
 pub(crate) fn in_progress() -> bool {
@@ -420,17 +430,43 @@ pub(crate) fn hold_main_thread_until_exit<R: Runtime>(app: &AppHandle<R>) -> ! {
 /// cleanup runs inline, with its per-step bounds and no watchdog to race it.
 pub(crate) fn cleanup_before_installer<R: Runtime>(app: &AppHandle<R>) {
     if !COORDINATOR.try_begin(false) {
-        log::info!("[shutdown] update-installer ignored — a shutdown is already in progress");
+        // The plugin ends the process once this returns, and that cleanup may still be putting lights out.
+        log::info!("[shutdown] update-installer waits — a shutdown is already in progress");
+        COORDINATOR.wait_for_cleanup(SHUTDOWN_WATCHDOG);
         return;
     }
     log::info!(
         "[shutdown] kicked off trigger={} restart=false (inline)",
         ShutdownTrigger::UpdateInstaller.label()
     );
+    INSTALLER_CLEANED_UP.store(true, Ordering::SeqCst);
     run_cleanup(app_cleanup_steps(app), &PRODUCTION_BUDGET);
     COORDINATOR.mark_cleanup_done();
     // What the plugin's default hook did, which ours replaces.
     app.cleanup_before_exit();
+}
+
+/// The installer did not start after all. If its hook had run, the windows and the lights are gone and nothing
+/// but a relaunch brings the app back: through `RunEvent::Exit`, as every relaunch, with the watchdog
+/// behind it.
+pub(crate) fn relaunch_after_failed_installer<R: Runtime>(app: &AppHandle<R>) {
+    if !INSTALLER_CLEANED_UP.load(Ordering::SeqCst) {
+        return;
+    }
+    log::warn!("[shutdown] the installer did not start after the cleanup — relaunching");
+    COORDINATOR.restart.store(true, Ordering::SeqCst);
+    let exit_app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("lumasync-shutdown-watchdog".into())
+        .spawn(move || {
+            std::thread::sleep(SHUTDOWN_WATCHDOG);
+            COORDINATOR.finish(&|restart| exit_process(&exit_app, restart));
+        });
+    if let Err(error) = spawned {
+        log::error!("[shutdown] could not spawn the shutdown watchdog: {error}");
+        COORDINATOR.finish(&|restart| exit_process(app, restart));
+    }
+    app.request_restart();
 }
 
 /// Whether `RunEvent::ExitRequested` carries Tauri's restart code, which

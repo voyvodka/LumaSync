@@ -48,7 +48,14 @@ fn a_change_tells_an_absent_field_from_a_cleared_one_and_every_answer_brings_the
     let before = call("get_lights", json!({}));
     assert_eq!(before["lights"][0]["state"], "opening");
     let brands = ::lights::drivers::BRANDS.iter();
-    let of_the_crate = brands.filter(|brand| brand.enabled);
+    // Where the system has no way to a brand it is not offered.
+    let left_out: &[&str] = match std::env::consts::OS {
+        "linux" => &["lamp_array"],
+        "macos" => &["asus", "gigabyte", "msi"],
+        _ => &[],
+    };
+    let of_the_crate =
+        brands.filter(|brand| brand.enabled && !left_out.contains(&brand.card.brand));
     let mut offered: Vec<&str> = of_the_crate.map(|brand| brand.card.brand).collect();
     offered.push("hue");
     assert_eq!(before["offered"], json!(offered));

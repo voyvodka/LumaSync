@@ -92,3 +92,26 @@ fn an_output_delay_reads_as_the_frontend_reads_it() {
         );
     }
 }
+
+/// A file edited by hand, or written by another build: the mode and everything else in it still count.
+#[test]
+fn one_bad_number_costs_that_number_and_not_the_saved_mode() {
+    let saved = serde_json::json!({
+        "kind": "solid",
+        "solid": { "r": 300, "g": 12.0, "b": "blue", "brightness": null, "kelvin": 4000 },
+        "ambilight": { "brightness": "full", "saturation": 1.5, "lightingSmoothingPreset": "wild" },
+        "effect": 7
+    });
+    let mode: LightingModeConfig = serde_json::from_value(saved).expect("the mode still reads");
+    assert_eq!(mode.kind, LightingModeKind::Solid);
+    let solid = mode.solid.expect("its own payload");
+    assert_eq!((solid.r, solid.g, solid.b), (255, 12, 255));
+    assert_eq!((solid.brightness, solid.kelvin), (1.0, Some(4000)));
+    let ambilight = mode.ambilight.expect("the other one");
+    assert_eq!(
+        (ambilight.brightness, ambilight.saturation),
+        (1.0, Some(1.5))
+    );
+    assert_eq!(ambilight.lighting_smoothing_preset, None);
+    assert!(mode.effect.is_none());
+}
