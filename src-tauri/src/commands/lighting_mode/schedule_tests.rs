@@ -253,3 +253,18 @@ fn a_light_that_is_forgotten_under_an_apps_light_holds_the_others_up_neither_the
 
     assert_eq!(rig.saved("lastOutputTargets").unwrap(), json!(["usb"]));
 }
+
+#[test]
+fn with_every_light_gone_that_was_to_come_on_the_others_are_left_on() {
+    let rig = rig(1, json!({ "kind": "off" }));
+    let owed = json!({ "hue": false, "sold": true, "strip-1": false });
+    rig.seed(json!({ "lightScheduleNote": { "lights": owed } }));
+
+    schedule::install(&rig.handle());
+
+    assert_eq!(
+        rig.saved("lastOutputTargets").unwrap(),
+        json!(["usb", "hue"])
+    );
+    assert!(rig.saved("lightScheduleNote").unwrap()["lights"].is_null());
+}

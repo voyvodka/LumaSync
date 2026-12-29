@@ -54,7 +54,8 @@ would have been refused, and kept beside the return in memory it would be lost w
 **Under an app's light it changes what the app gives back** (`Before`). The app's light stays, on the lights it has. An Off
 put there is a real one at the end (`Before::put_out`): the lamps go off, where lights that were off before the app are
 only handed back. The lights the entry switches wait for that end too. They are in the note as well, and a launch switches
-them if LumaSync ended under the app. A light that is forgotten meanwhile is passed over.
+them if LumaSync ended under the app. A light that is forgotten meanwhile is passed over,
+and with all of them gone that were to come on nothing is switched.
 
 **A test, a picture, LED Setup, an edit of a scene or a start under way is waited for.** One entry waits, whatever its age,
 and is tried again as the hold ends and each round. A newer one takes its place. A light the user chooses meanwhile drops it

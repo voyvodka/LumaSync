@@ -116,11 +116,13 @@ pub(crate) fn switch_those_there(
     let there = choice
         .iter()
         .filter(|(id, _)| is_light(&before, id, offered));
-    let choice: LightChoice = there.map(|(id, on)| (id.clone(), *on)).collect();
-    if choice.is_empty() {
+    let left: LightChoice = there.map(|(id, on)| (id.clone(), *on)).collect();
+    let lights_any = |choice: &LightChoice| choice.values().any(|on| *on);
+    // With every light gone that was to come on, the rest of it would only put the others out.
+    if left.is_empty() || (lights_any(choice) && !lights_any(&left)) {
         return Switched::default();
     }
-    switch_lights(state, &choice, offered).unwrap_or_default()
+    switch_lights(state, &left, offered).unwrap_or_default()
 }
 
 /// This build drives a light with this id.
